@@ -3,8 +3,8 @@
 use trail_api as api;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::{
-    SessionClaimKind, SessionClaimSnapshot, SessionClientKind, SessionHealth,
-    SessionLifecycleState, SessionOwnerSnapshot, SessionSnapshot,
+    SessionClaimKind, SessionClaimSnapshot, SessionClientKind, SessionHealth, SessionLifecycleState,
+    SessionOwnerSnapshot, SessionSnapshot,
 };
 
 use crate::core::devices::{client_kind, device_lock, session_readiness};
@@ -94,10 +94,7 @@ fn claim(source: &SessionClaimSnapshot) -> api::SessionClaim {
 ///
 /// `through_remote` is true for a request that arrived at Trail Remote's listener: the daemon
 /// names that client itself, whatever it claims.
-pub fn session_client_kind(
-    source: api::ClientKind,
-    through_remote: bool,
-) -> TrailResult<SessionClientKind> {
+pub fn session_client_kind(source: api::ClientKind, through_remote: bool) -> TrailResult<SessionClientKind> {
     if through_remote {
         return Ok(SessionClientKind::Remote);
     }
@@ -122,11 +119,7 @@ same_variants!(pub fn release_reason(SessionHoldReleaseReason) -> api::SessionRe
     ClientRequest, Disconnected, Cancelled, DaemonShutdown, Invalidated,
 });
 
-pub fn shutdown(
-    daemon_boot_id: &str,
-    correlation_id: &str,
-    version: api::ProtocolVersion,
-) -> api::ShutdownResponse {
+pub fn shutdown(daemon_boot_id: &str, correlation_id: &str, version: api::ProtocolVersion) -> api::ShutdownResponse {
     api::ShutdownResponse {
         accepted: true,
         daemon_boot_id: daemon_boot_id.to_owned(),

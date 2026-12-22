@@ -2,16 +2,13 @@
 
 use trail_api as api;
 use trail_application::{
-    ApplicationBuildType, ApplicationContextHealth, ApplicationDataAccess, ApplicationDetails,
-    ApplicationDistribution, ApplicationIconAvailability, ApplicationIconUnavailableReason,
-    ApplicationList, ApplicationOperation, ApplicationOperationReceipt, InstalledApplication,
-    SavedDeepLink, SavedDeepLinkCollection,
+    ApplicationBuildType, ApplicationContextHealth, ApplicationDataAccess, ApplicationDetails, ApplicationDistribution,
+    ApplicationIconAvailability, ApplicationIconUnavailableReason, ApplicationList, ApplicationOperation,
+    ApplicationOperationReceipt, InstalledApplication, SavedDeepLink, SavedDeepLinkCollection,
 };
 use trail_base::TrailResult;
 use trail_daemon_services::DaemonApplicationIconDescriptorResult;
-use trail_runtime::{
-    ApplicationPresence, ApplicationPresenceOrigin, ApplicationPresenceSnapshot, ApplicationSurface,
-};
+use trail_runtime::{ApplicationPresence, ApplicationPresenceOrigin, ApplicationPresenceSnapshot, ApplicationSurface};
 
 use crate::core::inputs::DaemonApplicationContextResult;
 use crate::core::mapping::{clamped, exact_int, exact_int64, same_variants, wire_date};
@@ -23,11 +20,7 @@ pub fn application_list(
     version: api::ProtocolVersion,
 ) -> api::ApplicationListResponse {
     api::ApplicationListResponse {
-        applications: source
-            .applications
-            .iter()
-            .map(installed_application)
-            .collect(),
+        applications: source.applications.iter().map(installed_application).collect(),
         selected_application_id: source.selected_application_id.clone(),
         metadata: metadata(correlation_id, version),
     }
@@ -48,27 +41,18 @@ pub fn application_context(
         surface_application_id,
         visible_application_ids: Some(snapshot.visible_application_ids.clone()),
         selected_application_id: snapshot.selected_application_id.clone(),
-        application_presence: snapshot
-            .application_presence
-            .as_ref()
-            .map(application_presence_snapshot)
-            .transpose()?,
+        application_presence: snapshot.application_presence.as_ref().map(application_presence_snapshot).transpose()?,
         observation_generation: snapshot
             .generation
             .map(|value| exact_int64(value, "observationGeneration"))
             .transpose()?,
-        observation_sequence: snapshot
-            .sequence
-            .map(|value| exact_int64(value, "observationSequence"))
-            .transpose()?,
+        observation_sequence: snapshot.sequence.map(|value| exact_int64(value, "observationSequence")).transpose()?,
         observed_at_monotonic_nanoseconds: snapshot
             .observed_at_monotonic_nanoseconds
             .map(|value| exact_int64(value, "observedAtMonotonicNanoseconds"))
             .transpose()?,
         health: context_health(snapshot.health),
-        last_failure_code: snapshot
-            .last_failure_code
-            .map(|code| code.as_str().to_owned()),
+        last_failure_code: snapshot.last_failure_code.map(|code| code.as_str().to_owned()),
         metrics: api::ApplicationContextMetrics {
             event_count: exact_int64(snapshot.metrics.event_count, "eventCount")?,
             pull_count: exact_int64(snapshot.metrics.pull_count, "pullCount")?,
@@ -88,13 +72,10 @@ pub fn application_icon(
     version: api::ProtocolVersion,
 ) -> api::ApplicationIconResponse {
     let (availability, unavailable_reason) = match source.descriptor.availability {
-        ApplicationIconAvailability::Available => {
-            (api::ApplicationIconAvailability::Available, None)
+        ApplicationIconAvailability::Available => (api::ApplicationIconAvailability::Available, None),
+        ApplicationIconAvailability::Unavailable(reason) => {
+            (api::ApplicationIconAvailability::Unavailable, Some(icon_unavailable_reason(reason)))
         }
-        ApplicationIconAvailability::Unavailable(reason) => (
-            api::ApplicationIconAvailability::Unavailable,
-            Some(icon_unavailable_reason(reason)),
-        ),
     };
     let media_type = match source.descriptor.media_type.as_deref() {
         Some("image/png") => Some(api::ApplicationIconResponseMediaType::ImagePng),
@@ -241,14 +222,11 @@ same_variants!(fn presence_origin(ApplicationPresenceOrigin) -> api::Application
     Observed, Inferred, Preserved, Unresolved,
 });
 
-fn application_surface(
-    source: &ApplicationSurface,
-) -> (api::ApplicationContextSurface, Option<String>) {
+fn application_surface(source: &ApplicationSurface) -> (api::ApplicationContextSurface, Option<String>) {
     match source {
-        ApplicationSurface::Application(application_id) => (
-            api::ApplicationContextSurface::Application,
-            Some(application_id.clone()),
-        ),
+        ApplicationSurface::Application(application_id) => {
+            (api::ApplicationContextSurface::Application, Some(application_id.clone()))
+        }
         ApplicationSurface::Home => (api::ApplicationContextSurface::Home, None),
         ApplicationSurface::SystemUi { .. } => (api::ApplicationContextSurface::SystemUi, None),
         ApplicationSurface::Unknown => (api::ApplicationContextSurface::Unknown, None),
@@ -258,8 +236,7 @@ fn application_surface(
 fn application_presence_snapshot(
     source: &ApplicationPresenceSnapshot,
 ) -> TrailResult<api::ApplicationPresenceSnapshot> {
-    let (observed_surface, observed_application_id) =
-        application_surface(&source.observed_surface);
+    let (observed_surface, observed_application_id) = application_surface(&source.observed_surface);
     let hint = source
         .hint
         .as_ref()

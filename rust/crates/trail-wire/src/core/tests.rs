@@ -2,19 +2,19 @@ use super::*;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use time::OffsetDateTime;
-use trail_application::{ApplicationDetails, InstalledApplication};
 use trail_api::ProtocolVersion;
+use trail_application::{ApplicationDetails, InstalledApplication};
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
 use trail_device::{
-    DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceHolder,
-    DeviceObservedState, DevicePlatform, DevicePose, HostPlatformSetup, HostPlatformSetupReason,
-    HostReadinessProbe, HostReadinessReport, PhysicalDevicePairing, PhysicalDevicePairingDiagnostic,
-    PhysicalDevicePairingMethod, PhysicalDevicePairingState, PhysicalDevicePairingTicket,
+    DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceHolder, DeviceObservedState, DevicePlatform,
+    DevicePose, HostPlatformSetup, HostPlatformSetupReason, HostReadinessProbe, HostReadinessReport,
+    PhysicalDevicePairing, PhysicalDevicePairingDiagnostic, PhysicalDevicePairingMethod, PhysicalDevicePairingState,
+    PhysicalDevicePairingTicket,
 };
 use trail_runtime::{
-    AgentPerceptionProjector, PerceptionRole, PerceptionRequest, PerceptionSnapshot,
-    PerceptionSnapshotBuilder, PlatformPerceptionNode, PlatformPerceptionObservation,
-    PerceptionProvenance, ScreenGeometry, ScreenRect, SessionClientKind,
+    AgentPerceptionProjector, PerceptionProvenance, PerceptionRequest, PerceptionRole, PerceptionSnapshot,
+    PerceptionSnapshotBuilder, PlatformPerceptionNode, PlatformPerceptionObservation, ScreenGeometry, ScreenRect,
+    SessionClientKind,
 };
 
 fn to_json<T: serde::Serialize>(value: &T) -> Value {
@@ -30,11 +30,7 @@ fn id(namespace: DeviceNamespace, native: &str) -> DeviceId {
 }
 
 fn error(code: TrailErrorCode, details: &[(&str, &str)]) -> TrailError {
-    details
-        .iter()
-        .fold(TrailError::new(code, "Safe message."), |error, (key, value)| {
-            error.detail(*key, *value)
-        })
+    details.iter().fold(TrailError::new(code, "Safe message."), |error, (key, value)| error.detail(*key, *value))
 }
 
 fn wire_details(error: &TrailError) -> Vec<(String, String)> {
@@ -52,10 +48,7 @@ fn wire_details(error: &TrailError) -> Vec<(String, String)> {
 }
 
 fn pairs(details: &[(&str, &str)]) -> Vec<(String, String)> {
-    details
-        .iter()
-        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
-        .collect()
+    details.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
 }
 
 #[test]
@@ -76,10 +69,7 @@ fn only_the_current_protocol_is_accepted() {
 #[test]
 fn references_name_a_node() {
     for (reference, node) in [("e23", "node-23"), ("@e23", "node-23"), ("e0", "node-0")] {
-        assert_eq!(
-            AgentScreenReferences::element_identifier(reference).as_deref(),
-            Some(node)
-        );
+        assert_eq!(AgentScreenReferences::element_identifier(reference).as_deref(), Some(node));
     }
     for text in ["", "e", "@", "23", "ex1", "node-23", "@@e1", "e-1"] {
         assert_eq!(AgentScreenReferences::element_identifier(text), None, "{text}");
@@ -99,18 +89,12 @@ fn snapshot(identifier: Option<&str>, label: Option<&str>) -> PerceptionSnapshot
         rect(0.0, 0.0, 393.0, 852.0),
         true,
     );
-    let mut button = PlatformPerceptionNode::new(
-        1,
-        Some(0),
-        PerceptionRole::Button,
-        "Button",
-        rect(10.04, 20.06, 80.0, 44.0),
-        true,
-    );
+    let mut button =
+        PlatformPerceptionNode::new(1, Some(0), PerceptionRole::Button, "Button", rect(10.04, 20.06, 80.0, 44.0), true);
     button.accessibility_identifier = identifier.map(str::to_owned);
     button.label = label.map(str::to_owned);
-    let geometry = ScreenGeometry::new(rect(0.0, 0.0, 393.0, 852.0), None, 3.0, None, None, None)
-        .expect("a valid geometry");
+    let geometry =
+        ScreenGeometry::new(rect(0.0, 0.0, 393.0, 852.0), None, 3.0, None, None, None).expect("a valid geometry");
     PerceptionSnapshotBuilder::build(
         PlatformPerceptionObservation::new("com.example.app", geometry, vec![application, button]),
         &PerceptionRequest::new("com.example.app").expect("a valid request"),
@@ -142,11 +126,7 @@ fn a_recorded_screen_answers_per_reader() {
 
     let pay = snapshot(Some("pay"), None);
     registry.record(&pay, &first);
-    let element = pay
-        .elements
-        .iter()
-        .find(|element| element.element_id == "node-1")
-        .expect("node-1");
+    let element = pay.elements.iter().find(|element| element.element_id == "node-1").expect("node-1");
     let resolved = registry.resolve("e1", &first).expect("recorded");
     assert_eq!(resolved.stable_id, element.stable_id);
     assert_eq!(resolved.screen, pay.reference());
@@ -168,8 +148,7 @@ fn an_agent_projection_travels_lean_and_a_canonical_snapshot_whole() {
     assert!(button.get("index").is_none() && button.get("depth").is_none());
     assert_eq!(button["stableId"].as_str().map(str::len), Some(23));
     assert_eq!(button["frameInScreenPoints"]["x"].as_f64(), Some(10.0));
-    let tree =
-        to_json(&perception_snapshot(&canonical, "c", ProtocolVersion::CURRENT).expect("tree"));
+    let tree = to_json(&perception_snapshot(&canonical, "c", ProtocolVersion::CURRENT).expect("tree"));
     for element in tree["elements"].as_array().expect("elements") {
         assert!(element.get("index").is_some() && element.get("depth").is_some());
         assert_eq!(element["stableId"].as_str().map(str::len), Some(71));
@@ -197,9 +176,7 @@ fn error_codes_keep_their_spelling_and_http_class() {
         (Code::ObservationStale, "observation_stale", 409, true),
     ];
     for (code, raw, status, retryable) in cases {
-        let source = error(code, &[("deviceId", "ios-simulator:matrix")])
-            .retryable(retryable)
-            .cause(code);
+        let source = error(code, &[("deviceId", "ios-simulator:matrix")]).retryable(retryable).cause(code);
         let mapped = wire_error(&source, "corr-error-matrix");
         let envelope = to_json(&mapped.envelope);
         assert_eq!(mapped.status_code, status, "{raw}");
@@ -208,10 +185,7 @@ fn error_codes_keep_their_spelling_and_http_class() {
         assert_eq!(envelope["error"]["correlationId"], "corr-error-matrix");
         assert_eq!(envelope["error"]["causes"], json!([raw]));
     }
-    assert_eq!(
-        to_json(&error_code(Code::ScrollContainerNotFound)),
-        "scroll_container_not_found"
-    );
+    assert_eq!(to_json(&error_code(Code::ScrollContainerNotFound)), "scroll_container_not_found");
 }
 
 #[test]
@@ -251,11 +225,7 @@ fn only_listed_detail_keys_leave_the_daemon() {
         vec![("reason", "action_not_dispatched")],
         vec![("diagnostic", "adb_local_network_denied")],
         vec![("operation", "subprocess"), ("executable", "/usr/bin/xcodebuild")],
-        vec![
-            ("reason", "untypeable_character"),
-            ("unsupportedCharacter", "\u{1F600}"),
-            ("characterOffset", "4"),
-        ],
+        vec![("reason", "untypeable_character"), ("unsupportedCharacter", "\u{1F600}"), ("characterOffset", "4")],
         vec![
             ("operation", "current"),
             ("capability", "location"),
@@ -285,9 +255,7 @@ fn a_held_device_names_its_holder() {
         since_milliseconds: 1_700_000_000_000,
     };
     let device = id(DeviceNamespace::IosSimulator, "4C6A71AA-C208-467E-88F1-306E0BF46F65");
-    let details: HashMap<_, _> = wire_details(&holder.in_use_error(&device, None))
-        .into_iter()
-        .collect();
+    let details: HashMap<_, _> = wire_details(&holder.in_use_error(&device, None)).into_iter().collect();
     assert_eq!(details["holderDataHome"], holder.data_home);
     assert_eq!(details["holderProcessId"], "4242");
     assert_eq!(details["holderSince"], "1700000000000");
@@ -298,8 +266,7 @@ fn a_held_device_names_its_holder() {
 #[test]
 fn application_details_carry_data_access_and_distribution() {
     let application =
-        InstalledApplication::new("com.example.app", "Sample", false, None, None, None)
-            .expect("a valid application");
+        InstalledApplication::new("com.example.app", "Sample", false, None, None, None).expect("a valid application");
     let mut details = ApplicationDetails::new(application);
     details.data_access = Some(trail_application::ApplicationDataAccess::Documents);
     details.distribution = Some(trail_application::ApplicationDistribution::AdHoc);
@@ -309,19 +276,14 @@ fn application_details_carry_data_access_and_distribution() {
 }
 
 fn device(namespace: DeviceNamespace, native: &str) -> DeviceDescriptor {
-    let mut init = DeviceDescriptorInit::new(
-        id(namespace, native),
-        native,
-        "iOS 27.2",
-        DeviceObservedState::Started,
-        1,
-    );
+    let mut init =
+        DeviceDescriptorInit::new(id(namespace, native), native, "iOS 27.2", DeviceObservedState::Started, 1);
     if namespace == DeviceNamespace::IosDevice {
         init.physical_connection = Some(
             trail_device::PhysicalDeviceConnection::new(
                 vec![trail_device::DeviceTransport::Usb],
-                Some(trail_device::DeviceTransport::Usb),
-                Some("iPhone17,1".to_owned()),
+                trail_device::DeviceTransport::Usb,
+                "iPhone17,1",
                 None,
                 None,
             )
@@ -340,12 +302,7 @@ fn the_device_list_carries_the_reader_of_a_device_with_a_session() {
         trail_runtime::ScreenReaderState::new(true, trail_runtime::ScreenReaderKind::VoiceOver),
     )]);
     let snapshot = DeviceDiscoverySnapshot::new(vec![with, without], Vec::new());
-    let context = DeviceListContext {
-        screen_readers: Some(&readers),
-        holders: None,
-        stopping: None,
-        usage: None,
-    };
+    let context = DeviceListContext { screen_readers: Some(&readers), holders: None, stopping: None, usage: None };
     let list = to_json(&device_list(&snapshot, &context, "c", ProtocolVersion::CURRENT).expect("a list"));
     for entry in list["devices"].as_array().expect("devices") {
         let reader = entry.get("screenReader");
@@ -415,10 +372,8 @@ fn a_pairing_attempt_maps_in_milliseconds() {
     let mut attempt = pairing(PhysicalDevicePairingState::PairedNotConnected);
     attempt.method = PhysicalDevicePairingMethod::Code;
     attempt.device_id = Some(id(DeviceNamespace::AndroidDevice, "TESTSERIAL01"));
-    attempt.diagnostic = Some(
-        PhysicalDevicePairingDiagnostic::ConnectionAddressNeeded
-            .diagnostic("give the address", Vec::new()),
-    );
+    attempt.diagnostic =
+        Some(PhysicalDevicePairingDiagnostic::ConnectionAddressNeeded.diagnostic("give the address", Vec::new()));
     let wire = to_json(&physical_device_pairing(&attempt));
     assert_eq!(wire["platform"], "android");
     assert_eq!(wire["method"], "code");
@@ -432,17 +387,12 @@ fn a_pairing_attempt_maps_in_milliseconds() {
 #[test]
 fn only_the_pairing_ticket_carries_the_qr_payload() {
     let payload = "WIFI:T:ADB;S:trail-1;P:abcdef123456;;";
-    let ticket = PhysicalDevicePairingTicket::new(
-        pairing(PhysicalDevicePairingState::WaitingForScan),
-        Some(payload.to_owned()),
-    );
+    let ticket =
+        PhysicalDevicePairingTicket::new(pairing(PhysicalDevicePairingState::WaitingForScan), Some(payload.to_owned()));
     let wire = to_json(&physical_device_pairing_ticket(&ticket, "c1", ProtocolVersion::CURRENT));
     assert_eq!(wire["qrPayload"], payload);
     let list = to_json(&physical_device_pairings(
-        &[
-            pairing(PhysicalDevicePairingState::WaitingForScan),
-            pairing(PhysicalDevicePairingState::Failed),
-        ],
+        &[pairing(PhysicalDevicePairingState::WaitingForScan), pairing(PhysicalDevicePairingState::Failed)],
         "observation",
         ProtocolVersion::CURRENT,
     ))
@@ -476,17 +426,11 @@ fn fold_request(extra: Value) -> trail_api::DeviceFoldChangeRequest {
 fn a_fold_change_names_exactly_one_of_posture_pose_or_angle() {
     use trail_device::{DeviceFoldChangeRequest, DeviceFoldTarget};
     use trail_runtime::DevicePosture;
-    let posture = device_fold_change_request(&fold_request(json!({"posture": "unfolded"})))
-        .expect("a posture");
+    let posture = device_fold_change_request(&fold_request(json!({"posture": "unfolded"}))).expect("a posture");
     assert_eq!(posture.target, DeviceFoldTarget::Posture(DevicePosture::Unfolded));
-    assert_eq!(
-        posture.sweep_milliseconds,
-        DeviceFoldChangeRequest::DEFAULT_SWEEP_MILLISECONDS
-    );
-    let angle = device_fold_change_request(&fold_request(
-        json!({"angleDegrees": 95.0, "sweepMilliseconds": 0}),
-    ))
-    .expect("an angle");
+    assert_eq!(posture.sweep_milliseconds, DeviceFoldChangeRequest::DEFAULT_SWEEP_MILLISECONDS);
+    let angle = device_fold_change_request(&fold_request(json!({"angleDegrees": 95.0, "sweepMilliseconds": 0})))
+        .expect("an angle");
     assert_eq!(angle.target, DeviceFoldTarget::Angle(95.0));
     assert_eq!(angle.sweep_milliseconds, 0);
     for (name, pose) in [
@@ -496,8 +440,7 @@ fn a_fold_change_names_exactly_one_of_posture_pose_or_angle() {
         ("book", DevicePose::Book),
         ("open", DevicePose::Open),
     ] {
-        let request = device_fold_change_request(&fold_request(json!({ "pose": name })))
-            .expect("a pose");
+        let request = device_fold_change_request(&fold_request(json!({ "pose": name }))).expect("a pose");
         assert_eq!(request.target, DeviceFoldTarget::Pose(pose));
     }
     for invalid in [
@@ -574,21 +517,12 @@ fn a_scroll_response_carries_the_outcome_and_the_target_as_last_seen() {
         screen_reader: None,
     };
     let wire = to_json(
-        &scroll_response(
-            &result,
-            &device,
-            "corr-scroll",
-            ProtocolVersion::CURRENT,
-            from_json(json!("agent")),
-        )
-        .expect("a response"),
+        &scroll_response(&result, &device, "corr-scroll", ProtocolVersion::CURRENT, from_json(json!("agent")))
+            .expect("a response"),
     );
     assert_eq!(wire["deviceId"], device.as_str());
     assert_eq!(wire["applicationId"], "com.example.app");
-    assert_eq!(
-        wire["scroll"],
-        json!({"swipes": 3, "direction": "down", "containerId": "node-7", "reachedEnd": true})
-    );
+    assert_eq!(wire["scroll"], json!({"swipes": 3, "direction": "down", "containerId": "node-7", "reachedEnd": true}));
     assert_eq!(wire["element"]["state"], "offscreen");
     assert_eq!(wire["element"]["satisfied"], false);
     assert!(wire.get("terminalSnapshot").is_none());
@@ -606,27 +540,16 @@ fn the_device_list_carries_usage_and_each_clients_activity() {
         },
         active,
     };
-    let mut usage_state =
-        trail_runtime::DeviceUsage::new(trail_runtime::DeviceUsageState::Failed, true);
+    let mut usage_state = trail_runtime::DeviceUsage::new(trail_runtime::DeviceUsageState::Failed, true);
     usage_state.active_operations = 1;
     usage_state.failure_code = Some(TrailErrorCode::DeviceNotReady);
     let usage = HashMap::from([(
         phone.device_id.clone(),
-        DeviceUsageProjection {
-            usage: usage_state,
-            clients: vec![client("finished", false), client("running", true)],
-        },
+        DeviceUsageProjection { usage: usage_state, clients: vec![client("finished", false), client("running", true)] },
     )]);
-    let context = DeviceListContext {
-        screen_readers: None,
-        holders: None,
-        stopping: None,
-        usage: Some(&usage),
-    };
+    let context = DeviceListContext { screen_readers: None, holders: None, stopping: None, usage: Some(&usage) };
     let snapshot = DeviceDiscoverySnapshot::new(vec![phone], Vec::new());
-    let list = to_json(
-        &device_list(&snapshot, &context, "c", ProtocolVersion::CURRENT).expect("a list"),
-    );
+    let list = to_json(&device_list(&snapshot, &context, "c", ProtocolVersion::CURRENT).expect("a list"));
     let entry = &list["devices"][0];
     assert_eq!(entry["displayState"], "failed");
     assert_eq!(entry["usage"]["state"], "failed");

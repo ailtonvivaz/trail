@@ -31,11 +31,8 @@ pub fn device_platform(source: api::DevicePlatform) -> DevicePlatform {
 same_variants!(pub fn device_platform_wire(DevicePlatform) -> api::DevicePlatform { Ios, Android });
 
 fn unrepresentable(field: &str) -> TrailError {
-    TrailError::new(
-        TrailErrorCode::Internal,
-        "Output provenance is not representable on this host.",
-    )
-    .detail("field", field)
+    TrailError::new(TrailErrorCode::Internal, "Output provenance is not representable on this host.")
+        .detail("field", field)
 }
 
 /// A counter as the contract's signed integer, refusing one that does not fit.
@@ -69,10 +66,7 @@ pub fn diagnostic(source: &SafeDiagnostic) -> api::SafeDiagnostic {
             source
                 .fields
                 .iter()
-                .map(|field| api::ErrorDetail {
-                    key: field.key.clone(),
-                    value: field.value.clone(),
-                })
+                .map(|field| api::ErrorDetail { key: field.key.clone(), value: field.value.clone() })
                 .collect()
         }),
     }

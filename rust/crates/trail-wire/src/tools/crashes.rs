@@ -6,9 +6,8 @@ use trail_api as api;
 use trail_base::DeviceId;
 use trail_daemon_services::DaemonCrashFilter;
 use trail_diagnostics::{
-    CrashAssemblerChange, CrashCompleteness, CrashDiscovery, CrashException, CrashFrame, CrashKind,
-    CrashPendingReason, CrashProcessRole, CrashReport, CrashReportSummary, CrashSource,
-    CrashSourceKind,
+    CrashAssemblerChange, CrashCompleteness, CrashDiscovery, CrashException, CrashFrame, CrashKind, CrashPendingReason,
+    CrashProcessRole, CrashReport, CrashReportSummary, CrashSource, CrashSourceKind,
 };
 
 use crate::core::wire_date;
@@ -34,13 +33,7 @@ pub fn crash_filter(
     include_system: Option<bool>,
     limit: Option<i64>,
 ) -> DaemonCrashFilter {
-    DaemonCrashFilter {
-        device_id,
-        application_id,
-        since,
-        include_system: include_system.unwrap_or(false),
-        limit,
-    }
+    DaemonCrashFilter { device_id, application_id, since, include_system: include_system.unwrap_or(false), limit }
 }
 
 pub fn crash_summary(report: &CrashReport) -> api::CrashSummary {
@@ -50,7 +43,7 @@ pub fn crash_summary(report: &CrashReport) -> api::CrashSummary {
         id: summary.id,
         application_id: summary.application_id,
         process_name: summary.process_name,
-        pid: summary.pid.map(Into::into),
+        pid: summary.pid,
         process_role: process_role(summary.process_role),
         discovery: discovery(summary.discovery),
         kind: kind(summary.kind),
@@ -59,10 +52,9 @@ pub fn crash_summary(report: &CrashReport) -> api::CrashSummary {
         occurred_at: wire_date(summary.occurred_at.into()),
         exception: summary.exception.as_ref().map(crash_exception),
         message: summary.message,
-        application: summary.application.map(|application| api::CrashApplicationInfo {
-            version: application.version,
-            build: application.build,
-        }),
+        application: summary
+            .application
+            .map(|application| api::CrashApplicationInfo { version: application.version, build: application.build }),
         frames: summary.frames.iter().map(crash_frame).collect(),
     }
 }
@@ -78,7 +70,7 @@ pub fn crash_report(report: &CrashReport) -> api::CrashReport {
         device_id: report.device_id.as_str().to_owned(),
         application_id: report.application_id.clone(),
         process_name: report.process_name.clone(),
-        pid: report.pid.map(Into::into),
+        pid: report.pid,
         process_role: process_role(report.process_role),
         discovery: discovery(report.discovery),
         kind: kind(report.kind),
@@ -98,11 +90,9 @@ pub fn crash_report(report: &CrashReport) -> api::CrashReport {
             .javascript_frames
             .as_ref()
             .map(|frames| frames.iter().map(javascript_stack_frame).collect()),
-        application: report.application.as_ref().map(|application| {
-            api::CrashApplicationInfo {
-                version: application.version.clone(),
-                build: application.build.clone(),
-            }
+        application: report.application.as_ref().map(|application| api::CrashApplicationInfo {
+            version: application.version.clone(),
+            build: application.build.clone(),
         }),
         os_version: report.os_version.clone(),
         system_report_id: report.system_report_id.clone(),
@@ -138,9 +128,7 @@ pub fn crash_frame(source: &CrashFrame) -> api::CrashFrame {
         image: source.image.clone(),
         symbol: source.symbol.clone(),
         symbol_offset: source.symbol_offset,
-        image_offset: source
-            .image_offset
-            .and_then(|offset| i64::try_from(offset).ok()),
+        image_offset: source.image_offset.and_then(|offset| i64::try_from(offset).ok()),
         file: source.file.clone(),
         line: source.line,
         raw: source.raw.clone(),

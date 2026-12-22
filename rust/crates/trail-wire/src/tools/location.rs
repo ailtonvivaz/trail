@@ -3,10 +3,9 @@
 use trail_api as api;
 use trail_base::{DeviceId, TrailResult};
 use trail_location::{
-    LocationAppliedProvenance, LocationAppliedState, LocationCoordinates, LocationMutation,
-    LocationMutationResult, LocationPlace, LocationPlacesSnapshot, LocationReadbackResult,
-    LocationTravelMode, LocationTripFailureReason, LocationTripPhase, LocationTripStatus,
-    SavedLocationPlace,
+    LocationAppliedProvenance, LocationAppliedState, LocationCoordinates, LocationMutation, LocationMutationResult,
+    LocationPlace, LocationPlacesSnapshot, LocationReadbackResult, LocationTravelMode, LocationTripFailureReason,
+    LocationTripPhase, LocationTripStatus, SavedLocationPlace,
 };
 
 use crate::core::{exact_int, exact_int64, metadata, wire_date};
@@ -45,28 +44,12 @@ pub fn location_readback(
     version: api::ProtocolVersion,
 ) -> TrailResult<api::LocationReadbackResponse> {
     let (state, provenance, revision, coordinates, place) = match &source.state {
-        LocationAppliedState::Set {
-            coordinates,
-            provenance,
-            revision,
-            place,
-        } => (
-            api::LocationAppliedState::Set,
-            *provenance,
-            *revision,
-            Some(*coordinates),
-            place.as_ref(),
-        ),
-        LocationAppliedState::Cleared {
-            provenance,
-            revision,
-        } => (
-            api::LocationAppliedState::Cleared,
-            *provenance,
-            *revision,
-            None,
-            None,
-        ),
+        LocationAppliedState::Set { coordinates, provenance, revision, place } => {
+            (api::LocationAppliedState::Set, *provenance, *revision, Some(*coordinates), place.as_ref())
+        }
+        LocationAppliedState::Cleared { provenance, revision } => {
+            (api::LocationAppliedState::Cleared, *provenance, *revision, None, None)
+        }
     };
     Ok(api::LocationReadbackResponse {
         device_id: source.device_id.as_str().to_owned(),
@@ -117,10 +100,7 @@ pub fn location_trip(
         mode: source.mode.map(travel_mode),
         effective_speed_meters_per_second: source.effective_speed_meters_per_second,
         destination: source.destination.as_ref().map(location_place),
-        path_revision: source
-            .path_revision
-            .map(|revision| exact_int64(revision, "pathRevision"))
-            .transpose()?,
+        path_revision: source.path_revision.map(|revision| exact_int64(revision, "pathRevision")).transpose()?,
         failure_reason: source.failure_reason.map(failure_reason),
         failure_description: source.failure_description.clone(),
         metadata: metadata(correlation_id, version),
@@ -157,10 +137,7 @@ pub fn location_search(
 }
 
 fn location_coordinates(source: LocationCoordinates) -> api::LocationCoordinates {
-    api::LocationCoordinates {
-        latitude: source.latitude,
-        longitude: source.longitude,
-    }
+    api::LocationCoordinates { latitude: source.latitude, longitude: source.longitude }
 }
 
 fn saved_location_place(source: &SavedLocationPlace) -> api::SavedLocationPlace {

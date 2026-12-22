@@ -18,28 +18,37 @@ mod accessibility;
 mod app_data;
 mod biometrics;
 mod camera;
+mod captures;
 mod clipboard;
 mod crashes;
 mod location;
 mod logs;
 mod network;
+mod network_flows;
 mod performance;
 mod permissions;
 mod react_native;
 mod regional;
 mod screen_reader;
+mod settings;
 
 pub use accessibility::*;
 pub use app_data::*;
 pub use biometrics::*;
 pub use camera::*;
+pub use captures::*;
 pub use clipboard::*;
 pub use crashes::*;
 pub use location::*;
 pub use logs::*;
 pub use network::*;
+pub use network_flows::*;
 pub use performance::*;
 pub use permissions::*;
 pub use react_native::*;
 pub use regional::*;
 pub use screen_reader::*;
+pub use settings::*;
+
+#[cfg(test)]
+mod tests;

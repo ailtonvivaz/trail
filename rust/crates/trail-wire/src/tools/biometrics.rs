@@ -3,8 +3,8 @@
 use trail_api as api;
 use trail_base::TrailResult;
 use trail_tools::{
-    BiometricEnrollmentResult, BiometricMatchOutcome, BiometricMatchResult, BiometricModality,
-    BiometricPromptPurpose, BiometricPromptResult,
+    BiometricEnrollmentResult, BiometricMatchOutcome, BiometricMatchResult, BiometricModality, BiometricPromptPurpose,
+    BiometricPromptResult,
 };
 
 use crate::core::{exact_int, metadata};

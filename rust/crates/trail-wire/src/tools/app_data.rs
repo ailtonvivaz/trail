@@ -3,8 +3,8 @@
 use trail_api as api;
 use trail_base::TrailResult;
 use trail_diagnostics::{
-    AppDataContent, AppDataContentResult, AppDataGroup, AppDataSource, AppDataSourceKind,
-    AppDataSourceListResult, AppDataTable, AppDataTableResult,
+    AppDataContent, AppDataContentResult, AppDataGroup, AppDataSource, AppDataSourceKind, AppDataSourceListResult,
+    AppDataTable, AppDataTableResult,
 };
 
 use crate::core::{exact_int, metadata};
@@ -36,28 +36,16 @@ pub fn app_data_content(
     version: api::ProtocolVersion,
 ) -> TrailResult<api::AppDataContentResponse> {
     let (kind, groups, tables, note, truncated) = match &source.content {
-        AppDataContent::KeyValue {
-            groups,
-            note,
-            truncated,
-        } => (
+        AppDataContent::KeyValue { groups, note, truncated } => (
             api::AppDataContentKind::KeyValue,
             groups.iter().map(app_data_group).collect(),
             Vec::new(),
             note,
             *truncated,
         ),
-        AppDataContent::Tables {
-            tables,
-            note,
-            truncated,
-        } => (
-            api::AppDataContentKind::Tables,
-            Vec::new(),
-            tables.iter().map(app_data_table).collect(),
-            note,
-            *truncated,
-        ),
+        AppDataContent::Tables { tables, note, truncated } => {
+            (api::AppDataContentKind::Tables, Vec::new(), tables.iter().map(app_data_table).collect(), note, *truncated)
+        }
     };
     Ok(api::AppDataContentResponse {
         device_id: source.device_id.as_str().to_owned(),
@@ -122,9 +110,5 @@ fn app_data_group(source: &AppDataGroup) -> api::AppDataGroup {
 }
 
 fn app_data_table(source: &AppDataTable) -> api::AppDataTable {
-    api::AppDataTable {
-        name: source.name.clone(),
-        row_count: source.row_count,
-        internal: source.is_internal,
-    }
+    api::AppDataTable { name: source.name.clone(), row_count: source.row_count, internal: source.is_internal }
 }

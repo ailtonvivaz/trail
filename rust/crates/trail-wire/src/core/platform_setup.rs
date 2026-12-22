@@ -2,9 +2,9 @@
 
 use trail_api as api;
 use trail_device::{
-    PlatformSetupBlock, PlatformSetupCatalog, PlatformSetupEntry, PlatformSetupFailureClass,
-    PlatformSetupJobState, PlatformSetupOutcome, PlatformSetupPhase, PlatformSetupReason,
-    PlatformSetupSnapshot, PlatformSetupStatus, PlatformSetupStep, PlatformSetupStepKind,
+    PlatformSetupBlock, PlatformSetupCatalog, PlatformSetupEntry, PlatformSetupFailureClass, PlatformSetupJobState,
+    PlatformSetupOutcome, PlatformSetupPhase, PlatformSetupReason, PlatformSetupSnapshot, PlatformSetupStatus,
+    PlatformSetupStep, PlatformSetupStepKind,
 };
 
 use crate::core::mapping::{device_platform_wire, milliseconds, same_variants};
@@ -17,10 +17,7 @@ pub fn platform_setup_response(
 ) -> api::PlatformSetupResponse {
     api::PlatformSetupResponse {
         platforms: snapshot.platforms.iter().map(platform_setup_entry).collect(),
-        disk: api::PlatformSetupDisk {
-            free_bytes: snapshot.disk.free_bytes,
-            volume: snapshot.disk.volume.clone(),
-        },
+        disk: api::PlatformSetupDisk { free_bytes: snapshot.disk.free_bytes, volume: snapshot.disk.volume.clone() },
         metadata: metadata(correlation_id, version),
     }
 }
@@ -30,10 +27,7 @@ pub fn platform_setup_job_response(
     correlation_id: &str,
     version: api::ProtocolVersion,
 ) -> api::PlatformSetupJobResponse {
-    api::PlatformSetupJobResponse {
-        job: platform_setup_job(job),
-        metadata: metadata(correlation_id, version),
-    }
+    api::PlatformSetupJobResponse { job: platform_setup_job(job), metadata: metadata(correlation_id, version) }
 }
 
 pub fn platform_setup_cancel_response(
@@ -41,10 +35,7 @@ pub fn platform_setup_cancel_response(
     correlation_id: &str,
     version: api::ProtocolVersion,
 ) -> api::PlatformSetupCancelResponse {
-    api::PlatformSetupCancelResponse {
-        job: job.map(platform_setup_job),
-        metadata: metadata(correlation_id, version),
-    }
+    api::PlatformSetupCancelResponse { job: job.map(platform_setup_job), metadata: metadata(correlation_id, version) }
 }
 
 pub fn platform_setup_license_response(
@@ -96,42 +87,30 @@ pub fn platform_setup_entry(source: &PlatformSetupEntry) -> api::PlatformSetupEn
         platform: device_platform_wire(source.platform),
         status: setup_status(source.status),
         reason: source.reason.map(setup_reason),
-        toolchain: source
-            .toolchain
-            .as_ref()
-            .map(|toolchain| api::PlatformSetupToolchain {
-                name: toolchain.name.clone(),
-                version: toolchain.version.clone(),
-                path: toolchain.path.clone(),
-                minimum_version: toolchain.minimum_version.clone(),
-            }),
-        system: source
-            .system
-            .as_ref()
-            .map(|system| api::PlatformSetupSystem {
-                name: system.name.clone(),
-                version: system.version.clone(),
-                build: system.build.clone(),
-                installed: system.installed,
-            }),
-        device: source
-            .device
-            .as_ref()
-            .map(|device| api::PlatformSetupDevice {
-                name: device.name.clone(),
-                model_id: device.model_id.clone(),
-                exists: device.exists,
-            }),
+        toolchain: source.toolchain.as_ref().map(|toolchain| api::PlatformSetupToolchain {
+            name: toolchain.name.clone(),
+            version: toolchain.version.clone(),
+            path: toolchain.path.clone(),
+            minimum_version: toolchain.minimum_version.clone(),
+        }),
+        system: source.system.as_ref().map(|system| api::PlatformSetupSystem {
+            name: system.name.clone(),
+            version: system.version.clone(),
+            build: system.build.clone(),
+            installed: system.installed,
+        }),
+        device: source.device.as_ref().map(|device| api::PlatformSetupDevice {
+            name: device.name.clone(),
+            model_id: device.model_id.clone(),
+            exists: device.exists,
+        }),
         plan: source.plan.iter().map(platform_setup_step).collect(),
         job: source.job.as_ref().map(platform_setup_job),
         licenses: Some(
             source
                 .licenses
                 .iter()
-                .map(|license| api::PlatformSetupLicense {
-                    id: license.id.clone(),
-                    accepted: license.accepted,
-                })
+                .map(|license| api::PlatformSetupLicense { id: license.id.clone(), accepted: license.accepted })
                 .collect(),
         ),
         catalog: source.catalog.as_ref().map(platform_setup_catalog),
@@ -155,10 +134,7 @@ pub fn platform_setup_catalog(source: &PlatformSetupCatalog) -> api::PlatformSet
         models: source
             .models
             .iter()
-            .map(|model| api::PlatformSetupCatalogModel {
-                id: model.id.clone(),
-                name: model.name.clone(),
-            })
+            .map(|model| api::PlatformSetupCatalogModel { id: model.id.clone(), name: model.name.clone() })
             .collect(),
         systems: source
             .systems
@@ -186,18 +162,10 @@ pub fn platform_setup_step(source: &PlatformSetupStep) -> api::PlatformSetupStep
 }
 
 pub fn platform_setup_block(source: &PlatformSetupBlock) -> api::PlatformSetupBlock {
-    let block = |kind| api::PlatformSetupBlock {
-        kind,
-        need_bytes: None,
-        free_bytes: None,
-        reason: None,
-        device_id: None,
-    };
+    let block =
+        |kind| api::PlatformSetupBlock { kind, need_bytes: None, free_bytes: None, reason: None, device_id: None };
     match source {
-        PlatformSetupBlock::InsufficientDisk {
-            need_bytes,
-            free_bytes,
-        } => api::PlatformSetupBlock {
+        PlatformSetupBlock::InsufficientDisk { need_bytes, free_bytes } => api::PlatformSetupBlock {
             need_bytes: Some(*need_bytes),
             free_bytes: Some(*free_bytes),
             ..block(api::PlatformSetupBlockKind::InsufficientDisk)

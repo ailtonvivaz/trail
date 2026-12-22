@@ -7,8 +7,5 @@ pub fn protocol_version(source: api::ProtocolVersion) -> api::ProtocolVersion {
 }
 
 pub fn metadata(correlation_id: &str, version: api::ProtocolVersion) -> api::ResponseMetadata {
-    api::ResponseMetadata {
-        protocol_version: protocol_version(version),
-        correlation_id: correlation_id.to_owned(),
-    }
+    api::ResponseMetadata { protocol_version: protocol_version(version), correlation_id: correlation_id.to_owned() }
 }

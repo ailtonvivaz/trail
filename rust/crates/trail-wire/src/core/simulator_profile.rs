@@ -6,10 +6,9 @@
 use trail_api as api;
 use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
 use trail_device::{
-    SimulatorAppFeatureEvidence, SimulatorFeatureId, SimulatorFeatureNotice,
-    SimulatorFeatureNoticeOrigin, SimulatorHomeLayoutChange, SimulatorHomeLayoutStatus,
-    SimulatorProfileCatalogSummary, SimulatorProfileCondition, SimulatorProfileConfig,
-    SimulatorProfileMeasurement, SimulatorProfilePhase, SimulatorProfileSettings,
+    SimulatorAppFeatureEvidence, SimulatorFeatureId, SimulatorFeatureNotice, SimulatorFeatureNoticeOrigin,
+    SimulatorHomeLayoutChange, SimulatorHomeLayoutStatus, SimulatorProfileCatalogSummary, SimulatorProfileCondition,
+    SimulatorProfileConfig, SimulatorProfileMeasurement, SimulatorProfilePhase, SimulatorProfileSettings,
     SimulatorProfileState,
 };
 
@@ -45,11 +44,7 @@ pub fn simulator_profile_catalog(
             .map(|feature| api::SimulatorFeatureSummary {
                 id: feature.id.raw_value.clone(),
                 group: feature.group.clone(),
-                requires: feature
-                    .requires
-                    .iter()
-                    .map(|id| id.raw_value.clone())
-                    .collect(),
+                requires: feature.requires.iter().map(|id| id.raw_value.clone()).collect(),
                 labels: feature.labels.clone(),
                 hidden: feature.hidden,
                 absence_proves: feature.absence_proves,
@@ -72,19 +67,16 @@ pub fn simulator_profile(
         state: report.state.as_ref().map(simulator_profile_state),
         notices: report.notices.iter().map(simulator_feature_notice).collect(),
         home_layout: report.home_layout.as_ref().map(simulator_home_layout),
-        application: report
-            .application
-            .as_ref()
-            .map(|(bundle_id, evidence)| api::SimulatorApplicationFeatures {
-                bundle_id: bundle_id.clone(),
-                features: evidence
-                    .iter()
-                    .map(|item| api::SimulatorApplicationFeatureEvidence {
-                        feature: item.feature.raw_value.clone(),
-                        evidence: item.evidence.clone(),
-                    })
-                    .collect(),
-            }),
+        application: report.application.as_ref().map(|(bundle_id, evidence)| api::SimulatorApplicationFeatures {
+            bundle_id: bundle_id.clone(),
+            features: evidence
+                .iter()
+                .map(|item| api::SimulatorApplicationFeatureEvidence {
+                    feature: item.feature.raw_value.clone(),
+                    evidence: item.evidence.clone(),
+                })
+                .collect(),
+        }),
         metadata: metadata(correlation_id, version),
     }
 }
@@ -134,9 +126,7 @@ fn sorted<'a>(values: impl Iterator<Item = &'a String>) -> Vec<String> {
     values
 }
 
-pub fn simulator_profile_settings(
-    source: &SimulatorProfileSettings,
-) -> api::SimulatorProfileSettings {
+pub fn simulator_profile_settings(source: &SimulatorProfileSettings) -> api::SimulatorProfileSettings {
     api::SimulatorProfileSettings {
         slim_enabled: source.is_slim_enabled,
         enabled_features: sorted(source.enabled_features.iter().map(|id| &id.raw_value)),
@@ -176,19 +166,12 @@ pub fn simulator_profile_state(source: &SimulatorProfileState) -> api::Simulator
 
 pub fn simulator_feature_notice(source: &SimulatorFeatureNotice) -> api::SimulatorFeatureNotice {
     let (origin, bundle_id, evidence) = match &source.origin {
-        SimulatorFeatureNoticeOrigin::Action { name } => (
-            api::SimulatorFeatureNoticeOrigin::Action,
-            None,
-            name.clone(),
-        ),
-        SimulatorFeatureNoticeOrigin::Application {
-            bundle_id,
-            evidence,
-        } => (
-            api::SimulatorFeatureNoticeOrigin::Application,
-            Some(bundle_id.clone()),
-            evidence.clone(),
-        ),
+        SimulatorFeatureNoticeOrigin::Action { name } => {
+            (api::SimulatorFeatureNoticeOrigin::Action, None, name.clone())
+        }
+        SimulatorFeatureNoticeOrigin::Application { bundle_id, evidence } => {
+            (api::SimulatorFeatureNoticeOrigin::Application, Some(bundle_id.clone()), evidence.clone())
+        }
     };
     api::SimulatorFeatureNotice {
         feature: source.feature.raw_value.clone(),
@@ -213,9 +196,7 @@ pub fn require_feature(
     operation: api::SimulatorProfileChangeOperation,
 ) -> TrailResult<SimulatorFeatureId> {
     match raw {
-        Some(raw) if !raw.is_empty() => Ok(SimulatorFeatureId {
-            raw_value: raw.to_owned(),
-        }),
+        Some(raw) if !raw.is_empty() => Ok(SimulatorFeatureId { raw_value: raw.to_owned() }),
         _ => Err(TrailError::new(
             TrailErrorCode::InvalidArgument,
             "This Simulator profile change needs the feature to act on.",

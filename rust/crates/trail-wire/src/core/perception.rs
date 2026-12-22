@@ -3,10 +3,9 @@
 use trail_api as api;
 use trail_base::TrailResult;
 use trail_runtime::{
-    AgentPerceptionProjector, PerceptionClippedField, PerceptionElement,
-    PerceptionOffscreenHint, PerceptionOffscreenSide, PerceptionProjection, PerceptionQuality,
-    PerceptionReadiness, PerceptionRole, PerceptionSnapshot, ScreenReaderExpectation,
-    ScreenReaderKind, ScreenReaderState, ScreenReaderVariant,
+    AgentPerceptionProjector, PerceptionClippedField, PerceptionElement, PerceptionOffscreenHint,
+    PerceptionOffscreenSide, PerceptionProjection, PerceptionQuality, PerceptionReadiness, PerceptionRole,
+    PerceptionSnapshot, ScreenReaderExpectation, ScreenReaderKind, ScreenReaderState, ScreenReaderVariant,
 };
 
 use crate::core::applications::application_presence;
@@ -91,15 +90,8 @@ pub fn perception_snapshot(
         omitted_element_count: Some(clamped(source.omitted_element_count)),
         readiness: Some(perception_readiness(source.readiness)),
         keyboard_visible: source.keyboard_visible,
-        elements: source
-            .elements
-            .iter()
-            .map(|element| perception_element(element, agent))
-            .collect(),
-        offscreen: source
-            .offscreen
-            .as_ref()
-            .map(|hints| hints.iter().map(offscreen_hint).collect()),
+        elements: source.elements.iter().map(|element| perception_element(element, agent)).collect(),
+        offscreen: source.offscreen.as_ref().map(|hints| hints.iter().map(offscreen_hint).collect()),
         presence: source.presence.map(application_presence),
         screen_reader: source.screen_reader.as_ref().map(screen_reader_state),
         session_id: source.session_id.clone(),

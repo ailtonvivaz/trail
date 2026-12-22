@@ -6,19 +6,18 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use trail_api as api;
 use trail_base::{DeviceEnvironment, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_services::{
-    DaemonDeviceFrameAsset, DaemonDeviceFrameButton, DaemonDeviceFrameLayer,
-    DaemonDeviceFrameResolution, DaemonDeviceModelChunk, DaemonDeviceModelFormat,
-    DaemonDeviceModelKind, DaemonDeviceModelResolution,
+    DaemonDeviceFrameAsset, DaemonDeviceFrameButton, DaemonDeviceFrameLayer, DaemonDeviceFrameResolution,
+    DaemonDeviceModelChunk, DaemonDeviceModelFormat, DaemonDeviceModelKind, DaemonDeviceModelResolution,
 };
 use trail_device::{
-    DeviceFoldChangeRequest, DeviceFoldObservation, DeviceFoldReceipt, DeviceFoldState,
-    DeviceFoldTarget, DevicePose, DeviceRotationLockObservation, HeldOrientation,
-    ProtectedScreen, ProtectedScreenCredential, ProtectedScreenKind, ProtectedScreenObservation,
+    DeviceFoldChangeRequest, DeviceFoldObservation, DeviceFoldReceipt, DeviceFoldState, DeviceFoldTarget, DevicePose,
+    DeviceRotationLockObservation, HeldOrientation, ProtectedScreen, ProtectedScreenCredential, ProtectedScreenKind,
+    ProtectedScreenObservation,
 };
 use trail_runtime::{
-    DeviceFrameButtonArtwork, DeviceFrameInlineImage, DeviceFrameLayerRole,
-    DeviceFrameMaskPolarity, DevicePhysicalOrientation, DevicePosture, ScreenCapture,
-    ScreenDisplay, ScreenGeometry, ScreenInfo, ScreenOrientation, ScreenRect,
+    DeviceFrameButtonArtwork, DeviceFrameInlineImage, DeviceFrameLayerRole, DeviceFrameMaskPolarity,
+    DevicePhysicalOrientation, DevicePosture, ScreenCapture, ScreenDisplay, ScreenGeometry, ScreenInfo,
+    ScreenOrientation, ScreenRect,
 };
 
 use crate::core::input::hardware_button_wire;
@@ -57,14 +56,8 @@ same_variants!(fn pose_wire(DevicePose) -> api::DevicePose { Closed, Tent, Lapto
 
 same_variants!(fn pose(api::DevicePose) -> DevicePose { Closed, Tent, Laptop, Book, Open });
 
-
 pub(crate) fn screen_rect(source: ScreenRect) -> api::ScreenRect {
-    api::ScreenRect {
-        x: source.x,
-        y: source.y,
-        width: source.width,
-        height: source.height,
-    }
+    api::ScreenRect { x: source.x, y: source.y, width: source.width, height: source.height }
 }
 
 fn pixel_size(width: i64, height: i64) -> api::ScreenPixelSize {
@@ -74,9 +67,7 @@ fn pixel_size(width: i64, height: i64) -> api::ScreenPixelSize {
 pub(crate) fn screen_geometry(source: &ScreenGeometry) -> api::ScreenGeometry {
     api::ScreenGeometry {
         viewport_in_screen_points: screen_rect(source.viewport_in_screen_points),
-        pixel_size: source
-            .pixel_size
-            .map(|size| pixel_size(size.width, size.height)),
+        pixel_size: source.pixel_size.map(|size| pixel_size(size.width, size.height)),
         scale: source.scale,
         orientation: screen_orientation(source.orientation),
         device_physical_orientation: source.device_physical_orientation.map(physical_orientation),
@@ -95,10 +86,7 @@ fn screen_display(source: &ScreenDisplay) -> api::ScreenDisplay {
         identifier: source.identifier,
         panel_count: source.panel_count,
         posture: source.posture.map(posture_wire),
-        native_pixel_size: pixel_size(
-            source.native_pixel_size.width,
-            source.native_pixel_size.height,
-        ),
+        native_pixel_size: pixel_size(source.native_pixel_size.width, source.native_pixel_size.height),
         content_rotation: source.content_rotation,
     }
 }
@@ -129,10 +117,7 @@ fn number(value: f64) -> String {
 fn orientation_text<T: serde::Serialize>(value: T) -> TrailResult<String> {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(text)) => Ok(text),
-        _ => Err(TrailError::new(
-            TrailErrorCode::Internal,
-            "An orientation has no wire text.",
-        )),
+        _ => Err(TrailError::new(TrailErrorCode::Internal, "An orientation has no wire text.")),
     }
 }
 
@@ -142,10 +127,7 @@ pub fn screenshot_headers(
     version: api::ProtocolVersion,
 ) -> TrailResult<ResponseHeaders> {
     let Some(size) = source.geometry.pixel_size else {
-        return Err(TrailError::new(
-            TrailErrorCode::Internal,
-            "A validated screenshot omitted its pixel dimensions.",
-        ));
+        return Err(TrailError::new(TrailErrorCode::Internal, "A validated screenshot omitted its pixel dimensions."));
     };
     let viewport = source.geometry.viewport_in_screen_points;
     let mut headers: ResponseHeaders = vec![
@@ -153,17 +135,10 @@ pub fn screenshot_headers(
         ("X-Trail-Correlation-ID", correlation_id.to_owned()),
         ("X-Trail-Device-ID", source.device_id.as_str().to_owned()),
         ("X-Trail-Session-ID", source.session_id.clone()),
-        (
-            "X-Trail-Session-Generation",
-            exact_int(source.generation, "generation")?.to_string(),
-        ),
+        ("X-Trail-Session-Generation", exact_int(source.generation, "generation")?.to_string()),
         (
             "X-Trail-Captured-At-Nanoseconds",
-            exact_int(
-                source.captured_at_monotonic_nanoseconds,
-                "capturedAtMonotonicNanoseconds",
-            )?
-            .to_string(),
+            exact_int(source.captured_at_monotonic_nanoseconds, "capturedAtMonotonicNanoseconds")?.to_string(),
         ),
         ("X-Trail-Viewport-X", number(viewport.x)),
         ("X-Trail-Viewport-Y", number(viewport.y)),
@@ -172,16 +147,10 @@ pub fn screenshot_headers(
         ("X-Trail-Pixel-Width", size.width.to_string()),
         ("X-Trail-Pixel-Height", size.height.to_string()),
         ("X-Trail-Screen-Scale", number(source.geometry.scale)),
-        (
-            "X-Trail-Screen-Orientation",
-            orientation_text(screen_orientation(source.geometry.orientation))?,
-        ),
+        ("X-Trail-Screen-Orientation", orientation_text(screen_orientation(source.geometry.orientation))?),
     ];
     if let Some(orientation) = source.geometry.device_physical_orientation {
-        headers.push((
-            "X-Trail-Device-Physical-Orientation",
-            orientation_text(physical_orientation(orientation))?,
-        ));
+        headers.push(("X-Trail-Device-Physical-Orientation", orientation_text(physical_orientation(orientation))?));
     }
     headers.push(("X-Trail-Content-SHA256", source.sha256.clone()));
     Ok(headers)
@@ -196,10 +165,7 @@ pub fn device_frame(
     Ok(api::DeviceFrameDescriptor {
         device_id: manifest.device_id.as_str().to_owned(),
         session_id: source.session_id.clone(),
-        generation: source
-            .generation
-            .map(|generation| exact_int(generation, "generation"))
-            .transpose()?,
+        generation: source.generation.map(|generation| exact_int(generation, "generation")).transpose()?,
         resolved_at_monotonic_nanoseconds: exact_int(
             source.resolved_at_monotonic_nanoseconds,
             "resolvedAtMonotonicNanoseconds",
@@ -215,11 +181,7 @@ pub fn device_frame(
             bottom_right: manifest.corner_radii.bottom_right,
             bottom_left: manifest.corner_radii.bottom_left,
         },
-        layers: manifest
-            .layers
-            .iter()
-            .map(device_frame_layer)
-            .collect::<TrailResult<_>>()?,
+        layers: manifest.layers.iter().map(device_frame_layer).collect::<TrailResult<_>>()?,
         buttons: Some(manifest.buttons.iter().map(device_frame_button).collect()),
         metadata: metadata(correlation_id, version),
     })
@@ -248,10 +210,7 @@ pub fn device_model(
     }
 }
 
-pub fn device_model_chunk_headers(
-    source: &DaemonDeviceModelChunk,
-    version: api::ProtocolVersion,
-) -> ResponseHeaders {
+pub fn device_model_chunk_headers(source: &DaemonDeviceModelChunk, version: api::ProtocolVersion) -> ResponseHeaders {
     // Signed: an empty chunk at offset zero ends at -1.
     let last = clamped(source.offset + source.data.len() as u64) - 1;
     vec![
@@ -259,10 +218,7 @@ pub fn device_model_chunk_headers(
         ("X-Trail-Device-ID", source.device_id.as_str().to_owned()),
         ("X-Trail-Asset-SHA256", source.sha256.clone()),
         ("X-Trail-Asset-Byte-Count", source.byte_count.to_string()),
-        (
-            "Content-Range",
-            format!("bytes {}-{last}/{}", source.offset, source.byte_count),
-        ),
+        ("Content-Range", format!("bytes {}-{last}/{}", source.offset, source.byte_count)),
         ("Content-Length", source.data.len().to_string()),
     ]
 }
@@ -288,10 +244,10 @@ fn button_artwork(source: &DeviceFrameButtonArtwork) -> api::DeviceFrameButtonAr
         revealed_rect: screen_rect(source.revealed_rect),
         image: inline_image(&source.image),
         pressed_image: source.pressed_image.as_ref().map(inline_image),
-        well: source.well.as_ref().map(|well| api::DeviceFrameButtonWell {
-            rect: screen_rect(well.rect),
-            image: inline_image(&well.image),
-        }),
+        well: source
+            .well
+            .as_ref()
+            .map(|well| api::DeviceFrameButtonWell { rect: screen_rect(well.rect), image: inline_image(&well.image) }),
     }
 }
 
@@ -326,9 +282,7 @@ same_variants!(fn mask_polarity(DeviceFrameMaskPolarity) -> api::DeviceFrameMask
     VisibleAlpha, OccludedAlpha,
 });
 
-fn device_frame_layer(
-    source: &DaemonDeviceFrameLayer,
-) -> TrailResult<api::DeviceFrameLayerDescriptor> {
+fn device_frame_layer(source: &DaemonDeviceFrameLayer) -> TrailResult<api::DeviceFrameLayerDescriptor> {
     use api::DeviceFrameLayerDescriptorContentType as ContentType;
     let content_type = match source.content_type.as_str() {
         "image/png" => ContentType::ImagePng,
@@ -363,12 +317,7 @@ fn device_fold_state(source: &DeviceFoldState) -> api::DeviceFoldState {
         panel_count: source.panel_count,
         orientation: source.orientation.map(physical_orientation),
         pose: source.pose().map(pose_wire),
-        supported_poses: source
-            .supported_poses
-            .iter()
-            .copied()
-            .map(pose_wire)
-            .collect(),
+        supported_poses: source.supported_poses.iter().copied().map(pose_wire).collect(),
     }
 }
 
@@ -437,9 +386,7 @@ pub fn protected_screen(source: &ProtectedScreen) -> api::ProtectedScreen {
 }
 
 /// The orientation a client asks the device to hold.
-pub fn held_orientation(
-    source: api::DevicePhysicalOrientation,
-) -> TrailResult<DevicePhysicalOrientation> {
+pub fn held_orientation(source: api::DevicePhysicalOrientation) -> TrailResult<DevicePhysicalOrientation> {
     runtime_physical_orientation(source).validated_held()
 }
 
@@ -454,18 +401,13 @@ pub fn device_orientation_change(
         generation: exact_int(source.receipt.generation, "generation")?,
         sequence: exact_int(source.receipt.sequence, "sequence")?,
         orientation: physical_orientation(source.orientation),
-        duration_milliseconds: exact_int(
-            source.duration_nanoseconds / 1_000_000,
-            "durationMilliseconds",
-        )?,
+        duration_milliseconds: exact_int(source.duration_nanoseconds / 1_000_000, "durationMilliseconds")?,
         metadata: metadata(correlation_id, version),
     })
 }
 
 /// Exactly one of `posture`, `pose` and `angleDegrees`, with the optional orientation and sweep.
-pub fn device_fold_change_request(
-    source: &api::DeviceFoldChangeRequest,
-) -> TrailResult<DeviceFoldChangeRequest> {
+pub fn device_fold_change_request(source: &api::DeviceFoldChangeRequest) -> TrailResult<DeviceFoldChangeRequest> {
     let target = match (source.posture, source.pose, source.angle_degrees) {
         (Some(value), None, None) => DeviceFoldTarget::Posture(posture(value)),
         (None, Some(value), None) => DeviceFoldTarget::Pose(pose(value)),
@@ -480,18 +422,11 @@ pub fn device_fold_change_request(
     };
     let orientation = source.orientation.map(runtime_physical_orientation);
     let Some(sweep) = source.sweep_milliseconds else {
-        return DeviceFoldChangeRequest::new(
-            target,
-            orientation,
-            DeviceFoldChangeRequest::DEFAULT_SWEEP_MILLISECONDS,
-        );
+        return DeviceFoldChangeRequest::new(target, orientation, DeviceFoldChangeRequest::DEFAULT_SWEEP_MILLISECONDS);
     };
     let Ok(sweep) = u64::try_from(sweep) else {
-        return Err(TrailError::new(
-            TrailErrorCode::InvalidArgument,
-            "The hinge sweep duration must not be negative.",
-        )
-        .detail("field", "sweepMilliseconds"));
+        return Err(TrailError::new(TrailErrorCode::InvalidArgument, "The hinge sweep duration must not be negative.")
+            .detail("field", "sweepMilliseconds"));
     };
     DeviceFoldChangeRequest::new(target, orientation, sweep)
 }
@@ -508,10 +443,7 @@ pub fn device_fold_change(
         sequence: exact_int(source.sequence, "sequence")?,
         before: device_fold_state(&source.before),
         after: device_fold_state(&source.after),
-        duration_milliseconds: exact_int(
-            source.duration_nanoseconds / 1_000_000,
-            "durationMilliseconds",
-        )?,
+        duration_milliseconds: exact_int(source.duration_nanoseconds / 1_000_000, "durationMilliseconds")?,
         metadata: metadata(correlation_id, version),
     })
 }

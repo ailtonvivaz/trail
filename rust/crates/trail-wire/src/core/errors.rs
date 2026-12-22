@@ -152,20 +152,14 @@ pub fn cancelled_error() -> TrailError {
 
 /// The answer for a failure that is not a Trail error: nothing of it leaves the daemon.
 pub fn unexpected_error() -> TrailError {
-    TrailError::new(
-        TrailErrorCode::Internal,
-        "The daemon could not complete the operation.",
-    )
-    .cause(TrailErrorCode::Internal)
+    TrailError::new(TrailErrorCode::Internal, "The daemon could not complete the operation.")
+        .cause(TrailErrorCode::Internal)
 }
 
 pub fn wire_error(error: &TrailError, correlation_id: &str) -> DaemonWireError {
     DaemonWireError {
         status_code: status_code(error.code),
-        envelope: api::ErrorEnvelope {
-            ok: false,
-            error: error_model(error, correlation_id),
-        },
+        envelope: api::ErrorEnvelope { ok: false, error: error_model(error, correlation_id) },
     }
 }
 
@@ -186,10 +180,7 @@ pub fn safe_error_details(error: &TrailError) -> Vec<api::ErrorDetail> {
         .details
         .iter()
         .filter(|detail| SAFE_ERROR_DETAIL_KEYS.contains(&detail.key.as_str()))
-        .map(|detail| api::ErrorDetail {
-            key: detail.key.clone(),
-            value: detail.value.clone(),
-        })
+        .map(|detail| api::ErrorDetail { key: detail.key.clone(), value: detail.value.clone() })
         .collect()
 }
 
@@ -202,17 +193,9 @@ pub struct ErrorResponse {
     pub body: api::ErrorEnvelope,
 }
 
-pub fn error_response(
-    error: &TrailError,
-    correlation_id: &str,
-    version: api::ProtocolVersion,
-) -> ErrorResponse {
+pub fn error_response(error: &TrailError, correlation_id: &str, version: api::ProtocolVersion) -> ErrorResponse {
     let mapped = wire_error(error, correlation_id);
-    ErrorResponse {
-        status_code: mapped.status_code,
-        protocol_version: version.to_string(),
-        body: mapped.envelope,
-    }
+    ErrorResponse { status_code: mapped.status_code, protocol_version: version.to_string(), body: mapped.envelope }
 }
 
 /// The HTTP status a code is answered with.
@@ -222,10 +205,9 @@ pub fn status_code(code: TrailErrorCode) -> u16 {
         Code::InvalidArgument => 400,
         Code::Unauthenticated => 401,
         Code::Forbidden => 403,
-        Code::DeviceNotFound
-        | Code::ApplicationNotInstalled
-        | Code::TargetNotFound
-        | Code::ScrollContainerNotFound => 404,
+        Code::DeviceNotFound | Code::ApplicationNotInstalled | Code::TargetNotFound | Code::ScrollContainerNotFound => {
+            404
+        }
         Code::DeviceAmbiguous
         | Code::DeviceChanged
         | Code::DeviceIdentityConflict

@@ -3,9 +3,9 @@
 use trail_api as api;
 use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
 use trail_tools::{
-    CameraActivationConfirmationResult, CameraCapabilityDescription, CameraCodesResult,
-    CameraDescriptionResult, CameraMutationResult, CameraPreviewResult, CameraRuntimeHealthResult,
-    CameraRuntimeSnapshot, CameraSource, CameraTransactionReport, HostCameraCatalog,
+    CameraActivationConfirmationResult, CameraCapabilityDescription, CameraCodesResult, CameraDescriptionResult,
+    CameraMutationResult, CameraPreviewResult, CameraRuntimeHealthResult, CameraRuntimeSnapshot, CameraSource,
+    CameraTransactionReport, HostCameraCatalog,
 };
 
 use crate::core::{ResponseHeaders, diagnostic, exact_int, metadata};
@@ -13,21 +13,13 @@ use crate::core::{ResponseHeaders, diagnostic, exact_int, metadata};
 /// A closed domain value as the contract's, matched by its wire text.
 fn by_text<T: serde::de::DeserializeOwned>(text: &str) -> TrailResult<T> {
     serde_json::from_value(text.into()).map_err(|_| {
-        TrailError::new(
-            TrailErrorCode::Internal,
-            "A camera value is not in the wire contract.",
-        )
-        .detail("value", text)
+        TrailError::new(TrailErrorCode::Internal, "A camera value is not in the wire contract.").detail("value", text)
     })
 }
 
 fn generation(value: u64) -> TrailResult<i64> {
-    i64::try_from(value).map_err(|_| {
-        TrailError::new(
-            TrailErrorCode::Internal,
-            "Camera generation does not fit the wire integer.",
-        )
-    })
+    i64::try_from(value)
+        .map_err(|_| TrailError::new(TrailErrorCode::Internal, "Camera generation does not fit the wire integer."))
 }
 
 fn preview_common(
@@ -41,10 +33,7 @@ fn preview_common(
         ("X-Trail-Correlation-ID", correlation_id.to_owned()),
         ("X-Trail-Device-ID", source.device_id.as_str().to_owned()),
         ("X-Trail-Session-ID", source.session_id.clone()),
-        (
-            "X-Trail-Session-Generation",
-            generation(source.generation)?.to_string(),
-        ),
+        ("X-Trail-Session-Generation", generation(source.generation)?.to_string()),
     ])
 }
 
@@ -54,19 +43,13 @@ pub fn camera_preview_headers(
     version: api::ProtocolVersion,
 ) -> TrailResult<ResponseHeaders> {
     let Some(frame) = &source.frame else {
-        return Err(TrailError::new(
-            TrailErrorCode::Internal,
-            "Camera preview frame is absent.",
-        ));
+        return Err(TrailError::new(TrailErrorCode::Internal, "Camera preview frame is absent."));
     };
     // A header holding a number keeps its fraction (`390.0`).
     let number = |value: i64| format!("{:?}", value as f64);
     let mut headers = preview_common(source, correlation_id, version)?;
     headers.extend([
-        (
-            "X-Trail-Camera-Preview-Origin",
-            frame.origin.as_str().to_owned(),
-        ),
+        ("X-Trail-Camera-Preview-Origin", frame.origin.as_str().to_owned()),
         ("X-Trail-Pixel-Width", frame.width.to_string()),
         ("X-Trail-Pixel-Height", frame.height.to_string()),
         ("X-Trail-Safe-Area-X", number(frame.safe_area.x)),
@@ -203,14 +186,9 @@ pub fn camera_source(source: &CameraSource) -> TrailResult<api::CameraSource> {
     })
 }
 
-fn capability_description(
-    source: &CameraCapabilityDescription,
-) -> TrailResult<api::CameraDescription> {
+fn capability_description(source: &CameraCapabilityDescription) -> TrailResult<api::CameraDescription> {
     let kinds = |kinds: &[trail_tools::CameraSourceKind]| {
-        kinds
-            .iter()
-            .map(|kind| by_text(kind.as_str()))
-            .collect::<TrailResult<Vec<_>>>()
+        kinds.iter().map(|kind| by_text(kind.as_str())).collect::<TrailResult<Vec<_>>>()
     };
     Ok(api::CameraDescription {
         supported_sources: kinds(&source.supported_sources)?,
@@ -229,10 +207,7 @@ fn capability_description(
                 note: surface.note.clone(),
             })
             .collect(),
-        preview_origin: source
-            .preview_origin
-            .map(|origin| by_text(origin.as_str()))
-            .transpose()?,
+        preview_origin: source.preview_origin.map(|origin| by_text(origin.as_str())).transpose()?,
         frame: source
             .frame
             .as_ref()
@@ -258,25 +233,16 @@ fn capability_description(
 fn runtime_snapshot(source: &CameraRuntimeSnapshot) -> TrailResult<api::CameraRuntimeSnapshot> {
     Ok(api::CameraRuntimeSnapshot {
         state: by_text(source.state.as_str())?,
-        capture_state: source
-            .capture_state
-            .map(|state| by_text(state.as_str()))
-            .transpose()?,
+        capture_state: source.capture_state.map(|state| by_text(state.as_str())).transpose()?,
         active_source: source.active_source.as_ref().map(camera_source).transpose()?,
-        pending_source: source
-            .pending_source
-            .as_ref()
-            .map(camera_source)
-            .transpose()?,
+        pending_source: source.pending_source.as_ref().map(camera_source).transpose()?,
         application_id: source.application_id.clone(),
         process_id: source.process_id,
         diagnostic: source.diagnostic.as_ref().map(diagnostic),
     })
 }
 
-fn transaction_report(
-    source: &CameraTransactionReport,
-) -> TrailResult<api::CameraTransactionReport> {
+fn transaction_report(source: &CameraTransactionReport) -> TrailResult<api::CameraTransactionReport> {
     Ok(api::CameraTransactionReport {
         operation: by_text(source.operation.as_str())?,
         disposition: by_text(source.disposition.as_str())?,

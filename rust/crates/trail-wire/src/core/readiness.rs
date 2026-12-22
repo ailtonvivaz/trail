@@ -2,10 +2,9 @@
 
 use trail_api as api;
 use trail_device::{
-    DeviceShellFrameDiagnosis, DeviceShellFrameRepairResult, DeviceShellFrameState,
-    DeviceShellFrameUnrepairableReason, HostPlatformSetup, HostPlatformSetupReason,
-    HostReadinessReport, HostReadinessStatus, HostToolchainEvidence, ObservationPollException,
-    PhysicalDeviceReadiness, ReadinessCheck, ReadinessCheckStatus,
+    DeviceShellFrameDiagnosis, DeviceShellFrameRepairResult, DeviceShellFrameState, DeviceShellFrameUnrepairableReason,
+    HostPlatformSetup, HostPlatformSetupReason, HostReadinessReport, HostReadinessStatus, HostToolchainEvidence,
+    ObservationPollException, PhysicalDeviceReadiness, ReadinessCheck, ReadinessCheckStatus,
 };
 
 use crate::core::inputs::{DaemonAdapterDescriptor, DaemonAdapterStatus, DaemonHealthSnapshot};
@@ -58,14 +57,10 @@ same_variants!(
 
 fn setup_reason(source: HostPlatformSetupReason) -> api::HostPlatformSetupReason {
     match source {
-        HostPlatformSetupReason::XcodeNotInstalled => {
-            api::HostPlatformSetupReason::XcodeNotInstalled
-        }
+        HostPlatformSetupReason::XcodeNotInstalled => api::HostPlatformSetupReason::XcodeNotInstalled,
         HostPlatformSetupReason::XcodeUnsupported => api::HostPlatformSetupReason::XcodeUnsupported,
         HostPlatformSetupReason::MacOsUnsupported => api::HostPlatformSetupReason::MacosUnsupported,
-        HostPlatformSetupReason::AndroidSdkNotFound => {
-            api::HostPlatformSetupReason::AndroidSdkNotFound
-        }
+        HostPlatformSetupReason::AndroidSdkNotFound => api::HostPlatformSetupReason::AndroidSdkNotFound,
     }
 }
 
@@ -96,32 +91,16 @@ pub fn host_readiness(
                 diagnostic: probe.diagnostic.as_ref().map(diagnostic),
                 setup_reason: probe.setup_reason.map(setup_reason),
                 toolchain: probe.toolchain.as_ref().map(host_toolchain_evidence),
-                shell_frame_advisories: (!probe.shell_frame_advisories.is_empty()).then(|| {
-                    probe
-                        .shell_frame_advisories
-                        .iter()
-                        .map(device_shell_frame_diagnosis)
-                        .collect()
-                }),
+                shell_frame_advisories: (!probe.shell_frame_advisories.is_empty())
+                    .then(|| probe.shell_frame_advisories.iter().map(device_shell_frame_diagnosis).collect()),
                 environment: Some(device_environment(probe.environment)),
                 host_checks: (!probe.host_checks.is_empty())
                     .then(|| probe.host_checks.iter().map(readiness_check).collect()),
-                physical_devices: (!probe.physical_devices.is_empty()).then(|| {
-                    probe
-                        .physical_devices
-                        .iter()
-                        .map(physical_device_readiness)
-                        .collect()
-                }),
+                physical_devices: (!probe.physical_devices.is_empty())
+                    .then(|| probe.physical_devices.iter().map(physical_device_readiness).collect()),
             })
             .collect(),
-        poll_exceptions: Some(
-            source
-                .poll_exceptions
-                .iter()
-                .map(observation_poll_exception)
-                .collect(),
-        ),
+        poll_exceptions: Some(source.poll_exceptions.iter().map(observation_poll_exception).collect()),
         metadata: metadata(correlation_id, version),
     }
 }
@@ -142,18 +121,11 @@ fn physical_device_readiness(source: &PhysicalDeviceReadiness) -> api::PhysicalD
     }
 }
 
-pub fn observation_poll_exception(
-    source: &ObservationPollException,
-) -> api::ObservationPollException {
+pub fn observation_poll_exception(source: &ObservationPollException) -> api::ObservationPollException {
     api::ObservationPollException {
         code: source.code.clone(),
         topics: source.topics.clone(),
-        platforms: source
-            .platforms
-            .iter()
-            .copied()
-            .map(device_platform_wire)
-            .collect(),
+        platforms: source.platforms.iter().copied().map(device_platform_wire).collect(),
         interval_milliseconds: source.interval_milliseconds,
         reason: source.reason.clone(),
     }
@@ -165,35 +137,27 @@ fn host_toolchain_evidence(source: &HostToolchainEvidence) -> api::HostToolchain
         path: source.path.clone(),
         version: source.version.clone(),
         build: source.build.clone(),
-        payload_skew: source
-            .payload_skew
-            .as_ref()
-            .map(|skew| api::HostToolchainPayloadSkew {
-                installed_version: skew.installed_version.clone(),
-                repair_command: skew.repair_command.clone(),
-            }),
+        payload_skew: source.payload_skew.as_ref().map(|skew| api::HostToolchainPayloadSkew {
+            installed_version: skew.installed_version.clone(),
+            repair_command: skew.repair_command.clone(),
+        }),
         selected_version: source.selected_version.clone(),
         selected_path: source.selected_path.clone(),
     }
 }
 
-pub fn device_shell_frame_diagnosis(
-    source: &DeviceShellFrameDiagnosis,
-) -> api::DeviceShellFrameDiagnosis {
+pub fn device_shell_frame_diagnosis(source: &DeviceShellFrameDiagnosis) -> api::DeviceShellFrameDiagnosis {
     api::DeviceShellFrameDiagnosis {
         device_id: source.device_id.as_str().to_owned(),
         state: shell_frame_state(source.state),
         hardware_model: source.hardware_model.clone(),
         declared_skin_path: source.declared_skin_path.clone(),
-        repair: source
-            .repair
-            .as_ref()
-            .map(|plan| api::DeviceShellFrameRepairPlan {
-                config_path: plan.config_path.clone(),
-                lines: plan.lines.clone(),
-                skin_path: plan.skin_path.clone(),
-                art_source: plan.art_source.clone(),
-            }),
+        repair: source.repair.as_ref().map(|plan| api::DeviceShellFrameRepairPlan {
+            config_path: plan.config_path.clone(),
+            lines: plan.lines.clone(),
+            skin_path: plan.skin_path.clone(),
+            art_source: plan.art_source.clone(),
+        }),
         unrepairable_reason: source.unrepairable_reason.map(unrepairable_reason),
     }
 }

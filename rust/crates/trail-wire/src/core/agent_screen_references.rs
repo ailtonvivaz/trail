@@ -49,8 +49,7 @@ pub struct AgentScreenReferences {
 impl AgentScreenReferences {
     /// The table the daemon records into and requests resolve against.
     pub fn shared() -> &'static Self {
-        static SHARED: LazyLock<AgentScreenReferences> =
-            LazyLock::new(AgentScreenReferences::default);
+        static SHARED: LazyLock<AgentScreenReferences> = LazyLock::new(AgentScreenReferences::default);
         &SHARED
     }
 
@@ -87,31 +86,21 @@ impl AgentScreenReferences {
             state.screens.remove(&oldest);
         }
         state.order.push_back(reader.clone());
-        state
-            .screens
-            .insert(reader.clone(), (snapshot.reference(), references));
+        state.screens.insert(reader.clone(), (snapshot.reference(), references));
     }
 
-    pub fn resolve(
-        &self,
-        reference: &str,
-        reader: &AgentScreenReader,
-    ) -> Option<AgentScreenReference> {
+    pub fn resolve(&self, reference: &str, reader: &AgentScreenReader) -> Option<AgentScreenReference> {
         let identifier = Self::element_identifier(reference)?;
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (screen, nodes) = state.screens.get(reader)?;
         let stable_id = nodes.get(&identifier)?;
-        Some(AgentScreenReference {
-            stable_id: stable_id.clone(),
-            screen: screen.clone(),
-        })
+        Some(AgentScreenReference { stable_id: stable_id.clone(), screen: screen.clone() })
     }
 
     /// `e23` and `@e23` name the element `node-23`.
     pub fn element_identifier(reference: &str) -> Option<String> {
         let bare = reference.strip_prefix('@').unwrap_or(reference);
         let digits = bare.strip_prefix('e')?;
-        (!digits.is_empty() && digits.chars().all(char::is_numeric))
-            .then(|| format!("node-{digits}"))
+        (!digits.is_empty() && digits.chars().all(char::is_numeric)).then(|| format!("node-{digits}"))
     }
 }

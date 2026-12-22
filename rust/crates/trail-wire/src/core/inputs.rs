@@ -3,12 +3,10 @@
 
 use trail_application::ApplicationContextSnapshot;
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
-use trail_device::{
-    DeviceDescriptor, DeviceLockState, SafeDiagnostic,
-};
+use trail_device::{DeviceDescriptor, DeviceLockState, SafeDiagnostic};
 use trail_runtime::{
-    DevicePhysicalOrientation, DeviceUsage, ScreenTouchAuthor, SessionMutationReceipt,
-    SessionPingReceipt, SessionSnapshot,
+    DevicePhysicalOrientation, DeviceUsage, ScreenTouchAuthor, SessionMutationReceipt, SessionPingReceipt,
+    SessionSnapshot,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38,31 +36,15 @@ impl DaemonAdapterDescriptor {
     ) -> TrailResult<Self> {
         let adapter_id = adapter_id.into();
         if adapter_id.is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Daemon adapter ID must not be empty.",
-            ));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Daemon adapter ID must not be empty."));
         }
-        Ok(Self {
-            adapter_id,
-            namespace,
-            status,
-            diagnostic,
-        })
+        Ok(Self { adapter_id, namespace, status, diagnostic })
     }
 
     /// The same adapter reporting another status.
     #[must_use]
-    pub fn projecting(
-        &self,
-        status: DaemonAdapterStatus,
-        diagnostic: Option<SafeDiagnostic>,
-    ) -> Self {
-        Self {
-            status,
-            diagnostic,
-            ..self.clone()
-        }
+    pub fn projecting(&self, status: DaemonAdapterStatus, diagnostic: Option<SafeDiagnostic>) -> Self {
+        Self { status, diagnostic, ..self.clone() }
     }
 }
 
@@ -134,14 +116,7 @@ pub struct DeviceDriverEntry {
     pub since_monotonic_nanoseconds: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SessionHoldReleaseReason {
-    ClientRequest,
-    Disconnected,
-    Cancelled,
-    DaemonShutdown,
-    Invalidated,
-}
+pub use trail_daemon_services::SessionHoldReleaseReason;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceOrientationChange {

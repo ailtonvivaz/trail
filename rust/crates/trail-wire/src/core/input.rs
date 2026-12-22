@@ -5,11 +5,10 @@ use std::collections::HashSet;
 use trail_api as api;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::{
-    ActionReceipt, ActionTiming, ApplicationTarget,
-    ElementInputAction, ElementMultiTouch, ElementQuery, ElementQueryFields, HardwareButton,
-    InputAction, InputActionKind, InputActionRequest, InputActionSummary, InputDuration,
-    InputKey, InputKeyModifier, InputResolution, InputResolutionMethod, InputScope,
-    MultiTouchGesture, NormalizedPoint, PhysicalInputAction, TypedFieldReading,
+    ActionReceipt, ActionTiming, ApplicationTarget, ElementInputAction, ElementMultiTouch, ElementQuery,
+    ElementQueryFields, HardwareButton, InputAction, InputActionKind, InputActionRequest, InputActionSummary,
+    InputDuration, InputKey, InputKeyModifier, InputResolution, InputResolutionMethod, InputScope, MultiTouchGesture,
+    NormalizedPoint, PhysicalInputAction, TypedFieldReading,
 };
 
 use crate::core::agent_screen_references::AgentScreenReferences;
@@ -19,9 +18,7 @@ use crate::core::perception::{
     perception_role, runtime_perception_role, screen_reader_expectation, screen_reader_state,
 };
 use crate::core::screen::{screen_geometry, screen_rect};
-use crate::core::waits::{
-    element_match_kind, input_completion_policy, scroll_outcome, synchronization_result,
-};
+use crate::core::waits::{element_match_kind, input_completion_policy, scroll_outcome, synchronization_result};
 
 pub fn input_action_request(source: &api::InputActionRequest) -> TrailResult<InputActionRequest> {
     InputActionRequest::new(
@@ -68,9 +65,7 @@ fn input_action(source: &api::InputAction) -> TrailResult<InputAction> {
                 point: normalized_point(&value.point)?,
                 fingers: fingers(count),
             })),
-            None => physical(PhysicalInputAction::Tap {
-                point: normalized_point(&value.point)?,
-            }),
+            None => physical(PhysicalInputAction::Tap { point: normalized_point(&value.point)? }),
         },
         api::InputAction::ElementTapAction(value) => {
             let application = application_target(&value.application)?;
@@ -79,28 +74,22 @@ fn input_action(source: &api::InputAction) -> TrailResult<InputAction> {
                 Some(count) => ElementInputAction::MultiTouch {
                     application,
                     query,
-                    gesture: ElementMultiTouch::Tap {
-                        fingers: fingers(count),
-                    },
+                    gesture: ElementMultiTouch::Tap { fingers: fingers(count) },
                 },
                 None => ElementInputAction::Tap { application, query },
             })
         }
         api::InputAction::PhysicalDoubleTapAction(value) => {
-            physical(PhysicalInputAction::DoubleTap {
-                point: normalized_point(&value.point)?,
-            })
+            physical(PhysicalInputAction::DoubleTap { point: normalized_point(&value.point)? })
         }
         api::InputAction::ElementDoubleTapAction(value) => element(ElementInputAction::DoubleTap {
             application: application_target(&value.application)?,
             query: element_query(&value.query)?,
         }),
-        api::InputAction::PhysicalLongPressAction(value) => {
-            physical(PhysicalInputAction::LongPress {
-                point: normalized_point(&value.point)?,
-                duration: input_duration(value.duration_milliseconds)?,
-            })
-        }
+        api::InputAction::PhysicalLongPressAction(value) => physical(PhysicalInputAction::LongPress {
+            point: normalized_point(&value.point)?,
+            duration: input_duration(value.duration_milliseconds)?,
+        }),
         api::InputAction::ElementLongPressAction(value) => element(ElementInputAction::LongPress {
             application: application_target(&value.application)?,
             query: element_query(&value.query)?,
@@ -130,9 +119,7 @@ fn input_action(source: &api::InputAction) -> TrailResult<InputAction> {
             move_duration: input_duration(value.duration_milliseconds)?,
         }),
         api::InputAction::PhysicalTypeAction(value) => {
-            physical(PhysicalInputAction::TypeFocused {
-                text: value.text.clone(),
-            })
+            physical(PhysicalInputAction::TypeFocused { text: value.text.clone() })
         }
         api::InputAction::ElementTypeAction(value) => element(ElementInputAction::Type {
             application: application_target(&value.application)?,
@@ -144,32 +131,20 @@ fn input_action(source: &api::InputAction) -> TrailResult<InputAction> {
             query: element_query(&value.query)?,
             text: value.text.clone(),
         }),
-        api::InputAction::PhysicalPressKeyAction(value) => {
-            physical(PhysicalInputAction::PressKey {
-                key: input_key(value.key),
-                modifiers: value
-                    .modifiers
-                    .iter()
-                    .flatten()
-                    .copied()
-                    .map(input_key_modifier)
-                    .collect::<HashSet<_>>(),
-            })
-        }
-        api::InputAction::PhysicalHomeAction(_) => physical(PhysicalInputAction::Home),
-        api::InputAction::PhysicalBackAction(value) => physical(PhysicalInputAction::Back {
-            best_effort: value.best_effort,
+        api::InputAction::PhysicalPressKeyAction(value) => physical(PhysicalInputAction::PressKey {
+            key: input_key(value.key),
+            modifiers: value.modifiers.iter().flatten().copied().map(input_key_modifier).collect::<HashSet<_>>(),
         }),
-        api::InputAction::PhysicalAppSwitcherAction(_) => {
-            physical(PhysicalInputAction::AppSwitcher)
+        api::InputAction::PhysicalHomeAction(_) => physical(PhysicalInputAction::Home),
+        api::InputAction::PhysicalBackAction(value) => {
+            physical(PhysicalInputAction::Back { best_effort: value.best_effort })
         }
+        api::InputAction::PhysicalAppSwitcherAction(_) => physical(PhysicalInputAction::AppSwitcher),
         api::InputAction::PhysicalShakeAction(_) => physical(PhysicalInputAction::Shake),
-        api::InputAction::PhysicalPressButtonAction(value) => {
-            physical(PhysicalInputAction::PressButton {
-                button: hardware_button(value.button),
-                hold: input_duration(value.hold_milliseconds)?,
-            })
-        }
+        api::InputAction::PhysicalPressButtonAction(value) => physical(PhysicalInputAction::PressButton {
+            button: hardware_button(value.button),
+            hold: input_duration(value.hold_milliseconds)?,
+        }),
         api::InputAction::PhysicalPinchAction(value) => {
             physical(PhysicalInputAction::MultiTouch(MultiTouchGesture::Pinch {
                 center: normalized_point(&value.center)?,
@@ -191,16 +166,8 @@ fn input_action(source: &api::InputAction) -> TrailResult<InputAction> {
         }),
         api::InputAction::PhysicalMultiTouchAction(value) => {
             physical(PhysicalInputAction::MultiTouch(MultiTouchGesture::Paths {
-                from: value
-                    .from
-                    .iter()
-                    .map(normalized_point)
-                    .collect::<TrailResult<_>>()?,
-                to: value
-                    .to
-                    .iter()
-                    .map(normalized_point)
-                    .collect::<TrailResult<_>>()?,
+                from: value.from.iter().map(normalized_point).collect::<TrailResult<_>>()?,
+                to: value.to.iter().map(normalized_point).collect::<TrailResult<_>>()?,
                 duration: input_duration(value.duration_milliseconds)?,
             }))
         }
@@ -220,19 +187,13 @@ fn normalized_point(source: &api::NormalizedPoint) -> TrailResult<NormalizedPoin
 }
 
 fn normalized_point_wire(source: NormalizedPoint) -> api::NormalizedPoint {
-    api::NormalizedPoint {
-        x: source.x,
-        y: source.y,
-    }
+    api::NormalizedPoint { x: source.x, y: source.y }
 }
 
 fn input_duration(milliseconds: i64) -> TrailResult<InputDuration> {
     let Ok(value) = u64::try_from(milliseconds) else {
-        return Err(TrailError::new(
-            TrailErrorCode::InvalidArgument,
-            "Input duration must be zero or greater.",
-        )
-        .detail("field", "duration"));
+        return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Input duration must be zero or greater.")
+            .detail("field", "duration"));
     };
     InputDuration::new(value)
 }
@@ -262,10 +223,9 @@ fn application_target(source: &api::ApplicationTarget) -> TrailResult<Applicatio
 
 fn application_target_wire(source: &ApplicationTarget) -> api::ApplicationTarget {
     match source {
-        ApplicationTarget::Foreground => api::ApplicationTarget {
-            kind: api::ApplicationTargetKind::Foreground,
-            identifier: None,
-        },
+        ApplicationTarget::Foreground => {
+            api::ApplicationTarget { kind: api::ApplicationTargetKind::Foreground, identifier: None }
+        }
         ApplicationTarget::Identifier(identifier) => api::ApplicationTarget {
             kind: api::ApplicationTargetKind::Identifier,
             identifier: Some(identifier.clone()),
@@ -338,9 +298,7 @@ fn action_receipt(
         synchronization: source
             .synchronization
             .as_deref()
-            .map(|result| {
-                synchronization_result(result, correlation_id, version, perception_projection)
-            })
+            .map(|result| synchronization_result(result, correlation_id, version, perception_projection))
             .transpose()?,
         typed_field: source.typed_field.as_ref().map(typed_field_reading),
         scroll: source.scroll.as_ref().map(scroll_outcome),
@@ -349,11 +307,7 @@ fn action_receipt(
 }
 
 pub fn typed_field_reading(source: &TypedFieldReading) -> api::TypedFieldReading {
-    api::TypedFieldReading {
-        value: source.value.clone(),
-        secure: source.secure,
-        clipped: source.clipped,
-    }
+    api::TypedFieldReading { value: source.value.clone(), secure: source.secure, clipped: source.clipped }
 }
 
 fn input_action_summary(source: &InputActionSummary) -> api::InputActionSummary {
@@ -368,13 +322,10 @@ fn input_action_summary(source: &InputActionSummary) -> api::InputActionSummary 
         hold_duration_milliseconds: source.hold_duration_milliseconds.map(clamped),
         key: source.key.map(input_key_wire),
         button: source.button.map(hardware_button_wire),
-        modifiers: source.modifiers.as_ref().map(|modifiers| {
-            modifiers
-                .iter()
-                .copied()
-                .map(input_key_modifier_wire)
-                .collect()
-        }),
+        modifiers: source
+            .modifiers
+            .as_ref()
+            .map(|modifiers| modifiers.iter().copied().map(input_key_modifier_wire).collect()),
         finger_count: source.finger_count.map(clamped),
         text_utf8_byte_count: source.text_utf8_byte_count.map(clamped),
     }

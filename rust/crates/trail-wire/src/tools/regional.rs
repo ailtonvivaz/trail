@@ -3,9 +3,8 @@
 use trail_api as api;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_tools::{
-    RegionalChanges, RegionalClock, RegionalEffect, RegionalField, RegionalMutationResult,
-    RegionalPlatform, RegionalPreviewResult, RegionalSettings, RegionalSettingsResult,
-    RegionalTimeMode, RegionalTimeZone,
+    RegionalChanges, RegionalClock, RegionalEffect, RegionalField, RegionalMutationResult, RegionalPlatform,
+    RegionalPreviewResult, RegionalSettings, RegionalSettingsResult, RegionalTimeMode, RegionalTimeZone,
 };
 
 use crate::core::{exact_int, metadata, wire_date};
@@ -95,31 +94,23 @@ pub fn regional_settings(source: &RegionalSettings) -> api::RegionalSettings {
         capabilities: api::RegionalCapabilities {
             platform: platform_wire(capabilities.platform),
             region_is_independent: capabilities.region_is_independent,
-            time_modes: capabilities
-                .time_modes
-                .iter()
-                .copied()
-                .map(time_mode_wire)
-                .collect(),
+            time_modes: capabilities.time_modes.iter().copied().map(time_mode_wire).collect(),
             home_screen_restart_fields: fields(&capabilities.home_screen_restart_fields),
             application_relaunch_fields: fields(&capabilities.application_relaunch_fields),
-            supported: capabilities
-                .supported
-                .as_ref()
-                .map(|support| api::RegionalSupport {
-                    languages: support.languages.clone(),
-                    regions: support.regions.clone(),
-                    language_regions: support.language_regions.as_ref().map(|entries| {
-                        entries
-                            .iter()
-                            .map(|entry| api::RegionalLanguageRegions {
-                                language: entry.language.clone(),
-                                regions: entry.regions.clone(),
-                            })
-                            .collect()
-                    }),
-                    time_zones: support.time_zones.clone(),
+            supported: capabilities.supported.as_ref().map(|support| api::RegionalSupport {
+                languages: support.languages.clone(),
+                regions: support.regions.clone(),
+                language_regions: support.language_regions.as_ref().map(|entries| {
+                    entries
+                        .iter()
+                        .map(|entry| api::RegionalLanguageRegions {
+                            language: entry.language.clone(),
+                            regions: entry.regions.clone(),
+                        })
+                        .collect()
                 }),
+                time_zones: support.time_zones.clone(),
+            }),
             read_only_fields: Some(fields(&capabilities.read_only_fields)),
         },
     }
@@ -143,23 +134,17 @@ fn regional_effect(source: &RegionalEffect) -> api::RegionalEffect {
 
 fn time_zone_wire(source: &RegionalTimeZone) -> api::RegionalTimeZone {
     match source {
-        RegionalTimeZone::Automatic => api::RegionalTimeZone {
-            automatic: Some(true),
-            identifier: None,
-        },
-        RegionalTimeZone::Identifier(identifier) => api::RegionalTimeZone {
-            automatic: None,
-            identifier: Some(identifier.clone()),
-        },
+        RegionalTimeZone::Automatic => api::RegionalTimeZone { automatic: Some(true), identifier: None },
+        RegionalTimeZone::Identifier(identifier) => {
+            api::RegionalTimeZone { automatic: None, identifier: Some(identifier.clone()) }
+        }
     }
 }
 
 fn time_zone(source: &api::RegionalTimeZone) -> TrailResult<RegionalTimeZone> {
     match (source.automatic, &source.identifier) {
         (Some(true), None) => Ok(RegionalTimeZone::Automatic),
-        (None | Some(false), Some(identifier)) => {
-            Ok(RegionalTimeZone::Identifier(identifier.clone()))
-        }
+        (None | Some(false), Some(identifier)) => Ok(RegionalTimeZone::Identifier(identifier.clone())),
         _ => Err(TrailError::new(
             TrailErrorCode::InvalidArgument,
             "A time zone is either automatic or an IANA identifier.",
@@ -179,12 +164,8 @@ fn clock(source: &api::RegionalClock) -> TrailResult<RegionalClock> {
         .custom_time
         .as_deref()
         .map(|text| {
-            trail_diagnostics::dates::parse(text).ok_or_else(|| {
-                TrailError::new(
-                    TrailErrorCode::InvalidArgument,
-                    "The request body is not valid.",
-                )
-            })
+            trail_diagnostics::dates::parse(text)
+                .ok_or_else(|| TrailError::new(TrailErrorCode::InvalidArgument, "The request body is not valid."))
         })
         .transpose()?;
     RegionalClock::new(time_mode(source.mode), custom_time)

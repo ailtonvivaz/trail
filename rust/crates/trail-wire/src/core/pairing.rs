@@ -9,18 +9,14 @@
 use trail_api as api;
 use trail_base::DeviceId;
 use trail_device::{
-    PhysicalDevicePairing, PhysicalDevicePairingMethod, PhysicalDevicePairingRequest,
-    PhysicalDevicePairingSecret, PhysicalDevicePairingState, PhysicalDevicePairingTicket,
+    PhysicalDevicePairing, PhysicalDevicePairingMethod, PhysicalDevicePairingRequest, PhysicalDevicePairingSecret,
+    PhysicalDevicePairingState, PhysicalDevicePairingTicket,
 };
 
-use crate::core::mapping::{
-    device_platform, device_platform_wire, diagnostic, milliseconds, same_variants,
-};
+use crate::core::mapping::{device_platform, device_platform_wire, diagnostic, milliseconds, same_variants};
 use crate::core::metadata::metadata;
 
-pub fn physical_device_pairing_request(
-    source: &api::PhysicalDevicePairingRequest,
-) -> PhysicalDevicePairingRequest {
+pub fn physical_device_pairing_request(source: &api::PhysicalDevicePairingRequest) -> PhysicalDevicePairingRequest {
     PhysicalDevicePairingRequest {
         platform: device_platform(source.platform),
         method: pairing_method(source.method),

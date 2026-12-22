@@ -4,15 +4,13 @@ use std::collections::{HashMap, HashSet};
 
 use trail_api as api;
 use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
-use trail_device::{
-    DeviceDescriptor, DeviceDiscoverySnapshot, DeviceDisplayState, DeviceHolder, DeviceLockState,
-    DeviceObservedState, DevicePresence, DevicePresentationReceipt, DeviceReferenceCatalog,
-    DeviceTransport, PhysicalDeviceConnection,
-};
 use trail_daemon_services::PhysicalDevicePreferences;
+use trail_device::{
+    DeviceDescriptor, DeviceDiscoverySnapshot, DeviceDisplayState, DeviceHolder, DeviceLockState, DeviceObservedState,
+    DevicePresence, DevicePresentationReceipt, DeviceReferenceCatalog, DeviceTransport, PhysicalDeviceConnection,
+};
 use trail_runtime::{
-    DeviceUsage, DeviceUsageState, ScreenReaderState, ScreenTouchAuthor, SessionClientKind,
-    SessionReadiness,
+    DeviceUsage, DeviceUsageState, ScreenReaderState, ScreenTouchAuthor, SessionClientKind, SessionReadiness,
 };
 use trail_session::DeviceControlHolder;
 
@@ -51,18 +49,12 @@ pub fn device_list(
         .map(|descriptor| {
             let id = &descriptor.device_id;
             let reference = references.get(id).ok_or_else(|| {
-                TrailError::new(
-                    TrailErrorCode::Internal,
-                    "Device reference projection omitted a discovered device.",
-                )
+                TrailError::new(TrailErrorCode::Internal, "Device reference projection omitted a discovered device.")
             })?;
             let holder = context.holders.and_then(|holders| holders.get(id));
             let projection = context.usage.and_then(|usage| usage.get(id));
             let mut wire = device(descriptor, reference, holder.map(device_holder_wire));
-            wire.screen_reader = context
-                .screen_readers
-                .and_then(|readers| readers.get(id))
-                .map(screen_reader_state);
+            wire.screen_reader = context.screen_readers.and_then(|readers| readers.get(id)).map(screen_reader_state);
             wire.presence = descriptor.presence.map(device_presence);
             wire.known = Some(descriptor.is_known);
             wire.last_seen_milliseconds = descriptor.last_seen_milliseconds;
@@ -70,9 +62,7 @@ pub fn device_list(
             wire.display_state = Some(device_display_state(DeviceDisplayState::derive(
                 descriptor,
                 holder.is_some(),
-                context
-                    .stopping
-                    .is_some_and(|stopping| stopping.contains(id)),
+                context.stopping.is_some_and(|stopping| stopping.contains(id)),
                 projection.map(|projection| &projection.usage),
             )));
             wire.usage = Some(match projection {
@@ -88,23 +78,13 @@ pub fn device_list(
     Ok(api::DeviceListResponse {
         devices,
         diagnostics: source.diagnostics.iter().map(diagnostic).collect(),
-        not_configured: Some(
-            source
-                .not_configured
-                .iter()
-                .map(host_platform_setup)
-                .collect(),
-        ),
+        not_configured: Some(source.not_configured.iter().map(host_platform_setup).collect()),
         configuration_required: Some(source.configuration_required),
         metadata: metadata(correlation_id, version),
     })
 }
 
-fn device(
-    source: &DeviceDescriptor,
-    reference: &str,
-    holder: Option<api::DeviceHolder>,
-) -> api::DeviceDescriptor {
+fn device(source: &DeviceDescriptor, reference: &str, holder: Option<api::DeviceHolder>) -> api::DeviceDescriptor {
     api::DeviceDescriptor {
         device_id: source.device_id.as_str().to_owned(),
         reference: reference.to_owned(),
@@ -165,12 +145,7 @@ same_variants!(pub fn device_lock(DeviceLockState) -> api::DeviceLockState {
 
 fn physical_connection(source: &PhysicalDeviceConnection) -> api::PhysicalDeviceConnection {
     api::PhysicalDeviceConnection {
-        transports: source
-            .transports
-            .iter()
-            .copied()
-            .map(device_transport)
-            .collect(),
+        transports: source.transports.iter().copied().map(device_transport).collect(),
         active_transport: device_transport(source.active_transport),
         hardware_model: source.hardware_model.clone(),
         wireless_set_up: source.wireless_set_up,
@@ -250,10 +225,7 @@ pub fn device_forget(
     correlation_id: &str,
     version: api::ProtocolVersion,
 ) -> api::DeviceForgetResponse {
-    api::DeviceForgetResponse {
-        device_id: device_id.as_str().to_owned(),
-        metadata: metadata(correlation_id, version),
-    }
+    api::DeviceForgetResponse { device_id: device_id.as_str().to_owned(), metadata: metadata(correlation_id, version) }
 }
 
 pub fn device_delete(
@@ -261,10 +233,7 @@ pub fn device_delete(
     correlation_id: &str,
     version: api::ProtocolVersion,
 ) -> api::DeviceDeleteResponse {
-    api::DeviceDeleteResponse {
-        device_id: device_id.as_str().to_owned(),
-        metadata: metadata(correlation_id, version),
-    }
+    api::DeviceDeleteResponse { device_id: device_id.as_str().to_owned(), metadata: metadata(correlation_id, version) }
 }
 
 pub fn device_take_over(
@@ -398,4 +367,3 @@ pub fn client_author(source: &ScreenTouchAuthor) -> api::ClientAuthor {
         name: source.name.clone(),
     }
 }
-

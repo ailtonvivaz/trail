@@ -10,9 +10,8 @@ pub fn negotiate_protocol_version(requested: Option<&str>) -> TrailResult<Protoc
     let Some(requested) = requested else {
         return Err(header_error("The protocol version header is required."));
     };
-    let parsed: ProtocolVersion = requested
-        .parse()
-        .map_err(|_| header_error("The protocol version header is invalid."))?;
+    let parsed: ProtocolVersion =
+        requested.parse().map_err(|_| header_error("The protocol version header is invalid."))?;
     if parsed != ProtocolVersion::CURRENT {
         return Err(TrailError::new(
             TrailErrorCode::ProtocolMismatch,
@@ -25,6 +24,5 @@ pub fn negotiate_protocol_version(requested: Option<&str>) -> TrailResult<Protoc
 }
 
 fn header_error(message: &str) -> TrailError {
-    TrailError::new(TrailErrorCode::InvalidArgument, message)
-        .detail("field", PROTOCOL_VERSION_HEADER)
+    TrailError::new(TrailErrorCode::InvalidArgument, message).detail("field", PROTOCOL_VERSION_HEADER)
 }

@@ -3,9 +3,9 @@
 use trail_api as api;
 use trail_base::TrailResult;
 use trail_diagnostics::{
-    PerformanceDiskIOMetrics, PerformanceFrameMetrics, PerformanceHangMetrics,
-    PerformanceHangState, PerformanceMemoryMetrics, PerformanceNetworkMetrics, PerformanceNote,
-    PerformanceProcessMetrics, PerformanceSample, PerformanceTargetSource,
+    PerformanceDiskIOMetrics, PerformanceFrameMetrics, PerformanceHangMetrics, PerformanceHangState,
+    PerformanceMemoryMetrics, PerformanceNetworkMetrics, PerformanceNote, PerformanceProcessMetrics, PerformanceSample,
+    PerformanceTargetSource,
 };
 
 use crate::core::{diagnostic, exact_int, metadata, wire_date};
@@ -51,22 +51,15 @@ pub fn performance_sample(
         },
         note: source.note().map(str::to_owned),
         note_code: source.note_code.map(note_code),
-        diagnostics: (!source.diagnostics.is_empty())
-            .then(|| source.diagnostics.iter().map(diagnostic).collect()),
+        diagnostics: (!source.diagnostics.is_empty()).then(|| source.diagnostics.iter().map(diagnostic).collect()),
         metadata: metadata(correlation_id, version),
     })
 }
 
 fn memory(source: &PerformanceMemoryMetrics) -> TrailResult<api::PerformanceMemoryMetrics> {
     Ok(api::PerformanceMemoryMetrics {
-        physical_footprint_bytes: counter(
-            source.physical_footprint_bytes,
-            "physicalFootprintBytes",
-        )?,
-        peak_physical_footprint_bytes: counter(
-            source.peak_physical_footprint_bytes,
-            "peakPhysicalFootprintBytes",
-        )?,
+        physical_footprint_bytes: counter(source.physical_footprint_bytes, "physicalFootprintBytes")?,
+        peak_physical_footprint_bytes: counter(source.peak_physical_footprint_bytes, "peakPhysicalFootprintBytes")?,
         virtual_memory_bytes: counter(source.virtual_memory_bytes, "virtualMemoryBytes")?,
         wired_memory_bytes: counter(source.wired_memory_bytes, "wiredMemoryBytes")?,
         total_pss_bytes: counter(source.total_pss_bytes, "totalPSSBytes")?,

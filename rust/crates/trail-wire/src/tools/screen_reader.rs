@@ -5,10 +5,9 @@ use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::NormalizedPoint;
 use trail_tools::{
     ApplicationAnnouncement, ApplicationAnnouncementKind, ApplicationAnnouncementPriority,
-    ApplicationAnnouncementsResult, ScreenReaderCommand, ScreenReaderCommandEffect,
-    ScreenReaderCommandPath, ScreenReaderCommandResult, ScreenReaderCursor,
-    ScreenReaderCursorResult, ScreenReaderCursorTarget, ScreenReaderSpeechRate,
-    ScreenReaderSpeechRateScale, ScreenReaderSpeechResult, ScreenReaderStateResult,
+    ApplicationAnnouncementsResult, ScreenReaderCommand, ScreenReaderCommandEffect, ScreenReaderCommandPath,
+    ScreenReaderCommandResult, ScreenReaderCursor, ScreenReaderCursorResult, ScreenReaderCursorTarget,
+    ScreenReaderSpeechRate, ScreenReaderSpeechRateScale, ScreenReaderSpeechResult, ScreenReaderStateResult,
     ScreenReaderUtterance, ScreenReaderUtteranceOrigin,
 };
 
@@ -73,14 +72,10 @@ pub fn screen_reader_speech_rate(source: &ScreenReaderSpeechRate) -> api::Screen
     }
 }
 
-pub fn screen_reader_cursor_target(
-    source: &api::ScreenReaderCursorTarget,
-) -> TrailResult<ScreenReaderCursorTarget> {
+pub fn screen_reader_cursor_target(source: &api::ScreenReaderCursorTarget) -> TrailResult<ScreenReaderCursorTarget> {
     match (&source.element_id, &source.point) {
         (Some(id), None) => Ok(ScreenReaderCursorTarget::Element { id: id.clone() }),
-        (None, Some(point)) => Ok(ScreenReaderCursorTarget::Point(NormalizedPoint::new(
-            point.x, point.y,
-        )?)),
+        (None, Some(point)) => Ok(ScreenReaderCursorTarget::Point(NormalizedPoint::new(point.x, point.y)?)),
         _ => Err(TrailError::new(
             TrailErrorCode::InvalidArgument,
             "`moveTo` takes exactly one of `elementId` or `point`.",
@@ -159,13 +154,7 @@ pub fn screen_reader_announcements_read(
         read: api::ScreenReaderReadKind::Announcements,
         cursor: None,
         utterances: None,
-        announcements: Some(
-            source
-                .announcements
-                .iter()
-                .map(application_announcement)
-                .collect(),
-        ),
+        announcements: Some(source.announcements.iter().map(application_announcement).collect()),
         next: Some(mark(source.next.value)),
         metadata: metadata(correlation_id, version),
     })
@@ -199,9 +188,7 @@ pub fn screen_reader_utterance(source: &ScreenReaderUtterance) -> api::ScreenRea
     }
 }
 
-pub fn application_announcement(
-    source: &ApplicationAnnouncement,
-) -> api::ApplicationAnnouncement {
+pub fn application_announcement(source: &ApplicationAnnouncement) -> api::ApplicationAnnouncement {
     api::ApplicationAnnouncement {
         text: source.text.clone(),
         kind: announcement_kind(source.kind),

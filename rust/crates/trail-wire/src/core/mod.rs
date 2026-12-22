@@ -23,7 +23,9 @@ pub use agent_screen_references::*;
 pub use applications::*;
 pub use devices::*;
 pub use errors::*;
-pub use input::{hardware_button, hardware_button_wire, input_action_request, input_action_response, typed_field_reading};
+pub use input::{
+    hardware_button, hardware_button_wire, input_action_request, input_action_response, typed_field_reading,
+};
 pub use inputs::*;
 pub use mapping::{device_platform, device_platform_wire, diagnostic, exact_int, exact_int64, wire_date};
 pub use metadata::*;

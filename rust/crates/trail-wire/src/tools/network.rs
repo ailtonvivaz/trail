@@ -4,11 +4,10 @@
 use trail_api as api;
 use trail_base::TrailResult;
 use trail_network::{
-    NetworkBodyReference, NetworkBodySummary, NetworkCondition, NetworkConditionProfile,
-    NetworkConditionState, NetworkEvent, NetworkEventKind, NetworkFailureKind,
-    NetworkFailureStage, NetworkProxyClearResult, NetworkProxyConfigurationResult,
-    NetworkProxyProbeResult, NetworkTiming, NetworkTimingPhaseKind, NetworkTrafficInspector,
-    NetworkTrafficLifecycle, NetworkTrafficSource, NetworkTrafficState,
+    NetworkBodyReference, NetworkBodySummary, NetworkCondition, NetworkConditionProfile, NetworkConditionState,
+    NetworkEvent, NetworkEventKind, NetworkFailureKind, NetworkFailureStage, NetworkProxyClearResult,
+    NetworkProxyConfigurationResult, NetworkProxyProbeResult, NetworkTiming, NetworkTimingPhaseKind,
+    NetworkTrafficInspector, NetworkTrafficLifecycle, NetworkTrafficSource, NetworkTrafficState,
 };
 
 use crate::core::{exact_int, exact_int64, metadata};
@@ -91,10 +90,7 @@ pub fn network_traffic_state(
         traffic_id: source.traffic_id.clone(),
         application_id: source.application_id.clone(),
         session_id: source.session_id.clone(),
-        generation: source
-            .generation
-            .map(|generation| exact_int(generation, "generation"))
-            .transpose()?,
+        generation: source.generation.map(|generation| exact_int(generation, "generation")).transpose()?,
         proxy: source.proxy.clone(),
         mechanism: source.mechanism.clone(),
         ca_installed: source.ca_installed,
@@ -108,9 +104,7 @@ pub fn network_traffic_state(
     })
 }
 
-pub fn network_traffic_inspector(
-    source: &NetworkTrafficInspector,
-) -> api::NetworkTrafficInspector {
+pub fn network_traffic_inspector(source: &NetworkTrafficInspector) -> api::NetworkTrafficInspector {
     api::NetworkTrafficInspector {
         endpoint: source.endpoint.clone(),
         target_id: source.target_id.clone(),
@@ -170,12 +164,10 @@ fn network_event(source: &NetworkEvent) -> TrailResult<api::NetworkEvent> {
         url: source.url.clone(),
         status: source.status,
         status_text: source.status_text.clone(),
-        headers: source.headers.as_ref().map(|headers| {
-            headers
-                .iter()
-                .map(|(name, value)| (name.clone(), value.clone()))
-                .collect()
-        }),
+        headers: source
+            .headers
+            .as_ref()
+            .map(|headers| headers.iter().map(|(name, value)| (name.clone(), value.clone())).collect()),
         body: source.body.as_ref().map(network_body_summary),
         timing: source.timing.as_ref().map(network_timing),
         failure_stage: source.failure_stage.map(failure_stage),

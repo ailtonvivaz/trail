@@ -5,11 +5,10 @@ use std::borrow::Cow;
 use trail_api as api;
 use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::{
-    AgentPerceptionProjector, ElementMatchKind, ElementWaitCondition, ElementWaitOutcome,
-    ElementWaitState, ElementWaitUntil, InputCompletionPolicy, InputCompletionPolicyFields,
-    ObservationReference, PerceptionSnapshot, ScreenStreamEpoch, ScrollDirection, ScrollOutcome,
-    ScrollRequest, ScrollResult, SynchronizationMode, SynchronizationResult,
-    SynchronizationSignal, SynchronizationTerminal, SynchronizationWaitRequest,
+    AgentPerceptionProjector, ElementMatchKind, ElementWaitCondition, ElementWaitOutcome, ElementWaitState,
+    ElementWaitUntil, InputCompletionPolicy, InputCompletionPolicyFields, ObservationReference, PerceptionSnapshot,
+    ScreenStreamEpoch, ScrollDirection, ScrollOutcome, ScrollRequest, ScrollResult, SynchronizationMode,
+    SynchronizationResult, SynchronizationSignal, SynchronizationTerminal, SynchronizationWaitRequest,
     VisualObservationReference, includes_semantic, includes_visual, synchronization_limits,
 };
 
@@ -17,9 +16,7 @@ use crate::core::errors::error_code;
 use crate::core::input::element_query;
 use crate::core::mapping::{clamped, exact_int, same_variants};
 use crate::core::metadata::metadata;
-use crate::core::perception::{
-    perception_role, perception_snapshot, screen_reader_expectation, screen_reader_state,
-};
+use crate::core::perception::{perception_role, perception_snapshot, screen_reader_expectation, screen_reader_state};
 use crate::core::screen::screen_rect;
 
 pub fn synchronization_wait_request(
@@ -28,28 +25,14 @@ pub fn synchronization_wait_request(
     SynchronizationWaitRequest::new(
         source.application_id.clone(),
         input_completion_policy(&source.policy)?,
-        source
-            .baseline
-            .as_ref()
-            .map(observation_reference)
-            .transpose()?,
-        source
-            .visual_baseline
-            .as_ref()
-            .map(visual_observation_reference)
-            .transpose()?,
-        source
-            .element
-            .as_ref()
-            .map(element_wait_condition)
-            .transpose()?,
+        source.baseline.as_ref().map(observation_reference).transpose()?,
+        source.visual_baseline.as_ref().map(visual_observation_reference).transpose()?,
+        source.element.as_ref().map(element_wait_condition).transpose()?,
     )
 }
 
 pub fn scroll_request(source: &api::ScrollRequest) -> TrailResult<ScrollRequest> {
-    let direction = source
-        .direction
-        .map_or(ScrollDirection::Auto, scroll_direction);
+    let direction = source.direction.map_or(ScrollDirection::Auto, scroll_direction);
     ScrollRequest::new(
         source.application_id.clone(),
         source.until.as_ref().map(element_wait_condition).transpose()?,
@@ -61,9 +44,7 @@ pub fn scroll_request(source: &api::ScrollRequest) -> TrailResult<ScrollRequest>
         }),
         source
             .timeout_ms
-            .map_or(ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS, |timeout| {
-                u64::try_from(timeout).unwrap_or(0)
-            }),
+            .map_or(ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS, |timeout| u64::try_from(timeout).unwrap_or(0)),
         source.expect_screen_reader.map(screen_reader_expectation),
     )
 }
@@ -83,23 +64,14 @@ pub fn scroll_response(
         terminal_snapshot: source
             .terminal_snapshot
             .as_deref()
-            .map(|snapshot| {
-                perception_snapshot(
-                    &projected(snapshot, perception_projection),
-                    correlation_id,
-                    version,
-                )
-            })
+            .map(|snapshot| perception_snapshot(&projected(snapshot, perception_projection), correlation_id, version))
             .transpose()?,
         screen_reader: source.screen_reader.as_ref().map(screen_reader_state),
         metadata: metadata(correlation_id, version),
     })
 }
 
-fn projected(
-    snapshot: &PerceptionSnapshot,
-    projection: api::PerceptionProjection,
-) -> Cow<'_, PerceptionSnapshot> {
+fn projected(snapshot: &PerceptionSnapshot, projection: api::PerceptionProjection) -> Cow<'_, PerceptionSnapshot> {
     if projection == api::PerceptionProjection::Agent {
         Cow::Owned(AgentPerceptionProjector::default().project(snapshot))
     } else {
@@ -132,14 +104,8 @@ same_variants!(fn wait_until_wire(ElementWaitUntil) -> api::ElementWaitUntil {
     Appears, Disappears, Actionable, HasText,
 });
 
-fn element_wait_condition(
-    source: &api::ElementWaitCondition,
-) -> TrailResult<ElementWaitCondition> {
-    ElementWaitCondition::new(
-        element_query(&source.query)?,
-        wait_until(source.until),
-        source.text.clone(),
-    )
+fn element_wait_condition(source: &api::ElementWaitCondition) -> TrailResult<ElementWaitCondition> {
+    ElementWaitCondition::new(element_query(&source.query)?, wait_until(source.until), source.text.clone())
 }
 
 pub fn synchronization_wait_response(
@@ -174,15 +140,9 @@ same_variants!(fn terminal_wire(SynchronizationTerminal) -> api::Synchronization
     Changed, Settled, Satisfied, TimedOut, Failed,
 });
 
-pub(crate) fn input_completion_policy(
-    source: &api::InputCompletionPolicy,
-) -> TrailResult<InputCompletionPolicy> {
-    let invalid = || {
-        TrailError::new(
-            TrailErrorCode::InvalidArgument,
-            "Synchronization timings must be zero or greater.",
-        )
-    };
+pub(crate) fn input_completion_policy(source: &api::InputCompletionPolicy) -> TrailResult<InputCompletionPolicy> {
+    let invalid =
+        || TrailError::new(TrailErrorCode::InvalidArgument, "Synchronization timings must be zero or greater.");
     let timeout = u64::try_from(source.timeout_milliseconds).map_err(|_| invalid())?;
     let poll = u64::try_from(source.poll_interval_milliseconds).map_err(|_| invalid())?;
     let quiet = u64::try_from(source.quiet_window_milliseconds).map_err(|_| invalid())?;
@@ -192,11 +152,7 @@ pub(crate) fn input_completion_policy(
     };
     InputCompletionPolicy::new(InputCompletionPolicyFields {
         mode: synchronization_mode(source.mode),
-        signal: Some(
-            source
-                .signal
-                .map_or(SynchronizationSignal::Semantic, synchronization_signal),
-        ),
+        signal: Some(source.signal.map_or(SynchronizationSignal::Semantic, synchronization_signal)),
         application_id: source.application_id.clone(),
         timeout_milliseconds: Some(timeout),
         poll_interval_milliseconds: Some(poll),
@@ -206,19 +162,14 @@ pub(crate) fn input_completion_policy(
 }
 
 fn observation_is_canonical(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn positive(value: i64) -> Option<u64> {
     u64::try_from(value).ok().filter(|value| *value > 0)
 }
 
-fn observation_reference(
-    source: &api::ObservationReference,
-) -> TrailResult<ObservationReference> {
+fn observation_reference(source: &api::ObservationReference) -> TrailResult<ObservationReference> {
     let (Some(generation), Ok(mutation_sequence), false, true) = (
         positive(source.generation),
         u64::try_from(source.mutation_sequence),
@@ -241,9 +192,7 @@ fn observation_reference(
     })
 }
 
-fn visual_observation_reference(
-    source: &api::VisualObservationReference,
-) -> TrailResult<VisualObservationReference> {
+fn visual_observation_reference(source: &api::VisualObservationReference) -> TrailResult<VisualObservationReference> {
     let (Some(generation), Ok(mutation_sequence), Some(epoch), Some(sequence), false, true) = (
         positive(source.generation),
         u64::try_from(source.mutation_sequence),
@@ -282,9 +231,7 @@ fn visual_observation_reference_wire(
     })
 }
 
-fn observation_reference_wire(
-    source: &ObservationReference,
-) -> TrailResult<api::ObservationReference> {
+fn observation_reference_wire(source: &ObservationReference) -> TrailResult<api::ObservationReference> {
     Ok(api::ObservationReference {
         snapshot_id: source.snapshot_id.clone(),
         device_id: source.device_id.as_str().to_owned(),
@@ -306,11 +253,9 @@ fn evidence_matches_signal(source: &SynchronizationResult) -> bool {
         return source.element.is_some() || source.observation_count == 0;
     }
     source.terminal == SynchronizationTerminal::Failed
-        || ((!includes_semantic(source.signal)
-            || (source.baseline.is_some() && source.terminal_snapshot.is_some()))
+        || ((!includes_semantic(source.signal) || (source.baseline.is_some() && source.terminal_snapshot.is_some()))
             && (!includes_visual(source.signal)
-                || (source.visual_baseline.is_some()
-                    && source.terminal_visual_observation.is_some())))
+                || (source.visual_baseline.is_some() && source.terminal_visual_observation.is_some())))
 }
 
 pub(crate) fn synchronization_result(
@@ -331,27 +276,13 @@ pub(crate) fn synchronization_result(
         terminal: terminal_wire(source.terminal),
         changed: source.changed,
         observation_count: clamped(source.observation_count),
-        baseline: source
-            .baseline
-            .as_ref()
-            .map(observation_reference_wire)
-            .transpose()?,
+        baseline: source.baseline.as_ref().map(observation_reference_wire).transpose()?,
         terminal_snapshot: source
             .terminal_snapshot
             .as_deref()
-            .map(|snapshot| {
-                perception_snapshot(
-                    &projected(snapshot, perception_projection),
-                    correlation_id,
-                    version,
-                )
-            })
+            .map(|snapshot| perception_snapshot(&projected(snapshot, perception_projection), correlation_id, version))
             .transpose()?,
-        visual_baseline: source
-            .visual_baseline
-            .as_ref()
-            .map(visual_observation_reference_wire)
-            .transpose()?,
+        visual_baseline: source.visual_baseline.as_ref().map(visual_observation_reference_wire).transpose()?,
         terminal_visual_observation: source
             .terminal_visual_observation
             .as_ref()
@@ -368,10 +299,7 @@ pub(crate) fn synchronization_result(
                 .settle_nanoseconds
                 .map(|value| exact_int(value, "settleNanoseconds"))
                 .transpose()?,
-            total_nanoseconds: exact_int(
-                source.timing.total_nanoseconds,
-                "synchronizationTotalNanoseconds",
-            )?,
+            total_nanoseconds: exact_int(source.timing.total_nanoseconds, "synchronizationTotalNanoseconds")?,
         },
         failure_code: source.failure_code.map(error_code),
         element: source.element.as_ref().map(element_wait_outcome),
@@ -391,19 +319,16 @@ fn element_wait_outcome(source: &ElementWaitOutcome) -> api::ElementWaitOutcome 
         matched_by: source.matched_by.map(element_match_kind),
         text_matched_by: source.text_matched_by.map(element_match_kind),
         candidate_count: clamped(source.candidate_count),
-        element: source
-            .element
-            .as_ref()
-            .map(|element| api::ElementWaitElement {
-                accessibility_identifier: element.accessibility_identifier.clone(),
-                label: element.label.clone(),
-                title: element.title.clone(),
-                value: element.value.clone(),
-                role: element.role.map(perception_role),
-                frame_in_screen_points: element.frame_in_screen_points.map(screen_rect),
-                enabled: element.enabled,
-                on_screen: element.on_screen,
-            }),
+        element: source.element.as_ref().map(|element| api::ElementWaitElement {
+            accessibility_identifier: element.accessibility_identifier.clone(),
+            label: element.label.clone(),
+            title: element.title.clone(),
+            value: element.value.clone(),
+            role: element.role.map(perception_role),
+            frame_in_screen_points: element.frame_in_screen_points.map(screen_rect),
+            enabled: element.enabled,
+            on_screen: element.on_screen,
+        }),
         covered_by: source.covered_by.clone(),
         system_owner: source.system_owner.clone(),
     }

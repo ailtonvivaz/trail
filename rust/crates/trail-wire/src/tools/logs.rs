@@ -3,8 +3,7 @@
 use trail_api as api;
 use trail_base::TrailResult;
 use trail_diagnostics::{
-    JavaScriptLogDetail, JavaScriptStackFrame, LogBackfillResult, LogBackfillScope, LogEntry,
-    LogSeverity, LogSource,
+    JavaScriptLogDetail, JavaScriptStackFrame, LogBackfillResult, LogBackfillScope, LogEntry, LogSeverity, LogSource,
 };
 
 use crate::core::{diagnostic, exact_int, metadata, wire_date};
