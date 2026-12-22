@@ -24,6 +24,7 @@ trail-device.workspace = true
 trail-host.workspace = true
 trail-logging.workspace = true
 trail-runtime.workspace = true
+trail-screen-recording.workspace = true
 trail-session.workspace = true
 trail-stream.workspace = true
 uuid.workspace = true

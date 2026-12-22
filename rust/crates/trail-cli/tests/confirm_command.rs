@@ -5,7 +5,7 @@ mod support;
 
 use async_trait::async_trait;
 use support::{Harness, parsed, run};
-use trail_cli::environment::{DaemonEnvironment, LocationEnvironment};
+use trail_cli::environment::DaemonEnvironment;
 use trail_client::{TrailCallConfirmation, TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{
     LocationCoordinates, LocationMutation, LocationMutationResult, LocationPlace, ResponseMetadata,
@@ -25,12 +25,10 @@ impl Fake {
 }
 
 command_environment!(Fake);
-unused_families!(Fake: ApplicationEnvironment, NetworkEnvironment, ObservationEnvironment, ScreenReaderEnvironment, RegionalEnvironment, DevicePairingEnvironment, ScenarioEnvironment, BatchEnvironment, UpdateEnvironment);
-
-impl DaemonEnvironment for Fake {}
+unused_families!(Fake: LocationEnvironment, ApplicationEnvironment, NetworkEnvironment, ObservationEnvironment, ScreenReaderEnvironment, RegionalEnvironment, DevicePairingEnvironment, ScenarioEnvironment, BatchEnvironment, UpdateEnvironment);
 
 #[async_trait]
-impl LocationEnvironment for Fake {
+impl DaemonEnvironment for Fake {
     async fn set_location(
         &self,
         device_id: &str,

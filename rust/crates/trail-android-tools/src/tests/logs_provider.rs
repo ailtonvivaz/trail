@@ -330,3 +330,50 @@ async fn an_overflow_the_reader_missed_is_never_silent() {
         .collect();
     assert_eq!(messages, (0..limit).map(|line| format!("line {line}")).collect::<Vec<_>>());
 }
+
+#[tokio::test]
+async fn a_boot_swap_ends_a_follow_with_device_changed_and_closes_its_source() {
+    let adb = FakeAdb::new();
+    adb.boot_identities(&[BOOT, OTHER_BOOT]);
+    let follower = Arc::new(FakeFollower { stays_open: true, ..Default::default() });
+    let session = Session::open().await;
+    let mut subscription =
+        following(adb, follower.clone()).follow_logs(&follow(None), &session.context()).await.unwrap();
+
+    let error = subscription.events.next().await.unwrap().unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::DeviceChanged);
+    assert!(error.retryable);
+    assert_eq!(error.detail_value("actualBootIdentity"), Some(OTHER_BOOT));
+    // The source is closed before the error reaches the consumer.
+    assert_eq!(*follower.closes.count.lock().unwrap(), 1);
+    subscription.close().await;
+    assert_eq!(*follower.closes.count.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn the_follow_boot_fence_reads_the_instance_again_only_on_a_device_list_change() {
+    let boot_read = on_device(&["shell", "cat", "/proc/sys/kernel/random/boot_id"]);
+    let adb = FakeAdb::new();
+    // The resolver read for the instance, the fence's first confirmation, then the swap.
+    adb.boot_identities(&[BOOT, BOOT, OTHER_BOOT]);
+    let follower = Arc::new(FakeFollower { stays_open: true, ..Default::default() });
+    let (changed, changes) = event_stream::<()>(Buffering::Unbounded);
+    let changes = Mutex::new(Some(changes));
+    let mut provider = following(adb.clone(), follower);
+    provider.device_changes = Arc::new(move || changes.lock().unwrap().take().unwrap());
+    let session = Session::open().await;
+    let mut subscription = provider.follow_logs(&follow(None), &session.context()).await.unwrap();
+
+    while adb.count(&boot_read) < 2 {
+        tokio::task::yield_now().await;
+    }
+    assert!(subscription.events.try_next().is_none());
+    assert_eq!(adb.count(&boot_read), 2);
+
+    changed.send(());
+    let error = subscription.events.next().await.unwrap().unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::DeviceChanged);
+    subscription.close().await;
+}

@@ -20,17 +20,26 @@ use crate::tool::Tool;
 pub type ToolArguments = Map<String, Value>;
 pub type ToolAnswer = Result<CallToolResult, ToolFailure>;
 
+/// Reads a variable of the server's environment.
+pub type Environment = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct ToolContext {
     pub client: Arc<dyn TrailMcpClient>,
     /// The device the environment of the server names (`TRAIL_DEVICE`).
     pub environment_device_id: Option<String>,
     pub observations: Arc<ObservationMemory>,
+    pub environment: Environment,
 }
 
 impl ToolContext {
     pub fn new(client: Arc<dyn TrailMcpClient>, environment_device_id: Option<String>) -> Self {
-        Self { client, environment_device_id, observations: Arc::default() }
+        Self {
+            client,
+            environment_device_id,
+            observations: Arc::default(),
+            environment: Arc::new(|name| std::env::var(name).ok()),
+        }
     }
 
     /// The device a call acts on: the one it names, the environment's, or the one this session uses.

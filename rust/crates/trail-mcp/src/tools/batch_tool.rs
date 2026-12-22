@@ -117,7 +117,7 @@ struct RunArguments {
 async fn run_steps(context: ToolContext, arguments: ToolArguments, last: LastBatch) -> ToolAnswer {
     let arguments: RunArguments = decode(arguments, &["deviceId", "steps", "format"])?;
     let steps = arguments.steps.into_iter().map(step).collect::<Result<Vec<_>, _>>()?;
-    let secrets = TrailActionBatchVariables::resolve(&steps, &BTreeMap::new(), &|name| std::env::var(name).ok())?;
+    let secrets = TrailActionBatchVariables::resolve(&steps, &BTreeMap::new(), &|name| (context.environment)(name))?;
     let device = context.device(arguments.device_id.as_deref())?;
     let batch = uuid::Uuid::new_v4().to_string();
     last.set(&batch);

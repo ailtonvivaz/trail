@@ -229,3 +229,6 @@ impl AndroidMockLocationConnection for AndroidDeviceSessionConnection {
         .await
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -525,3 +525,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
         Ok(ScreenReaderCommandProviderPayload { path, cursor, utterances, effect: Some(effect) })
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/screen_reader_provider.rs"]
+mod tests;

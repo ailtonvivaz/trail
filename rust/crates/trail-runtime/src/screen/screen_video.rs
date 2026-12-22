@@ -62,7 +62,7 @@ impl ScreenVideoRequest {
 /// pictures so far are closed and readable, its timeline (and sound file) still take what comes.
 /// The provider that handed it over takes it back in `ScreenVideoRequest::continuing`.
 #[async_trait]
-pub trait ScreenVideoContinuation: Send + Sync {
+pub trait ScreenVideoContinuation: std::any::Any + Send + Sync {
     fn timeline(&self) -> Arc<ScreenVideoTimeline>;
 
     /// Where the pictures recorded so far end, in nanoseconds from the video's start.

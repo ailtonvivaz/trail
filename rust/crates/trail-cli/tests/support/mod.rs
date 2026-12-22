@@ -85,6 +85,7 @@ pub fn parsed(arguments: &[&str]) -> Result<String, trail_args::Exit> {
 
 /// The process part of `CommandEnvironment` for a fake that holds a `harness: Harness`. The fake
 /// answers every family itself: the ones its suite leaves alone come from `unused_families!`.
+#[allow(unused_macros)] // Not every test binary has a fake.
 macro_rules! command_environment {
     ($fake:ty) => {
         #[async_trait::async_trait]
@@ -196,6 +197,7 @@ macro_rules! command_environment {
 }
 
 /// Implements the named families with no operation: each answers that it is unconfigured.
+#[allow(unused_macros)] // Not every test binary has a fake.
 macro_rules! unused_families {
     ($fake:ty: $($family:ident),+ $(,)?) => {
         $(impl trail_cli::environment::$family for $fake {})+

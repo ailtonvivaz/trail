@@ -558,3 +558,6 @@ fn observation_of<'a>(
 ) -> Option<&'a AndroidPhysicalDeviceObservation> {
     devices.iter().find(|device| device.device_id == *device_id)
 }
+
+#[cfg(test)]
+mod tests;

@@ -604,3 +604,6 @@ fn value<'a>(marker: &str, output: &'a str) -> Option<&'a str> {
     let value = output.lines().find_map(|line| line.strip_prefix(marker))?.trim();
     (!value.is_empty()).then_some(value)
 }
+
+#[cfg(test)]
+mod tests;

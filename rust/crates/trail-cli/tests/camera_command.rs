@@ -6,7 +6,7 @@ mod support;
 use async_trait::async_trait;
 use support::{Harness, locked, run};
 use trail_api as api;
-use trail_base::TrailErrorDetail;
+use trail_client_models::TrailErrorDetail;
 use trail_cli::environment::DaemonEnvironment;
 use trail_client::TrailClientResult;
 use trail_client_models::{

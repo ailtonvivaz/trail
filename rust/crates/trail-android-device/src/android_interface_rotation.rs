@@ -198,3 +198,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "android_interface_rotation/lock_tests.rs"]
+mod lock_tests;

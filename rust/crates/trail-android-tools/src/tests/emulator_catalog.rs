@@ -1,6 +1,9 @@
 //! The provider's identity and what its catalog says.
 
-use trail_base::DeviceNamespace;
+use std::sync::Arc;
+
+use trail_android_runner::AndroidRunnerClipboardToolsConnection;
+use trail_base::{DeviceNamespace, TrailErrorCode};
 use trail_tools::{ToolCapabilityId, ToolCapabilityStatus, ToolProvider};
 
 use super::support::{Session, provider_without_sdk, toolbox};
@@ -35,16 +38,19 @@ async fn the_catalog_lists_only_the_served_capabilities_and_probes_the_runner() 
     let report = toolbox.capabilities(session.handle.access()).await.unwrap();
 
     assert_eq!(report.provider_id, "android-emulator-tools");
+    assert_eq!(report.device_id, *session.handle.access().device_id());
+    assert_eq!(report.session_id, session.handle.access().session_id());
+    assert_eq!(report.generation, session.handle.access().generation());
     let listed: Vec<_> = report.capabilities.iter().map(|capability| (capability.id, capability.status)).collect();
     use ToolCapabilityId::{
         Accessibility, AppData, Biometrics, Camera, Clipboard, Location, Logs, Network, Performance, Permissions,
         Regional, ScreenReader,
     };
-    use ToolCapabilityStatus::{Degraded, Ready, Unavailable};
+    use ToolCapabilityStatus::{Ready, Unavailable};
     assert_eq!(
         listed,
         [
-            (Accessibility, Degraded),
+            (Accessibility, Unavailable),
             (AppData, Unavailable),
             (Biometrics, Unavailable),
             (Camera, Unavailable),
@@ -58,4 +64,28 @@ async fn the_catalog_lists_only_the_served_capabilities_and_probes_the_runner() 
             (ScreenReader, Unavailable),
         ]
     );
+}
+
+trait MissingCapability: Send + Sync {}
+
+#[tokio::test]
+async fn borrowing_the_platform_connection_needs_the_live_lease_and_an_offered_capability() {
+    let session = Session::open().await;
+    let access = session.handle.access();
+    let borrow = |connection: Arc<dyn AndroidRunnerClipboardToolsConnection>| async move {
+        connection.read_clipboard().await
+    };
+
+    let value = access.with_platform_connection(borrow).await.unwrap();
+    assert_eq!(value, "seed");
+
+    let missing = access
+        .with_platform_connection(|_connection: Arc<dyn MissingCapability>| async move { Ok(()) })
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, TrailErrorCode::CapabilityUnavailable);
+
+    session.handle.close();
+    let released = access.with_platform_connection(borrow).await.unwrap_err();
+    assert_eq!(released.code, TrailErrorCode::SessionStale);
 }

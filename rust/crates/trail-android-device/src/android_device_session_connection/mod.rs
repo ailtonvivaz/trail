@@ -28,7 +28,7 @@ use trail_android_runner::{
     AndroidRunnerPush, AndroidRunnerPushConnection, AndroidRunnerSessionCapabilityConnection,
     AndroidRunnerSessionCleanup,
 };
-use trail_android_stream::{AndroidScrcpyUhidChannels, AndroidScreenStreamHubbing};
+use trail_android_stream::{AndroidScrcpyUhidChannels, AndroidScreenStreamHubbing, AndroidScreenVideoRecording};
 use trail_base::{
     Buffering, Capabilities, CapabilityRequest, ChangeSignal, DeviceId, EventSender, EventStream, OwnedTask,
     SharedClock, TrailError, TrailErrorCode, TrailResult, capability_of, event_stream,
@@ -41,10 +41,12 @@ use trail_device::{
 use trail_logging::LogValue;
 use trail_runtime::{
     CleanupFailure, DevicePhysicalOrientation, DeviceSessionConnection, HardwareButton, PerceptionOutputConnection,
-    PerceptionRequest, PlatformPerceptionObservation, PlatformScreenshot, PlatformVisualObservationSubscription,
-    ScreenGeometry, ScreenOutputConnection, SessionConnectionContext, SessionContextBindingConnection,
+    PerceptionRequest, PlatformPerceptionObservation, PlatformScreenVideoRecording, PlatformScreenshot,
+    PlatformVisualObservationSubscription, ScreenGeometry, ScreenOutputConnection, ScreenVideoConnection,
+    ScreenVideoRequest, ScreenVideoSoundUnavailableReason, SessionConnectionContext, SessionContextBindingConnection,
     SessionTeardownReport, VisualOutputConnection,
 };
+use trail_screen_recording::{ScreenVideoSoundTrack, UnavailableScreenVideoSound};
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
 
 pub use mock_location::AndroidMockLocationConnection;
@@ -225,7 +227,8 @@ impl State {
 /// the screen stays usable: geometry is read over adb, touches go through scrcpy's control socket
 /// and keys through adb.
 ///
-/// It does not record screen video: the writer of the media files is Apple's.
+/// Screen video is the mirror's own H.264 written into MP4. It has no sound: encoding it takes a
+/// platform encoder this daemon does not have, and the video says it is unavailable.
 pub struct AndroidDeviceSessionConnection {
     this: Weak<Self>,
     cleanup: Arc<AndroidRunnerSessionCleanup>,
@@ -931,6 +934,33 @@ impl AndroidDeviceSessionConnection {
         command
     }
 
+    /// Why a video asked for sound has none. A device's sound takes Android 13 or later, which
+    /// keeps playing it while it is captured; past that, what is missing is the capture itself.
+    async fn unavailable_sound(&self) -> Arc<dyn ScreenVideoSoundTrack> {
+        const MINIMUM_SDK_LEVEL: u32 = 33;
+        let command = self.adb_shell(["getprop", "ro.build.version.sdk"], 4 * 1_024);
+        let level = match self.command_runner.run(command, Duration::from_secs(5)).await {
+            Ok(result) if result.termination.succeeded() => result.standard_output.trim().parse::<u32>().ok(),
+            Ok(_) => None,
+            Err(error) => {
+                LOG.debug(
+                    "android_audio_sdk_level_failed",
+                    &[("serial", private(&self.serial)), ("error", LogValue::error(&error))],
+                );
+                None
+            }
+        };
+        let reason = match level {
+            Some(level) if level < MINIMUM_SDK_LEVEL => ScreenVideoSoundUnavailableReason::Android12OrEarlier,
+            _ => ScreenVideoSoundUnavailableReason::CaptureFailed,
+        };
+        LOG.debug(
+            "android_audio_unavailable",
+            &[("serial", private(&self.serial)), ("reason", LogValue::public(reason.as_str()))],
+        );
+        Arc::new(UnavailableScreenVideoSound(reason))
+    }
+
     /// A bounded adb round trip: what a Session without its Runner yet stands on.
     async fn ping_host(&self) -> TrailResult<()> {
         let command = self.adb_shell(["getprop", "sys.boot_completed"], 4 * 1_024);
@@ -961,6 +991,7 @@ impl Capabilities for AndroidDeviceSessionConnection {
             .offer::<dyn DeviceRotationLockConnection>(|| self.clone())
             .offer::<dyn DeviceRotationLockChangeObserving>(|| self.clone())
             .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
+            .offer::<dyn ScreenVideoConnection>(|| self.clone())
             .offer::<dyn VisualOutputConnection>(|| self.clone())
             .offer::<dyn ProtectedScreenConnection>(|| self.clone())
             .offer::<dyn DeviceLockConnection>(|| self.clone())
@@ -1094,6 +1125,32 @@ impl ScreenStreamOutputConnection for AndroidDeviceSessionConnection {
 }
 
 #[async_trait]
+impl ScreenVideoConnection for AndroidDeviceSessionConnection {
+    async fn start_screen_video(
+        &self,
+        request: ScreenVideoRequest,
+    ) -> TrailResult<Arc<dyn PlatformScreenVideoRecording>> {
+        let _admission = self.admit_operation()?;
+        let stream_hub = self.stream_hub()?;
+        let geometry = self.reporting_disconnection(self.current_geometry()).await?;
+        let subscription = AndroidScreenVideoRecording::open_subscription(stream_hub.as_ref(), geometry)?;
+        let sound = match request.sound {
+            true => Some(self.unavailable_sound().await),
+            false => None,
+        };
+        let recorder = self
+            .reporting_disconnection(AndroidScreenVideoRecording::start_recorder(
+                request,
+                subscription,
+                self.clock.clone(),
+                sound,
+            ))
+            .await?;
+        Ok(recorder)
+    }
+}
+
+#[async_trait]
 impl VisualOutputConnection for AndroidDeviceSessionConnection {
     async fn open_visual_observation(&self) -> TrailResult<Box<dyn PlatformVisualObservationSubscription>> {
         let _admission = self.admit_operation()?;
@@ -1119,3 +1176,6 @@ impl ScreenGeometryChangeObserving for AndroidDeviceSessionConnection {
         self.screen_content_changes().await
     }
 }
+
+#[cfg(test)]
+mod tests;

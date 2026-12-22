@@ -16,6 +16,7 @@ trail-base.workspace = true
 trail-host.workspace = true
 trail-logging.workspace = true
 trail-runtime.workspace = true
+trail-screen-recording.workspace = true
 trail-stream.workspace = true
 async-trait.workspace = true
 thiserror.workspace = true

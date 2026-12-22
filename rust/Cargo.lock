@@ -3598,6 +3598,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-runtime",
+ "trail-screen-recording",
  "trail-session",
  "trail-stream",
  "uuid",
@@ -3627,6 +3628,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-runtime",
+ "trail-screen-recording",
  "trail-session",
  "trail-stream",
  "uuid",
@@ -3708,6 +3710,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-runtime",
+ "trail-screen-recording",
  "trail-stream",
  "unicode-segmentation",
 ]
@@ -4314,6 +4317,21 @@ dependencies = [
  "trail-logging",
  "unicode-normalization",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "trail-screen-recording"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "trail-base",
+ "trail-logging",
+ "trail-runtime",
+ "trail-stream",
 ]
 
 [[package]]

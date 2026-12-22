@@ -154,12 +154,6 @@ impl AndroidBoundedScreenStreamMailbox {
         }
     }
 
-    /// Whether a consumer is parked in `next`; a seam for deterministic tests.
-    #[cfg(test)]
-    pub(crate) fn has_pending_consumer(&self) -> bool {
-        self.lock().waiter.as_ref().is_some_and(|waiter| !waiter.is_closed())
-    }
-
     pub fn finish(&self, terminal: Option<ScreenStreamTerminal>) {
         let mut state = self.lock();
         if state.cancelled {

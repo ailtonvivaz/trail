@@ -1,4 +1,8 @@
+mod accessibility_settings;
+mod accessibility_tool_provider;
+mod app_data_change_watcher;
 mod app_data_parsers;
+mod app_data_provider;
 mod biometrics_provider;
 mod boot_fence;
 mod camera_geometry;

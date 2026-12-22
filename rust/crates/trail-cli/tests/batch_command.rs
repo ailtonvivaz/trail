@@ -81,7 +81,7 @@ fn result(verdict: TrailActionBatchVerdict, batch_id: &str) -> TrailActionBatchR
         batch_id: batch_id.to_owned(),
         device_id: "ios:one".to_owned(),
         verdict,
-        started_at: Timestamp::from_unix_seconds(1_800_000_000),
+        started_at: Timestamp::from_unix_seconds(1_800_000_000).unwrap(),
         finished_at: None,
         stopped_at: (!passed).then_some(1),
         steps: vec![

@@ -241,7 +241,10 @@ impl Fixture {
 
     async fn apply_to(&self, selection: MicrophoneSelection, sink: mpsc::UnboundedSender<Event>) -> TrailResult<()> {
         let channel: Arc<dyn AndroidMicrophoneChannel> = self.channel.clone();
-        let on_event = Arc::new(move |event| drop(sink.send(event)));
+        let on_event = Arc::new(move |event| {
+            // The receiver is gone once the test has what it wanted.
+            let _ = sink.send(event);
+        });
         self.provider
             .apply(&selection, &self.device_id, APP, async { Ok(channel) }, &CancellationToken::new(), on_event)
             .await

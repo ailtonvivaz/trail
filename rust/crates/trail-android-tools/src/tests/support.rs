@@ -160,7 +160,7 @@ impl AndroidCameraEmulatorLocating for FakeLocator {
     }
 }
 
-fn configuration() -> AndroidEmulatorConfiguration {
+pub(super) fn configuration() -> AndroidEmulatorConfiguration {
     let directory = std::env::temp_dir().join("trail-tools-tests");
     AndroidEmulatorConfiguration::new(&directory, &directory, &directory)
 }
@@ -280,7 +280,7 @@ impl DeviceSessionConnection for FakeConnection {
 
 struct FakeAdapter {
     device: DeviceDescriptor,
-    runner: Arc<FakeRunner>,
+    connection: Arc<dyn DeviceSessionConnection>,
 }
 
 impl Capabilities for FakeAdapter {}
@@ -312,7 +312,7 @@ impl SessionAdapter for FakeAdapter {
         _token: &GenerationToken,
         _policy: &RuntimePolicy,
     ) -> Result<Arc<dyn DeviceSessionConnection>, SessionSetupFailure> {
-        Ok(Arc::new(FakeConnection(self.runner.clone())))
+        Ok(self.connection.clone())
     }
 
     async fn recover_session_absence(&self, _device_id: &DeviceId) -> SessionTeardownReport {
@@ -338,13 +338,22 @@ impl Session {
     }
 
     pub(super) async fn open_with(runner: FakeRunner) -> Self {
+        let runner = Arc::new(runner);
+        Self::open_over(Arc::new(FakeConnection(runner.clone())), runner).await
+    }
+
+    /// A Session over a test's own connection; `runner` then serves nothing.
+    pub(super) async fn open_connection(connection: Arc<dyn DeviceSessionConnection>) -> Self {
+        Self::open_over(connection, Arc::default()).await
+    }
+
+    async fn open_over(connection: Arc<dyn DeviceSessionConnection>, runner: Arc<FakeRunner>) -> Self {
         let device_id = DeviceId::new(DeviceNamespace::AndroidEmulator, AVD).unwrap();
         let mut init =
             DeviceDescriptorInit::new(device_id.clone(), "Pixel 9", "Android 16", DeviceObservedState::Started, 1);
         init.boot_identity = Some(BOOT.to_owned());
         init.session_readiness = SessionReadiness::Ready;
-        let runner = Arc::new(runner);
-        let adapter = FakeAdapter { device: DeviceDescriptor::new(init).unwrap(), runner: runner.clone() };
+        let adapter = FakeAdapter { device: DeviceDescriptor::new(init).unwrap(), connection };
         let runtime = RuntimeCoordinator::new(RuntimeCoordinatorConfiguration::new(
             "android-tools-tests",
             vec![Arc::new(adapter)],

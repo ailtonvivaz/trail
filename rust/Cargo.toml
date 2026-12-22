@@ -54,6 +54,7 @@ trail-daemon-application = { path = "crates/trail-daemon-application" }
 trail-daemon-operations = { path = "crates/trail-daemon-operations" }
 trail-daemon-runtime = { path = "crates/trail-daemon-runtime" }
 trail-videotoolbox = { path = "crates/trail-videotoolbox" }
+trail-screen-recording = { path = "crates/trail-screen-recording" }
 async-trait = "0.1"
 base64 = "0.22"
 futures-core = "0.3"

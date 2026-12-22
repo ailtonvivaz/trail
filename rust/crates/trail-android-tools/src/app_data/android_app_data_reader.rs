@@ -429,3 +429,7 @@ impl AndroidAppDataReader {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/app_data_reader.rs"]
+mod tests;

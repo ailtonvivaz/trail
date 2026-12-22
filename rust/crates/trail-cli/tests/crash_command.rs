@@ -6,7 +6,7 @@ mod support;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use support::{Harness, locked, run};
+use support::{Harness, locked, parsed, run};
 use trail_cli::environment::DaemonEnvironment;
 use trail_client::TrailClientResult;
 use trail_client_models::{
@@ -39,7 +39,7 @@ impl DaemonEnvironment for Fake {
                 kind: CrashKind::SwiftFatal,
                 completeness: CrashCompleteness::Provisional,
                 pending_reason: Some(CrashPendingReason::AwaitingSystemReport),
-                occurred_at: Timestamp::from_unix_seconds(1_800_000_000),
+                occurred_at: Timestamp::from_unix_seconds(1_800_000_000).unwrap(),
                 exception: None,
                 message: Some("Fatal error: boom".to_owned()),
                 application: None,
@@ -65,4 +65,21 @@ async fn crash_list_sends_the_filters_and_prints_each_crashs_own_words() {
     for expected in ["01JCRASH000000000000000000", "Fatal error: boom", "awaiting_system_report"] {
         assert!(output.contains(expected), "{expected}: {output}");
     }
+}
+
+#[test]
+fn crash_show_takes_full_and_a_wait() {
+    let show = parsed(&["crash", "show", "01J", "--full", "--wait", "20"]).unwrap();
+    assert!(show.starts_with("CrashShowCommand {"), "{show}");
+    assert!(show.contains("full: true") && show.contains("wait: Some(20)"), "{show}");
+}
+
+#[test]
+fn since_takes_a_duration_or_an_iso_8601_instant() {
+    let now = Timestamp::from_unix_seconds(1_800_000_000).unwrap();
+    let at = |seconds| Timestamp::from_unix_seconds(seconds).unwrap();
+    assert_eq!(CrashListQuery::since_parsing("10m", now.0).unwrap(), at(1_800_000_000 - 600));
+    assert_eq!(CrashListQuery::since_parsing("2h", now.0).unwrap(), at(1_800_000_000 - 7_200));
+    assert_eq!(CrashListQuery::since_parsing("2027-01-15T08:00:00Z", now.0).unwrap(), at(1_800_000_000));
+    assert!(CrashListQuery::since_parsing("yesterday", now.0).is_err());
 }

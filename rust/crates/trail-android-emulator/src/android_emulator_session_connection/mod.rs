@@ -31,7 +31,7 @@ use trail_android_runner::{
     AndroidRunnerScreenReaderEvents, AndroidRunnerSessionCapabilityConnection, AndroidRunnerSessionCleanup,
     with_android_runner_timeout,
 };
-use trail_android_stream::AndroidScreenStreamHubbing;
+use trail_android_stream::{AndroidScreenStreamHubbing, AndroidScreenVideoRecording};
 use trail_application::{
     ApplicationConnection, ApplicationContextConnection, ApplicationContextObservationStream, ApplicationDetails,
     ApplicationIcon, ApplicationLaunchOptions, InstalledApplication,
@@ -54,10 +54,11 @@ use trail_runtime::{
     ElementGrounding, HardwareButton, HardwareButtonPhase, InputConnection, InteractivePointerContact,
     InteractivePointerEvent, InteractivePointerPhase, NormalizedPoint, PerceptionOutputConnection, PerceptionRequest,
     PerformedTouch, PhysicalInputAction, PlatformActionResult, PlatformDeviceFrame, PlatformInputAction,
-    PlatformInputActionRequest, PlatformPerceptionObservation, PlatformScreenshot,
-    PlatformVisualObservationSubscription, ScreenGeometry, ScreenOutputConnection, SessionTeardownReport,
-    VisualOutputConnection,
+    PlatformInputActionRequest, PlatformPerceptionObservation, PlatformScreenVideoRecording, PlatformScreenshot,
+    PlatformVisualObservationSubscription, ScreenGeometry, ScreenOutputConnection, ScreenVideoConnection,
+    ScreenVideoRequest, ScreenVideoSoundUnavailableReason, SessionTeardownReport, VisualOutputConnection,
 };
+use trail_screen_recording::{ScreenVideoSoundTrack, UnavailableScreenVideoSound};
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
 
 use crate::android_device_frame_resolver::{AndroidAVDDeviceFrameResolver, AndroidDeviceFrameResolving};
@@ -1704,6 +1705,7 @@ impl Capabilities for AndroidEmulatorSessionConnection {
             .offer::<dyn PerceptionOutputConnection>(|| self.clone())
             .offer::<dyn InputConnection>(|| self.clone())
             .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
+            .offer::<dyn ScreenVideoConnection>(|| self.clone())
             .offer::<dyn VisualOutputConnection>(|| self.clone())
             .offer::<dyn AndroidRunnerAccessibilityToolsConnection>(|| self.clone())
             .offer::<dyn AndroidRunnerClipboardToolsConnection>(|| self.clone())
@@ -1835,6 +1837,29 @@ impl InputConnection for AndroidEmulatorSessionConnection {
 impl ScreenStreamOutputConnection for AndroidEmulatorSessionConnection {
     async fn open_screen_stream(&self) -> TrailResult<Arc<dyn PlatformScreenStreamSubscription>> {
         self.screen_stream().await
+    }
+}
+
+/// The video is the mirror's own H.264 (the Emulator's frames, encoded once, upright) written into
+/// MP4. It has no sound: encoding it takes a platform encoder this daemon does not have, and the
+/// video says it is unavailable.
+#[async_trait]
+impl ScreenVideoConnection for AndroidEmulatorSessionConnection {
+    async fn start_screen_video(
+        &self,
+        request: ScreenVideoRequest,
+    ) -> TrailResult<Arc<dyn PlatformScreenVideoRecording>> {
+        let _admission = self.admit_operation()?;
+        let Some(stream_hub) = self.stream_hub.clone() else { return Err(Self::stream_capability_unavailable()) };
+        let geometry = self.current_geometry().await?;
+        let subscription = AndroidScreenVideoRecording::open_subscription(stream_hub.as_ref(), geometry)?;
+        let sound = request.sound.then(|| {
+            let reason = ScreenVideoSoundUnavailableReason::CaptureFailed;
+            Arc::new(UnavailableScreenVideoSound(reason)) as Arc<dyn ScreenVideoSoundTrack>
+        });
+        let recorder =
+            AndroidScreenVideoRecording::start_recorder(request, subscription, self.clock.clone(), sound).await?;
+        Ok(recorder)
     }
 }
 
