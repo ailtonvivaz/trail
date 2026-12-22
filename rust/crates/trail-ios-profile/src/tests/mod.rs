@@ -1,0 +1,15 @@
+mod app_binary_and_entitlements;
+mod app_feature_inference;
+mod apple_widget_meter;
+mod feature_catalog;
+mod feature_gate;
+mod home_layout_store;
+mod launchd_control;
+mod override_store;
+mod poster_gallery_reaper;
+mod process_sampler;
+mod profile_reconciler;
+mod runtime_inventory;
+mod slim_journal;
+mod slim_service;
+mod support;
