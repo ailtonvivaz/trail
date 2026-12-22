@@ -187,11 +187,14 @@ async fn a_client_that_leaves_while_its_stream_opens_leaves_nothing_behind() {
     });
     barrier.wait_for_arrivals(1).await;
     assert!(fixture.application.terminate_pending_screen_stream_open("leaving"));
+    // The device is still opening the stream: it runs to its end and is closed when it arrives.
+    assert_eq!(fixture.subscription.cancel_count(), 0);
+    barrier.open();
     let ended = opening.await.unwrap().unwrap_err();
     assert_eq!(ended.message, "The daemon stopped admission while opening the screen stream.");
+    assert_eq!(fixture.subscription.cancel_count(), 1);
     assert!(!fixture.application.terminate_pending_screen_stream_open("leaving"));
 
-    barrier.open();
     let session = fixture.session();
     assert_eq!((session.refcount, session.owners.len()), (0, 0));
     fixture.open("leaving", false).await.unwrap().close(SessionHoldReleaseReason::Disconnected).await;
