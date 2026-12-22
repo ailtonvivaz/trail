@@ -503,14 +503,12 @@ impl SessionSlot {
             absence_proven: true,
             cleanup_failures: Vec::new(),
         };
+        // The adapter's calls run to their end: a creation asked to stop finds out between them,
+        // and a connection it made meanwhile is torn down before the creation reports.
         if cancel.is_cancelled() {
             return cancelled_creation();
         }
-        let resolved = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return cancelled_creation(),
-            resolved = context.adapter.resolve_device(&context.device_id) => resolved,
-        };
+        let resolved = context.adapter.resolve_device(&context.device_id).await;
         let device = match resolved {
             Ok(device) => device,
             Err(error) => {
@@ -541,16 +539,7 @@ impl SessionSlot {
             session_id: context.planned.session_id.clone(),
         };
 
-        // A creation asked to stop drops the adapter's work where it is: what it left behind is
-        // not proven absent, and the quarantine's recovery clears it.
-        let created = tokio::select! {
-            biased;
-            () = cancel.cancelled() => Err(trail_runtime::SessionSetupFailure {
-                error: cancellation_error(),
-                resource_absence_proven: false,
-            }),
-            created = context.adapter.create_session(&device, &token, &context.policy) => created,
-        };
+        let created = context.adapter.create_session(&device, &token, &context.policy).await;
         let connection = match created {
             Ok(connection) => connection,
             Err(failure) => {
@@ -571,11 +560,7 @@ impl SessionSlot {
             if let Some(binding) = capability_of::<dyn SessionContextBindingConnection, _>(&connection) {
                 binding.bind_session((context.binding_context)(&token));
             }
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => return Err(cancellation_error()),
-                confirmed = connection.confirm_lease_readiness() => confirmed?,
-            }
+            connection.confirm_lease_readiness().await?;
             if cancel.is_cancelled() {
                 return Err(cancellation_error());
             }
@@ -1961,8 +1946,10 @@ impl SessionSlot {
                 let adapter = self.adapter.clone();
                 let device_id = self.device_id.clone();
                 let outcome =
-                    with_runtime_deadline(teardown_deadline, self.clock.clone(), async move { adapter.recover_session_absence(&device_id).await })
-                        .await;
+                    deadline_unless_cancelled(teardown_deadline, &self.clock, None, async move {
+                        adapter.recover_session_absence(&device_id).await
+                    })
+                    .await;
                 let mut state = self.lock();
                 match outcome {
                     RuntimeDeadlineOutcome::Completed(report) => {

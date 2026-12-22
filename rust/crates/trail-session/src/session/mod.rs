@@ -1,8 +1,11 @@
 //! Sessions, leases, control and the coordinator.
 
+mod application_focus;
 mod device_control;
 mod device_recovery;
 mod device_usage_keeper;
+mod element_wait_operation;
+mod launch_readiness;
 mod passive_session_access;
 mod runtime_coordinator;
 mod runtime_policy;

@@ -41,6 +41,7 @@ use super::passive_session_access::{SessionGenerationEvent, SessionGenerationHub
 use super::session_handle::{DeviceSessionAccess, SessionHandle};
 use super::session_lease_change::{NoopSessionLeaseChangeSink, SessionLeaseChangeSink};
 use super::session_slot::{SessionSlot, SessionSlotConfiguration, new_generation_may_recover};
+use super::slot_task::deadline_unless_cancelled;
 use super::{DeviceRecovery, RuntimePolicy, SessionAdapter};
 
 static LOG: Logger = Logger::new(Area::Runtime, "session");
@@ -1368,7 +1369,7 @@ impl RuntimeCoordinator {
             adapter_shutdowns.spawn(async move {
                 let deadline = runtime_deadline(policy.shutdown_slot_teardown_nanoseconds, clock.as_ref());
                 let namespace = adapter.namespace();
-                match with_runtime_deadline(deadline, clock, async move { adapter.shutdown_adapter().await }).await {
+                match deadline_unless_cancelled(deadline, &clock, None, async move { adapter.shutdown_adapter().await }).await {
                     RuntimeDeadlineOutcome::Completed(failures) => failures,
                     RuntimeDeadlineOutcome::TimedOut => vec![CleanupFailure::new(
                         format!("adapter:{}", namespace.as_str()),

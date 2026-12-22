@@ -3,17 +3,30 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::future::Future;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
+use trail_application::{
+    ApplicationContextSnapshot, ApplicationContextSnapshotStream, ApplicationDetails, ApplicationExport, ApplicationIcon,
+    ApplicationLaunchOptions, ApplicationList, ApplicationOperationReceipt,
+};
 use trail_base::{DeviceId, OnDrop, SharedClock, TrailError, TrailErrorCode, TrailResult};
-use trail_device::{DeviceRestoreKey, DeviceRestoreLifetime};
+use trail_device::{DeviceLockState, DeviceRestoreKey, DeviceRestoreLifetime};
+use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
-    ConfirmableEffect, ConfirmationRequest, SessionClaimKind, SessionMutationReceipt, SessionPingReceipt, SessionPingScope,
+    ActionReceipt, ApplicationTarget, ConfirmableEffect, ConfirmationRequest, DeviceFrameSnapshot, InputAction,
+    InputActionRequest, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo, ScreenReaderExpectation,
+    ScreenReaderExpectationExt, ScreenReaderState, ScreenReaderTouch, ScrollOutcome, SessionClaimKind,
+    SessionMutationReceipt, SessionPingReceipt, SessionPingScope, SynchronizationResult, SynchronizationWaitRequest,
+    VisualObservation,
 };
 
+use super::application_focus::ApplicationFocus;
 use super::session_slot::{DeferredClose, LeaseGrant, LeaseIdentity, SessionSlot};
+
+static LOG: Logger = Logger::new(Area::Runtime, "session");
 
 /// One lease's way to the device. Every call is fenced by the lease: after the lease is released
 /// or its generation retired, calls fail `session_stale`.
@@ -111,9 +124,204 @@ impl DeviceSessionAccess {
         self.slot.ping(&self.lease, SessionPingScope::Lease).await
     }
 
+    pub async fn screen_geometry(&self) -> TrailResult<ScreenInfo> {
+        self.slot.screen_geometry(&self.lease).await
+    }
+
+    pub async fn capture_screenshot(&self) -> TrailResult<ScreenCapture> {
+        self.slot.capture_screenshot(&self.lease).await
+    }
+
+    pub async fn resolve_device_frame(&self) -> TrailResult<Option<DeviceFrameSnapshot>> {
+        self.slot.resolve_device_frame(&self.lease).await
+    }
+
+    pub(crate) async fn operation_focus(&self, requested: Option<&str>, reading: bool) -> TrailResult<ApplicationFocus> {
+        self.slot.operation_focus(requested, reading, &self.lease).await
+    }
+
+    /// Reads the screen of `requested`, or of the application in front when `None`, with the
+    /// application's presence and the device's screen reader.
+    pub async fn capture_perception_snapshot(&self, requested: Option<PerceptionRequest>) -> TrailResult<PerceptionSnapshot> {
+        let (focus, request) = match requested {
+            Some(requested) => (None, requested),
+            None => {
+                let current = self.operation_focus(None, true).await?;
+                let request = PerceptionRequest::new(current.identifier.as_str())?;
+                (Some(current), request)
+            }
+        };
+        let presence = self.slot.require_readable_application(&request.application_id, &self.lease).await?;
+        let snapshot = self.slot.capture_perception_snapshot(&request, &self.lease).await?;
+        let reader = self.screen_reader_for_action(None).await?;
+        if let Some(focus) = &focus {
+            focus.check()?;
+        }
+        Ok(snapshot.reading(presence, reader))
+    }
+
+    pub async fn capture_visual_observation(&self) -> TrailResult<VisualObservation> {
+        self.slot.capture_visual_observation(&self.lease).await
+    }
+
+    /// Runs one input action in order with every other change of this device and, unless its
+    /// completion is `dispatch`, waits for what it did to the screen.
+    pub async fn perform_input(&self, request: InputActionRequest) -> TrailResult<ActionReceipt> {
+        let reader = self.screen_reader_for_action(request.expect_screen_reader).await?;
+        let request = ScreenReaderTouch::reader_request(request, reader.as_ref())?;
+        let focus = match &request.action {
+            InputAction::Element(action) => {
+                let requested = match action.application() {
+                    ApplicationTarget::Foreground => request.completion.application_id.clone(),
+                    ApplicationTarget::Identifier(identifier) => Some(identifier.clone()),
+                };
+                let focus = self.operation_focus(requested.as_deref(), false).await?;
+                self.validate_reference(Some(action.query()), &focus.identifier)?;
+                Some(focus)
+            }
+            InputAction::Physical(_) => None,
+        };
+        let scrolled = self.scroll_into_view(&request, focus.as_ref()).await?;
+        let mut receipt = self.slot.perform_input(request, focus, reader.clone(), &self.lease).await?;
+        receipt.scroll = scrolled;
+        receipt.screen_reader = reader;
+        Ok(receipt)
+    }
+
+    /// What an input action with `scroll_into_view` scrolls before it runs. `None` when the
+    /// request did not ask for it.
+    async fn scroll_into_view(
+        &self,
+        request: &InputActionRequest,
+        focus: Option<&ApplicationFocus>,
+    ) -> TrailResult<Option<ScrollOutcome>> {
+        if !request.scroll_into_view || !matches!(request.action, InputAction::Element(_)) || focus.is_none() {
+            return Ok(None);
+        }
+        Err(TrailError::new(
+            TrailErrorCode::CapabilityUnavailable,
+            "Scrolling an element into view is not available in this build.",
+        )
+        .detail("capability", "scrollIntoView"))
+    }
+
+    /// The device's screen reader (`None`: the platform has none).
+    pub async fn screen_reader_state(&self) -> TrailResult<Option<ScreenReaderState>> {
+        self.slot.screen_reader_state(&self.lease).await
+    }
+
+    /// The device's lock state; `None` when the platform reports none (the device never keeps a
+    /// Session from its capabilities behind a lock screen).
+    pub async fn device_lock_state(&self) -> TrailResult<Option<DeviceLockState>> {
+        self.slot.device_lock_state(&self.lease).await
+    }
+
+    /// Reads the reader before an action: checks the action's expectation and returns the state
+    /// for the receipt. Without an expectation a failed read only drops the field.
+    pub(crate) async fn screen_reader_for_action(
+        &self,
+        expectation: Option<ScreenReaderExpectation>,
+    ) -> TrailResult<Option<ScreenReaderState>> {
+        let Some(expectation) = expectation else {
+            return match self.slot.screen_reader_state(&self.lease).await {
+                Ok(state) => Ok(state),
+                Err(error) if error.code != TrailErrorCode::SessionStale => {
+                    LOG.debug("screen_reader_state_read_failed", &[("error", LogValue::error(&error))]);
+                    Ok(None)
+                }
+                Err(error) => Err(error),
+            };
+        };
+        let state = self.slot.screen_reader_state(&self.lease).await?;
+        expectation.check(state.as_ref())?;
+        Ok(state)
+    }
+
+    /// Waits until the screen changes or settles (`request.policy`), or until an element reaches
+    /// its condition (`request.element`).
+    pub async fn wait_for_synchronization(&self, request: &SynchronizationWaitRequest) -> TrailResult<SynchronizationResult> {
+        if let Some(condition) = &request.element {
+            let focus = self.operation_focus(request.application_id.as_deref(), false).await?;
+            self.validate_reference(Some(&condition.query), &focus.identifier)?;
+            return self.wait_for_element(request, condition, &focus).await;
+        }
+        self.slot.wait_for_synchronization(request, &self.lease).await
+    }
+
     /// The Session's clock, for operations built on this access that share its time base.
     pub fn runtime_clock(&self) -> SharedClock {
         self.slot.runtime_clock()
+    }
+
+    pub async fn list_applications(&self) -> TrailResult<ApplicationList> {
+        self.slot.list_applications(&self.lease).await
+    }
+
+    pub async fn application_icon(&self, application_id: &str) -> TrailResult<ApplicationIcon> {
+        self.slot.application_icon(application_id, &self.lease).await
+    }
+
+    pub fn application_context_snapshot(&self) -> TrailResult<ApplicationContextSnapshot> {
+        self.slot.application_context_snapshot(&self.lease)
+    }
+
+    /// Observes the application context reduced by this exact Session generation. This borrows
+    /// the existing lease and never opens another device observer or owner.
+    pub fn observe_application_context(&self) -> TrailResult<ApplicationContextSnapshotStream> {
+        self.slot.observe_application_context(&self.lease)
+    }
+
+    pub async fn select_application(&self, application_id: &str) -> TrailResult<ApplicationOperationReceipt> {
+        self.slot.select_application(application_id, &self.lease).await
+    }
+
+    pub async fn install_application(&self, bundle: &Path) -> TrailResult<ApplicationOperationReceipt> {
+        self.slot.install_application(bundle, &self.lease).await
+    }
+
+    pub async fn uninstall_application(&self, application_id: &str) -> TrailResult<ApplicationOperationReceipt> {
+        self.slot.uninstall_application(application_id, &self.lease).await
+    }
+
+    /// Launches `application_id`, or the selected application when `None`.
+    pub async fn launch_application(
+        &self,
+        application_id: Option<&str>,
+        options: ApplicationLaunchOptions,
+    ) -> TrailResult<ApplicationOperationReceipt> {
+        self.slot.launch_application(application_id, options, &self.lease).await
+    }
+
+    pub async fn activate_application(&self, application_id: Option<&str>) -> TrailResult<ApplicationOperationReceipt> {
+        self.slot.activate_application(application_id, &self.lease).await
+    }
+
+    pub async fn terminate_application(&self, application_id: Option<&str>) -> TrailResult<ApplicationOperationReceipt> {
+        self.slot.terminate_application(application_id, &self.lease).await
+    }
+
+    pub async fn reset_application(&self, application_id: Option<&str>) -> TrailResult<ApplicationOperationReceipt> {
+        self.slot.reset_application(application_id, &self.lease).await
+    }
+
+    pub async fn clear_application_data(&self, application_id: Option<&str>) -> TrailResult<ApplicationOperationReceipt> {
+        self.slot.clear_application_data(application_id, &self.lease).await
+    }
+
+    pub async fn application_details(
+        &self,
+        application_id: Option<&str>,
+        include_data_size: bool,
+    ) -> TrailResult<ApplicationDetails> {
+        self.slot.application_details(application_id, include_data_size, &self.lease).await
+    }
+
+    pub async fn export_application(&self, application_id: Option<&str>, directory: &Path) -> TrailResult<ApplicationExport> {
+        self.slot.export_application(application_id, directory, &self.lease).await
+    }
+
+    pub async fn open_url(&self, url: &str) -> TrailResult<ApplicationOperationReceipt> {
+        self.slot.open_application_url(url, &self.lease).await
     }
 
     /// Runs `operation` in order with every other change of this device and returns its receipt.

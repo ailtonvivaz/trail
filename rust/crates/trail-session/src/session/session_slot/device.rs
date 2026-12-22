@@ -4,11 +4,11 @@
 use std::sync::PoisonError;
 
 use trail_base::{TrailResult, capability_of};
-use trail_device::{DeviceRestartInSessionConnection, DeviceRestartResult};
+use trail_device::{DeviceLockConnection, DeviceLockState, DeviceRestartInSessionConnection, DeviceRestartResult};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{ScreenReaderState, ScreenReaderStateConnection};
 
-use super::{Phase, RestartedBoot, SessionSlot};
+use super::{LeaseIdentity, Phase, RestartedBoot, SessionSlot};
 
 static LIST_LOG: Logger = Logger::new(Area::Runtime, "session");
 
@@ -50,6 +50,19 @@ impl SessionSlot {
             }
         }
         Ok(Some(result))
+    }
+
+    /// The device's lock state; `None` when its platform reports none.
+    pub(crate) async fn device_lock_state(&self, lease: &LeaseIdentity) -> TrailResult<Option<DeviceLockState>> {
+        let (token, connection) = {
+            let state = self.lock();
+            let (context, _) = self.ready_lease(&state, lease)?;
+            (context.token.clone(), context.connection.clone())
+        };
+        let Some(lock) = capability_of::<dyn DeviceLockConnection, _>(&connection) else { return Ok(None) };
+        let lock_state = lock.device_lock_state().await;
+        self.validate_completed_output(lease, &token)?;
+        Ok(Some(lock_state))
     }
 
     /// The reader of a ready Session, read without a lease for the device list: `None` when no

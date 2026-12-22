@@ -209,7 +209,8 @@ impl<R: CommandRunner> DynCommandRunner for R {
 
 pub type SharedCommandRunner = Arc<dyn DynCommandRunner>;
 
-impl CommandRunner for SharedCommandRunner {
+// For any lifetime of the trait object: a future that borrows a shared runner stays `Send` for its caller.
+impl CommandRunner for Arc<dyn DynCommandRunner + '_> {
     async fn run(&self, command: AndroidCommand, timeout: Duration) -> Result<CommandResult, CommandError> {
         (**self).run_boxed(command, timeout).await
     }

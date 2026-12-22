@@ -5,9 +5,11 @@
 //! the state, lets go, awaits, takes it again and checks it is still on the same generation
 //! before it goes on, so an operation that waited never acts on a Session that changed under it.
 
+mod applications;
 mod device;
 mod lifecycle;
 mod mutations;
+mod output;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
@@ -22,7 +24,7 @@ use trail_logging::{Area, Logger};
 use trail_runtime::{
     ApplicationSelectionKey, CleanupFailure, ConfirmableEffect, DeviceSessionConnection, GenerationToken,
     SessionClaimKind, SessionClaimSnapshot, SessionHealth, SessionLifecycleState, SessionOwnerRequest,
-    SessionOwnerSnapshot, SessionReadiness, SessionSnapshot, SessionUsageFacts, SessionUsagePhase,
+    ScreenTouchHub, SessionOwnerSnapshot, SessionReadiness, SessionSnapshot, SessionUsageFacts, SessionUsagePhase,
 };
 use trail_stream::{
     RuntimeLifecycleClaimContext, RuntimeLifecycleEvent, RuntimeLifecycleEventSink, RuntimeLifecycleOwnerContext,
@@ -36,7 +38,6 @@ use super::session_lease_change::{SessionLeaseChange, SessionLeaseChangeKind, Se
 use super::slot_task::SlotTask;
 use super::{RuntimePolicy, SessionAdapter};
 
-pub(crate) use mutations::{ApplicationSelectionUpdate, MutationContext, SessionMutationCompletion, SessionMutationValue};
 
 static LOG: Logger = Logger::new(Area::Runtime, "session");
 
@@ -305,6 +306,8 @@ pub(crate) struct SessionSlot {
     /// shutdown.
     restore: Arc<DeviceRestoreCoordinator>,
     restarted_boot: Mutex<Option<RestartedBoot>>,
+    /// The touches of this device's actions, for its open screen streams.
+    touch_hub: Arc<ScreenTouchHub>,
     state: Mutex<SlotState>,
 }
 
@@ -339,6 +342,7 @@ impl SessionSlot {
             selection_changes: Arc::new(UsageChangeHub::new()),
             restore,
             restarted_boot: Mutex::new(None),
+            touch_hub: Arc::new(ScreenTouchHub::new()),
             state: Mutex::new(SlotState {
                 ownership: None,
                 surrendering: false,
@@ -698,7 +702,11 @@ impl SessionSlot {
     }
 
     fn validate_completed_output(&self, lease: &LeaseIdentity, token: &GenerationToken) -> Result<(), TrailError> {
-        let state = self.lock();
+        self.completed_output_in(&self.lock(), lease, token)
+    }
+
+    /// Whether a read that finished on `token` may still be handed to `lease`.
+    fn completed_output_in(&self, state: &SlotState, lease: &LeaseIdentity, token: &GenerationToken) -> Result<(), TrailError> {
         match (state.phase, state.ready.as_ref()) {
             (Phase::Ready, Some(context)) if context.token == *token && context.leases.contains_key(&lease.lease_id) => {
                 Ok(())

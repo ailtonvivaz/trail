@@ -14,7 +14,10 @@ use tokio_util::sync::CancellationToken;
 use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailResult};
 use trail_device::DeviceDisconnection;
 use trail_logging::LogValue;
-use trail_runtime::{ApplicationSelectionKey, SessionCallConfirmation, SessionClaimKind, SessionMutationReceipt};
+use trail_runtime::{
+    ApplicationSelectionKey, PerformedTouch, PlatformActionResult, SessionCallConfirmation, SessionClaimKind,
+    SessionMutationReceipt, SynchronizationResult, TypedFieldReading,
+};
 
 use super::lifecycle::Retire;
 use super::{DeferredClose, LOG, LeaseIdentity, Phase, SessionSlot, SlotState, cancellation_error, is_contained, terminal_reason};
@@ -39,6 +42,7 @@ pub(crate) struct MutationContext {
 #[derive(Debug, Clone)]
 pub(crate) enum SessionMutationValue {
     None,
+    Input(Box<InputExecutionResult>),
     ApplicationSelection(ApplicationSelectionUpdate),
     InstalledApplication(Option<String>),
 }
@@ -47,9 +51,27 @@ impl SessionMutationValue {
     /// The structural failure the action's synchronization ended with, after it committed.
     fn post_action_failure_code(&self) -> Option<TrailErrorCode> {
         match self {
+            Self::Input(result) => result.post_action_failure_code,
             Self::None | Self::ApplicationSelection(_) | Self::InstalledApplication(_) => None,
         }
     }
+}
+
+/// One platform dispatch and the fingers it put on the screen, for the video.
+#[derive(Debug, Clone)]
+pub(crate) struct PerformedDispatch {
+    pub(crate) started_at: u64,
+    pub(crate) touches: Vec<PerformedTouch>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct InputExecutionResult {
+    pub(crate) platform: PlatformActionResult,
+    pub(crate) dispatches: Vec<PerformedDispatch>,
+    pub(crate) synchronization: Option<SynchronizationResult>,
+    pub(crate) runtime_grounding_nanoseconds: u64,
+    pub(crate) post_action_failure_code: Option<TrailErrorCode>,
+    pub(crate) typed_field: Option<TypedFieldReading>,
 }
 
 #[derive(Debug, Clone)]

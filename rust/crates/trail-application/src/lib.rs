@@ -20,6 +20,7 @@ pub use application::application_models::{
 };
 pub use application::saved_deep_link::{
     SavedDeepLink, SavedDeepLinkCollection, SavedDeepLinkContract, SavedDeepLinkLimits, absolute_url_string,
+    url_string_with_scheme,
 };
 pub use application_context::application_context::{
     ApplicationContextConnection, ApplicationContextHealth, ApplicationContextMetrics,

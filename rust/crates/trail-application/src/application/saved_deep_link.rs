@@ -172,6 +172,12 @@ impl SavedDeepLinkContract {
     }
 }
 
+/// [`absolute_url_string`] of a text that also names its scheme; `None` for a relative one.
+pub fn url_string_with_scheme(text: &str) -> Option<String> {
+    absolute_url_string(text)
+        .filter(|url| url.find([':', '/', '?', '#']).is_some_and(|index| index > 0 && url[index..].starts_with(':')))
+}
+
 /// The absolute string of a URL typed by a person, percent-encoding what a URL cannot carry, or
 /// `None` when the text is not a URL at all (a bad scheme, a space in the host, a port that is not
 /// a number). When anything needs encoding, every `%` is encoded too.
@@ -376,4 +382,19 @@ fn punycode(label: &str) -> Option<String> {
         n += 1;
     }
     Some(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_url_with_a_scheme_is_told_from_a_relative_one() {
+        assert_eq!(url_string_with_scheme("exampleapp://home?a=1").as_deref(), Some("exampleapp://home?a=1"));
+        assert_eq!(url_string_with_scheme("tel:5550100").as_deref(), Some("tel:5550100"));
+        assert_eq!(url_string_with_scheme("exampleapp://a b"), None);
+        for relative in ["", "home", "/home", "home/a:b", "?a=b:c", ":home", "#a:b"] {
+            assert_eq!(url_string_with_scheme(relative), None, "{relative}");
+        }
+    }
 }
