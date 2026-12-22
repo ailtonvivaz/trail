@@ -42,7 +42,11 @@ struct Rig {
     physical: Arc<FakeSessionAdapter>,
 }
 
-fn rig(store: Arc<dyn KnownDeviceStore>, physical: Vec<DeviceDescriptor>, virtual_devices: Vec<DeviceDescriptor>) -> Rig {
+fn rig(
+    store: Arc<dyn KnownDeviceStore>,
+    physical: Vec<DeviceDescriptor>,
+    virtual_devices: Vec<DeviceDescriptor>,
+) -> Rig {
     let physical = Arc::new(FakeSessionAdapter::with_fixtures(
         "fake-ios-device",
         DeviceNamespace::IosDevice,
@@ -52,8 +56,7 @@ fn rig(store: Arc<dyn KnownDeviceStore>, physical: Vec<DeviceDescriptor>, virtua
         None,
     ));
     let simulators = Arc::new(FakeSessionAdapter::new(virtual_devices));
-    let mut configuration =
-        DaemonRuntimeServiceConfiguration::new("daemon-boot", vec![physical.clone(), simulators]);
+    let mut configuration = DaemonRuntimeServiceConfiguration::new("daemon-boot", vec![physical.clone(), simulators]);
     configuration.clock = Arc::new(FakeRuntimeClock::new(0));
     configuration.id_generator = Arc::new(FakeIdGenerator::new());
     configuration.known_devices = store;
@@ -146,16 +149,10 @@ fn unplugged(present: Vec<DeviceDescriptor>, before: &KnownDeviceMergeResult, no
 fn an_untrusted_device_keeps_its_remembered_name_instead_of_the_udid() {
     let udid = "00008150-001A2B3C4D5E6F70";
     let remembered = record(udid, "Ada's iPhone");
-    let mut init = DeviceDescriptorInit::new(
-        remembered.device_id.clone(),
-        udid,
-        "iOS",
-        DeviceObservedState::Unavailable,
-        1,
-    );
+    let mut init =
+        DeviceDescriptorInit::new(remembered.device_id.clone(), udid, "iOS", DeviceObservedState::Unavailable, 1);
     init.diagnostic = Some(PhysicalDeviceDiagnostic::DeviceUntrusted.diagnostic());
-    let connection =
-        PhysicalDeviceConnection::new([DeviceTransport::Usb], DeviceTransport::Usb, "unknown", None, None);
+    let connection = PhysicalDeviceConnection::new([DeviceTransport::Usb], DeviceTransport::Usb, "unknown", None, None);
     init.physical_connection = Some(connection.unwrap());
     let untrusted = DeviceDescriptor::new(init).unwrap();
 

@@ -2,15 +2,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use trail_android::command::{CommandError, CommandResult};
-use trail_device::{
-    DeviceLockErrors, DeviceRotationLockChangeObserving, DeviceRotationLockConnection,
-};
+use trail_device::{DeviceLockErrors, DeviceRotationLockChangeObserving, DeviceRotationLockConnection};
 use trail_runtime::DeviceSessionConnection;
 
 use super::*;
+use crate::AndroidDeviceSessionConnection;
 use crate::AndroidRotationJournal;
 use crate::test_support::*;
-use crate::AndroidDeviceSessionConnection;
 
 struct ShellState {
     mode: String,
@@ -117,7 +115,7 @@ fn parses_what_the_window_manager_prints_for_the_user_rotation() {
     assert_eq!(parse_user_rotation("free\n"), Some(None));
     assert_eq!(parse_user_rotation("lock 0"), Some(Some(0)));
     assert_eq!(parse_user_rotation("lock 3\n"), Some(Some(3)));
-    for unreadable in ["lock 4", "lock", "", "Error: unknown command"] {
+    for unreadable in ["lock 4", "lock -1", "lock x", "free 1", "lock", "", "Error: unknown command"] {
         assert_eq!(parse_user_rotation(unreadable), None, "{unreadable}");
     }
 }
@@ -148,11 +146,8 @@ async fn an_unreadable_answer_is_an_error_never_a_guess() {
 #[tokio::test]
 async fn locking_journals_the_users_settings_first_and_holds_the_rotation_the_interface_has() {
     let folder = temporary();
-    let shell = Arc::new(RotationShell {
-        user_rotation: "null".to_owned(),
-        display_rotation: 3,
-        ..RotationShell::new()
-    });
+    let shell =
+        Arc::new(RotationShell { user_rotation: "null".to_owned(), display_rotation: 3, ..RotationShell::new() });
     let rotation = rotation(&shell, folder.path());
 
     rotation.set_automatic(false).await.expect("locked");

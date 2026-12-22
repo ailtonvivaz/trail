@@ -79,9 +79,7 @@ impl AndroidDeviceShellRunning for FakeMockLocationShell {
     }
 }
 
-async fn connected(
-    shell: &Arc<FakeMockLocationShell>,
-) -> (Arc<AndroidDeviceSessionConnection>, Arc<FakeRunner>) {
+async fn connected(shell: &Arc<FakeMockLocationShell>) -> (Arc<AndroidDeviceSessionConnection>, Arc<FakeRunner>) {
     let connection = make_connection_with(&DeviceShell::new(), |parts| parts.shell_runner = shell.clone());
     let runner = FakeRunner::new();
     connection.activate_runner(runner.clone()).await;

@@ -241,7 +241,8 @@ fn assert_identity(body: &Value, kind: &str, instance: &str) {
 
 #[tokio::test]
 async fn a_scenario_start_requires_compatible_registry_and_endpoint_versions_even_after_validation() {
-    let daemon = FakeDaemon::start(|_, _| (200, json!({ "valid": true, "diagnostics": [], "metadata": metadata() }))).await;
+    let daemon =
+        FakeDaemon::start(|_, _| (200, json!({ "valid": true, "diagnostics": [], "metadata": metadata() }))).await;
     for (registry_minor, endpoint_minor) in [(1, 1), (2, 2), (2, 3), (3, 2)] {
         for validated in [false, true] {
             let old = daemon.state_with(
@@ -319,8 +320,7 @@ async fn daemon_health_refreshes_credentials_without_spawning() {
         _ => (200, health("boot-one")),
     })
     .await;
-    let lifecycle =
-        Lifecycle::existing([Some(daemon.state("expired-token")), Some(daemon.state("fresh-token"))]);
+    let lifecycle = Lifecycle::existing([Some(daemon.state("expired-token")), Some(daemon.state("fresh-token"))]);
     assert!(client(&lifecycle).daemon_health().await.unwrap().is_some());
     assert_eq!((lifecycle.count("ensure"), lifecycle.count("existing")), (0, 2));
     assert_eq!(daemon.tokens(), ["expired-token", "fresh-token"]);
@@ -377,8 +377,7 @@ async fn a_shutdown_refreshes_through_the_existing_endpoint_without_ensuring() {
         _ => (202, json!({ "accepted": true, "daemonBootId": "boot-one", "metadata": metadata() })),
     })
     .await;
-    let lifecycle =
-        Lifecycle::existing([Some(daemon.state("expired-token")), Some(daemon.state("fresh-token"))]);
+    let lifecycle = Lifecycle::existing([Some(daemon.state("expired-token")), Some(daemon.state("fresh-token"))]);
     let result = client(&lifecycle).shutdown_daemon().await.unwrap();
     assert!(result.is_some_and(|result| result.accepted));
     assert_eq!((lifecycle.count("ensure"), lifecycle.count("existing")), (0, 2));
@@ -459,8 +458,7 @@ async fn a_log_backfill_applies_the_public_defaults_and_forwards_its_complete_id
     let lifecycle = Lifecycle::ensuring([daemon.state("token")]);
     let client = client_of(&lifecycle, ClientKind::Cli, "cli-logs-01");
     let scope = trail_api::LogBackfillScope::Application;
-    let result =
-        client.read_log_backfill(DEVICE, scope, Some(ANDROID_APPLICATION), 200, 30, None).await.unwrap();
+    let result = client.read_log_backfill(DEVICE, scope, Some(ANDROID_APPLICATION), 200, 30, None).await.unwrap();
     let body = &daemon.bodies()[0];
     assert_identity(body, "cli", "cli-logs-01");
     assert_eq!(body["scope"], "application");
@@ -549,8 +547,7 @@ async fn every_invalid_log_backfill_request_fails_before_daemon_startup() {
 #[tokio::test]
 async fn output_operations_send_the_stable_client_and_application_identities() {
     let daemon = FakeDaemon::refusing().await;
-    let lifecycle =
-        Lifecycle::ensuring([daemon.state("token"), daemon.state("token"), daemon.state("token")]);
+    let lifecycle = Lifecycle::ensuring([daemon.state("token"), daemon.state("token"), daemon.state("token")]);
     let client = client(&lifecycle);
     client.screen_info(DEVICE).await.unwrap_err();
     client.capture_screen_image(DEVICE).await.unwrap_err();
@@ -640,8 +637,7 @@ async fn an_input_receipt_carries_the_action_id_of_its_request() {
     let lifecycle = Lifecycle::ensuring([daemon.state("token")]);
     let client = client_of(&lifecycle, ClientKind::Cli, "cli-r3");
     let action = InputAction::Physical(PhysicalInputAction::Home);
-    let receipt =
-        client.perform_input(DEVICE, action, InputCompletionPolicy::dispatch(), false, None).await.unwrap();
+    let receipt = client.perform_input(DEVICE, action, InputCompletionPolicy::dispatch(), false, None).await.unwrap();
     assert_eq!(requests.lock().unwrap()[0]["actionId"], receipt.action_id.as_str());
 }
 

@@ -116,3 +116,27 @@ fn package_of_component(token: &str) -> Option<String> {
     (package.contains('.') && package.chars().all(|c| c.is_alphanumeric() || c == '.' || c == '_'))
         .then(|| package.to_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{home_package, resumed_package};
+
+    #[test]
+    fn reads_the_home_package_from_a_brief_resolve_activity_answer() {
+        let output = "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\n\
+                      com.google.android.apps.nexuslauncher/.NexusLauncherActivity\n";
+
+        assert_eq!(home_package(output).as_deref(), Some("com.google.android.apps.nexuslauncher"));
+        assert_eq!(home_package("No activity found\n"), None);
+    }
+
+    #[test]
+    fn reads_the_resumed_package_from_both_dump_forms() {
+        let top = "  topResumedActivity=ActivityRecord{1a2b u0 com.android.settings/.Settings t5}\n";
+        let legacy = "  mResumedActivity: ActivityRecord{1a2b u0 com.example.app/.Main t7}\n";
+
+        assert_eq!(resumed_package(top).as_deref(), Some("com.android.settings"));
+        assert_eq!(resumed_package(legacy).as_deref(), Some("com.example.app"));
+        assert_eq!(resumed_package(""), None);
+    }
+}

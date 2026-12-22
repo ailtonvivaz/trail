@@ -5,21 +5,28 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use futures_util::FutureExt;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
 use trail_base::testing::FakeRuntimeClock;
 use trail_base::{Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_application::{
     DaemonNetworkTrafficController, NetworkProxyFactory, NetworkProxyServing, NetworkTrafficConfiguration,
-    materially_differs,
+    ReactNativeLocating, materially_differs,
 };
-use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
+use trail_daemon_runtime::{ConnectReactNative, DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
 use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
 use trail_network::{
     NetworkCondition, NetworkConditionProfile, NetworkConditionRuntimeState, NetworkEventBroker, NetworkEventDelivery,
-    NetworkEventStreamCloseReason, NetworkProxyConfiguration, NetworkProxyConfigurationPayload,
+    NetworkEventKind, NetworkEventStreamCloseReason, NetworkProxyConfiguration, NetworkProxyConfigurationPayload,
     NetworkProxyProbePayload, NetworkProxyProbeRequest, NetworkProxyServerEndpoint, NetworkProxyServerProbe,
-    NetworkTrafficInspector, NetworkTrafficLifecycle, NetworkTrafficStartRequest, NetworkTrafficState,
+    NetworkTrafficInspector, NetworkTrafficLifecycle, NetworkTrafficSource, NetworkTrafficStartRequest,
+    NetworkTrafficState,
 };
-use trail_react_native::{CdpError, ReactNativeInspectorError};
+use trail_react_native::{
+    CdpConnection, CdpError, CdpSession, CdpTransport, CdpTransportError, MetroEndpoint, MetroTarget,
+    ReactNativeInspectionState, ReactNativeInspectorError, ReactNativeLocated, ReactNativeStatus,
+    ReactNativeStatusTarget, ReactNativeTargetCapabilities,
+};
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 use trail_session::testing::{FakeIdGenerator, FakeSessionAdapter};
 use trail_tools::{NetworkToolProvider, ToolCapabilityAvailability, ToolProvider, ToolSessionContext};
@@ -187,6 +194,28 @@ impl Fixture {
     }
 
     fn with(suffix: &str, namespace: DeviceNamespace, configure_failure: Option<TrailError>) -> Self {
+        let connect: ConnectReactNative = Arc::new(|_, _| {
+            async { Err(ReactNativeInspectorError::Cdp(CdpError::Closed("unused".to_owned()))) }.boxed()
+        });
+        Self::build(suffix, namespace, configure_failure, Arc::new(|_, _| async { None }.boxed()), connect)
+    }
+
+    fn react_native(
+        suffix: &str,
+        configure_failure: Option<TrailError>,
+        locate: ReactNativeLocating,
+        connect: ConnectReactNative,
+    ) -> Self {
+        Self::build(suffix, DeviceNamespace::IosSimulator, configure_failure, locate, connect)
+    }
+
+    fn build(
+        suffix: &str,
+        namespace: DeviceNamespace,
+        configure_failure: Option<TrailError>,
+        locate_react_native: ReactNativeLocating,
+        connect_react_native: ConnectReactNative,
+    ) -> Self {
         let device_id = DeviceId::new(namespace, format!("traffic-{suffix}")).unwrap();
         let mut init =
             DeviceDescriptorInit::new(device_id.clone(), "Traffic Device", "Test", DeviceObservedState::Started, 1);
@@ -221,10 +250,8 @@ impl Fixture {
             broker: broker.clone(),
             data_directory: directory.path().to_path_buf(),
             proxy_factory,
-            locate_react_native: Arc::new(|_, _| async { None }.boxed()),
-            connect_react_native: Arc::new(|_, _| {
-                async { Err(ReactNativeInspectorError::Cdp(CdpError::Closed("unused".to_owned()))) }.boxed()
-            }),
+            locate_react_native,
+            connect_react_native,
             clock: Arc::new(FakeRuntimeClock::new(0)),
         });
         Self { device_id, runtime, provider, broker, proxy, controller, _directory: directory }
@@ -402,4 +429,238 @@ fn the_open_connection_count_alone_is_not_a_change() {
     assert!(materially_differs(None, Some(&base)));
     assert!(materially_differs(Some(&base), None));
     assert!(!materially_differs(None, None));
+}
+
+/// A target behind Metro: answers every call, scripts one fetch after `Network.enable`, and can
+/// refuse the Network domain like a Hermes without network inspection.
+struct FakeReactNativeTarget {
+    refuses_network: bool,
+    sender: mpsc::UnboundedSender<Result<String, CdpTransportError>>,
+    inbox: tokio::sync::Mutex<mpsc::UnboundedReceiver<Result<String, CdpTransportError>>>,
+}
+
+impl FakeReactNativeTarget {
+    fn new(refuses_network: bool) -> Arc<Self> {
+        let (sender, inbox) = mpsc::unbounded_channel();
+        Arc::new(Self { refuses_network, sender, inbox: tokio::sync::Mutex::new(inbox) })
+    }
+
+    fn push(&self, frame: String) {
+        // The socket may be gone already.
+        let _ = self.sender.send(Ok(frame));
+    }
+}
+
+#[async_trait]
+impl CdpTransport for FakeReactNativeTarget {
+    async fn send(&self, text: String) -> Result<(), CdpTransportError> {
+        let object: Value = serde_json::from_str(&text).unwrap();
+        let id = &object["id"];
+        match object["method"].as_str().unwrap() {
+            "Network.enable" if self.refuses_network => self.push(format!(
+                r#"{{"id":{id},"error":{{"code":-32601,"message":"Unsupported method 'Network.enable'"}}}}"#
+            )),
+            "Network.enable" => {
+                self.push(format!(r#"{{"id":{id},"result":{{}}}}"#));
+                for frame in [
+                    r#"{"method":"ReactNativeApplication.metadataUpdated","params":{"reactNativeVersion":"0.86.0"}}"#,
+                    r#"{"method":"Network.requestWillBeSent","params":{"requestId":"2","timestamp":10.0,"wallTime":1793453674.4,"request":{"url":"https://httpbin.org/json","method":"GET","headers":{}}}}"#,
+                    r#"{"method":"Network.responseReceived","params":{"requestId":"2","response":{"status":200,"headers":{"Content-Type":"application/json"},"mimeType":"application/json"}}}"#,
+                    r#"{"method":"Network.loadingFinished","params":{"requestId":"2","timestamp":10.5}}"#,
+                ] {
+                    self.push(frame.to_owned());
+                }
+            }
+            "Network.getResponseBody" => self
+                .push(json!({ "id": id, "result": { "body": "{\"ok\":true}", "base64Encoded": false } }).to_string()),
+            _ => self.push(format!(r#"{{"id":{id},"result":{{}}}}"#)),
+        }
+        Ok(())
+    }
+
+    async fn receive(&self) -> Result<String, CdpTransportError> {
+        let dropped = || Err(CdpTransportError::Failed("the connection was lost".to_owned()));
+        self.inbox.lock().await.recv().await.unwrap_or_else(dropped)
+    }
+
+    async fn close(&self) {
+        let _ = self.sender.send(Err(CdpTransportError::Failed("the connection was lost".to_owned())));
+    }
+}
+
+/// A new target socket for every connection, like a Metro that is there for each traffic.
+fn target_sockets(refuses_network: bool) -> ConnectReactNative {
+    Arc::new(move |_, _| {
+        async move {
+            let session: Arc<dyn CdpSession> =
+                Arc::new(CdpConnection::new(FakeReactNativeTarget::new(refuses_network)));
+            Ok(session)
+        }
+        .boxed()
+    })
+}
+
+fn metro_target() -> MetroTarget {
+    MetroTarget {
+        id: "4a97-1".to_owned(),
+        title: "com.example.network (Traffic iPhone)".to_owned(),
+        description: "React Native Bridgeless [C++ connection]".to_owned(),
+        app_id: Some("com.example.network".to_owned()),
+        device_name: Some("Traffic iPhone".to_owned()),
+        logical_device_id: Some("4a97".to_owned()),
+        web_socket_debugger_url: "ws://127.0.0.1:8081/inspector/debug?device=4a97&page=1".to_owned(),
+        capabilities: ReactNativeTargetCapabilities { supports_multiple_debuggers: true, native_page_reloads: true },
+    }
+}
+
+fn connected_target() -> ReactNativeLocating {
+    Arc::new(|_, _| {
+        async {
+            let target = metro_target();
+            let status = ReactNativeStatus {
+                state: ReactNativeInspectionState::Connected,
+                metro: Some(MetroEndpoint::new(8081)),
+                target: Some(ReactNativeStatusTarget {
+                    id: target.id.clone(),
+                    device_name: target.device_name.clone(),
+                    capabilities: target.capabilities.clone(),
+                    react_native_version: None,
+                }),
+            };
+            Some(ReactNativeLocated { status, target: Some(target) })
+        }
+        .boxed()
+    })
+}
+
+fn owner(suffix: &str) -> SessionOwnerRequest {
+    SessionOwnerRequest::new(SessionClientKind::Test, "traffic-controller-tests", "tools.network.traffic", suffix, None)
+        .unwrap()
+}
+
+async fn start_application(
+    fixture: &Fixture,
+    application_id: &str,
+    traffic_id: Option<&str>,
+    suffix: &str,
+) -> TrailResult<NetworkTrafficState> {
+    let request = NetworkTrafficStartRequest::new(application_id, traffic_id.map(str::to_owned)).unwrap();
+    fixture.controller.start(&fixture.device_id, request, &owner(suffix)).await
+}
+
+#[tokio::test]
+async fn a_react_native_app_with_metro_is_read_from_its_javascript_with_no_proxy_and_flows_with_bodies() {
+    let fixture = Fixture::react_native("react-native", None, connected_target(), target_sockets(false));
+
+    let started = start_application(&fixture, "com.example.network", Some("traffic-rn"), "react-native").await.unwrap();
+
+    assert_eq!(started.source, Some(NetworkTrafficSource::Javascript));
+    assert_eq!(started.lifecycle, NetworkTrafficLifecycle::Intercepting);
+    assert_eq!(started.mechanism.as_deref(), Some("react-native-inspector"));
+    assert_eq!(started.proxy, None);
+    assert_eq!(started.ca_installed, None);
+    assert_eq!(started.requires_relaunch, Some(false));
+    let inspector = started.inspector.expect("the inspector");
+    assert_eq!(inspector.endpoint, "127.0.0.1:8081");
+    assert_eq!(inspector.target_id, "4a97-1");
+    assert!(lock(&fixture.provider.configurations).is_empty());
+    assert_eq!(lock(&fixture.proxy.0).starts, 0);
+
+    let subscription = fixture.broker.subscribe(&fixture.device_id, "traffic-rn").unwrap();
+    let mut kinds = Vec::new();
+    let mut response_body = None;
+    while kinds.len() < 3 {
+        let delivery = subscription.subscriber.next().await.expect("an open stream");
+        if let NetworkEventDelivery::Event(event) = delivery {
+            kinds.push(event.kind);
+            if event.kind == NetworkEventKind::Response {
+                response_body = event.body.clone();
+            }
+        }
+    }
+    assert_eq!(kinds, [NetworkEventKind::Request, NetworkEventKind::Response, NetworkEventKind::Timing]);
+    let response_body = response_body.expect("the response body");
+    assert_eq!(response_body.byte_count, 11);
+    assert!(response_body.reference.is_some());
+
+    let refreshed = fixture.controller.state(&fixture.device_id).await.unwrap();
+    assert_eq!(refreshed.source, Some(NetworkTrafficSource::Javascript));
+    assert_eq!(refreshed.inspector.and_then(|inspector| inspector.react_native_version).as_deref(), Some("0.86.0"));
+
+    assert!(fixture.controller.apply_condition("traffic-rn", NetworkCondition::UNLIMITED).is_err());
+
+    let stopped = fixture.stop().await;
+    assert_eq!(stopped.lifecycle, NetworkTrafficLifecycle::Off);
+    assert_eq!(*lock(&fixture.provider.clears), 0);
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn picking_another_react_native_app_replaces_the_javascript_traffic_with_nothing_to_stop_on_the_device() {
+    let fixture = Fixture::react_native("react-native-switch", None, connected_target(), target_sockets(false));
+
+    let first = start_application(&fixture, APPLICATION, None, "react-native-switch").await.unwrap();
+    assert_eq!(first.source, Some(NetworkTrafficSource::Javascript));
+
+    let second = start_application(&fixture, "com.example.sample", None, "react-native-switch").await.unwrap();
+    assert_eq!(second.application_id.as_deref(), Some("com.example.sample"));
+    assert_eq!(second.source, Some(NetworkTrafficSource::Javascript));
+    assert_ne!(second.traffic_id, first.traffic_id);
+    assert_eq!(lock(&fixture.proxy.0).starts, 0);
+
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn an_app_another_debugger_took_is_refused_and_never_moved_to_the_proxy() {
+    let displaced: ReactNativeLocating = Arc::new(|_, _| {
+        async {
+            let status = ReactNativeStatus {
+                state: ReactNativeInspectionState::Displaced,
+                metro: Some(MetroEndpoint::new(8081)),
+                target: None,
+            };
+            Some(ReactNativeLocated { status, target: None })
+        }
+        .boxed()
+    });
+    let fixture = Fixture::react_native("react-native-displaced", None, displaced, target_sockets(false));
+
+    let error = start_application(&fixture, APPLICATION, None, "react-native-displaced").await.unwrap_err();
+
+    assert_eq!(error.detail_value("reason"), Some("inspector_displaced"));
+    assert_eq!(lock(&fixture.proxy.0).starts, 0);
+    assert!(lock(&fixture.provider.configurations).is_empty());
+    let state = fixture.controller.state(&fixture.device_id).await.unwrap();
+    assert_eq!(state.lifecycle, NetworkTrafficLifecycle::Off);
+}
+
+#[tokio::test]
+async fn a_react_native_target_that_refuses_the_network_domain_falls_back_to_the_proxy() {
+    let fixture = Fixture::react_native("react-native-refused", None, connected_target(), target_sockets(true));
+
+    let started =
+        start_application(&fixture, "com.example.network", Some("traffic-rn-refused"), "react-native-refused")
+            .await
+            .unwrap();
+
+    assert_eq!(started.source, Some(NetworkTrafficSource::Proxy));
+    assert_eq!(started.proxy.as_deref(), Some("127.0.0.1:18888"));
+    assert_eq!(lock(&fixture.proxy.0).starts, 1);
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn when_the_proxy_also_fails_the_error_still_says_react_native_was_refused_first() {
+    let failure = TrailError::new(TrailErrorCode::CapabilityUnavailable, "The iOS hooks dylib is unavailable.");
+    let fixture =
+        Fixture::react_native("react-native-both-fail", Some(failure), connected_target(), target_sockets(true));
+
+    let error = start_application(&fixture, "com.example.network", Some("traffic-rn-both"), "react-native-both-fail")
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert!(error.message.contains("Unsupported method 'Network.enable'"), "{}", error.message);
+    assert!(error.detail_value("reactNativeRefusal").is_some());
 }

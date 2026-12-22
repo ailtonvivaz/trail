@@ -96,9 +96,7 @@ impl AndroidScreenshotCommandExecuting for BinaryAdb {
         self.arguments.lock().unwrap().push(arguments.clone());
         let found = (arguments.len() == 4 && arguments[..3] == ["-s", SERIAL, "exec-out"])
             .then(|| {
-                self.files
-                    .iter()
-                    .find(|(path, _)| arguments[3].ends_with(&format!(" {}", AndroidShell::quote(path))))
+                self.files.iter().find(|(path, _)| arguments[3].ends_with(&format!(" {}", AndroidShell::quote(path))))
             })
             .flatten();
         let Some((path, versions)) = found else {
@@ -282,12 +280,7 @@ fn the_container_fence_rejects_a_link_escaping_an_app_data_root() {
     std::os::unix::fs::symlink(&outside, databases.join("escape.db")).unwrap();
 
     let output = Command::new("/bin/sh")
-        .args([
-            "-c",
-            &shell::canonical_file_script("exec cat <&3"),
-            "trail-app-data-test",
-            "databases/escape.db",
-        ])
+        .args(["-c", &shell::canonical_file_script("exec cat <&3"), "trail-app-data-test", "databases/escape.db"])
         .current_dir(&container)
         .output()
         .unwrap();
@@ -341,14 +334,14 @@ async fn a_stable_database_and_wal_snapshot_is_read_and_every_local_copy_removed
     writable.execute_batch("CREATE TABLE items(id INTEGER, value TEXT);").unwrap();
     writable.execute_batch("INSERT INTO items VALUES(1, 'from-wal');").unwrap();
     let file = |suffix: &str| std::fs::read(fixture.path().join(format!("remote.db{suffix}"))).unwrap();
-    let paths = ["databases/items with space.db", "databases/items with space.db-wal", "databases/items with space.db-shm"];
+    let paths =
+        ["databases/items with space.db", "databases/items with space.db-wal", "databases/items with space.db-shm"];
     let binary = BinaryAdb::new([(paths[0], file("")), (paths[1], file("-wal")), (paths[2], file("-shm"))]);
     let text = TextAdb::new(move |command| {
         if last(command) == BOOT_PATH {
             return success(BOOT_IDENTITY);
         }
-        let exists =
-            paths.iter().any(|path| last(command).ends_with(&format!(" {}", AndroidShell::quote(path))));
+        let exists = paths.iter().any(|path| last(command).ends_with(&format!(" {}", AndroidShell::quote(path))));
         success(if exists { "present\n" } else { "missing\n" })
     });
     let mut reader = reader(text.clone(), binary.clone());

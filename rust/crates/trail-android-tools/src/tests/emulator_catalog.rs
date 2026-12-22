@@ -72,9 +72,8 @@ trait MissingCapability: Send + Sync {}
 async fn borrowing_the_platform_connection_needs_the_live_lease_and_an_offered_capability() {
     let session = Session::open().await;
     let access = session.handle.access();
-    let borrow = |connection: Arc<dyn AndroidRunnerClipboardToolsConnection>| async move {
-        connection.read_clipboard().await
-    };
+    let borrow =
+        |connection: Arc<dyn AndroidRunnerClipboardToolsConnection>| async move { connection.read_clipboard().await };
 
     let value = access.with_platform_connection(borrow).await.unwrap();
     assert_eq!(value, "seed");

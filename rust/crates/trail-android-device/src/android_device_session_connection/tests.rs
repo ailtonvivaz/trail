@@ -12,11 +12,14 @@ use trail_android_stream::{
     AndroidScrcpyMetaState,
 };
 use trail_application::{ApplicationConnection, ApplicationContextConnection, ApplicationLaunchOptions};
-use trail_device::{DeviceLockErrors, DeviceRestoreEntry, DeviceRestoreKey, DeviceRestoreLifetime, DeviceRestoreProcess, DeviceRestoring};
+use trail_device::{
+    DeviceLockErrors, DeviceRestoreEntry, DeviceRestoreKey, DeviceRestoreLifetime, DeviceRestoreProcess,
+    DeviceRestoring,
+};
 use trail_runtime::{
-    ApplicationSurface, ConfirmableEffect, ElementGrounding, ElementTarget, PlatformInputAction, PlatformInputActionRequest, ElementTargetSelectors, HardwareButtonPhase, InputConnection,
-    InputDuration, InputKey, InputKeyModifier, InteractivePointerPhase, PerceptionRole, PhysicalInputAction,
-    PlatformElementInputAction,
+    ApplicationSurface, ConfirmableEffect, ElementGrounding, ElementTarget, ElementTargetSelectors,
+    HardwareButtonPhase, InputConnection, InputDuration, InputKey, InputKeyModifier, InteractivePointerPhase,
+    PerceptionRole, PhysicalInputAction, PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest,
 };
 
 use trail_base::testing::FakeRuntimeClock;
@@ -50,7 +53,10 @@ fn target(identifier: &str, role: Option<PerceptionRole>) -> ElementTarget {
 }
 
 fn element_tap() -> PlatformInputActionRequest {
-    element("a2", PlatformElementInputAction::Tap { application_id: APPLICATION.to_owned(), target: target("go", None) })
+    element(
+        "a2",
+        PlatformElementInputAction::Tap { application_id: APPLICATION.to_owned(), target: target("go", None) },
+    )
 }
 
 fn perception() -> PerceptionRequest {
@@ -97,7 +103,11 @@ async fn a_directed_edit_stays_on_its_runner_target_even_after_a_refusal() {
             target: email.clone(),
             text: "A".to_owned(),
         },
-        PlatformElementInputAction::Type { application_id: APPLICATION.to_owned(), target: email, text: "B".to_owned() },
+        PlatformElementInputAction::Type {
+            application_id: APPLICATION.to_owned(),
+            target: email,
+            text: "B".to_owned(),
+        },
     ];
     for action in &actions {
         connection.perform_input(element("edit", action.clone())).await.expect("performed");
@@ -406,9 +416,8 @@ async fn the_pin_goes_to_the_lock_screen_through_adb_keys_when_the_runner_cannot
 
 #[test]
 fn lock_screen_typing_is_quoted_for_the_device_shell_spaces_as_percent_s() {
-    let text = |text: &str| {
-        AndroidLockScreenKeys::shell_command(&PhysicalInputAction::TypeFocused { text: text.to_owned() })
-    };
+    let text =
+        |text: &str| AndroidLockScreenKeys::shell_command(&PhysicalInputAction::TypeFocused { text: text.to_owned() });
     let key = |key, modifiers: &[InputKeyModifier]| {
         AndroidLockScreenKeys::shell_command(&PhysicalInputAction::PressKey {
             key,
@@ -429,12 +438,8 @@ fn a_key_with_modifiers_is_modifier_edges_around_the_key_with_the_meta_state_gro
     use AndroidScrcpyKeyAction::{Down, Up};
     use AndroidScrcpyKeycode::{Enter, MetaLeft, ShiftLeft};
 
-    let keycode = |action, keycode, meta_state| AndroidScrcpyControlMessage::Keycode {
-        action,
-        keycode,
-        repeat: 0,
-        meta_state,
-    };
+    let keycode =
+        |action, keycode, meta_state| AndroidScrcpyControlMessage::Keycode { action, keycode, repeat: 0, meta_state };
     assert_eq!(
         AndroidScrcpyInputDriver::key_messages(InputKey::Return, &Default::default()),
         [keycode(Down, Enter, 0), keycode(Up, Enter, 0)]
@@ -578,9 +583,7 @@ async fn hardware_buttons_are_adb_key_events_short_and_long_even_while_locked() 
 
 // Erasing app data needs the person's yes
 
-fn binding(
-    confirm: bool,
-) -> (SessionConnectionContext, Arc<std::sync::Mutex<Vec<ConfirmableEffect>>>) {
+fn binding(confirm: bool) -> (SessionConnectionContext, Arc<std::sync::Mutex<Vec<ConfirmableEffect>>>) {
     let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
     let record = asked.clone();
     let context = SessionConnectionContext::new(
@@ -666,12 +669,7 @@ impl RecordingRestoreShell {
 
 #[async_trait]
 impl AndroidDeviceShellRunning for RecordingRestoreShell {
-    async fn run(
-        &self,
-        _adb_serial: &str,
-        command: &str,
-        _timeout: Duration,
-    ) -> Result<String, AdbServerError> {
+    async fn run(&self, _adb_serial: &str, command: &str, _timeout: Duration) -> Result<String, AdbServerError> {
         self.commands.lock().await.push(command.to_owned());
         if !self.succeeds || !command.contains(" && echo ") {
             return Ok(String::new());

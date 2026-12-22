@@ -61,3 +61,16 @@ fn a_client_cannot_claim_the_daemon_kind() {
     let cli = trail_wire::session_client_kind(trail_api::ClientKind::Cli, false).unwrap();
     assert_eq!(cli, trail_runtime::SessionClientKind::Cli);
 }
+
+#[test]
+fn owners_keep_the_sanitized_name() {
+    let owner = SessionOwnerRequest::new(
+        SessionClientKind::Cli,
+        "cli-1",
+        "input.tap",
+        "corr",
+        Some(" Claude\u{7} Code "),
+    )
+    .unwrap();
+    assert_eq!(owner.client_name.as_deref(), Some("Claude Code"));
+}

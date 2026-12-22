@@ -2,16 +2,19 @@
 //! and reads both the result and what the daemon was asked.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf};
+use futures_util::StreamExt;
+use trail_client::{ScreenGate, TrailObserved, TrailObservedReading};
 use trail_client::{InputOptions, TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_api as api;
 use trail_client_models::*;
-use trail_mcp::client::TrailMcpClient;
+use trail_mcp::client::{Observations, TrailMcpClient};
 use trail_mcp::tool_context::ToolContext;
 use trail_mcp::{ServerOptions, TrailMcpServer, catalog};
 
@@ -57,6 +60,72 @@ pub enum Invocation {
         device_id: String,
         condition: ElementWaitCondition,
     },
+    Devices,
+    Sessions,
+    ProbeSession {
+        device_id: String,
+    },
+    StartDevice {
+        device_id: String,
+        cold_boot: bool,
+    },
+    StopDevice {
+        device_id: String,
+    },
+    RestartDevice {
+        device_id: String,
+    },
+    ResolveDeviceModel {
+        device_id: String,
+    },
+    ListApplications {
+        device_id: String,
+    },
+    ApplicationContext {
+        device_id: String,
+    },
+    SelectApplication {
+        device_id: String,
+        application_id: String,
+    },
+    InstallApplication {
+        device_id: String,
+        bundle: PathBuf,
+    },
+    UninstallApplication {
+        device_id: String,
+        application_id: String,
+    },
+    LaunchApplication {
+        device_id: String,
+        application_id: Option<String>,
+        options: ApplicationLaunchOptions,
+    },
+    ActivateApplication {
+        device_id: String,
+        application_id: Option<String>,
+    },
+    TerminateApplication {
+        device_id: String,
+        application_id: Option<String>,
+    },
+    ResetApplication {
+        device_id: String,
+        application_id: Option<String>,
+    },
+    ClearApplicationData {
+        device_id: String,
+        application_id: Option<String>,
+    },
+    OpenUrl {
+        device_id: String,
+        url: String,
+    },
+    ApplicationIconImage {
+        device_id: String,
+        application_id: String,
+    },
+    Observe(String),
     ElementWait(ElementWait),
     Scroll {
         device_id: String,
@@ -88,6 +157,20 @@ pub struct Handlers {
     pub run_action_batch: Script<String, TrailActionBatchResult>,
     pub read_action_batch: Script<String, TrailActionBatchDetail>,
     pub assert_element: Script<ElementWaitCondition, TrailElementAssertion>,
+    pub devices: Script<(), DeviceList>,
+    pub sessions: Script<(), SessionList>,
+    pub probe_session: Script<String, SessionProbeResult>,
+    pub start_device: Script<String, DeviceStartReceipt>,
+    pub stop_device: Script<String, DeviceStopReceipt>,
+    pub restart_device: Script<String, DeviceRestartReceipt>,
+    pub resolve_device_model: Script<String, DeviceModelDescriptor>,
+    pub list_applications: Script<String, ApplicationList>,
+    pub application_context: Script<String, ApplicationContextSnapshot>,
+    pub application_icon: Script<String, ApplicationIconResult>,
+    /// Every operation on an application that answers a receipt.
+    pub application_operation: Script<ApplicationOperation, ApplicationOperationReceipt>,
+    /// What each observation yields, by the label of the subscription.
+    pub observe: Option<Box<dyn Fn(&str) -> Observation + Send + Sync>>,
     /// A synchronization wait that never answers; it says when it started and when it was dropped.
     pub hanging_wait: Option<Arc<HangingCall>>,
 }
@@ -186,6 +269,247 @@ impl TrailMcpClient for FakeDaemon {
     ) -> TrailClientResult<TrailElementAssertion> {
         self.record(Invocation::AssertElement { device_id: device_id.to_owned(), condition: condition.clone() });
         scripted(&self.handlers.assert_element, condition.clone())
+    }
+
+    async fn devices(&self) -> TrailClientResult<DeviceList> {
+        self.record(Invocation::Devices);
+        scripted(&self.handlers.devices, ())
+    }
+
+    async fn sessions(&self) -> TrailClientResult<SessionList> {
+        self.record(Invocation::Sessions);
+        scripted(&self.handlers.sessions, ())
+    }
+
+    async fn probe_session(&self, device_id: &str) -> TrailClientResult<SessionProbeResult> {
+        self.record(Invocation::ProbeSession { device_id: device_id.to_owned(), });
+        scripted(&self.handlers.probe_session, device_id.to_owned())
+    }
+
+    async fn start_device(&self, device_id: &str, cold_boot: bool) -> TrailClientResult<DeviceStartReceipt> {
+        self.record(Invocation::StartDevice { device_id: device_id.to_owned(), cold_boot: cold_boot, });
+        scripted(&self.handlers.start_device, device_id.to_owned())
+    }
+
+    async fn stop_device(&self, device_id: &str) -> TrailClientResult<DeviceStopReceipt> {
+        self.record(Invocation::StopDevice { device_id: device_id.to_owned(), });
+        scripted(&self.handlers.stop_device, device_id.to_owned())
+    }
+
+    async fn restart_device(&self, device_id: &str) -> TrailClientResult<DeviceRestartReceipt> {
+        self.record(Invocation::RestartDevice { device_id: device_id.to_owned(), });
+        scripted(&self.handlers.restart_device, device_id.to_owned())
+    }
+
+    async fn resolve_device_model(&self, device_id: &str) -> TrailClientResult<DeviceModelDescriptor> {
+        self.record(Invocation::ResolveDeviceModel { device_id: device_id.to_owned(), });
+        scripted(&self.handlers.resolve_device_model, device_id.to_owned())
+    }
+
+    async fn list_applications(&self, device_id: &str) -> TrailClientResult<ApplicationList> {
+        self.record(Invocation::ListApplications { device_id: device_id.to_owned(), });
+        scripted(&self.handlers.list_applications, device_id.to_owned())
+    }
+
+    async fn application_context(&self, device_id: &str) -> TrailClientResult<ApplicationContextSnapshot> {
+        self.record(Invocation::ApplicationContext { device_id: device_id.to_owned(), });
+        scripted(&self.handlers.application_context, device_id.to_owned())
+    }
+
+    async fn select_application(&self, device_id: &str, application_id: &str) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::SelectApplication { device_id: device_id.to_owned(), application_id: application_id.to_owned(), });
+        scripted(&self.handlers.application_operation, ApplicationOperation::Select)
+    }
+
+    async fn install_application(&self, device_id: &str, bundle: &Path) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::InstallApplication { device_id: device_id.to_owned(), bundle: bundle.to_path_buf(), });
+        scripted(&self.handlers.application_operation, ApplicationOperation::Install)
+    }
+
+    async fn uninstall_application(&self, device_id: &str, application_id: &str) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::UninstallApplication { device_id: device_id.to_owned(), application_id: application_id.to_owned(), });
+        scripted(&self.handlers.application_operation, ApplicationOperation::Uninstall)
+    }
+
+    async fn launch_application(&self, device_id: &str, application_id: Option<&str>, options: &ApplicationLaunchOptions) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::LaunchApplication { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), options: options.clone(), });
+        scripted(&self.handlers.application_operation, ApplicationOperation::Launch)
+    }
+
+    async fn activate_application(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::ActivateApplication { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), });
+        scripted(&self.handlers.application_operation, ApplicationOperation::Activate)
+    }
+
+    async fn terminate_application(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::TerminateApplication { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), });
+        scripted(&self.handlers.application_operation, ApplicationOperation::Terminate)
+    }
+
+    async fn reset_application(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::ResetApplication { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), });
+        scripted(&self.handlers.application_operation, ApplicationOperation::Reset)
+    }
+
+    async fn clear_application_data(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::ClearApplicationData { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), });
+        scripted(&self.handlers.application_operation, ApplicationOperation::ClearData)
+    }
+
+    async fn open_url(&self, device_id: &str, url: &str) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::OpenUrl { device_id: device_id.to_owned(), url: url.to_owned(), });
+        scripted(&self.handlers.application_operation, ApplicationOperation::OpenUrl)
+    }
+
+    async fn application_icon_image(&self, device_id: &str, application_id: &str) -> TrailClientResult<ApplicationIconResult> {
+        self.record(Invocation::ApplicationIconImage { device_id: device_id.to_owned(), application_id: application_id.to_owned(), });
+        scripted(&self.handlers.application_icon, device_id.to_owned())
+    }
+
+    fn observe_devices(&self) -> Observations<api::DeviceListResponse> {
+        self.observed(format!("devices"), |value| model(value))
+    }
+
+    fn observe_sessions(&self) -> Observations<api::ObserveSessionsValue> {
+        self.observed(format!("sessions"), |value| model(value))
+    }
+
+    fn observe_application_context(&self, device_id: &str) -> Observations<api::ApplicationContextResponse> {
+        self.observed(format!("applicationContext {device_id}"), |value| model(value))
+    }
+
+    fn observe_location_trip(&self, device_id: &str) -> Observations<api::LocationTripStatusResponse> {
+        self.observed(format!("locationTrip {device_id}"), |value| model(value))
+    }
+
+    fn observe_captures(&self) -> Observations<api::CaptureListResponse> {
+        self.observed(format!("captures"), |value| model(value))
+    }
+
+    fn observe_command_link(&self) -> Observations<api::ObserveCommandLinkValue> {
+        self.observed(format!("commandLink"), |value| model(value))
+    }
+
+    fn observe_camera(&self, device_id: &str) -> Observations<TrailObservedReading<api::CameraRuntimeHealthResponse>> {
+        self.readings(format!("camera {device_id}"))
+    }
+
+    fn observe_fold(&self, device_id: &str) -> Observations<TrailObservedReading<api::DeviceFoldResponse>> {
+        self.readings(format!("fold {device_id}"))
+    }
+
+    fn observe_screen_reader(&self, device_id: &str) -> Observations<TrailObservedReading<api::ScreenReaderStateResponse>> {
+        self.readings(format!("screenReader {device_id}"))
+    }
+
+    fn observe_screen_reader_cursor(&self, device_id: &str) -> Observations<TrailObservedReading<api::ScreenReaderReadResponse>> {
+        self.readings(format!("cursor {device_id}"))
+    }
+
+    fn observe_network_condition(&self, device_id: &str) -> Observations<TrailObservedReading<api::NetworkConditionStateResponse>> {
+        self.readings(format!("networkCondition {device_id}"))
+    }
+
+    fn observe_host_cameras(&self, device_id: &str) -> Observations<TrailObservedReading<api::HostCameraCatalogResponse>> {
+        self.readings(format!("hostCameras {device_id}"))
+    }
+
+    fn observe_screen_geometry(&self, device_id: &str) -> Observations<TrailObservedReading<api::ScreenInfoResponse>> {
+        self.readings(format!("screenGeometry {device_id}"))
+    }
+
+    fn observe_location(&self, device_id: &str) -> Observations<TrailObservedReading<api::LocationReadbackResponse>> {
+        self.readings(format!("location {device_id}"))
+    }
+
+    fn observe_network_traffic(&self, device_id: &str) -> Observations<TrailObservedReading<api::NetworkTrafficStateResponse>> {
+        self.readings(format!("networkTraffic {device_id}"))
+    }
+
+    fn observe_biometric_enrollment(&self, device_id: &str) -> Observations<TrailObservedReading<api::BiometricEnrollmentResponse>> {
+        self.readings(format!("biometricEnrollment {device_id}"))
+    }
+
+    fn observe_applications(&self, device_id: &str) -> Observations<TrailObservedReading<api::ApplicationListResponse>> {
+        self.readings(format!("applications {device_id}"))
+    }
+
+    fn observe_regional(&self, device_id: &str) -> Observations<TrailObservedReading<api::RegionalSettingsResponse>> {
+        self.readings(format!("regional {device_id}"))
+    }
+
+    fn observe_rotation_lock(&self, device_id: &str) -> Observations<TrailObservedReading<api::DeviceRotationLockResponse>> {
+        self.readings(format!("rotationLock {device_id}"))
+    }
+
+    fn observe_app_permissions(&self, device_id: &str, application_id: &str) -> Observations<TrailObservedReading<api::AppPermissionsResponse>> {
+        self.readings(format!("permissions {device_id} {application_id}"))
+    }
+
+    fn observe_react_native(&self, device_id: &str, application_id: &str) -> Observations<TrailObservedReading<api::ReactNativeStatusResponse>> {
+        self.readings(format!("reactNative {device_id} {application_id}"))
+    }
+
+    fn observe_perception(
+        &self,
+        device_id: &str,
+        application_id: &str,
+        interval: Option<u64>,
+    ) -> Observations<TrailObservedReading<api::PerceptionSnapshotResponse>> {
+        self.readings(format!("perception {device_id} {application_id} {}", or_dash(interval)))
+    }
+
+    fn observe_performance(
+        &self,
+        device_id: &str,
+        application_id: Option<&str>,
+        process_id: Option<u32>,
+    ) -> Observations<TrailObservedReading<api::PerformanceSampleResponse>> {
+        let application = application_id.unwrap_or("-");
+        self.readings(format!("performance {device_id} {application} {}", or_dash(process_id)))
+    }
+
+    fn observe_simulator_services(
+        &self,
+        device_id: &str,
+        bundle_id: Option<&str>,
+    ) -> Observations<TrailObservedReading<api::SimulatorProfileResponse>> {
+        self.readings(format!("simulatorServices {device_id} {}", bundle_id.unwrap_or("-")))
+    }
+
+    fn observe_accessibility_settings(
+        &self,
+        device_id: &str,
+        mode: api::AccessibilitySettingsReadMode,
+    ) -> Observations<TrailObservedReading<api::AccessibilitySettingsResponse>> {
+        self.readings(format!("accessibilitySettings {device_id} {}", word(&mode)))
+    }
+
+    fn observe_accessibility_tree(
+        &self,
+        device_id: &str,
+        detail: api::AccessibilityTreeDetail,
+        application_id: Option<&str>,
+        include: &[api::AccessibilityTreeLayer],
+        interval: Option<u64>,
+    ) -> Observations<TrailObservedReading<api::AccessibilityTreeResponse>> {
+        let mut layers: Vec<String> = include.iter().map(word).collect();
+        layers.sort();
+        self.readings(format!(
+            "accessibilityTree {device_id} {} {} {} {}",
+            word(&detail),
+            application_id.unwrap_or("-"),
+            layers.join(","),
+            or_dash(interval)
+        ))
+    }
+
+    fn observe_screen_gate(&self, device_id: &str) -> Observations<ScreenGate> {
+        self.observed(format!("screenGate {device_id}"), |value| ScreenGate {
+            protected_screen: gate_reading(&value["protectedScreen"]),
+            device_lock: gate_reading(&value["deviceLock"]),
+            biometric_prompt: gate_reading(&value["biometricPrompt"]),
+        })
     }
 
     async fn screen_info(&self, device_id: &str) -> TrailClientResult<ScreenInfo> {
@@ -408,4 +732,108 @@ pub fn metadata() -> Value {
 pub fn model<T: serde::de::DeserializeOwned>(value: Value) -> T {
     let text = value.to_string();
     serde_json::from_value(value).unwrap_or_else(|error| panic!("{error}: {text}"))
+}
+
+/// One element of a scripted observation stream.
+#[derive(Debug, Clone)]
+pub enum Element {
+    /// A value in its wire form, at a revision.
+    Value(Value, u64),
+    /// A reading the daemon could not take.
+    Unavailable(TrailClientError, u64),
+    Stale,
+    Current,
+    Fail(TrailClientError),
+}
+
+/// What one subscription yields; `keep_open` stays connected after the last element.
+#[derive(Debug, Clone, Default)]
+pub struct Observation {
+    pub elements: Vec<Element>,
+    pub keep_open: bool,
+}
+
+impl Observation {
+    pub fn of(elements: impl IntoIterator<Item = Element>) -> Self {
+        Self { elements: elements.into_iter().collect(), keep_open: false }
+    }
+}
+
+fn or_dash(value: Option<impl ToString>) -> String {
+    value.map_or_else(|| "-".to_owned(), |value| value.to_string())
+}
+
+/// The wire word of a unit variant.
+fn word(value: &impl serde::Serialize) -> String {
+    serde_json::to_value(value).unwrap().as_str().unwrap().to_owned()
+}
+
+fn lost() -> TrailClientError {
+    TrailClientError::new(TrailClientErrorCode::DaemonUnavailable, "lost")
+}
+
+/// A reading of the screen gate: `{"unavailable": message}` or the value's wire form.
+fn gate_reading<V: serde::de::DeserializeOwned>(value: &Value) -> TrailObservedReading<V> {
+    match value.get("unavailable").and_then(Value::as_str) {
+        Some(message) => TrailObservedReading::Unavailable(TrailClientError::new(
+            TrailClientErrorCode::DeviceNotReady,
+            message,
+        )),
+        None => TrailObservedReading::Available(model(value.clone())),
+    }
+}
+
+impl FakeDaemon {
+    fn observation(&self, label: String) -> Observation {
+        self.record(Invocation::Observe(label.clone()));
+        let script = self.handlers.observe.as_ref();
+        script.map_or_else(
+            || Observation::of([Element::Fail(TrailClientError::new(
+                TrailClientErrorCode::Internal,
+                "The test scripted no answer.",
+            ))]),
+            |script| script(&label),
+        )
+    }
+
+    fn stream<V: Send + 'static>(
+        &self,
+        label: String,
+        element: impl Fn(Element) -> TrailClientResult<TrailObserved<V>> + Send + 'static,
+    ) -> Observations<V> {
+        let Observation { elements, keep_open } = self.observation(label);
+        let elements = futures_util::stream::iter(elements.into_iter().map(element));
+        if keep_open { elements.chain(futures_util::stream::pending()).boxed() } else { elements.boxed() }
+    }
+
+    fn observed<V: Send + 'static>(
+        &self,
+        label: String,
+        decode: impl Fn(Value) -> V + Send + 'static,
+    ) -> Observations<V> {
+        self.stream(label, move |element| match element {
+            Element::Value(value, revision) => Ok(TrailObserved::Value { value: decode(value), revision }),
+            Element::Unavailable(..) => panic!("only a reading can be unavailable"),
+            Element::Stale => Ok(TrailObserved::Stale(lost())),
+            Element::Current => Ok(TrailObserved::Current),
+            Element::Fail(error) => Err(error),
+        })
+    }
+
+    fn readings<V: serde::de::DeserializeOwned + Send + 'static>(
+        &self,
+        label: String,
+    ) -> Observations<TrailObservedReading<V>> {
+        self.stream(label, |element| match element {
+            Element::Value(value, revision) => {
+                Ok(TrailObserved::Value { value: TrailObservedReading::Available(model(value)), revision })
+            }
+            Element::Unavailable(error, revision) => {
+                Ok(TrailObserved::Value { value: TrailObservedReading::Unavailable(error), revision })
+            }
+            Element::Stale => Ok(TrailObserved::Stale(lost())),
+            Element::Current => Ok(TrailObserved::Current),
+            Element::Fail(error) => Err(error),
+        })
+    }
 }

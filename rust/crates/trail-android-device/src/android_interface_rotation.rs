@@ -186,19 +186,4 @@ fn journal_failure(error: std::io::Error) -> TrailError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_window_managers_rotation_is_read_as_free_or_locked() {
-        assert_eq!(parse_user_rotation("free\n"), Some(None));
-        assert_eq!(parse_user_rotation("lock 3"), Some(Some(3)));
-        for other in ["", "lock", "lock 4", "lock -1", "lock x", "free 1"] {
-            assert_eq!(parse_user_rotation(other), None, "{other}");
-        }
-    }
-}
-
-#[cfg(test)]
-#[path = "android_interface_rotation/lock_tests.rs"]
-mod lock_tests;
+mod tests;

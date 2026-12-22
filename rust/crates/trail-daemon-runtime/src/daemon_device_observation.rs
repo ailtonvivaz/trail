@@ -191,3 +191,215 @@ impl PendingRead {
         self.pending.store(false, Ordering::Release);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::sync::watch;
+    use trail_base::testing::FakeRuntimeClock;
+    use trail_base::{ChangeSignal, DeviceId, DeviceNamespace};
+    use trail_device::{
+        DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, DeviceTransport, KnownDeviceMerge,
+        KnownDeviceMergeInput, PhysicalDeviceConnection,
+    };
+    use trail_stream::NoopRuntimeLifecycleEventSink;
+
+    use super::*;
+
+    const MILLISECOND: u64 = 1_000_000;
+
+    fn snapshot_of(device: DeviceDescriptor) -> DeviceDiscoverySnapshot {
+        DeviceDiscoverySnapshot {
+            devices: vec![device],
+            diagnostics: Vec::new(),
+            not_configured: Vec::new(),
+            configuration_required: false,
+        }
+    }
+
+    /// Each read returns the current state with a fresh observation clock, as discovery does.
+    struct ScriptedDiscovery {
+        observed: watch::Sender<DeviceObservedState>,
+        reads: watch::Sender<u64>,
+    }
+
+    impl ScriptedDiscovery {
+        fn new(state: DeviceObservedState) -> Arc<Self> {
+            Arc::new(Self { observed: watch::Sender::new(state), reads: watch::Sender::new(0) })
+        }
+
+        fn reads(&self) -> u64 {
+            *self.reads.borrow()
+        }
+
+        async fn wait_for_reads(&self, count: u64) {
+            self.reads.subscribe().wait_for(|reads| *reads >= count).await.unwrap();
+        }
+
+        fn read(self: &Arc<Self>) -> ReadDevices {
+            let discovery = self.clone();
+            Arc::new(move || {
+                let discovery = discovery.clone();
+                Box::pin(async move {
+                    discovery.reads.send_modify(|reads| *reads += 1);
+                    let device_id = DeviceId::new(DeviceNamespace::IosSimulator, "duo").unwrap();
+                    let state = *discovery.observed.borrow();
+                    let init = DeviceDescriptorInit::new(device_id, "iPhone Duo", "iOS Test", state, discovery.reads());
+                    snapshot_of(DeviceDescriptor::new(init).unwrap())
+                })
+            })
+        }
+    }
+
+    fn source(
+        discovery: &Arc<ScriptedDiscovery>,
+        changes: DaemonDeviceCatalogChanges,
+        settle: Duration,
+        safety_reread: Duration,
+        clock: &Arc<FakeRuntimeClock>,
+    ) -> DaemonDeviceObservationSource {
+        let sink = Arc::new(DaemonSessionObservationSignalSink::new(Arc::new(NoopRuntimeLifecycleEventSink)));
+        DaemonDeviceObservationSource::new(discovery.read(), changes, sink)
+            .with_timing(DaemonDeviceObservationTiming { settle, safety_reread }, clock.clone())
+    }
+
+    fn states(snapshot: &DeviceDiscoverySnapshot) -> Vec<DeviceObservedState> {
+        snapshot.devices.iter().map(|device| device.observed_state).collect()
+    }
+
+    #[test]
+    fn only_a_session_changing_phase_can_ask_for_a_discovery() {
+        use RuntimeLifecycleTransition as Transition;
+        use trail_stream::RuntimeSessionLifecyclePhase as State;
+        let session = |from, to| Transition::Session { from, to };
+        assert!(may_change_catalog(&session(State::Creating, State::Ready)));
+        assert!(may_change_catalog(&session(State::Ready, State::Retiring)));
+        assert!(may_change_catalog(&Transition::QuarantineRecoveryStarted));
+        assert!(may_change_catalog(&Transition::QuarantineRecoveryFinished));
+        // Every operation takes and releases a lease: these would run a discovery per operation.
+        assert!(!may_change_catalog(&Transition::LeaseAcquired));
+        assert!(!may_change_catalog(&Transition::LeaseReleased));
+        assert!(!may_change_catalog(&Transition::LeaseReleaseStale));
+        assert!(!may_change_catalog(&Transition::ClaimAcquired));
+        assert!(!may_change_catalog(&Transition::ClaimReleased));
+    }
+
+    #[test]
+    fn a_physical_devices_route_change_alone_is_observable() {
+        let snapshot = |transports: &[DeviceTransport], active: DeviceTransport| {
+            let device_id = DeviceId::new(DeviceNamespace::AndroidDevice, "TESTSERIAL01").unwrap();
+            let mut init =
+                DeviceDescriptorInit::new(device_id, "moto g54 5G", "Android 15", DeviceObservedState::Started, 1);
+            let connection =
+                PhysicalDeviceConnection::new(transports.iter().copied(), active, "moto g54 5G", None, None);
+            init.physical_connection = Some(connection.unwrap());
+            snapshot_of(DeviceDescriptor::new(init).unwrap())
+        };
+        let usb = observable(&snapshot(&[DeviceTransport::Usb], DeviceTransport::Usb));
+        let both = observable(&snapshot(&[DeviceTransport::Usb, DeviceTransport::Network], DeviceTransport::Usb));
+        let wifi = observable(&snapshot(&[DeviceTransport::Network], DeviceTransport::Network));
+        assert_ne!(usb, both);
+        assert_ne!(both, wifi);
+    }
+
+    #[test]
+    fn presence_memory_and_last_seen_are_part_of_what_the_observation_compares() {
+        let phone_id = DeviceId::new(DeviceNamespace::IosDevice, "iphone-1").unwrap();
+        let mut init =
+            DeviceDescriptorInit::new(phone_id.clone(), "Test iPhone", "iOS 27.1", DeviceObservedState::Started, 1);
+        init.boot_identity = Some("boot-iphone-1".to_owned());
+        let connection =
+            PhysicalDeviceConnection::new([DeviceTransport::Usb], DeviceTransport::Usb, "iPhone18,1", None, None);
+        init.physical_connection = Some(connection.unwrap());
+        let present = |devices| DeviceDiscoverySnapshot {
+            devices,
+            diagnostics: Vec::new(),
+            not_configured: Vec::new(),
+            configuration_required: false,
+        };
+        let phone = DeviceDescriptor::new(init).unwrap();
+
+        let connected =
+            KnownDeviceMerge::merge(KnownDeviceMergeInput::new(present(vec![phone]), Vec::new(), 10));
+        let mut input = KnownDeviceMergeInput::new(present(Vec::new()), connected.known.clone(), 20);
+        input.previously_present = std::iter::once(phone_id).collect();
+        let gone = KnownDeviceMerge::merge(input);
+        let mut seen_later = connected.known[0].clone();
+        seen_later.last_seen_milliseconds = 99;
+        let later = KnownDeviceMerge::merge(KnownDeviceMergeInput::new(present(Vec::new()), vec![seen_later], 100));
+
+        assert_ne!(observable(&connected.snapshot), observable(&gone.snapshot));
+        assert_ne!(observable(&gone.snapshot), observable(&later.snapshot));
+    }
+
+    #[test]
+    fn a_model_name_resolved_on_a_later_discovery_is_observable() {
+        let device_id = DeviceId::new(DeviceNamespace::IosSimulator, "SIM").unwrap();
+        let init = DeviceDescriptorInit::new(device_id, "My test phone", "iOS 27.2", DeviceObservedState::Started, 1);
+        let unnamed = DeviceDescriptor::new(init).unwrap();
+        let named = unnamed.with_model_name(Some("iPhone 17 Pro".to_owned())).unwrap();
+        assert_ne!(observable(&snapshot_of(unnamed)), observable(&snapshot_of(named)));
+    }
+
+    #[tokio::test]
+    async fn a_host_signal_is_pushed_after_one_discovery_and_a_burst_costs_one() {
+        let clock = Arc::new(FakeRuntimeClock::new(0));
+        let discovery = ScriptedDiscovery::new(DeviceObservedState::Stopped);
+        let signal = ChangeSignal::<()>::new();
+        let watched = signal.clone();
+        let changes = DaemonDeviceCatalogChanges::new(move || watched.changes(None));
+        let settle = Duration::from_millis(50);
+        let mut subscription = source(&discovery, changes, settle, Duration::from_secs(3_600), &clock).open().await;
+        assert_eq!(states(&subscription.initial), [DeviceObservedState::Stopped]);
+        assert_eq!(discovery.reads(), 1);
+
+        // A boot writes several files in a row: a second signal lands while the settle window is open.
+        discovery.observed.send_replace(DeviceObservedState::Started);
+        signal.notify_all();
+        clock.wait_for_sleep_until(50 * MILLISECOND).await;
+        signal.notify_all();
+        clock.advance_to(50 * MILLISECOND);
+
+        let pushed = subscription.updates.next().await.unwrap();
+        assert_eq!(states(&pushed), [DeviceObservedState::Started]);
+        // No second settle sleep was armed: advancing past another window triggers no extra discovery.
+        clock.advance_by(100 * MILLISECOND);
+        assert_eq!(discovery.reads(), 2);
+        subscription.close().await;
+    }
+
+    #[tokio::test]
+    async fn without_signals_only_the_safety_interval_discovers_and_an_unchanged_catalog_is_not_pushed() {
+        let clock = Arc::new(FakeRuntimeClock::new(0));
+        let discovery = ScriptedDiscovery::new(DeviceObservedState::Stopped);
+        let changes = DaemonDeviceCatalogChanges::no_host_signals();
+        let interval = Duration::from_millis(20);
+        let mut subscription = source(&discovery, changes, Duration::ZERO, interval, &clock).open().await;
+        // Fresh observation clocks on every read, same devices: nothing to push.
+        clock.advance_to_sleep_until(20 * MILLISECOND).await;
+        discovery.wait_for_reads(2).await;
+        clock.advance_to_sleep_until(40 * MILLISECOND).await;
+        discovery.wait_for_reads(3).await;
+
+        discovery.observed.send_replace(DeviceObservedState::Started);
+        clock.advance_to_sleep_until(60 * MILLISECOND).await;
+
+        let pushed = subscription.updates.next().await.unwrap();
+        assert_eq!(states(&pushed), [DeviceObservedState::Started]);
+        subscription.close().await;
+    }
+
+    #[tokio::test]
+    async fn with_neither_signals_nor_the_safety_interval_due_discovery_never_runs_again() {
+        let clock = Arc::new(FakeRuntimeClock::new(0));
+        let discovery = ScriptedDiscovery::new(DeviceObservedState::Stopped);
+        let changes = DaemonDeviceCatalogChanges::no_host_signals();
+        let subscription =
+            source(&discovery, changes, Duration::from_millis(1), Duration::from_secs(3_600), &clock).open().await;
+        clock.wait_for_sleep_until(3_600_000 * MILLISECOND).await;
+        clock.advance_by(1_000 * MILLISECOND);
+        assert_eq!(discovery.reads(), 1);
+        subscription.close().await;
+    }
+}

@@ -9,7 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, 
 use trail_client_models::ResponseMetadata;
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::tool_context::ToolContext;
-use trail_mcp::{ServerOptions, TrailMcpServer, catalog};
+use trail_mcp::{ServerOptions, TrailMcpServer, TrailMcpToolSelection, catalog};
 
 use crate::daemon::{Outcome, model, tool};
 use crate::schema;
@@ -44,6 +44,19 @@ impl Session {
     pub async fn start(client: Arc<dyn TrailMcpClient>, environment_device_id: Option<&str>) -> Self {
         let context = ToolContext::new(client.clone(), environment_device_id.map(str::to_owned));
         let server = TrailMcpServer::new(catalog::definitions(context), Some(client), ServerOptions::default());
+        Self::serving(server).await
+    }
+
+    /// A session that follows the daemon's toolsets, publishing also `tool_names`.
+    pub async fn following(client: Arc<dyn TrailMcpClient>, tool_names: &[&str]) -> Self {
+        let context = ToolContext::new(client.clone(), None);
+        let names = tool_names.iter().map(|name| (*name).to_owned()).collect();
+        let selection = TrailMcpToolSelection::new(None, false, names);
+        let server = TrailMcpServer::following(catalog::definitions(context), selection, client, ServerOptions::default());
+        Self::serving(server).await
+    }
+
+    async fn serving(server: TrailMcpServer) -> Self {
         let (near, served) = tokio::io::duplex(4 * 1024 * 1024);
         let (read, write) = tokio::io::split(served);
         tokio::spawn(server.serve(BufReader::new(read), write));

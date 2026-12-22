@@ -8,7 +8,7 @@ use trail_android::adb::{
     AdbConnectOutcome, AdbDeviceEntry, AdbDisconnectOutcome, AdbHostAddress, AdbMdnsService, AdbPairOutcome,
     AdbPairingSecret, AdbServerError, parse_device_list,
 };
-use trail_android::command::{AndroidCommand, CommandError, CommandResult};
+use trail_android::command::{AndroidCommand, CommandResult};
 use trail_android_runner::{
     AndroidRunnerArtifact, AndroidRunnerArtifactError, AndroidRunnerArtifactIdentities, AndroidRunnerArtifactInputs,
     AndroidRunnerArtifactManifest, AndroidRunnerArtifactMaterializing, AndroidRunnerInstallOutcome,
@@ -19,7 +19,9 @@ use trail_android_runner::{
 };
 use trail_base::testing::FakeRuntimeClock;
 use trail_base::{ContinuousRuntimeClock, capability_of};
-use trail_device::{DeviceLockConnection, DeviceLockErrors, DeviceLockState, DeviceTransport, PhysicalDeviceDiagnostic};
+use trail_device::{
+    DeviceDisconnection, DeviceLockConnection, DeviceLockState, DeviceTransport, PhysicalDeviceDiagnostic,
+};
 use uuid::Uuid;
 
 use super::*;
@@ -200,9 +202,10 @@ fn a_wifi_generation_yields_to_a_same_boot_usable_usb_route_only() {
     let wifi = route(&observation, DeviceTransport::Network);
     let usb = route(&observation, DeviceTransport::Usb);
     let boot = observation.identity.as_ref().and_then(|identity| identity.boot_id.clone()).expect("a boot");
-    let preferred = |observation: Option<&AndroidPhysicalDeviceObservation>,
-                     live: Option<&AndroidPhysicalRoute>,
-                     boot: &str| AndroidDeviceAdapter::preferred_route_available(observation, live, boot);
+    let preferred =
+        |observation: Option<&AndroidPhysicalDeviceObservation>, live: Option<&AndroidPhysicalRoute>, boot: &str| {
+            AndroidDeviceAdapter::preferred_route_available(observation, live, boot)
+        };
 
     assert!(preferred(Some(&observation), Some(&wifi), &boot));
     // A generation already on USB never moves to Wi‑Fi.
@@ -268,20 +271,12 @@ struct Discovering {
 fn without_runner() -> Discovering {
     let tracker = Arc::new(ScriptedTracker::default());
     let presence = presence_of(&tracker, &Identities::knowing(&[(SERIAL, moto())]));
-    let adapter = AndroidDeviceAdapter::new(parts(
-        None,
-        presence.clone(),
-        DeviceShell::new(),
-        ContinuousRuntimeClock::shared(),
-    ));
+    let adapter =
+        AndroidDeviceAdapter::new(parts(None, presence.clone(), DeviceShell::new(), ContinuousRuntimeClock::shared()));
     Discovering { tracker, presence, adapter }
 }
 
-async fn discover(
-    adapter: &Arc<AndroidDeviceAdapter>,
-    tracker: &ScriptedTracker,
-    text: &str,
-) -> Vec<DeviceDescriptor> {
+async fn discover(adapter: &Arc<AndroidDeviceAdapter>, tracker: &ScriptedTracker, text: &str) -> Vec<DeviceDescriptor> {
     let (devices, ()) = tokio::join!(adapter.discover_devices(), async {
         tracker.subscribed().await;
         tracker.send(text);
@@ -563,7 +558,12 @@ impl Rig {
         discover(&self.adapter, &self.tracker, text).await.remove(0)
     }
 
-    async fn open(&self, device: &DeviceDescriptor, ordinal: u64, session_id: &str) -> Arc<dyn DeviceSessionConnection> {
+    async fn open(
+        &self,
+        device: &DeviceDescriptor,
+        ordinal: u64,
+        session_id: &str,
+    ) -> Arc<dyn DeviceSessionConnection> {
         let token = token(device, "boot-1", ordinal, session_id);
         match self.adapter.create_session(device, &token, &RuntimePolicy::default()).await {
             Ok(connection) => connection,
@@ -729,10 +729,8 @@ async fn one_generation_per_device_a_second_session_waits_for_the_first_to_end()
     let rig = Rig::new();
     let device = rig.plug_in().await;
     let first = rig.open(&device, 1, "s1").await;
-    let second = rig
-        .adapter
-        .create_session(&device, &token(&device, "boot-1", 2, "s2"), &RuntimePolicy::default())
-        .await;
+    let second =
+        rig.adapter.create_session(&device, &token(&device, "boot-1", 2, "s2"), &RuntimePolicy::default()).await;
     assert!(second.is_err());
     first.shutdown().await;
     rig.adapter.shutdown_adapter().await;

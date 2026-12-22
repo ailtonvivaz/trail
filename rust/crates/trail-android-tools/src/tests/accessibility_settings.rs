@@ -10,9 +10,7 @@ use trail_android::command::{
     AndroidCommand, CommandError, CommandErrorKind, CommandResult, CommandRunner, CommandTermination,
 };
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode};
-use trail_tools::{
-    AccessibilitySettingKey as Key, AccessibilitySettingsPayload, AccessibilitySettingsReadMode,
-};
+use trail_tools::{AccessibilitySettingKey as Key, AccessibilitySettingsPayload, AccessibilitySettingsReadMode};
 
 use super::support::{AVD, SERIAL};
 use crate::{
@@ -351,14 +349,8 @@ async fn change_and_restore(
     before: CommandResult,
     after: CommandResult,
 ) -> (Option<String>, Option<String>, Option<String>, Vec<String>) {
-    let adb = QueueAdb::new([
-        before.clone(),
-        mutated(BOOT_IDENTITY),
-        after.clone(),
-        after,
-        mutated(BOOT_IDENTITY),
-        before,
-    ]);
+    let adb =
+        QueueAdb::new([before.clone(), mutated(BOOT_IDENTITY), after.clone(), after, mutated(BOOT_IDENTITY), before]);
     let controller = controller(&adb);
     let snapshot = controller.capture_native_setting(key).await.unwrap();
     let mutation = controller.set_and_confirm(key, value, &snapshot).await.unwrap();
@@ -372,13 +364,8 @@ fn some(value: &str) -> Option<String> {
 
 #[tokio::test]
 async fn restoring_puts_an_unset_font_scale_back_unset() {
-    let (previous, current, restored, scripts) = change_and_restore(
-        Key::TextSize,
-        "1.15x",
-        setting("text-size", "null"),
-        setting("text-size", "1.15"),
-    )
-    .await;
+    let (previous, current, restored, scripts) =
+        change_and_restore(Key::TextSize, "1.15x", setting("text-size", "null"), setting("text-size", "1.15")).await;
 
     assert_eq!(previous, some("1x"));
     assert_eq!(current, some("1.15x"));
@@ -403,13 +390,8 @@ async fn restoring_puts_the_automatic_appearance_back() {
 
 #[tokio::test]
 async fn restoring_puts_custom_animation_scales_back() {
-    let (_, _, restored, scripts) = change_and_restore(
-        Key::ReduceMotion,
-        "on",
-        animations("0.25", "0.75", "1.5"),
-        animations("0", "0", "0"),
-    )
-    .await;
+    let (_, _, restored, scripts) =
+        change_and_restore(Key::ReduceMotion, "on", animations("0.25", "0.75", "1.5"), animations("0", "0", "0")).await;
 
     assert_eq!(restored, some("off"));
     // The native values are quoted once for the inner restore command, then that complete command
@@ -421,10 +403,8 @@ async fn restoring_puts_custom_animation_scales_back() {
 
 #[tokio::test]
 async fn the_restore_store_keeps_the_first_native_snapshot() {
-    let adb = QueueAdb::new([
-        appearance("Night mode: auto\nNight mode last computed: no"),
-        appearance("Night mode: yes"),
-    ]);
+    let adb =
+        QueueAdb::new([appearance("Night mode: auto\nNight mode last computed: no"), appearance("Night mode: yes")]);
     let controller = controller(&adb);
     let original = controller.capture_native_setting(Key::Appearance).await.unwrap();
     let later = controller.capture_native_setting(Key::Appearance).await.unwrap();
@@ -507,10 +487,7 @@ fn wm_density_and_size_give_the_physical_override_and_smaller_side() {
     let overridden = parse_display_density(Some("Physical density: 420\nOverride density: 333"));
     assert_eq!(overridden.map(|density| density.effective()), Some(333));
     assert_eq!(parse_display_density(Some("garbage")), None);
-    assert_eq!(
-        parse_physical_minimum_dimension(Some("Physical size: 1080x2400\nOverride size: 720x1600")),
-        Some(1080)
-    );
+    assert_eq!(parse_physical_minimum_dimension(Some("Physical size: 1080x2400\nOverride size: 720x1600")), Some(1080));
     // A custom override between steps is the current value, kept in order.
     let sizes = display_sizes(overridden, Some(1080)).unwrap();
     assert_eq!(sizes, ["333", "356", "420", "460", "500", "540"]);
@@ -555,13 +532,9 @@ async fn a_value_outside_the_devices_steps_is_refused_before_any_change() {
 
 #[tokio::test]
 async fn an_unset_color_inversion_is_off_and_restoring_unsets_it() {
-    let (previous, current, restored, scripts) = change_and_restore(
-        Key::InvertColors,
-        "on",
-        setting("invert-colors", "null"),
-        setting("invert-colors", "1"),
-    )
-    .await;
+    let (previous, current, restored, scripts) =
+        change_and_restore(Key::InvertColors, "on", setting("invert-colors", "null"), setting("invert-colors", "1"))
+            .await;
 
     assert_eq!(previous, some("off"));
     assert_eq!(current, some("on"));

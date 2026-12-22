@@ -11,9 +11,7 @@ use futures_util::FutureExt as _;
 use tokio::sync::Notify;
 use trail_android::adb::{AdbServerError, parse_device_list};
 use trail_android::command::{AndroidCommand, CommandError, CommandResult, CommandRunner, CommandTermination};
-use trail_android::{
-    AndroidApplicationContextProvider, AndroidApplicationProvider, AndroidTalkBackObservation,
-};
+use trail_android::{AndroidApplicationContextProvider, AndroidApplicationProvider, AndroidTalkBackObservation};
 use trail_android_runner::{
     AndroidRunnerClipboardToolsConnection, AndroidRunnerFusedMockLocationConnection, AndroidRunnerFusedMockResult,
     AndroidRunnerGenerationState, AndroidRunnerOutputConnection, AndroidRunnerProcessSupervisor, AndroidRunnerPush,
@@ -66,7 +64,11 @@ pub(crate) async fn eventually(condition: impl Fn() -> bool) {
     .expect("the condition never held");
 }
 
-pub(crate) fn exited(code: i32, standard_output: impl Into<String>, standard_error: impl Into<String>) -> CommandResult {
+pub(crate) fn exited(
+    code: i32,
+    standard_output: impl Into<String>,
+    standard_error: impl Into<String>,
+) -> CommandResult {
     CommandResult {
         termination: CommandTermination::Exited(code),
         standard_output: standard_output.into(),
@@ -85,7 +87,10 @@ pub(crate) fn moto() -> AndroidDeviceIdentity {
     }
 }
 
-pub(crate) fn observations(text: &str, identities: &[(&str, AndroidDeviceIdentity)]) -> Vec<AndroidPhysicalDeviceObservation> {
+pub(crate) fn observations(
+    text: &str,
+    identities: &[(&str, AndroidDeviceIdentity)],
+) -> Vec<AndroidPhysicalDeviceObservation> {
     let identities = identities.iter().map(|(serial, identity)| ((*serial).to_owned(), identity.clone())).collect();
     AndroidPhysicalDeviceInventory::observe(&parse_device_list(text), &identities)
 }
@@ -619,7 +624,12 @@ pub(crate) fn point(x: f64, y: f64) -> NormalizedPoint {
 }
 
 pub(crate) fn request(id: &str, action: PhysicalInputAction) -> PlatformInputActionRequest {
-    PlatformInputActionRequest { action_id: id.to_owned(), action: PlatformInputAction::Physical(action), grounding: None, scrolls_past_screen_reader: false }
+    PlatformInputActionRequest {
+        action_id: id.to_owned(),
+        action: PlatformInputAction::Physical(action),
+        grounding: None,
+        scrolls_past_screen_reader: false,
+    }
 }
 
 pub(crate) fn tap() -> PlatformInputActionRequest {

@@ -26,12 +26,18 @@ pub struct Harness {
     /// The calls the suite's operations record.
     pub calls: Mutex<Vec<String>>,
     pub client_instance_id: Mutex<Option<String>>,
-    /// Whether standard error is a terminal, where progress shows.
     /// Stands for Ctrl-C: the command is interrupted once this is notified, and never without it.
     pub interrupt: Option<std::sync::Arc<tokio::sync::Notify>>,
+    /// Whether standard error is a terminal, where progress shows.
     pub terminal: bool,
     /// The daemon coexistence notice the next result hands out.
     pub notice: Mutex<Option<trail_client::installation::Notice>>,
+    /// Keeps a `--duration` from ever elapsing; by default it elapses at once.
+    pub duration_never_elapses: bool,
+    /// Every duration a command waited for.
+    pub durations: Mutex<Vec<std::time::Duration>>,
+    /// Fails every write of stream output with this error.
+    pub stream_output_failure: Option<trail_client::TrailClientError>,
 }
 
 impl Harness {
@@ -159,11 +165,18 @@ macro_rules! command_environment {
                 }
             }
 
-            async fn wait_for_duration(&self, _duration: std::time::Duration) -> trail_client::TrailClientResult<()> {
+            async fn wait_for_duration(&self, duration: std::time::Duration) -> trail_client::TrailClientResult<()> {
+                support::locked(&self.harness.durations).push(duration);
+                if self.harness.duration_never_elapses {
+                    std::future::pending::<()>().await;
+                }
                 Ok(())
             }
 
             fn write_stream_output(&self, text: &str) -> std::io::Result<()> {
+                if let Some(failure) = &self.harness.stream_output_failure {
+                    return Err(std::io::Error::other(failure.clone()));
+                }
                 support::locked(&self.harness.stdout).push_str(text);
                 Ok(())
             }

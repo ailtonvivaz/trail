@@ -14,3 +14,4 @@ mod remote_access;
 mod scenarios;
 mod support;
 mod tools;
+mod wire;

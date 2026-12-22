@@ -98,7 +98,10 @@ fn checks_with(
     }
 }
 
-fn host_checks(server: impl AdbServerVersionReading + 'static, executor: Arc<AdbExecutor>) -> AndroidHostReadinessChecks {
+fn host_checks(
+    server: impl AdbServerVersionReading + 'static,
+    executor: Arc<AdbExecutor>,
+) -> AndroidHostReadinessChecks {
     checks_with(server, executor, Some(ADB), || true)
 }
 
@@ -202,8 +205,7 @@ async fn a_reachable_server_is_never_asked_to_start() {
 #[tokio::test]
 async fn without_a_resolved_adb_the_server_is_read_by_socket_alone_and_the_client_match_is_unknown() {
     let executor = AdbExecutor::new();
-    let outcome =
-        checks_with(ServerShape(Some(41)), executor.clone(), None, || true).run().await.expect("checked");
+    let outcome = checks_with(ServerShape(Some(41)), executor.clone(), None, || true).run().await.expect("checked");
 
     assert_eq!(status("adb_client_match", &outcome.host_checks), Some(ReadinessCheckStatus::Unknown));
     assert_eq!(diagnostic_code("adb_client_match", &outcome.host_checks), Some("adb_client_unresolved"));
@@ -213,8 +215,7 @@ async fn without_a_resolved_adb_the_server_is_read_by_socket_alone_and_the_clien
 
 #[tokio::test]
 async fn an_adb_version_that_cannot_be_read_is_unknown_not_a_mismatch() {
-    let outcome =
-        host_checks(ServerShape(Some(41)), AdbExecutor::printing("garbage\n")).run().await.expect("checked");
+    let outcome = host_checks(ServerShape(Some(41)), AdbExecutor::printing("garbage\n")).run().await.expect("checked");
 
     assert_eq!(status("adb_client_match", &outcome.host_checks), Some(ReadinessCheckStatus::Unknown));
     assert_eq!(diagnostic_code("adb_client_match", &outcome.host_checks), Some("adb_client_unreadable"));
