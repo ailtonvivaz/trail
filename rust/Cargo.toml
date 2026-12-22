@@ -42,6 +42,7 @@ trail-remote = { path = "crates/trail-remote" }
 trail-runtime = { path = "crates/trail-runtime" }
 trail-session = { path = "crates/trail-session" }
 trail-stream = { path = "crates/trail-stream" }
+trail-tool-calls = { path = "crates/trail-tool-calls" }
 trail-tools = { path = "crates/trail-tools" }
 trail-workspace = { path = "crates/trail-workspace" }
 trail-daemon-services = { path = "crates/trail-daemon-services" }
