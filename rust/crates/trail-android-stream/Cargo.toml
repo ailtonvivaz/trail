@@ -1,0 +1,33 @@
+[package]
+name = "trail-android-stream"
+description = "The live screen of an Android device: the scrcpy mirror, the Emulator's gRPC frames and input over the mirror."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+trail-android.workspace = true
+trail-android-control.workspace = true
+trail-base.workspace = true
+trail-host.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+bytes = "1"
+futures-util.workspace = true
+getrandom.workspace = true
+png = "0.17"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "stream", "macos-system-configuration"] }
+sha2.workspace = true
+tokio.workspace = true
+unicode-segmentation = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }

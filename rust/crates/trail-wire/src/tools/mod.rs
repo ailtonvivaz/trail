@@ -1,0 +1,45 @@
+//! Captures, crashes, logs, network, camera, microphone, location, accessibility and settings.
+
+/// A function turning one closed enum into another whose variants have the same names, so a new
+/// variant of the source does not compile until it is mapped.
+macro_rules! same_names {
+    ($visibility:vis fn $name:ident($from:ty) -> $to:ty { $($variant:ident),+ $(,)? }) => {
+        $visibility fn $name(source: $from) -> $to {
+            type From = $from;
+            type To = $to;
+            match source {
+                $(From::$variant => To::$variant),+
+            }
+        }
+    };
+}
+
+mod accessibility;
+mod app_data;
+mod biometrics;
+mod camera;
+mod clipboard;
+mod crashes;
+mod location;
+mod logs;
+mod network;
+mod performance;
+mod permissions;
+mod react_native;
+mod regional;
+mod screen_reader;
+
+pub use accessibility::*;
+pub use app_data::*;
+pub use biometrics::*;
+pub use camera::*;
+pub use clipboard::*;
+pub use crashes::*;
+pub use location::*;
+pub use logs::*;
+pub use network::*;
+pub use performance::*;
+pub use permissions::*;
+pub use react_native::*;
+pub use regional::*;
+pub use screen_reader::*;

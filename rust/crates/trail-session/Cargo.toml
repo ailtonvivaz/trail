@@ -1,0 +1,32 @@
+[package]
+name = "trail-session"
+description = "Sessions: who may use a device, and in what order things happen to it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Fakes for tests of this and other crates: a Session adapter driven by hand, stage barriers and the
+# conformance harness.
+testing = ["trail-base/testing"]
+
+[dependencies]
+trail-application.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+trail-base = { workspace = true, features = ["testing"] }
+trail-session = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,641 @@
+use super::*;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use time::OffsetDateTime;
+use trail_application::{ApplicationDetails, InstalledApplication};
+use trail_api::ProtocolVersion;
+use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
+use trail_device::{
+    DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceHolder,
+    DeviceObservedState, DevicePlatform, DevicePose, HostPlatformSetup, HostPlatformSetupReason,
+    HostReadinessProbe, HostReadinessReport, PhysicalDevicePairing, PhysicalDevicePairingDiagnostic,
+    PhysicalDevicePairingMethod, PhysicalDevicePairingState, PhysicalDevicePairingTicket,
+};
+use trail_runtime::{
+    AgentPerceptionProjector, PerceptionRole, PerceptionRequest, PerceptionSnapshot,
+    PerceptionSnapshotBuilder, PlatformPerceptionNode, PlatformPerceptionObservation,
+    PerceptionProvenance, ScreenGeometry, ScreenRect, SessionClientKind,
+};
+
+fn to_json<T: serde::Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).expect("a contract value serializes")
+}
+
+fn from_json<T: serde::de::DeserializeOwned>(value: Value) -> T {
+    serde_json::from_value(value).expect("a contract value decodes")
+}
+
+fn id(namespace: DeviceNamespace, native: &str) -> DeviceId {
+    DeviceId::new(namespace, native).expect("a valid device id")
+}
+
+fn error(code: TrailErrorCode, details: &[(&str, &str)]) -> TrailError {
+    details
+        .iter()
+        .fold(TrailError::new(code, "Safe message."), |error, (key, value)| {
+            error.detail(*key, *value)
+        })
+}
+
+fn wire_details(error: &TrailError) -> Vec<(String, String)> {
+    to_json(&safe_error_details(error))
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|detail| {
+            (
+                detail["key"].as_str().unwrap_or_default().to_owned(),
+                detail["value"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn pairs(details: &[(&str, &str)]) -> Vec<(String, String)> {
+    details
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+#[test]
+fn only_the_current_protocol_is_accepted() {
+    assert!(negotiate_protocol_version(Some("0.5")).is_ok());
+    for requested in ["1.105", "0.1", "0.2", "0.4", "0.0", "2.0"] {
+        let error = negotiate_protocol_version(Some(requested)).expect_err(requested);
+        assert_eq!(error.code, TrailErrorCode::ProtocolMismatch);
+        assert_eq!(error.detail_value("supported"), Some("0.5"));
+    }
+    assert!(negotiate_protocol_version(Some("0.5")).is_ok());
+    for requested in [None, Some(""), Some("1"), Some("a.b"), Some("1.2.3")] {
+        let error = negotiate_protocol_version(requested).expect_err("malformed");
+        assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+    }
+}
+
+#[test]
+fn references_name_a_node() {
+    for (reference, node) in [("e23", "node-23"), ("@e23", "node-23"), ("e0", "node-0")] {
+        assert_eq!(
+            AgentScreenReferences::element_identifier(reference).as_deref(),
+            Some(node)
+        );
+    }
+    for text in ["", "e", "@", "23", "ex1", "node-23", "@@e1", "e-1"] {
+        assert_eq!(AgentScreenReferences::element_identifier(text), None, "{text}");
+    }
+}
+
+fn rect(x: f64, y: f64, width: f64, height: f64) -> ScreenRect {
+    ScreenRect::new(x, y, width, height).expect("a valid rect")
+}
+
+fn snapshot(identifier: Option<&str>, label: Option<&str>) -> PerceptionSnapshot {
+    let application = PlatformPerceptionNode::new(
+        0,
+        None,
+        PerceptionRole::Application,
+        "Application",
+        rect(0.0, 0.0, 393.0, 852.0),
+        true,
+    );
+    let mut button = PlatformPerceptionNode::new(
+        1,
+        Some(0),
+        PerceptionRole::Button,
+        "Button",
+        rect(10.04, 20.06, 80.0, 44.0),
+        true,
+    );
+    button.accessibility_identifier = identifier.map(str::to_owned);
+    button.label = label.map(str::to_owned);
+    let geometry = ScreenGeometry::new(rect(0.0, 0.0, 393.0, 852.0), None, 3.0, None, None, None)
+        .expect("a valid geometry");
+    PerceptionSnapshotBuilder::build(
+        PlatformPerceptionObservation::new("com.example.app", geometry, vec![application, button]),
+        &PerceptionRequest::new("com.example.app").expect("a valid request"),
+        PerceptionProvenance {
+            snapshot_id: "snapshot-1".to_owned(),
+            device_id: id(DeviceNamespace::IosSimulator, "device"),
+            session_id: "session-1".to_owned(),
+            generation: 1,
+            mutation_sequence: 0,
+            captured_at_monotonic_nanoseconds: 1,
+        },
+    )
+    .expect("a valid snapshot")
+}
+
+#[test]
+fn a_recorded_screen_answers_per_reader() {
+    let registry = AgentScreenReferences::default();
+    let reader = |native: &str, kind, instance: &str| AgentScreenReader {
+        device_id: id(DeviceNamespace::IosSimulator, native),
+        kind,
+        instance_id: instance.to_owned(),
+    };
+    let first = reader("A", SessionClientKind::Cli, "first");
+    let second = reader("A", SessionClientKind::Cli, "second");
+    let mcp = reader("A", SessionClientKind::Mcp, "first");
+    let another = reader("B", SessionClientKind::Cli, "first");
+    assert!(registry.resolve("@e1", &first).is_none());
+
+    let pay = snapshot(Some("pay"), None);
+    registry.record(&pay, &first);
+    let element = pay
+        .elements
+        .iter()
+        .find(|element| element.element_id == "node-1")
+        .expect("node-1");
+    let resolved = registry.resolve("e1", &first).expect("recorded");
+    assert_eq!(resolved.stable_id, element.stable_id);
+    assert_eq!(resolved.screen, pay.reference());
+    for other in [&another, &second, &mcp] {
+        assert!(registry.resolve("e1", other).is_none());
+    }
+    registry.record(&snapshot(Some("cancel"), None), &second);
+    let changed = registry.resolve("e1", &second).expect("recorded");
+    assert_ne!(changed.stable_id, element.stable_id);
+    assert!(registry.resolve("e999", &first).is_none());
+}
+
+#[test]
+fn an_agent_projection_travels_lean_and_a_canonical_snapshot_whole() {
+    let canonical = snapshot(None, Some("Go"));
+    let agent = AgentPerceptionProjector::default().project(&canonical);
+    let lean = to_json(&perception_snapshot(&agent, "c", ProtocolVersion::CURRENT).expect("lean"));
+    let button = &lean["elements"][0];
+    assert!(button.get("index").is_none() && button.get("depth").is_none());
+    assert_eq!(button["stableId"].as_str().map(str::len), Some(23));
+    assert_eq!(button["frameInScreenPoints"]["x"].as_f64(), Some(10.0));
+    let tree =
+        to_json(&perception_snapshot(&canonical, "c", ProtocolVersion::CURRENT).expect("tree"));
+    for element in tree["elements"].as_array().expect("elements") {
+        assert!(element.get("index").is_some() && element.get("depth").is_some());
+        assert_eq!(element["stableId"].as_str().map(str::len), Some(71));
+    }
+}
+
+#[test]
+fn error_codes_keep_their_spelling_and_http_class() {
+    use TrailErrorCode as Code;
+    let cases = [
+        (Code::DeviceNotFound, "device_not_found", 404, false),
+        (Code::DeviceNotReady, "device_not_ready", 503, true),
+        (Code::ApplicationNotRunning, "application_not_running", 409, true),
+        (Code::TargetNotFound, "target_not_found", 404, false),
+        (Code::TargetAmbiguous, "target_ambiguous", 409, false),
+        (Code::TargetNotActionable, "target_not_actionable", 409, false),
+        (Code::InputUnsupported, "input_unsupported", 422, false),
+        (Code::ActionOutcomeUnknown, "action_outcome_unknown", 502, false),
+        (Code::RunnerIncompatible, "runner_incompatible", 503, false),
+        (Code::ClaimConflict, "claim_conflict", 409, false),
+        (Code::DeviceControlConflict, "device_control_conflict", 409, true),
+        (Code::Cancelled, "cancelled", 409, false),
+        (Code::Timeout, "timeout", 504, true),
+        (Code::SessionStale, "session_stale", 409, false),
+        (Code::ObservationStale, "observation_stale", 409, true),
+    ];
+    for (code, raw, status, retryable) in cases {
+        let source = error(code, &[("deviceId", "ios-simulator:matrix")])
+            .retryable(retryable)
+            .cause(code);
+        let mapped = wire_error(&source, "corr-error-matrix");
+        let envelope = to_json(&mapped.envelope);
+        assert_eq!(mapped.status_code, status, "{raw}");
+        assert_eq!(envelope["error"]["code"], raw);
+        assert_eq!(envelope["error"]["retryable"], retryable);
+        assert_eq!(envelope["error"]["correlationId"], "corr-error-matrix");
+        assert_eq!(envelope["error"]["causes"], json!([raw]));
+    }
+    assert_eq!(
+        to_json(&error_code(Code::ScrollContainerNotFound)),
+        "scroll_container_not_found"
+    );
+}
+
+#[test]
+fn only_listed_detail_keys_leave_the_daemon() {
+    let redacted = error(
+        TrailErrorCode::RunnerUnavailable,
+        &[
+            ("deviceId", "ios-simulator:device"),
+            ("cleanupResource", "android-emulator-frames"),
+            ("cleanupCode", "timeout"),
+            ("token", "must-not-cross-wire"),
+            ("path", "/private/path"),
+        ],
+    );
+    assert_eq!(wire_error(&redacted, "c").status_code, 503);
+    assert_eq!(
+        wire_details(&redacted),
+        pairs(&[
+            ("deviceId", "ios-simulator:device"),
+            ("cleanupResource", "android-emulator-frames"),
+            ("cleanupCode", "timeout"),
+        ])
+    );
+    let scroll = error(
+        TrailErrorCode::TargetNotFound,
+        &[
+            ("swipes", "6"),
+            ("direction", "down"),
+            ("containerId", "node-9"),
+            ("reason", "end_of_list"),
+            ("internalPath", "/Users/dev/secret"),
+        ],
+    );
+    let keys: Vec<String> = wire_details(&scroll).into_iter().map(|(key, _)| key).collect();
+    assert_eq!(keys, ["swipes", "direction", "containerId", "reason"]);
+    for kept in [
+        vec![("reason", "action_not_dispatched")],
+        vec![("diagnostic", "adb_local_network_denied")],
+        vec![("operation", "subprocess"), ("executable", "/usr/bin/xcodebuild")],
+        vec![
+            ("reason", "untypeable_character"),
+            ("unsupportedCharacter", "\u{1F600}"),
+            ("characterOffset", "4"),
+        ],
+        vec![
+            ("operation", "current"),
+            ("capability", "location"),
+            ("deviceId", "ios-simulator:device"),
+            ("sessionId", "session-location"),
+            ("generation", "7"),
+            ("state", "unknown"),
+        ],
+    ] {
+        let source = error(TrailErrorCode::CapabilityUnavailable, &kept);
+        assert_eq!(wire_details(&source), pairs(&kept));
+    }
+    let unlisted = TrailError {
+        details: vec![TrailErrorDetail::new("secret", "value")],
+        ..TrailError::new(TrailErrorCode::Internal, "m")
+    };
+    assert!(wire_details(&unlisted).is_empty());
+}
+
+#[test]
+fn a_held_device_names_its_holder() {
+    let holder = DeviceHolder {
+        process_id: 4242,
+        data_home: "/Users/dev/Library/Application Support/Trail".to_owned(),
+        executable: Some("/Applications/Trail.app/Contents/MacOS/traild".to_owned()),
+        build_identity: Some("build-1".to_owned()),
+        since_milliseconds: 1_700_000_000_000,
+    };
+    let device = id(DeviceNamespace::IosSimulator, "4C6A71AA-C208-467E-88F1-306E0BF46F65");
+    let details: HashMap<_, _> = wire_details(&holder.in_use_error(&device, None))
+        .into_iter()
+        .collect();
+    assert_eq!(details["holderDataHome"], holder.data_home);
+    assert_eq!(details["holderProcessId"], "4242");
+    assert_eq!(details["holderSince"], "1700000000000");
+    assert_eq!(details["holderExecutable"], "/Applications/Trail.app/Contents/MacOS/traild");
+    assert_eq!(details["holderBuild"], "build-1");
+}
+
+#[test]
+fn application_details_carry_data_access_and_distribution() {
+    let application =
+        InstalledApplication::new("com.example.app", "Sample", false, None, None, None)
+            .expect("a valid application");
+    let mut details = ApplicationDetails::new(application);
+    details.data_access = Some(trail_application::ApplicationDataAccess::Documents);
+    details.distribution = Some(trail_application::ApplicationDistribution::AdHoc);
+    let wire = to_json(&application_details(&details, "c", ProtocolVersion::CURRENT));
+    assert_eq!(wire["dataAccess"], "documents");
+    assert_eq!(wire["distribution"], "adHoc");
+}
+
+fn device(namespace: DeviceNamespace, native: &str) -> DeviceDescriptor {
+    let mut init = DeviceDescriptorInit::new(
+        id(namespace, native),
+        native,
+        "iOS 27.2",
+        DeviceObservedState::Started,
+        1,
+    );
+    if namespace == DeviceNamespace::IosDevice {
+        init.physical_connection = Some(
+            trail_device::PhysicalDeviceConnection::new(
+                vec![trail_device::DeviceTransport::Usb],
+                Some(trail_device::DeviceTransport::Usb),
+                Some("iPhone17,1".to_owned()),
+                None,
+                None,
+            )
+            .expect("a valid connection"),
+        );
+    }
+    DeviceDescriptor::new(init).expect("a valid descriptor")
+}
+
+#[test]
+fn the_device_list_carries_the_reader_of_a_device_with_a_session() {
+    let with = device(DeviceNamespace::IosSimulator, "with-session");
+    let without = device(DeviceNamespace::IosSimulator, "without-session");
+    let readers = HashMap::from([(
+        with.device_id.clone(),
+        trail_runtime::ScreenReaderState::new(true, trail_runtime::ScreenReaderKind::VoiceOver),
+    )]);
+    let snapshot = DeviceDiscoverySnapshot::new(vec![with, without], Vec::new());
+    let context = DeviceListContext {
+        screen_readers: Some(&readers),
+        holders: None,
+        stopping: None,
+        usage: None,
+    };
+    let list = to_json(&device_list(&snapshot, &context, "c", ProtocolVersion::CURRENT).expect("a list"));
+    for entry in list["devices"].as_array().expect("devices") {
+        let reader = entry.get("screenReader");
+        match entry["deviceId"].as_str() {
+            Some("ios-simulator:with-session") => {
+                assert_eq!(reader, Some(&json!({"enabled": true, "reader": "voiceOver"})));
+            }
+            _ => assert_eq!(reader, None),
+        }
+        assert_eq!(entry["usage"]["state"], "free");
+        assert_eq!(entry["usage"]["requested"], false);
+        assert_eq!(entry["usage"]["clients"], json!([]));
+    }
+}
+
+#[test]
+fn readiness_keeps_not_configured_and_probe_order() {
+    let setup = HostPlatformSetup::new(
+        "android-emulator",
+        DevicePlatform::Android,
+        HostPlatformSetupReason::AndroidSdkNotFound,
+    );
+    let report = HostReadinessReport::new(
+        vec![
+            HostReadinessProbe::not_configured(&setup).expect("a probe"),
+            HostReadinessProbe::new(trail_device::HostReadinessProbeInit::new(
+                "ios-simulator",
+                DevicePlatform::Ios,
+                trail_device::HostReadinessStatus::Ready,
+                1,
+            ))
+            .expect("a probe"),
+        ],
+        Vec::new(),
+    );
+    let wire = to_json(&host_readiness(&report, "c", ProtocolVersion::CURRENT));
+    assert_eq!(wire["probes"][0]["status"], "ready");
+    assert_eq!(wire["probes"][1]["status"], "notConfigured");
+    assert_eq!(wire["configurationRequired"], false);
+    assert_eq!(wire["canUseTrail"], true);
+}
+
+fn pairing(state: PhysicalDevicePairingState) -> PhysicalDevicePairing {
+    PhysicalDevicePairing {
+        id: "p1".to_owned(),
+        platform: DevicePlatform::Android,
+        method: PhysicalDevicePairingMethod::Qr,
+        state,
+        device_id: None,
+        diagnostic: None,
+        started_at: OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("a valid date"),
+        expires_at: OffsetDateTime::from_unix_timestamp(1_800_000_120).expect("a valid date"),
+    }
+}
+
+#[test]
+fn the_pairing_code_stays_behind_its_wrapper() {
+    let request = physical_device_pairing_request(&from_json(json!({
+        "platform": "android", "method": "code", "code": "347291", "address": "192.0.2.2:40000",
+    })));
+    assert_eq!(request.address.as_deref(), Some("192.0.2.2:40000"));
+    assert!(!format!("{request:?}").contains("347291"));
+}
+
+#[test]
+fn a_pairing_attempt_maps_in_milliseconds() {
+    let mut attempt = pairing(PhysicalDevicePairingState::PairedNotConnected);
+    attempt.method = PhysicalDevicePairingMethod::Code;
+    attempt.device_id = Some(id(DeviceNamespace::AndroidDevice, "TESTSERIAL01"));
+    attempt.diagnostic = Some(
+        PhysicalDevicePairingDiagnostic::ConnectionAddressNeeded
+            .diagnostic("give the address", Vec::new()),
+    );
+    let wire = to_json(&physical_device_pairing(&attempt));
+    assert_eq!(wire["platform"], "android");
+    assert_eq!(wire["method"], "code");
+    assert_eq!(wire["state"], "pairedNotConnected");
+    assert_eq!(wire["deviceId"], "android-device:TESTSERIAL01");
+    assert_eq!(wire["diagnostic"]["code"], "wireless_connection_address_needed");
+    assert_eq!(wire["startedAtMilliseconds"], 1_800_000_000_000_i64);
+    assert_eq!(wire["expiresAtMilliseconds"], 1_800_000_120_000_i64);
+}
+
+#[test]
+fn only_the_pairing_ticket_carries_the_qr_payload() {
+    let payload = "WIFI:T:ADB;S:trail-1;P:abcdef123456;;";
+    let ticket = PhysicalDevicePairingTicket::new(
+        pairing(PhysicalDevicePairingState::WaitingForScan),
+        Some(payload.to_owned()),
+    );
+    let wire = to_json(&physical_device_pairing_ticket(&ticket, "c1", ProtocolVersion::CURRENT));
+    assert_eq!(wire["qrPayload"], payload);
+    let list = to_json(&physical_device_pairings(
+        &[
+            pairing(PhysicalDevicePairingState::WaitingForScan),
+            pairing(PhysicalDevicePairingState::Failed),
+        ],
+        "observation",
+        ProtocolVersion::CURRENT,
+    ))
+    .to_string();
+    assert!(list.contains("waitingForScan"));
+    for forbidden in ["qrPayload", "abcdef123456", "WIFI:", "\"code\""] {
+        assert!(!list.contains(forbidden), "{forbidden}");
+    }
+}
+
+#[test]
+fn a_pairing_connection_names_the_device_only_when_known() {
+    let device = id(DeviceNamespace::AndroidDevice, "TESTSERIAL01");
+    let known = to_json(&physical_device_connection_response(Some(&device), "c", ProtocolVersion::CURRENT));
+    assert_eq!(known["deviceId"], "android-device:TESTSERIAL01");
+    let unknown = to_json(&physical_device_connection_response(None, "c", ProtocolVersion::CURRENT));
+    assert!(unknown.get("deviceId").is_none());
+}
+
+fn fold_request(extra: Value) -> trail_api::DeviceFoldChangeRequest {
+    let mut body = json!({
+        "deviceId": "ios-simulator:duo", "clientKind": "cli", "clientInstanceId": "cli-1",
+    });
+    if let (Some(body), Value::Object(extra)) = (body.as_object_mut(), extra) {
+        body.extend(extra);
+    }
+    from_json(body)
+}
+
+#[test]
+fn a_fold_change_names_exactly_one_of_posture_pose_or_angle() {
+    use trail_device::{DeviceFoldChangeRequest, DeviceFoldTarget};
+    use trail_runtime::DevicePosture;
+    let posture = device_fold_change_request(&fold_request(json!({"posture": "unfolded"})))
+        .expect("a posture");
+    assert_eq!(posture.target, DeviceFoldTarget::Posture(DevicePosture::Unfolded));
+    assert_eq!(
+        posture.sweep_milliseconds,
+        DeviceFoldChangeRequest::DEFAULT_SWEEP_MILLISECONDS
+    );
+    let angle = device_fold_change_request(&fold_request(
+        json!({"angleDegrees": 95.0, "sweepMilliseconds": 0}),
+    ))
+    .expect("an angle");
+    assert_eq!(angle.target, DeviceFoldTarget::Angle(95.0));
+    assert_eq!(angle.sweep_milliseconds, 0);
+    for (name, pose) in [
+        ("closed", DevicePose::Closed),
+        ("tent", DevicePose::Tent),
+        ("laptop", DevicePose::Laptop),
+        ("book", DevicePose::Book),
+        ("open", DevicePose::Open),
+    ] {
+        let request = device_fold_change_request(&fold_request(json!({ "pose": name })))
+            .expect("a pose");
+        assert_eq!(request.target, DeviceFoldTarget::Pose(pose));
+    }
+    for invalid in [
+        json!({}),
+        json!({"posture": "folded", "angleDegrees": 10.0}),
+        json!({"posture": "folded", "pose": "tent"}),
+        json!({"pose": "book", "orientation": "faceUp"}),
+    ] {
+        assert!(device_fold_change_request(&fold_request(invalid)).is_err());
+    }
+}
+
+fn scroll(extra: Value) -> TrailResult<trail_runtime::ScrollRequest> {
+    let mut body = json!({
+        "deviceId": "ios-simulator:scroll-wire", "clientKind": "test",
+        "clientInstanceId": "daemon-scroll-tests",
+    });
+    if let (Some(body), Value::Object(extra)) = (body.as_object_mut(), extra) {
+        body.extend(extra);
+    }
+    scroll_request(&from_json(body))
+}
+
+#[test]
+fn a_scroll_request_takes_the_runtime_defaults_and_maps_its_fields() {
+    use trail_runtime::{ElementWaitUntil, ScrollDirection, ScrollRequest};
+    let plain = scroll(json!({})).expect("defaults");
+    assert!(plain.application_id.is_none() && plain.until.is_none() && plain.within.is_none());
+    assert_eq!(plain.direction, ScrollDirection::Auto);
+    assert_eq!(plain.max_swipes, ScrollRequest::DEFAULT_MAX_SWIPES);
+    assert_eq!(plain.timeout_milliseconds, ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS);
+    let full = scroll(json!({
+        "applicationId": "com.example.app",
+        "until": {"query": {"value": "Pay", "role": "button"}, "until": "hasText", "text": "Pay 10"},
+        "direction": "up",
+        "within": {"accessibilityIdentifier": "list"},
+        "maxSwipes": 4,
+        "timeoutMs": 2500,
+    }))
+    .expect("a full request");
+    let until = full.until.expect("until");
+    assert_eq!(until.until, ElementWaitUntil::HasText);
+    assert_eq!(until.text.as_deref(), Some("Pay 10"));
+    assert_eq!(until.query.value.as_deref(), Some("Pay"));
+    assert_eq!(full.direction, ScrollDirection::Up);
+    assert_eq!(full.max_swipes, 4);
+    assert_eq!(full.timeout_milliseconds, 2500);
+    assert!(scroll(json!({"until": {"query": {"value": "Loading"}, "until": "disappears"}})).is_err());
+}
+
+#[test]
+fn a_scroll_response_carries_the_outcome_and_the_target_as_last_seen() {
+    let device = id(DeviceNamespace::IosSimulator, "scroll-wire");
+    let result = trail_runtime::ScrollResult {
+        application_id: "com.example.app".to_owned(),
+        outcome: trail_runtime::ScrollOutcome {
+            swipes: 3,
+            direction: trail_runtime::ScrollDirection::Down,
+            container_id: Some("node-7".to_owned()),
+            reached_end: true,
+        },
+        element: Some(trail_runtime::ElementWaitOutcome {
+            until: trail_runtime::ElementWaitUntil::Actionable,
+            satisfied: false,
+            state: trail_runtime::ElementWaitState::Offscreen,
+            matched_by: Some(trail_runtime::ElementMatchKind::Exact),
+            text_matched_by: None,
+            candidate_count: 1,
+            element: None,
+            covered_by: None,
+            system_owner: None,
+        }),
+        terminal_snapshot: None,
+        screen_reader: None,
+    };
+    let wire = to_json(
+        &scroll_response(
+            &result,
+            &device,
+            "corr-scroll",
+            ProtocolVersion::CURRENT,
+            from_json(json!("agent")),
+        )
+        .expect("a response"),
+    );
+    assert_eq!(wire["deviceId"], device.as_str());
+    assert_eq!(wire["applicationId"], "com.example.app");
+    assert_eq!(
+        wire["scroll"],
+        json!({"swipes": 3, "direction": "down", "containerId": "node-7", "reachedEnd": true})
+    );
+    assert_eq!(wire["element"]["state"], "offscreen");
+    assert_eq!(wire["element"]["satisfied"], false);
+    assert!(wire.get("terminalSnapshot").is_none());
+    assert_eq!(wire["metadata"]["correlationId"], "corr-scroll");
+}
+
+#[test]
+fn the_device_list_carries_usage_and_each_clients_activity() {
+    let phone = device(DeviceNamespace::IosDevice, "00008150-001A2B3C4D5E6F70");
+    let client = |instance: &str, active| DeviceUsageClient {
+        author: trail_runtime::ScreenTouchAuthor {
+            kind: SessionClientKind::Cli,
+            instance_id: instance.to_owned(),
+            name: Some("trail".to_owned()),
+        },
+        active,
+    };
+    let mut usage_state =
+        trail_runtime::DeviceUsage::new(trail_runtime::DeviceUsageState::Failed, true);
+    usage_state.active_operations = 1;
+    usage_state.failure_code = Some(TrailErrorCode::DeviceNotReady);
+    let usage = HashMap::from([(
+        phone.device_id.clone(),
+        DeviceUsageProjection {
+            usage: usage_state,
+            clients: vec![client("finished", false), client("running", true)],
+        },
+    )]);
+    let context = DeviceListContext {
+        screen_readers: None,
+        holders: None,
+        stopping: None,
+        usage: Some(&usage),
+    };
+    let snapshot = DeviceDiscoverySnapshot::new(vec![phone], Vec::new());
+    let list = to_json(
+        &device_list(&snapshot, &context, "c", ProtocolVersion::CURRENT).expect("a list"),
+    );
+    let entry = &list["devices"][0];
+    assert_eq!(entry["displayState"], "failed");
+    assert_eq!(entry["usage"]["state"], "failed");
+    assert_eq!(entry["usage"]["requested"], true);
+    assert_eq!(entry["usage"]["activeOperations"], 1);
+    assert_eq!(entry["usage"]["failureCode"], "device_not_ready");
+    let clients = entry["usage"]["clients"].as_array().expect("clients");
+    assert_eq!(clients[0]["instanceId"], "finished");
+    assert_eq!(clients[0]["active"], false);
+    assert_eq!(clients[0]["name"], "trail");
+    assert_eq!(clients[1]["active"], true);
+}
