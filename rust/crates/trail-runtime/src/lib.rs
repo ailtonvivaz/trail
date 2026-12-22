@@ -1,25 +1,27 @@
-//! The shared product runtime of Trail: sessions, perception and waits, consumed the same way by
-//! every client of the daemon.
-//!
-//! This part covers device identity and selection: canonical [`DeviceId`]s, the short references
-//! derived from them, and the grammar of device selectors.
+//! Looking at and acting on a device's screen: input, screen, perception, synchronization, the
+//! small session models and what every device connection does. Platform neutral.
 
 #![forbid(unsafe_code)]
 
-mod device_id;
-mod device_reference;
-mod device_selection;
+mod application_context;
+mod input;
+mod perception;
+mod screen;
+mod session;
+mod stream;
+mod synchronization;
+pub mod text;
+mod video_timing;
+mod wire;
 
-pub use device_id::{DeviceId, DeviceNamespace};
-pub use device_reference::{
-    DeviceReferenceCatalog, DeviceReferenceDigest, DeviceSelectionScope,
-    Sha256DeviceReferenceDigest,
-};
-pub use device_selection::{
-    AUTOMATIC_SELECTOR, DeviceSelection, DeviceSelectionSource, DeviceSelector,
-    SESSION_SELECTOR_PREFIX, SessionBindings, resolve_crash_device, resolve_device_selector,
-    resolve_known_device, resolve_operable_device, session_default, should_refresh_inventory,
-};
+pub use application_context::*;
+pub use input::*;
+pub use perception::*;
+pub use screen::*;
+pub use session::*;
+pub use stream::*;
+pub use synchronization::*;
+pub use text::{has_text, is_blank_scalar, is_control_scalar, non_blank, trimmed};
+pub use video_timing::*;
 
-#[cfg(test)]
-mod test_support;
+pub use trail_base::{DeviceEnvironment, DeviceId, DeviceNamespace, DevicePlatform};

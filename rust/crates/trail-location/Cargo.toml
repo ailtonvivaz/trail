@@ -1,0 +1,27 @@
+[package]
+name = "trail-location"
+description = "Simulated location: applied state, saved places, road trips and the map service contract."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+futures-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+trail-base.workspace = true
+trail-logging.workspace = true
+trail-stream.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true
