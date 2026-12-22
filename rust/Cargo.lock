@@ -652,6 +652,8 @@ version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e139bc46ca777eb5efaf62df0ab8cc5fd400866427e56c68b22e414e53bd3be"
 dependencies = [
+ "futures-core",
+ "futures-sink",
  "spin",
 ]
 
@@ -3351,9 +3353,12 @@ version = "0.4.0"
 dependencies = [
  "async-trait",
  "futures-util",
+ "getrandom 0.3.4",
+ "mdns-sd",
  "serde",
  "serde_json",
  "tempfile",
+ "time",
  "tokio",
  "trail-android",
  "trail-base",
@@ -3361,6 +3366,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-runtime",
+ "uuid",
 ]
 
 [[package]]
@@ -3955,6 +3961,7 @@ version = "0.4.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "flate2",
  "getrandom 0.3.4",
  "plist",
  "quick-xml 0.38.4",
@@ -3963,6 +3970,7 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "tempfile",
+ "thiserror 2.0.21",
  "time",
  "tokio",
  "trail-base",
