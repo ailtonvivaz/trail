@@ -64,8 +64,7 @@ impl TrailToolbox {
         access: &DeviceSessionAccess,
     ) -> TrailResult<AccessibilitySettingMutationResult> {
         let context = ToolSessionContext::new(access);
-        let payload =
-            self.accessibility_provider(&context)?.apply_accessibility_setting(key, value, &context).await?;
+        let payload = self.accessibility_provider(&context)?.apply_accessibility_setting(key, value, &context).await?;
         Ok(AccessibilitySettingMutationResult {
             device_id: context.device_id().clone(),
             session_id: context.session_id().to_owned(),
@@ -82,8 +81,7 @@ impl TrailToolbox {
     ) -> TrailResult<AccessibilitySettingsResult> {
         AccessibilitySettingsCatalog::validate_restore_snapshot(settings, None)?;
         let context = ToolSessionContext::new(access);
-        let payload =
-            self.accessibility_provider(&context)?.restore_accessibility_settings(settings, &context).await?;
+        let payload = self.accessibility_provider(&context)?.restore_accessibility_settings(settings, &context).await?;
         Ok(settings_result(payload, &context))
     }
 

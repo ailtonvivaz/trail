@@ -4363,6 +4363,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-network-path"
+version = "0.4.0"
+dependencies = [
+ "block2",
+ "dispatch2",
+ "trail-base",
+]
+
+[[package]]
 name = "trail-react-native"
 version = "0.4.0"
 dependencies = [

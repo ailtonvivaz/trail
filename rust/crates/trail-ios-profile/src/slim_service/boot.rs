@@ -6,9 +6,7 @@ use std::time::Instant;
 
 use tokio::sync::watch;
 use trail_base::{OwnedTask, TrailResult};
-use trail_device::{
-    DeviceObservedState, SimulatorProfileCondition, SimulatorProfilePhase, SimulatorProfileState,
-};
+use trail_device::{DeviceObservedState, SimulatorProfileCondition, SimulatorProfilePhase, SimulatorProfileState};
 use trail_ios_toolchain::LOG;
 use trail_logging::LogValue;
 

@@ -16,9 +16,9 @@ use trail_android_runner::{
     AndroidRunnerRecovery, AndroidRunnerSessionCleanup, AndroidRunnerTeardown, AndroidRunnerUserStorageState,
 };
 use trail_android_stream::{
-    AndroidScrcpyLaunchConfiguration, AndroidScrcpyScreenStreamDependencies, AndroidScrcpyScreenStreamSource,
-    AndroidScreenStreamHub, AndroidScreenStreamHubbing, AndroidScreenshotVisualSampler,
-    AndroidVisualScreenshotCapturing, adb_process_factory, adb_tunnel_factory,
+    AndroidScrcpyArtifactProvider, AndroidScrcpyLaunchConfiguration, AndroidScrcpyScreenStreamDependencies,
+    AndroidScrcpyScreenStreamSource, AndroidScreenStreamHub, AndroidScreenStreamHubbing,
+    AndroidScreenshotVisualSampler, AndroidVisualScreenshotCapturing, adb_process_factory, adb_tunnel_factory,
 };
 use trail_base::{
     DeviceId, DeviceNamespace, OnDrop, OwnedTask, TrailError, TrailErrorCode, TrailResult, monotonic_deadline,
@@ -206,6 +206,9 @@ impl AndroidDeviceAdapter {
         parts.rotation = rotation;
         parts.boot_identity = token.boot_identity.as_str().to_owned();
         parts.shell_runner = self.device_shell.clone();
+        parts.sounds = self.sounds.clone();
+        parts.scrcpy_artifact_provider =
+            setup.scrcpy_cache_directory.as_deref().map(|directory| self.scrcpy_artifact_provider(directory));
         parts.stream_hub = stream_hub.map(|stream_hub| stream_hub as Arc<dyn AndroidScreenStreamHubbing>);
         parts.route_lost = {
             let (this, device_id, route) = (self.this.clone(), device_id.clone(), route.clone());
@@ -303,6 +306,15 @@ impl AndroidDeviceAdapter {
             })
     }
 
+    /// The pinned scrcpy server, one store for the mirror and the sound of a recording.
+    fn scrcpy_artifact_provider(&self, cache_directory: &Path) -> AndroidScrcpyArtifactProvider {
+        let (store, cache_directory) = (self.scrcpy_artifact_store.clone(), cache_directory.to_path_buf());
+        Arc::new(move || {
+            let (store, cache_directory) = (store.clone(), cache_directory.clone());
+            Box::pin(async move { store.materialize(&cache_directory, None).await })
+        })
+    }
+
     /// The mirror of one generation: the pinned scrcpy server over the generation's adb route,
     /// started by the first viewer or the first input before the Runner. Each session packet (a
     /// turn) reads the geometry again over adb, so the frame matches the turned screen.
@@ -323,7 +335,6 @@ impl AndroidDeviceAdapter {
         let sampler = Arc::new(AndroidScreenshotVisualSampler::new(Arc::new(VisualScreenshots(
             AndroidScreenshotCapturer::new(),
         ))));
-        let (store, cache_directory) = (self.scrcpy_artifact_store.clone(), cache_directory.to_path_buf());
         let source = AndroidScrcpyScreenStreamSource::new(AndroidScrcpyScreenStreamDependencies {
             adb_path: adb_path.to_path_buf(),
             serial: serial.to_owned(),
@@ -333,10 +344,7 @@ impl AndroidDeviceAdapter {
             video_bit_rate: AndroidScrcpyLaunchConfiguration::DEFAULT_VIDEO_BIT_RATE,
             startup_timeout: AndroidScrcpyScreenStreamDependencies::STARTUP_TIMEOUT,
             reset_video_timeout: AndroidScrcpyScreenStreamDependencies::RESET_VIDEO_TIMEOUT,
-            artifact_provider: Arc::new(move || {
-                let (store, cache_directory) = (store.clone(), cache_directory.clone());
-                Box::pin(async move { store.materialize(&cache_directory, None).await })
-            }),
+            artifact_provider: self.scrcpy_artifact_provider(cache_directory),
             tunnel_factory: adb_tunnel_factory(self.clock.clone()),
             process_factory: adb_process_factory(self.clock.clone()),
             geometry_resolver: AndroidScrcpyScreenStreamDependencies::encoded_geometry_resolver(),

@@ -132,10 +132,7 @@ impl TrailToolbox {
         })
         .await?
         .ok_or_else(|| {
-            TrailError::new(
-                TrailErrorCode::ActionOutcomeUnknown,
-                "The regional change ran but reported no outcome.",
-            )
+            TrailError::new(TrailErrorCode::ActionOutcomeUnknown, "The regional change ran but reported no outcome.")
         })?;
         let relaunched_application_id = match running {
             Some(application_id) => relaunch(application_id, relaunch_arguments, access).await,

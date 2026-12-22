@@ -87,9 +87,8 @@ impl SimulatorProfileReconciler {
             BTreeSet::new()
         };
 
-        let still = |running: &BTreeSet<String>| -> Vec<String> {
-            desired_disabled.intersection(running).cloned().collect()
-        };
+        let still =
+            |running: &BTreeSet<String>| -> Vec<String> { desired_disabled.intersection(running).cloned().collect() };
         let mut still_running = still(&running);
         let mut attempt = 0;
         while !still_running.is_empty() && attempt < self.bootout_attempts {

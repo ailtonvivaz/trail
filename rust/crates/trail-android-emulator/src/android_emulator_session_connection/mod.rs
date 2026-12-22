@@ -31,7 +31,7 @@ use trail_android_runner::{
     AndroidRunnerScreenReaderEvents, AndroidRunnerSessionCapabilityConnection, AndroidRunnerSessionCleanup,
     with_android_runner_timeout,
 };
-use trail_android_stream::{AndroidScreenStreamHubbing, AndroidScreenVideoRecording};
+use trail_android_stream::{AndroidEmulatorAudioSource, AndroidScreenStreamHubbing, AndroidScreenVideoRecording};
 use trail_application::{
     ApplicationConnection, ApplicationContextConnection, ApplicationContextObservationStream, ApplicationDetails,
     ApplicationIcon, ApplicationLaunchOptions, InstalledApplication,
@@ -56,9 +56,9 @@ use trail_runtime::{
     PerformedTouch, PhysicalInputAction, PlatformActionResult, PlatformDeviceFrame, PlatformInputAction,
     PlatformInputActionRequest, PlatformPerceptionObservation, PlatformScreenVideoRecording, PlatformScreenshot,
     PlatformVisualObservationSubscription, ScreenGeometry, ScreenOutputConnection, ScreenVideoConnection,
-    ScreenVideoRequest, ScreenVideoSoundUnavailableReason, SessionTeardownReport, VisualOutputConnection,
+    ScreenVideoRequest, SessionTeardownReport, VisualOutputConnection,
 };
-use trail_screen_recording::{ScreenVideoSoundTrack, UnavailableScreenVideoSound};
+use trail_screen_recording::{ScreenVideoDetach, ScreenVideoSoundFiles, UnavailableScreenVideoSoundFiles};
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
 
 use crate::android_device_frame_resolver::{AndroidAVDDeviceFrameResolver, AndroidDeviceFrameResolving};
@@ -139,6 +139,8 @@ pub struct AndroidEmulatorSessionConnectionParts {
     pub emulator_control: Option<AndroidEmulatorControlFactory>,
     /// The Emulator's host frame over that same connection, the first screenshot source.
     pub host_frame: Option<Arc<dyn AndroidHostFrameCapturing>>,
+    /// Writes the sound of a recording.
+    pub sounds: Arc<dyn ScreenVideoSoundFiles>,
     pub clock: SharedClock,
 }
 
@@ -184,6 +186,7 @@ impl AndroidEmulatorSessionConnectionParts {
             emulator_input: None,
             emulator_control: None,
             host_frame: None,
+            sounds: Arc::new(UnavailableScreenVideoSoundFiles),
             clock,
         }
     }
@@ -258,6 +261,7 @@ pub struct AndroidEmulatorSessionConnection {
     fold: Option<Arc<AndroidHostFoldController>>,
     emulator_input: Option<AndroidEmulatorInputFactory>,
     emulator_control: Option<AndroidEmulatorControlFactory>,
+    sounds: Arc<dyn ScreenVideoSoundFiles>,
     host_frame: Option<Arc<dyn AndroidHostFrameCapturing>>,
     state: Mutex<State>,
     /// Woken when the last admitted operation finishes.
@@ -311,6 +315,7 @@ impl AndroidEmulatorSessionConnection {
             fold: parts.fold,
             emulator_input: parts.emulator_input,
             emulator_control: parts.emulator_control,
+            sounds: parts.sounds,
             host_frame: parts.host_frame,
             state: Mutex::new(State {
                 runner_phase,
@@ -1287,6 +1292,22 @@ impl AndroidEmulatorSessionConnection {
         }
     }
 
+    fn audio_source(&self) -> Option<Arc<AndroidEmulatorAudioSource>> {
+        let Some(control) = self.emulator_control.clone() else {
+            debug_log(
+                "android_emulator_audio_unavailable",
+                vec![("serial", private(&self.serial)), ("reason", LogValue::public("no_control_endpoint"))],
+            );
+            return None;
+        };
+        let sounds = self.sounds.clone();
+        Some(Arc::new(AndroidEmulatorAudioSource::new(
+            &self.serial,
+            Arc::new(move || sounds.host_nanoseconds()),
+            Arc::new(move || Ok(control()?.audio_packets())),
+        )))
+    }
+
     /// The Emulator's gRPC control for the sensors; there is no console fallback.
     fn sensor_control(&self) -> TrailResult<Arc<dyn AndroidEmulatorControlling>> {
         let Some(control) = &self.emulator_control else {
@@ -1841,8 +1862,8 @@ impl ScreenStreamOutputConnection for AndroidEmulatorSessionConnection {
 }
 
 /// The video is the mirror's own H.264 (the Emulator's frames, encoded once, upright) written into
-/// MP4. It has no sound: encoding it takes a platform encoder this daemon does not have, and the
-/// video says it is unavailable.
+/// MP4 and, when asked, the sound of the Emulator's own gRPC `streamAudio`. No second capture, no
+/// Android version limit, and the device keeps playing.
 #[async_trait]
 impl ScreenVideoConnection for AndroidEmulatorSessionConnection {
     async fn start_screen_video(
@@ -1853,12 +1874,25 @@ impl ScreenVideoConnection for AndroidEmulatorSessionConnection {
         let Some(stream_hub) = self.stream_hub.clone() else { return Err(Self::stream_capability_unavailable()) };
         let geometry = self.current_geometry().await?;
         let subscription = AndroidScreenVideoRecording::open_subscription(stream_hub.as_ref(), geometry)?;
-        let sound = request.sound.then(|| {
-            let reason = ScreenVideoSoundUnavailableReason::CaptureFailed;
-            Arc::new(UnavailableScreenVideoSound(reason)) as Arc<dyn ScreenVideoSoundTrack>
-        });
+        let source = if request.sound && self.sounds.records_sound() { self.audio_source() } else { None };
+        if let Some(source) = &source {
+            source.begin();
+        }
+        let detach = source
+            .clone()
+            .map(|source| -> ScreenVideoDetach { Box::new(move || async move { source.stop().await }.boxed()) });
+        let sounds = self.sounds.clone();
         let recorder =
-            AndroidScreenVideoRecording::start_recorder(request, subscription, self.clock.clone(), sound).await?;
+            AndroidScreenVideoRecording::start_recorder(request, subscription, self.clock.clone(), sounds, detach)
+                .await?;
+        if let Some(sound) = recorder.sound() {
+            match source {
+                Some(source) => source.attach(sound),
+                // Asked for, and the Session has nothing to take it from. A video that continues
+                // keeps the sound it already has.
+                None => sound.mark_interrupted(),
+            }
+        }
         Ok(recorder)
     }
 }

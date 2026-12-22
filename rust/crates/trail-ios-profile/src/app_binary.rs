@@ -120,9 +120,7 @@ impl SimulatorAppBinary {
             && size > 0
             && size <= 1024 * 1024
         {
-            let section = file
-                .seek(SeekFrom::Start(slice_offset + offset))
-                .and_then(|_| read_up_to(&mut file, size));
+            let section = file.seek(SeekFrom::Start(slice_offset + offset)).and_then(|_| read_up_to(&mut file, size));
             match section {
                 Ok(data) if !data.is_empty() => entitlements_xml = String::from_utf8(data).ok(),
                 Ok(_) => {}

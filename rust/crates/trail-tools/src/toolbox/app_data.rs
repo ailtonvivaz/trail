@@ -144,10 +144,7 @@ fn validate_content(content: &AppDataContent, provider_id: &str) -> TrailResult<
                 return Err(invalid(provider_id, "tables", "App Data provider returned too many tables."));
             }
             validate_note(note.as_deref(), provider_id)?;
-            if tables
-                .iter()
-                .any(|table| table.row_count < 0 || table.name.len() > AppDataLimits::MAXIMUM_NAME_BYTES)
-            {
+            if tables.iter().any(|table| table.row_count < 0 || table.name.len() > AppDataLimits::MAXIMUM_NAME_BYTES) {
                 return Err(invalid(provider_id, "table", "App Data provider returned invalid table metadata."));
             }
         }

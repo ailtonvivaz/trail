@@ -43,9 +43,11 @@ impl TrailToolbox {
         let context = ToolSessionContext::new(access);
         let provider = self.clipboard_provider(&context)?;
         let (value, session) = (text.to_owned(), context.clone());
-        ordered(access, "tools.clipboard.write", move || async move {
-            provider.write_clipboard(&value, &session).await
-        })
+        ordered(
+            access,
+            "tools.clipboard.write",
+            move || async move { provider.write_clipboard(&value, &session).await },
+        )
         .await?;
         Ok(ClipboardWriteResult {
             device_id: context.device_id().clone(),

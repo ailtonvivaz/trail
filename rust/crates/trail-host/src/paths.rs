@@ -116,6 +116,21 @@ pub fn device_owners_directory(environment: &dyn Fn(&str) -> Option<String>, hom
     standardized(&release.with_file_name(name))
 }
 
+/// The list of iPhones every Trail of this user shares, beside the release folder: an iPhone one
+/// Trail has seen is a candidate for all of them. `None` for a process with `TRAIL_HOME` set, an
+/// isolated daemon that neither reads nor writes it.
+pub fn shared_ios_device_list_file(
+    environment: &dyn Fn(&str) -> Option<String>,
+    home_directory: &Path,
+) -> Option<PathBuf> {
+    if environment(HOME_ENVIRONMENT_KEY).is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+    let release = release_home(environment, home_directory);
+    let folder = release.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    Some(standardized(&release.with_file_name(format!("{folder}-shared")).join("ios-devices.json")))
+}
+
 /// The one record of the adb server a Trail of this user started, shared by all of them beside the
 /// release folder. `TRAIL_ADB_SERVER_RECORD` replaces it (tests).
 pub fn adb_server_record_file(environment: &dyn Fn(&str) -> Option<String>, home_directory: &Path) -> PathBuf {
@@ -235,6 +250,17 @@ mod tests {
         }
         let env = |k: &str| (k == DEVICE_OWNERS_ENVIRONMENT_KEY).then(|| "/tmp/owners/../shared".to_string());
         assert_eq!(device_owners_directory(&env, Path::new("/Users/dev")), PathBuf::from("/tmp/shared"));
+    }
+
+    #[test]
+    fn the_shared_iphone_list_sits_beside_the_release_folder_and_an_isolated_daemon_has_none() {
+        let shared = shared_ios_device_list_file(&|_| None, Path::new("/Users/dev"));
+        if cfg!(target_os = "macos") {
+            let expected = "/Users/dev/Library/Application Support/Trail-shared/ios-devices.json";
+            assert_eq!(shared, Some(PathBuf::from(expected)));
+        }
+        let env = |k: &str| (k == HOME_ENVIRONMENT_KEY).then(|| "/tmp/trail-x".to_string());
+        assert_eq!(shared_ios_device_list_file(&env, Path::new("/Users/dev")), None);
     }
 
     #[test]

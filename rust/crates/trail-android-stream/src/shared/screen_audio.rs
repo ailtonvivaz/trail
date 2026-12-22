@@ -1,31 +1,4 @@
-//! What a recording takes the device's sound through.
-
-use bytes::Bytes;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ScreenAudioSampleFormat {
-    Float32,
-    Int16,
-}
-
-/// One block of interleaved PCM, stamped with the host time of its first sample.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScreenAudioPcmBlock {
-    pub samples: Bytes,
-    pub format: ScreenAudioSampleFormat,
-    pub sample_rate: u32,
-    pub channels: u16,
-    pub host_nanoseconds: u64,
-}
-
-/// The recording's sound file as a device sound source sees it.
-pub trait ScreenAudioSink: Send + Sync {
-    /// PCM blocks will follow.
-    fn expect_pcm(&self);
-    fn append_pcm(&self, block: ScreenAudioPcmBlock);
-    /// The source ended early: what was written is kept.
-    fn mark_interrupted(&self);
-}
+//! When a device's sound happened, on the host's clock.
 
 /// Places device-clock stamps on the host clock: the first block is anchored once, later ones by
 /// their stamp's distance from it, so socket jitter is never read as a gap or an overlap.

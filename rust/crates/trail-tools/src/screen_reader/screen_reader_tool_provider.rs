@@ -160,11 +160,8 @@ impl TrailToolbox {
         })
         .await?;
         let rate = confirmed.filter(|rate| (rate.value - value).abs() <= rate.step / 2.0).ok_or_else(|| {
-            TrailError::new(
-                TrailErrorCode::ActionOutcomeUnknown,
-                "The requested speech rate could not be confirmed.",
-            )
-            .detail("requested", format!("{value:?}"))
+            TrailError::new(TrailErrorCode::ActionOutcomeUnknown, "The requested speech rate could not be confirmed.")
+                .detail("requested", format!("{value:?}"))
         })?;
         let state = provider.screen_reader_state(&context).await?;
         let caption_panel = caption_panel(&provider, &context).await;
@@ -182,13 +179,11 @@ impl TrailToolbox {
         if provider.screen_reader_caption_panel(&context).await?.is_none() {
             return Err(caption_panel_unsupported(provider.provider_id()));
         }
-        let label =
-            if shown { "tools.screenReader.captionPanel.show" } else { "tools.screenReader.captionPanel.hide" };
+        let label = if shown { "tools.screenReader.captionPanel.show" } else { "tools.screenReader.captionPanel.hide" };
         let (tool, session) = (provider.clone(), context.clone());
-        let confirmed = ordered(access, label, move || async move {
-            tool.set_screen_reader_caption_panel(shown, &session).await
-        })
-        .await?;
+        let confirmed =
+            ordered(access, label, move || async move { tool.set_screen_reader_caption_panel(shown, &session).await })
+                .await?;
         if confirmed != Some(shown) {
             return Err(TrailError::new(
                 TrailErrorCode::ActionOutcomeUnknown,
@@ -210,10 +205,9 @@ impl TrailToolbox {
         let provider = self.screen_reader_provider(&context)?;
         let label = if enabled { "tools.screenReader.enable" } else { "tools.screenReader.disable" };
         let (tool, session) = (provider.clone(), context.clone());
-        let confirmed = ordered(access, label, move || async move {
-            tool.set_screen_reader_enabled(enabled, &session).await
-        })
-        .await?;
+        let confirmed =
+            ordered(access, label, move || async move { tool.set_screen_reader_enabled(enabled, &session).await })
+                .await?;
         let state = confirmed.filter(|state| state.enabled == enabled).ok_or_else(|| {
             TrailError::new(
                 TrailErrorCode::ActionOutcomeUnknown,

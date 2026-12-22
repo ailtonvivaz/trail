@@ -97,10 +97,7 @@ fn the_lock_screens_providers_come_from_posterboards_database() {
         ("B", "com.apple.ClockPoster", "PRPosterRoleAmbient"),
     ]);
 
-    assert_eq!(
-        PosterGalleryReaper::lock_screen_providers(&world.data()),
-        Some(set(&["com.apple.MercuryPoster"]))
-    );
+    assert_eq!(PosterGalleryReaper::lock_screen_providers(&world.data()), Some(set(&["com.apple.MercuryPoster"])));
 }
 
 #[test]

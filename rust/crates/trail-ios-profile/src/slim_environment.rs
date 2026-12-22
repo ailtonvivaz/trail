@@ -35,11 +35,8 @@ impl SimulatorSlimEnvironment {
 
     /// The seed this process's own environment gives.
     pub fn seed_config_from_process() -> SimulatorProfileConfig {
-        let environment = std::env::var(Self::VARIABLE)
-            .ok()
-            .map(|value| (Self::VARIABLE.to_owned(), value))
-            .into_iter()
-            .collect();
+        let environment =
+            std::env::var(Self::VARIABLE).ok().map(|value| (Self::VARIABLE.to_owned(), value)).into_iter().collect();
         Self::seed_config(&environment)
     }
 }

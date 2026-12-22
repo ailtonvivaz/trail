@@ -44,8 +44,7 @@ impl SimulatorSlimService {
                 return None;
             }
         };
-        let resolution =
-            catalog.resolve(&SimulatorProfileRequest::from(&settings), Some(&inventory.labels()));
+        let resolution = catalog.resolve(&SimulatorProfileRequest::from(&settings), Some(&inventory.labels()));
         if resolution.desired_disabled_labels.is_empty() {
             return None;
         }
@@ -54,12 +53,9 @@ impl SimulatorSlimService {
         // Only jobs still loaded cost a crossing: after Trail's own slim boot, or a second slim,
         // most are already gone and each `bootout` would take ~0.1 s to say so.
         let to_unload: Vec<String> = match control.loaded_labels().await {
-            Ok(loaded) => resolution
-                .desired_disabled_labels
-                .iter()
-                .filter(|label| loaded.contains(*label))
-                .cloned()
-                .collect(),
+            Ok(loaded) => {
+                resolution.desired_disabled_labels.iter().filter(|label| loaded.contains(*label)).cloned().collect()
+            }
             Err(error) => {
                 LOG.debug(
                     "Could not read the loaded jobs before slimming; unloading every desired label",
@@ -104,11 +100,7 @@ impl SimulatorSlimService {
     /// booted outside Trail, or booted by Trail with services on and turned off since. Once per
     /// boot; a Session reopening on the same boot leaves it alone.
     pub async fn slim_on_session_open(&self, udid: &str, runtime_identifier: &str, boot_identity: &str) {
-        let previous = self
-            .inner
-            .state()
-            .slimmed_on_session_open
-            .insert(udid.to_owned(), boot_identity.to_owned());
+        let previous = self.inner.state().slimmed_on_session_open.insert(udid.to_owned(), boot_identity.to_owned());
         if previous.as_deref() == Some(boot_identity) {
             return;
         }
@@ -153,19 +145,15 @@ impl SimulatorSlimService {
         let refused = |message: &str| {
             TrailError::new(TrailErrorCode::InvalidArgument, message).detail("feature", feature.raw_value.clone())
         };
-        let Some((catalog, hidden)) = inner
-            .catalog
-            .as_ref()
-            .and_then(|catalog| Some((catalog, catalog.feature(&feature)?.hidden)))
+        let Some((catalog, hidden)) =
+            inner.catalog.as_ref().and_then(|catalog| Some((catalog, catalog.feature(&feature)?.hidden)))
         else {
             return Err(refused("This Simulator feature is not in Trail's catalog."));
         };
         let runtime = self.runtime_and_inventory(runtime_identifier).await?;
 
         if enabled && hidden {
-            return Err(refused(
-                "This Simulator feature is never turned on: nothing an app can reach needs it.",
-            ));
+            return Err(refused("This Simulator feature is never turned on: nothing an app can reach needs it."));
         }
 
         let before = inner.configuration.settings(udid).await;
@@ -258,10 +246,7 @@ impl SimulatorSlimService {
 
     fn required_catalog(&self) -> TrailResult<&SimulatorFeatureCatalog> {
         self.inner.catalog.as_ref().ok_or_else(|| {
-            TrailError::new(
-                TrailErrorCode::CapabilityUnavailable,
-                "This build has no Simulator feature catalog.",
-            )
+            TrailError::new(TrailErrorCode::CapabilityUnavailable, "This build has no Simulator feature catalog.")
         })
     }
 
@@ -369,13 +354,7 @@ impl SimulatorSlimService {
         // bits on purpose), and judging by it would call every job lost. The device keeps its own
         // phase.
         let judged = SimulatorProfileReconciler::new(control)
-            .reconcile(
-                &desired,
-                SimulatorProfilePhase::Live,
-                resolution.missing_in_runtime,
-                catalog.version,
-                build,
-            )
+            .reconcile(&desired, SimulatorProfilePhase::Live, resolution.missing_in_runtime, catalog.version, build)
             .await;
         let state = SimulatorProfileState {
             phase: self.state(udid).and_then(|state| state.phase).or(Some(SimulatorProfilePhase::Live)),

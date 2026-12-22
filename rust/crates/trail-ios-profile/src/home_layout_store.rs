@@ -70,11 +70,7 @@ impl SimulatorHomeLayoutStore {
     }
 
     /// Records the change for the next boot Trail does.
-    pub fn request(
-        &self,
-        change: SimulatorHomeLayoutChange,
-        udid: &str,
-    ) -> TrailResult<SimulatorHomeLayoutStatus> {
+    pub fn request(&self, change: SimulatorHomeLayoutChange, udid: &str) -> TrailResult<SimulatorHomeLayoutStatus> {
         if change == SimulatorHomeLayoutChange::Restore && !self.backup_directory(udid).exists() {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,

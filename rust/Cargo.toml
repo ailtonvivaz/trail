@@ -58,6 +58,7 @@ trail-ios-frame = { path = "crates/trail-ios-frame" }
 trail-ios-profile = { path = "crates/trail-ios-profile" }
 trail-ios-setup = { path = "crates/trail-ios-setup" }
 trail-ios-shared = { path = "crates/trail-ios-shared" }
+trail-network-path = { path = "crates/trail-network-path" }
 trail-videotoolbox = { path = "crates/trail-videotoolbox" }
 trail-screen-recording = { path = "crates/trail-screen-recording" }
 async-trait = "0.1"

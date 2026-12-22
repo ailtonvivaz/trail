@@ -37,7 +37,8 @@ fn two_labels() -> Vec<String> {
     strings(&["com.apple.apsd", "com.apple.triald"])
 }
 
-const LIST: &str = "PID\tStatus\tLabel\n62567\t0\tcom.apple.weatherd\n-\t78\tcom.apple.tipsd\n1\t0\tcom.apple.launchd\n";
+const LIST: &str =
+    "PID\tStatus\tLabel\n62567\t0\tcom.apple.weatherd\n-\t78\tcom.apple.tipsd\n1\t0\tcom.apple.launchd\n";
 
 #[test]
 fn disabled_labels_come_from_print_disabled() {

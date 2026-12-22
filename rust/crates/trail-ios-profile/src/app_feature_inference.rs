@@ -136,9 +136,8 @@ impl SimulatorAppFeatureInference {
 
     async fn entitlement_evidence_of_signature(&self, bundle: &Path) -> Vec<SimulatorAppFeatureEvidence> {
         let path = bundle.to_string_lossy();
-        let command =
-            SimulatorCommand::new("/usr/bin/codesign", ["-d", "--entitlements", ":-", "--xml", &*path])
-                .output_limit_bytes(1024 * 1024);
+        let command = SimulatorCommand::new("/usr/bin/codesign", ["-d", "--entitlements", ":-", "--xml", &*path])
+            .output_limit_bytes(1024 * 1024);
         match self.command_executor.run(command, self.timeout).await {
             Ok(result) if result.termination.succeeded() => entitlement_evidence(&result.standard_output),
             Ok(_) => Vec::new(),
@@ -155,10 +154,7 @@ impl SimulatorAppFeatureInference {
 
 /// The most specific evidence names the feature: an entitlement, then a usage string or an
 /// extension, then a linked framework or a shipped App Intent.
-fn combined_evidence(
-    bundle: &Path,
-    signed: Vec<SimulatorAppFeatureEvidence>,
-) -> Vec<SimulatorAppFeatureEvidence> {
+fn combined_evidence(bundle: &Path, signed: Vec<SimulatorAppFeatureEvidence>) -> Vec<SimulatorAppFeatureEvidence> {
     let (linked_frameworks, binary_symbols): (Vec<_>, Vec<_>) =
         binary_evidence(bundle).into_iter().partition(|item| item.evidence.ends_with(".framework"));
     let ordered = [
@@ -220,10 +216,7 @@ fn binary_evidence(bundle: &Path) -> Vec<SimulatorAppFeatureEvidence> {
             continue;
         }
         let Some(binary) = SimulatorAppBinary::read(&path) else {
-            LOG.debug(
-                "Not a readable Mach-O; the bundle's plists still speak",
-                &[("name", LogValue::private(name))],
-            );
+            LOG.debug("Not a readable Mach-O; the bundle's plists still speak", &[("name", LogValue::private(name))]);
             continue;
         };
         if let Some(xml) = &binary.entitlements_xml {
@@ -248,9 +241,13 @@ pub(crate) fn embedded_framework_evidence(bundle: &Path) -> Vec<SimulatorAppFeat
             continue;
         };
         let Some(read) = SimulatorAppBinary::read(&binary) else { continue };
-        evidence.extend(framework_evidence(&read.linked_libraries).into_iter().map(|found| {
-            SimulatorAppFeatureEvidence { evidence: format!("{sdk} → {}", found.evidence), ..found }
-        }));
+        evidence.extend(
+            framework_evidence(&read.linked_libraries)
+                .into_iter()
+                .map(|found| SimulatorAppFeatureEvidence {
+                    evidence: format!("{sdk} → {}", found.evidence), ..found
+                }),
+        );
     }
     evidence
 }

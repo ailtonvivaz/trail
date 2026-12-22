@@ -18,11 +18,7 @@ pub(crate) type Terminate = Arc<dyn Fn(&LaunchdSimGuestProcess) -> bool + Send +
 
 /// The data directory CoreSimulator keeps for a device.
 pub fn core_simulator_data_directory(udid: &str) -> PathBuf {
-    std::env::home_dir()
-        .unwrap_or_default()
-        .join("Library/Developer/CoreSimulator/Devices")
-        .join(udid)
-        .join("data")
+    std::env::home_dir().unwrap_or_default().join("Library/Developer/CoreSimulator/Devices").join(udid).join("data")
 }
 
 /// Wallpaper extensions that run only to fill the wallpaper picker's gallery.
@@ -66,11 +62,7 @@ impl PosterGalleryReaper {
     pub const EXTENSION_POINT: &'static str = "com.apple.posterkit.provider";
     pub const LOCK_SCREEN_ROLE: &'static str = "PRPosterRoleLockScreen";
 
-    pub fn new(
-        device_data_directory: DeviceDataDirectory,
-        processes: GuestProcesses,
-        terminate: Terminate,
-    ) -> Self {
+    pub fn new(device_data_directory: DeviceDataDirectory, processes: GuestProcesses, terminate: Terminate) -> Self {
         Self { device_data_directory, processes, terminate }
     }
 
@@ -123,9 +115,7 @@ impl PosterGalleryReaper {
         let index = executable_path.rfind(".appex/")?;
         let appex = &executable_path[..index + ".appex".len()];
         let info = read_property_list(&Path::new(appex).join("Info.plist"))?;
-        let point_of = |container: &str, key: &str| {
-            info.get(container)?.as_dictionary()?.get(key)?.as_string()
-        };
+        let point_of = |container: &str, key: &str| info.get(container)?.as_dictionary()?.get(key)?.as_string();
         let point = point_of("EXAppExtensionAttributes", "EXExtensionPointIdentifier")
             .or_else(|| point_of("NSExtension", "NSExtensionPointIdentifier"))?;
         let bundle_id = info.get("CFBundleIdentifier")?.as_string()?;
@@ -139,10 +129,7 @@ impl PosterGalleryReaper {
         let versions = match directory_names(&store) {
             Ok(versions) => versions,
             Err(error) => {
-                LOG.debug(
-                    "Could not list PosterBoard's data store",
-                    &[("cause", LogValue::error(&error))],
-                );
+                LOG.debug("Could not list PosterBoard's data store", &[("cause", LogValue::error(&error))]);
                 return None;
             }
         };
@@ -158,10 +145,9 @@ impl PosterGalleryReaper {
                     read_any = true;
                     providers.extend(found);
                 }
-                Err(error) => LOG.debug(
-                    "Could not read PosterBoard's database",
-                    &[("cause", LogValue::private(error))],
-                ),
+                Err(error) => {
+                    LOG.debug("Could not read PosterBoard's database", &[("cause", LogValue::private(error))])
+                }
             }
         }
         read_any.then_some(providers)

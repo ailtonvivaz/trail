@@ -25,9 +25,8 @@ impl TrailToolbox {
         locator: &ReactNativeInspectorLocator,
     ) -> TrailResult<ReactNativeLocated> {
         let context = ToolSessionContext::new(access);
-        let (_, provider) = self.tool::<dyn ReactNativeToolProvider>(&context, |base| {
-            react_native_provider_missing(base.provider_id())
-        })?;
+        let (_, provider) = self
+            .tool::<dyn ReactNativeToolProvider>(&context, |base| react_native_provider_missing(base.provider_id()))?;
         let session: Arc<dyn ReactNativeSessionAccess> = Arc::new(context);
         let logs: Arc<dyn ReactNativeOwnershipLogs> = Arc::new(OwnershipLogs(self.clone()));
         locate_react_native(application_id, device, other_devices, &session, &provider, &logs, locator).await

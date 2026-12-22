@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use trail_base::{SharedClock, TrailResult};
 use trail_runtime::{ScreenGeometry, ScreenVideoRequest};
-use trail_screen_recording::{EncodedScreenVideoRecorder, EncodedScreenVideoStart, ScreenVideoSoundTrack};
+use trail_screen_recording::{
+    EncodedScreenVideoRecorder, EncodedScreenVideoStart, ScreenVideoDetach, ScreenVideoSoundFiles,
+};
 use trail_stream::PlatformScreenStreamSubscription;
 
 use super::android_screen_stream_hub::AndroidScreenStreamHubbing;
@@ -28,21 +30,19 @@ impl AndroidScreenVideoRecording {
 
     /// Starts the recorder on `subscription`. The recording is held open when its Session or
     /// stream ends, and `request.continuing` goes on with one held that way: an Android Session is
-    /// replaced whenever its Runner fails, with the device still there.
+    /// replaced whenever its Runner fails, with the device still there. `on_detach` lets go of the
+    /// sound source: at the end, or when the start fails.
     pub async fn start_recorder(
         request: ScreenVideoRequest,
         subscription: Arc<dyn PlatformScreenStreamSubscription>,
         clock: SharedClock,
-        sound: Option<Arc<dyn ScreenVideoSoundTrack>>,
+        sounds: Arc<dyn ScreenVideoSoundFiles>,
+        on_detach: Option<ScreenVideoDetach>,
     ) -> TrailResult<Arc<EncodedScreenVideoRecorder>> {
-        EncodedScreenVideoRecorder::start(EncodedScreenVideoStart {
-            request,
-            subscription,
-            clock,
-            sound,
-            continuable: true,
-            startup_timeout: EncodedScreenVideoRecorder::DEFAULT_STARTUP_TIMEOUT,
-        })
-        .await
+        let mut start = EncodedScreenVideoStart::new(request, subscription, clock);
+        start.sounds = sounds;
+        start.on_detach = on_detach;
+        start.continuable = true;
+        EncodedScreenVideoRecorder::start(start).await
     }
 }

@@ -26,11 +26,7 @@ fn layout() -> Dictionary {
         ("gridSize", "small".into()),
         (
             "elements",
-            Value::Array(vec![
-                element("com.apple.mobilecal"),
-                element("com.apple.news"),
-                element("com.example.app"),
-            ]),
+            Value::Array(vec![element("com.apple.mobilecal"), element("com.apple.news"), element("com.example.app")]),
         ),
     ]);
     let page = Value::Array(vec![
@@ -100,10 +96,8 @@ fn only_apples_widgets_go() {
 fn a_stack_loses_only_apples_elements() {
     let (stripped, _) = SimulatorHomeLayoutStore::stripping_apple_widgets(&layout());
 
-    let elements = first_page(&stripped)
-        .iter()
-        .find_map(|entry| entry.as_dictionary()?.get("elements")?.as_array())
-        .unwrap();
+    let elements =
+        first_page(&stripped).iter().find_map(|entry| entry.as_dictionary()?.get("elements")?.as_array()).unwrap();
     assert_eq!(elements.len(), 1);
     assert_eq!(container(&elements[0]), Some("com.example.app"));
 }

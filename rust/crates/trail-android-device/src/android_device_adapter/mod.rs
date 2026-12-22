@@ -38,6 +38,7 @@ use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     CleanupFailure, DeviceSessionConnection, GenerationToken, SessionSetupFailure, SessionTeardownReport,
 };
+use trail_screen_recording::{ScreenVideoSoundFiles, UnavailableScreenVideoSoundFiles};
 use trail_session::{RuntimePolicy, SessionAdapter};
 
 use crate::{
@@ -122,6 +123,8 @@ pub struct AndroidDeviceAdapterParts {
     /// Whether another Trail drives an Android device through the shared adb server: the automatic
     /// server restart leaves it alone while one does.
     pub adb_in_use_by_another_trail: AnotherTrailUsesAdb,
+    /// Writes the sound of a recording; a host without it says the sound could not be captured.
+    pub sounds: Arc<dyn ScreenVideoSoundFiles>,
 }
 
 impl AndroidDeviceAdapterParts {
@@ -150,6 +153,7 @@ impl AndroidDeviceAdapterParts {
             wireless_on_plug: Arc::default(),
             local_network: Arc::default(),
             adb_in_use_by_another_trail: Arc::new(|| Box::pin(async { false })),
+            sounds: Arc::new(UnavailableScreenVideoSoundFiles),
             command_runner,
             clock,
         }
@@ -175,6 +179,7 @@ pub struct AndroidDeviceAdapter {
     presence: Arc<AndroidPhysicalDevicePresence>,
     /// One store for every generation: the jar is checked and written once per process.
     scrcpy_artifact_store: Arc<AndroidScrcpyServerArtifactStore>,
+    sounds: Arc<dyn ScreenVideoSoundFiles>,
     clock: SharedClock,
     /// The adb route each live generation rides on (bound at `create_session`). A generation is
     /// tied to one transport id: a replug or a Wi‑Fi reconnect is a new transport.
@@ -240,6 +245,7 @@ impl AndroidDeviceAdapter {
             this: this.clone(),
             presence: parts.presence,
             scrcpy_artifact_store: Arc::default(),
+            sounds: parts.sounds,
             clock: parts.clock,
             live_routes: Mutex::default(),
             runner_setup: parts.runner_setup,

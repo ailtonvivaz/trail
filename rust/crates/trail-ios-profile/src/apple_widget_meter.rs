@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use crate::LaunchdSimProcessSampler;
 use crate::native;
 use crate::poster_gallery_reaper::{ExtensionIdentity, GuestProcesses, PosterGalleryReaper};
-use crate::LaunchdSimProcessSampler;
 
 type Footprint = Arc<dyn Fn(i32) -> u64 + Send + Sync>;
 type Identity = Arc<dyn Fn(&str) -> Option<ExtensionIdentity> + Send + Sync>;

@@ -142,8 +142,7 @@ fn usage_descriptions_say_what_the_app_will_ask_for() {
 #[test]
 fn background_modes_say_what_the_app_keeps_running_for() {
     let modes = ["voip", "audio", "remote-notification", "fetch"].map(plist::Value::from);
-    let bundle =
-        Bundle::new([identifier(), ("UIBackgroundModes", plist::Value::Array(modes.to_vec()))]);
+    let bundle = Bundle::new([identifier(), ("UIBackgroundModes", plist::Value::Array(modes.to_vec()))]);
 
     let evidence = info_plist_evidence(&bundle.path());
 

@@ -184,9 +184,9 @@ impl SimulatorLaunchdControl {
             &[("udid", LogValue::id(&self.udid)), ("stderr", LogValue::private(stderr))],
         );
 
-        let calls = jobs.iter().map(|job| {
-            (job.label.clone(), self.spawn(&["launchctl", "bootstrap", "system", &job.plist_path]))
-        });
+        let calls = jobs
+            .iter()
+            .map(|job| (job.label.clone(), self.spawn(&["launchctl", "bootstrap", "system", &job.plist_path])));
         let mut outcome = self.pool(calls.collect()).await;
         outcome.elapsed = started.elapsed();
         outcome.guest_call_count += 1;
@@ -209,9 +209,8 @@ impl SimulatorLaunchdControl {
             return SimulatorLaunchdOutcome::default();
         }
         let started = Instant::now();
-        let calls = labels
-            .iter()
-            .map(|label| (label.clone(), self.spawn(&["launchctl", verb, &format!("system/{label}")])));
+        let calls =
+            labels.iter().map(|label| (label.clone(), self.spawn(&["launchctl", verb, &format!("system/{label}")])));
         let mut outcome = self.pool(calls.collect()).await;
         outcome.elapsed = started.elapsed();
         outcome
@@ -238,10 +237,7 @@ impl SimulatorLaunchdControl {
         outcome
     }
 
-    fn spawn(
-        &self,
-        arguments: &[&str],
-    ) -> impl Future<Output = TrailResult<SimulatorCommandResult>> + Send + use<> {
+    fn spawn(&self, arguments: &[&str]) -> impl Future<Output = TrailResult<SimulatorCommandResult>> + Send + use<> {
         let executor = Arc::clone(&self.command_executor);
         let command = SimulatorCommand::new(
             self.xcrun_path.clone(),
@@ -277,8 +273,7 @@ fn rows(output: &str) -> impl Iterator<Item = [&str; 3]> {
 }
 
 fn reason(result: &SimulatorCommandResult) -> String {
-    let text =
-        if result.standard_error.is_empty() { &result.standard_output } else { &result.standard_error };
+    let text = if result.standard_error.is_empty() { &result.standard_output } else { &result.standard_error };
     let trimmed = text.trim();
     if !trimmed.is_empty() {
         return trimmed.chars().take(200).collect();

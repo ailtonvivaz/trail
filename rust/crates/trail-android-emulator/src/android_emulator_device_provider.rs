@@ -55,6 +55,7 @@ use trail_runtime::{
     CleanupFailure, DeviceSessionConnection, DeviceShellFrameProvider, GenerationToken, PlatformDeviceFrame,
     SessionReadiness, SessionSetupFailure, SessionTeardownReport,
 };
+use trail_screen_recording::{ScreenVideoSoundFiles, UnavailableScreenVideoSoundFiles};
 use trail_session::{RuntimePolicy, SessionAdapter};
 
 use crate::AndroidAVDHome;
@@ -97,6 +98,8 @@ pub struct AndroidEmulatorAdapterHost {
     pub device_changes: Option<AndroidDeviceListChanges>,
     /// The mirror's H.264 encoder; a host without one refuses the Emulator's mirror.
     pub encoder_factory: Arc<dyn H264EncoderFactory>,
+    /// Writes the sound of a recording; a host without it says the sound could not be captured.
+    pub sounds: Arc<dyn ScreenVideoSoundFiles>,
     pub clock: SharedClock,
 }
 
@@ -109,6 +112,7 @@ impl Default for AndroidEmulatorAdapterHost {
             session_connections: AndroidEmulatorSessionConnections::process(),
             device_changes: None,
             encoder_factory: Arc::new(UnavailableH264EncoderFactory),
+            sounds: Arc::new(UnavailableScreenVideoSoundFiles),
             clock: ContinuousRuntimeClock::shared(),
         }
     }
@@ -142,6 +146,8 @@ pub struct AndroidEmulatorAdapterParts {
     pub avd_directory: PathBuf,
     pub avd_is_installed: Option<AndroidAVDInstalledCheck>,
     pub encoder_factory: Arc<dyn H264EncoderFactory>,
+    /// Writes the sound of a recording; a host without it says the sound could not be captured.
+    pub sounds: Arc<dyn ScreenVideoSoundFiles>,
     pub clock: SharedClock,
     pub state: Arc<AndroidRunnerGenerationState>,
 }
@@ -175,6 +181,7 @@ impl AndroidEmulatorAdapterParts {
             avd_directory: AndroidAVDHome::directory(),
             avd_is_installed: None,
             encoder_factory: Arc::new(UnavailableH264EncoderFactory),
+            sounds: Arc::new(UnavailableScreenVideoSoundFiles),
             command_runner,
             clock,
             state: Arc::new(AndroidRunnerGenerationState::new("Android Emulator")),
@@ -209,6 +216,7 @@ pub struct AndroidEmulatorAdapter {
     skin_inspector: AndroidAVDSkinInspector,
     emulator_launcher: Arc<dyn AndroidEmulatorLaunching>,
     encoder_factory: Arc<dyn H264EncoderFactory>,
+    sounds: Arc<dyn ScreenVideoSoundFiles>,
     clock: SharedClock,
     state: Arc<AndroidRunnerGenerationState>,
     /// adb's device-list change signal; `None` keeps the start/restart waits on the poll interval.
@@ -294,6 +302,7 @@ impl AndroidEmulatorAdapter {
         parts.session_connections = host.session_connections;
         parts.device_changes = host.device_changes;
         parts.encoder_factory = host.encoder_factory;
+        parts.sounds = host.sounds;
         Self::from_parts(parts)
     }
 
@@ -356,6 +365,7 @@ impl AndroidEmulatorAdapter {
                 .unwrap_or_else(|| Arc::new(LocalAndroidEmulatorLauncher::new(avd_directory.clone()))),
             avd_directory,
             encoder_factory: parts.encoder_factory,
+            sounds: parts.sounds,
             clock: parts.clock,
             state: parts.state,
             device_changes: parts.device_changes,
@@ -1139,6 +1149,7 @@ impl AndroidEmulatorAdapter {
             token.ordinal,
         );
         parts.fold = fold;
+        parts.sounds = self.sounds.clone();
         parts.emulator_input = Some({
             let emulator = emulator.clone();
             Arc::new(move || Ok(emulator.connection()? as Arc<dyn AndroidEmulatorInputting>))

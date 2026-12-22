@@ -47,10 +47,7 @@ impl SimulatorSlimService {
             .and_then(|changed| inner.journal.clear(udid).map(|()| changed));
         match reverted {
             Ok(true) => {
-                LOG.notice(
-                    "Took Trail's overrides back out of a shut-down Simulator",
-                    &[("udid", LogValue::id(udid))],
-                );
+                LOG.notice("Took Trail's overrides back out of a shut-down Simulator", &[("udid", LogValue::id(udid))]);
                 SlimJournalRecovery::new(udid, SlimJournalRecoveryOutcome::RevertedInStore)
             }
             Ok(false) => SlimJournalRecovery::new(udid, SlimJournalRecoveryOutcome::AlreadyClean),

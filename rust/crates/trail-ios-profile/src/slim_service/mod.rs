@@ -194,12 +194,10 @@ impl SimulatorSlimService {
         let meter = self.inner.options.widget_meter.clone();
         let udid = udid.to_owned();
         status.apple_widgets_footprint_bytes =
-            tokio::task::spawn_blocking(move || meter.apple_widgets_footprint(&udid))
-                .await
-                .unwrap_or_else(|error| {
-                    LOG.debug("Measuring the widgets did not finish", &[("cause", LogValue::error(&error))]);
-                    None
-                });
+            tokio::task::spawn_blocking(move || meter.apple_widgets_footprint(&udid)).await.unwrap_or_else(|error| {
+                LOG.debug("Measuring the widgets did not finish", &[("cause", LogValue::error(&error))]);
+                None
+            });
         status
     }
 
@@ -250,12 +248,12 @@ impl Inner {
     async fn inventory(&self, runtime: &SimulatorRuntimeDescriptor) -> TrailResult<RuntimeLaunchdInventory> {
         let inventories = self.inventories.clone();
         let runtime = runtime.clone();
-        tokio::task::spawn_blocking(move || inventories.inventory(&runtime.build, &runtime.root))
-            .await
-            .map_err(|error| {
+        tokio::task::spawn_blocking(move || inventories.inventory(&runtime.build, &runtime.root)).await.map_err(
+            |error| {
                 TrailError::new(TrailErrorCode::Internal, "Reading the Simulator runtime did not finish.")
                     .detail("cause", error.to_string())
-            })?
+            },
+        )?
     }
 
     /// Runtime roots come from simctl because they are cryptex mounts whose path changes with
@@ -285,8 +283,7 @@ impl Inner {
     }
 
     async fn list_runtimes(&self) -> TrailResult<Vec<SimulatorRuntimeDescriptor>> {
-        let command =
-            SimulatorCommand::new(self.options.xcrun_path.clone(), ["simctl", "list", "runtimes", "--json"]);
+        let command = SimulatorCommand::new(self.options.xcrun_path.clone(), ["simctl", "list", "runtimes", "--json"]);
         let result = self.command_executor.run(command, self.options.command_timeout).await?;
         if !result.termination.succeeded() {
             return Err(TrailError::new(

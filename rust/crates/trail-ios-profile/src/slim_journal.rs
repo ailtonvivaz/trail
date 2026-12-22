@@ -22,11 +22,7 @@ pub struct SlimJournalEntry {
 }
 
 impl SlimJournalEntry {
-    pub fn new(
-        udid: impl Into<String>,
-        runtime_build: impl Into<String>,
-        mutation: SimulatorOverrideMutation,
-    ) -> Self {
+    pub fn new(udid: impl Into<String>, runtime_build: impl Into<String>, mutation: SimulatorOverrideMutation) -> Self {
         let now = OffsetDateTime::now_utc();
         Self {
             udid: udid.into(),

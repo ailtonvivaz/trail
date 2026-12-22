@@ -27,8 +27,11 @@ impl TrailToolbox {
         })?;
         let payload = provider.read_log_backfill(request, &context).await?;
         validate_backfill(&payload, request, base.provider_id())?;
-        let entries =
-            payload.entries.into_iter().filter(|entry| !ReactNativeOwnershipMarker::is_marker(&entry.message)).collect();
+        let entries = payload
+            .entries
+            .into_iter()
+            .filter(|entry| !ReactNativeOwnershipMarker::is_marker(&entry.message))
+            .collect();
         Ok(LogBackfillResult {
             device_id: context.device_id().clone(),
             session_id: context.session_id().to_owned(),

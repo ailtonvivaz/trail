@@ -59,9 +59,7 @@ impl TrailToolbox {
             provider.set_permission(&application, kind, status, &session).await
         })
         .await?
-        .ok_or_else(|| {
-            TrailError::new(TrailErrorCode::Internal, "Permission mutation returned no confirmation.")
-        })?;
+        .ok_or_else(|| TrailError::new(TrailErrorCode::Internal, "Permission mutation returned no confirmation."))?;
         let permissions = permissions_result(payload, bundle_id, &context)?;
         if !permissions.permissions.iter().any(|permission| permission.kind == kind && permission.status == status) {
             return Err(TrailError::new(

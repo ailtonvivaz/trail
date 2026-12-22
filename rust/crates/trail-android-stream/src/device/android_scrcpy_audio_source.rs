@@ -32,6 +32,7 @@ use trail_android::command::{AndroidCommand, CommandRunner as _, SharedCommandRu
 use trail_android::log::STREAM;
 use trail_base::{OwnedTask, SharedClock, monotonic_deadline};
 use trail_logging::LogValue;
+use trail_screen_recording::{ScreenAudioPcmBlock, ScreenAudioSampleFormat, ScreenVideoSoundTrack};
 
 use super::android_scrcpy_dependencies::{
     AndroidScrcpyArtifactProvider, AndroidScrcpyProcessFactory, AndroidScrcpyProcessLeasing, AndroidScrcpyTunnelFactory,
@@ -39,7 +40,7 @@ use super::android_scrcpy_dependencies::{
 use super::android_scrcpy_process::{AndroidScrcpyLaunchConfiguration, AndroidScrcpyRole};
 use super::android_scrcpy_protocol::AndroidScrcpyProtocol;
 use super::android_scrcpy_tunnel::{AndroidScrcpyStreamSocket, AndroidScrcpyTunnel};
-use crate::shared::{ScreenAudioDeviceClockAnchor, ScreenAudioPcmBlock, ScreenAudioSampleFormat, ScreenAudioSink};
+use crate::shared::ScreenAudioDeviceClockAnchor;
 
 /// Why the sound could not be captured. It only reaches the debug log.
 #[derive(Debug, thiserror::Error)]
@@ -63,7 +64,7 @@ pub enum AndroidScrcpyAudioError {
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const MAXIMUM_PACKET_BYTES: usize = 1_024 * 1_024;
 const SAMPLE_RATE: u32 = 48_000;
-const CHANNELS: u16 = 2;
+const CHANNELS: u32 = 2;
 const BYTES_PER_FRAME: usize = 4;
 /// `\0raw`
 const RAW_CODEC_ID: u32 = 0x0072_6177;
@@ -81,7 +82,7 @@ pub struct AndroidScrcpyAudioSourceDependencies {
 #[derive(Default)]
 struct State {
     task: Option<OwnedTask<()>>,
-    sink: Option<Arc<dyn ScreenAudioSink>>,
+    sink: Option<Arc<dyn ScreenVideoSoundTrack>>,
     failed: bool,
     stopped: bool,
     socket: Option<Arc<dyn AndroidScrcpyStreamSocket>>,
@@ -172,7 +173,7 @@ impl AndroidScrcpyAudioSource {
     }
 
     /// Hands over the recording's sound file. A source that already failed abandons it at once.
-    pub fn attach(&self, sink: Arc<dyn ScreenAudioSink>) {
+    pub fn attach(&self, sink: Arc<dyn ScreenVideoSoundTrack>) {
         sink.expect_pcm();
         let already_failed = {
             let mut state = self.inner.lock();

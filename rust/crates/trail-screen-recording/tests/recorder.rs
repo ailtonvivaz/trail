@@ -2,6 +2,7 @@ mod support;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use support::{BASE, FakeSubscription, avcc, chunk, duration_seconds, sample_count, time, unit};
@@ -11,9 +12,7 @@ use trail_runtime::{
     PlatformScreenVideoRecording, ScreenPixelSize, ScreenVideoContinuation, ScreenVideoEvent, ScreenVideoEventKind,
     ScreenVideoRequest, ScreenVideoSound, ScreenVideoSoundUnavailableReason,
 };
-use trail_screen_recording::{
-    EncodedScreenVideoRecorder, EncodedScreenVideoStart, ScreenVideoSoundTrack, UnavailableScreenVideoSound,
-};
+use trail_screen_recording::{EncodedScreenVideoRecorder, EncodedScreenVideoStart};
 use trail_stream::{ScreenStreamChunkKind, ScreenStreamTerminal};
 
 use ScreenStreamChunkKind::{Configuration, Delta, Keyframe};
@@ -44,19 +43,10 @@ impl<'a> Start<'a> {
     async fn run(self) -> TrailResult<Arc<EncodedScreenVideoRecorder>> {
         let mut request = ScreenVideoRequest::new(self.directory, self.sound);
         request.continuing = self.continuing;
-        let sound = self.sound.then(|| {
-            Arc::new(UnavailableScreenVideoSound(ScreenVideoSoundUnavailableReason::CaptureFailed))
-                as Arc<dyn ScreenVideoSoundTrack>
-        });
-        EncodedScreenVideoRecorder::start(EncodedScreenVideoStart {
-            request,
-            subscription: self.subscription,
-            clock: self.clock,
-            sound,
-            continuable: self.continuable,
-            startup_timeout: Duration::from_secs(5),
-        })
-        .await
+        let mut start = EncodedScreenVideoStart::new(request, self.subscription, self.clock);
+        start.continuable = self.continuable;
+        start.startup_timeout = Duration::from_secs(5);
+        EncodedScreenVideoRecorder::start(start).await
     }
 }
 
@@ -305,19 +295,23 @@ async fn a_recording_that_cannot_continue_is_stopped_when_its_session_ends() {
 async fn a_start_without_a_keyframe_times_out_and_leaves_nothing() {
     let directory = tempfile::tempdir().unwrap();
     let stream = FakeSubscription::new();
-    let error = EncodedScreenVideoRecorder::start(EncodedScreenVideoStart {
-        request: ScreenVideoRequest::new(directory.path(), false),
-        subscription: stream.clone(),
-        clock: ContinuousRuntimeClock::shared(),
-        sound: None,
-        continuable: false,
-        startup_timeout: Duration::from_millis(50),
-    })
-    .await
-    .err()
-    .unwrap();
+    let detached = Arc::new(AtomicUsize::new(0));
+    let detaching = detached.clone();
+    let mut start = EncodedScreenVideoStart::new(
+        ScreenVideoRequest::new(directory.path(), false),
+        stream.clone(),
+        ContinuousRuntimeClock::shared(),
+    );
+    start.startup_timeout = Duration::from_millis(50);
+    start.on_detach = Some(Box::new(move || {
+        Box::pin(async move {
+            detaching.fetch_add(1, Ordering::SeqCst);
+        })
+    }));
+    let error = EncodedScreenVideoRecorder::start(start).await.err().unwrap();
 
     assert_eq!(error.code, TrailErrorCode::Timeout);
+    assert_eq!(detached.load(Ordering::SeqCst), 1);
     assert!(stream.cancel_count() >= 1);
     assert!(!directory.path().join(ScreenVideoRequest::TIMELINE_FILENAME).exists());
 }

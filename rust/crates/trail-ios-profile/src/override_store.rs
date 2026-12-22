@@ -75,9 +75,7 @@ impl SimulatorOverrideStore {
         plist::from_bytes::<plist::Value>(&data)
             .ok()
             .and_then(|value| value.into_dictionary())
-            .and_then(|entries| {
-                entries.into_iter().map(|(label, value)| Some((label, boolean(&value)?))).collect()
-            })
+            .and_then(|entries| entries.into_iter().map(|(label, value)| Some((label, boolean(&value)?))).collect())
             .ok_or_else(|| self.failure("The Simulator override store is not a dictionary of booleans."))
     }
 

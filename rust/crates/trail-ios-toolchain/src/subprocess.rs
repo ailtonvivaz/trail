@@ -185,10 +185,7 @@ fn spawn(command: &SimulatorCommand) -> TrailResult<Child> {
         .map_err(|error| failed(command, &error))
 }
 
-async fn execute(
-    command: &SimulatorCommand,
-    gone: Option<oneshot::Sender<()>>,
-) -> TrailResult<SimulatorCommandResult> {
+async fn execute(command: &SimulatorCommand, gone: Option<oneshot::Sender<()>>) -> TrailResult<SimulatorCommandResult> {
     SpawnLedger::shared()
         .measure(&command.executable, &command.arguments, async {
             let mut child = spawn(command)?;

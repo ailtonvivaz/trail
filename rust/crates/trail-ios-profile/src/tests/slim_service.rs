@@ -4,9 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use trail_device::{
-    DeviceObservedState, SimulatorProfileCondition, SimulatorProfileConfig, SimulatorProfilePhase,
-};
+use trail_device::{DeviceObservedState, SimulatorProfileCondition, SimulatorProfileConfig, SimulatorProfilePhase};
 
 use super::support::*;
 use crate::{

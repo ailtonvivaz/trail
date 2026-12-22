@@ -1,0 +1,17 @@
+[package]
+name = "trail-network-path"
+description = "Whether this computer has a usable network path, as the system reports it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+
+[lints]
+workspace = true

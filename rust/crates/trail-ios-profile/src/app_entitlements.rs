@@ -36,19 +36,14 @@ impl SimulatorAppEntitlements {
         let mut link_domains: Vec<String> = Vec::new();
         for entry in domains.unwrap_or_default() {
             // "applinks:example.com?mode=developer": the host only, each one once.
-            let host = entry
-                .strip_prefix("applinks:")
-                .and_then(|rest| rest.split('?').find(|part| !part.is_empty()));
+            let host = entry.strip_prefix("applinks:").and_then(|rest| rest.split('?').find(|part| !part.is_empty()));
             if let Some(host) = host
                 && !link_domains.iter().any(|known| known == host)
             {
                 link_domains.push(host.to_owned());
             }
         }
-        Self {
-            debuggable: Some(list.get("get-task-allow").and_then(boolean).unwrap_or(false)),
-            link_domains,
-        }
+        Self { debuggable: Some(list.get("get-task-allow").and_then(boolean).unwrap_or(false)), link_domains }
     }
 
     /// Reads the bundle's executable; unknown when it cannot be read (logged). Blocks.
@@ -81,10 +76,8 @@ impl SimulatorAppEntitlements {
         if let Some(section) = MachOReader::section("__TEXT", "__entitlements", &data) {
             match plist::from_bytes::<Value>(section) {
                 Ok(Value::Dictionary(list)) => declared = Self::from_property_list(&list),
-                Ok(_) => LOG.debug(
-                    "Entitlements section is not a dictionary",
-                    &[("path", LogValue::private(path.display()))],
-                ),
+                Ok(_) => LOG
+                    .debug("Entitlements section is not a dictionary", &[("path", LogValue::private(path.display()))]),
                 Err(error) => {
                     LOG.debug(
                         "Entitlements unreadable",

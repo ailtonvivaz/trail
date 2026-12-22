@@ -52,10 +52,7 @@ async fn an_action_whose_feature_is_off_says_which_and_how_to_fix_it() {
 async fn a_slim_device_refuses_app_facing_actions() {
     let gate = gate(config(true, &[]));
 
-    assert_eq!(
-        gate.missing_features(&SimulatorAction::add_media(), "SIM-A").await,
-        vec![feature("photos-library")]
-    );
+    assert_eq!(gate.missing_features(&SimulatorAction::add_media(), "SIM-A").await, vec![feature("photos-library")]);
     assert_eq!(
         gate.missing_features(&SimulatorAction::open_universal_link(), "SIM-A").await,
         vec![feature("universal-links")]
@@ -72,10 +69,7 @@ async fn a_feature_turned_on_for_this_device_stops_the_refusal() {
     let gate = gate(config);
 
     gate.require_features(&SimulatorAction::add_media(), "SIM-A").await.unwrap();
-    assert_eq!(
-        gate.missing_features(&SimulatorAction::add_media(), "SIM-B").await,
-        vec![feature("photos-library")]
-    );
+    assert_eq!(gate.missing_features(&SimulatorAction::add_media(), "SIM-B").await, vec![feature("photos-library")]);
 }
 
 #[tokio::test]
@@ -105,10 +99,7 @@ async fn what_an_app_declares_becomes_offers_for_features_that_are_off() {
 
     let raised = gate
         .raise_application_notices(
-            &[
-                evidence("widgets-live-activities", "NSSupportsLiveActivities"),
-                evidence("push", "aps-environment"),
-            ],
+            &[evidence("widgets-live-activities", "NSSupportsLiveActivities"), evidence("push", "aps-environment")],
             "com.example.app",
             "SIM-A",
         )

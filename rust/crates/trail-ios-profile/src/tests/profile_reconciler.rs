@@ -48,8 +48,7 @@ async fn reconcile(
 async fn a_boot_the_guest_honored_reports_slim() {
     let guest = guest(&["com.apple.apsd", "com.apple.triald"], &["com.apple.SpringBoard"], true, false);
 
-    let state =
-        reconcile(&guest, &["com.apple.apsd", "com.apple.triald"], SimulatorProfilePhase::Boot, &[]).await;
+    let state = reconcile(&guest, &["com.apple.apsd", "com.apple.triald"], SimulatorProfilePhase::Boot, &[]).await;
 
     assert_eq!(state.condition, SimulatorProfileCondition::Slim);
     assert_eq!(state.effective_disabled, strings(&["com.apple.apsd", "com.apple.triald"]));

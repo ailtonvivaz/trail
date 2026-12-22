@@ -170,9 +170,7 @@ impl LaunchdSimProcessSampler {
 /// `launchd_sim` itself; `proc_name` is the fallback.
 fn name(pid: i32) -> String {
     process_arguments(pid)
-        .and_then(|arguments| {
-            arguments.first()?.split('/').rfind(|part| !part.is_empty()).map(str::to_owned)
-        })
+        .and_then(|arguments| arguments.first()?.split('/').rfind(|part| !part.is_empty()).map(str::to_owned))
         .or_else(|| native::process_name(pid))
         .unwrap_or_else(|| "?".to_owned())
 }

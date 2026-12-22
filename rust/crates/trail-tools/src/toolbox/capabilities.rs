@@ -52,8 +52,9 @@ fn validate(provider_id: &str, capabilities: &[ToolCapabilityAvailability]) -> T
                     .detail("field", "diagnostic"));
             }
             if !operation_ids.insert(operation.id.as_str()) {
-                return Err(invalid("Tool provider returned duplicate operation IDs.")
-                    .detail("operationId", &operation.id));
+                return Err(
+                    invalid("Tool provider returned duplicate operation IDs.").detail("operationId", &operation.id)
+                );
             }
         }
 
@@ -71,9 +72,7 @@ fn validate(provider_id: &str, capabilities: &[ToolCapabilityAvailability]) -> T
                 .detail("actualStatus", capability.status.as_str()));
         }
         if capability.status != ToolCapabilityStatus::Ready && capability.diagnostic.is_none() {
-            return Err(
-                invalid("Non-ready Tool capabilities must include a diagnostic.").detail("field", "diagnostic")
-            );
+            return Err(invalid("Non-ready Tool capabilities must include a diagnostic.").detail("field", "diagnostic"));
         }
     }
     Ok(())

@@ -28,7 +28,11 @@ use trail_android_runner::{
     AndroidRunnerPush, AndroidRunnerPushConnection, AndroidRunnerSessionCapabilityConnection,
     AndroidRunnerSessionCleanup,
 };
-use trail_android_stream::{AndroidScrcpyUhidChannels, AndroidScreenStreamHubbing, AndroidScreenVideoRecording};
+use trail_android_stream::{
+    AndroidScrcpyArtifactProvider, AndroidScrcpyAudioSource, AndroidScrcpyAudioSourceDependencies,
+    AndroidScrcpyUhidChannels, AndroidScreenStreamHubbing, AndroidScreenVideoRecording, adb_process_factory,
+    adb_tunnel_factory,
+};
 use trail_base::{
     Buffering, Capabilities, CapabilityRequest, ChangeSignal, DeviceId, EventSender, EventStream, OwnedTask,
     SharedClock, TrailError, TrailErrorCode, TrailResult, capability_of, event_stream,
@@ -46,7 +50,7 @@ use trail_runtime::{
     ScreenVideoRequest, ScreenVideoSoundUnavailableReason, SessionConnectionContext, SessionContextBindingConnection,
     SessionTeardownReport, VisualOutputConnection,
 };
-use trail_screen_recording::{ScreenVideoSoundTrack, UnavailableScreenVideoSound};
+use trail_screen_recording::{ScreenVideoDetach, ScreenVideoSoundFiles, UnavailableScreenVideoSoundFiles};
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
 
 pub use mock_location::AndroidMockLocationConnection;
@@ -96,6 +100,10 @@ pub struct AndroidDeviceSessionConnectionParts {
     pub device_id: DeviceId,
     pub route_lost: AndroidRouteLossCheck,
     pub stream_hub: Option<Arc<dyn AndroidScreenStreamHubbing>>,
+    /// The pinned scrcpy server, for the sound of a recording.
+    pub scrcpy_artifact_provider: Option<AndroidScrcpyArtifactProvider>,
+    /// Writes the sound of a recording.
+    pub sounds: Arc<dyn ScreenVideoSoundFiles>,
     pub screenshot_capturer: Arc<AndroidScreenshotCapturer>,
     pub socket_shell: AndroidSocketShell,
     pub shell_runner: Arc<dyn AndroidDeviceShellRunning>,
@@ -136,6 +144,8 @@ impl AndroidDeviceSessionConnectionParts {
             device_id,
             route_lost: Arc::new(|| async { false }.boxed()),
             stream_hub: None,
+            scrcpy_artifact_provider: None,
+            sounds: Arc::new(UnavailableScreenVideoSoundFiles),
             screenshot_capturer: Arc::new(AndroidScreenshotCapturer::guest(Arc::new(
                 AndroidSubprocessScreenshotCommandExecutor,
             ))),
@@ -249,6 +259,8 @@ pub struct AndroidDeviceSessionConnection {
     device_id: DeviceId,
     route_lost: AndroidRouteLossCheck,
     stream_hub: Option<Arc<dyn AndroidScreenStreamHubbing>>,
+    scrcpy_artifact_provider: Option<AndroidScrcpyArtifactProvider>,
+    sounds: Arc<dyn ScreenVideoSoundFiles>,
     screenshot_capturer: Arc<AndroidScreenshotCapturer>,
     /// Runs the mock location scripts and the accessibility restore.
     shell_runner: Arc<dyn AndroidDeviceShellRunning>,
@@ -312,6 +324,8 @@ impl AndroidDeviceSessionConnection {
             device_id: parts.device_id,
             route_lost: parts.route_lost,
             stream_hub: parts.stream_hub,
+            scrcpy_artifact_provider: parts.scrcpy_artifact_provider,
+            sounds: parts.sounds,
             screenshot_capturer: parts.screenshot_capturer,
             shell_runner: parts.shell_runner,
             scrcpy_keyboards: AndroidScrcpyUhidChannels::new(),
@@ -934,31 +948,40 @@ impl AndroidDeviceSessionConnection {
         command
     }
 
-    /// Why a video asked for sound has none. A device's sound takes Android 13 or later, which
-    /// keeps playing it while it is captured; past that, what is missing is the capture itself.
-    async fn unavailable_sound(&self) -> Arc<dyn ScreenVideoSoundTrack> {
-        const MINIMUM_SDK_LEVEL: u32 = 33;
-        let command = self.adb_shell(["getprop", "ro.build.version.sdk"], 4 * 1_024);
-        let level = match self.command_runner.run(command, Duration::from_secs(5)).await {
-            Ok(result) if result.termination.succeeded() => result.standard_output.trim().parse::<u32>().ok(),
-            Ok(_) => None,
-            Err(error) => {
-                LOG.debug(
-                    "android_audio_sdk_level_failed",
-                    &[("serial", private(&self.serial)), ("error", LogValue::error(&error))],
-                );
-                None
-            }
+    /// The sound of a recording, or why there is none: only Android 13 or later keeps playing while
+    /// it is captured.
+    async fn audio_source(&self) -> Result<Arc<AndroidScrcpyAudioSource>, ScreenVideoSoundUnavailableReason> {
+        if !self.sounds.records_sound() {
+            return Err(ScreenVideoSoundUnavailableReason::CaptureFailed);
+        }
+        let level = AndroidScrcpyAudioSource::sdk_level(&self.adb_path, &self.serial, &self.command_runner).await;
+        if level.is_some_and(|level| level < AndroidScrcpyAudioSource::MINIMUM_SDK_LEVEL) {
+            return Err(ScreenVideoSoundUnavailableReason::Android12OrEarlier);
+        }
+        let (Some(_), Some(artifact_provider)) = (level, self.scrcpy_artifact_provider.clone()) else {
+            LOG.debug(
+                "android_audio_unavailable",
+                &[
+                    ("serial", private(&self.serial)),
+                    ("sdkLevelKnown", LogValue::public(level.is_some())),
+                    ("artifactProvider", LogValue::public(self.scrcpy_artifact_provider.is_some())),
+                ],
+            );
+            return Err(ScreenVideoSoundUnavailableReason::CaptureFailed);
         };
-        let reason = match level {
-            Some(level) if level < MINIMUM_SDK_LEVEL => ScreenVideoSoundUnavailableReason::Android12OrEarlier,
-            _ => ScreenVideoSoundUnavailableReason::CaptureFailed,
-        };
-        LOG.debug(
-            "android_audio_unavailable",
-            &[("serial", private(&self.serial)), ("reason", LogValue::public(reason.as_str()))],
-        );
-        Arc::new(UnavailableScreenVideoSound(reason))
+        let sounds = self.sounds.clone();
+        Ok(Arc::new(AndroidScrcpyAudioSource::new(
+            &self.adb_path,
+            &self.serial,
+            AndroidScrcpyAudioSource::random_session_id(),
+            AndroidScrcpyAudioSourceDependencies {
+                artifact_provider,
+                tunnel_factory: adb_tunnel_factory(self.clock.clone()),
+                process_factory: adb_process_factory(self.clock.clone()),
+                clock: self.clock.clone(),
+                host_now: Arc::new(move || sounds.host_nanoseconds()),
+            },
+        )))
     }
 
     /// A bounded adb round trip: what a Session without its Runner yet stands on.
@@ -1134,18 +1157,40 @@ impl ScreenVideoConnection for AndroidDeviceSessionConnection {
         let stream_hub = self.stream_hub()?;
         let geometry = self.reporting_disconnection(self.current_geometry()).await?;
         let subscription = AndroidScreenVideoRecording::open_subscription(stream_hub.as_ref(), geometry)?;
-        let sound = match request.sound {
-            true => Some(self.unavailable_sound().await),
+        // Decided before the recorder starts, so the second server's setup overlaps the video's
+        // wait for its first keyframe.
+        let source = match request.sound {
+            true => Some(self.audio_source().await),
             false => None,
         };
+        let detach = match &source {
+            Some(Ok(source)) => {
+                source.begin();
+                let source = source.clone();
+                let detach: ScreenVideoDetach = Box::new(move || async move { source.stop().await }.boxed());
+                Some(detach)
+            }
+            _ => None,
+        };
+        let continues = request.continuing.is_some();
         let recorder = self
             .reporting_disconnection(AndroidScreenVideoRecording::start_recorder(
                 request,
                 subscription,
                 self.clock.clone(),
-                sound,
+                self.sounds.clone(),
+                detach,
             ))
             .await?;
+        if let Some(sound) = recorder.sound() {
+            match source {
+                Some(Ok(source)) => source.attach(sound),
+                // A video that continues keeps the sound it already has.
+                Some(Err(_)) if continues => sound.mark_interrupted(),
+                Some(Err(reason)) => sound.abandon(reason),
+                None => {}
+            }
+        }
         Ok(recorder)
     }
 }

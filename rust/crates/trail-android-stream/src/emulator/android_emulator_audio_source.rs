@@ -20,11 +20,12 @@ use trail_android::log::STREAM;
 use trail_android_control::AndroidEmulatorAudioPacket;
 use trail_base::{OwnedTask, ThrowingEventStream, TrailError, TrailResult};
 use trail_logging::LogValue;
+use trail_screen_recording::{ScreenAudioPcmBlock, ScreenAudioSampleFormat, ScreenVideoSoundTrack};
 
-use crate::shared::{ScreenAudioDeviceClockAnchor, ScreenAudioPcmBlock, ScreenAudioSampleFormat, ScreenAudioSink};
+use crate::shared::ScreenAudioDeviceClockAnchor;
 
 const SAMPLE_RATE: u32 = 48_000;
-const CHANNELS: u16 = 2;
+const CHANNELS: u32 = 2;
 const BYTES_PER_FRAME: usize = 4;
 
 pub type AndroidEmulatorAudioPackets =
@@ -34,7 +35,7 @@ pub type HostTime = Arc<dyn Fn() -> u64 + Send + Sync>;
 #[derive(Default)]
 struct State {
     task: Option<OwnedTask<()>>,
-    sink: Option<Arc<dyn ScreenAudioSink>>,
+    sink: Option<Arc<dyn ScreenVideoSoundTrack>>,
     failed: bool,
     stopped: bool,
 }
@@ -68,7 +69,7 @@ impl AndroidEmulatorAudioSource {
 
     /// Hands over the recording's sound file. A source that already failed or stopped abandons it at
     /// once.
-    pub fn attach(&self, sink: Arc<dyn ScreenAudioSink>) {
+    pub fn attach(&self, sink: Arc<dyn ScreenVideoSoundTrack>) {
         sink.expect_pcm();
         let already_failed = {
             let mut state = self.inner.lock();

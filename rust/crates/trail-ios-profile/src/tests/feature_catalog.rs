@@ -48,8 +48,7 @@ fn the_shipped_catalog_loads() {
 fn no_feature_claims_a_label_trail_may_never_touch() {
     let catalog = catalog();
 
-    let claimed: Vec<_> =
-        catalog.cataloged_labels().into_iter().filter(|label| catalog.is_excluded(label)).collect();
+    let claimed: Vec<_> = catalog.cataloged_labels().into_iter().filter(|label| catalog.is_excluded(label)).collect();
 
     assert!(claimed.is_empty(), "{claimed:?}");
 }
@@ -61,10 +60,28 @@ fn the_list_follows_the_catalog_order_and_hidden_ones_come_after() {
     assert_eq!(
         ids(catalog.listed_features().into_iter().map(|feature| &feature.id)),
         [
-            "push", "universal-links", "widgets-live-activities", "photos-library", "safari-browsing", "contacts",
-            "calendar-reminders", "wallet-apple-pay", "tracking-transparency", "storekit", "health-home-fitness",
-            "game-center", "icloud-sync", "apple-account", "maps-apple", "now-playing", "siri-intelligence",
-            "spotlight", "keyboard-intelligence", "family-screen-time", "app-attest", "calling-callkit",
+            "push",
+            "universal-links",
+            "widgets-live-activities",
+            "photos-library",
+            "safari-browsing",
+            "contacts",
+            "calendar-reminders",
+            "wallet-apple-pay",
+            "tracking-transparency",
+            "storekit",
+            "health-home-fitness",
+            "game-center",
+            "icloud-sync",
+            "apple-account",
+            "maps-apple",
+            "now-playing",
+            "siri-intelligence",
+            "spotlight",
+            "keyboard-intelligence",
+            "family-screen-time",
+            "app-attest",
+            "calling-callkit",
             "wallpaper",
         ]
     );
@@ -72,8 +89,14 @@ fn the_list_follows_the_catalog_order_and_hidden_ones_come_after() {
     assert_eq!(
         hidden.map(|feature| feature.id.clone()).collect::<std::collections::BTreeSet<_>>(),
         features(&[
-            "telemetry-diagnostics", "system-extras", "photos-analysis", "continuity-connectivity",
-            "mail-exchange", "messaging-facetime", "apple-apps-content", "region-assets",
+            "telemetry-diagnostics",
+            "system-extras",
+            "photos-analysis",
+            "continuity-connectivity",
+            "mail-exchange",
+            "messaging-facetime",
+            "apple-apps-content",
+            "region-assets",
         ])
     );
     let device = catalog.features.iter().filter(|feature| feature.is_device_feature);
@@ -96,11 +119,8 @@ fn a_feature_carries_its_own_providers() {
     let catalog = catalog();
 
     for (consumer, provider) in CONSUMER_PROVIDER_PAIRS {
-        let owners: Vec<_> = catalog
-            .features
-            .iter()
-            .filter(|feature| feature.labels.iter().any(|label| label == consumer))
-            .collect();
+        let owners: Vec<_> =
+            catalog.features.iter().filter(|feature| feature.labels.iter().any(|label| label == consumer)).collect();
         assert!(!owners.is_empty(), "no feature owns {consumer}");
         for owner in owners {
             assert!(

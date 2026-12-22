@@ -120,9 +120,7 @@ impl RuntimeLaunchdInventory {
 
 /// The names in a directory.
 pub(crate) fn directory_names(directory: &Path) -> std::io::Result<Vec<String>> {
-    std::fs::read_dir(directory)?
-        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
-        .collect()
+    std::fs::read_dir(directory)?.map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned())).collect()
 }
 
 fn label_of(path: &Path) -> Option<String> {
@@ -131,8 +129,7 @@ fn label_of(path: &Path) -> Option<String> {
         LOG.debug("Skipping unreadable launchd plist", &[("name", LogValue::private(name)), ("cause", cause)]);
     };
     let data = std::fs::read(path).map_err(|error| skipped(LogValue::error(&error))).ok()?;
-    let value: plist::Value =
-        plist::from_bytes(&data).map_err(|error| skipped(LogValue::error(&error))).ok()?;
+    let value: plist::Value = plist::from_bytes(&data).map_err(|error| skipped(LogValue::error(&error))).ok()?;
     let label = value.as_dictionary()?.get("Label")?.as_string()?;
     (!label.is_empty()).then(|| label.to_owned())
 }
@@ -191,9 +188,12 @@ impl SimulatorRuntimeCatalogParser {
 
         let document: Document = serde_json::from_slice(data).map_err(|error| {
             LOG.debug("Could not decode the runtime list", &[("cause", LogValue::error(&error))]);
-            TrailError::new(TrailErrorCode::HostTransportUnavailable, "Could not decode the iOS Simulator runtime list.")
-                .retryable(true)
-                .detail("source", "xcrun simctl list runtimes --json")
+            TrailError::new(
+                TrailErrorCode::HostTransportUnavailable,
+                "Could not decode the iOS Simulator runtime list.",
+            )
+            .retryable(true)
+            .detail("source", "xcrun simctl list runtimes --json")
         })?;
         Ok(document
             .runtimes

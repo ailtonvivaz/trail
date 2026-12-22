@@ -187,10 +187,7 @@ impl TrailToolbox {
             namespace_by_id.insert(provider_id.to_owned(), namespace);
             indexed.insert(namespace, provider);
         }
-        Ok(Self {
-            providers_by_namespace: Arc::new(indexed),
-            location_tools: LocationTools::new(location_state_store),
-        })
+        Ok(Self { providers_by_namespace: Arc::new(indexed), location_tools: LocationTools::new(location_state_store) })
     }
 
     pub(crate) fn provider(&self, context: &ToolSessionContext) -> TrailResult<Arc<dyn ToolProvider>> {
