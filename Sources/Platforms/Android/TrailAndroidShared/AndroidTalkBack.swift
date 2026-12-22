@@ -214,11 +214,12 @@ package struct AndroidTalkBackSettings: Codable, Sendable, Hashable {
         return copy
     }
 
-    /// Any known TalkBack build's service: only one TalkBack runs at a time.
+    /// Whether these settings leave a TalkBack running.
     package var enablesTalkBack: Bool {
         accessibilityEnabled == "1" && Self.services(enabledAccessibilityServices).contains(where: Self.isTalkBack)
     }
 
+    /// Any known TalkBack build's service: only one TalkBack runs at a time.
     static func isTalkBack(_ component: String) -> Bool {
         AndroidTalkBackVariant.owning(component: component) != nil
     }

@@ -575,6 +575,15 @@ struct AndroidEmulatorTalkBackKeyboardTests {
         #expect(opener.pipes.map(\.ending) == ["closed", nil])
     }
 
+    @Test("A keyboard still being plugged is closed when the Session ends")
+    func unplugWhilePlugging() async throws {
+        let opener = FakePipeOpener()
+        let keyboard = Self.keyboard(opener)
+        await keyboard.prepare()
+        await keyboard.unplug()
+        #expect(opener.pipes.map(\.ending) == ["closed"])
+    }
+
     private static func keyboard(_ opener: FakePipeOpener) -> AndroidEmulatorTalkBackKeyboard {
         AndroidEmulatorTalkBackKeyboard(
             open: { opener.open(AndroidCommand(executable: "adb", arguments: [])) },

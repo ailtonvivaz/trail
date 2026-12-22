@@ -41,9 +41,11 @@ actor AndroidEmulatorTalkBackKeyboard {
     /// Starts plugging the keyboard, without waiting for it.
     func prepare() {
         guard plugged == nil, plugging == nil else { return }
+        // Started here, not in the task: an `unplug` right after finds it.
+        let task = startPlugging()
         Task {
             do {
-                _ = try await plug()
+                _ = try await finish(task)
             } catch {
                 // The first shortcut plugs it again and reports what fails.
                 AndroidLog.device.debug("TalkBack keyboard not ready ahead of time", ["error": .error(error)])
@@ -52,18 +54,37 @@ actor AndroidEmulatorTalkBackKeyboard {
     }
 
     func unplug() async {
-        if let plugging {
-            plugging.cancel()
-            _ = await plugging.result
-        }
+        let task = plugging
         let keyboard = plugged
+        plugging = nil
         plugged = nil
+        task?.cancel()
         await keyboard?.close()
+        // It may have finished plugging before the cancel reached it.
+        if case let .success(late)? = await task?.result { await late.close() }
     }
 
     private func plug() async throws -> any AndroidCommandPipe {
         if let plugged, plugged.ending == nil { return plugged }
-        if let plugging { return try await plugging.value }
+        return try await finish(plugging ?? startPlugging())
+    }
+
+    private func finish(_ task: Task<any AndroidCommandPipe, any Error>) async throws -> any AndroidCommandPipe {
+        do {
+            let keyboard = try await task.value
+            // After an `unplug` the keyboard is closed and no longer the one in use.
+            if plugging == task {
+                plugging = nil
+                plugged = keyboard
+            }
+            return keyboard
+        } catch {
+            if plugging == task { plugging = nil }
+            throw error
+        }
+    }
+
+    private func startPlugging() -> Task<any AndroidCommandPipe, any Error> {
         let task = Task { [open, isListed, sleep] in
             let keyboard = open()
             do {
@@ -82,10 +103,7 @@ actor AndroidEmulatorTalkBackKeyboard {
             }
         }
         plugging = task
-        defer { plugging = nil }
-        let keyboard = try await task.value
-        plugged = keyboard
-        return keyboard
+        return task
     }
 
     /// Android's hid tool reads a sequence of events and removes the keyboard at the end of its input,

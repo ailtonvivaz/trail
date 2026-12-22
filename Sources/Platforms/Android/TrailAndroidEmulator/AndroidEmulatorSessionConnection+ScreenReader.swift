@@ -49,7 +49,17 @@ extension AndroidEmulatorSessionConnection: ScreenReaderStateConnection, Android
         _ = try await shell(settings.writeScript, operation: "android-talkback-apply")
         await talkBackKeyboard.unplug()
         // Ready for the first shortcut, which would otherwise wait for it.
-        if settings.enablesTalkBack { await talkBackKeyboard.prepare() }
+        if settings.enablesTalkBack, !isClosing, takesKeyboardCommands() { await talkBackKeyboard.prepare() }
+    }
+
+    /// An Emulator without a hardware keyboard gets none plugged: TalkBack would ignore it.
+    private func takesKeyboardCommands() -> Bool {
+        do {
+            return try emulatorInput?().hasHardwareKeyboard ?? true
+        } catch {
+            AndroidLog.device.debug("Emulator input unread before plugging the TalkBack keyboard", ["error": .error(error)])
+            return false
+        }
     }
 
     package func talkBackVersionName(_ variant: AndroidTalkBackVariant) async throws -> String? {

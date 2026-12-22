@@ -116,7 +116,7 @@ actor AndroidEmulatorSessionConnection:
     // Actor reentrancy lets an operation suspend while `adb exec-out` is alive. This admission
     // count makes that whole operation part of the Session lifetime, so teardown cannot prove
     // absence and return while a host-side screenshot subprocess still owns resources.
-    private var isClosing = false
+    private(set) var isClosing = false
     /// The live pointer gesture in flight and the fingers still down (as of the last frame). It always
     /// runs on the Emulator's gRPC `sendTouch`.
     private var pointerGesture: (gestureID: String, contacts: [InteractivePointerContact])?
