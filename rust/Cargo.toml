@@ -54,6 +54,7 @@ trail-ios-toolchain = { path = "crates/trail-ios-toolchain" }
 trail-daemon-application = { path = "crates/trail-daemon-application" }
 trail-daemon-operations = { path = "crates/trail-daemon-operations" }
 trail-daemon-runtime = { path = "crates/trail-daemon-runtime" }
+trail-ios-setup = { path = "crates/trail-ios-setup" }
 trail-ios-shared = { path = "crates/trail-ios-shared" }
 trail-videotoolbox = { path = "crates/trail-videotoolbox" }
 trail-screen-recording = { path = "crates/trail-screen-recording" }

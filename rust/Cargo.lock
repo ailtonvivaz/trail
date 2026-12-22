@@ -4156,6 +4156,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-ios-setup"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "plist",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "trail-base",
+ "trail-device",
+ "trail-host",
+ "trail-ios-toolchain",
+ "trail-logging",
+]
+
+[[package]]
 name = "trail-ios-shared"
 version = "0.4.0"
 dependencies = [
