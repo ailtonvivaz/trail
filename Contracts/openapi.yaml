@@ -14102,6 +14102,7 @@ components:
           type: string
           description: Why nobody hears the device now (person, agent or outputMissing); absent when it is heard.
         agentUsing: { type: boolean, description: An agent uses the device, or stopped less than two minutes ago. }
+        recentAgent: { type: string, description: The agent that stopped less than two minutes ago and still counts as using the device; absent while it works. }
         played: { type: boolean, description: The device made a sound in the current use. }
         showsControl: { type: boolean, description: Whether a client offers the quick mute now. }
         level: { type: number, format: double, minimum: 0, maximum: 1, description: The sound's peak now; absent when it cannot be measured. }

@@ -105,7 +105,7 @@ func soundOutputText(_ state: SoundOutputState) -> String {
     }
     let now = switch state.silence {
     case "person": "off"
-    case "agent": "silent while an agent uses the device"
+    case "agent": state.recentAgent.map { "silent, \($0) just used the device" } ?? "silent while an agent uses the device"
     case "outputMissing": "silent, the output is not connected"
     default: "on"
     }

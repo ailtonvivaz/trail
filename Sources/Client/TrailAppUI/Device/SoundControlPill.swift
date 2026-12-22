@@ -27,7 +27,10 @@ struct SoundControlPill: View {
     private func help(silent: Bool) -> LocalizedStringResource {
         if sound.isOutputMissing { return "sound.output_missing" }
         guard silent else { return "sound.mute_help" }
-        if sound.state?.silence == "agent", let agentName { return "sound.unmute_help.agent \(agentName)" }
+        if sound.state?.silence == "agent" {
+            if let agentName { return "sound.unmute_help.agent \(agentName)" }
+            if let recent = sound.state?.recentAgent { return "sound.unmute_help.recent_agent \(recent)" }
+        }
         return "sound.unmute_help"
     }
 

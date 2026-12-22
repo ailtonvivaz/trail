@@ -57623,6 +57623,29 @@
         }
       }
     },
+    "sound.footer.recent_agent %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silent because %@ just used this device. The sound comes back within two minutes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem som porque %@ usou este dispositivo há pouco. O som volta em até dois minutos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@刚使用过此设备，因此没有声音。声音会在两分钟内恢复。"
+          }
+        }
+      }
+    },
     "sound.input" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -58033,6 +58056,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@使用此设备期间已静音。点按以在其完成前取消静音。"
+          }
+        }
+      }
+    },
+    "sound.unmute_help.recent_agent %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muted because %@ just used this device. Click to unmute."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem som porque %@ usou este dispositivo há pouco. Clique para reativar o som."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@刚使用过此设备，因此已静音。点按以取消静音。"
           }
         }
       }

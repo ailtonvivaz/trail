@@ -66,10 +66,12 @@ struct SoundOutputControllerTests {
     @Test("Silent while an agent uses the device; the sound returns only after the agent stayed away")
     func agentUse() async throws {
         await controller.devicesObserved(started: [device])
-        await controller.agentChanged("a", deviceID: device)
+        await controller.agentChanged("a", name: "Agent", deviceID: device)
         #expect(await controller.state(deviceID: device).silence == .agent)
+        #expect(await controller.state(deviceID: device).recentAgent == nil)
 
         await controller.agentChanged(nil, deviceID: device)
+        #expect(await controller.state(deviceID: device).recentAgent == "Agent")
         let deadline = clock.now() + 120_000_000_000
         await clock.waitForSleep(untilMonotonicNanoseconds: deadline)
         #expect(provider.applied == [.original, .silent])

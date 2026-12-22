@@ -77,6 +77,8 @@ struct SoundSection: View {
         return switch state.silence {
         case "outputMissing": "sound.output_missing"
         case "person": "sound.footer.muted"
+        case "agent":
+            if let agent = state.recentAgent { "sound.footer.recent_agent \(agent)" } else { "sound.footer" }
         default: "sound.footer"
         }
     }

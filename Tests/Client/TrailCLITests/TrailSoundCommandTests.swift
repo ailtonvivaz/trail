@@ -20,6 +20,11 @@ struct TrailSoundCommandTests {
             text: "Sound: silent while an agent uses the device\nOutput: automatic\n  a  Speakers (current)\n  b  USB"
         ),
         Example(
+            testDescription: "an agent that just stopped",
+            state: .init(deviceID: "ios:one", silence: "agent", agentUsing: true, recentAgent: "Agent"),
+            text: "Sound: silent, Agent just used the device\nOutput: automatic"
+        ),
+        Example(
             testDescription: "a chosen output",
             state: .init(deviceID: "ios:one", output: "b", outputs: [.init(id: "b", name: "USB")]),
             text: "Sound: on\nOutput: USB\n  b  USB"

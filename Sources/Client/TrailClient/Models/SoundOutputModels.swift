@@ -29,6 +29,8 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
     /// Why nobody hears the device now: `person`, `agent` or `outputMissing`; nil when it is heard.
     public let silence: String?
     public let agentUsing: Bool
+    /// The agent that stopped less than two minutes ago and still counts as using the device.
+    public let recentAgent: String?
     public let played: Bool
     /// The quick mute has something to offer now.
     public let showsControl: Bool
@@ -39,7 +41,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
     public init(
         deviceID: String, unsupportedReason: String? = nil, needsDriver: Bool = false,
         output: String = Self.automatic, muted: Bool = false, silence: String? = nil, agentUsing: Bool = false,
-        played: Bool = false, showsControl: Bool = false, level: Double? = nil, outputs: [Output] = [],
+        recentAgent: String? = nil, played: Bool = false, showsControl: Bool = false, level: Double? = nil, outputs: [Output] = [],
         defaultOutput: String? = nil
     ) {
         self.deviceID = deviceID
@@ -49,6 +51,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
         self.muted = muted
         self.silence = silence
         self.agentUsing = agentUsing
+        self.recentAgent = recentAgent
         self.played = played
         self.showsControl = showsControl
         self.level = level
@@ -58,8 +61,8 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case deviceID = "deviceId"
-        case unsupportedReason, needsDriver, output, muted, silence, agentUsing, played, showsControl, level, outputs
-        case defaultOutput
+        case unsupportedReason, needsDriver, output, muted, silence, agentUsing, recentAgent, played, showsControl, level
+        case outputs, defaultOutput
     }
 
     /// The Mac output's name, or its ID when it is not connected.

@@ -61,6 +61,7 @@ public actor SoundOutputController {
         var saved = SavedSoundOutput()
         var started = false
         var agent: String?
+        var agentName: String?
         var linger: Task<Void, Never>?
         var unmutedForAgent = false
         var played = false
@@ -219,14 +220,16 @@ public actor SoundOutputController {
 
     // MARK: What happens around it
 
-    /// The agent that controls the device now, nil when none does.
-    public func agentChanged(_ agent: String?, deviceID: DeviceID) async {
+    /// The agent that controls the device now and what the person knows it by, nil when none does.
+    public func agentChanged(_ agent: String?, name: String? = nil, deviceID: DeviceID) async {
         guard !closed else { return }
         if let agent {
             var isNew = false
+            let wasLingering = devices[deviceID]?.linger != nil
             update(deviceID) {
                 $0.linger?.cancel()
                 $0.linger = nil
+                $0.agentName = name
                 isNew = $0.agent != agent
                 guard isNew else { return }
                 $0.agent = agent
@@ -234,7 +237,7 @@ public actor SoundOutputController {
                 $0.played = false
                 $0.windowStart = clock.now()
             }
-            if isNew { await settle(deviceID) }
+            if isNew { await settle(deviceID) } else if wasLingering { publish(deviceID) }
         } else if let device = devices[deviceID], device.agent != nil, device.linger == nil {
             let clock = clock
             let wait = Task { [weak self] in
@@ -246,6 +249,7 @@ public actor SoundOutputController {
                 await self?.agentFinished(deviceID: deviceID)
             }
             update(deviceID) { $0.linger = wait }
+            publish(deviceID)
         }
     }
 
@@ -260,6 +264,7 @@ public actor SoundOutputController {
         device.linger?.cancel()
         device.linger = nil
         device.agent = nil
+        device.agentName = nil
         device.unmutedForAgent = false
         device.played = false
         device.windowStart = now
@@ -460,6 +465,7 @@ public actor SoundOutputController {
             preference: device.saved.preference,
             silence: policy.silence,
             agentUsing: policy.agentUsing,
+            recentAgent: device.linger == nil ? nil : device.agentName,
             played: device.played,
             showsControl: policy.showsControl,
             level: device.level,

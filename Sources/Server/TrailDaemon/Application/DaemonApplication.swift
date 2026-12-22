@@ -3427,7 +3427,7 @@ private let deviceModelStore: DaemonDeviceModelStore
                 for await devices in await runtimeService.deviceControlChanges() {
                     for deviceID in devices {
                         let holder = await runtimeService.deviceControlHolder(for: deviceID)
-                        await soundOutputs.agentChanged(holder?.soundAgent, deviceID: deviceID)
+                        await soundOutputs.agentChanged(holder?.soundAgent, name: holder?.displayLabel, deviceID: deviceID)
                     }
                 }
             }

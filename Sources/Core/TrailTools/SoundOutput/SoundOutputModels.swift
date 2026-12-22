@@ -101,6 +101,8 @@ public struct SoundOutputState: Sendable, Hashable {
     public let silence: SoundOutputPolicy.Silence?
     /// An agent is using the device, or stopped too recently to give the sound back.
     public let agentUsing: Bool
+    /// The agent that stopped a moment ago and whose silence still lasts; nil while it works.
+    public let recentAgent: String?
     /// The device made a sound in the current use.
     public let played: Bool
     /// The quick mute has something to offer (`SoundOutputPolicy`).
@@ -111,7 +113,7 @@ public struct SoundOutputState: Sendable, Hashable {
 
     public init(
         deviceID: DeviceID, support: SoundOutputSupport, preference: SoundOutputPreference,
-        silence: SoundOutputPolicy.Silence?, agentUsing: Bool, played: Bool, showsControl: Bool,
+        silence: SoundOutputPolicy.Silence?, agentUsing: Bool, recentAgent: String?, played: Bool, showsControl: Bool,
         level: Double?, outputs: [SoundOutputDevice], defaultOutput: String?
     ) {
         self.deviceID = deviceID
@@ -119,6 +121,7 @@ public struct SoundOutputState: Sendable, Hashable {
         self.preference = preference
         self.silence = silence
         self.agentUsing = agentUsing
+        self.recentAgent = recentAgent
         self.played = played
         self.showsControl = showsControl
         self.level = level

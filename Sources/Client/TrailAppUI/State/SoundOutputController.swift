@@ -157,8 +157,8 @@ private extension SoundOutputState {
     var withoutLevel: Self {
         Self(
             deviceID: deviceID, unsupportedReason: unsupportedReason, needsDriver: needsDriver, output: output,
-            muted: muted, silence: silence, agentUsing: agentUsing, played: played, showsControl: showsControl,
-            outputs: outputs, defaultOutput: defaultOutput
+            muted: muted, silence: silence, agentUsing: agentUsing, recentAgent: recentAgent, played: played,
+            showsControl: showsControl, outputs: outputs, defaultOutput: defaultOutput
         )
     }
 }

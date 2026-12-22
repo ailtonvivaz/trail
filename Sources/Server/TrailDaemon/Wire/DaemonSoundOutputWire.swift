@@ -12,6 +12,7 @@ extension DaemonWireMapper {
             muted: state.preference.muted,
             silence: state.silence?.rawValue,
             agentUsing: state.agentUsing,
+            recentAgent: state.recentAgent,
             played: state.played,
             showsControl: state.showsControl,
             level: state.level,

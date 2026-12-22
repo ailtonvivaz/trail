@@ -13732,6 +13732,29 @@
           }
         }
       }
+    },
+    "sound.unmute_help.recent_agent %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muted because %@ just used this device. Click to unmute."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem som porque %@ usou este dispositivo há pouco. Clique para reativar o som."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@刚使用过此设备，因此已静音。点按以取消静音。"
+          }
+        }
+      }
     }
   }
 }

@@ -106,7 +106,7 @@ private extension SoundOutputState {
         self.init(
             deviceID: wire.deviceId, unsupportedReason: wire.unsupportedReason, needsDriver: wire.needsDriver,
             output: wire.output, muted: wire.muted, silence: wire.silence, agentUsing: wire.agentUsing,
-            played: wire.played, showsControl: wire.showsControl, level: wire.level,
+            recentAgent: wire.recentAgent, played: wire.played, showsControl: wire.showsControl, level: wire.level,
             outputs: wire.outputs.map { Output(id: $0.id, name: $0.name) }, defaultOutput: wire.defaultOutput
         )
     }
