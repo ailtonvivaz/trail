@@ -1,0 +1,132 @@
+use std::sync::Arc;
+
+use trail_base::TrailErrorCode;
+use trail_location::{
+    LocationAppliedProvenance, LocationAppliedState, LocationCoordinates, LocationSessionAccess, LocationToolProvider,
+};
+use trail_tools::{ToolCapabilityStatus, ToolSessionContext};
+
+use super::support::{BOOT, FakeAdb, FakeControl, OTHER_BOOT, Session, provider, provider_with, toolbox};
+
+#[test]
+fn discovery_reports_set_and_readback_ready_and_clear_unavailable() {
+    let location = provider(FakeAdb::new()).location_capability();
+
+    assert_eq!(location.status, ToolCapabilityStatus::Degraded);
+    let operations: Vec<_> = location
+        .operations
+        .iter()
+        .map(|operation| {
+            (
+                operation.id.as_str(),
+                operation.status,
+                operation.diagnostic.as_ref().map(|diagnostic| diagnostic.code.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        operations,
+        [
+            ("clear", ToolCapabilityStatus::Unavailable, Some("android_location_clear_unavailable")),
+            ("current", ToolCapabilityStatus::Ready, None),
+            ("set", ToolCapabilityStatus::Ready, None),
+        ]
+    );
+}
+
+fn location_access(session: &Session) -> Arc<dyn LocationSessionAccess> {
+    Arc::new(ToolSessionContext::new(session.handle.access()))
+}
+
+#[tokio::test]
+async fn an_emulator_without_a_control_endpoint_fails_with_the_reason_and_no_console_fallback() {
+    let adb = FakeAdb::new();
+    let session = Session::open().await;
+    let coordinates = LocationCoordinates::new(-23.55, -46.63).unwrap();
+
+    let error = provider(adb.clone()).set_location(coordinates, &location_access(&session)).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(error.detail_value("reason"), Some("emulator_control_endpoint_unavailable"));
+    assert!(!adb.arguments().iter().any(|arguments| arguments.contains(&"geo".to_owned())));
+}
+
+#[tokio::test]
+async fn clear_is_typed_unavailable_without_touching_adb() {
+    let adb = FakeAdb::new();
+    let session = Session::open().await;
+
+    let error = provider(adb.clone()).clear_location(&location_access(&session)).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(error.detail_value("capability"), Some("location"));
+    assert_eq!(error.detail_value("operation"), Some("clear"));
+    assert!(adb.arguments().is_empty());
+}
+
+#[tokio::test]
+async fn an_unknown_applied_location_is_typed_unavailable_without_touching_adb() {
+    let adb = FakeAdb::new();
+    let session = Session::open().await;
+    let toolbox = toolbox(provider(adb.clone()));
+
+    let error = toolbox.current_location(session.handle.access()).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(error.detail_value("operation"), Some("current"));
+    assert_eq!(error.detail_value("state"), Some("unknown"));
+    assert!(adb.arguments().is_empty());
+}
+
+fn applied(coordinates: LocationCoordinates, revision: u64) -> LocationAppliedState {
+    LocationAppliedState::Set { coordinates, provenance: LocationAppliedProvenance::Direct, revision, place: None }
+}
+
+#[tokio::test]
+async fn set_goes_through_the_emulators_grpc_gps() {
+    let adb = FakeAdb::new();
+    let control = Arc::new(FakeControl::default());
+    let session = Session::open().await;
+    let toolbox = toolbox(provider_with(adb.clone(), Some(control.clone())));
+    let coordinates = LocationCoordinates::new(-23.55, -46.63).unwrap();
+    let access = session.handle.access();
+
+    toolbox.set_location(coordinates, None, LocationAppliedProvenance::Direct, access).await.unwrap();
+    let readback = toolbox.current_location(access).await.unwrap();
+
+    assert!(!adb.arguments().iter().any(|arguments| arguments.contains(&"geo".to_owned())));
+    assert_eq!(*control.gps_sets.lock().unwrap(), [(-23.55, -46.63)]);
+    assert_eq!(readback.state, applied(coordinates, 1));
+}
+
+#[tokio::test]
+async fn a_trail_boot_reports_its_own_fix_even_one_changed_outside_trail() {
+    let control = Arc::new(FakeControl::default());
+    let session = Session::open().await;
+    let toolbox = toolbox(provider_with(FakeAdb::new(), Some(control.clone())));
+    let rio = LocationCoordinates::new(-22.9068, -43.1729).unwrap();
+    let access = session.handle.access();
+
+    toolbox.set_location(rio, None, LocationAppliedProvenance::Direct, access).await.unwrap();
+    assert_eq!(toolbox.current_location(access).await.unwrap().state, applied(rio, 1));
+
+    *control.fix.lock().unwrap() = (-23.5505, -46.6333);
+    let moved = toolbox.current_location(access).await.unwrap();
+
+    assert_eq!(moved.state, applied(LocationCoordinates::new(-23.5505, -46.6333).unwrap(), 0));
+}
+
+#[tokio::test]
+async fn a_reboot_during_a_location_change_fails_the_boot_fence() {
+    let adb = FakeAdb::new();
+    adb.boot_identities(&[BOOT, OTHER_BOOT]);
+    let session = Session::open().await;
+    let provider = provider_with(adb, Some(Arc::new(FakeControl::default())));
+    let coordinates = LocationCoordinates::new(-23.55, -46.63).unwrap();
+
+    let error = provider.set_location(coordinates, &location_access(&session)).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::DeviceChanged);
+    assert!(error.retryable);
+    assert_eq!(error.detail_value("actualBootIdentity"), Some(OTHER_BOOT));
+}

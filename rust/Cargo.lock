@@ -253,10 +253,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "bytemuck"
+version = "1.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+
+[[package]]
 name = "byteorder"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
+
+[[package]]
+name = "byteorder-lite"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 
 [[package]]
 name = "bytes"
@@ -1180,6 +1192,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "image"
+version = "0.25.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
+dependencies = [
+ "bytemuck",
+ "byteorder-lite",
+ "moxcms",
+ "num-traits",
+ "png 0.18.1",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1599,6 +1624,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "moxcms"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
+dependencies = [
+ "num-traits",
+ "pxfm",
+]
+
+[[package]]
 name = "multimap"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1945,6 +1980,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "png"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61"
+dependencies = [
+ "bitflags 2.13.2",
+ "crc32fast",
+ "fdeflate",
+ "flate2",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "polling"
 version = "3.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2146,6 +2194,12 @@ checksum = "84bbb29c624230c4bd1047bbdb2aa47e41c860e9665ce62ba9504eebe91bf867"
 dependencies = [
  "pulldown-cmark",
 ]
+
+[[package]]
+name = "pxfm"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
 name = "quick-xml"
@@ -3456,7 +3510,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "getrandom 0.3.4",
- "png",
+ "png 0.17.16",
  "reqwest",
  "sha2",
  "tempfile",
@@ -3482,14 +3536,23 @@ dependencies = [
  "chrono-tz",
  "quick-xml 0.38.4",
  "rusqlite",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "trail-android",
+ "trail-android-control",
+ "trail-android-emulator",
+ "trail-android-runner",
  "trail-base",
  "trail-device",
  "trail-diagnostics",
+ "trail-location",
  "trail-logging",
+ "trail-react-native",
+ "trail-runtime",
+ "trail-session",
+ "trail-tools",
  "uuid",
 ]
 
@@ -3693,6 +3756,7 @@ dependencies = [
  "trail-react-native",
  "trail-runtime",
  "trail-session",
+ "trail-stream",
  "trail-tools",
  "trail-wire",
 ]
@@ -3756,17 +3820,20 @@ dependencies = [
  "file-id",
  "futures-util",
  "getrandom 0.3.4",
+ "image",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "time",
  "tokio",
+ "tokio-util",
  "trail-application",
  "trail-base",
  "trail-device",
  "trail-diagnostics",
  "trail-host",
+ "trail-location",
  "trail-logging",
  "trail-runtime",
  "trail-session",

@@ -167,6 +167,22 @@ impl<T> EventSender<T> {
     }
 }
 
+impl<T, E> EventSender<Result<T, E>> {
+    /// Ends the stream with `error`, after the values already buffered and whatever room the buffer
+    /// has left: a source that counts what its bound gave up can still say why it ended. A stream
+    /// that already ended keeps how it ended.
+    pub fn fail(&self, error: E) {
+        {
+            let mut state = self.0.lock();
+            if state.finished || state.consumer_gone {
+                return;
+            }
+            state.queue.push_back(Err(error));
+        }
+        self.finish();
+    }
+}
+
 impl<T> Clone for EventSender<T> {
     fn clone(&self) -> Self {
         self.0.lock().producers += 1;
@@ -402,6 +418,18 @@ mod tests {
         sender.finish();
         sender.fail("too late");
         assert_eq!(stream.next().await, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn a_failure_among_the_values_gets_in_past_a_full_buffer_and_ends_the_stream() {
+        let (sender, mut stream) = event_stream(Buffering::Oldest(1));
+        sender.send(Ok(1));
+        assert_eq!(sender.send(Ok(2)), Yielded::Dropped(Ok(2)));
+        sender.fail("lost");
+        sender.fail("ignored");
+        assert_eq!(sender.send(Ok(3)), Yielded::Terminated(Ok(3)));
+        assert_eq!((stream.next().await, stream.next().await), (Some(Ok(1)), Some(Err("lost"))));
+        assert_eq!(stream.next().await, None);
     }
 
     #[test]

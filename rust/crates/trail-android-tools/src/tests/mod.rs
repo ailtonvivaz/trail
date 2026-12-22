@@ -1,5 +1,14 @@
 mod app_data_parsers;
+mod boot_fence;
+mod clipboard_provider;
 mod crash_parsing;
+mod emulator_catalog;
+mod location_provider;
 mod log_backfill_parser;
+mod logs_provider;
 mod performance_parsers;
+mod performance_provider;
+mod permissions_provider;
+mod regional_provider;
 mod sqlite_reader;
+mod support;
