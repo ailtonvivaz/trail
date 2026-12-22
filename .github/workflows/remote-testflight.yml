@@ -1,0 +1,99 @@
+name: Trail Remote TestFlight rehearsal
+
+# Builds Trail Remote (the iPhone and iPad app) for TestFlight and stops there: nothing is uploaded
+# or sent to Apple, and no .ipa, archive, dSYM or profile leaves the runner. The work is in
+# scripts/remote_testflight.py, which also runs on a Mac.
+#
+# Runs by hand only:
+#   signed = false   unsigned Release archive; no secrets, any branch.
+#   signed = true    archive signed for the App Store, .ipa exported and checked; default branch only.
+#
+# The signed job uses the `testflight` environment. Restrict it to the default branch and require a
+# reviewer (Settings > Environments) before adding its secrets. A branch can edit this file, so that
+# restriction, not the checks below, is what protects the secrets.
+#   TESTFLIGHT_CERTIFICATE            Apple Distribution certificate with its key, .p12 in base64
+#   TESTFLIGHT_CERTIFICATE_PASSWORD   its password
+#   TESTFLIGHT_PROVISIONING_PROFILE   App Store provisioning profile of app.vivaz.Trail, in base64
+
+on:
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: "Sign and export the .ipa (default branch only). Off = unsigned archive."
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: remote-testflight-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  # Refuses a wrong ref before anyone is asked to approve the signed job.
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Signing runs only from the default branch
+        if: inputs.signed
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: python3 scripts/remote_testflight.py check-ref
+
+  unsigned:
+    name: Unsigned archive
+    needs: preflight
+    if: ${{ !inputs.signed }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the build number counts the commits
+          persist-credentials: false
+
+      - name: Install XcodeGen
+        run: python3 scripts/remote_testflight.py xcodegen --dest "$RUNNER_TEMP/xcodegen"
+
+      - name: Archive
+        run: python3 scripts/remote_testflight.py rehearse --work "$RUNNER_TEMP/remote"
+
+  signed:
+    name: Signed .ipa
+    needs: preflight
+    if: ${{ inputs.signed && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: testflight
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the build number counts the commits
+          persist-credentials: false
+
+      - name: Install XcodeGen
+        run: python3 scripts/remote_testflight.py xcodegen --dest "$RUNNER_TEMP/xcodegen"
+
+      - name: Archive, export and check
+        env:
+          TESTFLIGHT_CERTIFICATE: ${{ secrets.TESTFLIGHT_CERTIFICATE }}
+          TESTFLIGHT_CERTIFICATE_PASSWORD: ${{ secrets.TESTFLIGHT_CERTIFICATE_PASSWORD }}
+          TESTFLIGHT_PROVISIONING_PROFILE: ${{ secrets.TESTFLIGHT_PROVISIONING_PROFILE }}
+        run: python3 scripts/remote_testflight.py rehearse --signed --work "$RUNNER_TEMP/remote"
+
+      - name: Clean up the credentials
+        if: always()
+        run: |
+          python3 scripts/remote_testflight.py cleanup --work "$RUNNER_TEMP/remote"
+          rm -rf "$RUNNER_TEMP/remote"
