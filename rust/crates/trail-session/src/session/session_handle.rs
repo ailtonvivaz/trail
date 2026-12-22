@@ -3,25 +3,31 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
 use trail_application::{
-    ApplicationContextSnapshot, ApplicationContextSnapshotStream, ApplicationDetails, ApplicationExport, ApplicationIcon,
-    ApplicationLaunchOptions, ApplicationList, ApplicationOperationReceipt,
+    ApplicationContextSnapshot, ApplicationContextSnapshotStream, ApplicationDetails, ApplicationExport,
+    ApplicationIcon, ApplicationLaunchOptions, ApplicationList, ApplicationOperationReceipt,
 };
-use trail_base::{DeviceId, OnDrop, SharedClock, TrailError, TrailErrorCode, TrailResult};
-use trail_device::{DeviceLockState, DeviceRestoreKey, DeviceRestoreLifetime};
+use trail_base::{DeviceId, EventStream, OnDrop, SharedClock, TrailError, TrailErrorCode, TrailResult};
+use trail_device::{
+    DeviceFoldChangeRequest, DeviceFoldDrive, DeviceFoldObservation, DeviceFoldReceipt, DeviceLockState,
+    DeviceRestoreKey, DeviceRestoreLifetime, DeviceRotationLockObservation, ProtectedScreenObservation,
+};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
-    ActionReceipt, ApplicationTarget, ConfirmableEffect, ConfirmationRequest, DeviceFrameSnapshot, InputAction,
-    InputActionRequest, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo, ScreenReaderExpectation,
-    ScreenReaderExpectationExt, ScreenReaderState, ScreenReaderTouch, ScrollOutcome, SessionClaimKind,
-    SessionMutationReceipt, SessionPingReceipt, SessionPingScope, SynchronizationResult, SynchronizationWaitRequest,
-    VisualObservation,
+    ActionReceipt, ApplicationTarget, ConfirmableEffect, ConfirmationRequest, DeviceFrameSnapshot,
+    DevicePhysicalOrientation, HardwareButton, HardwareButtonPhase, InputAction, InputActionRequest,
+    InteractivePointerEvent, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo, ScreenReaderExpectation,
+    ScreenReaderExpectationExt, ScreenReaderState, ScreenReaderTouch, ScreenVideo, ScreenVideoContinuation,
+    ScreenVideoRequest, SessionClaimKind, SessionMutationReceipt,
+    SessionPingReceipt, SessionPingScope, SynchronizationResult, SynchronizationWaitRequest, VisualObservation,
 };
+
+use trail_stream::ScreenStream;
 
 use super::application_focus::ApplicationFocus;
 use super::session_slot::{DeferredClose, LeaseGrant, LeaseIdentity, SessionSlot};
@@ -50,14 +56,6 @@ impl fmt::Debug for DeviceSessionAccess {
 impl DeviceSessionAccess {
     pub(crate) fn new(slot: Arc<SessionSlot>, lease: LeaseIdentity) -> Self {
         Self { slot, lease }
-    }
-
-    pub(crate) fn slot(&self) -> &Arc<SessionSlot> {
-        &self.slot
-    }
-
-    pub(crate) fn lease(&self) -> &LeaseIdentity {
-        &self.lease
     }
 
     pub fn device_id(&self) -> &DeviceId {
@@ -136,13 +134,20 @@ impl DeviceSessionAccess {
         self.slot.resolve_device_frame(&self.lease).await
     }
 
-    pub(crate) async fn operation_focus(&self, requested: Option<&str>, reading: bool) -> TrailResult<ApplicationFocus> {
+    pub(crate) async fn operation_focus(
+        &self,
+        requested: Option<&str>,
+        reading: bool,
+    ) -> TrailResult<ApplicationFocus> {
         self.slot.operation_focus(requested, reading, &self.lease).await
     }
 
     /// Reads the screen of `requested`, or of the application in front when `None`, with the
     /// application's presence and the device's screen reader.
-    pub async fn capture_perception_snapshot(&self, requested: Option<PerceptionRequest>) -> TrailResult<PerceptionSnapshot> {
+    pub async fn capture_perception_snapshot(
+        &self,
+        requested: Option<PerceptionRequest>,
+    ) -> TrailResult<PerceptionSnapshot> {
         let (focus, request) = match requested {
             Some(requested) => (None, requested),
             None => {
@@ -162,6 +167,16 @@ impl DeviceSessionAccess {
 
     pub async fn capture_visual_observation(&self) -> TrailResult<VisualObservation> {
         self.slot.capture_visual_observation(&self.lease).await
+    }
+
+    /// One swipe of a scroll, in order with every other change of this device. The scroll checked
+    /// the reader itself and keeps its focus.
+    pub(crate) async fn perform_scroll_swipe(
+        &self,
+        request: InputActionRequest,
+        focus: &ApplicationFocus,
+    ) -> TrailResult<ActionReceipt> {
+        self.slot.perform_input(request, Some(focus.clone()), None, &self.lease).await
     }
 
     /// Runs one input action in order with every other change of this device and, unless its
@@ -188,32 +203,36 @@ impl DeviceSessionAccess {
         Ok(receipt)
     }
 
-    /// What an input action with `scroll_into_view` scrolls before it runs. `None` when the
-    /// request did not ask for it.
-    async fn scroll_into_view(
-        &self,
-        request: &InputActionRequest,
-        focus: Option<&ApplicationFocus>,
-    ) -> TrailResult<Option<ScrollOutcome>> {
-        if !request.scroll_into_view || !matches!(request.action, InputAction::Element(_)) || focus.is_none() {
-            return Ok(None);
-        }
-        Err(TrailError::new(
-            TrailErrorCode::CapabilityUnavailable,
-            "Scrolling an element into view is not available in this build.",
-        )
-        .detail("capability", "scrollIntoView"))
-    }
-
     /// The device's screen reader (`None`: the platform has none).
     pub async fn screen_reader_state(&self) -> TrailResult<Option<ScreenReaderState>> {
         self.slot.screen_reader_state(&self.lease).await
+    }
+
+    /// One frame of a live pointer (a mirror's finger), in order with every other change.
+    pub async fn perform_interactive_pointer(&self, event: InteractivePointerEvent) -> TrailResult<()> {
+        self.slot.perform_interactive_pointer(event, &self.lease).await
+    }
+
+    /// One edge of a hardware button a person holds live, in order with every other change.
+    pub async fn perform_hardware_button(&self, button: HardwareButton, phase: HardwareButtonPhase) -> TrailResult<()> {
+        self.slot.perform_hardware_button(button, phase, &self.lease).await
     }
 
     /// The device's lock state; `None` when the platform reports none (the device never keeps a
     /// Session from its capabilities behind a lock screen).
     pub async fn device_lock_state(&self) -> TrailResult<Option<DeviceLockState>> {
         self.slot.device_lock_state(&self.lease).await
+    }
+
+    /// The protected screen (Android `FLAG_SECURE`) the guest shows now; its capture is black.
+    /// `protected_screen` is `None` when nothing is protected or the platform has no such screens.
+    pub async fn protected_screen(&self) -> TrailResult<ProtectedScreenObservation> {
+        self.slot.protected_screen(&self.lease).await
+    }
+
+    /// The fold of a multi-panel device; `capability_unavailable` on a single-panel device.
+    pub async fn fold_state(&self) -> TrailResult<DeviceFoldObservation> {
+        self.slot.fold_state(&self.lease).await
     }
 
     /// Reads the reader before an action: checks the action's expectation and returns the state
@@ -237,9 +256,109 @@ impl DeviceSessionAccess {
         Ok(state)
     }
 
+    /// "The fold may have changed" while the stream is consumed; borrows this lease, so the caller
+    /// keeps it open meanwhile. `capability_unavailable` without a fold or a signal.
+    pub async fn observe_fold_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_fold_changes(&self.lease).await
+    }
+
+    /// "What is on screen may have changed" while the stream is consumed; borrows this lease, so
+    /// the caller keeps it open meanwhile. `capability_unavailable` without such a signal.
+    pub async fn observe_screen_content_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_screen_content_changes(&self.lease).await
+    }
+
+    /// "The device's lock state may have changed" while the stream is consumed; borrows this
+    /// lease. `capability_unavailable` without such a signal.
+    pub async fn observe_device_lock_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_device_lock_changes(&self.lease).await
+    }
+
+    /// "The screen geometry may have changed" (a turn, a fold, a resize) while the stream is
+    /// consumed; borrows this lease. `capability_unavailable` without such a signal.
+    pub async fn observe_screen_geometry_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_screen_geometry_changes(&self.lease).await
+    }
+
+    /// "A runtime permission may have changed" while the stream is consumed; borrows this lease.
+    /// `capability_unavailable` without such a signal.
+    pub async fn observe_runtime_permission_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_runtime_permission_changes(&self.lease).await
+    }
+
+    /// "An application may have been installed, updated or removed" while the stream is consumed;
+    /// borrows this lease. `capability_unavailable` without such a signal.
+    pub async fn observe_application_inventory_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_application_inventory_changes(&self.lease).await
+    }
+
+    /// "Language, region, time zone or time may have changed" while the stream is consumed;
+    /// borrows this lease. `capability_unavailable` without such a signal.
+    pub async fn observe_regional_settings_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_regional_settings_changes(&self.lease).await
+    }
+
+    /// "An accessibility, display or screen reader setting may have changed" while the stream is
+    /// consumed; borrows this lease. `capability_unavailable` without such a signal.
+    pub async fn observe_system_settings_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_system_settings_changes(&self.lease).await
+    }
+
+    /// "The screen reader said something" while the stream is consumed; borrows this lease.
+    /// `capability_unavailable` without such a signal.
+    pub async fn observe_screen_reader_speech_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_screen_reader_speech_changes(&self.lease).await
+    }
+
+    /// "The device's location fix may have moved" while the stream is consumed; borrows this
+    /// lease. `capability_unavailable` without such a signal.
+    pub async fn observe_device_location_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_device_location_changes(&self.lease).await
+    }
+
+    /// "The rotation lock may have changed" while the stream is consumed; borrows this lease.
+    /// `capability_unavailable` without such a signal.
+    pub async fn observe_rotation_lock_changes(&self) -> TrailResult<EventStream<()>> {
+        self.slot.observe_rotation_lock_changes(&self.lease).await
+    }
+
+    /// Explicit fold change (posture, pose or hinge angle). Never performed implicitly.
+    pub async fn change_fold(&self, request: DeviceFoldChangeRequest) -> TrailResult<DeviceFoldReceipt> {
+        self.slot.change_fold(request, &self.lease).await
+    }
+
+    /// Holds the device in `orientation` (any device, foldable or not); returns once applied.
+    pub async fn set_device_orientation(
+        &self,
+        orientation: DevicePhysicalOrientation,
+    ) -> TrailResult<SessionMutationReceipt> {
+        self.slot.set_device_orientation(orientation, &self.lease).await
+    }
+
+    /// The device's own rotation lock ("rotate automatically"); `capability_unavailable` on a
+    /// device without one (simulators, emulators and iOS devices turn through
+    /// `set_device_orientation`).
+    pub async fn rotation_lock(&self) -> TrailResult<DeviceRotationLockObservation> {
+        self.slot.rotation_lock(&self.lease).await
+    }
+
+    /// Turns the device's rotation automatic or locks it at its current turn, ordered with every
+    /// other mutation; returns once the device took it. `capability_unavailable` without a lock.
+    pub async fn set_rotation_automatic(&self, automatic: bool) -> TrailResult<SessionMutationReceipt> {
+        self.slot.set_rotation_automatic(automatic, &self.lease).await
+    }
+
+    /// Continuous hinge drive for live controls; returns once applied.
+    pub async fn drive_fold(&self, drive: DeviceFoldDrive) -> TrailResult<SessionMutationReceipt> {
+        self.slot.drive_fold(drive, &self.lease).await
+    }
+
     /// Waits until the screen changes or settles (`request.policy`), or until an element reaches
     /// its condition (`request.element`).
-    pub async fn wait_for_synchronization(&self, request: &SynchronizationWaitRequest) -> TrailResult<SynchronizationResult> {
+    pub async fn wait_for_synchronization(
+        &self,
+        request: &SynchronizationWaitRequest,
+    ) -> TrailResult<SynchronizationResult> {
         if let Some(condition) = &request.element {
             let focus = self.operation_focus(request.application_id.as_deref(), false).await?;
             self.validate_reference(Some(&condition.query), &focus.identifier)?;
@@ -251,6 +370,25 @@ impl DeviceSessionAccess {
     /// The Session's clock, for operations built on this access that share its time base.
     pub fn runtime_clock(&self) -> SharedClock {
         self.slot.runtime_clock()
+    }
+
+    pub async fn open_screen_stream(&self) -> TrailResult<ScreenStream> {
+        self.slot.open_screen_stream(&self.lease).await
+    }
+
+    /// Records the screen into `directory`, an empty folder the video owns, until stopped.
+    /// `sound`: the effective request (setting and per-recording override already resolved).
+    /// `continuing`: the video to go on with, from the termination of a recording on an earlier
+    /// Session.
+    pub async fn start_screen_video(
+        &self,
+        directory: impl Into<PathBuf>,
+        sound: bool,
+        continuing: Option<Arc<dyn ScreenVideoContinuation>>,
+    ) -> TrailResult<ScreenVideo> {
+        let mut request = ScreenVideoRequest::new(directory, sound);
+        request.continuing = continuing;
+        self.slot.start_screen_video(request, &self.lease).await
     }
 
     pub async fn list_applications(&self) -> TrailResult<ApplicationList> {
@@ -296,7 +434,10 @@ impl DeviceSessionAccess {
         self.slot.activate_application(application_id, &self.lease).await
     }
 
-    pub async fn terminate_application(&self, application_id: Option<&str>) -> TrailResult<ApplicationOperationReceipt> {
+    pub async fn terminate_application(
+        &self,
+        application_id: Option<&str>,
+    ) -> TrailResult<ApplicationOperationReceipt> {
         self.slot.terminate_application(application_id, &self.lease).await
     }
 
@@ -304,7 +445,10 @@ impl DeviceSessionAccess {
         self.slot.reset_application(application_id, &self.lease).await
     }
 
-    pub async fn clear_application_data(&self, application_id: Option<&str>) -> TrailResult<ApplicationOperationReceipt> {
+    pub async fn clear_application_data(
+        &self,
+        application_id: Option<&str>,
+    ) -> TrailResult<ApplicationOperationReceipt> {
         self.slot.clear_application_data(application_id, &self.lease).await
     }
 
@@ -316,7 +460,11 @@ impl DeviceSessionAccess {
         self.slot.application_details(application_id, include_data_size, &self.lease).await
     }
 
-    pub async fn export_application(&self, application_id: Option<&str>, directory: &Path) -> TrailResult<ApplicationExport> {
+    pub async fn export_application(
+        &self,
+        application_id: Option<&str>,
+        directory: &Path,
+    ) -> TrailResult<ApplicationExport> {
         self.slot.export_application(application_id, directory, &self.lease).await
     }
 
@@ -378,7 +526,13 @@ impl fmt::Debug for SessionHandle {
 
 impl SessionHandle {
     pub(crate) fn new(slot: Arc<SessionSlot>, grant: LeaseGrant, on_close: Option<OnClose>) -> Self {
-        Self { slot, lease: grant.identity, on_close: Mutex::new(on_close), is_closed: AtomicBool::new(false), access: grant.access }
+        Self {
+            slot,
+            lease: grant.identity,
+            on_close: Mutex::new(on_close),
+            is_closed: AtomicBool::new(false),
+            access: grant.access,
+        }
     }
 
     pub fn access(&self) -> &DeviceSessionAccess {

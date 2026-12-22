@@ -142,7 +142,8 @@ mod tests {
         let clock: SharedClock = Arc::new(FakeRuntimeClock::new(20));
         let started = Arc::new(AtomicBool::new(false));
         let flag = started.clone();
-        let outcome = deadline_unless_cancelled(10, &clock, None, async move { flag.store(true, Ordering::SeqCst) }).await;
+        let outcome =
+            deadline_unless_cancelled(10, &clock, None, async move { flag.store(true, Ordering::SeqCst) }).await;
         assert_eq!(outcome, RuntimeDeadlineOutcome::TimedOut);
         tokio::task::yield_now().await;
         assert!(!started.load(Ordering::SeqCst));

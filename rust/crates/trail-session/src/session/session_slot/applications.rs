@@ -61,7 +61,10 @@ fn localized_case_insensitive_order(lhs: &str, rhs: &str) -> Ordering {
 }
 
 /// Runs `operation` unless the generation retires first; a retirement ends it as cancelled.
-async fn unless_retired<F: Future<Output = TrailResult<()>>>(cancelled: &CancellationToken, operation: F) -> TrailResult<()> {
+async fn unless_retired<F: Future<Output = TrailResult<()>>>(
+    cancelled: &CancellationToken,
+    operation: F,
+) -> TrailResult<()> {
     tokio::select! {
         biased;
         () = cancelled.cancelled() => Err(cancellation_error()),
@@ -118,7 +121,11 @@ impl SessionSlot {
         read.await.map_err(|error| self.handle_output_failure(error, &output.token, &output.owner))
     }
 
-    pub(crate) async fn application_icon(&self, application_id: &str, lease: &LeaseIdentity) -> TrailResult<ApplicationIcon> {
+    pub(crate) async fn application_icon(
+        &self,
+        application_id: &str,
+        lease: &LeaseIdentity,
+    ) -> TrailResult<ApplicationIcon> {
         if application_id.trim().is_empty() {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
@@ -143,7 +150,10 @@ impl SessionSlot {
         read.await.map_err(|error| self.handle_output_failure(error, &output.token, &output.owner))
     }
 
-    pub(crate) fn application_context_snapshot(&self, lease: &LeaseIdentity) -> TrailResult<ApplicationContextSnapshot> {
+    pub(crate) fn application_context_snapshot(
+        &self,
+        lease: &LeaseIdentity,
+    ) -> TrailResult<ApplicationContextSnapshot> {
         let state = self.lock();
         let (context, _) = self.ready_lease(&state, lease)?;
         let Some(application_context) = &context.application_context else {
@@ -152,7 +162,10 @@ impl SessionSlot {
         Ok(application_context.snapshot_for(&lease.selection))
     }
 
-    pub(crate) fn observe_application_context(&self, lease: &LeaseIdentity) -> TrailResult<ApplicationContextSnapshotStream> {
+    pub(crate) fn observe_application_context(
+        &self,
+        lease: &LeaseIdentity,
+    ) -> TrailResult<ApplicationContextSnapshotStream> {
         let state = self.lock();
         let (context, _) = self.ready_lease(&state, lease)?;
         let Some(application_context) = &context.application_context else {
@@ -194,7 +207,8 @@ impl SessionSlot {
         bundle: &Path,
         lease: &LeaseIdentity,
     ) -> TrailResult<ApplicationOperationReceipt> {
-        let connection = self.output_in::<dyn ApplicationConnection>(&self.lock(), lease, application_unavailable)?.output;
+        let connection =
+            self.output_in::<dyn ApplicationConnection>(&self.lock(), lease, application_unavailable)?.output;
         let bundle = bundle.to_path_buf();
         let completion = self
             .enqueue_mutation(lease, "application.install", false, false, move |_| async move {
@@ -311,7 +325,8 @@ impl SessionSlot {
         lease: &LeaseIdentity,
     ) -> TrailResult<ApplicationOperationReceipt> {
         let application_id = self.resolved_application_id(requested, lease)?;
-        let connection = self.output_in::<dyn ApplicationConnection>(&self.lock(), lease, application_unavailable)?.output;
+        let connection =
+            self.output_in::<dyn ApplicationConnection>(&self.lock(), lease, application_unavailable)?.output;
         let terminated = application_id.clone();
         let completion = self
             .enqueue_mutation(lease, "application.terminate", false, false, move |_| async move {
@@ -328,7 +343,8 @@ impl SessionSlot {
         lease: &LeaseIdentity,
     ) -> TrailResult<ApplicationOperationReceipt> {
         let application_id = self.resolved_application_id(requested, lease)?;
-        let connection = self.output_in::<dyn ApplicationConnection>(&self.lock(), lease, application_unavailable)?.output;
+        let connection =
+            self.output_in::<dyn ApplicationConnection>(&self.lock(), lease, application_unavailable)?.output;
         let cleared = application_id.clone();
         let completion = self
             .enqueue_mutation(lease, "application.clear_data", false, false, move |_| async move {
@@ -409,12 +425,20 @@ impl SessionSlot {
         Ok(self.application_receipt(ApplicationOperation::Reset, Some(application_id), completion))
     }
 
-    pub(crate) async fn open_application_url(&self, url: &str, lease: &LeaseIdentity) -> TrailResult<ApplicationOperationReceipt> {
+    pub(crate) async fn open_application_url(
+        &self,
+        url: &str,
+        lease: &LeaseIdentity,
+    ) -> TrailResult<ApplicationOperationReceipt> {
         if url.is_empty() || !has_scheme(url) {
-            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Application URL must be absolute and include a scheme.")
-                .detail("field", "url"));
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Application URL must be absolute and include a scheme.",
+            )
+            .detail("field", "url"));
         }
-        let connection = self.output_in::<dyn ApplicationConnection>(&self.lock(), lease, application_unavailable)?.output;
+        let connection =
+            self.output_in::<dyn ApplicationConnection>(&self.lock(), lease, application_unavailable)?.output;
         let opened = url.to_owned();
         let completion = self
             .enqueue_mutation(lease, "application.open_url", false, false, move |_| async move {

@@ -9,6 +9,7 @@ mod launch_readiness;
 mod passive_session_access;
 mod runtime_coordinator;
 mod runtime_policy;
+mod scroll_operation;
 mod session_adapter;
 mod session_handle;
 mod session_lease_change;

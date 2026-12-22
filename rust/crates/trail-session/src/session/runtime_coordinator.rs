@@ -17,15 +17,16 @@ use trail_base::{
 use trail_device::{
     DeviceDeleteResult, DeviceDisconnection, DeviceDiscovery, DeviceDiscoveryProvider, DeviceDiscoverySnapshot,
     DeviceHolder, DeviceLifecycleCoordinator, DeviceObservedState, DeviceOwnership, DeviceOwnershipRegistry,
-    DevicePresentationProvider, DevicePresentationReceipt, DeviceReleasePhase, DeviceRestartResult, DeviceRestoreLedger,
-    DeviceShellArtProviding, DeviceShellFrameDiagnosis, DeviceShellFrameRepairResult, DeviceShellFrameRepairing,
-    DeviceStartResult, DeviceStopResult, InMemoryDeviceRestoreLedger, UnsharedDeviceOwnershipRegistry,
+    DevicePresentationProvider, DevicePresentationReceipt, DeviceReleasePhase, DeviceRestartResult,
+    DeviceRestoreLedger, DeviceShellArtProviding, DeviceShellFrameDiagnosis, DeviceShellFrameRepairResult,
+    DeviceShellFrameRepairing, DeviceStartResult, DeviceStopResult, InMemoryDeviceRestoreLedger,
+    UnsharedDeviceOwnershipRegistry,
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
-    CleanupFailure, DeviceShellFrameProvider, DeviceUsage, DeviceUsageState, PlatformDeviceFrame, RuntimeShutdownReport,
-    ScreenReaderState, SessionClientKind, SessionLifecycleState, SessionOperationKind, SessionOwnerRequest,
-    SessionSnapshot, SessionUsageFacts, SessionUsagePhase,
+    CleanupFailure, DeviceShellFrameProvider, DeviceUsage, DeviceUsageState, PlatformDeviceFrame,
+    RuntimeShutdownReport, ScreenReaderState, SessionClientKind, SessionLifecycleState, SessionOperationKind,
+    SessionOwnerRequest, SessionSnapshot, SessionUsageFacts, SessionUsagePhase,
 };
 use trail_stream::{NoopRuntimeLifecycleEventSink, RuntimeLifecycleEventSink, RuntimeLifecycleTerminalReason};
 
@@ -45,6 +46,9 @@ use super::slot_task::deadline_unless_cancelled;
 use super::{DeviceRecovery, RuntimePolicy, SessionAdapter};
 
 static LOG: Logger = Logger::new(Area::Runtime, "session");
+
+/// The adapter of a device in a lifecycle transition, and its slot when the transition took it out.
+type AdmittedTransition = (Arc<dyn SessionAdapter>, Option<Arc<SessionSlot>>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AdmissionPhase {
@@ -300,7 +304,10 @@ impl RuntimeCoordinator {
     /// boot's ownership away). The power watch does it for platforms with a cheap power read; this
     /// covers the others (Android) from the daemon's device observation. A device in a Trail start
     /// or restart is left alone. Devices whose state could not be read stay owned and are reported.
-    pub async fn release_ownership_of_stopped_devices(&self, snapshot: &DeviceDiscoverySnapshot) -> OwnershipStopReport {
+    pub async fn release_ownership_of_stopped_devices(
+        &self,
+        snapshot: &DeviceDiscoverySnapshot,
+    ) -> OwnershipStopReport {
         let stopped: HashSet<DeviceId> = snapshot
             .devices
             .iter()
@@ -443,7 +450,11 @@ impl RuntimeCoordinator {
     /// Over asks; a started device is never taken by starting it. Ownership never stops a boot: a
     /// claim that cannot be taken leaves the device to its first Session, which reports
     /// `device_in_use` where the user acts on it; the registry logs why.
-    async fn claim_for_boot(&self, device_id: &DeviceId, adapter: &Arc<dyn SessionAdapter>) -> Option<Box<dyn DeviceOwnership>> {
+    async fn claim_for_boot(
+        &self,
+        device_id: &DeviceId,
+        adapter: &Arc<dyn SessionAdapter>,
+    ) -> Option<Box<dyn DeviceOwnership>> {
         if self.existing_slot(device_id).is_some_and(|slot| slot.holds_ownership()) {
             return None;
         }
@@ -466,7 +477,10 @@ impl RuntimeCoordinator {
         if let Some(power) = adapter.live_power_state(device_id).await {
             return power == DeviceObservedState::Stopped;
         }
-        adapter.resolve_device(device_id).await.is_ok_and(|device| device.observed_state == DeviceObservedState::Stopped)
+        adapter
+            .resolve_device(device_id)
+            .await
+            .is_ok_and(|device| device.observed_state == DeviceObservedState::Stopped)
     }
 
     /// Hands a boot's claim to the device's slot, creating it during the device transition.
@@ -603,7 +617,11 @@ impl RuntimeCoordinator {
 
     /// Retires the slot removed by a device transition and proves its resources are gone before
     /// the adapter changes the device's power state.
-    async fn retire(slot: Option<Arc<SessionSlot>>, device_id: &DeviceId, transition: DeviceTransition) -> TrailResult<()> {
+    async fn retire(
+        slot: Option<Arc<SessionSlot>>,
+        device_id: &DeviceId,
+        transition: DeviceTransition,
+    ) -> TrailResult<()> {
         let Some(slot) = slot else { return Ok(()) };
         let failures = slot
             .shutdown(
@@ -623,7 +641,8 @@ impl RuntimeCoordinator {
         .retryable(true)
         .detail("deviceId", device_id.as_str());
         for failure in failures.iter().take(8) {
-            error = error.detail("cleanupResource", failure.resource.as_str()).detail("cleanupCode", failure.code.as_str());
+            error =
+                error.detail("cleanupResource", failure.resource.as_str()).detail("cleanupCode", failure.code.as_str());
         }
         error.causes = failures.iter().map(|failure| failure.code).collect();
         Err(error)
@@ -687,7 +706,11 @@ impl RuntimeCoordinator {
 
     /// Rewrites the device's host configuration so it has its shell, only when `confirmed`;
     /// unconfirmed, it returns the plan without writing.
-    pub async fn repair_shell_frame(&self, device_id: &DeviceId, confirmed: bool) -> TrailResult<DeviceShellFrameRepairResult> {
+    pub async fn repair_shell_frame(
+        &self,
+        device_id: &DeviceId,
+        confirmed: bool,
+    ) -> TrailResult<DeviceShellFrameRepairResult> {
         self.shell_frame_repairer(device_id)?.repair_shell_frame(device_id, confirmed).await
     }
 
@@ -873,7 +896,8 @@ impl RuntimeCoordinator {
                 let coordinator = coordinator.clone();
                 Box::pin(async move {
                     let Some(coordinator) = coordinator.upgrade() else {
-                        return Err(TrailError::new(TrailErrorCode::DaemonUnavailable, "The Runtime is closed.").retryable(true));
+                        return Err(TrailError::new(TrailErrorCode::DaemonUnavailable, "The Runtime is closed.")
+                            .retryable(true));
                     };
                     // A slot made after a retirement (restart, cable out) starts without the
                     // request; the keeper's open marks it, so its vacancy keeps the ownership.
@@ -1002,7 +1026,10 @@ impl RuntimeCoordinator {
             Ok(Err(failure)) => failure,
             Err(error) => return Err(error),
         };
-        if kind != SessionOperationKind::Read || !failure.generation_ended || !new_generation_may_recover(&failure.error) {
+        if kind != SessionOperationKind::Read
+            || !failure.generation_ended
+            || !new_generation_may_recover(&failure.error)
+        {
             return Err(failure.error);
         }
         LOG.notice(
@@ -1118,8 +1145,13 @@ impl RuntimeCoordinator {
                 // Always cable priority: a Session never changes route by itself, so one opened
                 // over Wi‑Fi is retired when the cable of the same boot is usable; the next lease
                 // opens on USB. The slot waits for a running action instead of cutting it.
-                if snapshot.state == SessionLifecycleState::Ready && adapter.live_preferred_route_available(&device_id).await {
-                    LOG.notice("Session moves to the preferred route", &[("device", LogValue::public(device_id.clone()))]);
+                if snapshot.state == SessionLifecycleState::Ready
+                    && adapter.live_preferred_route_available(&device_id).await
+                {
+                    LOG.notice(
+                        "Session moves to the preferred route",
+                        &[("device", LogValue::public(device_id.clone()))],
+                    );
                     slot.retire_for_preferred_route(
                         TrailError::new(
                             TrailErrorCode::DeviceChanged,
@@ -1141,7 +1173,10 @@ impl RuntimeCoordinator {
             // Session if the device is really gone; the long watch interval re-checks once the
             // window closes.
             let physical = device_id.namespace().environment() == DeviceEnvironment::Physical;
-            if physical && power == DeviceObservedState::Unavailable && adapter.expects_transient_reconnect(&device_id).await {
+            if physical
+                && power == DeviceObservedState::Unavailable
+                && adapter.expects_transient_reconnect(&device_id).await
+            {
                 LOG.debug(
                     "Power watch keeps the Session through an expected USB reconfiguration",
                     &[("device", LogValue::public(device_id.clone()))],
@@ -1300,11 +1335,9 @@ impl RuntimeCoordinator {
         })
     }
 
-    fn begin_device_transition(
-        &self,
-        device_id: &DeviceId,
-        remove_slot: bool,
-    ) -> TrailResult<(Arc<dyn SessionAdapter>, Option<Arc<SessionSlot>>)> {
+    /// Marks the device as in a lifecycle transition (start, stop, restart, delete) and returns
+    /// its adapter, with its slot taken out of the table when `remove_slot`.
+    fn begin_device_transition(&self, device_id: &DeviceId, remove_slot: bool) -> TrailResult<AdmittedTransition> {
         let mut state = self.admission();
         if state.phase != AdmissionPhase::Accepting {
             return Err(draining_or_closed());
@@ -1369,7 +1402,9 @@ impl RuntimeCoordinator {
             adapter_shutdowns.spawn(async move {
                 let deadline = runtime_deadline(policy.shutdown_slot_teardown_nanoseconds, clock.as_ref());
                 let namespace = adapter.namespace();
-                match deadline_unless_cancelled(deadline, &clock, None, async move { adapter.shutdown_adapter().await }).await {
+                match deadline_unless_cancelled(deadline, &clock, None, async move { adapter.shutdown_adapter().await })
+                    .await
+                {
                     RuntimeDeadlineOutcome::Completed(failures) => failures,
                     RuntimeDeadlineOutcome::TimedOut => vec![CleanupFailure::new(
                         format!("adapter:{}", namespace.as_str()),
@@ -1381,7 +1416,11 @@ impl RuntimeCoordinator {
         }
         failures.extend(join_all(&mut adapter_shutdowns).await.into_iter().flatten());
         failures.sort_by(|lhs, rhs| {
-            (lhs.resource.as_str(), lhs.code.as_str(), lhs.message.as_str()).cmp(&(rhs.resource.as_str(), rhs.code.as_str(), rhs.message.as_str()))
+            (lhs.resource.as_str(), lhs.code.as_str(), lhs.message.as_str()).cmp(&(
+                rhs.resource.as_str(),
+                rhs.code.as_str(),
+                rhs.message.as_str(),
+            ))
         });
         RuntimeShutdownReport { cleanup_failures: failures }
     }

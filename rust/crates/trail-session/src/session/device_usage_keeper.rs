@@ -23,16 +23,19 @@ static LOG: Logger = Logger::new(Area::Runtime, "session");
 static USE_LOG: Logger = Logger::new(Area::Runtime, "device-use");
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+/// The Session generations of a device, as they begin and end.
+type GenerationsOf = Arc<dyn Fn(&DeviceId) -> EventStream<SessionGenerationEvent> + Send + Sync>;
 
 /// What the keeper needs from the Runtime, as closures so the keeper stays independent of it.
 #[derive(Clone)]
 pub(crate) struct DeviceUsageKeeperHost {
     /// Opens the keeper's lease (`RuntimeCoordinator::open_session`), unless the keeper's task was
     /// asked to stop (the token).
-    pub(crate) open_session:
-        Arc<dyn Fn(DeviceId, SessionOwnerRequest, CancellationToken) -> BoxFuture<TrailResult<SessionHandle>> + Send + Sync>,
+    pub(crate) open_session: Arc<
+        dyn Fn(DeviceId, SessionOwnerRequest, CancellationToken) -> BoxFuture<TrailResult<SessionHandle>> + Send + Sync,
+    >,
     /// The Session generations of a device (`SessionGenerationHub::stream`).
-    pub(crate) generations: Arc<dyn Fn(&DeviceId) -> EventStream<SessionGenerationEvent> + Send + Sync>,
+    pub(crate) generations: GenerationsOf,
     /// The device's power read from memory (`SessionAdapter::live_power_state`).
     pub(crate) live_power: Arc<dyn Fn(DeviceId) -> BoxFuture<Option<DeviceObservedState>> + Send + Sync>,
     /// Whether a Session drop right now is an expected, brief transport switch (an iPhone's USB
@@ -230,7 +233,11 @@ impl DeviceUsageKeeper {
         let state = self.lock();
         let Some(record) = state.records.get(device_id) else {
             return Some(
-                state.rejections.get(device_id).cloned().map_or(DeviceUsageOutcome::Withdrawn, DeviceUsageOutcome::Rejected),
+                state
+                    .rejections
+                    .get(device_id)
+                    .cloned()
+                    .map_or(DeviceUsageOutcome::Withdrawn, DeviceUsageOutcome::Rejected),
             );
         };
         match record.entry.state {
@@ -296,8 +303,11 @@ impl DeviceUsageKeeper {
             if must_wait {
                 if let Some(deadline) = quiet_reconnect_deadline {
                     let remaining = deadline.saturating_sub(clock.now());
-                    self.wait_for_availability(seen, Some(Self::TRANSIENT_RETRY_PAUSE_NANOSECONDS.min(remaining.max(1))))
-                        .await;
+                    self.wait_for_availability(
+                        seen,
+                        Some(Self::TRANSIENT_RETRY_PAUSE_NANOSECONDS.min(remaining.max(1))),
+                    )
+                    .await;
                 } else if let Some(deadline) = backoff_deadline {
                     // A signal with the device still there (or unreadable) is no reason to try
                     // sooner: the wait ends at the deadline unless the device is read as away,
@@ -377,8 +387,13 @@ impl DeviceUsageKeeper {
             // try that failed, or an adapter that cannot tell keep it reconnecting until one
             // succeeds.
             if quiet_reconnect_deadline.is_none() {
-                let opens_now = !had_session || (power == Some(DeviceObservedState::Started) && was_away && !last_try_failed);
-                self.set(device_id, epoch, if opens_now { DeviceUsageState::Opening } else { DeviceUsageState::Reconnecting });
+                let opens_now =
+                    !had_session || (power == Some(DeviceObservedState::Started) && was_away && !last_try_failed);
+                self.set(
+                    device_id,
+                    epoch,
+                    if opens_now { DeviceUsageState::Opening } else { DeviceUsageState::Reconnecting },
+                );
             }
             if tries_started_at.is_none() {
                 tries_started_at = Some(clock.now());
@@ -444,7 +459,12 @@ impl DeviceUsageKeeper {
                     not_before = None;
                     must_wait = false;
                 } else {
-                    if self.give_up_if_exhausted(device_id, epoch, tries_started_at, TrailErrorCode::HostTransportUnavailable) {
+                    if self.give_up_if_exhausted(
+                        device_id,
+                        epoch,
+                        tries_started_at,
+                        TrailErrorCode::HostTransportUnavailable,
+                    ) {
                         return;
                     }
                     backoff_deadline = Some(runtime_deadline(self.next_delay(&mut backoff), clock));
@@ -664,5 +684,246 @@ impl UsageChangeHub {
         for observer in all {
             observer.finish();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use trail_base::testing::FakeRuntimeClock;
+    use trail_base::{DeviceNamespace, RuntimeClock};
+    use trail_runtime::SessionClientKind;
+
+    use super::*;
+
+    const SECOND: u64 = 1_000_000_000;
+
+    /// A keeper whose opens always fail with a retryable error, on a manual clock, with no jitter.
+    struct KeeperRig {
+        device_id: DeviceId,
+        clock: Arc<FakeRuntimeClock>,
+        signal: Arc<DeviceAvailabilitySignal>,
+        opens: Arc<Mutex<Vec<u64>>>,
+        power: Arc<Mutex<Option<DeviceObservedState>>>,
+        power_reads: Arc<AtomicUsize>,
+        keeper: Arc<DeviceUsageKeeper>,
+    }
+
+    impl KeeperRig {
+        fn new() -> Self {
+            let device_id = DeviceId::new(DeviceNamespace::IosDevice, "usage-iphone").unwrap();
+            let clock = Arc::new(FakeRuntimeClock::new(0));
+            let signal = Arc::new(DeviceAvailabilitySignal::default());
+            let opens = Arc::new(Mutex::new(Vec::new()));
+            let power = Arc::new(Mutex::new(None));
+            let power_reads = Arc::new(AtomicUsize::new(0));
+            let host = DeviceUsageKeeperHost {
+                open_session: {
+                    let (clock, opens) = (clock.clone(), opens.clone());
+                    Arc::new(move |_, _, _| {
+                        opens.lock().unwrap().push(clock.now());
+                        Box::pin(async {
+                            Err(TrailError::new(TrailErrorCode::DeviceNotReady, "The tunnel dropped.").retryable(true))
+                        })
+                    })
+                },
+                generations: Arc::new(|_| {
+                    let (sender, stream) = event_stream(Buffering::Unbounded);
+                    sender.finish();
+                    stream
+                }),
+                live_power: {
+                    let (power, power_reads) = (power.clone(), power_reads.clone());
+                    Arc::new(move |_| {
+                        power_reads.fetch_add(1, Ordering::SeqCst);
+                        let state = *power.lock().unwrap();
+                        Box::pin(async move { state })
+                    })
+                },
+                expects_transient_reconnect: Arc::new(|_| Box::pin(async { false })),
+                make_owner: Arc::new(|| {
+                    SessionOwnerRequest::new(SessionClientKind::Test, "usage-test", "device.use", "usage-test", None)
+                }),
+                request_ended: Arc::new(|_| {}),
+            };
+            let keeper = DeviceUsageKeeper::new(
+                host,
+                clock.clone(),
+                DeviceUsageKeeperTiming {
+                    reconnect_interval_nanoseconds: 5 * SECOND,
+                    reconnect_ceiling_nanoseconds: 60 * SECOND,
+                    stable_session_nanoseconds: 30 * SECOND,
+                    give_up_nanoseconds: 600 * SECOND,
+                    random: Some(Arc::new(|| 0.0)),
+                },
+                signal.clone(),
+                Arc::new(UsageChangeHub::new()),
+            );
+            Self { device_id, clock, signal, opens, power, power_reads, keeper }
+        }
+
+        fn opens(&self) -> Vec<u64> {
+            self.opens.lock().unwrap().clone()
+        }
+
+        fn open_count(&self) -> usize {
+            self.opens.lock().unwrap().len()
+        }
+
+        fn set_power(&self, state: Option<DeviceObservedState>) {
+            *self.power.lock().unwrap() = state;
+        }
+
+        fn power_reads(&self) -> usize {
+            self.power_reads.load(Ordering::SeqCst)
+        }
+
+        /// Steps through failed opens: each one waits the next delay of the backoff.
+        async fn fail_through(&self, delays: usize) {
+            let (mut now, mut delay) = (0, 5 * SECOND);
+            for _ in 0..delays {
+                self.clock.advance_to_sleep_until(now + delay).await;
+                now += delay;
+                delay = (delay * 2).min(60 * SECOND);
+            }
+        }
+    }
+
+    /// Yields until `condition` holds; the keeper's task runs on the same thread.
+    async fn eventually(condition: impl Fn() -> bool) {
+        for _ in 0..100_000 {
+            if condition() {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("Condition never held");
+    }
+
+    #[tokio::test]
+    async fn failed_opens_wait_5_10_20_40_then_60_s_at_most() {
+        let rig = KeeperRig::new();
+        rig.keeper.request(&rig.device_id);
+        eventually(|| rig.open_count() >= 1).await;
+
+        rig.fail_through(6).await;
+        eventually(|| rig.open_count() >= 7).await;
+        assert_eq!(rig.opens(), [0, 5, 15, 35, 75, 135, 195].map(|seconds| seconds * SECOND));
+        rig.keeper.stop_all().await;
+    }
+
+    #[tokio::test]
+    async fn a_signal_with_the_device_still_there_does_not_cut_a_backoff_wait() {
+        let rig = KeeperRig::new();
+        rig.set_power(Some(DeviceObservedState::Started));
+        rig.keeper.request(&rig.device_id);
+        eventually(|| rig.open_count() >= 1).await;
+        rig.clock.wait_for_pending_sleeps(1).await;
+
+        let reads = rig.power_reads();
+        rig.signal.notify();
+        // The signal makes the keeper look at the device, which is still there: it goes back to
+        // waiting for the same deadline without a try.
+        eventually(|| rig.power_reads() > reads).await;
+        rig.clock.wait_for_sleep_until(5 * SECOND).await;
+        assert_eq!(rig.open_count(), 1);
+
+        rig.clock.advance_to_sleep_until(5 * SECOND).await;
+        eventually(|| rig.open_count() >= 2).await;
+        rig.keeper.stop_all().await;
+    }
+
+    #[tokio::test]
+    async fn a_device_back_from_away_tries_at_once_when_its_delay_ran_out_while_away_and_waits_the_rest_otherwise() {
+        let rig = KeeperRig::new();
+        rig.set_power(Some(DeviceObservedState::Started));
+        rig.keeper.request(&rig.device_id);
+        eventually(|| rig.open_count() >= 1).await;
+        rig.clock.wait_for_pending_sleeps(1).await;
+
+        rig.set_power(Some(DeviceObservedState::Unavailable));
+        let reads_before = rig.power_reads();
+        rig.signal.notify();
+        eventually(|| rig.power_reads() >= reads_before + 2).await;
+        assert_eq!(rig.open_count(), 1);
+
+        // Away for 6 s, longer than the 5 s delay: back, it tries without waiting more.
+        rig.clock.advance_by(6 * SECOND);
+        rig.set_power(Some(DeviceObservedState::Started));
+        rig.signal.notify();
+        eventually(|| rig.open_count() >= 2).await;
+        assert_eq!(rig.clock.now(), 6 * SECOND);
+
+        // Fails again (delay 10 s), away and back after 1 s: it still waits the 9 s left.
+        rig.clock.wait_for_pending_sleeps(1).await;
+        rig.set_power(Some(DeviceObservedState::Unavailable));
+        rig.signal.notify();
+        let reads_away = rig.power_reads();
+        eventually(|| rig.power_reads() > reads_away).await;
+        // Read away, it waits for the device to come back.
+        rig.clock.wait_for_sleep_until(11 * SECOND).await;
+        rig.clock.advance_by(SECOND);
+        rig.set_power(Some(DeviceObservedState::Started));
+        let reads_back = rig.power_reads();
+        rig.signal.notify();
+        eventually(|| rig.power_reads() > reads_back).await;
+        rig.clock.wait_for_sleep_until(16 * SECOND).await;
+        assert_eq!(rig.open_count(), 2);
+        rig.clock.advance_to_sleep_until(16 * SECOND).await;
+        eventually(|| rig.open_count() >= 3).await;
+        rig.keeper.stop_all().await;
+    }
+
+    #[tokio::test]
+    async fn a_present_device_that_keeps_failing_gives_up_after_10_minutes_with_the_last_code() {
+        let rig = KeeperRig::new();
+        rig.keeper.request(&rig.device_id);
+        eventually(|| rig.open_count() >= 1).await;
+
+        rig.fail_through(13).await;
+        eventually(|| rig.keeper.entry(&rig.device_id).is_some_and(|entry| entry.state == DeviceUsageState::Failed))
+            .await;
+        assert_eq!(
+            rig.keeper.entry(&rig.device_id).and_then(|entry| entry.failure_code),
+            Some(TrailErrorCode::DeviceNotReady)
+        );
+        assert_eq!(rig.open_count(), 14);
+        assert_eq!(rig.clock.pending_sleeps(), 0);
+        // Trying again starts the request over.
+        rig.keeper.request(&rig.device_id);
+        eventually(|| rig.open_count() >= 15).await;
+        rig.keeper.stop_all().await;
+    }
+
+    #[tokio::test]
+    async fn time_the_device_is_away_does_not_count_toward_giving_up() {
+        let rig = KeeperRig::new();
+        rig.set_power(Some(DeviceObservedState::Started));
+        rig.keeper.request(&rig.device_id);
+        eventually(|| rig.open_count() >= 1).await;
+
+        // Fail for 375 s with the device present (5, 10, 20, 40, then 60 s delays).
+        rig.fail_through(9).await;
+        eventually(|| rig.open_count() >= 10).await;
+        rig.clock.wait_for_pending_sleeps(1).await;
+
+        // The device goes away for far longer than the give-up window.
+        rig.set_power(Some(DeviceObservedState::Unavailable));
+        let reads_before = rig.power_reads();
+        rig.signal.notify();
+        eventually(|| rig.power_reads() >= reads_before + 2).await;
+        rig.clock.wait_for_pending_sleeps(1).await;
+        rig.clock.advance_by(700 * SECOND);
+        rig.clock.wait_for_pending_sleeps(1).await;
+        let opens_while_away = rig.open_count();
+
+        // It returns and keeps failing: the clock restarts, so one more failure is not the end.
+        rig.set_power(Some(DeviceObservedState::Started));
+        rig.signal.notify();
+        eventually(|| rig.open_count() > opens_while_away).await;
+        rig.clock.wait_for_pending_sleeps(1).await;
+        assert_ne!(rig.keeper.entry(&rig.device_id).map(|entry| entry.state), Some(DeviceUsageState::Failed));
+        rig.keeper.stop_all().await;
     }
 }

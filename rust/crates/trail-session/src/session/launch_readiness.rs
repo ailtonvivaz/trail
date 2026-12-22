@@ -45,7 +45,7 @@ impl LaunchReadiness {
         timeout_nanoseconds: u64,
         clock: &SharedClock,
     ) -> TrailResult<()> {
-        let deadline = clock.now().checked_add(timeout_nanoseconds).unwrap_or(u64::MAX);
+        let deadline = clock.now().saturating_add(timeout_nanoseconds);
         if !application_context.await_foreground(application_id, timeout_nanoseconds).await? {
             return Ok(());
         }
@@ -86,7 +86,7 @@ impl LaunchReadiness {
                     }
                 }
             }
-            let next = clock.now().checked_add(Self::READ_POLL_NANOSECONDS).unwrap_or(u64::MAX);
+            let next = clock.now().saturating_add(Self::READ_POLL_NANOSECONDS);
             clock.sleep_until(next.min(deadline)).await;
         }
         Ok(())

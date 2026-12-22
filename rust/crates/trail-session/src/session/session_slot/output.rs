@@ -14,24 +14,26 @@ use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     ActionReceipt, ActionTiming, ApplicationPresence, ApplicationPresenceSnapshot, ApplicationSelectionKey,
     ApplicationSurface, DeviceFrameOutputConnection, DeviceFrameSnapshot, DeviceSessionConnection, DirectedTextField,
-    ElementGrounding, ElementInputAction, ElementMatchKind, ElementQueryResolver, ElementTarget, ElementTargetSelectors,
-    GenerationToken, InputAction, InputActionRequest, InputCompletionPolicy, InputConnection, InputOutcome,
-    NormalizedPoint, ObservationReference, ObservationSet, PerceptionOutputConnection, PerceptionProvenance,
-    PerceptionRequest, PerceptionScope, PerceptionSnapshot, PerceptionSnapshotBuilder, PerceptionTreeElementInput,
-    PerformedTouch, PhysicalInputAction, PlatformActionResult, PlatformElementInputAction, PlatformInputAction,
-    PlatformInputActionRequest, PlatformVisualObservationSubscription, PlatformVisualSample, ResolvedElementQuery,
-    ScreenCapture, ScreenInfo, ScreenOutputConnection, ScreenReaderState, ScreenReaderStateConnection,
-    ScreenReaderTouch, ScreenTouchAuthor, ScreenTouchEvent, ScreenTouchGesture, ScreenTouchHub, ScreenTouchOrigin,
-    ScreenVideoDriver, SessionClaimKind, SessionClientKind, SessionComponentFailure, SignalWait,
-    SynchronizationEngine, SynchronizationMode, SynchronizationResult, SynchronizationSignal,
-    SynchronizationTerminal, SynchronizationTiming, SynchronizationWaitRequest, TolerantElementRegrounding,
-    TypedFieldReading, VisualObservation, VisualObservationReference, VisualOutputConnection, includes_semantic,
-    includes_visual,
+    ElementGrounding, ElementInputAction, ElementMatchKind, ElementQueryResolver, ElementTarget,
+    ElementTargetSelectors, GenerationToken, InputAction, InputActionRequest, InputCompletionPolicy, InputConnection,
+    InputOutcome, InteractivePointerEvent, NormalizedPoint, ObservationReference, ObservationSet,
+    PerceptionOutputConnection, PerceptionProvenance, PerceptionRequest, PerceptionScope, PerceptionSnapshot,
+    PerceptionSnapshotBuilder, PerceptionTreeElementInput, PerformedTouch, PhysicalInputAction, PlatformActionResult,
+    PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest, PlatformVisualObservationSubscription,
+    PlatformVisualSample, ResolvedElementQuery, ScreenCapture, ScreenInfo, ScreenOutputConnection, ScreenReaderState,
+    ScreenReaderStateConnection, ScreenReaderTouch, ScreenTouchAuthor, ScreenTouchEvent, ScreenTouchGesture,
+    ScreenTouchHub, ScreenTouchOrigin, ScreenTouchPointer, ScreenVideoDriver, SessionClaimKind, SessionClientKind,
+    SessionComponentFailure, SignalWait, SynchronizationEngine, SynchronizationMode, SynchronizationResult,
+    SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming, SynchronizationWaitRequest,
+    TolerantElementRegrounding, TypedFieldReading, VisualObservation, VisualObservationReference,
+    VisualOutputConnection, includes_semantic, includes_visual,
 };
 
-use super::mutations::{InputExecutionResult, MutationContext, PerformedDispatch, SessionMutationValue};
+use super::mutations::{InputExecutionResult, MutationContext, SessionMutationValue};
+use super::video_trace::PerformedDispatch;
 use super::{
-    ClaimRecord, LOG, LeaseIdentity, LeaseRecord, SessionSlot, SlotState, adding_durations, cancellation_error, duration,
+    ClaimRecord, LOG, LeaseIdentity, LeaseRecord, SessionSlot, SlotState, adding_durations, cancellation_error,
+    duration,
 };
 use crate::session::application_focus::{ApplicationFocus, SystemSurfaceCompletion};
 
@@ -90,7 +92,7 @@ struct SynchronizationConnections {
 
 /// Publishes the touches of one lease's actions to every mirror but the sender's.
 #[derive(Clone)]
-struct TouchPublisher {
+pub(super) struct TouchPublisher {
     origin: Option<ScreenTouchOrigin>,
     origin_lease_id: String,
     hub: Arc<ScreenTouchHub>,
@@ -101,7 +103,24 @@ impl TouchPublisher {
     fn publish_touch(&self, action: &PhysicalInputAction, action_id: &str) {
         let Some(origin) = &self.origin else { return };
         let Some(touch) = PerformedTouch::from_action(action, 0) else { return };
-        self.hub.publish(&ScreenTouchEvent::Gesture(ScreenTouchGesture::performed(&touch, action_id, origin)), &self.origin_lease_id);
+        self.hub.publish(
+            &ScreenTouchEvent::Gesture(ScreenTouchGesture::performed(&touch, action_id, origin)),
+            &self.origin_lease_id,
+        );
+    }
+
+    /// A live pointer frame, with every finger and its own phase.
+    pub(super) fn publish_pointer(&self, event: &InteractivePointerEvent) {
+        let Some(origin) = &self.origin else { return };
+        self.hub.publish(
+            &ScreenTouchEvent::Pointer(ScreenTouchPointer {
+                gesture_id: event.gesture_id.clone(),
+                contacts: event.contacts.clone(),
+                driver: origin.driver,
+                author: Some(origin.author.clone()),
+            }),
+            &self.origin_lease_id,
+        );
     }
 
     /// What the platform reports it touched for an action whose touch was not known before the
@@ -113,7 +132,10 @@ impl TouchPublisher {
         }
         for (index, touch) in touches.iter().enumerate() {
             let touch_id = if index == 0 { action_id.to_owned() } else { format!("{action_id}#{}", index + 1) };
-            self.hub.publish(&ScreenTouchEvent::Gesture(ScreenTouchGesture::performed(touch, touch_id, origin)), &self.origin_lease_id);
+            self.hub.publish(
+                &ScreenTouchEvent::Gesture(ScreenTouchGesture::performed(touch, touch_id, origin)),
+                &self.origin_lease_id,
+            );
         }
     }
 }
@@ -146,7 +168,13 @@ impl SessionSlot {
         let read = async {
             let geometry = output.output.screen_geometry().await?;
             self.validate_completed_output(lease, &output.token)?;
-            ScreenInfo::new(self.device_id.clone(), geometry, output.token.session_id.clone(), output.token.ordinal, self.clock.now())
+            ScreenInfo::new(
+                self.device_id.clone(),
+                geometry,
+                output.token.session_id.clone(),
+                output.token.ordinal,
+                self.clock.now(),
+            )
         };
         read.await.map_err(|error| self.handle_output_failure(error, &output.token, &output.owner))
     }
@@ -156,13 +184,20 @@ impl SessionSlot {
         let read = async {
             let screenshot = output.output.capture_screenshot().await?;
             self.validate_completed_output(lease, &output.token)?;
-            ScreenCapture::new(self.device_id.clone(), screenshot, output.token.session_id.clone(), output.token.ordinal, self.clock.now())
+            ScreenCapture::new(
+                self.device_id.clone(),
+                screenshot,
+                output.token.session_id.clone(),
+                output.token.ordinal,
+                self.clock.now(),
+            )
         };
         read.await.map_err(|error| self.handle_output_failure(error, &output.token, &output.owner))
     }
 
     pub(crate) async fn resolve_device_frame(&self, lease: &LeaseIdentity) -> TrailResult<Option<DeviceFrameSnapshot>> {
-        let output = self.output_in::<dyn DeviceFrameOutputConnection>(&self.lock(), lease, device_frame_unavailable)?;
+        let output =
+            self.output_in::<dyn DeviceFrameOutputConnection>(&self.lock(), lease, device_frame_unavailable)?;
         let read = async {
             let Some(frame) = output.output.resolve_device_frame().await? else { return Ok(None) };
             self.validate_completed_output(lease, &output.token)?;
@@ -194,13 +229,21 @@ impl SessionSlot {
         let read = async {
             // Before the read too: an app the context already puts in the background is refused
             // without paying a read.
-            require_foreground_surface(&request.application_id, output.output.as_ref(), output.application_context.as_ref())
-                .await?;
+            require_foreground_surface(
+                &request.application_id,
+                output.output.as_ref(),
+                output.application_context.as_ref(),
+            )
+            .await?;
             let started = self.clock.now();
             let observation = output.output.capture_perception(request).await?;
             let captured = self.clock.now();
-            require_foreground_surface(&request.application_id, output.output.as_ref(), output.application_context.as_ref())
-                .await?;
+            require_foreground_surface(
+                &request.application_id,
+                output.output.as_ref(),
+                output.application_context.as_ref(),
+            )
+            .await?;
             let foreground = self.clock.now();
             {
                 let state = self.lock();
@@ -250,11 +293,11 @@ impl SessionSlot {
             }
             (output, state.last_started_mutation_sequence)
         };
-        let subscription: Arc<dyn PlatformVisualObservationSubscription> = match output.output.open_visual_observation().await
-        {
-            Ok(subscription) => Arc::from(subscription),
-            Err(error) => return Err(self.handle_output_failure(error, &output.token, &output.owner)),
-        };
+        let subscription: Arc<dyn PlatformVisualObservationSubscription> =
+            match output.output.open_visual_observation().await {
+                Ok(subscription) => Arc::from(subscription),
+                Err(error) => return Err(self.handle_output_failure(error, &output.token, &output.owner)),
+            };
         let _cancel = cancel_on_drop(&subscription);
         let read = async {
             let sample = subscription.latest().await?;
@@ -330,7 +373,7 @@ impl SessionSlot {
         reader.screen_reader_state().await
     }
 
-    fn touch_publisher(&self, state: &SlotState, lease: &LeaseIdentity) -> TouchPublisher {
+    pub(super) fn touch_publisher(&self, state: &SlotState, lease: &LeaseIdentity) -> TouchPublisher {
         let origin = state.ready.as_ref().and_then(|ready| ready.leases.get(&lease.lease_id)).map(|record| {
             let owner = &record.owner;
             ScreenTouchOrigin {
@@ -358,7 +401,10 @@ impl SessionSlot {
         screen_reader: Option<ScreenReaderState>,
         lease: &LeaseIdentity,
     ) -> TrailResult<ActionReceipt> {
-        if request.completion.mode == SynchronizationMode::Dispatch && matches!(request.action, InputAction::Physical(_)) {
+        self.record_video_action(&request.action, lease);
+        if request.completion.mode == SynchronizationMode::Dispatch
+            && matches!(request.action, InputAction::Physical(_))
+        {
             return self.perform_dispatch_input(request, focus, lease).await;
         }
 
@@ -393,6 +439,7 @@ impl SessionSlot {
         };
         let completion = self.enqueue_mutation(lease, &label, true, false, move |context| run.perform(context)).await?;
         let SessionMutationValue::Input(result) = completion.value else { return Err(internal_input_result_missing()) };
+        self.record_performed_touches(&result.dispatches, &request.action, lease);
         let synchronization = result.synchronization.as_ref();
         if matches!(request.action, InputAction::Physical(PhysicalInputAction::Back { best_effort: true }))
             && synchronization.map(|synchronization| synchronization.changed) != Some(true)
@@ -400,14 +447,17 @@ impl SessionSlot {
             && synchronization.and_then(|synchronization| synchronization.failure_code) != Some(TrailErrorCode::SessionStale)
         {
             return Err(TrailError::new(
-                synchronization.and_then(|synchronization| synchronization.failure_code).unwrap_or(TrailErrorCode::Timeout),
+                synchronization
+                    .and_then(|synchronization| synchronization.failure_code)
+                    .unwrap_or(TrailErrorCode::Timeout),
                 "The best-effort iOS Back gesture produced no observable change.",
             )
             .detail("actionId", request.action_id.as_str()));
         }
         let total = duration(completion.enqueued_at, completion.finished_at);
         let queue = duration(completion.enqueued_at, completion.started_at);
-        let InputExecutionResult { platform, synchronization, runtime_grounding_nanoseconds, typed_field, .. } = *result;
+        let InputExecutionResult { platform, synchronization, runtime_grounding_nanoseconds, typed_field, .. } =
+            *result;
         let summary = request.action.summary();
         Ok(ActionReceipt {
             action_id: request.action_id,
@@ -422,7 +472,10 @@ impl SessionSlot {
             resolution: platform.resolution,
             timing: ActionTiming {
                 queue_nanoseconds: queue,
-                resolution_nanoseconds: adding_durations(runtime_grounding_nanoseconds, platform.resolution_nanoseconds),
+                resolution_nanoseconds: adding_durations(
+                    runtime_grounding_nanoseconds,
+                    platform.resolution_nanoseconds,
+                ),
                 dispatch_nanoseconds: platform.dispatch_nanoseconds,
                 total_nanoseconds: total,
             },
@@ -445,10 +498,10 @@ impl SessionSlot {
             let input = self.input_connection_in(&state, lease)?;
             (input, self.touch_publisher(&state, lease))
         };
-        let clock = self.clock.clone();
         let label = format!("input.{}", request.action.summary().kind.as_str());
         let platform_request = physical_platform_request(&request, &action);
         let operation_request = request.clone();
+        let clock = self.clock.clone();
         let completion = self
             .enqueue_mutation(lease, &label, true, false, move |_| async move {
                 if let Some(focus) = &focus {
@@ -457,10 +510,16 @@ impl SessionSlot {
                 touches.publish_touch(&action, &operation_request.action_id);
                 let platform_started_at = clock.now();
                 let platform = input.perform_input(platform_request).await?;
-                touches.publish_performed_touches(&platform.touches, &operation_request.action, &operation_request.action_id);
+                touches.publish_performed_touches(
+                    &platform.touches,
+                    &operation_request.action,
+                    &operation_request.action_id,
+                );
+                let dispatches =
+                    vec![PerformedDispatch { started_at: platform_started_at, touches: platform.touches.clone() }];
                 Ok(SessionMutationValue::Input(Box::new(InputExecutionResult {
-                    dispatches: vec![PerformedDispatch { started_at: platform_started_at, touches: platform.touches.clone() }],
                     platform,
+                    dispatches,
                     synchronization: None,
                     runtime_grounding_nanoseconds: 0,
                     post_action_failure_code: None,
@@ -469,6 +528,7 @@ impl SessionSlot {
             })
             .await?;
         let SessionMutationValue::Input(result) = completion.value else { return Err(internal_input_result_missing()) };
+        self.record_performed_touches(&result.dispatches, &request.action, lease);
         let total = duration(completion.enqueued_at, completion.finished_at);
         let queue = duration(completion.enqueued_at, completion.started_at);
         let platform = result.platform;
@@ -526,7 +586,9 @@ impl SessionSlot {
             self.validate_visual_reference(reference, lease)?;
         }
         let semantic_request = match &focus {
-            Some(focus) if includes_semantic(request.policy.signal) => Some(PerceptionRequest::new(focus.identifier.as_str())?),
+            Some(focus) if includes_semantic(request.policy.signal) => {
+                Some(PerceptionRequest::new(focus.identifier.as_str())?)
+            }
             _ => None,
         };
         let semantic_baseline = match &semantic_request {
@@ -552,7 +614,12 @@ impl SessionSlot {
         let visual_baseline = match &visual_subscription {
             Some(subscription) => {
                 let sample = latest_visual_sample(subscription.as_ref(), deadline, self.clock.as_ref(), None).await?;
-                Some(make_visual_observation(sample, &self.device_id, &lease.token, self.last_started_mutation_sequence()))
+                Some(make_visual_observation(
+                    sample,
+                    &self.device_id,
+                    &lease.token,
+                    self.last_started_mutation_sequence(),
+                ))
             }
             None => None,
         };
@@ -570,13 +637,21 @@ impl SessionSlot {
                 focus.check()?;
             }
             let semantic = match semantic_request {
-                Some(semantic_request) => Some(Arc::new(self.capture_perception_snapshot(semantic_request, lease).await?)),
+                Some(semantic_request) => {
+                    Some(Arc::new(self.capture_perception_snapshot(semantic_request, lease).await?))
+                }
                 None => None,
             };
             let visual = match visual_subscription {
                 Some(subscription) => {
-                    let sample = latest_visual_sample(subscription.as_ref(), deadline, self.clock.as_ref(), None).await?;
-                    Some(make_visual_observation(sample, &self.device_id, &lease.token, self.last_started_mutation_sequence()))
+                    let sample =
+                        latest_visual_sample(subscription.as_ref(), deadline, self.clock.as_ref(), None).await?;
+                    Some(make_visual_observation(
+                        sample,
+                        &self.device_id,
+                        &lease.token,
+                        self.last_started_mutation_sequence(),
+                    ))
                 }
                 None => None,
             };
@@ -618,7 +693,11 @@ impl SessionSlot {
         Ok(())
     }
 
-    fn validate_visual_reference(&self, reference: &VisualObservationReference, lease: &LeaseIdentity) -> TrailResult<()> {
+    fn validate_visual_reference(
+        &self,
+        reference: &VisualObservationReference,
+        lease: &LeaseIdentity,
+    ) -> TrailResult<()> {
         let last_started = self.last_started_mutation_sequence();
         if reference.device_id != self.device_id
             || reference.session_id != lease.token.session_id
@@ -630,9 +709,15 @@ impl SessionSlot {
         Ok(())
     }
 
-    fn input_connection_in(&self, state: &SlotState, lease: &LeaseIdentity) -> TrailResult<Arc<dyn InputConnection>> {
+    pub(super) fn input_connection_in(
+        &self,
+        state: &SlotState,
+        lease: &LeaseIdentity,
+    ) -> TrailResult<Arc<dyn InputConnection>> {
         let (context, _) = self.ready_lease(state, lease)?;
-        let Some(input) = capability_of::<dyn InputConnection, _>(&context.connection) else { return Err(input_unavailable()) };
+        let Some(input) = capability_of::<dyn InputConnection, _>(&context.connection) else {
+            return Err(input_unavailable());
+        };
         let mut conflicting: Vec<&ClaimRecord> = context
             .claims
             .values()
@@ -657,14 +742,19 @@ impl SessionSlot {
     ) -> TrailResult<SynchronizationConnections> {
         let state = self.lock();
         let (context, _) = self.ready_lease(&state, lease)?;
-        let Some(input) = capability_of::<dyn InputConnection, _>(&context.connection) else { return Err(input_unavailable()) };
+        let Some(input) = capability_of::<dyn InputConnection, _>(&context.connection) else {
+            return Err(input_unavailable());
+        };
         let requires_perception = match &request.action {
             InputAction::Element(_) => true,
             InputAction::Physical(_) => includes_semantic(request.completion.signal),
         };
         let perception = capability_of::<dyn PerceptionOutputConnection, _>(&context.connection);
         if requires_perception && perception.is_none() {
-            return Err(capability_unavailable("Perception output is unavailable for synchronized Input.", "perception"));
+            return Err(capability_unavailable(
+                "Perception output is unavailable for synchronized Input.",
+                "perception",
+            ));
         }
         let visual = capability_of::<dyn VisualOutputConnection, _>(&context.connection);
         let observes_visual = includes_visual(request.completion.signal);
@@ -747,13 +837,16 @@ impl SynchronizedInput {
         // always grounds here: it needs the element's frame to turn into a physical gesture,
         // whatever the platform's own resolver.
         let grounds_in_runtime = match &request.action {
-            InputAction::Element(element) => input.element_grounding() == ElementGrounding::Runtime || element.is_multi_touch(),
+            InputAction::Element(element) => {
+                input.element_grounding() == ElementGrounding::Runtime || element.is_multi_touch()
+            }
             InputAction::Physical(_) => false,
         };
         // `dispatch` returns right after the action and never compares, whatever the signal says,
         // so it has no use for a baseline either.
         let needs_perception_baseline = grounds_in_runtime
-            || (request.completion.mode != SynchronizationMode::Dispatch && includes_semantic(request.completion.signal));
+            || (request.completion.mode != SynchronizationMode::Dispatch
+                && includes_semantic(request.completion.signal));
         let snapshots = SnapshotSource {
             device_id: &device_id,
             token: &token,
@@ -806,7 +899,13 @@ impl SynchronizedInput {
         let (visual_baseline, settle_subscription, settle_policy) = match &visual_subscription {
             Some(subscription) => {
                 let baseline_deadline = visual_baseline_deadline(clock.now(), deadline);
-                match latest_visual_sample(subscription.as_ref(), baseline_deadline, clock.as_ref(), Some(&context.cancelled)).await
+                match latest_visual_sample(
+                    subscription.as_ref(),
+                    baseline_deadline,
+                    clock.as_ref(),
+                    Some(&context.cancelled),
+                )
+                .await
                 {
                     Ok(sample) => (
                         Some(make_visual_observation(sample, &device_id, &token, context.prior_sequence)),
@@ -817,7 +916,8 @@ impl SynchronizedInput {
                         let Some(semantic_only) = request.completion.dropping_visual_signal() else {
                             return Err(before_dispatch(error).generation_intact());
                         };
-                        SYNCHRONIZATION_LOG.debug("visual_baseline_unavailable", &[("continuing", LogValue::public("semantic"))]);
+                        SYNCHRONIZATION_LOG
+                            .debug("visual_baseline_unavailable", &[("continuing", LogValue::public("semantic"))]);
                         (None, None, semantic_only)
                     }
                     Err(error) => return Err(error),
@@ -845,7 +945,11 @@ impl SynchronizedInput {
             let focus_started_at = clock.now();
             let focused = input.perform_input(focus_request).await?;
             dispatches.push(PerformedDispatch { started_at: focus_started_at, touches: focused.touches.clone() });
-            touches.publish_performed_touches(&focused.touches, &request.action, &format!("{}#focus", request.action_id));
+            touches.publish_performed_touches(
+                &focused.touches,
+                &request.action,
+                &format!("{}#focus", request.action_id),
+            );
             let settled_at = runtime_deadline(ScreenReaderTouch::FOCUS_SETTLE_NANOSECONDS, clock.as_ref());
             tokio::select! {
                 biased;
@@ -982,7 +1086,12 @@ impl SettleReads<'_> {
         let visual = match self.settle_subscription {
             Some(subscription) => {
                 let sample = latest_visual_sample(subscription, self.deadline, self.snapshots.clock, None).await?;
-                Some(make_visual_observation(sample, self.snapshots.device_id, self.snapshots.token, self.mutation_sequence))
+                Some(make_visual_observation(
+                    sample,
+                    self.snapshots.device_id,
+                    self.snapshots.token,
+                    self.mutation_sequence,
+                ))
             }
             None => None,
         };
@@ -1147,8 +1256,12 @@ fn grounded_platform_request(
         ElementInputAction::LongPress { duration, .. } => {
             PlatformElementInputAction::LongPress { application_id, target, duration: *duration }
         }
-        ElementInputAction::Type { text, .. } => PlatformElementInputAction::Type { application_id, target, text: text.clone() },
-        ElementInputAction::Fill { text, .. } => PlatformElementInputAction::Fill { application_id, target, text: text.clone() },
+        ElementInputAction::Type { text, .. } => {
+            PlatformElementInputAction::Type { application_id, target, text: text.clone() }
+        }
+        ElementInputAction::Fill { text, .. } => {
+            PlatformElementInputAction::Fill { application_id, target, text: text.clone() }
+        }
         ElementInputAction::MultiTouch { .. } => {
             return Err(TrailError::new(
                 TrailErrorCode::Internal,
@@ -1203,8 +1316,12 @@ fn ungrounded_platform_request(
         ElementInputAction::LongPress { duration, .. } => {
             PlatformElementInputAction::LongPress { application_id, target, duration: *duration }
         }
-        ElementInputAction::Type { text, .. } => PlatformElementInputAction::Type { application_id, target, text: text.clone() },
-        ElementInputAction::Fill { text, .. } => PlatformElementInputAction::Fill { application_id, target, text: text.clone() },
+        ElementInputAction::Type { text, .. } => {
+            PlatformElementInputAction::Type { application_id, target, text: text.clone() }
+        }
+        ElementInputAction::Fill { text, .. } => {
+            PlatformElementInputAction::Fill { application_id, target, text: text.clone() }
+        }
         ElementInputAction::MultiTouch { .. } => {
             // Multi-touch grounds in the Runtime, never here.
             return Err(TrailError::new(
@@ -1379,7 +1496,9 @@ fn before_dispatch(error: TrailError) -> TrailError {
 /// Names the lock screen behind an `application_not_foreground`: the device is locked (or its
 /// keyguard is up), which the person resolves, not Trail.
 pub(crate) async fn naming_device_lock(error: TrailError, connection: &Arc<dyn DeviceSessionConnection>) -> TrailError {
-    if error.code != TrailErrorCode::ApplicationNotForeground || error.details.iter().any(|detail| detail.key == "reason") {
+    if error.code != TrailErrorCode::ApplicationNotForeground
+        || error.details.iter().any(|detail| detail.key == "reason")
+    {
         return error;
     }
     let Some(protected) = capability_of::<dyn ProtectedScreenConnection, _>(connection) else { return error };
@@ -1412,7 +1531,9 @@ pub(crate) async fn naming_device_lock(error: TrailError, connection: &Arc<dyn D
 /// Why `application_id` cannot be read now, `None` when it draws a screen.
 fn unreadable_application_error(application_id: &str, presence: &ApplicationPresenceSnapshot) -> Option<TrailError> {
     let (code, wire_presence, state) = match presence.presence {
-        ApplicationPresence::Background => (TrailErrorCode::ApplicationNotForeground, "background", "is in the background"),
+        ApplicationPresence::Background => {
+            (TrailErrorCode::ApplicationNotForeground, "background", "is in the background")
+        }
         ApplicationPresence::NotRunning => (TrailErrorCode::ApplicationNotRunning, "not-running", "is not running"),
         _ => return None,
     };

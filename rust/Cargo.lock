@@ -3719,15 +3719,21 @@ version = "0.4.0"
 dependencies = [
  "async-trait",
  "futures-util",
+ "serde_json",
  "tokio",
  "trail-application",
  "trail-base",
  "trail-daemon-services",
  "trail-device",
+ "trail-diagnostics",
+ "trail-location",
  "trail-logging",
+ "trail-network",
+ "trail-react-native",
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "trail-tools",
  "trail-wire",
 ]
 

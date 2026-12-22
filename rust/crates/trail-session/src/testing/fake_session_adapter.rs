@@ -9,19 +9,21 @@ use async_trait::async_trait;
 use trail_base::{Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
 use trail_device::{
     DeviceDeleteResult, DeviceDescriptor, DeviceDiscoveryProvider, DeviceFoldChangeRequest, DeviceFoldConnection,
-    DeviceFoldDrive, DeviceFoldState, DeviceObservedState, DeviceOrientationConnection, DeviceRestartInSessionConnection,
-    DeviceRestartResult, DeviceStartResult, DeviceStopResult,
+    DeviceFoldDrive, DeviceFoldState, DeviceObservedState, DeviceOrientationConnection,
+    DeviceRestartInSessionConnection, DeviceRestartResult, DeviceStartResult, DeviceStopResult,
 };
 use trail_runtime::{
     CleanupFailure, DevicePhysicalOrientation, DeviceSessionConnection, ElementGrounding, GenerationToken, InputAction,
     InputActionKind, InputConnection, InteractivePointerEvent, PerceptionOutputConnection, PerceptionRequest,
     PlatformActionResult, PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest,
     PlatformPerceptionObservation, PlatformScreenshot, PlatformVisualObservationSubscription, PlatformVisualSample,
-    RuntimeShutdownPreparingConnection, ScreenGeometry, ScreenOutputConnection, ScreenReaderState,
-    ScreenReaderStateConnection, SessionReadiness, SessionSetupFailure, SessionTeardownReport, VisualOutputConnection,
+    PlatformScreenVideoRecording, RuntimeShutdownPreparingConnection, ScreenGeometry, ScreenOutputConnection,
+    ScreenReaderState, ScreenReaderStateConnection, ScreenVideoConnection, ScreenVideoRequest, SessionReadiness,
+    SessionSetupFailure, SessionTeardownReport, VisualOutputConnection,
 };
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
 
+use super::fake_screen_video_device::FakeScreenVideoDevice;
 use super::fake_stage_barrier::FakeStageBarrier;
 use crate::{RuntimePolicy, SessionAdapter};
 
@@ -55,6 +57,8 @@ pub struct FakeOutputFixture {
     pub perception_by_application_id: HashMap<String, PlatformPerceptionObservation>,
     pub screen_stream_subscription: Option<Arc<dyn PlatformScreenStreamSubscription>>,
     pub visual_observation_subscription: Option<Arc<dyn PlatformVisualObservationSubscription>>,
+    /// What records the fake's screen; `None` is a device whose screen cannot be recorded.
+    pub screen_video: Option<Arc<FakeScreenVideoDevice>>,
 }
 
 impl FakeOutputFixture {
@@ -69,6 +73,7 @@ impl FakeOutputFixture {
             perception_by_application_id,
             screen_stream_subscription: None,
             visual_observation_subscription: None,
+            screen_video: None,
         }
     }
 }
@@ -302,7 +307,13 @@ impl FakeAdapterState {
         self.barriers.entry(stage).or_default().clone()
     }
 
-    fn record(&mut self, stage: FakeSessionStage, device_id: Option<&DeviceId>, session_id: Option<&str>, detail: String) {
+    fn record(
+        &mut self,
+        stage: FakeSessionStage,
+        device_id: Option<&DeviceId>,
+        session_id: Option<&str>,
+        detail: String,
+    ) {
         self.sequence = self.sequence.wrapping_add(1);
         self.events.push(FakeRuntimeEvent {
             sequence: self.sequence,
@@ -330,7 +341,8 @@ impl FakeAdapterState {
         application_id: &str,
         fallback: Option<&PlatformPerceptionObservation>,
     ) -> Option<PlatformPerceptionObservation> {
-        let Some(sequence) = self.perception_sequences.get(application_id).filter(|sequence| !sequence.is_empty()) else {
+        let Some(sequence) = self.perception_sequences.get(application_id).filter(|sequence| !sequence.is_empty())
+        else {
             return fallback.cloned();
         };
         let index = self.perception_sequence_indices.get(application_id).copied().unwrap_or(0);
@@ -395,7 +407,12 @@ impl FakeAdapterState {
         }
     }
 
-    fn record_setup(&mut self, action: FakeSessionSetupJournalAction, resource: FakeSessionSetupResource, token: &GenerationToken) {
+    fn record_setup(
+        &mut self,
+        action: FakeSessionSetupJournalAction,
+        resource: FakeSessionSetupResource,
+        token: &GenerationToken,
+    ) {
         self.sequence = self.sequence.wrapping_add(1);
         self.setup_journal.push(FakeSessionSetupJournalEntry {
             sequence: self.sequence,
@@ -424,11 +441,8 @@ impl FakeAdapterState {
         };
         let mut rebooted = current.clone();
         rebooted.observed_state = DeviceObservedState::Started;
-        rebooted.boot_identity = Some(format!(
-            "rebooted-{}-{}",
-            self.in_session_restarts.len(),
-            current.device_id.native_identifier()
-        ));
+        rebooted.boot_identity =
+            Some(format!("rebooted-{}-{}", self.in_session_restarts.len(), current.device_id.native_identifier()));
         rebooted.session_readiness = SessionReadiness::Ready;
         rebooted.observed_monotonic_nanoseconds = current.observed_monotonic_nanoseconds + 1;
         self.replace(rebooted.clone());
@@ -437,7 +451,8 @@ impl FakeAdapterState {
 }
 
 fn not_found(device_id: &DeviceId) -> TrailError {
-    TrailError::new(TrailErrorCode::DeviceNotFound, "The fake device was not found.").detail("deviceId", device_id.as_str())
+    TrailError::new(TrailErrorCode::DeviceNotFound, "The fake device was not found.")
+        .detail("deviceId", device_id.as_str())
 }
 
 /// The fake's in-memory state, shared with its connections.
@@ -663,12 +678,18 @@ impl SessionAdapter for FakeSessionAdapter {
     }
 
     async fn resolve_device(&self, device_id: &DeviceId) -> TrailResult<DeviceDescriptor> {
-        self.state.pass(FakeSessionStage::Resolve, Some(device_id), None, String::new()).await.map_err(|fault| fault.error)?;
+        self.state
+            .pass(FakeSessionStage::Resolve, Some(device_id), None, String::new())
+            .await
+            .map_err(|fault| fault.error)?;
         self.state.lock().device(device_id)
     }
 
     async fn start_device(&self, device_id: &DeviceId) -> TrailResult<DeviceStartResult> {
-        self.state.pass(FakeSessionStage::Start, Some(device_id), None, String::new()).await.map_err(|fault| fault.error)?;
+        self.state
+            .pass(FakeSessionStage::Start, Some(device_id), None, String::new())
+            .await
+            .map_err(|fault| fault.error)?;
         let mut state = self.state.lock();
         let device = state.device(device_id)?;
         if device.observed_state == DeviceObservedState::Started {
@@ -683,7 +704,10 @@ impl SessionAdapter for FakeSessionAdapter {
     }
 
     async fn stop_device(&self, device_id: &DeviceId) -> TrailResult<DeviceStopResult> {
-        self.state.pass(FakeSessionStage::Stop, Some(device_id), None, String::new()).await.map_err(|fault| fault.error)?;
+        self.state
+            .pass(FakeSessionStage::Stop, Some(device_id), None, String::new())
+            .await
+            .map_err(|fault| fault.error)?;
         let mut state = self.state.lock();
         let device = state.device(device_id)?;
         if device.observed_state == DeviceObservedState::Stopped {
@@ -852,8 +876,11 @@ impl FakeConnection {
 
     fn require_fold(&self) -> TrailResult<&FakeFoldFixture> {
         self.fold.as_deref().ok_or_else(|| {
-            TrailError::new(TrailErrorCode::CapabilityUnavailable, "This Session's device has no hinge to read or move.")
-                .detail("capability", "fold")
+            TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "This Session's device has no hinge to read or move.",
+            )
+            .detail("capability", "fold")
         })
     }
 
@@ -890,6 +917,7 @@ impl Capabilities for FakeConnection {
                     .offer::<dyn ScreenOutputConnection>(|| self.clone())
                     .offer::<dyn PerceptionOutputConnection>(|| self.clone())
                     .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
+                    .offer::<dyn ScreenVideoConnection>(|| self.clone())
                     .offer::<dyn VisualOutputConnection>(|| self.clone())
                     .offer::<dyn InputConnection>(|| self.clone())
                     .offer::<dyn ScreenReaderStateConnection>(|| self.clone())
@@ -906,6 +934,7 @@ impl Capabilities for FakeConnection {
                     .offer::<dyn ScreenOutputConnection>(|| self.clone())
                     .offer::<dyn PerceptionOutputConnection>(|| self.clone())
                     .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
+                    .offer::<dyn ScreenVideoConnection>(|| self.clone())
                     .offer::<dyn VisualOutputConnection>(|| self.clone());
             }
             FakeConnectionKind::Input => {
@@ -948,7 +977,11 @@ impl DeviceSessionConnection for FakeConnection {
                     }
                     SessionTeardownReport::new(
                         fault.resource_absence_proven,
-                        vec![CleanupFailure::new(self.token.session_id.as_str(), fault.error.code, fault.error.message)],
+                        vec![CleanupFailure::new(
+                            self.token.session_id.as_str(),
+                            fault.error.code,
+                            fault.error.message,
+                        )],
                     )
                 }
                 None => {
@@ -989,7 +1022,7 @@ impl DeviceRestartInSessionConnection for FakeConnection {
 impl ScreenOutputConnection for FakeConnection {
     async fn screen_geometry(&self) -> TrailResult<ScreenGeometry> {
         self.pass(FakeSessionStage::Screen, String::new()).await?;
-        Ok(self.output()?.screen.clone())
+        Ok(self.output()?.screen)
     }
 
     async fn capture_screenshot(&self) -> TrailResult<PlatformScreenshot> {
@@ -1019,6 +1052,20 @@ impl ScreenStreamOutputConnection for FakeConnection {
         self.output()?.screen_stream_subscription.clone().ok_or_else(|| {
             TrailError::new(TrailErrorCode::CapabilityUnavailable, "The fake screen stream is unavailable.")
         })
+    }
+}
+
+#[async_trait]
+impl ScreenVideoConnection for FakeConnection {
+    async fn start_screen_video(
+        &self,
+        request: ScreenVideoRequest,
+    ) -> TrailResult<Arc<dyn PlatformScreenVideoRecording>> {
+        let Some(screen_video) = self.output()?.screen_video.as_ref() else {
+            return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "The fake screen cannot be recorded."));
+        };
+        let recording: Arc<dyn PlatformScreenVideoRecording> = screen_video.start(&request)?;
+        Ok(recording)
     }
 }
 

@@ -2,8 +2,8 @@
 
 use trail_base::{DeviceId, TrailResult};
 use trail_runtime::{
-    ActionReceipt, InputActionRequest, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo, SessionClientKind,
-    SessionOperationKind, SessionOwnerRequest, SessionSnapshot,
+    ActionReceipt, InputActionRequest, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo,
+    SessionClientKind, SessionOperationKind, SessionOwnerRequest, SessionSnapshot,
 };
 
 use crate::{RuntimeCoordinator, SessionHandle};

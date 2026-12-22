@@ -13,7 +13,12 @@ pub trait RuntimeCoordinatorTesting {
     /// Opens a Session for `body` and closes its handle however `body` ends. Unlike
     /// `with_session`, the body gets the `SessionHandle` itself, so a test can close it early on
     /// purpose or read lease details. Closing is idempotent.
-    async fn with_session_handle<F, Fut>(&self, device_id: &DeviceId, owner: &SessionOwnerRequest, body: F) -> TrailResult<()>
+    async fn with_session_handle<F, Fut>(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+        body: F,
+    ) -> TrailResult<()>
     where
         F: FnOnce(&SessionHandle) -> Fut + Send,
         Fut: Future<Output = TrailResult<()>> + Send;
@@ -21,7 +26,12 @@ pub trait RuntimeCoordinatorTesting {
 
 #[async_trait]
 impl RuntimeCoordinatorTesting for RuntimeCoordinator {
-    async fn with_session_handle<F, Fut>(&self, device_id: &DeviceId, owner: &SessionOwnerRequest, body: F) -> TrailResult<()>
+    async fn with_session_handle<F, Fut>(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+        body: F,
+    ) -> TrailResult<()>
     where
         F: FnOnce(&SessionHandle) -> Fut + Send,
         Fut: Future<Output = TrailResult<()>> + Send,

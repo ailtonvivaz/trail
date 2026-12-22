@@ -10,7 +10,9 @@ use trail_device::{
     DeviceStartResult, DeviceStopResult, HostPlatformConfiguration, HostReadinessEvidence, HostReadinessProbe,
     HostToolchainEvidence, SafeDiagnostic,
 };
-use trail_runtime::{CleanupFailure, DeviceSessionConnection, GenerationToken, SessionSetupFailure, SessionTeardownReport};
+use trail_runtime::{
+    CleanupFailure, DeviceSessionConnection, GenerationToken, SessionSetupFailure, SessionTeardownReport,
+};
 
 use super::RuntimePolicy;
 
@@ -29,7 +31,10 @@ pub trait SessionAdapter: DeviceDiscoveryProvider {
             &self.adapter_id(),
             self.namespace(),
             &devices,
-            HostReadinessEvidence { toolchain: self.host_toolchain_evidence().await, ..HostReadinessEvidence::default() },
+            HostReadinessEvidence {
+                toolchain: self.host_toolchain_evidence().await,
+                ..HostReadinessEvidence::default()
+            },
         )
     }
 
@@ -59,7 +64,11 @@ pub trait SessionAdapter: DeviceDiscoveryProvider {
     /// Like `start_device`, and with `cold_boot` the device powers on instead of restoring a saved
     /// boot snapshot. The default ignores `cold_boot`: only an adapter that restores snapshots has
     /// anything to skip.
-    async fn start_device_with_cold_boot(&self, device_id: &DeviceId, cold_boot: bool) -> TrailResult<DeviceStartResult> {
+    async fn start_device_with_cold_boot(
+        &self,
+        device_id: &DeviceId,
+        cold_boot: bool,
+    ) -> TrailResult<DeviceStartResult> {
         let _ = cold_boot;
         self.start_device(device_id).await
     }

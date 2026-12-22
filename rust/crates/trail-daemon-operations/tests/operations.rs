@@ -298,6 +298,32 @@ async fn a_tap_is_one_mutation_and_answers_its_whole_receipt() {
 }
 
 #[tokio::test]
+async fn a_scroll_answers_where_it_ended_or_why_it_could_not() {
+    let daemon = Daemon::new();
+    // The element is on the screen already: nothing to swipe.
+    let until = json!({ "query": { "accessibilityIdentifier": "continue" }, "until": "appears" });
+    let request = client(json!({ "applicationId": APPLICATION, "until": until, "perceptionProjection": "agent" }));
+    let reply = daemon.json("scrollUntil", &request).await;
+    assert_eq!((&reply["deviceId"], &reply["applicationId"]), (&json!(DEVICE), &json!(APPLICATION)));
+    assert_eq!(reply["scroll"], json!({ "swipes": 0, "direction": "auto", "reachedEnd": false }));
+    assert_eq!((&reply["element"]["until"], &reply["element"]["satisfied"]), (&json!("appears"), &json!(true)));
+    assert_eq!(reply["terminalSnapshot"]["applicationId"], APPLICATION);
+    assert_eq!(reply["metadata"]["correlationId"], CORRELATION);
+
+    let page = client(json!({ "applicationId": APPLICATION, "direction": "down" }));
+    let refused = daemon.refusal("scrollUntil", &page).await;
+    assert_eq!(refused.code, TrailErrorCode::ScrollContainerNotFound);
+    assert_eq!(
+        refused.message,
+        "Nothing on screen scrolls; Trail does not swipe blind. Name the container with `within`."
+    );
+    assert_eq!((refused.detail_value("swipes"), refused.detail_value("direction")), (Some("0"), Some("down")));
+    assert_eq!(daemon.count(FakeSessionStage::Input), 0);
+    daemon.assert_idle();
+    daemon.application.begin_shutdown().await;
+}
+
+#[tokio::test]
 async fn a_target_that_is_not_there_keeps_its_error_and_the_session() {
     let daemon = Daemon::with_input(FakeInputFixture::with_operation(|_| {
         Err(TrailError::new(TrailErrorCode::TargetNotFound, "No exact target matched.").detail("actionId", ACTION))

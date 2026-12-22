@@ -23,17 +23,19 @@ use trail_runtime::{
     SessionClaimKind, SessionConnectionContext, SessionContextBindingConnection, SessionHealth, SessionOwnerRequest,
     SessionOwnerSnapshot, SessionPingReceipt, SessionPingScope, SessionTeardownReport,
 };
-use trail_stream::{RuntimeLifecycleOwnerContext, RuntimeLifecycleTerminal, RuntimeLifecycleTerminalReason, RuntimeLifecycleTransition};
+use trail_stream::{
+    RuntimeLifecycleOwnerContext, RuntimeLifecycleTerminal, RuntimeLifecycleTerminalReason, RuntimeLifecycleTransition,
+};
 
 use super::super::session_handle::DeviceSessionAccess;
 use super::super::session_lease_change::SessionLeaseChangeKind;
 use super::super::slot_task::{SlotTask, deadline_unless_cancelled};
 use super::super::{PassiveSessionAccess, RuntimePolicy, SessionAdapter};
 use super::{
-    ClaimRecord, CreationContext, CreationWaiter, DeferredInvalidation, GrantDelivery, LOG, LeaseGrant,
-    LeaseIdentity, LeaseRecord, LifecycleRecord, PassiveCall, Phase, PlannedGeneration, QuarantineContext,
-    ReadyContext, RetirementContext, SessionSlot, SlotState, TransitionRecord, cancellation_error,
-    duration, is_contained, lifecycle_claim, lifecycle_owner, new_generation_may_recover, terminal, terminal_reason,
+    ClaimRecord, CreationContext, CreationWaiter, DeferredInvalidation, GrantDelivery, LOG, LeaseGrant, LeaseIdentity,
+    LeaseRecord, LifecycleRecord, PassiveCall, Phase, PlannedGeneration, QuarantineContext, ReadyContext,
+    RetirementContext, SessionSlot, SlotState, TransitionRecord, cancellation_error, duration, is_contained,
+    lifecycle_claim, lifecycle_owner, new_generation_may_recover, terminal, terminal_reason,
 };
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -84,7 +86,11 @@ pub(super) struct Retire {
 }
 
 impl Retire {
-    pub(super) fn new(reason: TrailError, correlation_id: String, terminal_reason: RuntimeLifecycleTerminalReason) -> Self {
+    pub(super) fn new(
+        reason: TrailError,
+        correlation_id: String,
+        terminal_reason: RuntimeLifecycleTerminalReason,
+    ) -> Self {
         Self {
             reason,
             correlation_id,
@@ -347,7 +353,8 @@ impl SessionSlot {
                             let (waiter_id, receiver) = self.enqueue_creation(&mut state, owner)?;
                             OpenStep::Creation(waiter_id, receiver)
                         } else {
-                            let (waiter_id, receiver) = self.register_transition_waiter(&mut state, &owner.correlation_id);
+                            let (waiter_id, receiver) =
+                                self.register_transition_waiter(&mut state, &owner.correlation_id);
                             OpenStep::Transition(waiter_id, receiver)
                         }
                     }
@@ -406,7 +413,9 @@ impl SessionSlot {
             return Err(self.stale_session_error());
         };
         let (sender, receiver) = oneshot::channel();
-        context.waiters.insert(waiter_id.clone(), CreationWaiter { owner: owner.clone(), owner_id, requested_at, sender });
+        context
+            .waiters
+            .insert(waiter_id.clone(), CreationWaiter { owner: owner.clone(), owner_id, requested_at, sender });
         Ok((waiter_id, receiver))
     }
 
@@ -431,7 +440,12 @@ impl SessionSlot {
         }
     }
 
-    fn start_creation(&self, state: &mut SlotState, correlation_id: String, initiating_owner: RuntimeLifecycleOwnerContext) {
+    fn start_creation(
+        &self,
+        state: &mut SlotState,
+        correlation_id: String,
+        initiating_owner: RuntimeLifecycleOwnerContext,
+    ) {
         debug_assert_eq!(state.phase, Phase::Vacant);
         state.next_generation = state.next_generation.wrapping_add(1);
         let planned = PlannedGeneration {
@@ -522,9 +536,12 @@ impl SessionSlot {
             (DeviceObservedState::Started, Some(boot_identity)) => boot_identity.clone(),
             _ => {
                 return CreationOutcome::Failure {
-                    error: TrailError::new(TrailErrorCode::DeviceNotReady, "The selected device is not already started.")
-                        .retryable(true)
-                        .detail("deviceId", context.device_id.as_str()),
+                    error: TrailError::new(
+                        TrailErrorCode::DeviceNotReady,
+                        "The selected device is not already started.",
+                    )
+                    .retryable(true)
+                    .detail("deviceId", context.device_id.as_str()),
                     absence_proven: true,
                     cleanup_failures: Vec::new(),
                 };
@@ -681,11 +698,17 @@ impl SessionSlot {
     }
 
     fn is_current_attempt(state: &SlotState, attempt_id: &str) -> bool {
-        state.phase == Phase::Creating && state.creation.as_ref().is_some_and(|creation| creation.planned.attempt_id == attempt_id)
+        state.phase == Phase::Creating
+            && state.creation.as_ref().is_some_and(|creation| creation.planned.attempt_id == attempt_id)
     }
 
     /// Hands a created generation to its waiters, or retires it when nobody waits any more.
-    async fn publish_created_generation(&self, attempt_id: &str, token: GenerationToken, connection: Arc<dyn DeviceSessionConnection>) {
+    async fn publish_created_generation(
+        &self,
+        attempt_id: &str,
+        token: GenerationToken,
+        connection: Arc<dyn DeviceSessionConnection>,
+    ) {
         let current = Self::is_current_attempt(&self.lock(), attempt_id);
         if !current {
             let deadline = runtime_deadline(self.policy.retirement_deadline_nanoseconds, self.clock.as_ref());
@@ -718,7 +741,14 @@ impl SessionSlot {
                 }
                 self.start_retirement(
                     &mut state,
-                    StartRetirement::new(token, connection, planned.created_at, error, planned.correlation_id.clone(), terminal_reason),
+                    StartRetirement::new(
+                        token,
+                        connection,
+                        planned.created_at,
+                        error,
+                        planned.correlation_id.clone(),
+                        terminal_reason,
+                    ),
                 );
                 return;
             }
@@ -782,8 +812,14 @@ impl SessionSlot {
             } else {
                 RuntimeLifecycleTerminalReason::Cancelled
             };
-            let mut retirement =
-                StartRetirement::new(token, connection, planned.created_at, error, planned.correlation_id.clone(), terminal_reason);
+            let mut retirement = StartRetirement::new(
+                token,
+                connection,
+                planned.created_at,
+                error,
+                planned.correlation_id.clone(),
+                terminal_reason,
+            );
             retirement.application_context = application_context;
             self.start_retirement(&mut state, retirement);
             return;
@@ -808,8 +844,11 @@ impl SessionSlot {
                 client_name: waiter.owner.client_name.clone(),
                 lease_id: Some(lease_id.clone()),
             };
-            let identity =
-                LeaseIdentity { selection: ApplicationSelectionKey::of(&owner), token: token.clone(), lease_id: lease_id.clone() };
+            let identity = LeaseIdentity {
+                selection: ApplicationSelectionKey::of(&owner),
+                token: token.clone(),
+                lease_id: lease_id.clone(),
+            };
             let record = LeaseRecord { lease_id: lease_id.clone(), owner };
             leases.insert(lease_id, record.clone());
             acquisitions.push((record, waiter.requested_at));
@@ -846,8 +885,13 @@ impl SessionSlot {
         self.generation_hub.publish(PassiveSessionAccess::new(self.arc(), token.clone()));
         for (record, requested_at) in &acquisitions {
             let emitted_at = self.clock.now();
-            self.record_lease_change(SessionLeaseChangeKind::Acquired, record, record.owner.acquired_monotonic_nanoseconds);
-            let mut event = LifecycleRecord::new(RuntimeLifecycleTransition::LeaseAcquired, record.owner.correlation_id.clone());
+            self.record_lease_change(
+                SessionLeaseChangeKind::Acquired,
+                record,
+                record.owner.acquired_monotonic_nanoseconds,
+            );
+            let mut event =
+                LifecycleRecord::new(RuntimeLifecycleTransition::LeaseAcquired, record.owner.correlation_id.clone());
             event.token = Some(token.clone());
             event.timestamp = Some(emitted_at);
             event.duration_nanoseconds = Some(duration(*requested_at, emitted_at));
@@ -905,8 +949,11 @@ impl SessionSlot {
                 && state.ready.as_ref().map(|context| &context.token) == Some(&expected)
                 && !is_contained(&failure)
             {
-                let mut retire =
-                    Retire::new(failure.clone(), owner.correlation_id.clone(), RuntimeLifecycleTerminalReason::RunnerUnavailable);
+                let mut retire = Retire::new(
+                    failure.clone(),
+                    owner.correlation_id.clone(),
+                    RuntimeLifecycleTerminalReason::RunnerUnavailable,
+                );
                 retire.triggering_owner = Some(owner_context);
                 self.begin_retirement(&mut state, retire);
                 if new_generation_may_recover(&failure) {
@@ -936,8 +983,11 @@ impl SessionSlot {
             client_name: owner.client_name.clone(),
             lease_id: Some(lease_id.clone()),
         };
-        let identity =
-            LeaseIdentity { selection: ApplicationSelectionKey::of(&owner_snapshot), token: expected.clone(), lease_id: lease_id.clone() };
+        let identity = LeaseIdentity {
+            selection: ApplicationSelectionKey::of(&owner_snapshot),
+            token: expected.clone(),
+            lease_id: lease_id.clone(),
+        };
         let record = LeaseRecord { lease_id: lease_id.clone(), owner: owner_snapshot };
         if let Some(context) = state.ready.as_mut() {
             context.leases.insert(lease_id.clone(), record.clone());
@@ -974,7 +1024,10 @@ impl SessionSlot {
             let timestamp = self.clock.now();
             let mut event = LifecycleRecord::new(
                 RuntimeLifecycleTransition::LeaseReleaseStale,
-                retired.as_ref().map(|record| record.owner.correlation_id.clone()).unwrap_or_else(|| self.make_id("correlation")),
+                retired
+                    .as_ref()
+                    .map(|record| record.owner.correlation_id.clone())
+                    .unwrap_or_else(|| self.make_id("correlation")),
             );
             event.token = Some(lease.token.clone());
             event.timestamp = Some(timestamp);
@@ -1000,8 +1053,12 @@ impl SessionSlot {
         for claim in &owned_claims {
             context.claims.remove(&claim.claim_id);
         }
-        let mut owned_operations: Vec<super::LongOperationRecord> =
-            context.long_operations.values().filter(|operation| operation.lease_id == lease.lease_id).cloned().collect();
+        let mut owned_operations: Vec<super::LongOperationRecord> = context
+            .long_operations
+            .values()
+            .filter(|operation| operation.lease_id == lease.lease_id)
+            .cloned()
+            .collect();
         owned_operations.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         for operation in &owned_operations {
             context.long_operations.remove(&operation.operation_id);
@@ -1016,8 +1073,10 @@ impl SessionSlot {
         }
         let owner = lifecycle_owner(&released_lease.owner);
         for claim in &owned_claims {
-            let mut event =
-                LifecycleRecord::new(RuntimeLifecycleTransition::ClaimReleased, released_lease.owner.correlation_id.clone());
+            let mut event = LifecycleRecord::new(
+                RuntimeLifecycleTransition::ClaimReleased,
+                released_lease.owner.correlation_id.clone(),
+            );
             event.token = Some(token.clone());
             event.timestamp = Some(released_at);
             event.duration_nanoseconds = Some(duration(claim.acquired_at, released_at));
@@ -1028,7 +1087,10 @@ impl SessionSlot {
             self.record_lifecycle(event);
         }
         self.record_lease_change(SessionLeaseChangeKind::Released, &released_lease, released_at);
-        let mut event = LifecycleRecord::new(RuntimeLifecycleTransition::LeaseReleased, released_lease.owner.correlation_id.clone());
+        let mut event = LifecycleRecord::new(
+            RuntimeLifecycleTransition::LeaseReleased,
+            released_lease.owner.correlation_id.clone(),
+        );
         event.token = Some(token);
         event.timestamp = Some(released_at);
         event.duration_nanoseconds = Some(duration(released_lease.owner.acquired_monotonic_nanoseconds, released_at));
@@ -1079,8 +1141,12 @@ impl SessionSlot {
                 };
                 self.begin_retirement(
                     &mut state,
-                    Retire::new(reason, lease_record.owner.correlation_id.clone(), RuntimeLifecycleTerminalReason::RunnerUnavailable)
-                        .triggered_by(&lease_record),
+                    Retire::new(
+                        reason,
+                        lease_record.owner.correlation_id.clone(),
+                        RuntimeLifecycleTerminalReason::RunnerUnavailable,
+                    )
+                    .triggered_by(&lease_record),
                 );
             }
             return Err(error);
@@ -1175,7 +1241,8 @@ impl SessionSlot {
     }
 
     pub(super) fn cancel_passive_calls(state: &mut SlotState, token: &GenerationToken) {
-        let ids: Vec<u64> = state.passive_calls.iter().filter(|(_, call)| call.token == *token).map(|(id, _)| *id).collect();
+        let ids: Vec<u64> =
+            state.passive_calls.iter().filter(|(_, call)| call.token == *token).map(|(id, _)| *id).collect();
         for id in ids {
             if let Some(call) = state.passive_calls.remove(&id) {
                 call.cancel.abort();
@@ -1184,9 +1251,17 @@ impl SessionSlot {
     }
 
     /// Fails like a lost generation when an output read failed for a reason that retires it.
-    pub(super) fn handle_output_failure(&self, error: TrailError, token: &GenerationToken, owner: &LeaseRecord) -> TrailError {
+    pub(super) fn handle_output_failure(
+        &self,
+        error: TrailError,
+        token: &GenerationToken,
+        owner: &LeaseRecord,
+    ) -> TrailError {
         let mut state = self.lock();
-        if state.phase != Phase::Ready || state.ready.as_ref().map(|context| &context.token) != Some(token) || is_contained(&error) {
+        if state.phase != Phase::Ready
+            || state.ready.as_ref().map(|context| &context.token) != Some(token)
+            || is_contained(&error)
+        {
             return error;
         }
         let retires = match error.code {
@@ -1200,8 +1275,12 @@ impl SessionSlot {
         if retires {
             self.begin_retirement(
                 &mut state,
-                Retire::new(error.clone(), owner.owner.correlation_id.clone(), RuntimeLifecycleTerminalReason::RunnerUnavailable)
-                    .triggered_by(owner),
+                Retire::new(
+                    error.clone(),
+                    owner.owner.correlation_id.clone(),
+                    RuntimeLifecycleTerminalReason::RunnerUnavailable,
+                )
+                .triggered_by(owner),
             );
         }
         error
@@ -1368,7 +1447,10 @@ impl SessionSlot {
     /// Applies a remembered preferred-route retirement once no mutation runs or waits and no
     /// finite operation is in flight.
     pub(super) fn apply_deferred_route_retirement_if_idle(&self, state: &mut SlotState) {
-        if state.deferred_route_retirement.is_none() || state.phase != Phase::Ready || !Self::is_idle_for_route_move(state) {
+        if state.deferred_route_retirement.is_none()
+            || state.phase != Phase::Ready
+            || !Self::is_idle_for_route_move(state)
+        {
             return;
         }
         if let Some(reason) = state.deferred_route_retirement.take() {
@@ -1402,8 +1484,13 @@ impl SessionSlot {
         // Why a Session ends is the first question when the mirror reconnects or the Runner dies.
         // The reason and the code are Trail's and always written. The message and the details are
         // text, which can repeat what the app showed: a release build hides them.
-        let details =
-            retire.reason.details.iter().map(|detail| format!("{}={}", detail.key, detail.value)).collect::<Vec<_>>().join(",");
+        let details = retire
+            .reason
+            .details
+            .iter()
+            .map(|detail| format!("{}={}", detail.key, detail.value))
+            .collect::<Vec<_>>()
+            .join(",");
         let fields = [
             ("device", LogValue::public(self.device_id.clone())),
             ("reason", LogValue::public(retire.terminal_reason.as_str())),
@@ -1454,8 +1541,10 @@ impl SessionSlot {
             retire.correlation_id.clone(),
             retire.terminal_reason,
         );
-        start.triggering_owner =
-            retire.triggering_owner.clone().or_else(|| retire.triggering_lease.as_ref().map(|lease| lifecycle_owner(&lease.owner)));
+        start.triggering_owner = retire
+            .triggering_owner
+            .clone()
+            .or_else(|| retire.triggering_lease.as_ref().map(|lease| lifecycle_owner(&lease.owner)));
         start.triggering_lease_id = retire.triggering_lease.as_ref().map(|lease| lease.lease_id.clone());
         start.application_context = context.application_context.clone();
         start.no_later_than = retire.no_later_than;
@@ -1467,7 +1556,8 @@ impl SessionSlot {
         claims.sort_by(|a, b| a.claim_id.cmp(&b.claim_id));
         for claim in claims {
             let Some(lease) = context.leases.get(&claim.lease_id) else { continue };
-            let mut event = LifecycleRecord::new(RuntimeLifecycleTransition::ClaimReleased, lease.owner.correlation_id.clone());
+            let mut event =
+                LifecycleRecord::new(RuntimeLifecycleTransition::ClaimReleased, lease.owner.correlation_id.clone());
             event.token = Some(context.token.clone());
             event.timestamp = Some(retired_at);
             event.duration_nanoseconds = Some(duration(claim.acquired_at, retired_at));
@@ -1481,7 +1571,8 @@ impl SessionSlot {
         leases.sort_by(|a, b| a.lease_id.cmp(&b.lease_id));
         for lease in leases {
             self.record_lease_change(SessionLeaseChangeKind::Released, lease, retired_at);
-            let mut event = LifecycleRecord::new(RuntimeLifecycleTransition::LeaseReleased, lease.owner.correlation_id.clone());
+            let mut event =
+                LifecycleRecord::new(RuntimeLifecycleTransition::LeaseReleased, lease.owner.correlation_id.clone());
             event.token = Some(context.token.clone());
             event.timestamp = Some(retired_at);
             event.duration_nanoseconds = Some(duration(lease.owner.acquired_monotonic_nanoseconds, retired_at));
@@ -1508,7 +1599,6 @@ impl SessionSlot {
             started_at,
             deadline,
             correlation_id: start.correlation_id.clone(),
-            terminal_reason: start.terminal_reason,
             trigger_error: start.reason.clone(),
             triggering_owner: start.triggering_owner.clone(),
             task: None,
@@ -1523,7 +1613,12 @@ impl SessionSlot {
                 timestamp: Some(started_at),
                 owner: start.triggering_owner.clone(),
                 lease_id: start.triggering_lease_id.clone(),
-                terminal: Some(terminal(start.terminal_reason, Some(start.reason.code), start.reason.causes.clone(), None)),
+                terminal: Some(terminal(
+                    start.terminal_reason,
+                    Some(start.reason.code),
+                    start.reason.causes.clone(),
+                    None,
+                )),
             },
         );
         let slot = self.me.clone();
@@ -1539,7 +1634,9 @@ impl SessionSlot {
             // Before the connection goes: the `Session` entries of this Session. A connection
             // already gone leaves them for the next acquisition.
             if let Some(restoring) = capability_of::<dyn DeviceRestoring, _>(&connection) {
-                restore.apply(DeviceRestoreMoment::SessionEnd { session_id: token.session_id.clone() }, restoring).await;
+                restore
+                    .apply(DeviceRestoreMoment::SessionEnd { session_id: token.session_id.clone() }, restoring)
+                    .await;
             }
             let report = shutdown_connection(connection, &token, deadline, &clock, Some(&cancel)).await;
             if let Some(slot) = slot.upgrade() {
@@ -1596,7 +1693,8 @@ impl SessionSlot {
             failure.details = context.trigger_error.details.clone();
             failure
         } else {
-            TrailError::new(TrailErrorCode::RunnerUnavailable, "Session teardown could not prove resource absence.").retryable(true)
+            TrailError::new(TrailErrorCode::RunnerUnavailable, "Session teardown could not prove resource absence.")
+                .retryable(true)
         };
         failure.causes = failure_codes;
         state.quarantine = Some(QuarantineContext {
@@ -1654,7 +1752,11 @@ impl SessionSlot {
         (waiter_id, receiver)
     }
 
-    async fn await_transition(&self, waiter_id: String, receiver: oneshot::Receiver<Result<(), TrailError>>) -> TrailResult<()> {
+    async fn await_transition(
+        &self,
+        waiter_id: String,
+        receiver: oneshot::Receiver<Result<(), TrailError>>,
+    ) -> TrailResult<()> {
         let slot = self.me.clone();
         let cancelled = OnDrop::new(move || {
             if let Some(slot) = slot.upgrade() {
@@ -1734,15 +1836,16 @@ impl SessionSlot {
             } else {
                 RuntimeLifecycleTerminalReason::RecoveryFailed
             },
-            report
-                .failures
-                .first()
-                .map(|failure| failure.code)
-                .or(if report.resource_absence_proven { None } else { Some(context.failure.code) }),
+            report.failures.first().map(|failure| failure.code).or(if report.resource_absence_proven {
+                None
+            } else {
+                Some(context.failure.code)
+            }),
             failure_codes.clone(),
             Some(report.resource_absence_proven),
         );
-        let mut event = LifecycleRecord::new(RuntimeLifecycleTransition::QuarantineRecoveryFinished, correlation_id.clone());
+        let mut event =
+            LifecycleRecord::new(RuntimeLifecycleTransition::QuarantineRecoveryFinished, correlation_id.clone());
         event.token = context.token.clone();
         event.session_id = Some(context.planned.session_id.clone());
         event.generation = Some(context.planned.ordinal);
@@ -1785,9 +1888,11 @@ impl SessionSlot {
             if context.failure.is_device_disconnection()
                 && !report.failures.iter().any(|failure| failure.code == TrailErrorCode::DeviceNotReady)
             {
-                let mut failure =
-                    TrailError::new(TrailErrorCode::RunnerUnavailable, "Session teardown could not prove resource absence.")
-                        .retryable(true);
+                let mut failure = TrailError::new(
+                    TrailErrorCode::RunnerUnavailable,
+                    "Session teardown could not prove resource absence.",
+                )
+                .retryable(true);
                 failure.causes = failure_codes;
                 context.failure = failure;
             }
@@ -1832,7 +1937,11 @@ impl SessionSlot {
         }
     }
 
-    pub(crate) async fn shutdown(&self, error: TrailError, terminal_reason: RuntimeLifecycleTerminalReason) -> Vec<CleanupFailure> {
+    pub(crate) async fn shutdown(
+        &self,
+        error: TrailError,
+        terminal_reason: RuntimeLifecycleTerminalReason,
+    ) -> Vec<CleanupFailure> {
         let drain = {
             let mut state = self.lock();
             if state.phase == Phase::Closed {
@@ -1841,26 +1950,28 @@ impl SessionSlot {
             state.shutdown_requested = true;
             state.shutdown_error = Some(error.clone());
             state.shutdown_terminal_reason = terminal_reason;
-            if state.phase == Phase::Creating {
-                if let Some(context) = state.creation.as_mut() {
-                    context.accepts_waiters = false;
-                    if let Some(task) = &context.task {
-                        task.cancel();
-                    }
-                    for (_, waiter) in context.waiters.drain() {
-                        let _ = waiter.sender.send(Err(error.clone()));
-                    }
+            if state.phase == Phase::Creating
+                && let Some(context) = state.creation.as_mut()
+            {
+                context.accepts_waiters = false;
+                if let Some(task) = &context.task {
+                    task.cancel();
+                }
+                for (_, waiter) in context.waiters.drain() {
+                    let _ = waiter.sender.send(Err(error.clone()));
                 }
             }
             state.phase == Phase::Ready && state.ready.as_ref().is_some_and(|context| !context.leases.is_empty())
         };
 
         if drain {
-            let owner_drain_deadline = runtime_deadline(self.policy.shutdown_owner_drain_nanoseconds, self.clock.as_ref());
+            let owner_drain_deadline =
+                runtime_deadline(self.policy.shutdown_owner_drain_nanoseconds, self.clock.as_ref());
             let slot = self.arc();
-            let drained =
-                with_runtime_deadline(owner_drain_deadline, self.clock.clone(), async move { slot.wait_for_owners_to_drain().await })
-                    .await;
+            let drained = with_runtime_deadline(owner_drain_deadline, self.clock.clone(), async move {
+                slot.wait_for_owners_to_drain().await
+            })
+            .await;
             if drained == RuntimeDeadlineOutcome::TimedOut {
                 self.lock().cleanup_failures.push(CleanupFailure::new(
                     self.device_id.as_str(),
@@ -1874,11 +1985,16 @@ impl SessionSlot {
 
         let creating = {
             let state = self.lock();
-            if state.phase == Phase::Creating { state.creation.as_ref().and_then(|context| context.task.clone()) } else { None }
+            if state.phase == Phase::Creating {
+                state.creation.as_ref().and_then(|context| context.task.clone())
+            } else {
+                None
+            }
         };
         if let Some(task) = creating {
             let waited = task.clone();
-            let outcome = with_runtime_deadline(teardown_deadline, self.clock.clone(), async move { waited.value().await }).await;
+            let outcome =
+                with_runtime_deadline(teardown_deadline, self.clock.clone(), async move { waited.value().await }).await;
             if outcome == RuntimeDeadlineOutcome::TimedOut {
                 task.cancel();
                 self.lock().cleanup_failures.push(self.slot_teardown_timeout_failure());
@@ -1906,7 +2022,9 @@ impl SessionSlot {
                 task.value().await;
             } else {
                 let waited = task.clone();
-                let outcome = with_runtime_deadline(teardown_deadline, self.clock.clone(), async move { waited.value().await }).await;
+                let outcome =
+                    with_runtime_deadline(teardown_deadline, self.clock.clone(), async move { waited.value().await })
+                        .await;
                 if outcome == RuntimeDeadlineOutcome::TimedOut {
                     task.cancel();
                     task.value().await;
@@ -1920,7 +2038,12 @@ impl SessionSlot {
         let recovering = {
             let state = self.lock();
             if state.phase == Phase::Quarantined {
-                Some(state.quarantine.as_ref().and_then(|context| context.recovery_task.clone().zip(context.recovery_deadline)))
+                Some(
+                    state
+                        .quarantine
+                        .as_ref()
+                        .and_then(|context| context.recovery_task.clone().zip(context.recovery_deadline)),
+                )
             } else {
                 None
             }
@@ -1932,7 +2055,12 @@ impl SessionSlot {
                 } else {
                     let waited = task.clone();
                     let outcome =
-                        with_runtime_deadline(teardown_deadline, self.clock.clone(), async move { waited.value().await }).await;
+                        with_runtime_deadline(
+                            teardown_deadline,
+                            self.clock.clone(),
+                            async move { waited.value().await },
+                        )
+                        .await;
                     if outcome == RuntimeDeadlineOutcome::TimedOut {
                         task.cancel();
                         self.lock().cleanup_failures.push(self.slot_teardown_timeout_failure());
@@ -1945,11 +2073,10 @@ impl SessionSlot {
             if self.lock().phase == Phase::Quarantined {
                 let adapter = self.adapter.clone();
                 let device_id = self.device_id.clone();
-                let outcome =
-                    deadline_unless_cancelled(teardown_deadline, &self.clock, None, async move {
-                        adapter.recover_session_absence(&device_id).await
-                    })
-                    .await;
+                let outcome = deadline_unless_cancelled(teardown_deadline, &self.clock, None, async move {
+                    adapter.recover_session_absence(&device_id).await
+                })
+                .await;
                 let mut state = self.lock();
                 match outcome {
                     RuntimeDeadlineOutcome::Completed(report) => {
@@ -1962,7 +2089,9 @@ impl SessionSlot {
                             ));
                         }
                     }
-                    RuntimeDeadlineOutcome::TimedOut => state.cleanup_failures.push(self.slot_teardown_timeout_failure()),
+                    RuntimeDeadlineOutcome::TimedOut => {
+                        state.cleanup_failures.push(self.slot_teardown_timeout_failure())
+                    }
                 }
             }
         }
@@ -2010,7 +2139,11 @@ impl SessionSlot {
     }
 
     fn slot_teardown_timeout_failure(&self) -> CleanupFailure {
-        CleanupFailure::new(self.device_id.as_str(), TrailErrorCode::Timeout, "Session slot teardown exceeded its shutdown deadline.")
+        CleanupFailure::new(
+            self.device_id.as_str(),
+            TrailErrorCode::Timeout,
+            "Session slot teardown exceeded its shutdown deadline.",
+        )
     }
 
     async fn close_for_shutdown(&self) {
@@ -2046,7 +2179,13 @@ impl SessionSlot {
             self.transition(
                 &mut state,
                 Phase::Closed,
-                TransitionRecord { session_id, generation, correlation_id, terminal: Some(ended), ..TransitionRecord::default() },
+                TransitionRecord {
+                    session_id,
+                    generation,
+                    correlation_id,
+                    terminal: Some(ended),
+                    ..TransitionRecord::default()
+                },
             );
         }
         state.ready = None;

@@ -8,8 +8,14 @@
 mod applications;
 mod device;
 mod lifecycle;
+mod live_input;
 mod mutations;
 mod output;
+mod screen_output;
+mod signals;
+#[cfg(test)]
+mod tests;
+mod video_trace;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
@@ -23,8 +29,9 @@ use trail_device::{DeviceOwnership, DeviceOwnershipRegistry, DeviceRestoreCoordi
 use trail_logging::{Area, Logger};
 use trail_runtime::{
     ApplicationSelectionKey, CleanupFailure, ConfirmableEffect, DeviceSessionConnection, GenerationToken,
-    SessionClaimKind, SessionClaimSnapshot, SessionHealth, SessionLifecycleState, SessionOwnerRequest,
-    ScreenTouchHub, SessionOwnerSnapshot, SessionReadiness, SessionSnapshot, SessionUsageFacts, SessionUsagePhase,
+    ScreenReaderPointerShaper, ScreenTouchHub, ScreenVideoTimeline, SessionClaimKind, SessionClaimSnapshot, SessionHealth,
+    SessionLifecycleState, SessionOwnerRequest, SessionOwnerSnapshot, SessionReadiness, SessionSnapshot,
+    SessionUsageFacts, SessionUsagePhase,
 };
 use trail_stream::{
     RuntimeLifecycleClaimContext, RuntimeLifecycleEvent, RuntimeLifecycleEventSink, RuntimeLifecycleOwnerContext,
@@ -37,7 +44,6 @@ use super::session_handle::DeviceSessionAccess;
 use super::session_lease_change::{SessionLeaseChange, SessionLeaseChangeKind, SessionLeaseChangeSink};
 use super::slot_task::SlotTask;
 use super::{RuntimePolicy, SessionAdapter};
-
 
 static LOG: Logger = Logger::new(Area::Runtime, "session");
 
@@ -169,7 +175,6 @@ struct RetirementContext {
     started_at: u64,
     deadline: u64,
     correlation_id: String,
-    terminal_reason: RuntimeLifecycleTerminalReason,
     trigger_error: TrailError,
     triggering_owner: Option<RuntimeLifecycleOwnerContext>,
     task: Option<SlotTask>,
@@ -258,6 +263,11 @@ struct SlotState {
     next_passive_call_id: u64,
     /// Calls in flight through a `PassiveSessionAccess`, cancelled when their generation retires.
     passive_calls: HashMap<u64, PassiveCall>,
+    /// Timelines of the videos recording this device: every input dispatched through the Session
+    /// lands on them, whoever sent it.
+    video_timelines: Vec<Arc<ScreenVideoTimeline>>,
+    /// Pointer gestures in progress, by gesture id, until they end on a video's timeline.
+    pointer_traces: HashMap<String, video_trace::PointerTrace>,
 }
 
 /// The boot a restart inside the Session brought, for its own generation only.
@@ -308,6 +318,9 @@ pub(crate) struct SessionSlot {
     restarted_boot: Mutex<Option<RestartedBoot>>,
     /// The touches of this device's actions, for its open screen streams.
     touch_hub: Arc<ScreenTouchHub>,
+    /// Live one-finger pointers held back while the screen reader decides what they are. Locked
+    /// before the state, never the other way round.
+    pointer_shaper: Mutex<ScreenReaderPointerShaper>,
     state: Mutex<SlotState>,
 }
 
@@ -343,6 +356,7 @@ impl SessionSlot {
             restore,
             restarted_boot: Mutex::new(None),
             touch_hub: Arc::new(ScreenTouchHub::new()),
+            pointer_shaper: Mutex::new(ScreenReaderPointerShaper::new()),
             state: Mutex::new(SlotState {
                 ownership: None,
                 surrendering: false,
@@ -376,6 +390,8 @@ impl SessionSlot {
                 retired_leases: HashMap::new(),
                 next_passive_call_id: 0,
                 passive_calls: HashMap::new(),
+                video_timelines: Vec::new(),
+                pointer_traces: HashMap::new(),
             }),
         })
     }
@@ -389,10 +405,6 @@ impl SessionSlot {
     fn arc(&self) -> Arc<SessionSlot> {
         // A method of the slot runs through a strong reference, so the slot is alive.
         self.me.upgrade().expect("a slot method runs on a live slot")
-    }
-
-    pub(crate) fn device_id(&self) -> &DeviceId {
-        &self.device_id
     }
 
     /// The Session's clock, for operations built on `DeviceSessionAccess` (the element wait) that
@@ -445,6 +457,7 @@ impl SessionSlot {
     }
 
     /// Whether the user's request to keep using the device is on (the keeper's task may be opening).
+    #[cfg(test)]
     pub(crate) fn is_usage_requested(&self) -> bool {
         self.lock().usage_requested
     }
@@ -602,7 +615,8 @@ impl SessionSlot {
                 passive_companions: 0,
             }),
             Phase::Ready => state.ready.as_ref().map(|context| {
-                let mut owners: Vec<SessionOwnerSnapshot> = context.leases.values().map(|lease| lease.owner.clone()).collect();
+                let mut owners: Vec<SessionOwnerSnapshot> =
+                    context.leases.values().map(|lease| lease.owner.clone()).collect();
                 owners.sort_by(|a, b| a.owner_id.cmp(&b.owner_id));
                 let mut claims: Vec<SessionClaimSnapshot> = context
                     .claims
@@ -706,9 +720,16 @@ impl SessionSlot {
     }
 
     /// Whether a read that finished on `token` may still be handed to `lease`.
-    fn completed_output_in(&self, state: &SlotState, lease: &LeaseIdentity, token: &GenerationToken) -> Result<(), TrailError> {
+    fn completed_output_in(
+        &self,
+        state: &SlotState,
+        lease: &LeaseIdentity,
+        token: &GenerationToken,
+    ) -> Result<(), TrailError> {
         match (state.phase, state.ready.as_ref()) {
-            (Phase::Ready, Some(context)) if context.token == *token && context.leases.contains_key(&lease.lease_id) => {
+            (Phase::Ready, Some(context))
+                if context.token == *token && context.leases.contains_key(&lease.lease_id) =>
+            {
                 Ok(())
             }
             _ => Err(self.stale_session_error()),
@@ -828,7 +849,11 @@ impl SessionSlot {
         let known = match state.phase {
             Phase::Creating => state.creation.as_ref().map(|creation| creation.planned.correlation_id.clone()),
             Phase::Ready => state.ready.as_ref().and_then(|context| {
-                context.leases.values().min_by(|a, b| a.lease_id.cmp(&b.lease_id)).map(|lease| lease.owner.correlation_id.clone())
+                context
+                    .leases
+                    .values()
+                    .min_by(|a, b| a.lease_id.cmp(&b.lease_id))
+                    .map(|lease| lease.owner.correlation_id.clone())
             }),
             Phase::Retiring => state.retirement.as_ref().map(|retirement| retirement.correlation_id.clone()),
             Phase::Quarantined => state.quarantine.as_ref().map(|quarantine| {

@@ -8,7 +8,8 @@ use trail_daemon_services::{DaemonDeviceFrameResolution, DaemonDeviceFrameStore,
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     ActionReceipt, DeviceFrameSnapshot, InputActionRequest, PerceptionRequest, PerceptionSnapshot, ScreenCapture,
-    ScreenGeometry, ScreenInfo, SessionOwnerRequest, SynchronizationResult, SynchronizationWaitRequest,
+    ScreenGeometry, ScreenInfo, ScrollRequest, ScrollResult, SessionOwnerRequest, SynchronizationResult,
+    SynchronizationWaitRequest,
 };
 use trail_session::DeviceSessionAccess;
 
@@ -105,6 +106,19 @@ impl DaemonRuntimeService {
         self.read(device_id, owner, |access| {
             let request = request.clone();
             async move { access.capture_perception_snapshot(request).await }
+        })
+        .await
+    }
+
+    pub async fn scroll(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+        request: ScrollRequest,
+    ) -> TrailResult<ScrollResult> {
+        self.change(device_id, owner, |access| {
+            let request = request.clone();
+            async move { access.scroll(request).await }
         })
         .await
     }

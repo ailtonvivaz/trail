@@ -73,8 +73,10 @@ impl ApplicationFocus {
             _ => None,
         };
         let Some((generation, sequence, owner)) = focused else {
-            let mut details =
-                vec![TrailErrorDetail::new("observed", snapshot.focused_owner().unwrap_or(snapshot.surface.diagnostic_value()))];
+            let mut details = vec![TrailErrorDetail::new(
+                "observed",
+                snapshot.focused_owner().unwrap_or(snapshot.surface.diagnostic_value()),
+            )];
             if let Some(expected) = expected {
                 details.push(TrailErrorDetail::new("expected", expected));
             }
@@ -96,7 +98,8 @@ impl ApplicationFocus {
             && !reading
             && requested == Some(owner)
             && snapshot.selected_application_id.as_deref() != Some(owner)
-            && snapshot.application_presence.as_ref().map(|presence| presence.presence) != Some(ApplicationPresence::NotRunning)
+            && snapshot.application_presence.as_ref().map(|presence| presence.presence)
+                != Some(ApplicationPresence::NotRunning)
         {
             focus.return_application_id = snapshot.selected_application_id.clone();
         }
@@ -116,7 +119,11 @@ pub(crate) struct SystemSurfaceCompletion {
 }
 
 impl SystemSurfaceCompletion {
-    pub(crate) fn new(focus: Option<&ApplicationFocus>, action: &InputAction, selection: &ApplicationSelectionKey) -> Option<Self> {
+    pub(crate) fn new(
+        focus: Option<&ApplicationFocus>,
+        action: &InputAction,
+        selection: &ApplicationSelectionKey,
+    ) -> Option<Self> {
         let InputAction::Element(element) = action else { return None };
         if !matches!(**element, ElementInputAction::Tap { .. }) {
             return None;
@@ -147,14 +154,18 @@ impl SystemSurfaceCompletion {
                 };
                 match dialog {
                     Ok(dialog) => {
-                        if ElementQueryResolver::system_overlay_owner(&dialog).is_some_and(|overlay| overlay != self.owner) {
+                        if ElementQueryResolver::system_overlay_owner(&dialog)
+                            .is_some_and(|overlay| overlay != self.owner)
+                        {
                             return Err(Self::context_changed());
                         }
                         return Ok(dialog);
                     }
                     Err(error) if error.code == TrailErrorCode::ApplicationNotForeground => {
-                        let current =
-                            self.context.operation_snapshot(&self.selection, Some(self.application_id.as_str())).await?;
+                        let current = self
+                            .context
+                            .operation_snapshot(&self.selection, Some(self.application_id.as_str()))
+                            .await?;
                         if current.generation == Some(self.revision.generation)
                             && matches!(&current.surface, ApplicationSurface::SystemUi { owner: Some(owner) } if *owner == self.owner)
                         {
@@ -172,7 +183,8 @@ impl SystemSurfaceCompletion {
                         if !returned_to_application {
                             return Err(Self::context_changed());
                         }
-                        let app = ApplicationFocus::of(&current, Some(self.application_id.as_str()), true, &self.context)?;
+                        let app =
+                            ApplicationFocus::of(&current, Some(self.application_id.as_str()), true, &self.context)?;
                         *self.returned.lock().unwrap_or_else(PoisonError::into_inner) = Some(app.clone());
                         app
                     }
@@ -190,7 +202,10 @@ impl SystemSurfaceCompletion {
     }
 
     fn context_changed() -> TrailError {
-        TrailError::new(TrailErrorCode::ApplicationContextChanged, "Focus changed during the operation. Read the screen again.")
+        TrailError::new(
+            TrailErrorCode::ApplicationContextChanged,
+            "Focus changed during the operation. Read the screen again.",
+        )
     }
 }
 

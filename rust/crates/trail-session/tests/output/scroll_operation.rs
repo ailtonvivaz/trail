@@ -1,0 +1,247 @@
+//! Scrolling through a Session: each swipe goes through the device's input queue and settles on
+//! the Perception the next decision reads.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use trail_base::{DeviceNamespace, TrailError, TrailResult};
+use trail_device::DeviceDescriptor;
+use trail_runtime::{
+    ApplicationTarget, ElementInputAction, ElementQuery, ElementQueryFields, ElementWaitCondition, ElementWaitState,
+    ElementWaitUntil, InputAction, InputActionRequest, InputCompletionPolicy, InputResolution, InputResolutionMethod,
+    PerceptionRole, PlatformActionResult, PlatformElementInputAction, PlatformInputAction, PlatformPerceptionNode,
+    PlatformPerceptionObservation, PlatformScreenshot, PlatformVisualObservationSubscription, PlatformVisualSample,
+    ScreenStreamEpoch, ScrollDirection, ScrollRequest, SessionClientKind, SessionOperationKind,
+    visual_observation_limits,
+};
+use trail_session::testing::{
+    FakeInputFixture, FakeOutputFixture, FakeRuntimeClock, FakeSessionAdapter, FakeSessionStage,
+};
+use trail_session::{DeviceSessionAccess, RuntimeCoordinator};
+
+use crate::helpers::{geometry, png_header, rect};
+use crate::support::{device_id, owner, runtime_with, started_device};
+
+const APPLICATION_ID: &str = "com.example.app";
+const ROW_HEIGHT: f64 = 20.0;
+
+const fn milliseconds(value: u64) -> u64 {
+    value * 1_000_000
+}
+
+struct Fixture {
+    device: DeviceDescriptor,
+    adapter: Arc<FakeSessionAdapter>,
+    runtime: Arc<RuntimeCoordinator>,
+    clock: Arc<FakeRuntimeClock>,
+}
+
+/// A 100×200 pt screen whose list fills it with 30 rows of 20 pt, scrolled down by `offset`.
+fn list(offset: f64) -> PlatformPerceptionObservation {
+    let geometry = geometry();
+    let mut nodes = vec![
+        PlatformPerceptionNode::new(
+            0,
+            None,
+            PerceptionRole::Application,
+            "Application",
+            rect(0.0, 0.0, 100.0, 200.0),
+            true,
+        ),
+        PlatformPerceptionNode::new(1, Some(0), PerceptionRole::List, "List", rect(0.0, 0.0, 100.0, 200.0), true),
+    ];
+    for row in 0..30 {
+        let frame = rect(0.0, row as f64 * ROW_HEIGHT - offset, 100.0, ROW_HEIGHT);
+        let mut node = PlatformPerceptionNode::new(nodes.len(), Some(1), PerceptionRole::Button, "Button", frame, true);
+        node.label = Some(format!("Row {row}"));
+        nodes.push(node);
+    }
+    PlatformPerceptionObservation::new(APPLICATION_ID, geometry, nodes)
+}
+
+/// A screen whose pixels hold still: the settle hears only the Perception.
+struct SteadyPixels(PlatformVisualSample);
+
+#[async_trait]
+impl PlatformVisualObservationSubscription for SteadyPixels {
+    async fn latest(&self) -> Result<PlatformVisualSample, TrailError> {
+        Ok(self.0.clone())
+    }
+
+    fn cancel(&self) {}
+}
+
+fn fixture() -> Fixture {
+    let device = started_device(&device_id("scroll-device"), "boot-scroll");
+    let geometry = geometry();
+    let mut output = FakeOutputFixture::new(
+        geometry,
+        PlatformScreenshot::new(png_header(200, 400), geometry, "a".repeat(64)).unwrap(),
+        HashMap::from([(APPLICATION_ID.to_owned(), list(0.0))]),
+    );
+    let sample = PlatformVisualSample::new(
+        ScreenStreamEpoch::new(1).unwrap(),
+        1,
+        1,
+        geometry,
+        vec![7; visual_observation_limits::SAMPLE_BYTE_COUNT],
+    )
+    .unwrap();
+    output.visual_observation_subscription = Some(Arc::new(SteadyPixels(sample)));
+    let input = FakeInputFixture::with_operation(|action| {
+        let resolution = match action {
+            PlatformInputAction::Element(PlatformElementInputAction::Tap { target, .. }) => {
+                let mut resolution = InputResolution::new(InputResolutionMethod::NativeElement);
+                resolution.target = Some(target.clone());
+                resolution
+            }
+            _ => InputResolution::new(InputResolutionMethod::ExplicitPoint),
+        };
+        Ok(PlatformActionResult {
+            resolution: Some(resolution),
+            resolution_nanoseconds: 0,
+            dispatch_nanoseconds: 0,
+            touches: Vec::new(),
+        })
+    });
+    let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
+        "fake-ios-simulator",
+        DeviceNamespace::IosSimulator,
+        vec![device.clone()],
+        Some(output),
+        Some(input),
+        None,
+    ));
+    let harness = runtime_with(vec![adapter.clone()], 0).unwrap();
+    // Before the swipe Row 12 lies below the screen; the swipe carries it to the middle.
+    let before = list(0.0);
+    let after = list(120.0);
+    adapter.set_perception_sequence(vec![before.clone(), before, after], APPLICATION_ID);
+    Fixture { device, adapter, runtime: harness.runtime, clock: harness.clock }
+}
+
+fn row_query() -> ElementQuery {
+    ElementQuery::new(ElementQueryFields { value: Some("Row 12".to_owned()), ..ElementQueryFields::default() }).unwrap()
+}
+
+fn inputs(fixture: &Fixture) -> Vec<String> {
+    fixture
+        .adapter
+        .recorded_events()
+        .into_iter()
+        .filter(|event| event.stage == FakeSessionStage::Input)
+        .map(|event| event.detail)
+        .collect()
+}
+
+/// Runs `operation` on a lease while the clock moves through the swipe's settle: a read right
+/// after the swipe sees the change, the polls 100 and 200 ms later see none, and the 300 ms quiet
+/// window closes on the third.
+async fn settled<T, F, Fut>(fixture: &Fixture, operation: F) -> T
+where
+    T: Send + 'static,
+    F: Fn(DeviceSessionAccess) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = TrailResult<T>> + Send + 'static,
+{
+    let runtime = fixture.runtime.clone();
+    let device_id = fixture.device.device_id.clone();
+    let mut task = tokio::spawn(async move {
+        let agent = owner(SessionClientKind::Cli, "scroll", "scroll", "c");
+        runtime.with_session(&device_id, &agent, SessionOperationKind::Change, operation).await
+    });
+    for wake in [100, 200, 300] {
+        tokio::select! {
+            biased;
+            // Ended before its settle: its own result says why.
+            ended = &mut task => return ended.unwrap().unwrap(),
+            () = fixture.clock.advance_to_sleep_until(milliseconds(wake)) => {}
+        }
+    }
+    task.await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn a_scroll_swipes_inside_the_list_through_the_devices_input_queue_until_the_element_is_actionable() {
+    let fixture = fixture();
+    let result = settled(&fixture, |access| async move {
+        let request = ScrollRequest::new(
+            Some(APPLICATION_ID.to_owned()),
+            Some(ElementWaitCondition::new(row_query(), ElementWaitUntil::Actionable, None)?),
+            ScrollDirection::Auto,
+            None,
+            ScrollRequest::DEFAULT_MAX_SWIPES,
+            ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS,
+            None,
+        )?;
+        access.scroll(request).await
+    })
+    .await;
+
+    assert_eq!(result.application_id, APPLICATION_ID);
+    assert_eq!(result.outcome.swipes, 1);
+    assert_eq!(result.outcome.direction, ScrollDirection::Down);
+    assert_eq!(result.outcome.container_id.as_deref(), Some("node-1"));
+    assert!(!result.outcome.reached_end);
+    assert_eq!(result.element.map(|element| element.state), Some(ElementWaitState::Actionable));
+    // The swipe is the device's own input, marked to go past a screen reader.
+    assert_eq!(inputs(&fixture), vec!["physical:swipe+pastScreenReader".to_owned()]);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_element_action_with_scroll_into_view_scrolls_first_and_reports_the_scroll_in_its_receipt() {
+    let fixture = fixture();
+    let receipt = settled(&fixture, |access| async move {
+        let tap = InputActionRequest::new(
+            "00000000-0000-0000-0000-000000000001",
+            InputAction::Element(Box::new(ElementInputAction::Tap {
+                application: ApplicationTarget::identifier(APPLICATION_ID)?,
+                query: row_query(),
+            })),
+            InputCompletionPolicy::dispatch(),
+            true,
+            None,
+            false,
+        )?;
+        access.perform_input(tap).await
+    })
+    .await;
+
+    let scroll = receipt.scroll.expect("The receipt reports the scroll before the tap");
+    assert_eq!(scroll.swipes, 1);
+    assert_eq!(scroll.direction, ScrollDirection::Down);
+    assert_eq!(inputs(&fixture), vec!["physical:swipe+pastScreenReader".to_owned(), "element:tap".to_owned()]);
+    let target = receipt.resolution.and_then(|resolution| resolution.target).unwrap();
+    assert_eq!(target.label.as_deref(), Some("Row 12"));
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_element_action_without_scroll_into_view_does_not_scroll() {
+    let fixture = fixture();
+    let agent = owner(SessionClientKind::Cli, "scroll", "scroll", "c");
+    let receipt = fixture
+        .runtime
+        .with_session(&fixture.device.device_id, &agent, SessionOperationKind::Change, |access| async move {
+            let tap = InputActionRequest::new(
+                "00000000-0000-0000-0000-000000000002",
+                InputAction::Element(Box::new(ElementInputAction::Tap {
+                    application: ApplicationTarget::identifier(APPLICATION_ID)?,
+                    query: row_query(),
+                })),
+                InputCompletionPolicy::dispatch(),
+                false,
+                None,
+                false,
+            )?;
+            access.perform_input(tap).await
+        })
+        .await
+        .unwrap();
+    assert_eq!(receipt.scroll, None);
+    // The platform resolves the row on its own surface; nothing swiped before the tap.
+    assert_eq!(inputs(&fixture), vec!["element:tap".to_owned()]);
+    fixture.runtime.shutdown().await;
+}

@@ -3,11 +3,13 @@ use std::sync::{Arc, Mutex};
 use tokio::task::JoinSet;
 use trail_base::{EventStream, TrailError, TrailErrorCode, TrailResult, event_stream};
 use trail_device::{DeviceDescriptor, DeviceObservedState};
-use trail_runtime::{SessionCallConfirmation, SessionClaimKind, SessionClientKind, SessionOperationKind, SessionOwnerRequest};
+use trail_runtime::{
+    SessionCallConfirmation, SessionClaimKind, SessionClientKind, SessionOperationKind, SessionOwnerRequest,
+};
 
-use super::support::{device_id, owner, runtime_with, started_device};
-use crate::testing::{FakeSessionAdapter, FakeSessionStage, FakeStageBarrier, FakeStageFault};
-use crate::{RuntimeCoordinator, RuntimePolicy, SessionHandle};
+use crate::support::{device_id, owner, runtime_with, started_device};
+use trail_session::testing::{FakeSessionAdapter, FakeSessionStage, FakeStageBarrier, FakeStageFault};
+use trail_session::{RuntimeCoordinator, RuntimePolicy, SessionHandle};
 
 fn indexed_owner(index: usize) -> SessionOwnerRequest {
     owner(SessionClientKind::Test, &format!("test-{index}"), "test.operation", &format!("correlation-{index}"))
@@ -350,7 +352,7 @@ async fn a_device_stopped_outside_trail_loses_its_session_and_a_running_or_unrea
 
     // Shutting down (Device Hub closed, `simctl shutdown`): retired at once, Runner included.
     fixture.adapter.set_live_power_state(Some(DeviceObservedState::Transitioning), &device_id);
-    assert_eq!(fixture.runtime.retire_sessions_of_stopped_devices().await, [device_id.clone()]);
+    assert_eq!(fixture.runtime.retire_sessions_of_stopped_devices().await, std::slice::from_ref(&device_id));
     let error = handle.access().ping().await.unwrap_err();
     assert_eq!(error.code, TrailErrorCode::SessionStale);
     handle.close();
@@ -372,11 +374,12 @@ async fn a_device_stopped_outside_trail_loses_its_session_and_a_running_or_unrea
 async fn the_power_watch_retires_a_stopped_device_on_a_change_signal_not_on_an_interval() {
     let device = device("device");
     let adapter = Arc::new(FakeSessionAdapter::new(vec![device.clone()]));
-    let clock = Arc::new(crate::testing::FakeRuntimeClock::new(0));
-    let mut configuration = crate::RuntimeCoordinatorConfiguration::new("daemon", vec![adapter.clone()]);
-    configuration.policy = RuntimePolicy { device_power_watch_interval_nanoseconds: 3_600_000_000_000, ..RuntimePolicy::DEFAULT };
+    let clock = Arc::new(trail_session::testing::FakeRuntimeClock::new(0));
+    let mut configuration = trail_session::RuntimeCoordinatorConfiguration::new("daemon", vec![adapter.clone()]);
+    configuration.policy =
+        RuntimePolicy { device_power_watch_interval_nanoseconds: 3_600_000_000_000, ..RuntimePolicy::DEFAULT };
     configuration.clock = clock;
-    configuration.id_generator = Arc::new(crate::testing::FakeIdGenerator::new());
+    configuration.id_generator = Arc::new(trail_session::testing::FakeIdGenerator::new());
     let runtime = RuntimeCoordinator::new(configuration).unwrap();
     let (signal, changes): (_, EventStream<()>) = event_stream(trail_base::Buffering::Unbounded);
     runtime.start_power_watch(changes);
@@ -475,9 +478,10 @@ async fn uncertain_teardown_quarantines_before_recovery_allows_a_new_generation(
 #[tokio::test]
 async fn a_clean_setup_failure_is_not_cached_and_a_later_acquire_succeeds() {
     let fixture = fixture();
-    fixture
-        .adapter
-        .set_fault(Some(FakeStageFault::new(TrailError::new(TrailErrorCode::RunnerBuildFailed, "injected"))), FakeSessionStage::Create);
+    fixture.adapter.set_fault(
+        Some(FakeStageFault::new(TrailError::new(TrailErrorCode::RunnerBuildFailed, "injected"))),
+        FakeSessionStage::Create,
+    );
     let error = fixture.runtime.open_session(&fixture.device.device_id, &indexed_owner(1)).await.unwrap_err();
     assert_eq!(error.code, TrailErrorCode::RunnerBuildFailed);
 

@@ -130,7 +130,8 @@ impl SessionGenerationHub {
             // The sender this removes is dropped after the lock: dropping it touches the stream.
             let removed = {
                 let mut state = lock(&state);
-                let removed = state.subscribers.get_mut(&device_id).and_then(|subscribers| subscribers.remove(&subscriber_id));
+                let removed =
+                    state.subscribers.get_mut(&device_id).and_then(|subscribers| subscribers.remove(&subscriber_id));
                 if state.subscribers.get(&device_id).is_some_and(HashMap::is_empty) {
                     state.subscribers.remove(&device_id);
                 }
@@ -148,7 +149,11 @@ impl SessionGenerationHub {
                 return;
             }
             state.live.insert(access.device_id().clone(), access.clone());
-            state.subscribers.get(access.device_id()).map(|subscribers| subscribers.values().cloned().collect()).unwrap_or_default()
+            state
+                .subscribers
+                .get(access.device_id())
+                .map(|subscribers| subscribers.values().cloned().collect())
+                .unwrap_or_default()
         };
         for target in targets {
             target.send(SessionGenerationEvent::Ready(access.clone()));
@@ -168,7 +173,11 @@ impl SessionGenerationHub {
                 return;
             }
             state.live.remove(device_id);
-            state.subscribers.get(device_id).map(|subscribers| subscribers.values().cloned().collect()).unwrap_or_default()
+            state
+                .subscribers
+                .get(device_id)
+                .map(|subscribers| subscribers.values().cloned().collect())
+                .unwrap_or_default()
         };
         for target in targets {
             target.send(SessionGenerationEvent::Ending { session_id: session_id.to_owned(), generation });

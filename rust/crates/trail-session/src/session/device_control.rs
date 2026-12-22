@@ -469,7 +469,11 @@ impl DeviceControlCoordinator {
         state.control.all_holders(now)
     }
 
-    pub(crate) fn begin_opening(&self, device_id: &DeviceId, owner: &SessionOwnerRequest) -> TrailResult<Option<PendingReservation>> {
+    pub(crate) fn begin_opening(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+    ) -> TrailResult<Option<PendingReservation>> {
         if !owner.client_kind.is_agent_control_client() {
             return Ok(None);
         }
@@ -490,12 +494,6 @@ impl DeviceControlCoordinator {
     pub(crate) fn cancel_opening(&self, device_id: &DeviceId, reservation: &PendingReservation) {
         let mut state = self.lock();
         let changed = state.control.cancel_opening(device_id, &reservation.token);
-        self.after_change(&mut state, device_id, changed);
-    }
-
-    pub(crate) fn abandon_lease(&self, device_id: &DeviceId, lease_id: &str) {
-        let mut state = self.lock();
-        let changed = state.control.abandon_lease(device_id, lease_id);
         self.after_change(&mut state, device_id, changed);
     }
 
@@ -557,6 +555,7 @@ impl DeviceControlCoordinator {
     }
 
     /// Subscribers still known to the coordinator (tests check that a dropped feed leaves none).
+    #[cfg(test)]
     pub(crate) fn listener_count(&self) -> usize {
         self.lock().listeners.len()
     }
@@ -710,18 +709,131 @@ pub(crate) struct DeviceControlLeaseReleaseSink {
 }
 
 impl DeviceControlLeaseReleaseSink {
-    pub(crate) fn new(downstream: Arc<dyn SessionLeaseChangeSink>, device_control: Arc<DeviceControlCoordinator>) -> Self {
+    pub(crate) fn new(
+        downstream: Arc<dyn SessionLeaseChangeSink>,
+        device_control: Arc<DeviceControlCoordinator>,
+    ) -> Self {
         Self { downstream, device_control }
     }
 }
 
 impl SessionLeaseChangeSink for DeviceControlLeaseReleaseSink {
     fn record(&self, change: SessionLeaseChange) {
-        let release = (change.kind == SessionLeaseChangeKind::Released && change.owner.client_kind.is_agent_control_client())
-            .then(|| (change.device_id.clone(), change.lease_id.clone()));
+        let release = (change.kind == SessionLeaseChangeKind::Released
+            && change.owner.client_kind.is_agent_control_client())
+        .then(|| (change.device_id.clone(), change.lease_id.clone()));
         self.downstream.record(change);
         if let Some((device_id, lease_id)) = release {
             self.device_control.lease_released(&device_id, &lease_id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use trail_base::DeviceNamespace;
+    use trail_base::testing::{FakeIdGenerator, FakeRuntimeClock};
+
+    use super::*;
+
+    fn agent(instance: &str) -> SessionOwnerRequest {
+        SessionOwnerRequest::new(SessionClientKind::Mcp, instance, "input.tap", format!("corr-{instance}"), None)
+            .unwrap()
+    }
+
+    fn feed_device(native: &str) -> DeviceId {
+        DeviceId::new(DeviceNamespace::IosSimulator, native).unwrap()
+    }
+
+    fn coordinator() -> Arc<DeviceControlCoordinator> {
+        DeviceControlCoordinator::new(
+            Arc::new(FakeRuntimeClock::new(0)),
+            Arc::new(FakeIdGenerator::new()),
+            DeviceControlState::DEFAULT_GRACE_NANOSECONDS,
+        )
+    }
+
+    #[tokio::test]
+    async fn a_subscriber_that_is_not_reading_still_learns_every_changed_device_however_many_changes_pile_up() {
+        for changes_of_b in [15, 16, 17, 64] {
+            let (a, b) = (feed_device("FEED-A"), feed_device("FEED-B"));
+            let control = coordinator();
+            // Subscribed, but nothing reads it until every change has happened.
+            let mut feed = control.changes();
+
+            control.begin_opening(&a, &agent("mcp-agent")).unwrap();
+            for index in 0..changes_of_b {
+                if index % 2 == 0 {
+                    control.begin_opening(&b, &agent("mcp-other")).unwrap();
+                } else {
+                    control.release_control(&b);
+                }
+            }
+            assert_eq!(control.holder(&a).map(|holder| holder.active), Some(true));
+            control.stop();
+
+            let mut deliveries = Vec::new();
+            while let Some(changed) = feed.next().await {
+                deliveries.push(changed);
+            }
+            // The pending devices are merged into one wake-up, A among them.
+            assert_eq!(deliveries, [HashSet::from([a, b])], "{changes_of_b} changes");
+        }
+    }
+
+    #[tokio::test]
+    async fn changes_made_while_the_subscriber_handles_one_arrive_together_on_its_next_read() {
+        let (a, b) = (feed_device("FEED-A"), feed_device("FEED-B"));
+        let control = coordinator();
+        let mut feed = control.changes();
+
+        control.begin_opening(&a, &agent("mcp-agent")).unwrap();
+        assert_eq!(feed.next().await, Some(HashSet::from([a.clone()])));
+        control.release_control(&a);
+        control.begin_opening(&b, &agent("mcp-agent")).unwrap();
+        control.release_control(&b);
+        assert_eq!(feed.next().await, Some(HashSet::from([a, b])));
+        control.stop();
+        assert_eq!(feed.next().await, None);
+    }
+
+    #[tokio::test]
+    async fn a_subscriber_that_stops_reading_and_drops_its_feed_is_forgotten_without_being_cancelled() {
+        let a = feed_device("FEED-A");
+        let control = coordinator();
+        let mut feed = control.changes();
+        control.begin_opening(&a, &agent("mcp-agent")).unwrap();
+        assert_eq!(feed.next().await, Some(HashSet::from([a.clone()])));
+        // A subscriber that stops reading stays registered while its feed lives.
+        assert_eq!(control.listener_count(), 1);
+        drop(feed);
+        // Dropping the feed forgets it at once; the next change has nobody to wake.
+        assert_eq!(control.listener_count(), 0);
+        control.release_control(&a);
+        assert_eq!(control.listener_count(), 0);
+        control.stop();
+    }
+
+    #[tokio::test]
+    async fn a_subscriber_whose_task_is_cancelled_ends_its_feed_and_is_forgotten() {
+        let control = coordinator();
+        let mut feed = control.changes();
+        let count = Arc::new(AtomicUsize::new(0));
+        let reader = {
+            let count = count.clone();
+            tokio::spawn(async move {
+                while feed.next().await.is_some() {
+                    count.fetch_add(1, Ordering::SeqCst);
+                }
+            })
+        };
+        tokio::task::yield_now().await;
+        reader.abort();
+        assert!(reader.await.is_err_and(|error| error.is_cancelled()));
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        assert_eq!(control.listener_count(), 0);
+        control.stop();
     }
 }

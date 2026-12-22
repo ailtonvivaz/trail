@@ -12,15 +12,18 @@ use std::pin::Pin;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailResult};
-use trail_device::DeviceDisconnection;
+use trail_device::{DeviceDisconnection, DeviceFoldState};
 use trail_logging::LogValue;
 use trail_runtime::{
-    ApplicationSelectionKey, PerformedTouch, PlatformActionResult, SessionCallConfirmation, SessionClaimKind,
-    SessionMutationReceipt, SynchronizationResult, TypedFieldReading,
+    ApplicationSelectionKey, PlatformActionResult, SessionCallConfirmation, SessionClaimKind, SessionMutationReceipt,
+    SynchronizationResult, TypedFieldReading,
 };
 
 use super::lifecycle::Retire;
-use super::{DeferredClose, LOG, LeaseIdentity, Phase, SessionSlot, SlotState, cancellation_error, is_contained, terminal_reason};
+use super::video_trace::PerformedDispatch;
+use super::{
+    DeferredClose, LOG, LeaseIdentity, Phase, SessionSlot, SlotState, cancellation_error, is_contained, terminal_reason,
+};
 use trail_stream::RuntimeLifecycleTerminalReason;
 
 type MutationFuture = Pin<Box<dyn Future<Output = TrailResult<SessionMutationValue>> + Send>>;
@@ -45,6 +48,7 @@ pub(crate) enum SessionMutationValue {
     Input(Box<InputExecutionResult>),
     ApplicationSelection(ApplicationSelectionUpdate),
     InstalledApplication(Option<String>),
+    FoldChange { before: DeviceFoldState, after: DeviceFoldState },
 }
 
 impl SessionMutationValue {
@@ -52,21 +56,17 @@ impl SessionMutationValue {
     fn post_action_failure_code(&self) -> Option<TrailErrorCode> {
         match self {
             Self::Input(result) => result.post_action_failure_code,
-            Self::None | Self::ApplicationSelection(_) | Self::InstalledApplication(_) => None,
+            Self::None | Self::ApplicationSelection(_) | Self::InstalledApplication(_) | Self::FoldChange { .. } => {
+                None
+            }
         }
     }
-}
-
-/// One platform dispatch and the fingers it put on the screen, for the video.
-#[derive(Debug, Clone)]
-pub(crate) struct PerformedDispatch {
-    pub(crate) started_at: u64,
-    pub(crate) touches: Vec<PerformedTouch>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct InputExecutionResult {
     pub(crate) platform: PlatformActionResult,
+    /// Each platform dispatch with the fingers it put on the screen, for the video.
     pub(crate) dispatches: Vec<PerformedDispatch>,
     pub(crate) synchronization: Option<SynchronizationResult>,
     pub(crate) runtime_grounding_nanoseconds: u64,
@@ -106,6 +106,12 @@ pub(super) struct MutationItem {
     /// value.
     confirmed: bool,
     sender: oneshot::Sender<TrailResult<SessionMutationCompletion>>,
+}
+
+/// A mutation in the queue whose answer nobody awaits yet (`SessionSlot::mutation_answer`).
+pub(super) struct QueuedMutation {
+    sequence: u64,
+    receiver: oneshot::Receiver<TrailResult<SessionMutationCompletion>>,
 }
 
 pub(super) struct PendingMutation {
@@ -170,33 +176,57 @@ impl SessionSlot {
         F: FnOnce(MutationContext) -> Fut + Send + 'static,
         Fut: Future<Output = TrailResult<SessionMutationValue>> + Send + 'static,
     {
+        let queued =
+            self.queue_mutation(lease, label, retire_on_structural_failure, allowed_during_scenario_run, operation)?;
+        self.mutation_answer(queued).await
+    }
+
+    /// Puts `operation` in the queue after every change queued before it and returns at once:
+    /// changes queued one after another, with no `await` between them, reach the device in that
+    /// order.
+    pub(super) fn queue_mutation<F, Fut>(
+        &self,
+        lease: &LeaseIdentity,
+        label: &str,
+        retire_on_structural_failure: bool,
+        allowed_during_scenario_run: bool,
+        operation: F,
+    ) -> TrailResult<QueuedMutation>
+    where
+        F: FnOnce(MutationContext) -> Fut + Send + 'static,
+        Fut: Future<Output = TrailResult<SessionMutationValue>> + Send + 'static,
+    {
         if label.is_empty() {
             return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Mutation label must not be empty."));
         }
-        let (sequence, receiver) = {
-            let mut state = self.lock();
-            self.validate(&state, lease)?;
-            if !allowed_during_scenario_run {
-                self.require_no_scenario_run(&state, lease)?;
-            }
-            state.next_mutation_sequence = state.next_mutation_sequence.wrapping_add(1);
-            let sequence = state.next_mutation_sequence;
-            let (sender, receiver) = oneshot::channel();
-            state.mutation_queue.push_back(PendingMutation {
-                item: MutationItem {
-                    sequence,
-                    lease: lease.clone(),
-                    label: label.to_owned(),
-                    enqueued_at: self.clock.now(),
-                    retire_on_structural_failure,
-                    confirmed: SessionCallConfirmation::is_confirmed(),
-                    sender,
-                },
-                operation: Box::new(move |context| Box::pin(operation(context))),
-            });
-            self.start_next_mutation_if_needed(&mut state);
-            (sequence, receiver)
-        };
+        let mut state = self.lock();
+        self.validate(&state, lease)?;
+        if !allowed_during_scenario_run {
+            self.require_no_scenario_run(&state, lease)?;
+        }
+        state.next_mutation_sequence = state.next_mutation_sequence.wrapping_add(1);
+        let sequence = state.next_mutation_sequence;
+        let (sender, receiver) = oneshot::channel();
+        state.mutation_queue.push_back(PendingMutation {
+            item: MutationItem {
+                sequence,
+                lease: lease.clone(),
+                label: label.to_owned(),
+                enqueued_at: self.clock.now(),
+                retire_on_structural_failure,
+                confirmed: SessionCallConfirmation::is_confirmed(),
+                sender,
+            },
+            operation: Box::new(move |context| Box::pin(operation(context))),
+        });
+        self.start_next_mutation_if_needed(&mut state);
+        Ok(QueuedMutation { sequence, receiver })
+    }
+
+    /// The answer of a queued mutation. A caller that goes away only stops waiting; a mutation
+    /// that has not started by then leaves the queue.
+    pub(super) async fn mutation_answer(&self, queued: QueuedMutation) -> TrailResult<SessionMutationCompletion> {
+        let QueuedMutation { sequence, receiver } = queued;
         let slot = self.me.clone();
         let cancelled = OnDrop::new(move || {
             if let Some(slot) = slot.upgrade() {
@@ -288,7 +318,9 @@ impl SessionSlot {
                 self.finish_orphaned_mutation(&state, orphan, sequence, outcome)
             } else {
                 match state.running_mutation.take() {
-                    Some(running) if running.item.sequence == sequence => self.finish_running_mutation(&mut state, running, outcome),
+                    Some(running) if running.item.sequence == sequence => {
+                        self.finish_running_mutation(&mut state, running, outcome)
+                    }
                     other => {
                         state.running_mutation = other;
                         None
@@ -317,11 +349,14 @@ impl SessionSlot {
                 Err(error) => error.clone(),
                 Ok(_) => invalidation.reason.clone(),
             };
-            let live = state.phase == Phase::Ready && state.ready.as_ref().is_some_and(|context| context.token == item.lease.token);
+            let live = state.phase == Phase::Ready
+                && state.ready.as_ref().is_some_and(|context| context.token == item.lease.token);
             if live {
                 let owner = state.ready.as_ref().and_then(|context| context.leases.get(&item.lease.lease_id)).cloned();
-                let correlation_id =
-                    owner.as_ref().map(|owner| owner.owner.correlation_id.clone()).unwrap_or_else(|| self.make_id("correlation"));
+                let correlation_id = owner
+                    .as_ref()
+                    .map(|owner| owner.owner.correlation_id.clone())
+                    .unwrap_or_else(|| self.make_id("correlation"));
                 let terminal_reason = terminal_reason(&invalidation.reason);
                 let mut retire = Retire::new(invalidation.reason, correlation_id, terminal_reason);
                 retire.triggering_lease = owner;
@@ -332,7 +367,9 @@ impl SessionSlot {
         }
 
         let owner = match (state.phase, state.ready.as_ref()) {
-            (Phase::Ready, Some(context)) if context.token == item.lease.token => context.leases.get(&item.lease.lease_id).cloned(),
+            (Phase::Ready, Some(context)) if context.token == item.lease.token => {
+                context.leases.get(&item.lease.lease_id).cloned()
+            }
             _ => None,
         };
         let Some(owner) = owner else {
@@ -364,7 +401,8 @@ impl SessionSlot {
                     started_at: running.started_at,
                     finished_at,
                 };
-                let _ = item.sender.send(if running.caller_cancelled { Err(cancellation_error()) } else { Ok(completion) });
+                let _ =
+                    item.sender.send(if running.caller_cancelled { Err(cancellation_error()) } else { Ok(completion) });
                 if let Some(code) = post_action_failure_code
                     && item.retire_on_structural_failure
                     && Self::input_failure_requires_retirement(code)
@@ -372,7 +410,8 @@ impl SessionSlot {
                     self.begin_retirement(
                         state,
                         Retire::new(
-                            TrailError::new(code, "Post-action synchronization invalidated the Session generation.").retryable(true),
+                            TrailError::new(code, "Post-action synchronization invalidated the Session generation.")
+                                .retryable(true),
                             owner.owner.correlation_id.clone(),
                             RuntimeLifecycleTerminalReason::RunnerUnavailable,
                         )
@@ -388,8 +427,12 @@ impl SessionSlot {
                 {
                     self.begin_retirement(
                         state,
-                        Retire::new(error.clone(), owner.owner.correlation_id.clone(), RuntimeLifecycleTerminalReason::RunnerUnavailable)
-                            .triggered_by(&owner),
+                        Retire::new(
+                            error.clone(),
+                            owner.owner.correlation_id.clone(),
+                            RuntimeLifecycleTerminalReason::RunnerUnavailable,
+                        )
+                        .triggered_by(&owner),
                     );
                     let _ = item.sender.send(Err(answer(error)));
                     return deferred_close;
@@ -402,7 +445,11 @@ impl SessionSlot {
         deferred_close
     }
 
-    fn apply_application_selection_update(state: &mut SlotState, value: &SessionMutationValue, key: &ApplicationSelectionKey) {
+    fn apply_application_selection_update(
+        state: &mut SlotState,
+        value: &SessionMutationValue,
+        key: &ApplicationSelectionKey,
+    ) {
         let SessionMutationValue::ApplicationSelection(update) = value else { return };
         match update {
             ApplicationSelectionUpdate::Select(application_id) => {
@@ -545,7 +592,11 @@ impl SessionSlot {
     /// Defers the close of `lease`'s handle until the mutation it runs ended, when it runs one
     /// (running or orphaned by a retirement). Returns the close back when nothing of the lease
     /// runs, for the caller to run now.
-    pub(crate) fn defer_close_until_mutation_ends(&self, lease: &LeaseIdentity, close: DeferredClose) -> Option<DeferredClose> {
+    pub(crate) fn defer_close_until_mutation_ends(
+        &self,
+        lease: &LeaseIdentity,
+        close: DeferredClose,
+    ) -> Option<DeferredClose> {
         let mut state = self.lock();
         if let Some(running) = state.running_mutation.as_mut().filter(|running| running.item.lease == *lease) {
             running.deferred_close = Some(close);

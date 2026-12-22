@@ -1,0 +1,151 @@
+//! Scrolling through a Session: the one scroll algorithm over this lease's reads and swipes.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use async_trait::async_trait;
+use trail_base::{TrailResult, runtime_deadline};
+use trail_logging::{Area, LogValue, Logger};
+use trail_runtime::{
+    ElementCoverage, ElementObservationConnection, ElementWaitCondition, ElementWaitUntil, GroundedElement,
+    InputAction, InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields, PerceptionRequest,
+    PerceptionSnapshot, PhysicalInputAction, ScrollDirection, ScrollEngine, ScrollGesture, ScrollOutcome,
+    ScrollRequest, ScrollResult, ScrollSurface, SynchronizationMode, SynchronizationSignal,
+};
+
+use super::application_focus::ApplicationFocus;
+use super::element_wait_operation::is_missing_platform_connection;
+use super::session_handle::DeviceSessionAccess;
+
+static LOG: Logger = Logger::new(Area::Runtime, "scroll");
+
+impl DeviceSessionAccess {
+    /// One scroll for CLI, MCP and Desktop, and the one `scroll_into_view` runs before an element
+    /// action. Reads Perception with the tap's resolver, swipes inside the container through the
+    /// Session's input queue, and judges "reached" with the element wait's own verdict
+    /// (`ScrollEngine`).
+    pub async fn scroll(&self, request: ScrollRequest) -> TrailResult<ScrollResult> {
+        let reader = self.screen_reader_for_action(request.expect_screen_reader).await?;
+        let focus = self.operation_focus(request.application_id.as_deref(), false).await?;
+        let mut result = self.scroll_body(&request, &focus).await?;
+        result.screen_reader = reader;
+        Ok(result)
+    }
+
+    async fn scroll_body(&self, request: &ScrollRequest, focus: &ApplicationFocus) -> TrailResult<ScrollResult> {
+        let application_id = focus.identifier.clone();
+        self.validate_reference(request.until.as_ref().map(|until| &until.query), &application_id)?;
+        self.validate_reference(request.within.as_ref(), &application_id)?;
+        let perception_request = PerceptionRequest::new(application_id.as_str())?;
+        let clock = self.runtime_clock();
+        let deadline = runtime_deadline(request.timeout_nanoseconds(), clock.as_ref());
+        // Each swipe settles on its own Perception, which is the next read: the swipe's momentum
+        // ends inside it instead of in the next comparison.
+        let settle = InputCompletionPolicy::new(InputCompletionPolicyFields {
+            signal: Some(SynchronizationSignal::SemanticAndVisual),
+            application_id: Some(application_id.clone()),
+            timeout_milliseconds: Some(request.timeout_milliseconds.min(3_000)),
+            poll_interval_milliseconds: Some(request.timeout_milliseconds.min(100)),
+            quiet_window_milliseconds: Some(request.timeout_milliseconds.min(300)),
+            ..InputCompletionPolicyFields::mode(SynchronizationMode::Settled)
+        })?;
+        let surface = SessionScrollSurface {
+            access: self,
+            focus,
+            perception_request,
+            settle,
+            last_swipe_changed: AtomicBool::new(false),
+        };
+        ScrollEngine::run(request, &application_id, deadline, clock.as_ref(), &surface).await
+    }
+
+    /// The input tools with `scroll_into_view`: the same scroll, until the element is actionable,
+    /// before the action. `None` when the request did not ask for it.
+    pub(crate) async fn scroll_into_view(
+        &self,
+        request: &InputActionRequest,
+        focus: Option<&ApplicationFocus>,
+    ) -> TrailResult<Option<ScrollOutcome>> {
+        let (true, InputAction::Element(action), Some(focus)) = (request.scroll_into_view, &request.action, focus)
+        else {
+            return Ok(None);
+        };
+        let scroll = ScrollRequest::new(
+            Some(focus.identifier.clone()),
+            Some(ElementWaitCondition::new(action.query().clone(), ElementWaitUntil::Actionable, None)?),
+            ScrollDirection::Auto,
+            None,
+            ScrollRequest::DEFAULT_MAX_SWIPES,
+            ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS,
+            None,
+        )?;
+        let scrolled = self.scroll_body(&scroll, focus).await?;
+        Ok(Some(scrolled.outcome))
+    }
+
+    async fn scroll_element_coverage(&self, grounding: &GroundedElement) -> TrailResult<Option<ElementCoverage>> {
+        let coverage = self
+            .with_platform_connection::<dyn ElementObservationConnection, _, _, _>(|connection| async move {
+                connection.element_coverage(grounding).await
+            })
+            .await;
+        match coverage {
+            Err(error) if is_missing_platform_connection(&error) => {
+                LOG.debug("scroll_coverage_unknown", &[("reason", LogValue::public("no_platform_hit_test"))]);
+                Ok(None)
+            }
+            coverage => coverage,
+        }
+    }
+}
+
+/// The device as the scroll algorithm sees it through this lease.
+struct SessionScrollSurface<'a> {
+    access: &'a DeviceSessionAccess,
+    focus: &'a ApplicationFocus,
+    perception_request: PerceptionRequest,
+    settle: InputCompletionPolicy,
+    /// Whether the screen changed during the wait of the last swipe, read by the algorithm when
+    /// the accessibility tree says it did not.
+    last_swipe_changed: AtomicBool,
+}
+
+#[async_trait]
+impl ScrollSurface for SessionScrollSurface<'_> {
+    async fn read(&self) -> TrailResult<Arc<PerceptionSnapshot>> {
+        self.focus.check()?;
+        let screen = self.access.capture_perception_snapshot(Some(self.perception_request.clone())).await?;
+        self.focus.check()?;
+        Ok(Arc::new(screen))
+    }
+
+    async fn swipe(&self, gesture: ScrollGesture) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
+        let request = InputActionRequest::new(
+            uuid::Uuid::new_v4().to_string(),
+            InputAction::Physical(PhysicalInputAction::Swipe {
+                from: gesture.from,
+                to: gesture.to,
+                duration: gesture.duration,
+            }),
+            self.settle.clone(),
+            false,
+            None,
+            true,
+        )?;
+        let receipt = self.access.perform_scroll_swipe(request, self.focus).await?;
+        self.focus.check()?;
+        let synchronization = receipt.synchronization.as_deref();
+        self.last_swipe_changed.store(synchronization.is_some_and(|result| result.changed), Ordering::SeqCst);
+        Ok(synchronization
+            .filter(|result| result.snapshot_after_settling().is_some())
+            .and_then(|result| result.terminal_snapshot.clone()))
+    }
+
+    async fn probe_coverage(&self, grounding: GroundedElement) -> TrailResult<Option<ElementCoverage>> {
+        self.access.scroll_element_coverage(&grounding).await
+    }
+
+    async fn swipe_changed_screen(&self) -> bool {
+        self.last_swipe_changed.load(Ordering::SeqCst)
+    }
+}

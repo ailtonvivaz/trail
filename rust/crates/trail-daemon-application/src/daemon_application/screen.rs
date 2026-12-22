@@ -6,8 +6,8 @@ use trail_base::{DeviceId, EventStream, OnDrop, TrailResult};
 use trail_daemon_services::{DaemonDeviceFrameAsset, DaemonDeviceFrameResolution, DaemonDeviceModelChunk};
 use trail_device::{DeviceShellFrameDiagnosis, DeviceShellFrameRepairResult};
 use trail_runtime::{
-    ActionReceipt, InputActionRequest, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo,
-    SessionOwnerRequest, SynchronizationResult, SynchronizationWaitRequest,
+    ActionReceipt, InputActionRequest, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo, ScrollRequest,
+    ScrollResult, SessionOwnerRequest, SynchronizationResult, SynchronizationWaitRequest,
 };
 
 use super::DaemonApplication;
@@ -113,6 +113,16 @@ impl DaemonApplication {
     ) -> TrailResult<PerceptionSnapshot> {
         self.require_admission()?;
         self.runtime.capture_perception_snapshot(device_id, owner, request).await
+    }
+
+    pub async fn scroll(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+        request: ScrollRequest,
+    ) -> TrailResult<ScrollResult> {
+        self.require_admission()?;
+        self.runtime.scroll(device_id, owner, request).await
     }
 
     pub async fn perform_input(
