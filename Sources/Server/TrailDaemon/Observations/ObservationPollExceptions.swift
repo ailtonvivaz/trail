@@ -85,9 +85,20 @@ enum ObservationPollExceptions {
         reason: "A physical iPhone's accessibility service does not push screen changes."
     )
 
+    /// Core Audio notifies nothing when a simulator's level changes or a process that keeps its output open
+    /// starts to sound: both are read while somebody observes the sound output, less often in silence. The
+    /// Emulator's sound arrives as a stream and needs no read.
+    static let iOSSimulatorSoundLevel = Entry(
+        code: "ios_simulator_sound_level",
+        topics: ["soundOutput"],
+        platforms: [.iOS],
+        interval: .milliseconds(100),
+        reason: "Core Audio posts no event when what a process plays becomes audible."
+    )
+
     static let all: [Entry] = [
         metroStart, macCameraGrant, androidLockedRunner, androidMMKV, iOSDeviceOrientation, iOSDeviceSettings,
-        iOSDeviceScreenTree,
+        iOSDeviceScreenTree, iOSSimulatorSoundLevel,
     ]
 
     struct Entry: Sendable {

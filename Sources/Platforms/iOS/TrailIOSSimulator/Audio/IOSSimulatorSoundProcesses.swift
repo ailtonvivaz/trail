@@ -4,8 +4,9 @@ import Foundation
 /// Which of the Mac's processes belong to one booted simulator, and whether one of them is playing.
 /// Reading it needs no permission and records nothing.
 public struct IOSSimulatorSoundProcesses: Sendable {
-    /// VoiceOver keeps its output running while it says nothing.
-    private static let alwaysRunning: Set<String> = ["vot"]
+    /// VoiceOver and `systemsoundserver-simd` keep their output running while they are quiet. The kernel cuts
+    /// a name at 16 characters.
+    private static let alwaysRunning: Set<String> = ["vot", "systemsoundserve"]
 
     private let root: pid_t
 
