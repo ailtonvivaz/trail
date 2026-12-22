@@ -61,22 +61,22 @@ public final class HostMicrophoneCapture: Sendable {
     /// AVFoundation: listing capture devices there can show the system's microphone prompt, which only
     /// an explicit choice of the Mac's microphone may do.
     public static func inputs(excluding excluded: Set<String>) -> [MicrophoneInput] {
-        CoreAudioInputs.devices().compactMap { device in
-            guard CoreAudioInputs.hasInput(device), let uid = CoreAudioInputs.string(device, kAudioDevicePropertyDeviceUID),
+        CoreAudioDevices.devices().compactMap { device in
+            guard CoreAudioDevices.hasInput(device), let uid = CoreAudioDevices.string(device, kAudioDevicePropertyDeviceUID),
                   !excluded.contains(uid) else { return nil }
-            return MicrophoneInput(id: uid, name: CoreAudioInputs.string(device, kAudioObjectPropertyName) ?? uid)
+            return MicrophoneInput(id: uid, name: CoreAudioDevices.string(device, kAudioObjectPropertyName) ?? uid)
         }
     }
 
     /// The input macOS records from by default, by its Core Audio UID (the ID a capture opens).
     public static var defaultInput: String? {
-        CoreAudioInputs.defaultInput().flatMap { CoreAudioInputs.string($0, kAudioDevicePropertyDeviceUID) }
+        CoreAudioDevices.defaultInput().flatMap { CoreAudioDevices.string($0, kAudioDevicePropertyDeviceUID) }
     }
 
     /// Signals each input plugged in or out and each change of the default input.
     public static func inputChanges() -> AsyncStream<Void> {
         let (stream, sink) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let watch = InputWatch { sink.yield() }
+        let watch = HostAudioDeviceWatch { sink.yield() }
         sink.onTermination = { _ in watch.stop() }
         return stream
     }
@@ -204,26 +204,30 @@ extension HostMicrophone {
     }
 }
 
-/// Core Audio listeners on the Mac's device list and default input, removed by `stop()`.
-private final class InputWatch: @unchecked Sendable {
-    private static let selectors = [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice]
+/// Core Audio listeners on the Mac's device list and one of its default devices, removed by `stop()`.
+final class HostAudioDeviceWatch: @unchecked Sendable {
+    private let selectors: [AudioObjectPropertySelector]
     // Set once in init and only read after; Core Audio needs the same block to remove it.
     private let queue = DispatchQueue(label: "trail.microphone.inputs")
     private let listener: AudioObjectPropertyListenerBlock
 
-    init(onChange: @escaping @Sendable () -> Void) {
+    init(
+        defaultDevice: AudioObjectPropertySelector = kAudioHardwarePropertyDefaultInputDevice,
+        onChange: @escaping @Sendable () -> Void
+    ) {
+        selectors = [kAudioHardwarePropertyDevices, defaultDevice]
         listener = { _, _ in onChange() }
-        for selector in Self.selectors {
+        for selector in selectors {
             var address = Self.address(selector)
             let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener)
             if status != noErr {
-                TrailLogger(.media, "microphone").debug("Could not follow the Mac's inputs", ["status": .public(Int(status))])
+                TrailLogger(.media, "microphone").debug("Could not follow the Mac's audio devices", ["status": .public(Int(status))])
             }
         }
     }
 
     func stop() {
-        for selector in Self.selectors {
+        for selector in selectors {
             var address = Self.address(selector)
             AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener)
         }
@@ -236,7 +240,7 @@ private final class InputWatch: @unchecked Sendable {
 
 /// Core Audio reads of the Mac's devices. Reading properties never touches audio, so it never asks
 /// for microphone access.
-private enum CoreAudioInputs {
+enum CoreAudioDevices {
     static func devices() -> [AudioDeviceID] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
@@ -248,9 +252,11 @@ private enum CoreAudioInputs {
         return devices
     }
 
-    static func defaultInput() -> AudioDeviceID? {
+    static func defaultInput() -> AudioDeviceID? { defaultDevice(kAudioHardwarePropertyDefaultInputDevice) }
+
+    static func defaultDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+            mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
         var device = AudioDeviceID(0)
@@ -260,9 +266,11 @@ private enum CoreAudioInputs {
         return device
     }
 
-    static func hasInput(_ device: AudioDeviceID) -> Bool {
+    static func hasInput(_ device: AudioDeviceID) -> Bool { hasStreams(device, kAudioObjectPropertyScopeInput) }
+
+    static func hasStreams(_ device: AudioDeviceID, _ scope: AudioObjectPropertyScope) -> Bool {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain
+            mSelector: kAudioDevicePropertyStreams, mScope: scope, mElement: kAudioObjectPropertyElementMain
         )
         var size: UInt32 = 0
         return AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr && size > 0

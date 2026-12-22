@@ -102,6 +102,32 @@ public actor TrailMicrophoneDriver {
     /// input never counts as using a microphone.
     public static func feedDevice() -> AudioDeviceID? { device(uid: feedUID) }
 
+    /// The output nobody hears, when a driver that also reports what each process plays into it is loaded.
+    static func silentDevice() -> AudioDeviceID? {
+        guard let device = device(uid: silentUID) else { return nil }
+        var address = levelsAddress
+        return AudioObjectHasProperty(device, &address) ? device : nil
+    }
+
+    /// The driver's `tlvl` property (see `TrailMicrophone.c`).
+    private static let levelsAddress = AudioObjectPropertyAddress(
+        mSelector: 0x746C_766C, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
+    )
+
+    /// What each of the Mac's processes plays into the silent output. Reading it needs no permission.
+    static func silentLevels() -> [SilentOutputLevel] {
+        guard let device = silentDevice() else { return [] }
+        var address = levelsAddress
+        var list: Unmanaged<CFPropertyList>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFPropertyList>?>.size)
+        let status = AudioObjectGetPropertyData(device, &address, 0, nil, &size, &list)
+        guard status == noErr, let clients = list?.takeRetainedValue() as? [[String: Double]] else {
+            logger.debug("Could not read the silent output's levels", ["status": .public(Int(status))])
+            return []
+        }
+        return SilentOutputLevel.byProcess(clients)
+    }
+
     private static func device(uid deviceUID: String) -> AudioDeviceID? {
         var uid = deviceUID as CFString
         var device = AudioDeviceID(kAudioObjectUnknown)
