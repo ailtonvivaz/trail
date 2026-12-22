@@ -58,13 +58,13 @@ impl ObservationMemory {
     }
 
     pub fn record_snapshot(&self, snapshot: &PerceptionSnapshot, device_selector: Option<&str>) {
-        self.record(&snapshot.reference, None, device_selector);
+        self.record(&snapshot.reference(), None, device_selector);
     }
 
     /// The screen a synchronization delivered (an action's wait or a wait), when it delivered one.
     pub fn record_synchronization(&self, synchronization: &SynchronizationResult, device_selector: Option<&str>) {
         if let Some(snapshot) = &synchronization.terminal_snapshot {
-            self.record(&snapshot.reference, synchronization.terminal_visual_observation.as_ref(), device_selector);
+            self.record(&snapshot.reference(), synchronization.terminal_visual_observation.as_ref(), device_selector);
         }
     }
 

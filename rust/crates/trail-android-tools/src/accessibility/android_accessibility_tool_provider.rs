@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use trail_android::{AndroidRunningInstance, android_accessibility_key};
+use trail_android::AndroidRunningInstance;
+use trail_android::device_restore::android_accessibility_key;
 use trail_android_runner::{AndroidRunnerAccessibilityNode, AndroidRunnerAccessibilityToolsConnection};
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_device::SafeDiagnostic;

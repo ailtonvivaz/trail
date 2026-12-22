@@ -26,6 +26,7 @@ impl IntegrationsCommand {
     }
 }
 
+#[derive(Debug)]
 pub struct IntegrationsStatusCommand;
 
 impl IntegrationsStatusCommand {

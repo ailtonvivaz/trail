@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use trail_api as api;
-use trail_base::{Buffering, TrailError, TrailErrorCode, TrailResult, event_stream};
+use trail_base::{Buffering, TrailError, TrailErrorCode, event_stream};
 use trail_daemon_application::DaemonApplication;
 use trail_logging::{Area, LogValue, Logger};
 use trail_tools::{HostMicrophoneRecording, MicrophoneSelection};

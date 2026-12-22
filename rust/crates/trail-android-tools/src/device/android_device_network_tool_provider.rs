@@ -53,7 +53,7 @@ impl NetworkToolProvider for AndroidDeviceToolsProvider {
 
 impl AndroidDeviceToolsProvider {
     pub(super) fn network_unsupported_capability(&self) -> ToolCapabilityAvailability {
-        let diagnostic = PhysicalDeviceDiagnostic::PhysicalUnsupported.diagnostic(
+        let diagnostic = PhysicalDeviceDiagnostic::PhysicalUnsupported.diagnostic_with_message(
             NETWORK_UNSUPPORTED_MESSAGE,
             vec![DiagnosticField::new("capability", ToolCapabilityId::Network.as_str())],
         );

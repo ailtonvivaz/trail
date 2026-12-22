@@ -3,8 +3,8 @@ use std::path::Path;
 use async_trait::async_trait;
 use serde::Serialize;
 use trail_args::{Arg, arg_enum, arguments};
-use trail_client::TrailCallConfirmation;
 use trail_client::installation::{current_executable, resolve_daemon_executable};
+use trail_client::{TrailCallConfirmation, modeled_error};
 use trail_client_models::{
     HostReadinessReport, HostReadinessStatus, ObservationPollException, TrailPlatformSetupSnapshot,
     TrailPlatformSetupUnavailable,
@@ -175,7 +175,7 @@ impl TrailRun for DoctorCommand {
                 Ok(setup) => (Some(setup), None),
                 Err(error) => {
                     LOG.debug("The setup state could not be read.", &[("error", LogValue::private(&error))]);
-                    (None, Some(TrailPlatformSetupUnavailable::from(&error)))
+                    (None, Some(TrailPlatformSetupUnavailable::from(&modeled_error(error))))
                 }
             };
             let payload = DoctorPayload { report: &report, setup: setup.as_ref(), setup_unavailable: failure.as_ref() };

@@ -12,7 +12,7 @@ use crate::values::*;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt as _;
 use trail_client::{NetworkBodyDecoder, TrailClientError, TrailClientErrorCode};

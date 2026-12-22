@@ -9,7 +9,7 @@ use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, no_arguments, refuse};
 use crate::values::*;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use trail_client_models::{DeviceDescriptor, DeviceListBrief, DeviceLockState, DevicePowerBrief};
 

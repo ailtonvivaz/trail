@@ -272,12 +272,9 @@ fn network_body_json(
     bytes: &[u8],
     decoded: Option<&NetworkDecodedBody>,
 ) -> Operation<serde_json::Value> {
-    let mut value = encoded(&NetworkBodyReadResult {
-        traffic_id: result.traffic_id.clone(),
-        reference: result.reference.clone(),
-        data: bytes.to_vec(),
-        protocol_version: result.protocol_version.clone(),
-    })?;
+    let mut answered = result.clone();
+    answered.data = bytes.to_vec();
+    let mut value = encoded(&answered)?;
     value["decodedEncodings"] = json!(decoded.map(|body| body.decoded_encodings.as_slice()).unwrap_or_default());
     if let Some(undecoded) = decoded.and_then(|body| body.undecoded_encoding.as_ref()) {
         value["undecodedEncoding"] = json!(undecoded);

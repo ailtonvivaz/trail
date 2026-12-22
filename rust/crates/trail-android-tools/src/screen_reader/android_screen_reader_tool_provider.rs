@@ -132,7 +132,7 @@ async fn require_talkback_on(
     connection: &dyn AndroidScreenReaderConnection,
 ) -> TrailResult<AndroidTalkBackObservation> {
     let observation = connection.talkback_observation_now().await?;
-    ScreenReaderExpectation::On.check(&require_installed(&observation)?)?;
+    ScreenReaderExpectation::On.check(Some(&require_installed(&observation)?))?;
     Ok(observation)
 }
 

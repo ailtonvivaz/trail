@@ -11,7 +11,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 use trail_client::{TrailClientError, TrailClientErrorCode};
-use trail_client_models::{RegionalChangeResult, RegionalChanges, RegionalClock, RegionalTimeMode, RegionalTimeZone};
+use trail_client_models::{
+    RegionalChangeResult, RegionalChanges, RegionalClock, RegionalTimeMode, RegionalTimeZone, Timestamp,
+};
 
 pub(crate) fn get_regional_settings() -> Tool {
     Tool {

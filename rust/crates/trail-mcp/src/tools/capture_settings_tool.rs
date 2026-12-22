@@ -7,6 +7,7 @@ use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, no_arguments, refuse};
 use crate::values::*;
 use serde::Deserialize;
+use serde_json::json;
 use trail_client_models::TrailCaptureSettings;
 
 pub(crate) fn get_capture_settings() -> Tool {

@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use trail_args::{Arg, arguments};
 use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{
-    ElementQuery, ElementWaitCondition, ElementWaitUntil, PerceptionFormat, SynchronizationBrief,
-    SynchronizationMode, SynchronizationTerminal, SynchronizationWaitResult,
+    ElementQuery, ElementWaitCondition, ElementWaitUntil, PerceptionFormat, SynchronizationBrief, SynchronizationMode,
+    SynchronizationTerminal, SynchronizationWaitResult,
 };
 
 use crate::environment::CommandEnvironment;
@@ -131,13 +131,12 @@ async fn run_synchronization_wait(
 ) -> Result<(), CommandFailure> {
     let output = TrailCommandOutput::new(environment);
     let outcome: Operation<SynchronizationTerminal> = async {
-        let timing =
-            timing_values(options.timeout_ms, options.poll_ms, options.quiet_ms).ok_or_else(|| {
-                TrailClientError::new(
-                    TrailClientErrorCode::InvalidArgument,
-                    "Synchronization timing values must be zero or greater.",
-                )
-            })?;
+        let timing = timing_values(options.timeout_ms, options.poll_ms, options.quiet_ms).ok_or_else(|| {
+            TrailClientError::new(
+                TrailClientErrorCode::InvalidArgument,
+                "Synchronization timing values must be zero or greater.",
+            )
+        })?;
         let signal = synchronization_signal(&options.signal)?;
         let policy = completion_policy(mode, signal, options.app.clone(), timing)?;
         let selected = select_device(options.device.as_deref(), environment)?;
@@ -182,7 +181,7 @@ pub(crate) fn element_condition(
             "until",
         ));
     };
-    ElementWaitCondition::new(query, parsed, text)
+    Ok(ElementWaitCondition::new(query, parsed, text)?)
 }
 
 #[async_trait]

@@ -87,7 +87,8 @@ impl LocationToolProvider for AndroidDeviceToolsProvider {
         &self,
         access: &Arc<dyn LocationSessionAccess>,
     ) -> TrailResult<Option<LocationCoordinates>> {
-        self.validate(&ToolSessionContext::of(access)?)?;
+        let context = ToolSessionContext::of(access)?;
+        self.validate(&context)?;
         Ok(None)
     }
 }

@@ -7,8 +7,10 @@ use image::{DynamicImage, RgbaImage};
 use trail_client_models::{ScreenCapture, TrailClientError, TrailClientErrorCode};
 
 use super::{VisualAccessibilitySimulation, decode_png, unreadable};
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ScreenImageResolution {
     /// Longest side 1024 px, JPEG quality 0.75: enough to read the screen at a fraction of the bytes.
     #[default]

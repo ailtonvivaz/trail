@@ -4,8 +4,8 @@
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use trail_api as api;
-use trail_client::stream::{EncodedScreenChunk, ScreenStreamEvent, ScreenStreamGeometry};
 use trail_client::installation::Notice;
+use trail_client::stream::{EncodedScreenChunk, ScreenStreamEvent, ScreenStreamGeometry};
 use trail_client::{Surface, TrailClientError, TrailClientErrorCode, TrailErrorReport};
 use trail_client_models::{SafeDiagnostic, SessionHoldEvent};
 
@@ -234,9 +234,9 @@ fn cadence_data(cadence: StreamCadenceSnapshot) -> Value {
 
 fn chunk_data(chunk: &EncodedScreenChunk, cadence: Option<StreamCadenceSnapshot>) -> Result<Value, TrailClientError> {
     let mut data = json!({
-        "kind": encoded(&chunk.kind)?,
-        "codec": encoded(&chunk.codec)?,
-        "format": encoded(&chunk.format)?,
+        "kind": chunk.kind.as_str(),
+        "codec": chunk.codec.as_str(),
+        "format": chunk.format.as_str(),
         "epoch": chunk.epoch.raw_value,
         "sequence": chunk.sequence,
         "capturedAtMonotonicNanoseconds": chunk.captured_at_monotonic_nanoseconds,
@@ -275,7 +275,7 @@ fn stream_event_data(
         ScreenStreamEvent::Statistics(statistics) => {
             let mut data = json!({
                 "sampledAtMonotonicNanoseconds": statistics.sampled_at_monotonic_nanoseconds,
-                "epoch": statistics.epoch.raw_value,
+                "epoch": statistics.epoch,
                 "producer": encoded(&statistics.producer)?,
                 "subscriber": encoded(&statistics.subscriber)?,
                 "transport": encoded(&statistics.transport)?,
@@ -367,9 +367,9 @@ fn stream_event_text(event: &ScreenStreamEvent, cadence: Option<StreamCadenceSna
             let cadence = cadence.map(|found| format!(" {}", cadence_description(found))).unwrap_or_default();
             format!(
                 "{}: codec={} format={} epoch={} sequence={} timestamp={}ns dimensions={}x{} bytes={}{cadence}.\n",
-                raw(&chunk.kind),
-                raw(&chunk.codec),
-                raw(&chunk.format),
+                chunk.kind.as_str(),
+                chunk.codec.as_str(),
+                chunk.format.as_str(),
                 chunk.epoch.raw_value,
                 chunk.sequence,
                 chunk.captured_at_monotonic_nanoseconds,
@@ -380,7 +380,7 @@ fn stream_event_text(event: &ScreenStreamEvent, cadence: Option<StreamCadenceSna
         }
         ScreenStreamEvent::Companion(chunk) => format!(
             "companion {}: epoch={} sequence={} dimensions={}x{} bytes={}.\n",
-            raw(&chunk.kind),
+            chunk.kind.as_str(),
             chunk.epoch.raw_value,
             chunk.sequence,
             chunk.geometry.width,
@@ -391,7 +391,7 @@ fn stream_event_text(event: &ScreenStreamEvent, cadence: Option<StreamCadenceSna
             let cadence = cadence.map_or_else(|| "cadence=unavailable".to_owned(), cadence_description);
             format!(
                 "Stream statistics: epoch={} sampledAt={}ns captured={} encoded={} coalesced={} dropped={} keyframes={} bytes={} {cadence}.\n",
-                statistics.epoch.raw_value,
+                statistics.epoch,
                 statistics.sampled_at_monotonic_nanoseconds,
                 statistics.producer.captured_frame_count,
                 statistics.producer.encoded_frame_count,
@@ -420,8 +420,7 @@ fn stream_event_text(event: &ScreenStreamEvent, cadence: Option<StreamCadenceSna
             } else {
                 touch.points.iter().map(|point| format!("({:.3},{:.3})@{}ms", point.x, point.y, point.ms)).collect()
             };
-            let duration =
-                touch.duration_milliseconds.map(|found| format!(" duration={found}ms")).unwrap_or_default();
+            let duration = touch.duration_milliseconds.map(|found| format!(" duration={found}ms")).unwrap_or_default();
             let author = touch
                 .author
                 .as_ref()

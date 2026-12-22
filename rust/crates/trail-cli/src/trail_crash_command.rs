@@ -117,7 +117,8 @@ pub(crate) fn crash_summary_text(crash: &CrashSummary) -> String {
     if crash.discovery == CrashDiscovery::History {
         process += "  history";
     }
-    let headline = crash.headline.as_deref().unwrap_or("No message or exception was recorded.");
+    let headline = crash.headline();
+    let headline = headline.as_deref().unwrap_or("No message or exception was recorded.");
     format!("{first}\n{process}\n  {headline}")
 }
 

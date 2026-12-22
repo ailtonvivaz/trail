@@ -294,7 +294,15 @@ pub(crate) fn model_error(source: trail_client_models::TrailClientError) -> Trai
     for detail in source.details {
         error = error.detail(detail.key, detail.value);
     }
+    error.correlation_id = source.correlation_id;
+    error.causes = source.causes.iter().filter_map(|cause| TrailClientErrorCode::from_raw(cause.as_str())).collect();
     error
+}
+
+impl From<trail_client_models::TrailClientError> for TrailClientError {
+    fn from(source: trail_client_models::TrailClientError) -> Self {
+        model_error(source)
+    }
 }
 
 pub(crate) fn new_request_id() -> String {

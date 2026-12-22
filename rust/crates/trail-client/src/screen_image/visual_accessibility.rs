@@ -7,8 +7,10 @@ use trail_client_models::{TrailClientError, TrailClientErrorCode};
 use super::color_matrices::{DEUTAN, PROTAN, TRITAN};
 use super::decode_png;
 use super::delivery::{ScreenImageFormat, encode};
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum VisualAccessibilityMode {
     Normal,
     Blurred,

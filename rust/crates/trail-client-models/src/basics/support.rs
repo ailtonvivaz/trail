@@ -13,15 +13,23 @@ pub trait WireEnum: Copy + 'static {
     fn from_word(word: &str) -> Option<Self>;
 }
 
-impl WireEnum for trail_base::DevicePlatform {
-    fn words() -> Vec<&'static str> {
-        Self::ALL.iter().map(|value| value.as_str()).collect()
-    }
+/// A type with `ALL` and `as_str` as a closed set of words.
+#[macro_export]
+macro_rules! wire_words {
+    ($($name:ty),+ $(,)?) => {
+        $(impl $crate::WireEnum for $name {
+            fn words() -> Vec<&'static str> {
+                <$name>::ALL.iter().map(|value| value.as_str()).collect()
+            }
 
-    fn from_word(word: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|value| value.as_str() == word)
-    }
+            fn from_word(word: &str) -> Option<Self> {
+                <$name>::ALL.iter().copied().find(|value| value.as_str() == word)
+            }
+        })+
+    };
 }
+
+wire_words!(trail_base::DevicePlatform, crate::PermissionKind);
 
 /// A closed set of wire values: `ALL`, `as_str`, `from_raw`, `Display` and serde by the value.
 #[macro_export]

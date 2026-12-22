@@ -3,7 +3,7 @@ use serde_json::Value;
 use trail_api as api;
 use trail_args::{Arg, arg_enum, arguments};
 use trail_client::Refusal;
-use trail_client::{TrailCallConfirmation, TrailClientError, TrailClientErrorCode, TrailClientResult};
+use trail_client::{TrailCallConfirmation, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{
     NormalizedPoint, ScreenReaderCommand, ScreenReaderCommandResult, ScreenReaderCursor, ScreenReaderCursorTarget,
     ScreenReaderReadKind, ScreenReaderReadResult, ScreenReaderSpeechRate, ScreenReaderSpeechRateScale,

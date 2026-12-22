@@ -11,11 +11,7 @@ use trail_remote::{RemoteAccessService, RemoteAccessServiceOptions, RemoteClient
 
 /// `date` moved by `seconds`, either way.
 pub fn adding(date: SystemTime, seconds: f64) -> SystemTime {
-    if seconds >= 0.0 {
-        date + Duration::from_secs_f64(seconds)
-    } else {
-        date - Duration::from_secs_f64(-seconds)
-    }
+    if seconds >= 0.0 { date + Duration::from_secs_f64(seconds) } else { date - Duration::from_secs_f64(-seconds) }
 }
 
 /// The `reason` a refusal carries.

@@ -3,10 +3,9 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use trail_android_runner::{AndroidRunnerScreenReaderEntry, AndroidRunnerScreenReaderFocus};
-use trail_runtime::NormalizedRect;
 use trail_tools::{
     AccessibilityTreePayload, ApplicationAnnouncement, ApplicationAnnouncementKind, ApplicationAnnouncementPriority,
-    ScreenReaderCommandEffect, ScreenReaderCursor, ScreenReaderSpeechMark, ScreenReaderUtterance,
+    NormalizedRect, ScreenReaderCommandEffect, ScreenReaderCursor, ScreenReaderSpeechMark, ScreenReaderUtterance,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -280,7 +280,7 @@ async fn read(context: ToolContext, arguments: Arguments) -> ToolAnswer {
     let result = context.client.read_crash(&crash, detail, wait).await?;
     let summary = &result.summary;
     let mut text = format!("{}: {}, {}", summary.id, summary.kind.as_str(), summary.completeness.as_str());
-    if let Some(headline) = &summary.headline {
+    if let Some(headline) = summary.headline() {
         text += &format!(" — {headline}");
     }
     answer(

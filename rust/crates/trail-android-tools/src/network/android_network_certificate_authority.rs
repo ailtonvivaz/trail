@@ -22,7 +22,6 @@ pub type AndroidCertificateFileNameResolver = Arc<dyn Fn(&str) -> TrailResult<St
 #[derive(Debug, Clone)]
 pub(super) struct CaMutation {
     pub(super) target_directory: &'static str,
-    pub(super) target: String,
     pub(super) mounted_namespaces: Vec<String>,
     pub(super) installed_new_store: bool,
 }
@@ -157,12 +156,8 @@ impl AndroidNetworkDevice {
         let target_directory = store_directory(api_level);
         let target = format!("{target_directory}/{file_name}");
         if self.ca_is_visible_in_zygotes(&target, instance).await? {
-            changes.provisioned = Some(CaMutation {
-                target_directory,
-                target: target.clone(),
-                mounted_namespaces: Vec::new(),
-                installed_new_store: false,
-            });
+            changes.provisioned =
+                Some(CaMutation { target_directory, mounted_namespaces: Vec::new(), installed_new_store: false });
             return Ok(target);
         }
 
@@ -211,12 +206,7 @@ impl AndroidNetworkDevice {
         }
         let mounted_namespaces = std::mem::take(&mut pending.namespaces);
         changes.provisioning = None;
-        changes.provisioned = Some(CaMutation {
-            target_directory,
-            target: target.clone(),
-            mounted_namespaces,
-            installed_new_store: true,
-        });
+        changes.provisioned = Some(CaMutation { target_directory, mounted_namespaces, installed_new_store: true });
         Ok(target)
     }
 

@@ -3,9 +3,9 @@
 //! tool). Raw installer codes never reach this text; they go to the daemon's debug log.
 
 use trail_client_models::{
-    DevicePlatform, TrailPlatformSetupBlock, TrailPlatformSetupDisk, TrailPlatformSetupEntry,
-    TrailPlatformSetupFailureClass, TrailPlatformSetupJob, TrailPlatformSetupOutcome, TrailPlatformSetupPhase,
-    TrailPlatformSetupReason, TrailPlatformSetupSnapshot, TrailPlatformSetupStatus, TrailPlatformSetupStep,
+    DevicePlatform, TrailPlatformSetupBlock, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass,
+    TrailPlatformSetupJob, TrailPlatformSetupOutcome, TrailPlatformSetupPhase, TrailPlatformSetupReason,
+    TrailPlatformSetupSnapshot, TrailPlatformSetupStatus, TrailPlatformSetupStep,
 };
 
 pub(crate) const XCODE_FALLBACK: &str = "You can also get it in Xcode › Settings › Components.";
@@ -44,11 +44,7 @@ pub(crate) fn eta(job: &TrailPlatformSetupJob) -> Option<String> {
         return Some(format!("{minutes} min"));
     }
     let remainder = minutes % 60;
-    Some(if remainder == 0 {
-        format!("{} h", minutes / 60)
-    } else {
-        format!("{} h {remainder} min", minutes / 60)
-    })
+    Some(if remainder == 0 { format!("{} h", minutes / 60) } else { format!("{} h {remainder} min", minutes / 60) })
 }
 
 pub(crate) fn platform_name(platform: DevicePlatform) -> &'static str {
@@ -106,7 +102,7 @@ fn bytes_without_unit_if_shared(done: i64, total: i64) -> String {
 }
 
 /// The state of one platform as a single sentence (no platform name).
-pub(crate) fn state(entry: &TrailPlatformSetupEntry, disk: &TrailPlatformSetupDisk) -> String {
+pub(crate) fn state(entry: &TrailPlatformSetupEntry) -> String {
     if let Some(job) = &entry.job {
         match job.outcome {
             None => return progress(job, Some(entry)),
@@ -143,9 +139,7 @@ fn state_from_status(entry: &TrailPlatformSetupEntry) -> String {
             }
             if parts.is_empty() { "Ready.".to_owned() } else { parts.join(" · ") }
         }
-        TrailPlatformSetupStatus::Unsupported | TrailPlatformSetupStatus::NeedsAction => {
-            reason_text(entry, toolchain)
-        }
+        TrailPlatformSetupStatus::Unsupported | TrailPlatformSetupStatus::NeedsAction => reason_text(entry, toolchain),
     }
 }
 
@@ -217,7 +211,7 @@ pub(crate) fn lines(snapshot: &TrailPlatformSetupSnapshot) -> Vec<String> {
         .platforms
         .iter()
         .map(|entry| {
-            let mut line = format!("{:<8}{}", platform_name(entry.platform), state(entry, &snapshot.disk));
+            let mut line = format!("{:<8}{}", platform_name(entry.platform), state(entry));
             if entry.job.is_none()
                 && let Some(size) = plan_size_text(&entry.plan)
             {
@@ -258,11 +252,7 @@ pub(crate) fn component_lines(entry: &TrailPlatformSetupEntry) -> Vec<String> {
             }
             let facts: Vec<&str> =
                 [&component.version, &component.path].into_iter().filter_map(|fact| fact.as_deref()).collect();
-            if facts.is_empty() {
-                format!("{label}  installed")
-            } else {
-                format!("{label}  {}", facts.join(" · "))
-            }
+            if facts.is_empty() { format!("{label}  installed") } else { format!("{label}  {}", facts.join(" · ")) }
         })
         .collect()
 }
@@ -271,8 +261,7 @@ pub(crate) fn component_lines(entry: &TrailPlatformSetupEntry) -> Vec<String> {
 pub(crate) fn catalog_lines(entry: &TrailPlatformSetupEntry) -> Vec<String> {
     let name = platform_name(entry.platform);
     let Some(catalog) = &entry.catalog else {
-        let disk = TrailPlatformSetupDisk { free_bytes: 0, volume: String::new() };
-        return vec![format!("No {name} catalog yet: {}", state(entry, &disk))];
+        return vec![format!("No {name} catalog yet: {}", state(entry))];
     };
     let mut lines = vec![format!("{name} models (--model):")];
     lines.extend(catalog.models.iter().map(|model| format!("  {}  {}", model.id, model.name)));
@@ -340,10 +329,7 @@ pub(crate) fn finished(job: &TrailPlatformSetupJob, platform: DevicePlatform) ->
 
 /// The `trail observe platformSetup` / `trail setup watch` line.
 pub(crate) fn observe_line(snapshot: &TrailPlatformSetupSnapshot, prefix: &str) -> String {
-    let platforms: Vec<String> = snapshot
-        .platforms
-        .iter()
-        .map(|entry| format!("{}={}", entry.platform.as_str(), state(entry, &snapshot.disk)))
-        .collect();
+    let platforms: Vec<String> =
+        snapshot.platforms.iter().map(|entry| format!("{}={}", entry.platform.as_str(), state(entry))).collect();
     format!("{prefix} {}; free={}", platforms.join("; "), bytes(snapshot.disk.free_bytes))
 }

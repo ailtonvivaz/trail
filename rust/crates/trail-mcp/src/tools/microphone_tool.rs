@@ -7,7 +7,7 @@ use crate::support;
 use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, refuse, structured};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use trail_client_models::{MicrophonePreset, MicrophoneSelection, MicrophoneState};
 
 pub(crate) fn get_microphone() -> Tool {

@@ -43,6 +43,7 @@ pub use remote_access::remote_pairing_coordinator::{
     RemotePairingRequest, RemotePairingSecretKind, RemotePairingSession, RemotePairingState,
 };
 pub use support::dates::{WallClock, system_wall_clock};
+pub use support::tls::crypto_provider;
 pub use trail_remote_pairing::trail_pairing_link_format::{PairingLinkItem, TrailPairingLinkFormat};
 pub use trail_remote_pairing::trail_remote_local_network::{InterfaceAddress, Subnet, TrailRemoteLocalNetwork};
 pub use trail_remote_pairing::trail_remote_pairing_sas::{TrailRemotePairingSAS, TrailRemotePairingSASInputError};

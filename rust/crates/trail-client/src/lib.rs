@@ -72,3 +72,9 @@ pub use screen_image::{
     reduced,
 };
 pub use session_hold::{SessionHold, SessionHoldReleaser};
+
+trail_client_models::wire_words!(
+    installation::TrailCommandLinkAction,
+    screen_image::ScreenImageResolution,
+    screen_image::VisualAccessibilityMode,
+);

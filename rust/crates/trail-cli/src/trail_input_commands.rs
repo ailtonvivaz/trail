@@ -10,7 +10,7 @@ use trail_client_models::{
     ActionBrief, ActionReceipt, ApplicationTarget, CompletionOptions, ElementInputAction, ElementMultiTouch,
     ElementQuery, ElementQuerySource, HardwareButton, InputAction, InputCompletionPolicy, InputDuration, InputKey,
     InputKeyModifier, InputLimits, MultiTouchGesture, NormalizedPoint, PerceptionFormat, PerceptionRole,
-    PhysicalInputAction, ScreenReaderExpectation, SynchronizationMode, SynchronizationSignal,
+    PhysicalInputAction, SynchronizationMode, SynchronizationSignal,
 };
 
 use crate::environment::CommandEnvironment;
@@ -333,7 +333,7 @@ pub(crate) fn completion_policy(
     options.timeout_milliseconds = timeout;
     options.poll_interval_milliseconds = poll;
     options.quiet_window_milliseconds = quiet;
-    InputCompletionPolicy::new(options)
+    Ok(InputCompletionPolicy::new(options)?)
 }
 
 /// `--signal`, shared by input completion and the explicit waits.
@@ -361,20 +361,20 @@ impl ElementSelectorOptions {
         let reference = value.filter(|value| {
             value.strip_prefix("@e").is_some_and(|digits| !digits.is_empty() && digits.chars().all(char::is_numeric))
         });
-        ElementQuery::new(ElementQuerySource {
+        Ok(ElementQuery::new(ElementQuerySource {
             value: if reference.is_some() { None } else { value.map(str::to_owned) },
             label: self.label.clone(),
             accessibility_identifier: self.accessibility_identifier.clone(),
             role,
             index: self.index,
             element_id: reference.map(str::to_owned),
-        })
+        })?)
     }
 }
 
 fn application_target(identifier: Option<&str>) -> TrailClientResult<ApplicationTarget> {
     match identifier {
-        Some(identifier) => ApplicationTarget::identifier(identifier),
+        Some(identifier) => Ok(ApplicationTarget::identifier(identifier)?),
         None => Ok(ApplicationTarget::Foreground),
     }
 }
@@ -401,7 +401,7 @@ fn parse_fingers(value: i64, minimum: i64) -> TrailClientResult<i64> {
 
 fn parse_duration(value: i64, field: &str) -> TrailClientResult<InputDuration> {
     let milliseconds = u64::try_from(value).map_err(|_| invalid_field("Duration must be zero or greater.", field))?;
-    InputDuration::new(milliseconds)
+    Ok(InputDuration::new(milliseconds)?)
 }
 
 /// Where a gesture is aimed: `--at`, or the element the value and selectors name.

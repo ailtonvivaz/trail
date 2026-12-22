@@ -11,6 +11,6 @@ pub mod network_proxy_certificate_authority;
 pub mod network_proxy_event_pump;
 pub mod network_proxy_pipeline;
 pub mod network_proxy_server;
-mod network_raw_tunnel_handler;
+pub(crate) mod network_raw_tunnel_handler;
 pub mod network_traffic_artifact_store;
 pub mod react_native;

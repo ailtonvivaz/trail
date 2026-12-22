@@ -32,7 +32,7 @@ pub struct AndroidAppDataReader {
 }
 
 /// A failure of this computer, not of the device.
-fn read_failure(error: &(dyn std::error::Error + 'static)) -> TrailError {
+fn read_failure<E: std::error::Error + 'static>(error: &E) -> TrailError {
     LOG.debug("Android App Data read failed", &[("cause", LogValue::error(error))]);
     TrailError::new(TrailErrorCode::HostTransportUnavailable, "Could not read Android application data.")
         .retryable(true)

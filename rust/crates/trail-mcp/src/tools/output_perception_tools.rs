@@ -165,7 +165,7 @@ struct ScreenshotArguments {
     device_id: Option<String>,
     vision: Option<VisualAccessibilityMode>,
     level: Option<i64>,
-    resolution: Option<api::ScreenImageResolution>,
+    resolution: Option<ScreenImageResolution>,
 }
 
 #[derive(Serialize)]
@@ -205,7 +205,7 @@ async fn screenshot(context: ToolContext, arguments: ToolArguments) -> ToolAnswe
     let shows = protection.as_ref().map(|protection| protection.capture_shows_protected_screens);
     let simulation = arguments.vision.map(|mode| VisualAccessibilitySimulation::with_level(mode, level));
     let (resolution, format) = match arguments.resolution {
-        Some(api::ScreenImageResolution::Native) => (ScreenImageResolution::Native, ScreenImageFormat::Png),
+        Some(ScreenImageResolution::Native) => (ScreenImageResolution::Native, ScreenImageFormat::Png),
         _ => (ScreenImageResolution::Default, ScreenImageFormat::Jpeg),
     };
     // Decoding and drawing the picture takes long enough to hold up the other calls of the session.

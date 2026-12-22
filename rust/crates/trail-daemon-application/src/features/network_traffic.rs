@@ -602,7 +602,7 @@ impl DaemonNetworkTrafficController {
                 "Network guest rollback failed after traffic start failure",
                 &[
                     ("traffic", LogValue::id(traffic_id)),
-                    ("device", LogValue::public(device_id.as_str())),
+                    ("device", LogValue::public(device_id.clone())),
                     ("error", LogValue::error(&error)),
                 ],
             );
@@ -828,7 +828,7 @@ impl DaemonNetworkTrafficController {
                         "Network guest cleanup failed",
                         &[
                             ("traffic", LogValue::private(traffic.state.traffic_id.as_deref().unwrap_or("unknown"))),
-                            ("device", LogValue::public(traffic.state.device_id.as_str())),
+                            ("device", LogValue::public(traffic.state.device_id.clone())),
                             ("error", LogValue::error(&error)),
                         ],
                     );

@@ -4,6 +4,7 @@ use crate::schema;
 use crate::support;
 use crate::tool::Tool;
 use crate::tool_context::{Handlers, answer, no_arguments};
+use serde_json::json;
 
 pub(crate) fn restart_adb_server() -> Tool {
     Tool {

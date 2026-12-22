@@ -72,7 +72,7 @@ impl ScrollCommand {
         options.max_swipes = self.max_swipes;
         options.timeout_milliseconds = timeout;
         options.expect_screen_reader = expect_screen_reader;
-        ScrollRequest::new(options)
+        Ok(ScrollRequest::new(options)?)
     }
 
     /// The target, or `None` for one page. `--until` and `--text` need a target to talk about.
@@ -102,7 +102,7 @@ impl ScrollCommand {
             None => ElementWaitUntil::Actionable,
         };
         let query = self.selector.query(self.value.as_deref())?;
-        ElementWaitCondition::new(query, until, self.text.clone()).map(Some)
+        Ok(Some(ElementWaitCondition::new(query, until, self.text.clone())?))
     }
 
     fn within(&self) -> TrailClientResult<Option<ElementQuery>> {
@@ -120,14 +120,13 @@ impl ScrollCommand {
             ),
             None => None,
         };
-        ElementQuery::new(ElementQuerySource {
+        Ok(Some(ElementQuery::new(ElementQuerySource {
             value: self.within_value.clone(),
             label: self.within_label.clone(),
             accessibility_identifier: self.within_identifier.clone(),
             role,
             ..ElementQuerySource::default()
-        })
-        .map(Some)
+        })?))
     }
 }
 

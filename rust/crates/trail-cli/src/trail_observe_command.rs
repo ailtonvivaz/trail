@@ -865,7 +865,7 @@ fn crash_message(wire: api::ObserveCrashesEvent, mark: ObserveMark) -> Rendered 
         crash.id,
         crash.kind.as_str(),
         crash.application_id.as_deref().unwrap_or(&crash.process_name),
-        terminal_safe_log_text(crash.headline.as_deref().unwrap_or("No message or exception was recorded."), false)
+        terminal_safe_log_text(crash.headline().as_deref().unwrap_or("No message or exception was recorded."), false)
     );
     Ok((json!({"change": change, "crash": encoded(&crash)?}), text))
 }

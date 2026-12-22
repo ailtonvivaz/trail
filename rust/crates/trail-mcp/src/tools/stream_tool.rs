@@ -4,6 +4,7 @@ use crate::schema;
 use crate::tool::Annotations;
 use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
+use serde_json::json;
 use trail_logging::{Area, LogValue, Logger};
 
 pub(crate) fn probe_stream() -> Tool {

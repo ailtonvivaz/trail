@@ -465,7 +465,7 @@ fn native_snapshot(
     semantic_state: AccessibilitySettingState,
     batch: &ParsedBatch,
 ) -> TrailResult<AndroidAccessibilityNativeSettingSnapshot> {
-    let setting = |namespace: &str, section_name: &str, name: &str| {
+    let setting = |namespace: &str, section_name: &str, name: &str| -> TrailResult<AndroidSettingRestoreOperation> {
         let value = numeric_native_value(required_section(section_name, key, batch)?, key, name)?;
         Ok(AndroidSettingRestoreOperation::Setting { namespace: namespace.to_owned(), name: name.to_owned(), value })
     };

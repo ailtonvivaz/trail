@@ -80,7 +80,7 @@ impl StreamCadenceTracker {
                 self.record_frame(chunk.captured_at_monotonic_nanoseconds);
                 self.snapshot()
             }
-            ScreenStreamEvent::Statistics(statistics) => self.of_epoch(statistics.epoch.raw_value),
+            ScreenStreamEvent::Statistics(statistics) => self.of_epoch(statistics.epoch),
             // The cadence is the lit panel's; a companion panel only draws during a fold, and a
             // touch carries no frame.
             ScreenStreamEvent::Companion(_) | ScreenStreamEvent::Touch(_) | ScreenStreamEvent::Closed(_) => None,
@@ -210,13 +210,9 @@ impl TrailRun for StreamCommand {
         let outcome: Operation = async {
             let duration = validated_stream_duration(self.duration_seconds.unwrap_or(5.0))?;
             let selected = select_device(self.device.as_deref(), environment)?;
-            let mut stream = with_progress(
-                environment,
-                self.json,
-                "Opening stream…",
-                environment.open_screen_stream(&selected),
-            )
-            .await?;
+            let mut stream =
+                with_progress(environment, self.json, "Opening stream…", environment.open_screen_stream(&selected))
+                    .await?;
             let consumption = consume_stream(&mut stream, duration, self.json, environment, &output).await;
             let mut failure = consumption.error;
             if !consumption.close_invoked

@@ -296,7 +296,7 @@ fn certificate(
 }
 
 fn server_config(certificate_der: Vec<u8>, pkcs8: Vec<u8>) -> Option<ServerConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(trail_remote::crypto_provider());
     let mut config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .ok()?

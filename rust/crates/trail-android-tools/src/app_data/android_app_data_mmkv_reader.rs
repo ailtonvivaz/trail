@@ -14,7 +14,8 @@ pub struct AndroidMmkvContent {
 }
 
 /// Why a file is not readable MMKV.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
 pub struct MmkvError(pub &'static str);
 
 struct Decoded {

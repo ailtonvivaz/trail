@@ -7,6 +7,7 @@ use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, structured};
 use crate::toolsets::{self, TrailMcpSessionToolsets};
 use crate::values::*;
+use serde_json::json;
 use trail_logging::{Area, LogValue, Logger};
 
 pub(crate) fn list_capabilities() -> Tool {

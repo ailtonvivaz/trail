@@ -5,8 +5,7 @@ use futures_util::StreamExt;
 use serde::Serialize;
 use trail_args::{Arg, arg_enum, arguments};
 use trail_client::{
-    DaemonStatus, RunningDaemon, TrailCallConfirmation, TrailClientError, TrailClientErrorCode, TrailClientResult,
-    device_use_failure,
+    DaemonStatus, RunningDaemon, TrailClientError, TrailClientErrorCode, TrailClientResult, device_use_failure,
 };
 use trail_client_models::{
     DaemonShutdownResult, DeviceEnvironment, DeviceListBrief, DeviceLockState, DevicePlatform, HostPlatformSetup,
@@ -14,8 +13,12 @@ use trail_client_models::{
     PhysicalDevicePreferences, ReadinessCheck, ReadinessCheckStatus, SessionHoldEvent,
 };
 
+use trail_logging::{Area, LogValue, Logger};
+
 use crate::environment::{CommandEnvironment, CommandSessionHold};
 use crate::*;
+
+static LOG: Logger = Logger::new(Area::Cli, "daemon");
 
 arg_enum! {
     pub enum DeviceWifiOnPlugCommandValue {

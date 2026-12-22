@@ -7,6 +7,7 @@ use crate::support;
 use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
 use serde::Deserialize;
+use serde_json::json;
 use trail_api as api;
 
 pub(crate) fn rotate_device() -> Tool {

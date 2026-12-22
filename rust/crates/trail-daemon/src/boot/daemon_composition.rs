@@ -27,7 +27,10 @@ use trail_daemon_services::{
     DaemonCrashEvidenceProvider, FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration,
     FileKnownDeviceStore, FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController,
 };
-use trail_device::{DeviceState, FileDeviceRestoreLedger, HostDiskSpace, LocalNetworkIntent, WirelessOnPlugPolicy};
+use trail_device::{
+    DeviceDiscoveryProvider, DeviceObservedState, FileDeviceRestoreLedger, HostDiskSpace, LocalNetworkIntent,
+    WirelessOnPlugPolicy,
+};
 use trail_host::paths::{TrailPaths, adb_server_record_file, current_executable, device_owners_directory, user_home};
 use trail_ios::{IosProvider, IosProviderConfiguration};
 use trail_logging::{Area, LogValue, Logger};
@@ -274,7 +277,9 @@ fn android_platform_setup(
                 .ok()?;
             devices
                 .into_iter()
-                .find(|device| matches!(device.observed_state, DeviceState::Started | DeviceState::Transitioning))
+                .find(|device| {
+                    matches!(device.observed_state, DeviceObservedState::Started | DeviceObservedState::Transitioning)
+                })
                 .map(|device| device.device_id.as_str().to_owned())
         }) as futures_util::future::BoxFuture<'static, Option<String>>
     });

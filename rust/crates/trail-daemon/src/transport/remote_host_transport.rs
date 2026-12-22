@@ -51,6 +51,8 @@ pub struct RemoteHostTransportOptions {
     pub clock: SharedClock,
     pub listen_addresses: ListenAddressSource,
     pub network_changes: NetworkChangeSource,
+    /// Whether the listener is announced on the local network (Bonjour).
+    pub announces: bool,
 }
 
 impl RemoteHostTransportOptions {
@@ -63,6 +65,7 @@ impl RemoteHostTransportOptions {
             clock,
             listen_addresses: Arc::new(RemoteListenAddresses::current),
             network_changes: Arc::new(RemoteListenAddresses::network_changes),
+            announces: true,
         }
     }
 }
@@ -338,7 +341,7 @@ impl RemoteHostTransport {
     }
 
     fn advertise(&self, state: &mut ListenerState, blueprint: &Blueprint) {
-        if state.announcement.is_some() {
+        if !self.options.announces || state.announcement.is_some() {
             return;
         }
         let version = ProtocolVersion::CURRENT;

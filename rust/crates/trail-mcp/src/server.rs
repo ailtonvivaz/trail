@@ -33,8 +33,7 @@ use crate::result::{self, CallToolResult, ToolFailure};
 use crate::selection::{DEFAULT_MAXIMUM_CONCURRENT_TOOL_CALLS, TrailMcpToolSelection};
 use crate::skill;
 use crate::state_resources::{self, TrailMcpStateResources};
-use crate::toolsets::{self, HOW_TO_ENABLE, SESSION_TOOLSETS, Toolsets};
-use crate::values::TrailToolset;
+use crate::toolsets::{self, HOW_TO_ENABLE, SESSION_TOOLSETS};
 
 static LOG: Logger = Logger::new(Area::Mcp, "server");
 
