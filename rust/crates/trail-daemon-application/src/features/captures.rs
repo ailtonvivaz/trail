@@ -200,6 +200,7 @@ impl Captures {
         started
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn new_manifest(
         &self,
         id: &str,
@@ -272,7 +273,7 @@ impl Captures {
                 device_id,
                 foldable,
                 application_id,
-                screen.geometry.clone(),
+                screen.geometry,
             )
             .await;
         manifest.image = Some(DaemonCaptureImage { file: DaemonCaptureImage::FILENAME.to_owned() });

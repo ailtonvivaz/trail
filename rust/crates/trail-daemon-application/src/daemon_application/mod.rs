@@ -373,11 +373,13 @@ impl DaemonApplication {
         if self.lifecycle_phase() != DaemonLifecyclePhase::Accepting || self.device_follow().is_some() {
             return;
         }
-        let mut observation = self.runtime.open_device_observation().await;
+        let observation = self.runtime.open_device_observation().await;
         let mut owned = self.runtime.owned_devices();
         let me = self.me.clone();
         let mut latest = observation.initial.clone();
         let follow = OwnedTask::spawn(async move {
+            // The whole subscription: its reader and relays stop when it is dropped.
+            let mut observation = observation;
             let Some(application) = me.upgrade() else { return };
             application.crashes.start_expiry();
             application.tell_features(&latest).await;

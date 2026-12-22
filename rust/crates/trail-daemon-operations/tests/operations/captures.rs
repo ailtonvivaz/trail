@@ -14,11 +14,11 @@ async fn image(daemon: &Daemon) -> Value {
 async fn an_image_is_saved_listed_read_imported_and_deleted() {
     let daemon = Daemon::new();
     let taken = image(&daemon).await;
-    let id = taken["id"].as_str().unwrap().to_owned();
+    let id = taken["captureId"].as_str().unwrap().to_owned();
     assert_eq!(taken["phase"], "ready");
 
     let listed = daemon.json("listCaptures", &json!({ "deviceId": DEVICE, "kind": "image" })).await;
-    assert_eq!(listed["captures"][0]["id"], id.as_str());
+    assert_eq!(listed["captures"][0]["captureId"], id.as_str());
     assert_eq!(daemon.json("listCaptures", &json!({ "kind": "video" })).await["captures"], json!([]));
 
     let read = daemon.json("readCapture", &json!({ "captureId": id })).await;
@@ -34,7 +34,7 @@ async fn an_image_is_saved_listed_read_imported_and_deleted() {
 #[tokio::test]
 async fn an_export_that_needs_to_draw_is_refused_on_a_host_without_a_codec() {
     let daemon = Daemon::new();
-    let id = image(&daemon).await["id"].clone();
+    let id = image(&daemon).await["captureId"].clone();
     let refused = daemon.refusal("exportCapture", &json!({ "captureId": id })).await;
     assert_eq!(refused.code, TrailErrorCode::CapabilityUnavailable);
     assert_eq!(refused.message, "Framed exports need macOS.");
