@@ -280,7 +280,7 @@ public actor SoundOutputController {
             await refreshSupport(deviceID)
             publish(deviceID)
         }
-        for deviceID in started where deviceID.namespace.environment == .simulator && devices[deviceID]?.started != true {
+        for deviceID in started where deviceID.namespace.environment != .physical && devices[deviceID]?.started != true {
             update(deviceID) { $0.started = true }
             await settle(deviceID)
             if devices[deviceID]?.observers.isEmpty == false { listen(deviceID) }

@@ -81,6 +81,15 @@ struct SoundOutputControllerTests {
         #expect(provider.applied == [.original, .silent, .original])
     }
 
+    @Test("Simulators and emulators are routed, a physical device never", arguments: [
+        (DeviceNamespace.iOSSimulator, true), (.androidEmulator, true), (.iOSDevice, false), (.androidDevice, false),
+    ])
+    func whichDevices(namespace: DeviceNamespace, isRouted: Bool) async throws {
+        let device = try DeviceID(namespace: namespace, nativeIdentifier: "device")
+        await controller.devicesObserved(started: [device])
+        #expect(provider.applied == (isRouted ? [.original] : []))
+    }
+
     @Test("Taking the device over returns the sound at once")
     func takeOver() async {
         await controller.devicesObserved(started: [device])

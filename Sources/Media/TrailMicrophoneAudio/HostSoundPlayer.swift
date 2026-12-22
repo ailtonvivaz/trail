@@ -23,13 +23,25 @@ public final class HostSoundPlayer: @unchecked Sendable {
     }
 
     private let output: String?
-    /// Only read and changed on `work`, where the Mac reports played buffers too.
+    private let idleTime: Double
+    private let onPlayed: @Sendable () -> Void
+    /// Only read and changed on `work`.
     private var state = State()
     private let work = DispatchQueue(label: "trail.sound-output.player")
+    /// Where the Mac reports played buffers. Never `work`: closing an output there would wait for reports
+    /// that are waiting for `work`, and the next output would never report any.
+    private let reports = DispatchQueue(label: "trail.sound-output.player.reports")
 
     /// `output` is a Core Audio device UID; nil follows the Mac's current output.
-    public init(output: String?) {
+    public convenience init(output: String?) {
+        self.init(output: output, idleTime: 2, onPlayed: {})
+    }
+
+    /// `idleTime` is how long the output stays open without sound; `onPlayed` hears of each buffer it played.
+    init(output: String?, idleTime: Double, onPlayed: @escaping @Sendable () -> Void) {
         self.output = output
+        self.idleTime = idleTime
+        self.onPlayed = onPlayed
     }
 
     public func play(_ pcm: Data) {
@@ -49,6 +61,11 @@ public final class HostSoundPlayer: @unchecked Sendable {
     private func enqueue(_ pcm: Data) {
         guard !pcm.isEmpty, let queue = openQueue() else { return }
         guard Double(state.waiting) / Double(Self.bytesPerSecond) < Self.maximumLag else { return }
+        if state.running, state.waiting == 0 {
+            // It ran out of sound, and its clock went on: what comes now would count as late and not be heard.
+            AudioQueueStop(queue, true)
+            state.running = false
+        }
         var buffer: AudioQueueBufferRef?
         guard AudioQueueAllocateBuffer(queue, UInt32(pcm.count), &buffer) == noErr, let buffer else { return }
         pcm.copyBytes(to: buffer.pointee.mAudioData.assumingMemoryBound(to: UInt8.self), count: pcm.count)
@@ -67,12 +84,12 @@ public final class HostSoundPlayer: @unchecked Sendable {
         pauseWhenIdle()
     }
 
-    /// Two seconds without sound from the device closes the Mac's output until it plays again.
+    /// A while without sound from the device closes the Mac's output until it plays again.
     private func pauseWhenIdle() {
         let item = DispatchWorkItem { [weak self] in self?.close() }
         state.idle?.cancel()
         state.idle = item
-        work.asyncAfter(deadline: .now() + 2, execute: item)
+        work.asyncAfter(deadline: .now() + idleTime, execute: item)
     }
 
     private func close() {
@@ -92,11 +109,17 @@ public final class HostSoundPlayer: @unchecked Sendable {
         )
         var queue: AudioQueueRef?
         // The block frees each buffer once it was played.
-        let status = AudioQueueNewOutputWithDispatchQueue(&queue, &format, 0, work) { [weak self] queue, buffer in
+        let status = AudioQueueNewOutputWithDispatchQueue(&queue, &format, 0, reports) { [weak self] queue, buffer in
             let played = Int(buffer.pointee.mAudioDataByteSize)
             AudioQueueFreeBuffer(queue, buffer)
-            guard let self else { return }
-            state.waiting = max(0, state.waiting - played)
+            // Only compared.
+            nonisolated(unsafe) let queue = queue
+            self?.work.async { [weak self] in
+                // A closed output's last buffers are not the next one's.
+                guard let self, state.queue == queue else { return }
+                state.waiting = max(0, state.waiting - played)
+                onPlayed()
+            }
         }
         guard status == noErr, let queue else {
             fail(status)
