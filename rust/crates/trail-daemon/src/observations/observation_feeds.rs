@@ -41,7 +41,11 @@ impl<Element: Serialize + Send + 'static> ObservationEncodingSource<Element> {
 }
 
 fn encode<Element: Serialize>(element: &Element) -> Result<Vec<u8>, ObservationFailure> {
-    wire_json(element).map(String::into_bytes).map_err(|error| ObservationFailure::Other(error.to_string()))
+    let encoded = serde_json::to_value(element).and_then(|mut payload| {
+        trail_api::observation_dates::write_as_numbers(&mut payload);
+        wire_json(&payload)
+    });
+    encoded.map(String::into_bytes).map_err(|error| ObservationFailure::Other(error.to_string()))
 }
 
 /// The current value of a state topic, every time it changes.

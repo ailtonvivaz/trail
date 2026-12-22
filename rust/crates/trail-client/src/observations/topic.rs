@@ -71,7 +71,8 @@ impl<V: 'static> TrailObservationTopic<V> {
         F: Fn(W) -> TrailClientResult<V> + Send + Sync + 'static,
     {
         let decode = move |message: &str, key: TrailObservationPayloadKey| {
-            let envelope: Envelope<W> = serde_json::from_str(message).map_err(|_| decoding_error(name))?;
+            let message = trail_api::observation_dates::read_as_texts(message);
+            let envelope: Envelope<W> = serde_json::from_str(&message).map_err(|_| decoding_error(name))?;
             let payload = match key {
                 TrailObservationPayloadKey::Value => envelope.value,
                 TrailObservationPayloadKey::Event => envelope.event,
@@ -96,7 +97,16 @@ impl<V: DeserializeOwned + 'static> TrailObservationTopic<V> {
 impl TrailObservationTopic<Box<serde_json::value::RawValue>> {
     /// A topic whose payload is passed on as the daemon wrote it.
     pub fn raw(name: &'static str, device_id: Option<&str>, parameters: BTreeMap<String, String>) -> Self {
-        Self::mapped(name, device_id, parameters, Ok)
+        let decode = move |message: &str, key: TrailObservationPayloadKey| {
+            let envelope: Envelope<Box<serde_json::value::RawValue>> =
+                serde_json::from_str(message).map_err(|_| decoding_error(name))?;
+            match key {
+                TrailObservationPayloadKey::Value => envelope.value,
+                TrailObservationPayloadKey::Event => envelope.event,
+            }
+            .ok_or_else(|| decoding_error(name))
+        };
+        Self { name, device_id: device_id.map(str::to_owned), parameters, decode: Arc::new(decode) }
     }
 }
 
