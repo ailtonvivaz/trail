@@ -81,7 +81,25 @@ struct ScrollCommand: AsyncParsableCommand {
                 json: options.json,
                 stage: "Scrolling…"
             ) {
-                try await environment.scroll(selected.deviceID, request)
+                do {
+                    return try await environment.scroll(selected.deviceID, request)
+                } catch let error as TrailClientError {
+                    // A direction word can be a real element. Only suggest the flag if lookup failed.
+                    guard error.code == .targetNotFound, request.direction == .auto,
+                          let value = options.value, let page = ScrollDirection(rawValue: value), page != .auto,
+                          options.selector.isEmpty, options.until == nil, options.text == nil else {
+                        throw error
+                    }
+                    throw TrailClientError(
+                        code: error.code,
+                        message: error.message + " The positional argument names an element. "
+                            + "To scroll one page, use `trail scroll --direction \(value)`.",
+                        retryable: error.retryable,
+                        correlationID: error.correlationID,
+                        details: error.details,
+                        causes: error.causes
+                    )
+                }
             }
             try output.result(
                 command: "scroll",
