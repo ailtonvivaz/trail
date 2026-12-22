@@ -44,7 +44,6 @@ struct MirrorInputSurface: ViewModifier {
     /// point off the screen.
     @State private var entryWait: CGPoint?
     @State private var textPump = ScreenTextPump()
-    @State private var quickNav = ScreenReaderQuickNav()
     @FocusState private var mirrorFocused: Bool
 
     func body(content: Content) -> some View {
@@ -56,13 +55,7 @@ struct MirrorInputSurface: ViewModifier {
             // is the affordance, so the system focus ring would only frame the stream.
             .focusEffectDisabled()
             .focused($mirrorFocused)
-            .onKeyPress(phases: .all, action: handleKeyPress)
-            // The releases of the keys held now go to whoever takes the keyboard.
-            .onChange(of: mirrorFocused) { _, _ in quickNav.reset() }
-            // Turned on from the menu, the arrows must reach the mirror without a click on it first.
-            .onChange(of: workspace.screenReader.isQuickNavOn) { _, isOn in
-                if isOn, interactionPolicy.route(.type) == .device { mirrorFocused = true }
-            }
+            .onKeyPress(phases: [.down, .repeat], action: handleKeyPress)
             .gesture(inputGesture)
             .pointerStyle(touchPointerStyle)
             .onContinuousHover { phase in
@@ -366,13 +359,6 @@ struct MirrorInputSurface: ViewModifier {
         else { return .ignored }
         if workspace.refusesKeyInput() { return .handled }
         guard workspace.isReady else { return .ignored }
-        if handleQuickNav(press) { return .handled }
-        guard press.phase != .up else { return .ignored }
-        if press.key == .escape, press.modifiers.isEmpty, workspace.screenReader.takesEscape {
-            // A held key repeats; one press goes back once.
-            if press.phase == .down { workspace.screenReader.perform(.escape) }
-            return .handled
-        }
         guard let input = ScreenKeyboardInputMapper.input(
             key: press.key,
             characters: press.characters,
@@ -409,22 +395,6 @@ struct MirrorInputSurface: ViewModifier {
             return .handled
         }
         return .handled
-    }
-
-    /// Whether Quick Nav took the key; the ones it leaves go to the device's keyboard.
-    private func handleQuickNav(_ press: KeyPress) -> Bool {
-        let reader = workspace.screenReader
-        guard reader.isEnabled, let arrow = ScreenReaderArrow(press.key) else { return false }
-        let outcome = press.phase == .up
-            ? quickNav.released(arrow, isOn: reader.isQuickNavOn)
-            : quickNav.pressed(arrow, modifiers: press.modifiers, isOn: reader.isQuickNavOn)
-        switch outcome {
-        case .passThrough: return false
-        case .taken: break
-        case .toggle: reader.setQuickNav(!reader.isQuickNavOn)
-        case let .run(command): reader.perform(command)
-        }
-        return true
     }
 
     @MainActor

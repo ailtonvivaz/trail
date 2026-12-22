@@ -78,6 +78,7 @@ struct WorkspaceDetailView: View {
         )) {
             ScreenReaderShortcutsSheet(workspace: workspace)
         }
+        .background { ScreenReaderQuickNavKeys(reader: workspace.screenReader) }
     }
 
     private var screenshotExporterPresented: Binding<Bool> {

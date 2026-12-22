@@ -324,10 +324,6 @@ final class ScreenReaderController {
 
     // MARK: Shortcuts
 
-    /// On an iPhone with a keyboard VoiceOver goes back on Escape; the Simulator's VoiceOver does not
-    /// get the key. TalkBack leaves it to the app, as without it.
-    var takesEscape: Bool { isEnabled && state?.reader == .voiceOver }
-
     func setQuickNav(_ on: Bool) {
         isQuickNavOn = on && isEnabled
     }

@@ -98,7 +98,7 @@ public struct ScreenReaderQuickNav: Sendable {
 
     public init() {}
 
-    /// Forgets the held keys: the mirror lost the keyboard and their releases will not arrive.
+    /// Forgets the held keys: the window lost the keyboard and their releases will not arrive.
     public mutating func reset() {
         held.removeAll()
         spent.removeAll()

@@ -51096,19 +51096,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Click the device’s screen first. While Quick Nav is on, the arrow keys control %@ instead of going to the device’s keyboard."
+            "value" : "While Quick Nav is on, the arrow keys control %@ anywhere in the window, except while you type in a text field."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clique antes na tela do dispositivo. Com a Navegação Rápida ativada, as setas controlam o %@ em vez de ir para o teclado do dispositivo."
+            "value" : "Com a Navegação Rápida ativada, as setas controlam o %@ em qualquer parte da janela, exceto ao digitar em um campo de texto."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先点按设备屏幕。打开快速导览后，箭头键会控制%@，而不会发送到设备键盘。"
+            "value" : "打开快速导览后，箭头键会在窗口的任何位置控制%@，在文本栏中输入时除外。"
           }
         }
       }
