@@ -517,7 +517,7 @@ private struct MirrorMultiTouchEventView: NSViewRepresentable {
                 heldDigitKeyCode = nil
             }
             guard event.type == .keyDown, let view, event.window === view.window,
-                  event.modifierFlags.intersection([.command, .control, .option]) == .option,
+                  event.modifierFlags.intersection([.command, .control, .option, .shift]) == .option,
                   let key = event.charactersIgnoringModifiers, let count = Int(key), (2 ... 5).contains(count)
             else { return false }
             if fingers.isDragging || pinch != nil {

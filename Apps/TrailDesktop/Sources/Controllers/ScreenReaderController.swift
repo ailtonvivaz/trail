@@ -30,11 +30,11 @@ struct ScreenReaderSpeechEntry: Identifiable, Hashable, Sendable {
     var interrupted: Bool
 }
 
-/// The device's real screen reader in the inspector: its state, the element under
-/// its cursor, the commands and what it says. The state comes by observation topic while the device is
-/// in use, so its shortcuts work with the tool closed; cursor and speech, while the tool is open: a switch, a command or a touch made anywhere (CLI,
-/// MCP, another Desktop, the device) shows here. Command receipts and the speech topic can deliver
-/// the same phrase. Its mark identifies it within one journal, and a group shares one row.
+/// The device's real screen reader: its state, the element under its cursor, the commands and what it
+/// says. Everything comes by observation topic, so a switch, a command or a touch made anywhere (CLI,
+/// MCP, another Desktop, the device) shows here. The state is followed while the device is in use, so
+/// the shortcuts work with the tool closed; the cursor and the speech, while the tool is open. Command
+/// receipts and the speech topic can deliver the same phrase. Its mark identifies it within one journal, and a group shares one row.
 @MainActor
 @Observable
 final class ScreenReaderController {
@@ -92,7 +92,8 @@ final class ScreenReaderController {
     /// cursor nor the speech changed, so it may not have received the command.
     private(set) var lastCommandHadNoEffect = false
 
-    var isEnabled: Bool { state?.enabled == true }
+    /// On, as read from the device in use: a reading from before it went away does not count.
+    var isEnabled: Bool { availability == .ready && state?.enabled == true }
 
     static let speechLimit = 200
     /// The operation ids the daemon lists under `screenReader` for the two reads this controller follows.
@@ -151,7 +152,7 @@ final class ScreenReaderController {
         isReconfiguringReads = true
         defer { isReconfiguringReads = false }
         var applied = (speech: false, cursor: false)
-        while isEnabled, availability == .ready, applied != (readsSpeech, readsCursor) {
+        while isEnabled, applied != (readsSpeech, readsCursor) {
             applied = (readsSpeech, readsCursor)
             await stopFollowing()
             await startFollowing(revision: lifecycleRevision)
@@ -162,7 +163,7 @@ final class ScreenReaderController {
     func activate() async {
         isShown = true
         await followState()
-        if isEnabled, availability == .ready { await startFollowing(revision: lifecycleRevision) }
+        if isEnabled { await startFollowing(revision: lifecycleRevision) }
     }
 
     /// The tool is hidden: only the state is followed, for the shortcuts.
@@ -173,7 +174,7 @@ final class ScreenReaderController {
         lastCommandHadNoEffect = false
         await stopFollowing()
         // Shown again while the subscriptions ended.
-        if isShown, isEnabled, availability == .ready { await startFollowing(revision: lifecycleRevision) }
+        if isShown, isEnabled { await startFollowing(revision: lifecycleRevision) }
     }
 
     /// The device is in use: follow whether its reader is on.
@@ -384,6 +385,7 @@ final class ScreenReaderController {
         case let .value(.failure(error)):
             // A reading that fails is a fact about the device now; the next reading may bring it back.
             availability = Self.unavailability(error) ?? .failed(PresentationError.map(error))
+            isQuickNavOn = false
             await stopFollowing()
         case let .stale(error):
             Self.logger.debug("screen_reader_state_stale error=\(error: error)")

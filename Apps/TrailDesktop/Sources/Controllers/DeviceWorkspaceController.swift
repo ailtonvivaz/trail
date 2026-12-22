@@ -1316,11 +1316,17 @@ final class DeviceWorkspaceController {
         }
     }
 
-    /// The Screen Reader menu and its keys.
     /// Who drives the device's reader from the keyboard also types on the device: what is typed next goes
     /// there, as after a click on the mirror.
     func giveMirrorKeyboard() { mirrorKeyboardRequests &+= 1 }
 
+    /// A reader command from the menu or the keyboard, refused like any key while someone else holds the device.
+    func performScreenReader(_ command: ScreenReaderCommand) {
+        guard isReady, screenReader.isEnabled, !refusesKeyInput() else { return }
+        screenReader.perform(command)
+    }
+
+    /// The Screen Reader menu and its keys.
     func run(_ shortcut: ScreenReaderShortcut) {
         if shortcut == .shortcutList {
             showsScreenReaderShortcuts = true
@@ -1332,11 +1338,11 @@ final class DeviceWorkspaceController {
             if screenReader.pendingEnabled == true { onScreenReaderShortcutTurnsOn() }
             return
         }
-        guard screenReader.isEnabled, !refusesKeyInput() else { return }
         if let command = shortcut.command {
-            screenReader.perform(command)
+            performScreenReader(command)
             return
         }
+        guard screenReader.isEnabled, !refusesKeyInput() else { return }
         switch shortcut {
         case .speakItem: screenReader.speakItem()
         case .captionPanel: screenReader.captionPanel.map { screenReader.setCaptionPanel(!$0) }

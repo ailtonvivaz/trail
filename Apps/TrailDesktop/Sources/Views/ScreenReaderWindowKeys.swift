@@ -72,8 +72,8 @@ struct ScreenReaderWindowKeys: NSViewRepresentable {
                 return false
             }
             if takesShortcut(event) { return true }
-            guard reader.isEnabled, let arrow = Self.arrow(event) else { return false }
-            guard !(window.firstResponder is NSText) else {
+            guard let arrow = Self.arrow(event) else { return false }
+            guard workspace.isReady, reader.isEnabled, !(window.firstResponder is NSText) else {
                 quickNav.reset()
                 return false
             }
@@ -85,7 +85,7 @@ struct ScreenReaderWindowKeys: NSViewRepresentable {
             case .taken: break
             case .toggle: reader.setQuickNav(!reader.isQuickNavOn)
             case let .run(command):
-                reader.perform(command)
+                workspace.performScreenReader(command)
                 workspace.giveMirrorKeyboard()
             }
             return true

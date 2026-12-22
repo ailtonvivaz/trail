@@ -81,7 +81,7 @@ struct ScreenReaderMenu: View {
             .disabled(!isOn)
             Menu("screen_reader.scroll") {
                 ForEach([ScreenReaderCommand.scrollUp, .scrollDown, .scrollLeft, .scrollRight], id: \.self) { command in
-                    Button { reader?.perform(command) } label: { Text(ScreenReaderCommandRows.title(command)) }
+                    Button { workspace?.performScreenReader(command) } label: { Text(ScreenReaderCommandRows.title(command)) }
                 }
             }
             .disabled(!isOn)
