@@ -6,6 +6,7 @@ use trail_api as api;
 use trail_application::ApplicationLaunchOptions;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_runtime::DaemonApplicationOperation;
+use trail_wire::header_text;
 
 use super::operations;
 use crate::call::Call;
@@ -69,10 +70,10 @@ async fn icon_asset(call: Call) -> OperationResult {
         .into());
     }
     let headers = vec![
-        ("X-Trail-Application-ID", asset.application_id),
-        ("X-Trail-Icon-Revision", asset.revision),
-        ("X-Trail-Asset-SHA256", asset.sha256),
-        ("X-Trail-Asset-Content-Type", asset.media_type.clone()),
+        ("X-Trail-Application-ID", header_text(&asset.application_id)),
+        ("X-Trail-Icon-Revision", header_text(&asset.revision)),
+        ("X-Trail-Asset-SHA256", header_text(&asset.sha256)),
+        ("X-Trail-Asset-Content-Type", header_text(&asset.media_type)),
         ("Content-Length", asset.data.len().to_string()),
     ];
     Ok(OperationReply::bytes(asset.media_type, headers, asset.data))

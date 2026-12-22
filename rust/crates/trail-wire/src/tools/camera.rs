@@ -8,7 +8,7 @@ use trail_tools::{
     CameraTransactionReport, HostCameraCatalog,
 };
 
-use crate::core::{ResponseHeaders, diagnostic, exact_int, metadata};
+use crate::core::{ResponseHeaders, diagnostic, exact_int, header_text, metadata};
 
 /// A closed domain value as the contract's, matched by its wire text.
 fn by_text<T: serde::de::DeserializeOwned>(text: &str) -> TrailResult<T> {
@@ -30,9 +30,9 @@ fn preview_common(
     Ok(vec![
         ("X-Trail-Protocol-Version", version.to_string()),
         ("Cache-Control", "no-store".to_owned()),
-        ("X-Trail-Correlation-ID", correlation_id.to_owned()),
-        ("X-Trail-Device-ID", source.device_id.as_str().to_owned()),
-        ("X-Trail-Session-ID", source.session_id.clone()),
+        ("X-Trail-Correlation-ID", header_text(correlation_id)),
+        ("X-Trail-Device-ID", header_text(source.device_id.as_str())),
+        ("X-Trail-Session-ID", header_text(&source.session_id)),
         ("X-Trail-Session-Generation", generation(source.generation)?.to_string()),
     ])
 }

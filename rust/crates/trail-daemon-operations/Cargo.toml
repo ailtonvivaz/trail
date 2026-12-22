@@ -21,5 +21,10 @@ futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+trail-session = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+tokio.workspace = true
+
 [lints]
 workspace = true

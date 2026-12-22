@@ -22,6 +22,8 @@ tokio.workspace = true
 
 [dev-dependencies]
 trail-base = { workspace = true, features = ["testing"] }
+trail-session = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

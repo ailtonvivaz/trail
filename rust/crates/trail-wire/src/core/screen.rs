@@ -3,6 +3,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use trail_api as api;
 use trail_base::{DeviceEnvironment, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_services::{
@@ -27,6 +28,13 @@ use crate::core::metadata::metadata;
 
 /// The headers of a binary response, in the order the contract lists them.
 pub type ResponseHeaders = Vec<(&'static str, String)>;
+
+const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
+
+/// Text as a response header carries it: percent-encoded, which every client of the contract undoes.
+pub fn header_text(text: &str) -> String {
+    utf8_percent_encode(text, UNRESERVED).to_string()
+}
 
 same_variants!(pub(crate) fn device_environment(DeviceEnvironment) -> api::DeviceEnvironment {
     Simulator, Emulator, Physical,
@@ -132,9 +140,9 @@ pub fn screenshot_headers(
     let viewport = source.geometry.viewport_in_screen_points;
     let mut headers: ResponseHeaders = vec![
         ("X-Trail-Protocol-Version", version.to_string()),
-        ("X-Trail-Correlation-ID", correlation_id.to_owned()),
-        ("X-Trail-Device-ID", source.device_id.as_str().to_owned()),
-        ("X-Trail-Session-ID", source.session_id.clone()),
+        ("X-Trail-Correlation-ID", header_text(correlation_id)),
+        ("X-Trail-Device-ID", header_text(source.device_id.as_str())),
+        ("X-Trail-Session-ID", header_text(&source.session_id)),
         ("X-Trail-Session-Generation", exact_int(source.generation, "generation")?.to_string()),
         (
             "X-Trail-Captured-At-Nanoseconds",
@@ -152,7 +160,7 @@ pub fn screenshot_headers(
     if let Some(orientation) = source.geometry.device_physical_orientation {
         headers.push(("X-Trail-Device-Physical-Orientation", orientation_text(physical_orientation(orientation))?));
     }
-    headers.push(("X-Trail-Content-SHA256", source.sha256.clone()));
+    headers.push(("X-Trail-Content-SHA256", header_text(&source.sha256)));
     Ok(headers)
 }
 
@@ -215,10 +223,10 @@ pub fn device_model_chunk_headers(source: &DaemonDeviceModelChunk, version: api:
     let last = clamped(source.offset + source.data.len() as u64) - 1;
     vec![
         ("X-Trail-Protocol-Version", version.to_string()),
-        ("X-Trail-Device-ID", source.device_id.as_str().to_owned()),
-        ("X-Trail-Asset-SHA256", source.sha256.clone()),
+        ("X-Trail-Device-ID", header_text(source.device_id.as_str())),
+        ("X-Trail-Asset-SHA256", header_text(&source.sha256)),
         ("X-Trail-Asset-Byte-Count", source.byte_count.to_string()),
-        ("Content-Range", format!("bytes {}-{last}/{}", source.offset, source.byte_count)),
+        ("Content-Range", header_text(&format!("bytes {}-{last}/{}", source.offset, source.byte_count))),
         ("Content-Length", source.data.len().to_string()),
     ]
 }
@@ -266,10 +274,10 @@ pub fn device_frame_asset_headers(
     }
     Ok(vec![
         ("X-Trail-Protocol-Version", version.to_string()),
-        ("X-Trail-Device-ID", source.device_id.as_str().to_owned()),
-        ("X-Trail-Frame-Revision", source.revision.clone()),
-        ("X-Trail-Asset-SHA256", source.sha256.clone()),
-        ("X-Trail-Asset-Content-Type", source.content_type.clone()),
+        ("X-Trail-Device-ID", header_text(source.device_id.as_str())),
+        ("X-Trail-Frame-Revision", header_text(&source.revision)),
+        ("X-Trail-Asset-SHA256", header_text(&source.sha256)),
+        ("X-Trail-Asset-Content-Type", header_text(&source.content_type)),
         ("Content-Length", source.data.len().to_string()),
     ])
 }

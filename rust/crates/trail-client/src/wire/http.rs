@@ -11,7 +11,7 @@ use hyper::client::conn::http1::SendRequest;
 use hyper::header::HeaderMap;
 use hyper::{Request, Response, StatusCode, body::Incoming};
 use hyper_util::rt::TokioIo;
-use percent_encoding::utf8_percent_encode;
+use percent_encoding::{percent_decode_str, utf8_percent_encode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use trail_api::ProtocolVersion;
@@ -51,12 +51,15 @@ pub struct BinaryResponse {
 }
 
 impl BinaryResponse {
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(name).and_then(|value| value.to_str().ok())
+    /// A header the contract declares, without the percent-encoding the daemon gives its text. One that does not
+    /// decode is empty, so no caller takes it for a value.
+    pub fn header(&self, name: &str) -> Option<String> {
+        let value = self.headers.get(name)?.to_str().ok()?;
+        Some(percent_decode_str(value).decode_utf8().map(Cow::into_owned).unwrap_or_default())
     }
 
     pub fn content_type(&self) -> Option<&str> {
-        self.header("content-type")
+        self.headers.get("content-type").and_then(|value| value.to_str().ok())
     }
 }
 
