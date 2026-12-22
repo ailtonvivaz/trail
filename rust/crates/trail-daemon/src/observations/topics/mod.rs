@@ -2,10 +2,12 @@
 //! when this daemon has its real source.
 
 mod applications;
+mod captures;
 mod crashes;
 mod device_topic;
 mod devices;
 mod drivers;
+mod location;
 mod pairings;
 mod posture;
 mod screen;
@@ -34,6 +36,9 @@ const VERSION: ProtocolVersion = ProtocolVersion::CURRENT;
 /// Every topic of `application`, in the order `observe.welcome` announces them.
 pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTopicDescriptor> {
     let speech = screen_reader::speech_follower(application);
+    // Recordings keep what the reader says, read by the same follower as the screen reader topics.
+    let recorded = speech.clone();
+    application.share_screen_reader_speech(Arc::new(move |device_id| recorded.utterances(device_id)));
     vec![
         devices::devices(application),
         devices::sessions(application),
@@ -68,6 +73,11 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
         settings::physical_device_preferences(application),
         pairings::adb_local_network_blocked(application),
         pairings::adb_server_restart_offered(application),
+        location::location(application),
+        location::location_trip(application),
+        location::location_trip_path(application),
+        location::location_places(application),
+        captures::captures(application),
     ]
 }
 

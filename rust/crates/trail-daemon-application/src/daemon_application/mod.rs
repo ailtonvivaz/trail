@@ -2,10 +2,12 @@
 
 mod accessibility;
 mod action_batches;
+mod captures;
 mod applications;
 mod camera;
 mod connections;
 mod crashes;
+mod location;
 mod deep_links;
 mod devices;
 mod pairing;
@@ -32,7 +34,7 @@ use trail_daemon_runtime::{
     DaemonDeviceObservationSubscription, DaemonRuntimeService, DaemonSessionObservationSubscription,
 };
 use trail_daemon_services::{
-    DaemonApplicationIconStore, DaemonCaptureSettingsStore, DaemonCrashEvidenceProvider, DaemonDeepLinkStore,
+    CaptureMediaCodec, DaemonApplicationIconStore, DaemonCaptureSettingsStore, DaemonCrashEvidenceProvider, DaemonDeepLinkStore,
     DaemonDeviceFrameStore, DaemonDeviceModelSource, DaemonDeviceModelStore, DaemonQuitSettingsStore,
     DaemonToolsetsStore, FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController,
     UnavailableDeviceModelSource,
@@ -41,6 +43,7 @@ use trail_device::{
     DeviceDiscoverySnapshot, HostReadinessReport, ObservationPollException, SystemAudioPermission,
     SystemAudioRecordingIntent, WirelessOnPlugPolicy,
 };
+use trail_location::LocationGeoService;
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{ScreenReaderState, SessionSnapshot};
 use trail_wire::DaemonHealthSnapshot;
@@ -50,7 +53,9 @@ pub use shutdown::DaemonShutdownResult;
 pub use signals::OBSERVER_CLIENT_INSTANCE_ID;
 
 use crate::features::action_batches::ActionBatches;
+use crate::features::captures::Captures;
 use crate::features::crashes::Crashes;
+use crate::features::location::{Location, UnavailableLocationGeoService};
 use crate::{DaemonFeature, DeviceDriverDirectory, DeviceOccupants};
 use camera::HostCameraGrants;
 use react_native::MetroProcessExits;
@@ -95,6 +100,10 @@ pub struct DaemonApplicationConfiguration {
     pub system_audio: Arc<SystemAudioRecordingIntent>,
     /// What tells the daemon about crashes on each platform; with none, nothing is collected.
     pub crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
+    /// Draws Capture previews and framed exports and reads videos; `None` on a host without it.
+    pub capture_media_codec: Option<Arc<dyn CaptureMediaCodec>>,
+    /// Place search, address lookup and road routing; by default a host with no map resolver.
+    pub location_geo: Arc<dyn LocationGeoService>,
     /// The parts of the daemon that keep devices busy.
     pub features: Vec<Arc<dyn DaemonFeature>>,
     /// Signals beyond the device catalog after which the host readiness may read differently.
@@ -121,6 +130,8 @@ impl DaemonApplicationConfiguration {
             device_model_source: Arc::new(UnavailableDeviceModelSource),
             watch_stream_relay: Arc::new(UnavailableWatchStreamRelay),
             crash_evidence_providers: Vec::new(),
+            capture_media_codec: None,
+            location_geo: Arc::new(UnavailableLocationGeoService),
             features: Vec::new(),
             readiness_changes: Vec::new(),
             poll_exceptions: Vec::new(),
@@ -144,6 +155,8 @@ pub struct DaemonApplication {
     occupants: DeviceOccupants,
     action_batches: Arc<ActionBatches>,
     crashes: Arc<Crashes>,
+    location: Arc<Location>,
+    captures: Arc<Captures>,
     /// Who uses each device (`deviceDrivers` topic and its REST twin).
     device_drivers: Arc<DeviceDriverDirectory>,
     device_frames: DaemonDeviceFrameStore,
@@ -189,6 +202,8 @@ impl DaemonApplication {
             physical_device_preferences,
             system_audio,
             crash_evidence_providers,
+            location_geo,
+            capture_media_codec,
             mut features,
             readiness_changes,
             poll_exceptions,
@@ -198,6 +213,10 @@ impl DaemonApplication {
         features.push(action_batches.clone());
         let crashes = Arc::new(Crashes::new(crash_evidence_providers, &product_data_directory, &runtime));
         features.push(crashes.clone());
+        let location = Arc::new(Location::new(runtime.clone(), location_geo, &product_data_directory));
+        features.push(location.clone());
+        let captures = Arc::new(Captures::new(runtime.clone(), capture_media_codec, &product_data_directory));
+        features.push(captures.clone());
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             device_drivers: DeviceDriverDirectory::new(stream_clock.clone(), runtime.clone()),
@@ -212,6 +231,8 @@ impl DaemonApplication {
             occupants: DeviceOccupants::new(),
             action_batches,
             crashes,
+            location,
+            captures,
             device_frames: DaemonDeviceFrameStore::new(device_frame_cache_directory),
             device_models: DaemonDeviceModelStore::new(device_model_source),
             application_icons: DaemonApplicationIconStore::new(),
@@ -260,6 +281,14 @@ impl DaemonApplication {
     /// What quitting Trail Desktop does (`quit-settings.json`).
     pub fn quit_settings(&self) -> &DaemonQuitSettingsStore {
         &self.quit_settings
+    }
+
+    pub(crate) fn device_frames(&self) -> &DaemonDeviceFrameStore {
+        &self.device_frames
+    }
+
+    pub(crate) fn weak(&self) -> Weak<Self> {
+        self.me.clone()
     }
 
     /// What the person chose for Captures (`capture-settings.json`).

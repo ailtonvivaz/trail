@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod atomic_file;
+pub use atomic_file::write as write_atomically;
 mod daemon_action_batch_controller;
 mod daemon_application_icon_store;
 mod daemon_application_models;

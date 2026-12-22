@@ -10,7 +10,7 @@ static LOG: Logger = Logger::new(Area::Daemon, "state-files");
 
 /// Writes a sibling temporary file and renames it over `path`: a reader sees the old content or
 /// the new, never a part of one.
-pub(crate) fn write(path: &Path, data: &[u8]) -> io::Result<()> {
+pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     swap(path, data, true)
 }
 

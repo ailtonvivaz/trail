@@ -5,6 +5,7 @@ mod action_batch;
 mod app_data;
 mod applications;
 mod camera;
+mod captures;
 mod crashes;
 mod deep_links;
 mod device_control;
@@ -14,6 +15,7 @@ mod input;
 mod network;
 mod pairing;
 mod perception;
+mod location;
 mod posture;
 mod sessions;
 mod settings;
@@ -61,6 +63,7 @@ impl OperationTable {
             app_data::OPERATIONS,
             applications::OPERATIONS,
             camera::OPERATIONS,
+            captures::OPERATIONS,
             crashes::OPERATIONS,
             deep_links::OPERATIONS,
             device_control::OPERATIONS,
@@ -70,6 +73,7 @@ impl OperationTable {
             network::OPERATIONS,
             pairing::OPERATIONS,
             perception::OPERATIONS,
+            location::OPERATIONS,
             posture::OPERATIONS,
             sessions::OPERATIONS,
             settings::OPERATIONS,

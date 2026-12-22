@@ -11,6 +11,7 @@ mod device_driver_directory;
 mod device_driver_presence;
 mod device_occupants;
 mod features;
+pub use features::captures::ScreenReaderSpeechBatches;
 mod platform_signals;
 
 pub use daemon_application::*;
