@@ -31,7 +31,7 @@ fn phone() -> DeviceDescriptor {
 }
 
 struct Rig {
-    service: DaemonRuntimeService,
+    service: Arc<DaemonRuntimeService>,
     simulators: Arc<FakeSessionAdapter>,
 }
 

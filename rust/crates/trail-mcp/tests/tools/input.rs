@@ -71,10 +71,7 @@ fn full_receipt_wire() -> Value {
 
 fn answering(receipt: Value) -> Arc<FakeDaemon> {
     let receipt: ActionReceipt = model(receipt);
-    FakeDaemon::new(Handlers {
-        perform_input: Some(Box::new(move |_| Ok(receipt.clone()))),
-        ..Handlers::default()
-    })
+    FakeDaemon::new(Handlers { perform_input: Some(Box::new(move |_| Ok(receipt.clone()))), ..Handlers::default() })
 }
 
 fn dispatched(device: &str, action: InputAction) -> Invocation {
@@ -298,7 +295,14 @@ async fn a_brief_with_a_wait_carries_the_verdict_and_the_screen_as_lines() {
     assert!(!screen["lines"].as_array().unwrap().is_empty());
     assert!(!screen.contains_key("elements"));
     for dropped in [
-        "actionId", "deviceId", "sessionId", "generation", "sequence", "timing", "metadata", "synchronization",
+        "actionId",
+        "deviceId",
+        "sessionId",
+        "generation",
+        "sequence",
+        "timing",
+        "metadata",
+        "synchronization",
         "baseline",
     ] {
         assert!(!object.contains_key(dropped), "{dropped}");
@@ -437,8 +441,21 @@ async fn clear_refuses_a_text_so_a_value_never_hides_behind_it() {
 #[test]
 fn verb_tools_have_closed_schemas_no_scope_or_kind_and_mutating_annotations() {
     let verbs = [
-        "tap", "double_tap", "long_press", "swipe", "drag", "pinch", "type_text", "fill", "clear_text", "press_key",
-        "press_button", "go_home", "go_back", "open_app_switcher", "shake",
+        "tap",
+        "double_tap",
+        "long_press",
+        "swipe",
+        "drag",
+        "pinch",
+        "type_text",
+        "fill",
+        "clear_text",
+        "press_key",
+        "press_button",
+        "go_home",
+        "go_back",
+        "open_app_switcher",
+        "shake",
     ];
     let published: Vec<String> = trail_mcp::catalog::current()
         .into_iter()

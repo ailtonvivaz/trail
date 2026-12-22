@@ -276,7 +276,7 @@ fn a_timeout_can_identify_an_export_without_exposing_paths_or_arbitrary_text() {
         ("path", "/tmp/private.mp4"),
         ("exportId", "/tmp/private.mp4"),
     ]
-    .map(|(key, value)| TrailErrorDetail { key: key.into(), value: value.into() })
+    .map(|(key, value)| trail_base::TrailErrorDetail::new(key, value))
     .to_vec();
 
     let details = trail_mcp::result::agent_details(&error).unwrap();

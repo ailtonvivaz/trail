@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use serde_json::{Value, json};
-use tokio::sync::Notify;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf};
 use futures_util::StreamExt;
-use trail_client::{ScreenGate, TrailObserved, TrailObservedReading};
-use trail_client::{InputOptions, TrailClientError, TrailClientErrorCode, TrailClientResult};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf};
+use tokio::sync::Notify;
 use trail_api as api;
+use trail_client::{InputOptions, TrailClientError, TrailClientErrorCode, TrailClientResult};
+use trail_client::{ScreenGate, TrailObserved, TrailObservedReading};
 use trail_client_models::*;
 use trail_mcp::client::{Observations, TrailMcpClient};
 use trail_mcp::tool_context::ToolContext;
@@ -125,6 +125,21 @@ pub enum Invocation {
         device_id: String,
         application_id: String,
     },
+    ForgetDevice {
+        device_id: String,
+    },
+    DeleteDevice {
+        device_id: String,
+    },
+    UseDevice {
+        device_id: String,
+    },
+    ReleaseDevice {
+        device_id: String,
+    },
+    TakeOverDevice {
+        device_id: String,
+    },
     Observe(String),
     ElementWait(ElementWait),
     Scroll {
@@ -169,6 +184,18 @@ pub struct Handlers {
     pub application_icon: Script<String, ApplicationIconResult>,
     /// Every operation on an application that answers a receipt.
     pub application_operation: Script<ApplicationOperation, ApplicationOperationReceipt>,
+    pub delete_captures: Script<Vec<String>, CaptureDeleteResult>,
+    pub restart_adb_server: Script<(), ()>,
+    pub forget_device: Script<String, DeviceForgetReceipt>,
+    pub delete_device: Script<String, DeviceDeleteReceipt>,
+    pub use_device: Script<String, DeviceUseReceipt>,
+    pub release_device: Script<String, DeviceUseReleaseReceipt>,
+    pub take_over_device: Script<String, DeviceTakeOverReceipt>,
+    pub write_clipboard: Script<(), ClipboardWriteResult>,
+    pub set_location: Script<(String, f64, f64), LocationMutationResult>,
+    pub validate_scenario: Script<(), TrailScenarioValidation>,
+    /// Takes the device and the Scenario's source.
+    pub start_scenario_run: Script<(String, String), TrailScenarioRunStart>,
     /// What each observation yields, by the label of the subscription.
     pub observe: Option<Box<dyn Fn(&str) -> Observation + Send + Sync>>,
     /// A synchronization wait that never answers; it says when it started and when it was dropped.
@@ -177,6 +204,7 @@ pub struct Handlers {
 
 /// What a synchronization wait asked.
 pub struct WaitRequest {
+    pub device_id: String,
     pub policy: InputCompletionPolicy,
     pub baseline: Option<ObservationReference>,
     pub visual_baseline: Option<VisualObservationReference>,
@@ -208,10 +236,7 @@ impl FakeDaemon {
     }
 }
 
-fn scripted<Arguments, Answer>(
-    script: &Script<Arguments, Answer>,
-    arguments: Arguments,
-) -> TrailClientResult<Answer> {
+fn scripted<Arguments, Answer>(script: &Script<Arguments, Answer>, arguments: Arguments) -> TrailClientResult<Answer> {
     match script {
         Some(script) => script(arguments),
         None => Err(TrailClientError::new(TrailClientErrorCode::Internal, "The test scripted no answer.")),
@@ -282,87 +307,149 @@ impl TrailMcpClient for FakeDaemon {
     }
 
     async fn probe_session(&self, device_id: &str) -> TrailClientResult<SessionProbeResult> {
-        self.record(Invocation::ProbeSession { device_id: device_id.to_owned(), });
+        self.record(Invocation::ProbeSession { device_id: device_id.to_owned() });
         scripted(&self.handlers.probe_session, device_id.to_owned())
     }
 
     async fn start_device(&self, device_id: &str, cold_boot: bool) -> TrailClientResult<DeviceStartReceipt> {
-        self.record(Invocation::StartDevice { device_id: device_id.to_owned(), cold_boot: cold_boot, });
+        self.record(Invocation::StartDevice { device_id: device_id.to_owned(), cold_boot: cold_boot });
         scripted(&self.handlers.start_device, device_id.to_owned())
     }
 
     async fn stop_device(&self, device_id: &str) -> TrailClientResult<DeviceStopReceipt> {
-        self.record(Invocation::StopDevice { device_id: device_id.to_owned(), });
+        self.record(Invocation::StopDevice { device_id: device_id.to_owned() });
         scripted(&self.handlers.stop_device, device_id.to_owned())
     }
 
     async fn restart_device(&self, device_id: &str) -> TrailClientResult<DeviceRestartReceipt> {
-        self.record(Invocation::RestartDevice { device_id: device_id.to_owned(), });
+        self.record(Invocation::RestartDevice { device_id: device_id.to_owned() });
         scripted(&self.handlers.restart_device, device_id.to_owned())
     }
 
     async fn resolve_device_model(&self, device_id: &str) -> TrailClientResult<DeviceModelDescriptor> {
-        self.record(Invocation::ResolveDeviceModel { device_id: device_id.to_owned(), });
+        self.record(Invocation::ResolveDeviceModel { device_id: device_id.to_owned() });
         scripted(&self.handlers.resolve_device_model, device_id.to_owned())
     }
 
     async fn list_applications(&self, device_id: &str) -> TrailClientResult<ApplicationList> {
-        self.record(Invocation::ListApplications { device_id: device_id.to_owned(), });
+        self.record(Invocation::ListApplications { device_id: device_id.to_owned() });
         scripted(&self.handlers.list_applications, device_id.to_owned())
     }
 
     async fn application_context(&self, device_id: &str) -> TrailClientResult<ApplicationContextSnapshot> {
-        self.record(Invocation::ApplicationContext { device_id: device_id.to_owned(), });
+        self.record(Invocation::ApplicationContext { device_id: device_id.to_owned() });
         scripted(&self.handlers.application_context, device_id.to_owned())
     }
 
-    async fn select_application(&self, device_id: &str, application_id: &str) -> TrailClientResult<ApplicationOperationReceipt> {
-        self.record(Invocation::SelectApplication { device_id: device_id.to_owned(), application_id: application_id.to_owned(), });
+    async fn select_application(
+        &self,
+        device_id: &str,
+        application_id: &str,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::SelectApplication {
+            device_id: device_id.to_owned(),
+            application_id: application_id.to_owned(),
+        });
         scripted(&self.handlers.application_operation, ApplicationOperation::Select)
     }
 
-    async fn install_application(&self, device_id: &str, bundle: &Path) -> TrailClientResult<ApplicationOperationReceipt> {
-        self.record(Invocation::InstallApplication { device_id: device_id.to_owned(), bundle: bundle.to_path_buf(), });
+    async fn install_application(
+        &self,
+        device_id: &str,
+        bundle: &Path,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::InstallApplication { device_id: device_id.to_owned(), bundle: bundle.to_path_buf() });
         scripted(&self.handlers.application_operation, ApplicationOperation::Install)
     }
 
-    async fn uninstall_application(&self, device_id: &str, application_id: &str) -> TrailClientResult<ApplicationOperationReceipt> {
-        self.record(Invocation::UninstallApplication { device_id: device_id.to_owned(), application_id: application_id.to_owned(), });
+    async fn uninstall_application(
+        &self,
+        device_id: &str,
+        application_id: &str,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::UninstallApplication {
+            device_id: device_id.to_owned(),
+            application_id: application_id.to_owned(),
+        });
         scripted(&self.handlers.application_operation, ApplicationOperation::Uninstall)
     }
 
-    async fn launch_application(&self, device_id: &str, application_id: Option<&str>, options: &ApplicationLaunchOptions) -> TrailClientResult<ApplicationOperationReceipt> {
-        self.record(Invocation::LaunchApplication { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), options: options.clone(), });
+    async fn launch_application(
+        &self,
+        device_id: &str,
+        application_id: Option<&str>,
+        options: &ApplicationLaunchOptions,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::LaunchApplication {
+            device_id: device_id.to_owned(),
+            application_id: application_id.map(str::to_owned),
+            options: options.clone(),
+        });
         scripted(&self.handlers.application_operation, ApplicationOperation::Launch)
     }
 
-    async fn activate_application(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
-        self.record(Invocation::ActivateApplication { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), });
+    async fn activate_application(
+        &self,
+        device_id: &str,
+        application_id: Option<&str>,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::ActivateApplication {
+            device_id: device_id.to_owned(),
+            application_id: application_id.map(str::to_owned),
+        });
         scripted(&self.handlers.application_operation, ApplicationOperation::Activate)
     }
 
-    async fn terminate_application(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
-        self.record(Invocation::TerminateApplication { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), });
+    async fn terminate_application(
+        &self,
+        device_id: &str,
+        application_id: Option<&str>,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::TerminateApplication {
+            device_id: device_id.to_owned(),
+            application_id: application_id.map(str::to_owned),
+        });
         scripted(&self.handlers.application_operation, ApplicationOperation::Terminate)
     }
 
-    async fn reset_application(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
-        self.record(Invocation::ResetApplication { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), });
+    async fn reset_application(
+        &self,
+        device_id: &str,
+        application_id: Option<&str>,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::ResetApplication {
+            device_id: device_id.to_owned(),
+            application_id: application_id.map(str::to_owned),
+        });
         scripted(&self.handlers.application_operation, ApplicationOperation::Reset)
     }
 
-    async fn clear_application_data(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
-        self.record(Invocation::ClearApplicationData { device_id: device_id.to_owned(), application_id: application_id.map(str::to_owned), });
+    async fn clear_application_data(
+        &self,
+        device_id: &str,
+        application_id: Option<&str>,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
+        self.record(Invocation::ClearApplicationData {
+            device_id: device_id.to_owned(),
+            application_id: application_id.map(str::to_owned),
+        });
         scripted(&self.handlers.application_operation, ApplicationOperation::ClearData)
     }
 
     async fn open_url(&self, device_id: &str, url: &str) -> TrailClientResult<ApplicationOperationReceipt> {
-        self.record(Invocation::OpenUrl { device_id: device_id.to_owned(), url: url.to_owned(), });
+        self.record(Invocation::OpenUrl { device_id: device_id.to_owned(), url: url.to_owned() });
         scripted(&self.handlers.application_operation, ApplicationOperation::OpenUrl)
     }
 
-    async fn application_icon_image(&self, device_id: &str, application_id: &str) -> TrailClientResult<ApplicationIconResult> {
-        self.record(Invocation::ApplicationIconImage { device_id: device_id.to_owned(), application_id: application_id.to_owned(), });
+    async fn application_icon_image(
+        &self,
+        device_id: &str,
+        application_id: &str,
+    ) -> TrailClientResult<ApplicationIconResult> {
+        self.record(Invocation::ApplicationIconImage {
+            device_id: device_id.to_owned(),
+            application_id: application_id.to_owned(),
+        });
         scripted(&self.handlers.application_icon, device_id.to_owned())
     }
 
@@ -398,19 +485,31 @@ impl TrailMcpClient for FakeDaemon {
         self.readings(format!("fold {device_id}"))
     }
 
-    fn observe_screen_reader(&self, device_id: &str) -> Observations<TrailObservedReading<api::ScreenReaderStateResponse>> {
+    fn observe_screen_reader(
+        &self,
+        device_id: &str,
+    ) -> Observations<TrailObservedReading<api::ScreenReaderStateResponse>> {
         self.readings(format!("screenReader {device_id}"))
     }
 
-    fn observe_screen_reader_cursor(&self, device_id: &str) -> Observations<TrailObservedReading<api::ScreenReaderReadResponse>> {
+    fn observe_screen_reader_cursor(
+        &self,
+        device_id: &str,
+    ) -> Observations<TrailObservedReading<api::ScreenReaderReadResponse>> {
         self.readings(format!("cursor {device_id}"))
     }
 
-    fn observe_network_condition(&self, device_id: &str) -> Observations<TrailObservedReading<api::NetworkConditionStateResponse>> {
+    fn observe_network_condition(
+        &self,
+        device_id: &str,
+    ) -> Observations<TrailObservedReading<api::NetworkConditionStateResponse>> {
         self.readings(format!("networkCondition {device_id}"))
     }
 
-    fn observe_host_cameras(&self, device_id: &str) -> Observations<TrailObservedReading<api::HostCameraCatalogResponse>> {
+    fn observe_host_cameras(
+        &self,
+        device_id: &str,
+    ) -> Observations<TrailObservedReading<api::HostCameraCatalogResponse>> {
         self.readings(format!("hostCameras {device_id}"))
     }
 
@@ -422,15 +521,24 @@ impl TrailMcpClient for FakeDaemon {
         self.readings(format!("location {device_id}"))
     }
 
-    fn observe_network_traffic(&self, device_id: &str) -> Observations<TrailObservedReading<api::NetworkTrafficStateResponse>> {
+    fn observe_network_traffic(
+        &self,
+        device_id: &str,
+    ) -> Observations<TrailObservedReading<api::NetworkTrafficStateResponse>> {
         self.readings(format!("networkTraffic {device_id}"))
     }
 
-    fn observe_biometric_enrollment(&self, device_id: &str) -> Observations<TrailObservedReading<api::BiometricEnrollmentResponse>> {
+    fn observe_biometric_enrollment(
+        &self,
+        device_id: &str,
+    ) -> Observations<TrailObservedReading<api::BiometricEnrollmentResponse>> {
         self.readings(format!("biometricEnrollment {device_id}"))
     }
 
-    fn observe_applications(&self, device_id: &str) -> Observations<TrailObservedReading<api::ApplicationListResponse>> {
+    fn observe_applications(
+        &self,
+        device_id: &str,
+    ) -> Observations<TrailObservedReading<api::ApplicationListResponse>> {
         self.readings(format!("applications {device_id}"))
     }
 
@@ -438,15 +546,26 @@ impl TrailMcpClient for FakeDaemon {
         self.readings(format!("regional {device_id}"))
     }
 
-    fn observe_rotation_lock(&self, device_id: &str) -> Observations<TrailObservedReading<api::DeviceRotationLockResponse>> {
+    fn observe_rotation_lock(
+        &self,
+        device_id: &str,
+    ) -> Observations<TrailObservedReading<api::DeviceRotationLockResponse>> {
         self.readings(format!("rotationLock {device_id}"))
     }
 
-    fn observe_app_permissions(&self, device_id: &str, application_id: &str) -> Observations<TrailObservedReading<api::AppPermissionsResponse>> {
+    fn observe_app_permissions(
+        &self,
+        device_id: &str,
+        application_id: &str,
+    ) -> Observations<TrailObservedReading<api::AppPermissionsResponse>> {
         self.readings(format!("permissions {device_id} {application_id}"))
     }
 
-    fn observe_react_native(&self, device_id: &str, application_id: &str) -> Observations<TrailObservedReading<api::ReactNativeStatusResponse>> {
+    fn observe_react_native(
+        &self,
+        device_id: &str,
+        application_id: &str,
+    ) -> Observations<TrailObservedReading<api::ReactNativeStatusResponse>> {
         self.readings(format!("reactNative {device_id} {application_id}"))
     }
 
@@ -512,6 +631,67 @@ impl TrailMcpClient for FakeDaemon {
         })
     }
 
+    async fn forget_device(&self, device_id: &str) -> TrailClientResult<DeviceForgetReceipt> {
+        self.record(Invocation::ForgetDevice { device_id: device_id.to_owned() });
+        scripted(&self.handlers.forget_device, device_id.to_owned())
+    }
+
+    async fn delete_device(&self, device_id: &str) -> TrailClientResult<DeviceDeleteReceipt> {
+        self.record(Invocation::DeleteDevice { device_id: device_id.to_owned() });
+        scripted(&self.handlers.delete_device, device_id.to_owned())
+    }
+
+    async fn use_device(&self, device_id: &str) -> TrailClientResult<DeviceUseReceipt> {
+        self.record(Invocation::UseDevice { device_id: device_id.to_owned() });
+        scripted(&self.handlers.use_device, device_id.to_owned())
+    }
+
+    async fn release_device(&self, device_id: &str) -> TrailClientResult<DeviceUseReleaseReceipt> {
+        self.record(Invocation::ReleaseDevice { device_id: device_id.to_owned() });
+        scripted(&self.handlers.release_device, device_id.to_owned())
+    }
+
+    async fn take_over_device(&self, device_id: &str) -> TrailClientResult<DeviceTakeOverReceipt> {
+        self.record(Invocation::TakeOverDevice { device_id: device_id.to_owned() });
+        scripted(&self.handlers.take_over_device, device_id.to_owned())
+    }
+
+    async fn delete_captures(&self, capture_ids: &[String]) -> TrailClientResult<CaptureDeleteResult> {
+        scripted(&self.handlers.delete_captures, capture_ids.to_vec())
+    }
+
+    async fn restart_adb_server(&self) -> TrailClientResult<()> {
+        scripted(&self.handlers.restart_adb_server, ())
+    }
+
+    async fn write_clipboard(&self, _device_id: &str, _text: &str) -> TrailClientResult<ClipboardWriteResult> {
+        scripted(&self.handlers.write_clipboard, ())
+    }
+
+    async fn set_location(
+        &self,
+        device_id: &str,
+        latitude: f64,
+        longitude: f64,
+        _place: Option<&LocationPlace>,
+    ) -> TrailClientResult<LocationMutationResult> {
+        scripted(&self.handlers.set_location, (device_id.to_owned(), latitude, longitude))
+    }
+
+    async fn validate_scenario(&self, _source: &str, _file_name: &str) -> TrailClientResult<TrailScenarioValidation> {
+        scripted(&self.handlers.validate_scenario, ())
+    }
+
+    async fn start_scenario_run(
+        &self,
+        device_id: &str,
+        source: &str,
+        _file_name: &str,
+        _environment: &BTreeMap<String, String>,
+    ) -> TrailClientResult<TrailScenarioRunStart> {
+        scripted(&self.handlers.start_scenario_run, (device_id.to_owned(), source.to_owned()))
+    }
+
     async fn screen_info(&self, device_id: &str) -> TrailClientResult<ScreenInfo> {
         self.record(Invocation::ScreenInfo { device_id: device_id.to_owned() });
         scripted(&self.handlers.screen_info, device_id.to_owned())
@@ -563,6 +743,7 @@ impl TrailMcpClient for FakeDaemon {
         scripted(
             &self.handlers.wait_for_synchronization,
             WaitRequest {
+                device_id: device_id.to_owned(),
                 policy: policy.clone(),
                 baseline: baseline.cloned(),
                 visual_baseline: visual_baseline.cloned(),
@@ -614,12 +795,7 @@ impl Outcome {
 
     /// The text blocks, joined.
     pub fn text(&self) -> String {
-        self.result["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|content| content["text"].as_str())
-            .collect()
+        self.result["content"].as_array().into_iter().flatten().filter_map(|content| content["text"].as_str()).collect()
     }
 
     /// The payload of a call that must have failed.
@@ -641,9 +817,21 @@ pub struct Server {
     input: WriteHalf<DuplexStream>,
     output: Lines<BufReader<ReadHalf<DuplexStream>>>,
     next_id: u64,
+    person: Option<Person>,
+    /// The answer to `initialize`.
+    pub initialized: Value,
 }
 
+/// Answers an elicitation: takes its `params` and returns its result.
+pub type Person = Box<dyn FnMut(&Value) -> Value + Send>;
+
 impl Server {
+    /// A client that takes elicitation requests and lets `person` answer them.
+    pub async fn eliciting(daemon: Arc<FakeDaemon>, person: Person) -> Self {
+        let context = ToolContext::new(daemon.clone(), None);
+        Self::connect(context, daemon, Some(person)).await
+    }
+
     pub async fn start(daemon: Arc<FakeDaemon>, environment_device_id: Option<&str>) -> Self {
         let context = ToolContext::new(daemon.clone(), environment_device_id.map(str::to_owned));
         Self::over(context, daemon).await
@@ -651,17 +839,29 @@ impl Server {
 
     /// The same, over a context the test prepared.
     pub async fn over(context: ToolContext, daemon: Arc<FakeDaemon>) -> Self {
+        Self::connect(context, daemon, None).await
+    }
+
+    async fn connect(context: ToolContext, daemon: Arc<FakeDaemon>, person: Option<Person>) -> Self {
         let server = TrailMcpServer::new(catalog::definitions(context), Some(daemon), ServerOptions::default());
+        Self::serving(server, person).await
+    }
+
+    /// A client over a server the test built.
+    pub async fn serving(server: TrailMcpServer, person: Option<Person>) -> Self {
         let (client, served) = tokio::io::duplex(4 * 1024 * 1024);
         let (read, write) = tokio::io::split(served);
         tokio::spawn(server.serve(BufReader::new(read), write));
         let (output, input) = tokio::io::split(client);
-        let mut server = Self { input, output: BufReader::new(output).lines(), next_id: 0 };
-        server.request("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {} })).await;
+        let capabilities = if person.is_some() { json!({ "elicitation": {} }) } else { json!({}) };
+        let mut server =
+            Self { input, output: BufReader::new(output).lines(), next_id: 0, person, initialized: Value::Null };
+        let initialize = json!({ "protocolVersion": "2025-06-18", "capabilities": capabilities });
+        server.initialized = server.request("initialize", initialize).await["result"].clone();
         server
     }
 
-    async fn write(&mut self, message: Value) {
+    pub async fn write(&mut self, message: Value) {
         self.input.write_all(format!("{message}\n").as_bytes()).await.unwrap();
     }
 
@@ -690,7 +890,7 @@ impl Server {
         self.receive().await
     }
 
-    async fn request(&mut self, method: &str, params: Value) -> Value {
+    pub async fn request(&mut self, method: &str, params: Value) -> Value {
         self.next_id += 1;
         let message = json!({ "jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params });
         self.write(message).await;
@@ -698,7 +898,12 @@ impl Server {
             loop {
                 let line = self.output.next_line().await.unwrap().expect("the server is writing");
                 let reply: Value = serde_json::from_str(&line).unwrap();
-                if reply["id"] == self.next_id {
+                if reply["method"] == "elicitation/create" {
+                    let person = self.person.as_mut().expect("only an eliciting client is asked");
+                    let result = person(&reply["params"]);
+                    let answer = json!({ "jsonrpc": "2.0", "id": reply["id"], "result": result });
+                    self.input.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
+                } else if reply["id"] == self.next_id {
                     return reply;
                 }
             }
@@ -778,10 +983,9 @@ fn lost() -> TrailClientError {
 /// A reading of the screen gate: `{"unavailable": message}` or the value's wire form.
 fn gate_reading<V: serde::de::DeserializeOwned>(value: &Value) -> TrailObservedReading<V> {
     match value.get("unavailable").and_then(Value::as_str) {
-        Some(message) => TrailObservedReading::Unavailable(TrailClientError::new(
-            TrailClientErrorCode::DeviceNotReady,
-            message,
-        )),
+        Some(message) => {
+            TrailObservedReading::Unavailable(TrailClientError::new(TrailClientErrorCode::DeviceNotReady, message))
+        }
         None => TrailObservedReading::Available(model(value.clone())),
     }
 }
@@ -791,10 +995,12 @@ impl FakeDaemon {
         self.record(Invocation::Observe(label.clone()));
         let script = self.handlers.observe.as_ref();
         script.map_or_else(
-            || Observation::of([Element::Fail(TrailClientError::new(
-                TrailClientErrorCode::Internal,
-                "The test scripted no answer.",
-            ))]),
+            || {
+                Observation::of([Element::Fail(TrailClientError::new(
+                    TrailClientErrorCode::Internal,
+                    "The test scripted no answer.",
+                ))])
+            },
             |script| script(&label),
         )
     }

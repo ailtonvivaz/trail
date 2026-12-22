@@ -120,10 +120,7 @@ fn snapshot() -> PerceptionSnapshot {
 }
 
 fn reading_snapshots() -> Arc<FakeDaemon> {
-    daemon(Handlers {
-        capture_perception_snapshot: Some(Box::new(|_| Ok(snapshot()))),
-        ..Handlers::default()
-    })
+    daemon(Handlers { capture_perception_snapshot: Some(Box::new(|_| Ok(snapshot()))), ..Handlers::default() })
 }
 
 fn target() -> Value {
@@ -183,10 +180,8 @@ fn tap_receipt(synchronization: Option<Value>) -> ActionReceipt {
 async fn action_then_change_starts_from_the_actions_screen() {
     let receipt = tap_receipt(Some(fixtures::full_synchronization_wire(DEVICE, APPLICATION)));
     let expected = receipt.synchronization.as_ref().unwrap().terminal_snapshot.as_ref().unwrap().reference();
-    let daemon = daemon(Handlers {
-        perform_input: Some(Box::new(move |_| Ok(receipt.clone()))),
-        ..Handlers::default()
-    });
+    let daemon =
+        daemon(Handlers { perform_input: Some(Box::new(move |_| Ok(receipt.clone()))), ..Handlers::default() });
     let mut server = Server::start(daemon.clone(), None).await;
     let arguments = json!({
         "deviceId": DEVICE,
@@ -221,10 +216,8 @@ async fn scroll_then_change_starts_from_the_scrolls_screen() {
 #[tokio::test]
 async fn an_action_without_a_wait_stores_nothing() {
     let receipt = tap_receipt(None);
-    let daemon = daemon(Handlers {
-        perform_input: Some(Box::new(move |_| Ok(receipt.clone()))),
-        ..Handlers::default()
-    });
+    let daemon =
+        daemon(Handlers { perform_input: Some(Box::new(move |_| Ok(receipt.clone()))), ..Handlers::default() });
     let mut server = Server::start(daemon.clone(), None).await;
     server.call("tap", json!({ "deviceId": DEVICE, "query": { "label": "Wi-Fi" } })).await.output();
     let refusal = server.call("wait_for_screen_change", change_wait()).await.refusal();

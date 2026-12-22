@@ -347,7 +347,7 @@ async fn a_device_changed_once_while_the_directory_is_busy_still_reaches_its_fee
         );
         configuration.clock = clock.clone();
         configuration.id_generator = Arc::new(FakeIdGenerator::new());
-        let runtime = Arc::new(DaemonRuntimeService::new(configuration).unwrap());
+        let runtime = DaemonRuntimeService::new(configuration).unwrap();
         let source = Arc::new(GatedControl {
             runtime: runtime.clone(),
             busy: busy.clone(),

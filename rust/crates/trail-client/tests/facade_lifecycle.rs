@@ -258,7 +258,8 @@ async fn a_scenario_start_requires_compatible_registry_and_endpoint_versions_eve
                 client.validate_scenario("source", "example").await.unwrap();
             }
             let sent = daemon.received().len();
-            let start = client.start_scenario_run(DEVICE, "source", "example", &Default::default());
+            let options = Default::default();
+            let start = client.start_scenario_run(DEVICE, "source", "example", &options);
             let error = trail_client::TrailCallConfirmation::confirmed(true, start).await.unwrap_err();
             assert_eq!(error.code, Code::ProtocolMismatch);
             assert_eq!(daemon.received().len(), sent);

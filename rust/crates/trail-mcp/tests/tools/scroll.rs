@@ -169,6 +169,8 @@ async fn unknown_keys_a_disappears_condition_and_out_of_range_limits_are_refused
 
 #[test]
 fn is_in_the_basic_toolset_and_offers_the_documented_arguments() {
+    let command = trail_mcp::skill::CLI_COMMANDS.iter().find(|(name, _)| *name == "scroll");
+    assert_eq!(command, Some(&("scroll", "trail scroll")));
     assert!(trail_mcp::TrailToolset::Basic.tool_names().iter().any(|name| *name == "scroll"));
     let properties = tool("scroll").input_schema["properties"].clone();
     let mut names: Vec<&str> = properties.as_object().unwrap().keys().map(String::as_str).collect();
@@ -176,8 +178,15 @@ fn is_in_the_basic_toolset_and_offers_the_documented_arguments() {
     assert_eq!(
         names,
         [
-            "applicationId", "deviceId", "direction", "expectScreenReader", "format", "maxSwipes", "timeoutMs",
-            "until", "within",
+            "applicationId",
+            "deviceId",
+            "direction",
+            "expectScreenReader",
+            "format",
+            "maxSwipes",
+            "timeoutMs",
+            "until",
+            "within",
         ]
     );
     assert_eq!(properties["direction"]["enum"], json!(["auto", "up", "down", "left", "right"]));

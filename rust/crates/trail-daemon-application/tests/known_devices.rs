@@ -38,7 +38,7 @@ fn simulator() -> DeviceDescriptor {
 }
 
 struct Rig {
-    service: DaemonRuntimeService,
+    service: Arc<DaemonRuntimeService>,
     physical: Arc<FakeSessionAdapter>,
 }
 

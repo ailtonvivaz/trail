@@ -6,9 +6,7 @@ use serde_json::{Value, json};
 use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_client_models::*;
 
-use crate::daemon::{
-    FakeDaemon, Handlers, HangingCall, Invocation, Server, WaitRequest, metadata, model, tool,
-};
+use crate::daemon::{FakeDaemon, Handlers, HangingCall, Invocation, Server, WaitRequest, metadata, model, tool};
 use crate::fixtures;
 
 const DEVICE: &str = "ios:simulator-1";
@@ -59,9 +57,7 @@ fn full_result() -> SynchronizationWaitResult {
 fn delivering() -> Arc<FakeDaemon> {
     FakeDaemon::new(Handlers {
         wait_for_synchronization: Some(Box::new(|_| Ok(full_result()))),
-        capture_perception_snapshot: Some(Box::new(|_| {
-            Ok(model(fixtures::full_snapshot_wire(DEVICE, APPLICATION)))
-        })),
+        capture_perception_snapshot: Some(Box::new(|_| Ok(model(fixtures::full_snapshot_wire(DEVICE, APPLICATION))))),
         ..Handlers::default()
     })
 }

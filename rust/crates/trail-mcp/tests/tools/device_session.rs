@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_base::TrailErrorDetail;
+use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_client_models::{
-    DeviceList, DeviceLockState, DeviceModelDescriptor, DeviceListBrief, DevicePowerBrief, DeviceRestartReceipt,
+    DeviceList, DeviceListBrief, DeviceLockState, DeviceModelDescriptor, DevicePowerBrief, DeviceRestartReceipt,
     DeviceStartReceipt, DeviceStopReceipt, SessionList, SessionProbeResult,
 };
 
@@ -140,7 +140,9 @@ fn the_catalog_order_schemas_and_annotations_are_fixed() {
     let devices = tool("list_devices");
     assert!(devices.annotations.read_only_hint);
     assert_eq!(devices.input_schema["additionalProperties"], false);
-    assert!(!devices.input_schema["required"].as_array().is_some_and(|required| required.contains(&json!("operation"))));
+    assert!(
+        !devices.input_schema["required"].as_array().is_some_and(|required| required.contains(&json!("operation")))
+    );
 
     let (start, power) = (tool("start_device"), tool("stop_device"));
     assert!(!start.annotations.destructive_hint);
@@ -280,10 +282,7 @@ async fn get_device_model_returns_only_the_descriptor_and_requires_a_device() {
     assert_eq!(output["format"], "usdz");
     let mut keys: Vec<&str> = output.keys().map(String::as_str).collect();
     keys.sort_unstable();
-    assert_eq!(
-        keys,
-        ["byteCount", "deviceId", "format", "kind", "metadata", "sha256", "sourceRevision", "variants"]
-    );
+    assert_eq!(keys, ["byteCount", "deviceId", "format", "kind", "metadata", "sha256", "sourceRevision", "variants"]);
     // The environment device never stands in for an explicit one.
     server.call("get_device_model", json!({})).await.refusal();
     assert_eq!(daemon.invocations(), [Invocation::ResolveDeviceModel { device_id: "Duo".into() }]);

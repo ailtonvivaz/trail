@@ -44,9 +44,7 @@ fn satisfied(wait: &ElementWait) -> SynchronizationWaitResult {
 fn daemon() -> Arc<FakeDaemon> {
     FakeDaemon::new(Handlers {
         wait_for_element: Some(Box::new(|wait| Ok(satisfied(&wait)))),
-        capture_perception_snapshot: Some(Box::new(|_| {
-            Ok(model(fixtures::full_snapshot_wire(DEVICE, APPLICATION)))
-        })),
+        capture_perception_snapshot: Some(Box::new(|_| Ok(model(fixtures::full_snapshot_wire(DEVICE, APPLICATION))))),
         ..Handlers::default()
     })
 }

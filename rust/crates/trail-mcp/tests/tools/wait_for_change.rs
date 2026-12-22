@@ -91,12 +91,43 @@ fn the_schema_is_closed_bounded_like_the_synchronization_wait_and_read_only() {
     assert_eq!(
         input["properties"]["topic"]["enum"],
         json!([
-            "devices", "sessions", "applicationContext", "permissions", "camera", "microphone", "locationTrip",
-            "locationTripPath", "deviceDrivers", "screenReader", "screenReaderCursor", "networkCondition",
-            "hostCameras", "screenGeometry", "location", "locationPlaces", "deepLinks", "microphonePresets",
-            "appDataSources", "appDataContent", "appDataTable", "perception", "accessibilityTree", "screenGate",
-            "fold", "performance", "simulatorServices", "accessibilitySettings", "reactNative", "networkTraffic",
-            "biometricEnrollment", "captures", "commandLink", "applications", "regional", "rotationLock", "crashes",
+            "devices",
+            "sessions",
+            "applicationContext",
+            "permissions",
+            "camera",
+            "microphone",
+            "locationTrip",
+            "locationTripPath",
+            "deviceDrivers",
+            "screenReader",
+            "screenReaderCursor",
+            "networkCondition",
+            "hostCameras",
+            "screenGeometry",
+            "location",
+            "locationPlaces",
+            "deepLinks",
+            "microphonePresets",
+            "appDataSources",
+            "appDataContent",
+            "appDataTable",
+            "perception",
+            "accessibilityTree",
+            "screenGate",
+            "fold",
+            "performance",
+            "simulatorServices",
+            "accessibilitySettings",
+            "reactNative",
+            "networkTraffic",
+            "biometricEnrollment",
+            "captures",
+            "commandLink",
+            "applications",
+            "regional",
+            "rotationLock",
+            "crashes",
         ])
     );
     assert_eq!(input["required"], json!(["topic"]));
@@ -139,11 +170,7 @@ async fn with_since_revision_it_waits_past_stale_and_old_revisions() {
 #[tokio::test]
 async fn a_lower_revision_after_a_daemon_restart_counts_as_a_change() {
     let daemon = observing(|_| {
-        Observation::of([
-            value(devices(&["ios:one"]), 40),
-            Element::Stale,
-            value(devices(&["ios:one", "ios:two"]), 1),
-        ])
+        Observation::of([value(devices(&["ios:one"]), 40), Element::Stale, value(devices(&["ios:one", "ios:two"]), 1)])
     });
     let mut server = Server::start(daemon, None).await;
     let output = wait(&mut server, json!({ "topic": "devices", "sinceRevision": 40, "timeoutMs": 5_000 })).await;
@@ -190,17 +217,17 @@ async fn application_context_observes_the_selected_device() {
 
 fn permissions(status: &str) -> Value {
     json!({
-        "deviceID": "ios:one",
-        "sessionID": "session-ios:one",
+        "deviceId": "ios:one",
+        "sessionId": "session-ios:one",
         "generation": 1,
-        "bundleID": "com.example.app",
+        "bundleId": "com.example.app",
         "permissions": [{
             "kind": "camera",
             "label": "Camera",
             "status": status,
-            "settableStatuses": ["notDetermined", "denied", "granted"],
+            "settableStatuses": ["not_determined", "denied", "granted"],
             "nativeIdentifiers": ["kTCCServiceCamera"],
-            "impacts": { "notDetermined": "none", "denied": "none", "granted": "none" },
+            "impacts": [{ "status": "denied", "impact": "none" }, { "status": "granted", "impact": "none" }],
         }],
         "metadata": metadata(),
     })
@@ -275,10 +302,7 @@ async fn each_screen_and_tool_topic_waits_on_its_reading_with_its_parameters() {
             "simulatorServices ios:one com.example.app",
         ),
         (json!({ "topic": "accessibilitySettings", "mode": "fast" }), "accessibilitySettings ios:one fast"),
-        (
-            json!({ "topic": "reactNative", "applicationId": "com.example.app" }),
-            "reactNative ios:one com.example.app",
-        ),
+        (json!({ "topic": "reactNative", "applicationId": "com.example.app" }), "reactNative ios:one com.example.app"),
         (json!({ "topic": "networkTraffic" }), "networkTraffic ios:one"),
         (json!({ "topic": "biometricEnrollment" }), "biometricEnrollment ios:one"),
         (json!({ "topic": "applications" }), "applications ios:one"),
@@ -315,16 +339,16 @@ async fn the_screen_gate_carries_three_readings_and_captures_and_the_command_lin
             _ => value(
                 json!({
                     "protectedScreen": {
-                        "deviceID": "ios:one",
-                        "sessionID": "s1",
+                        "deviceId": "ios:one",
+                        "sessionId": "s1",
                         "generation": 1,
                         "captureShowsProtectedScreens": false,
                         "metadata": metadata(),
                     },
                     "deviceLock": { "unavailable": "no Session" },
                     "biometricPrompt": {
-                        "deviceID": "ios:one",
-                        "sessionID": "s1",
+                        "deviceId": "ios:one",
+                        "sessionId": "s1",
                         "generation": 1,
                         "active": true,
                         "modality": "face",

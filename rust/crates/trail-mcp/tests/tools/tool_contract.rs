@@ -1,0 +1,144 @@
+//! What every published tool promises clients, whatever file declares it.
+
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+use trail_mcp::catalog::{self, ALWAYS_LOAD_METADATA_KEY, ALWAYS_LOAD_TOOL_NAMES};
+use trail_mcp::tool_context::{Handlers, ToolContext, ToolSplit, answer};
+
+use crate::daemon::{FakeDaemon, Handlers as Scripts, tool};
+
+/// Tools whose operations include deleting something saved. The input verbs (tap, fill, ...) are
+/// writes, not destructive.
+const DESTRUCTIVE: [&str; 12] = [
+    "erase_app",
+    "run_scenario",
+    "run_batch",
+    "delete_capture",
+    "forget_device",
+    "delete_device",
+    "delete_deep_link",
+    "delete_microphone_preset",
+    "delete_location_place",
+    "reset_permissions",
+    "restore_simulator_services",
+    // revoke forgets a pairing for good.
+    "remove_remote_client",
+];
+
+/// Tools that are destructive for their effect on other clients or on the device, not for deleting
+/// something saved: an operation interrupts every other client of the device or leaves a change on it
+/// that Trail does not restore.
+const INTERRUPTING: [&str; 14] = [
+    "reset_camera_runtime",
+    "release_device",
+    "release_device_control",
+    "take_over_device",
+    "disconnect_device",
+    "restart_adb_server",
+    "stop_device",
+    "cancel_platform_setup",
+    "set_clipboard",
+    "disable_remote_access",
+    "disable_network_sharing",
+    "set_accessibility_settings",
+    "restart_accessibility_service",
+    "set_regional_settings",
+];
+
+#[test]
+fn running_a_scenario_advertises_data_erasure_and_takes_confirm() {
+    let scenario = tool("run_scenario");
+    assert!(scenario.annotations.destructive_hint);
+    assert!(!scenario.annotations.idempotent_hint);
+    assert!(scenario.description.contains("erase_app"));
+    assert!(trail_mcp::confirmation::takes_confirm_argument("run_scenario"));
+}
+
+#[test]
+fn every_tool_acts_on_a_local_device() {
+    for tool in catalog::current() {
+        assert!(!tool.annotations.open_world_hint, "{}", tool.name);
+    }
+}
+
+#[test]
+fn a_read_only_tool_never_deletes_and_only_the_approved_tools_are_destructive() {
+    let tools = catalog::current();
+    for tool in &tools {
+        if tool.annotations.read_only_hint {
+            assert!(!tool.annotations.destructive_hint, "{}", tool.name);
+        }
+    }
+    let destructive: BTreeSet<&str> =
+        tools.iter().filter(|tool| tool.annotations.destructive_hint).map(|tool| tool.name.as_str()).collect();
+    let approved: BTreeSet<&str> = DESTRUCTIVE.into_iter().chain(INTERRUPTING).collect();
+    assert_eq!(destructive, approved);
+}
+
+#[test]
+fn every_reading_tool_is_read_only() {
+    let prefixes = ["get_", "list_", "probe_", "wait_for_"];
+    for tool in catalog::current() {
+        let name = tool.name.as_str();
+        if ["snapshot", "take_screenshot"].contains(&name) || prefixes.iter().any(|prefix| name.starts_with(prefix)) {
+            assert!(tool.annotations.read_only_hint, "{name}");
+        }
+    }
+}
+
+#[test]
+fn descriptions_and_instructions_fit_what_clients_show_the_model() {
+    // A client may cut a description loaded upfront, and the server instructions, at 4,096
+    // characters; the model never sees the rest.
+    for tool in catalog::current() {
+        let length = tool.description.chars().count();
+        assert!(length > 0, "{} has no description", tool.name);
+        assert!(length <= 4_096, "{} description is {length} characters", tool.name);
+    }
+    assert!(trail_mcp::instructions::INSTRUCTIONS.chars().count() <= 4_096);
+}
+
+#[test]
+fn only_the_core_loop_tools_ask_to_be_loaded_upfront() {
+    for tool in catalog::current() {
+        let always = tool.meta.as_ref().and_then(|meta| meta.get(ALWAYS_LOAD_METADATA_KEY));
+        let expected = ALWAYS_LOAD_TOOL_NAMES.contains(&tool.name.as_str()).then_some(Value::Bool(true));
+        assert_eq!(always, expected.as_ref(), "{}", tool.name);
+    }
+}
+
+#[tokio::test]
+async fn a_single_operation_split_fills_the_operation_and_others_reject_what_they_do_not_own() {
+    let context = ToolContext::new(FakeDaemon::new(Scripts::default()), None);
+    let mut handlers = Handlers::new(context);
+    let splits: [(&'static str, &'static [&'static str]); 2] =
+        [("trail_sample_info", &["read"]), ("trail_sample", &["write", "erase"])];
+    for (name, operations) in splits {
+        handlers.split(name, ToolSplit::of(operations), |_, arguments| async move {
+            answer(arguments["operation"].as_str().unwrap(), &json!({}))
+        });
+    }
+    let published = |name: &str| {
+        let mut published = tool("snapshot");
+        published.name = name.to_owned();
+        published
+    };
+    let info = handlers.take(&published("trail_sample_info"));
+    let change = handlers.take(&published("trail_sample"));
+
+    let filled = info.call(serde_json::Map::new()).await.unwrap();
+    assert_eq!(serde_json::to_value(&filled.content).unwrap(), json!([{ "type": "text", "text": "read" }]));
+
+    for (handler, operation, message) in [
+        (change, "read", "trail_sample operation must be one of: write, erase."),
+        (info, "erase", "trail_sample_info operation must be one of: read."),
+    ] {
+        let mut arguments = serde_json::Map::new();
+        arguments.insert("operation".into(), operation.into());
+        match handler.call(arguments).await {
+            Err(trail_mcp::result::ToolFailure::Arguments(error)) => assert_eq!(error.message, message),
+            other => panic!("expected a refusal: {other:?}"),
+        }
+    }
+}

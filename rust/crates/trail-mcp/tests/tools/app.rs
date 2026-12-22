@@ -14,7 +14,14 @@ const CANONICAL: &str = "ios-simulator:7639d677-0000-4000-8000-000000000001";
 const APPLICATION: &str = "com.example.Sample";
 const OTHER: &str = "com.example.Other";
 const NAMES: [&str; 9] = [
-    "list_apps", "get_app", "launch_app", "terminate_app", "install_app", "open_url", "select_app", "erase_app",
+    "list_apps",
+    "get_app",
+    "launch_app",
+    "terminate_app",
+    "install_app",
+    "open_url",
+    "select_app",
+    "erase_app",
     "export_app",
 ];
 
@@ -265,7 +272,8 @@ async fn the_brief_receipt_is_operation_app_and_completed() {
 #[tokio::test]
 async fn erase_operations_answer_the_whole_receipt() {
     let mut server = Server::start(daemon(), Some(ENVIRONMENT)).await;
-    for (operation, expected) in [("uninstall", ApplicationOperation::Uninstall), ("reset", ApplicationOperation::Reset)]
+    for (operation, expected) in
+        [("uninstall", ApplicationOperation::Uninstall), ("reset", ApplicationOperation::Reset)]
     {
         let arguments = json!({ "operation": operation, "applicationId": APPLICATION, "confirm": true });
         let result = server.call("erase_app", arguments).await;
@@ -348,7 +356,8 @@ fn application_tools_advertise_closed_schemas() {
     for name in NAMES {
         let tool = tool(name);
         assert_eq!(tool.input_schema["$schema"], trail_mcp::schema::DIALECT, "{name}");
-        let branches = tool.input_schema["oneOf"].as_array().cloned().unwrap_or_else(|| vec![tool.input_schema.clone()]);
+        let branches =
+            tool.input_schema["oneOf"].as_array().cloned().unwrap_or_else(|| vec![tool.input_schema.clone()]);
         assert!(branches.iter().all(|branch| branch["additionalProperties"] == false), "{name}");
         let output = tool.output_schema.unwrap();
         assert_eq!(output["$schema"], trail_mcp::schema::DIALECT, "{name}");
@@ -389,4 +398,14 @@ fn info_with_data_access_and_distribution_conforms() {
     assert_eq!(output["dataAccess"], "documents");
     assert_eq!(output["distribution"], "adHoc");
     assert_eq!(crate::schema::violations(&output, &schema), Vec::<String>::new());
+}
+
+#[test]
+fn only_the_default_device_binds_to_the_clients_session() {
+    let select =
+        |explicit, client| trail_client::session_device_selector(explicit, None, Some(client), "deviceId").unwrap();
+    assert_eq!(select(None, "first"), "@session:first:@started");
+    assert_ne!(select(None, "second"), select(None, "first"));
+    assert_eq!(select(Some("B"), "first"), "B");
+    assert_eq!(select(None, "first"), "@session:first:@started");
 }

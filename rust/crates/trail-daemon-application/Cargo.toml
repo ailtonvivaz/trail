@@ -36,6 +36,7 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+trail-api.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 trail-session = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

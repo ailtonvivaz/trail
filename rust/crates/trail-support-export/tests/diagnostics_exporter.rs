@@ -165,7 +165,8 @@ impl Fixture {
             }
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).unwrap();
-            files.insert(format!("/{}", entry.name()), String::from_utf8(bytes).unwrap_or_default());
+            let name = entry.name().unwrap().into_owned();
+            files.insert(format!("/{name}"), String::from_utf8(bytes).unwrap_or_default());
         }
         files
     }

@@ -62,9 +62,12 @@ impl CrashEvidenceProvider<PassiveSessionAccess> for SessionBoundProvider {
         let _ = self.moments.send(Moment::Watched(session_of(target)));
         let (source, events) = event_stream::<TrailResult<CrashEvidence>>(Buffering::Unbounded);
         let moments = self.moments.clone();
-        Ok(CrashEvidenceSubscription::new(events, move || async move {
-            source.finish();
-            let _ = moments.send(Moment::Closed);
+        Ok(CrashEvidenceSubscription::new(events, move || {
+            let (source, moments) = (source.clone(), moments.clone());
+            async move {
+                source.finish();
+                let _ = moments.send(Moment::Closed);
+            }
         }))
     }
 

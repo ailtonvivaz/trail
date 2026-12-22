@@ -3,8 +3,10 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use trail_base::TrailErrorDetail;
 use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_client_models::*;
+use trail_mcp::result::ToolFailure;
 use trail_mcp::tool_context::ToolContext;
 
 use crate::daemon::{FakeDaemon, Handlers, Invocation, Server, model};
@@ -35,10 +37,8 @@ async fn server(daemon: Arc<FakeDaemon>, variables: &'static [(&'static str, &'s
 
 #[tokio::test]
 async fn steps_go_through_as_written_with_only_the_variables_they_name() {
-    let daemon = FakeDaemon::new(Handlers {
-        run_action_batch: Some(Box::new(|_| Ok(batch_result()))),
-        ..Handlers::default()
-    });
+    let daemon =
+        FakeDaemon::new(Handlers { run_action_batch: Some(Box::new(|_| Ok(batch_result()))), ..Handlers::default() });
     let mut server = server(
         daemon.clone(),
         &[("TRAIL_VAR_PASSWORD", "hunter2"), ("TRAIL_VAR_UNUSED", "x"), ("GITHUB_TOKEN", "never-read")],
@@ -62,9 +62,7 @@ async fn steps_go_through_as_written_with_only_the_variables_they_name() {
 #[tokio::test]
 async fn get_batch_without_an_id_reads_the_batch_started_last_even_a_cancelled_one() {
     let daemon = FakeDaemon::new(Handlers {
-        run_action_batch: Some(Box::new(|_| {
-            Err(TrailClientError::new(TrailClientErrorCode::Cancelled, "cancelled"))
-        })),
+        run_action_batch: Some(Box::new(|_| Err(TrailClientError::new(TrailClientErrorCode::Cancelled, "cancelled")))),
         read_action_batch: Some(Box::new(|_| {
             Ok(model(json!({ "result": serde_json::to_value(batch_result()).unwrap(), "steps": [] })))
         })),
@@ -92,10 +90,26 @@ async fn a_name_without_a_value_is_refused_before_the_daemon_hears_of_the_batch(
     let daemon = FakeDaemon::new(Handlers::default());
     let mut server = server(daemon.clone(), &[("PASSWORD", "hunter2")]).await;
     let steps = json!([{ "type_text": { "text": "${PASSWORD}" } }]);
-    let error = server.call("run_batch", json!({ "steps": steps })).await.error();
+    let error = server.call("run_batch", json!({ "steps": steps.clone() })).await.error();
     assert_eq!(error["code"], "invalid_argument");
     assert_eq!(error["details"], json!({ "variable": "PASSWORD" }));
     assert_eq!(daemon.invocations(), []);
+
+    // The handler's own error carries the words; the server publishes only its safe payload.
+    let mut context = ToolContext::new(daemon.clone(), Some(DEVICE.to_owned()));
+    context.environment = Arc::new(|name| (name == "PASSWORD").then(|| "hunter2".to_owned()));
+    let definition = trail_mcp::catalog::definitions(context)
+        .into_iter()
+        .find(|definition| definition.tool.name == "run_batch")
+        .unwrap();
+    let mut arguments = serde_json::Map::new();
+    arguments.insert("steps".into(), steps);
+    let Err(ToolFailure::Client(failed)) = definition.handler.call(arguments).await else {
+        panic!("the batch was not refused");
+    };
+    assert_eq!(failed.code, TrailClientErrorCode::InvalidArgument);
+    assert_eq!(failed.message, "No value for ${PASSWORD}. Set TRAIL_VAR_PASSWORD in the environment.");
+    assert_eq!(failed.details, [TrailErrorDetail::new("variable", "PASSWORD")]);
 }
 
 fn asserting(passed: bool) -> Arc<FakeDaemon> {

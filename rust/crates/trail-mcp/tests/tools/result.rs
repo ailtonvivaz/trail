@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use serde_json::{Value, json};
-use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_base::TrailErrorDetail;
+use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_logging::{LogDestination, LogEntry, LogLevel, LogSink};
 use trail_mcp::arguments::TrailMcpArgumentError;
 use trail_mcp::result::{
@@ -53,10 +53,8 @@ fn an_image_result_carries_the_png_once_outside_the_structure() {
     let result =
         result::image("Captured.", &png, "image/png", json!({ "value": "metadata-only" }), Vec::new()).unwrap();
     assert_eq!(result.structured_content, Some(json!({ "value": "metadata-only" })));
-    let image = Content::Image {
-        data: base64::engine::general_purpose::STANDARD.encode(png),
-        mime_type: "image/png".into(),
-    };
+    let image =
+        Content::Image { data: base64::engine::general_purpose::STANDARD.encode(png), mime_type: "image/png".into() };
     assert_eq!(result.content.iter().filter(|content| **content == image).count(), 1);
 }
 
