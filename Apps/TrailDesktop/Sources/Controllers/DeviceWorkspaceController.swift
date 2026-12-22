@@ -58,6 +58,8 @@ final class DeviceWorkspaceController {
     /// The Desktop asks before restarting: open apps close and a locked Android asks for its PIN.
     /// The CLI and MCP restart directly.
     private(set) var restartDeviceConfirmationRequested = false
+    /// The person turned the reader on away from its tool: by its shortcut or the Device menu.
+    @ObservationIgnored var onScreenReaderShortcutTurnsOn: () -> Void = {}
     /// The sheet that lists the screen reader's keyboard shortcuts.
     var showsScreenReaderShortcuts = false
     /// The restart began under a live mirror (a device that restarts inside its Session): the
@@ -1321,6 +1323,7 @@ final class DeviceWorkspaceController {
         guard isReady else { return }
         if shortcut == .toggle {
             screenReader.setEnabled(!screenReader.isEnabled)
+            if screenReader.pendingEnabled == true { onScreenReaderShortcutTurnsOn() }
             return
         }
         guard screenReader.isEnabled, !refusesKeyInput() else { return }

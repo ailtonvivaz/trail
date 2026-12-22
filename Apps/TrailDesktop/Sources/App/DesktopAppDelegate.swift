@@ -40,6 +40,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         _ = capturesWindow
         state.openScenarioFile = { [weak self] url, deviceID in self?.scenarioWindows.open(url, deviceID: deviceID) }
         state.openScenarioRun = { [weak self] run in self?.scenarioWindows.open(run) }
+        state.selectScreenReaderTool = { [navigation] in navigation.select(.screenReader) }
         let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         state.applyLaunchDeviceSelection(arguments[Self.launchDeviceArgument] as? String)
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
