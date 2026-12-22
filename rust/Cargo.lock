@@ -3888,6 +3888,7 @@ dependencies = [
  "trail-android-tools",
  "trail-api",
  "trail-base",
+ "trail-client",
  "trail-daemon-application",
  "trail-daemon-operations",
  "trail-daemon-runtime",
@@ -3895,6 +3896,7 @@ dependencies = [
  "trail-device",
  "trail-diagnostics",
  "trail-host",
+ "trail-ios",
  "trail-logging",
  "trail-runtime",
  "trail-session",
@@ -4086,6 +4088,7 @@ dependencies = [
  "async-trait",
  "serde_json",
  "tempfile",
+ "time",
  "tokio",
  "trail-api",
  "trail-base",
@@ -4093,6 +4096,7 @@ dependencies = [
  "trail-device",
  "trail-host",
  "trail-logging",
+ "yaml-rust2",
 ]
 
 [[package]]

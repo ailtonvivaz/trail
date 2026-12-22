@@ -4,9 +4,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use async_trait::async_trait;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
-use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult, run_to_completion};
+use trail_base::{DeviceId, DevicePlatform, TrailError, TrailErrorCode, TrailResult, run_to_completion};
 use trail_device::{
     DeviceDescriptor, DeviceDiscoverySnapshot, DeviceObservedState, DeviceReferenceCatalog, DeviceSelectionScope,
 };
@@ -27,6 +28,26 @@ struct State {
     physical_discovery_count: u64,
 }
 
+/// The devices of a platform another process of this daemon drives. The catalog only chooses among
+/// them: they are not part of its snapshots.
+#[async_trait]
+pub trait ForeignDeviceInventory: Send + Sync {
+    fn platform(&self) -> DevicePlatform;
+
+    /// The devices as last listed; `None` before the first list.
+    fn current(&self) -> Option<Vec<DeviceDescriptor>>;
+
+    /// Lists them now; empty when they cannot be listed.
+    async fn refresh(&self) -> Vec<DeviceDescriptor>;
+}
+
+/// Where the device a selector names can be, so a canonical id never waits for the other side.
+#[derive(Clone, Copy)]
+struct Reach<'a> {
+    own: bool,
+    foreign: Option<&'a dyn ForeignDeviceInventory>,
+}
+
 fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -34,6 +55,7 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 pub struct DeviceCatalog {
     discover: DiscoverDevices,
     references: DeviceReferenceCatalog,
+    foreign: Option<Arc<dyn ForeignDeviceInventory>>,
     state: Arc<Mutex<State>>,
 }
 
@@ -45,7 +67,14 @@ impl DeviceCatalog {
     }
 
     pub fn with_references(discover: DiscoverDevices, references: DeviceReferenceCatalog) -> Self {
-        Self { discover, references, state: Arc::default() }
+        Self { discover, references, foreign: None, state: Arc::default() }
+    }
+
+    /// Selectors also choose among the devices of `foreign`.
+    #[must_use]
+    pub fn choosing_among(mut self, foreign: Option<Arc<dyn ForeignDeviceInventory>>) -> Self {
+        self.foreign = foreign;
+        self
     }
 
     pub async fn snapshot(&self, force_refresh: bool) -> DeviceDiscoverySnapshot {
@@ -86,21 +115,56 @@ impl DeviceCatalog {
     }
 
     pub async fn resolve(&self, selector: &str, scope: DeviceSelectionScope) -> TrailResult<DeviceDescriptor> {
-        let entry = lock(&self.state).entry.clone();
-        if let Some(entry) = entry {
-            return match self.resolve_in(selector, scope, &entry) {
+        let reach = self.reach(selector);
+        if let Some(known) = self.known(reach) {
+            return match self.resolve_in(selector, scope, &known) {
                 // Reconcile only on a miss. Known devices never pay for discovery.
                 Err(error)
                     if matches!(error.code, TrailErrorCode::DeviceNotFound | TrailErrorCode::DeviceAmbiguous) =>
                 {
-                    let fresh = self.snapshot(true).await;
+                    let fresh = self.discovered(reach, true).await;
                     self.resolve_in(selector, scope, &fresh)
                 }
                 resolved => resolved,
             };
         }
-        let fresh = self.snapshot(false).await;
+        let fresh = self.discovered(reach, false).await;
         self.resolve_in(selector, scope, &fresh)
+    }
+
+    fn reach(&self, selector: &str) -> Reach<'_> {
+        let Some(foreign) = self.foreign.as_deref() else { return Reach { own: true, foreign: None } };
+        let bound = lock(&self.state).bindings.get(selector).cloned();
+        match bound.or_else(|| DeviceId::parse(selector).ok()) {
+            Some(device_id) if device_id.namespace().platform() == foreign.platform() => {
+                Reach { own: false, foreign: Some(foreign) }
+            }
+            Some(_) => Reach { own: true, foreign: None },
+            None => Reach { own: true, foreign: Some(foreign) },
+        }
+    }
+
+    /// The devices within `reach`, when every side of it has been listed.
+    fn known(&self, reach: Reach) -> Option<Vec<DeviceDescriptor>> {
+        let mut devices = if reach.own { lock(&self.state).entry.as_ref()?.devices.clone() } else { Vec::new() };
+        if let Some(foreign) = reach.foreign {
+            devices.extend(foreign.current()?);
+        }
+        Some(devices)
+    }
+
+    async fn discovered(&self, reach: Reach<'_>, force_refresh: bool) -> Vec<DeviceDescriptor> {
+        let own = async { if reach.own { self.snapshot(force_refresh).await.devices } else { Vec::new() } };
+        let foreign = async {
+            let Some(foreign) = reach.foreign else { return Vec::new() };
+            match foreign.current() {
+                Some(devices) if !force_refresh => devices,
+                _ => foreign.refresh().await,
+            }
+        };
+        let (mut devices, foreign) = tokio::join!(own, foreign);
+        devices.extend(foreign);
+        devices
     }
 
     /// The default device a `@session:<client>:<selector>` selector binds, `None` for any other.
@@ -123,12 +187,12 @@ impl DeviceCatalog {
         &self,
         selector: &str,
         scope: DeviceSelectionScope,
-        snapshot: &DeviceDiscoverySnapshot,
+        devices: &[DeviceDescriptor],
     ) -> TrailResult<DeviceDescriptor> {
         if let Some(session_default) = Self::session_default(selector)? {
             let bound = lock(&self.state).bindings.get(selector).cloned();
             if let Some(bound) = bound {
-                let Some(device) = snapshot.devices.iter().find(|device| device.device_id == bound) else {
+                let Some(device) = devices.iter().find(|device| device.device_id == bound) else {
                     return Err(TrailError::new(
                         TrailErrorCode::DeviceNotFound,
                         "The device for this session is unavailable. Reconnect it or specify another device.",
@@ -137,16 +201,13 @@ impl DeviceCatalog {
                 };
                 return self.references.resolve(bound.as_str(), std::slice::from_ref(device), scope).cloned();
             }
-            let device = self.resolve_in(session_default, scope, snapshot)?;
+            let device = self.resolve_in(session_default, scope, devices)?;
             lock(&self.state).bindings.insert(selector.to_owned(), device.device_id.clone());
             return Ok(device);
         }
         if selector == Self::AUTOMATIC_SELECTOR {
-            let started: Vec<&DeviceDescriptor> = snapshot
-                .devices
-                .iter()
-                .filter(|device| device.observed_state == DeviceObservedState::Started)
-                .collect();
+            let started: Vec<&DeviceDescriptor> =
+                devices.iter().filter(|device| device.observed_state == DeviceObservedState::Started).collect();
             let Some(only) = started.first() else {
                 return Err(TrailError::new(TrailErrorCode::DeviceNotFound, "No started device is available.")
                     .detail("selectionSource", "sole_started"));
@@ -161,7 +222,7 @@ impl DeviceCatalog {
             }
             return Ok((*only).clone());
         }
-        self.references.resolve(selector, &snapshot.devices, scope).cloned()
+        self.references.resolve(selector, devices, scope).cloned()
     }
 
     /// Later reads discover again. A discovery already in flight is left to finish: its waiters

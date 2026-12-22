@@ -2,8 +2,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::{Semaphore, watch};
-use trail_base::{DeviceId, DeviceNamespace, TrailErrorCode};
-use trail_daemon_services::{DeviceCatalog, DiscoverDevices};
+use async_trait::async_trait;
+use trail_base::{DeviceId, DeviceNamespace, DevicePlatform, TrailErrorCode};
+use trail_daemon_services::{DeviceCatalog, DiscoverDevices, ForeignDeviceInventory};
 use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceObservedState, DeviceReferenceCatalog,
     DeviceSelectionScope,
@@ -224,4 +225,72 @@ async fn a_replacement_with_the_same_name_and_platform_cannot_inherit_a_binding(
         assert_eq!(refused.code, TrailErrorCode::DeviceNotFound, "a replacement inherited the binding");
     }
     assert_eq!(catalog.resolve("Phone", SCOPE).await.unwrap(), replacement);
+}
+
+/// The devices of another process, listed only when they are asked for.
+#[derive(Default)]
+struct Foreign {
+    listed: Mutex<Option<Vec<DeviceDescriptor>>>,
+    actual: Vec<DeviceDescriptor>,
+    refreshes: AtomicU64,
+}
+
+#[async_trait]
+impl ForeignDeviceInventory for Foreign {
+    fn platform(&self) -> DevicePlatform {
+        DevicePlatform::Ios
+    }
+
+    fn current(&self) -> Option<Vec<DeviceDescriptor>> {
+        self.listed.lock().unwrap().clone()
+    }
+
+    async fn refresh(&self) -> Vec<DeviceDescriptor> {
+        self.refreshes.fetch_add(1, Ordering::SeqCst);
+        *self.listed.lock().unwrap() = Some(self.actual.clone());
+        self.actual.clone()
+    }
+}
+
+fn emulator(native_id: &str, name: &str) -> DeviceDescriptor {
+    let device_id = DeviceId::new(DeviceNamespace::AndroidEmulator, native_id).unwrap();
+    let mut init = DeviceDescriptorInit::new(device_id, name, "Android Test", DeviceObservedState::Started, 1);
+    init.boot_identity = Some(format!("boot-{native_id}"));
+    DeviceDescriptor::new(init).unwrap()
+}
+
+#[tokio::test]
+async fn a_canonical_id_asks_only_the_side_that_can_have_it() {
+    let (phone, pixel) = (device("one", "iPhone 17"), emulator("two", "Pixel"));
+    let resident = Resident::default();
+    resident.replace(&[&pixel]);
+    let foreign = Arc::new(Foreign { actual: vec![phone.clone()], ..Foreign::default() });
+    let catalog = resident.catalog().choosing_among(Some(foreign.clone()));
+
+    assert_eq!(catalog.resolve(pixel.device_id.as_str(), SCOPE).await.unwrap(), pixel);
+    assert_eq!(foreign.refreshes.load(Ordering::SeqCst), 0);
+    assert_eq!(resident.count.load(Ordering::SeqCst), 1);
+    assert_eq!(catalog.resolve(phone.device_id.as_str(), SCOPE).await.unwrap(), phone);
+    assert_eq!(foreign.refreshes.load(Ordering::SeqCst), 1);
+    assert_eq!(resident.count.load(Ordering::SeqCst), 1);
+    // A list never carries them.
+    assert_eq!(catalog.snapshot(false).await.devices, owned(&[&pixel]));
+}
+
+#[tokio::test]
+async fn a_name_and_the_sole_started_device_are_chosen_among_both_sides() {
+    let (phone, pixel) = (device("one", "iPhone 17"), emulator("two", "Pixel"));
+    let resident = Resident::default();
+    let foreign = Arc::new(Foreign { actual: vec![phone.clone()], ..Foreign::default() });
+    let catalog = resident.catalog().choosing_among(Some(foreign.clone()));
+
+    let session = "@session:client:@started";
+    assert_eq!(catalog.resolve(session, SCOPE).await.unwrap(), phone);
+    assert_eq!(catalog.resolve("iPhone 17", SCOPE).await.unwrap(), phone);
+    resident.replace(&[&pixel]);
+    assert_eq!(catalog.resolve("Pixel", SCOPE).await.unwrap(), pixel);
+    let error = catalog.resolve(DeviceCatalog::AUTOMATIC_SELECTOR, SCOPE).await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::DeviceAmbiguous);
+    // The client keeps the device it was given.
+    assert_eq!(catalog.resolve(session, SCOPE).await.unwrap(), phone);
 }

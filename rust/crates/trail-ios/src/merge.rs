@@ -43,7 +43,7 @@ fn is_about_ios(diagnostic: &api::SafeDiagnostic) -> bool {
 /// `ios` is what [`ios_devices`] kept, or why the provider had no answer.
 pub fn merged_devices(
     mut own: api::DeviceListResponse,
-    ios: Result<api::DeviceListResponse, &TrailError>,
+    ios: Result<api::DeviceListResponse, TrailError>,
 ) -> TrailResult<api::DeviceListResponse> {
     let ios = match ios {
         Ok(ios) => ios,

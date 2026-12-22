@@ -97,7 +97,7 @@ pub use daemon_toolsets_store::{DaemonToolset, DaemonToolsetsStore, ToolsetSetti
 pub use daemon_video_captions::DaemonVideoCaptions;
 pub use daemon_video_capture_controller::{DaemonVideoCaptureController, VideoCaptureSession, VideoCaptureSessions};
 pub use daemon_video_speech_recorder::{DaemonVideoSpeechRecorder, ReadScreenReaderSpeech, WriteScreenVideoEvent};
-pub use device_catalog::DeviceCatalog;
+pub use device_catalog::{DeviceCatalog, ForeignDeviceInventory};
 pub use file_device_ownership_registry::{
     FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration, HeartbeatReleaseHandler,
 };

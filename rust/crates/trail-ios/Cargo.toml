@@ -19,6 +19,8 @@ tokio.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+time.workspace = true
+yaml-rust2 = { version = "0.10", default-features = false }
 
 [lints]
 workspace = true

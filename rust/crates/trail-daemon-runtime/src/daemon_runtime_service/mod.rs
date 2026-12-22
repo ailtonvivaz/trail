@@ -27,7 +27,7 @@ use trail_base::{
     ChangeSignal, ContinuousRuntimeClock, DeviceId, DeviceNamespace, EventStream, OwnedTask, SharedClock,
     SharedIdGenerator, TrailError, TrailErrorCode, TrailResult, UuidRuntimeIdGenerator, capability_of, merged_signals,
 };
-use trail_daemon_services::{DeviceCatalog, DiscoverDevices, KnownDeviceTracker};
+use trail_daemon_services::{DeviceCatalog, DiscoverDevices, ForeignDeviceInventory, KnownDeviceTracker};
 use trail_device::{
     DeviceDescriptor, DeviceDiscovery, DeviceDiscoveryProvider, DeviceDiscoverySnapshot, DeviceObservedState,
     DeviceOwnershipRegistry, DeviceReferenceCatalog, DeviceRestoreLedger, HostPlatformConfiguration,
@@ -70,6 +70,8 @@ pub struct DaemonRuntimeServiceConfiguration {
     /// Granted by the user's Wi-Fi gestures (use over Wi-Fi, pair, connect): the Bonjour browse and
     /// the adb server's mDNS wait for it.
     pub local_network: Arc<LocalNetworkIntent>,
+    /// The devices of a platform another process of this daemon drives: a selector can name them.
+    pub foreign_devices: Option<Arc<dyn ForeignDeviceInventory>>,
 }
 
 impl DaemonRuntimeServiceConfiguration {
@@ -89,6 +91,7 @@ impl DaemonRuntimeServiceConfiguration {
             known_devices: Arc::new(InMemoryKnownDeviceStore::default()),
             persisted_location_file: None,
             local_network: Arc::new(LocalNetworkIntent::default()),
+            foreign_devices: None,
         }
     }
 }
@@ -144,6 +147,7 @@ impl DaemonRuntimeService {
             known_devices,
             persisted_location_file,
             local_network,
+            foreign_devices,
         } = configuration;
         if daemon_boot_id.is_empty() {
             return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Daemon boot ID must not be empty."));
@@ -232,10 +236,11 @@ impl DaemonRuntimeService {
         // Forgetting a device changes the catalog with no host signal behind it.
         let known_device_changes: ChangeSignal<()> = ChangeSignal::new();
         let tracker = known_device_tracker.clone();
-        let device_catalog = Arc::new(DeviceCatalog::new(Arc::new(move || {
+        let discover = Arc::new(move || {
             let tracker = tracker.clone();
             async move { tracker.snapshot().await }.boxed()
-        })));
+        });
+        let device_catalog = Arc::new(DeviceCatalog::new(discover).choosing_among(foreign_devices));
         let (catalog, forgotten) = (device_catalog.clone(), known_device_changes.clone());
         let device_observation_source = DaemonDeviceObservationSource::new(
             Arc::new(move || {

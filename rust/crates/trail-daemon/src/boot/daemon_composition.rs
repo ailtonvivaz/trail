@@ -20,14 +20,17 @@ use trail_daemon_services::{
     FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController,
 };
 use trail_device::{FileDeviceRestoreLedger, LocalNetworkIntent, WirelessOnPlugPolicy};
-use trail_host::paths::{TrailPaths, device_owners_directory, user_home};
+use trail_host::paths::{TrailPaths, current_executable, device_owners_directory, user_home};
+use trail_ios::{IosProvider, IosProviderConfiguration};
 use trail_logging::{Area, LogValue, Logger};
 use trail_session::SessionAdapter;
 use trail_tools::ToolProvider;
 use trail_videotoolbox::VideoToolboxH264EncoderFactory;
 
 use super::{DaemonBootResources, TrailDaemonConfiguration};
+use crate::ios::IosDevices;
 use crate::observations::{DaemonObservationChannelContext, ObservationHub, ObservationTopicRegistry};
+use crate::transport::DaemonOperations;
 use crate::wire::ForeignWatchStreamRelay;
 
 static DEVICE_CATALOG_LOG: Logger = Logger::new(Area::Daemon, "device-catalog");
@@ -35,7 +38,7 @@ static DEVICE_CATALOG_LOG: Logger = Logger::new(Area::Daemon, "device-catalog");
 /// The daemon ready to serve, and what runs beside it for as long as it lives.
 pub struct DaemonComposition {
     pub application: Arc<DaemonApplication>,
-    pub operations: Arc<OperationTable>,
+    pub operations: Arc<dyn DaemonOperations>,
     /// What one `/v0/observations` connection serves: the daemon's hub and its topics.
     pub observation_channel: DaemonObservationChannelContext,
     _background: Vec<OwnedTask<()>>,
@@ -91,6 +94,10 @@ impl DaemonComposition {
         // read back.
         runtime.persisted_location_file = Some(data_directory.join("location").join("applied-v1.json"));
         runtime.local_network = local_network;
+        let environment = |key: &str| std::env::var(key).ok();
+        let ios = IosProviderConfiguration::resolve(data_directory, &environment, current_executable().as_deref())
+            .map(|provider| IosDevices::new(IosProvider::new(provider)));
+        runtime.foreign_devices = ios.as_ref().map(IosDevices::selectable);
         let runtime = DaemonRuntimeService::new(runtime)?;
 
         let usage_follow = follow_usage(runtime.clone(), wireless_on_plug);
@@ -102,19 +109,39 @@ impl DaemonComposition {
         application.stream_clock = clock;
         application.physical_device_preferences = physical_device_preferences;
         application.watch_stream_relay = Arc::new(ForeignWatchStreamRelay);
-        Ok(Self::assemble(application, vec![usage_follow]).await)
+        let mut composition = Self::assemble_with_ios(application, ios, vec![usage_follow]).await;
+        // Previews drawn by an older daemon are drawn again, in the background.
+        let drawing = composition.application.clone();
+        composition._background.push(OwnedTask::spawn(async move { drawing.refresh_stale_previews().await }));
+        Ok(composition)
+    }
+
+    /// [`Self::assemble_with_ios`] for a daemon without iOS devices.
+    pub async fn assemble(configuration: DaemonApplicationConfiguration, background: Vec<OwnedTask<()>>) -> Self {
+        Self::assemble_with_ios(configuration, None, background).await
     }
 
     /// The application of `configuration` with what serves it: the operations and the observation
-    /// hub, which stops with the daemon's connections. `background` runs as long as the value lives.
-    pub async fn assemble(mut configuration: DaemonApplicationConfiguration, background: Vec<OwnedTask<()>>) -> Self {
+    /// hub, which stops with the daemon's connections. `ios` answers for the iOS devices, when there
+    /// is a provider for them. `background` runs as long as the value lives.
+    pub async fn assemble_with_ios(
+        mut configuration: DaemonApplicationConfiguration,
+        ios: Option<IosDevices>,
+        background: Vec<OwnedTask<()>>,
+    ) -> Self {
         let daemon_boot_id = configuration.runtime.daemon_boot_id().to_owned();
         let hub = ObservationHub::new(daemon_boot_id.clone(), configuration.stream_clock.clone());
         configuration.features.push(Arc::new(hub.clone()));
+        configuration.features.extend(ios.as_ref().map(IosDevices::feature));
         let application = DaemonApplication::new(configuration);
         application.start_device_follow().await;
-        let operations = Arc::new(OperationTable::new(OperationServices { application: application.clone() }));
-        let registry = ObservationTopicRegistry::standard(&application);
+        let mut operations: Arc<dyn DaemonOperations> =
+            Arc::new(OperationTable::new(OperationServices { application: application.clone() }));
+        let mut registry = ObservationTopicRegistry::standard(&application);
+        if let Some(ios) = &ios {
+            operations = ios.operations(operations, application.clone());
+            registry = ios.topics(&registry);
+        }
         let observation_channel = DaemonObservationChannelContext { hub, registry, daemon_boot_id };
         Self { application, operations, observation_channel, _background: background }
     }

@@ -5,6 +5,7 @@
 
 pub mod boot;
 pub mod infrastructure;
+pub mod ios;
 mod locking;
 pub mod observations;
 pub mod transport;

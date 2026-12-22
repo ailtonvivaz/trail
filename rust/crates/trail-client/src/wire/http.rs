@@ -273,7 +273,7 @@ impl DaemonWire {
             .method(request.method)
             .uri(target)
             .header("Host", &self.endpoint.canonical_host)
-            .header("Accept", "application/json")
+            .header("Accept", "*/*")
             .header(PROTOCOL_HEADER, self.endpoint.protocol_version.to_string());
         for (name, value) in self.endpoint.identity_headers() {
             builder = builder.header(name, value);
