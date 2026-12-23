@@ -20,7 +20,7 @@ struct DaemonSoundOutputTests {
         func stopped(deviceID: DeviceID) async {}
     }
 
-    @Test("Only the person chooses an output, and a change is one thing at a time")
+    @Test("A change is one thing at a time, and is saved")
     func changes() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -30,20 +30,12 @@ struct DaemonSoundOutputTests {
             runtimeService: runtime, productDataDirectory: folder,
             soundOutputs: DaemonSoundOutputs(provider: SoundOutputProviders(providers: [.iOSSimulator: Provider()]))
         )
-        let agent = await #expect(throws: TrailError.self) {
-            try await app.changeSoundOutput(deviceID: device, output: "system", muted: nil, requester: .agent)
-        }
-        #expect(agent?.code == .forbidden)
-        let agents = await #expect(throws: TrailError.self) {
-            try await app.changeSoundOutput(deviceID: device, output: nil, muted: nil, muteForAgents: false, requester: .agent)
-        }
-        #expect(agents?.code == .forbidden)
         let both = await #expect(throws: TrailError.self) {
-            try await app.changeSoundOutput(deviceID: device, output: "system", muted: true, requester: .person)
+            try await app.changeSoundOutput(deviceID: device, output: "system", muted: true)
         }
         #expect(both?.code == .invalidArgument)
 
-        let state = try await app.changeSoundOutput(deviceID: device, output: "system", muted: nil, requester: .person)
+        let state = try await app.changeSoundOutput(deviceID: device, output: "system", muted: nil)
         #expect(state.preference == SoundOutputPreference(output: "system"))
         #expect(try DaemonSoundOutputStore(dataDirectory: folder).load() == [
             device.rawValue: SavedSoundOutput(preference: .init(output: "system")),

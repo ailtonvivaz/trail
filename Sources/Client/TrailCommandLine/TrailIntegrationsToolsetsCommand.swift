@@ -12,7 +12,8 @@ struct IntegrationsToolsetsCommand: ParsableCommand {
             'basic' (the loop, devices and apps) is always on. The other groups are off until you \
             enable them: 'trail integrations toolsets set --enable network --enable logs', or \
             'set --only network' to make that the whole list. The setting is the same for every \
-            agent and for Trail Desktop.
+            agent and for Trail Desktop, and every session starts with it; an agent can turn on \
+            another group for its own session.
             """,
         subcommands: [IntegrationsToolsetsGetCommand.self, IntegrationsToolsetsSetCommand.self],
         defaultSubcommand: IntegrationsToolsetsGetCommand.self

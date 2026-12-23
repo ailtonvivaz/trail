@@ -1,8 +1,8 @@
 # Failed request
 
-Check `trail network traffic status` first. Never replace someone else’s traffic session. Use an authorized test app and supported provider. Check `source`. A Debug app connected to Metro may report `javascript` with no proxy. Physical Android refuses proxy interception. For `proxy` verify provider support, certificate trust and app attachment. Do not bypass pinning.
+Check `trail network traffic status` first. Never replace someone else’s traffic session. Use the app under test and a supported provider. Check `source`. A Debug app connected to Metro may report `javascript` with no proxy. Physical Android refuses proxy interception. For `proxy` verify provider support, certificate trust and app attachment. Do not bypass pinning.
 
-With explicit permission for interception and any required restart, start only the intended scope using `trail network traffic start --app com.example.app`. If attachment requires relaunch, confirm before interrupting the app. Keep the traffic ID. For an existing authorized session substitute its ID for `example-traffic`.
+Start only the intended scope using `trail network traffic start --app com.example.app`. If attachment requires a relaunch, do it before reproducing the failure. Keep the traffic ID. To read an existing session substitute its ID for `example-traffic`.
 
 ```sh
 trail network flows list --traffic example-traffic --limit 10

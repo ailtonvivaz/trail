@@ -19,7 +19,10 @@ struct TrailMCPCatalogReportTests {
         #expect(report.visibleBytes == report.tools.map(\.visibleBytes).reduce(0, +))
         #expect(report.outputSchemaBytes == report.tools.map(\.outputSchemaBytes).reduce(0, +))
         #expect(report.wireBytes == report.tools.map(\.wireBytes).reduce(0, +))
-        #expect(report.instructionsBytes == TrailMCPServer.instructions(enabledToolsets: [.basic]).utf8.count)
+        #expect(
+            report.instructionsBytes
+                == TrailMCPServer.instructions(enabledToolsets: [.basic], pinned: true).utf8.count
+        )
         #expect(report.alwaysLoadVisibleBytes == report.tools.filter(\.alwaysLoad).reduce(0) { $0 + $1.visibleBytes })
         let largest = try #require(report.largestVisibleTool)
         #expect(largest.visibleBytes == report.tools.map(\.visibleBytes).max())

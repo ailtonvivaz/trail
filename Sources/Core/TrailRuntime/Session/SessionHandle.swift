@@ -42,8 +42,8 @@ public struct DeviceSessionAccess: Sendable {
     package var bootIdentity: String { slot.currentBootIdentity(for: lease.token) }
 
     /// Throws `confirmationRequired` unless `confirmed` is true or (scope `.session`) the effect was
-    /// confirmed earlier in this Session; a call with `confirmed == true` records it (`.session`
-    /// scope only: an `.everyCall` effect is asked again next time).
+    /// confirmed earlier in this Session, on the same subject; a call with `confirmed == true` records it
+    /// (`.session` scope only: an `.everyCall` effect is asked again next time).
     public func requireConfirmation(_ request: ConfirmationRequest, confirmed: Bool) async throws {
         try await slot.requireConfirmation(request, confirmed: confirmed, lease: lease)
     }

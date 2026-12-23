@@ -1107,9 +1107,10 @@ actor AndroidDeviceSessionConnection:
         sessionContext.withLock { $0 = context }
     }
 
-    /// The person's data on a physical device is real: erasing it needs their yes, once per Session.
-    private func confirmErasure(_ effect: ConfirmableEffect, _ summary: String) async throws {
-        let request = ConfirmationRequest(effect: effect, summary: summary)
+    /// The person's data on a physical device is real: erasing it needs their yes, once per application
+    /// and Session.
+    private func confirmErasure(_ effect: ConfirmableEffect, of applicationID: String, _ summary: String) async throws {
+        let request = ConfirmationRequest(effect: effect, subject: applicationID, summary: summary)
         guard let context = sessionContext.withLock({ $0 }) else { throw TrailError.confirmationRequired(request) }
         try await context.requireConfirmation(request)
     }
@@ -1117,6 +1118,7 @@ actor AndroidDeviceSessionConnection:
     func uninstallApplication(_ applicationID: String) async throws {
         try await confirmErasure(
             .applicationUninstall,
+            of: applicationID,
             "Uninstalls \(applicationID) from this Android device, with its data."
         )
         try await admitted { try await self.applicationProvider.uninstallApplication(applicationID) }
@@ -1139,7 +1141,11 @@ actor AndroidDeviceSessionConnection:
     }
 
     func resetApplication(_ applicationID: String) async throws {
-        try await confirmErasure(.applicationReset, "Erases the data of \(applicationID) on this Android device.")
+        try await confirmErasure(
+            .applicationReset,
+            of: applicationID,
+            "Erases the data of \(applicationID) on this Android device."
+        )
         try await admitted(requiringUnlocked: "resetApplication") {
             try await self.applicationProvider.resetApplication(applicationID)
         }
@@ -1152,7 +1158,11 @@ actor AndroidDeviceSessionConnection:
     }
 
     func clearApplicationData(_ applicationID: String) async throws {
-        try await confirmErasure(.applicationReset, "Erases the data of \(applicationID) on this Android device.")
+        try await confirmErasure(
+            .applicationReset,
+            of: applicationID,
+            "Erases the data of \(applicationID) on this Android device."
+        )
         try await admitted { try await self.applicationProvider.clearApplicationData(applicationID) }
     }
 

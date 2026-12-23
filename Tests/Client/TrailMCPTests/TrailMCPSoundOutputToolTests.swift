@@ -5,10 +5,14 @@ import TrailClient
 
 @Suite("TrailMCP sound output")
 struct TrailMCPSoundOutputToolTests {
-    @Test("An agent reads and mutes its device, and gets no choice of output")
+    @Test("An agent reads its device and changes one thing at a time")
     func dispatch() async throws {
         var handlers = FakeTrailMCPClient.Handlers()
-        handlers.soundOutput = { SoundOutputState(deviceID: $0, silence: "agent", agentUsing: true, played: true) }
+        handlers.soundOutput = {
+            SoundOutputState(
+                deviceID: $0, silence: "agent", agentUsing: true, played: true, outputs: [.init(id: "hdmi", name: "Screen")]
+            )
+        }
         handlers.changeSoundOutput = { deviceID, _ in SoundOutputState(deviceID: deviceID, agentUsing: true, played: true) }
         let client = FakeTrailMCPClient(handlers: handlers)
         let tools = SoundOutputTool.definitions(client: client, environmentDeviceID: "ios:default")
@@ -21,14 +25,20 @@ struct TrailMCPSoundOutputToolTests {
         let schema = try #require(get.tool.outputSchema)
         #expect(read == [
             "deviceId": "ios:default", "heard": false, "silence": "agent", "played": true, "needsDriver": false,
+            "output": "system", "outputAvailable": true, "muteForAgents": true, "outputs": [["id": "hdmi", "name": "Screen"]],
         ])
         #expect(changed.objectValue?["heard"] == true)
         #expect(TrailMCPSchemaConformance.violations(of: read, against: schema) == [])
         #expect(TrailMCPSchemaConformance.violations(of: changed, against: schema) == [])
-        await #expect(throws: TrailMCPArgumentError.self) { _ = try await set.handler(["output": "system"]) }
+        _ = try await set.handler(["output": "hdmi"])
+        _ = try await set.handler(["muteForAgents": false])
+        await #expect(throws: TrailMCPArgumentError.self) { _ = try await set.handler(["output": "hdmi", "muted": true]) }
+        await #expect(throws: TrailMCPArgumentError.self) { _ = try await set.handler([:]) }
         #expect(await client.invocations == [
             .soundOutput(deviceID: "ios:default"),
             .changeSoundOutput(deviceID: "ios:one", change: .muted(false)),
+            .changeSoundOutput(deviceID: "ios:default", change: .output("hdmi")),
+            .changeSoundOutput(deviceID: "ios:default", change: .muteForAgents(false)),
         ])
     }
 

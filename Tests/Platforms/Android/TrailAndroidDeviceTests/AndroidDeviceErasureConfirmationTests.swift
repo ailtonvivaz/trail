@@ -21,15 +21,15 @@ struct AndroidDeviceErasureConfirmationTests {
         #expect(await Self.erasingCommands(shell).isEmpty)
     }
 
-    @Test("Each erase asks the Session with its effect; a refusal leaves the device untouched")
+    @Test("Each erase asks the Session with its effect and its app; a refusal leaves the device untouched")
     func asksTheSession() async throws {
         let shell = DeviceShell()
         let connection = try makeConnection(shell: shell)
-        let asked = Mutex<[ConfirmableEffect]>([])
+        let asked = Mutex<[ConfirmationRequest]>([])
         connection.bindSession(SessionConnectionContext(
             selectedApplicationID: { nil },
             requireConfirmation: { request in
-                asked.withLock { $0.append(request.effect) }
+                asked.withLock { $0.append(request) }
                 throw TrailError.confirmationRequired(request)
             }
         ))
@@ -37,7 +37,9 @@ struct AndroidDeviceErasureConfirmationTests {
         for erase in Self.erasures {
             await #expect(throws: TrailError.self) { try await erase(connection) }
         }
-        #expect(asked.withLock { $0 } == [.applicationUninstall, .applicationReset, .applicationReset])
+        let requests = asked.withLock { $0 }
+        #expect(requests.map(\.effect) == [.applicationUninstall, .applicationReset, .applicationReset])
+        #expect(requests.map(\.subject) == [Self.applicationID, Self.applicationID, Self.applicationID])
         #expect(await Self.erasingCommands(shell).isEmpty)
     }
 

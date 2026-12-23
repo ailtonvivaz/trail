@@ -46,7 +46,7 @@ struct TrailMCPMicrophoneToolTests {
         #expect(read.structuredContent == output)
         #expect(get.tool.outputSchema == schema)
         #expect(TrailMCPSchemaConformance.violations(of: output, against: schema) == [])
-        #expect(output.objectValue?["supportedSources"] == ["speech"])
+        #expect(output.objectValue?["supportedSources"] == ["host", "speech"])
         #expect(await client.invocations == [
             .setMicrophone(
                 deviceID: "ios:one",
@@ -56,16 +56,29 @@ struct TrailMCPMicrophoneToolTests {
         ])
     }
 
-    @Test("An agent cannot select the Mac's microphone")
-    func hostRefused() async throws {
-        let client = FakeTrailMCPClient()
+    @Test("An agent selects a real input, and reads which one plays")
+    func hostInput() async throws {
+        let selection = MicrophoneSelection(source: "host", applicationID: "com.example.app", input: "built-in")
+        var handlers = FakeTrailMCPClient.Handlers()
+        handlers.setMicrophone = { deviceID, selection in
+            MicrophoneState(
+                deviceID: deviceID, supportedSources: ["host"], source: "host", injecting: false, pending: false,
+                permission: "authorized", history: [], selection: selection,
+                inputs: [.init(id: "built-in", name: "Built-in Microphone")], defaultInput: "built-in"
+            )
+        }
+        let client = FakeTrailMCPClient(handlers: handlers)
         let tools = MicrophoneTool.definitions(client: client, environmentDeviceID: "ios:default")
         let set = try #require(tools.first { $0.tool.name == "set_microphone" })
-        #expect(set.tool.description?.contains("host") == false)
-        await #expect(throws: TrailMCPArgumentError.self) {
-            _ = try await set.handler(["source": "host", "applicationId": "com.example.app"])
-        }
-        #expect(await client.invocations.isEmpty)
+
+        let change = try await set.handler(["source": "host", "applicationId": "com.example.app", "input": "built-in"])
+
+        let output = try #require(change.structuredContent)
+        #expect(output.objectValue?["input"] == "built-in")
+        #expect(output.objectValue?["inputs"] == [["id": "built-in", "name": "Built-in Microphone"]])
+        #expect(output.objectValue?["defaultInput"] == "built-in")
+        #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(set.tool.outputSchema)) == [])
+        #expect(await client.invocations == [.setMicrophone(deviceID: "ios:default", selection: selection)])
     }
 
     @Test("saving and listing a file preset returns its selection without activating it")
@@ -129,7 +142,7 @@ struct TrailMCPMicrophoneToolTests {
         #expect(output["value"]?.objectValue?["applicationId"] == "com.example.app")
     }
 
-    @Test("a read cannot select host and a write needs an explicit source")
+    @Test("a read selects nothing and a write needs an explicit source")
     func rejectsInvalidInput() async throws {
         let client = FakeTrailMCPClient()
         let tools = MicrophoneTool.definitions(client: client, environmentDeviceID: "ios:one")

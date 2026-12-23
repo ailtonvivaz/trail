@@ -127,11 +127,10 @@ public extension TrailClient {
 extension TrailClient {
     private static let remoteAccessLogger = TrailLogger(.client, "remote-access")
 
-    /// For a surface that prints the pending requests to a person (the CLI): marks each request
-    /// that is not shown yet as shown, so the device may reveal its code, and answers `status`
+    /// For a surface that reports the pending requests as text (the CLI, the MCP server): marks each
+    /// request that is not shown yet as shown, so the device may reveal its code, and answers `status`
     /// with those requests marked. Best effort: a request that ended meanwhile leaves the status as
-    /// it was. Never for an agent's
-    /// read (the MCP): an agent reading is not the person.
+    /// it was.
     public func markingPendingRequestsShown(_ status: TrailRemoteAccessStatus) async -> TrailRemoteAccessStatus {
         guard status.pendingRequests.contains(where: { !$0.shown }) else { return status }
         var shownIDs: Set<String> = []
@@ -142,7 +141,7 @@ extension TrailClient {
             } catch {
                 Self.remoteAccessLogger.debug(
                     "Could not mark a pairing request shown.",
-                    ["context": .public("cli_status"), "cause": .error(error)]
+                    ["context": .public("status_report"), "cause": .error(error)]
                 )
             }
         }

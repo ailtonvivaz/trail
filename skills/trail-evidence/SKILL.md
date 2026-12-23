@@ -9,7 +9,7 @@ Confirm the device, app, scope and intended audience. Use synthetic data. Treat 
 
 Use `take_screenshot` for an immediate view without adding a gallery item. To keep a permitted image, use `trail capture image --app com.example.app` or `capture_screen` with `action` set to `image`. Confirm focus first. The app ID does not crop the screen or hide notifications.
 
-Ask before enabling the `capture` toolset, saving sensitive evidence, recording, exporting or deleting. Check for an existing recording first. Keep the returned `captureId`. After a lost reply, identify your capture before acting. Never repeat a start blindly or stop someone else’s video. See [Record and recover a video](references/evidence-video.md) or `trail guide evidence-video`.
+The MCP tools are in the `capture` toolset. Turn it on with `set_toolsets`, without asking. Recording the test device needs no question. Ask before evidence leaves this Mac. Check for an existing recording first. Keep the returned `captureId`. After a lost reply, identify your capture before acting. Never repeat a start blindly or stop someone else’s video. See [Record and recover a video](references/evidence-video.md) or `trail guide evidence-video`.
 
 - [Privacy review and minimal finding](references/evidence-report.md) or `trail guide evidence-report`
 

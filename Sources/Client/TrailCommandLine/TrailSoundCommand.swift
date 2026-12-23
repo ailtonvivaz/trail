@@ -68,7 +68,7 @@ private struct SoundUnmuteCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "unmute",
         abstract: "Hear the device on the Mac again.",
-        discussion: "While an agent uses the device, you hear it until that agent finishes; the next one starts silent. An agent cannot turn on a device a person muted."
+        discussion: "While an agent uses the device, you hear it until that agent finishes; the next one starts silent."
     )
 
     @OptionGroup var options: SoundOptions
@@ -80,7 +80,7 @@ private struct SoundOutputCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "output",
         abstract: "Choose the Mac output the device plays on.",
-        discussion: "Only a person makes this choice. It stays with the device. If that output disconnects, the device plays on the Mac's current output until it is back; Bluetooth headphones are back once they are the Mac's current output or you choose them again."
+        discussion: "It stays with the device. If that output disconnects, the device plays on the Mac's current output until it is back; Bluetooth headphones are back once they are the Mac's current output or you choose them again."
     )
 
     @OptionGroup var options: SoundOptions
@@ -97,7 +97,7 @@ private struct SoundAgentsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "agents",
         abstract: "Choose whether the device is silent while an agent uses it.",
-        discussion: "Only a person makes this choice. It stays with the device, whatever its output."
+        discussion: "It stays with the device, whatever its output."
     )
 
     @OptionGroup var options: SoundOptions
