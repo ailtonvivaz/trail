@@ -52,4 +52,7 @@ scripts/build-trail-idevice.sh --universal  # arm64 + x86_64, for the Release ap
 - Adding or upgrading a crate: update `TrailIDevice/LICENSES.md` (from `cargo metadata`) and the root
   `THIRD_PARTY_LICENSES.txt`, then regenerate the credits with `python3 scripts/generate-credits.py`.
   `scripts/ci-credits-gate.sh` fails a release whose credits are stale.
+- The crates of `rust/` have their own list: after any change to `rust/Cargo.lock`, run
+  `python3 scripts/generate-rust-licenses.py`. `scripts/test_rust_licenses.py` (CI) fails when
+  `rust/THIRD_PARTY_LICENSES.txt` does not match it.
 - Commit `Cargo.lock` with the change; the build uses `--locked`.

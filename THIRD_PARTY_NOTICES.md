@@ -79,7 +79,12 @@ Neither is part of the apps or of the macOS builds.
   License. `rust/crates/trail-h264/src/vaapi/sys.rs` declares the part of its C interface Trail uses; the library
   is the system's, loaded at run time and not shipped.
 
-The license texts are in `THIRD_PARTY_LICENSES.txt`.
+## Rust crates linked into `trail` and `traild`
+
+Every crate of the Rust command line and daemon, on Linux and on macOS, with its license, holders and license
+texts, is in `rust/THIRD_PARTY_LICENSES.txt`, which goes with those binaries. `scripts/generate-rust-licenses.py`
+writes it from `rust/Cargo.lock`; all of them are under permissive licenses, none copyleft. The apps' credits do
+not repeat it.
 
 ## lochness
 
