@@ -5,11 +5,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use trail_base::{
-    Buffering, DeviceId, EventSender, EventStream, RetryBackoff, SharedClock, TrailError, TrailErrorCode, TrailResult,
-    event_stream, runtime_deadline,
+    Buffering, DeviceId, EventSender, EventStream, OnDrop, RetryBackoff, SharedClock, TrailError, TrailErrorCode,
+    TrailResult, event_stream, runtime_deadline,
 };
 use trail_device::DeviceObservedState;
 use trail_logging::{Area, LogValue, Logger};
@@ -77,6 +77,8 @@ struct Record {
     entry: DeviceUsageEntry,
     epoch: u64,
     task: Option<SlotTask>,
+    /// True while a device transition needs the Session's owners gone (`let_go`).
+    let_go: Arc<watch::Sender<bool>>,
 }
 
 #[derive(Default)]
@@ -177,18 +179,25 @@ impl DeviceUsageKeeper {
             }
             let keeper = self.me.clone();
             let kept = device_id.clone();
+            let let_go = Arc::new(watch::Sender::new(false));
+            let asked_to_let_go = let_go.subscribe();
             let task = SlotTask::spawn(move |cancel| async move {
                 let Some(keeper) = keeper.upgrade() else { return };
                 // A withdrawal ends the loop where it waits; the lease it holds closes with it.
                 tokio::select! {
                     biased;
                     () = cancel.cancelled() => {}
-                    () = keeper.keep(&kept, epoch, &cancel) => {}
+                    () = keeper.keep(&kept, epoch, asked_to_let_go, &cancel) => {}
                 }
             });
             state.records.insert(
                 device_id.clone(),
-                Record { entry: DeviceUsageEntry::new(DeviceUsageState::Opening, None), epoch, task: Some(task) },
+                Record {
+                    entry: DeviceUsageEntry::new(DeviceUsageState::Opening, None),
+                    epoch,
+                    task: Some(task),
+                    let_go,
+                },
             );
         }
         LOG.notice("Device use requested", &[("device", LogValue::public(device_id.clone()))]);
@@ -207,6 +216,16 @@ impl DeviceUsageKeeper {
         if await_teardown && let Some(task) = record.task {
             task.value().await;
         }
+    }
+
+    /// Closes the lease of `device_id` and keeps its request, so a restart does not wait for an
+    /// owner that only it can end. The Session reopens after the returned guard is dropped.
+    pub(crate) fn let_go(&self, device_id: &DeviceId) -> Option<OnDrop<impl FnOnce() + use<>>> {
+        let let_go = self.lock().records.get(device_id)?.let_go.clone();
+        let_go.send_replace(true);
+        Some(OnDrop::new(move || {
+            let_go.send_replace(false);
+        }))
     }
 
     /// Ends every request, refuses new ones and waits for the leases to close (shutdown).
@@ -258,7 +277,13 @@ impl DeviceUsageKeeper {
         }
     }
 
-    async fn keep(&self, device_id: &DeviceId, epoch: u64, cancel: &CancellationToken) {
+    async fn keep(
+        &self,
+        device_id: &DeviceId,
+        epoch: u64,
+        mut asked_to_let_go: watch::Receiver<bool>,
+        cancel: &CancellationToken,
+    ) {
         let clock = self.clock.as_ref();
         let mut had_session = false;
         let mut must_wait = false;
@@ -432,7 +457,10 @@ impl DeviceUsageKeeper {
             quiet_reconnect_deadline = None;
             self.set(device_id, epoch, DeviceUsageState::InUse);
             let opened_at = clock.now();
-            Self::wait_for_end(&handle, &mut generations).await;
+            tokio::select! {
+                () = Self::wait_for_end(&handle, &mut generations) => {}
+                Ok(_) = asked_to_let_go.wait_for(|asked| *asked) => {}
+            }
             handle.close();
             if !self.is_current(device_id, epoch) {
                 return;

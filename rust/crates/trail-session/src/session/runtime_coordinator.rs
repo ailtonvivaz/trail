@@ -598,6 +598,7 @@ impl RuntimeCoordinator {
                     // device.
                     return Ok(restarted);
                 }
+                let _let_go = coordinator.usage_keeper_if_created().and_then(|keeper| keeper.let_go(&target));
                 let slot = coordinator.admission().slots.remove(&target);
                 Self::retire(slot, &target, DeviceTransition::Restart).await?;
                 coordinator.device_control.device_stopped(&target);

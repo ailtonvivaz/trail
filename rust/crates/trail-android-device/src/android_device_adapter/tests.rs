@@ -763,6 +763,24 @@ async fn restart_sends_adb_reboot_and_waits_for_a_new_boot_id_and_boot_completed
 }
 
 #[tokio::test]
+async fn a_reboot_that_takes_the_connection_down_before_adb_answers_still_waits_for_the_new_boot() {
+    let rig = Rig::new();
+    let device = rig.plug_in().await;
+    rig.shell.leave_reboot_unanswered();
+
+    let id = device.device_id.clone();
+    let (result, ()) = tokio::join!(rig.adapter.restart_device(&id), async {
+        until!(!rig.shell.reboot_serials().is_empty());
+        rig.tracker.send("");
+        rig.identities.set(SERIAL, booted("boot-2"));
+        rig.tracker.send("TESTSERIAL01 device usb:1 model:moto_g54_5G transport_id:55");
+    });
+
+    assert_eq!(result.expect("restarted").device.boot_identity.as_deref(), Some("boot-2"));
+    rig.adapter.shutdown_adapter().await;
+}
+
+#[tokio::test]
 async fn a_device_that_returned_from_outside_forgets_its_runner_install_record_once() {
     let rig = Rig::new();
     let device = rig.plug_in().await;
