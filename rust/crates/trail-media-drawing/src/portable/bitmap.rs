@@ -164,7 +164,8 @@ pub(super) fn place(
     let placement = back.then(placement);
     // On whole pixels every pixel lands on one of the target's: nothing to blend between them.
     let whole = |value: f64| (value - value.round()).abs() < 1e-4;
-    let exact = [placement.a, placement.b, placement.c, placement.d, placement.tx, placement.ty].map(whole) == [true; 6]
+    let exact = [placement.a, placement.b, placement.c, placement.d, placement.tx, placement.ty].map(whole)
+        == [true; 6]
         && (placement.a * placement.d - placement.b * placement.c).abs().round() == 1.0;
     let quality = if exact { FilterQuality::Nearest } else { FilterQuality::Bilinear };
     let paint = PixmapPaint { opacity: 1.0, blend_mode: blend, quality };
@@ -172,7 +173,8 @@ pub(super) fn place(
 }
 
 fn averaged(source: PixmapRef<'_>, width: u32, height: u32) -> Option<Pixmap> {
-    let pixels = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(source.width(), source.height(), source.data())?;
+    let pixels =
+        image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(source.width(), source.height(), source.data())?;
     let resized = image::imageops::resize(&pixels, width, height, FilterType::Triangle);
     let mut data = resized.into_raw();
     // Each channel is rounded alone; a premultiplied color never passes its opacity.
@@ -412,7 +414,8 @@ fn shadow(pixels: &mut Pixmap, path: &tiny_skia::Path, stroke: &Stroke, state: &
             let alpha = pixel[3];
             pixel[..3].iter_mut().for_each(|channel| *channel = (*channel).min(alpha));
         }
-        let Some(soft) = tiny_skia::IntSize::from_wh(width, height).and_then(|size| Pixmap::from_vec(soft, size)) else {
+        let Some(soft) = tiny_skia::IntSize::from_wh(width, height).and_then(|size| Pixmap::from_vec(soft, size))
+        else {
             return;
         };
         alone = soft;

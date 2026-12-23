@@ -143,6 +143,18 @@ opt-level = 3
 [profile.dev.package.image]
 opt-level = 3
 
+[profile.dev.package.cosmic-text]
+opt-level = 3
+
+[profile.dev.package.rustybuzz]
+opt-level = 3
+
+[profile.dev.package.ttf-parser]
+opt-level = 3
+
+[profile.dev.package.swash]
+opt-level = 3
+
 [profile.dev.package.syom]
 opt-level = 3
 

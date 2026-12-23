@@ -2,7 +2,9 @@
 //! and that every path (a picture in place, the raw screen's renderer) draws it.
 
 use super::video_caption_parts::ACCOUNT;
-use crate::native::{Bitmap, Color, test_support};
+#[cfg(target_os = "macos")]
+use crate::native::test_support;
+use crate::native::{Bitmap, Color};
 use crate::video_caption_strips::{BOTTOM_SHARE, WIDTH_SHARE, strip};
 use crate::{CGPoint, CGRect, CGSize, Picture, PlainFrameRenderer, ScreenSource, VideoCaption, VideoCaptionStrips};
 
@@ -61,6 +63,7 @@ fn a_caption_that_does_not_fit_is_drawn_in_several_with_no_gap() {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn drawn_on_a_picture_in_place_only_under_the_caption() {
     let canvas = size(200.0, 400.0);

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use trail_daemon_services::{CaptureVideoSegment, CaptureVideoSource, DaemonVideoCodec};
 use trail_media_drawing::{CaptureFrameRenderer, Picture, ScreenSource, VideoCaption};
 
+use super::explained;
 use super::output::{Output, Sound};
 use super::pictures::{Pictures, Segment};
 use crate::bit_rate::average_bit_rate;
@@ -44,10 +45,7 @@ pub(crate) fn export(
     };
     let canvas = renderer.canvas();
     let canvas = (canvas.width as usize, canvas.height as usize);
-    let text = |error: trail_base::TrailError| match error.details.iter().find(|detail| detail.key == "cause") {
-        Some(cause) => format!("{} {}", error.message, cause.value),
-        None => error.message,
-    };
+    let text = |error: trail_base::TrailError| explained(&error);
     let mut output = Output::create(file, canvas, average_bit_rate(canvas, false)).map_err(text)?;
     let mut last = None;
     for frame in 0..=duration * FRAMES_PER_SECOND / 1_000_000_000 {

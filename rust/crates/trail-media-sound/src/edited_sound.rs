@@ -24,17 +24,22 @@ pub fn write_edited_sound(sound: &Path, start_nanoseconds: u64, map: &VideoTimeM
         }
         Ok(())
     })?;
+    if channels == 0 || rate == 0 {
+        return Err(TrailError::new(TrailErrorCode::Internal, "The video's sound is empty."));
+    }
+    let edited = edited(&samples, channels, rate, start_nanoseconds, map);
+    write_sound(&edited, channels, rate, file)
+}
+
+/// Writes interleaved `samples` to `file` as recordings keep their sound.
+pub fn write_sound(samples: &[f32], channels: usize, rate: u32, file: &Path) -> TrailResult<()> {
     let failed = |cause: String| {
         TrailError::new(TrailErrorCode::Internal, "The video's sound could not be written.").detail("cause", cause)
     };
-    if channels == 0 || rate == 0 {
-        return Err(failed("no sound".to_owned()));
-    }
     let format = AudioFormat::linear_pcm(rate, channels as u32).map_err(|error| failed(error.to_string()))?;
-    let mut output = AudioFile::aac(file, &format, rate, channels as u32, BIT_RATE)
-        .map_err(|error| failed(error.to_string()))?;
-    let edited = edited(&samples, channels, rate, start_nanoseconds, map);
-    for (index, block) in edited.chunks(BLOCK * channels).enumerate() {
+    let mut output =
+        AudioFile::aac(file, &format, rate, channels as u32, BIT_RATE).map_err(|error| failed(error.to_string()))?;
+    for (index, block) in samples.chunks(BLOCK * channels).enumerate() {
         let sample = AudioSample::pcm(&format, block, channels, (index * BLOCK) as u64, rate);
         sample.and_then(|sample| output.append(&sample)).map_err(|error| failed(error.to_string()))?;
     }
@@ -47,9 +52,8 @@ pub fn write_edited_sound(sound: &Path, start_nanoseconds: u64, map: &VideoTimeM
 }
 
 fn edited(samples: &[f32], channels: usize, rate: u32, start_nanoseconds: u64, map: &VideoTimeMap) -> Vec<f32> {
-    let frame = |nanoseconds: u64| {
-        ((u128::from(nanoseconds) * u128::from(rate) + 500_000_000) / 1_000_000_000) as usize
-    };
+    let frame =
+        |nanoseconds: u64| ((u128::from(nanoseconds) * u128::from(rate) + 500_000_000) / 1_000_000_000) as usize;
     let start = frame(start_nanoseconds);
     let mut result = Vec::with_capacity(frame(map.output_duration()) * channels);
     let mut play = |from: Option<u64>, output_end: u64| {
@@ -81,7 +85,8 @@ mod tests {
     fn a_removed_stretch_leaves_the_sound_after_it_in_step_with_the_picture() {
         // 10 frames a second: frame n holds n. The sound starts 200 ms into the video.
         let samples: Vec<f32> = (0..20).map(|value| value as f32).collect();
-        let map = VideoTimeMap::new(2_000_000_000, &[500_000_000..1_500_000_000], false);
+        let still = 500_000_000..1_500_000_000;
+        let map = VideoTimeMap::new(2_000_000_000, std::slice::from_ref(&still), false);
         let edited = edited(&samples, 1, 10, 200_000_000, &map);
         assert_eq!(edited, [0.0, 0.0, 0.0, 1.0, 2.0, 13.0, 14.0, 15.0, 16.0, 17.0]);
     }
@@ -89,7 +94,8 @@ mod tests {
     #[test]
     fn a_stretch_that_plays_faster_is_silent_and_the_sound_ends_with_the_video() {
         let samples = vec![1.0; 60];
-        let map = VideoTimeMap::new(2_000_000_000, &[500_000_000..1_300_000_000], true);
+        let still = 500_000_000..1_300_000_000;
+        let map = VideoTimeMap::new(2_000_000_000, std::slice::from_ref(&still), true);
         let edited = edited(&samples, 2, 10, 0, &map);
         assert_eq!(edited.len(), 2 * 14);
         assert_eq!((&edited[..10], &edited[10..14]), (&[1.0; 10][..], &[0.0; 4][..]));
