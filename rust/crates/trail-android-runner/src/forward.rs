@@ -7,8 +7,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use trail_android::command::{AndroidCommand, CommandRunner};
 use trail_base::TrailErrorCode;
+use trail_logging::LogValue;
 use trail_runtime::{CleanupFailure, SessionTeardownReport};
 
+use crate::connection::LOG;
 use crate::error::RunnerResult;
 use crate::transport::AndroidRunnerTransportError;
 
@@ -74,24 +76,34 @@ impl<R: CommandRunner> AndroidRunnerForwardControlling for AndroidRunnerADBForwa
         let removal = self.command(&["-s", &lease.serial, "forward", "--remove", &local], 64 * 1024);
         match self.runner.run(removal, timeout).await {
             Ok(removal) if removal.termination.succeeded() => {}
-            Ok(_) => failures.push(cleanup_failure("ADB did not confirm removal of the Android Runner forward.")),
-            Err(_) => failures.push(cleanup_failure("Removal of the Android Runner forward failed.")),
+            Ok(removal) => {
+                log_refusal("forward --remove", &removal.standard_error);
+                failures.push(cleanup_failure("ADB did not confirm removal of the Android Runner forward."));
+            }
+            Err(error) => {
+                log_refusal("forward --remove", &error);
+                failures.push(cleanup_failure("Removal of the Android Runner forward failed."));
+            }
         }
 
         let listing = self.command(&["forward", "--list"], 256 * 1024);
         match self.runner.run(listing, timeout).await {
             Ok(listing) if listing.termination.succeeded() => {
-                let present = contains(lease, &listing.standard_output);
-                if present {
-                    failures.push(cleanup_failure("The Android Runner forward remained after teardown."));
+                // adb drops every forward when the device's adbd restarts, and then refuses to
+                // remove this one: a forward that is not listed is gone, whatever the removal said.
+                if !contains(lease, &listing.standard_output) {
+                    return SessionTeardownReport::clean();
                 }
-                SessionTeardownReport::new(!present, failures)
+                failures.push(cleanup_failure("The Android Runner forward remained after teardown."));
+                SessionTeardownReport::new(false, failures)
             }
-            Ok(_) => {
+            Ok(listing) => {
+                log_refusal("forward --list", &listing.standard_error);
                 failures.push(cleanup_failure("ADB could not verify removal of the Android Runner forward."));
                 SessionTeardownReport::new(false, failures)
             }
-            Err(_) => {
+            Err(error) => {
+                log_refusal("forward --list", &error);
                 failures.push(cleanup_failure("Verification of Android Runner forward removal failed."));
                 SessionTeardownReport::new(false, failures)
             }
@@ -107,6 +119,13 @@ fn contains(lease: &AndroidRunnerForwardLease, listing: &str) -> bool {
         let fields: Vec<&str> = line.split_whitespace().collect();
         fields.len() >= 3 && fields[1] == local
     })
+}
+
+fn log_refusal(command: &'static str, reason: &dyn std::fmt::Display) {
+    LOG.debug(
+        "adb did not answer a forward cleanup",
+        &[("command", LogValue::public(command)), ("reason", LogValue::private(reason))],
+    );
 }
 
 fn cleanup_failure(message: &str) -> CleanupFailure {
