@@ -93,7 +93,11 @@ impl<'a> TrailCommandOutput<'a> {
             self.environment.write_standard_output(&line(&envelope));
         }
         self.environment.write_standard_error(&format!("error [{code}]: {}\n", error.message));
-        if let Some(guidance) = error.guidance(&Surface::CLI) {
+        // A specific scroll repair takes precedence over generic advice to retry the query.
+        let has_scroll_hint = command == "scroll"
+            && error.code == TrailClientErrorCode::TargetNotFound
+            && error.detail_value("remediation").is_some();
+        if !has_scroll_hint && let Some(guidance) = error.guidance(&Surface::CLI) {
             self.environment.write_standard_error(&format!("next: {guidance}\n"));
         }
         // A repair the person can run belongs in front of them, not only in `--json`.
