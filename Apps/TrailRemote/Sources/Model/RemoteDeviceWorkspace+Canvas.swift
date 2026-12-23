@@ -7,8 +7,8 @@ import TrailMirror
 
 /// The shared device canvas (`DeviceCanvas`) draws and drives this client's workspace through this
 /// seam, as it does Trail Desktop's: the same shell, mirror, notices, pills and words on both.
-/// Without a Mac (DEBUG sample data) there is no stream: the scenario's surface and link stand in
-/// for what the Mac would say.
+/// Without a stream the link says where the mirror stands (DEBUG sample data adds the scenario's
+/// surface).
 extension RemoteDeviceWorkspace: DeviceCanvasModel {
     var canvasDevice: CanvasDevice {
         CanvasDevice(
@@ -23,10 +23,10 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
     /// The device's session takes input: its Mac answers, it runs (or is in use) for this Trail and
     /// nothing covers it. Touches still go only from the client in control.
     var isReady: Bool {
-        guard surfaceOverride == nil, device.isHostUp, device.isActive,
-              device.heldByOtherTrail == nil, device.guidance == nil
-        else { return false }
-        return true
+        #if DEBUG
+        if sample?.surface != nil { return false }
+        #endif
+        return device.isHostUp && device.isActive && device.heldByOtherTrail == nil && device.guidance == nil
     }
 
     /// Reads the observable members it builds from, so a view that reads it follows each of them.
@@ -62,10 +62,11 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
         return inner != sideways
     }
 
-    /// Whether the device folds, as its Mac reports its screen or shell; sample data keeps its own
-    /// families. Nil until the Mac said.
+    /// Whether the device folds, as its Mac reports its screen or shell. Nil until the Mac said.
     var foldability: Bool? {
-        if isSample { return device.family == .foldable }
+        #if DEBUG
+        if sample != nil { return device.family == .foldable }
+        #endif
         return screenGeometry?.isFoldable ?? deviceFrame.frame?.screenGeometry.isFoldable
     }
 
@@ -73,7 +74,9 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
     /// or while watching another Trail's Session so the first frame can land.
     var showsLiveScreen: Bool {
         if watchStream != nil { return true }
-        if isSample, device.heldByOtherTrail != nil, pendingAction != .takeOver { return true }
+        #if DEBUG
+        if sample != nil, device.heldByOtherTrail != nil, pendingAction != .takeOver { return true }
+        #endif
         return switch surfacePower {
         case .ready, .probing, .inputUnavailable: device.heldByOtherTrail == nil
         case .idle, .stopped, .notInUse, .starting, .stopping, .restarting, .deleting, .unavailable, .failed: false
@@ -87,8 +90,7 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
         return DeviceSurfaceHolder.folderName(holder, home: nil)
     }
 
-    /// A foldable's turn is its 3D mirror's; any other device's is this client's Rotate (sample
-    /// foldables have no 3D mirror and turn as a flat device).
+    /// A foldable's turn is its 3D mirror's; any other device's is this client's Rotate.
     var heldQuarterTurns: Int? {
         if foldDriver != nil, folds { return nil }
         return heldTurns
@@ -100,7 +102,7 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
         return heldTurns
     }
 
-    /// Sample data has no stream: the scenario's mirror surface or link stands in for it.
+    /// Without a stream, `mirrorWithoutStream` says whether it is down.
     var canvasMirrorIsDown: Bool {
         guard showsLiveScreen else { return false }
         if let stream = canvasStream { return Self.streamIsDown(stream) }
@@ -142,7 +144,9 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
     // MARK: - Surface
 
     var surfaceInput: DeviceSurfaceInput {
-        if let surfaceOverride { return Self.sampleInput(for: surfaceOverride) }
+        #if DEBUG
+        if let surface = sample?.surface { return Self.sampleInput(for: surface) }
+        #endif
         return DeviceSurfaceInput(
             hostUnreachable: !device.isHostUp,
             power: pendingPower ?? surfacePower,
@@ -175,7 +179,9 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
     }
 
     private var surfacePower: DeviceSurfaceInput.Power {
-        if let surfaceOverride { return Self.sampleInput(for: surfaceOverride).power }
+        #if DEBUG
+        if let surface = sample?.surface { return Self.sampleInput(for: surface).power }
+        #endif
         if let physical = device.physical {
             let isDisconnected = device.displayState == .disconnected
             // The Mac reaches the device and cannot use it yet (trust, unlock, an old OS).
@@ -224,72 +230,13 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
         }
     }
 
-    /// Where the mirror stands without a stream (sample data): the scenario's mirror surface, else
-    /// its link; nil while it shows.
+    /// Where the mirror stands without a stream: the link; nil while it shows.
     private var mirrorWithoutStream: DeviceSurfaceInput.Mirror? {
-        if let surfaceOverride {
-            return Self.isMirrorRung(surfaceOverride) ? Self.sampleInput(for: surfaceOverride).mirror : nil
+        #if DEBUG
+        if let surface = sample?.surface {
+            return Self.isMirrorRung(surface) ? Self.sampleInput(for: surface).mirror : nil
         }
+        #endif
         return mirrorTrouble
-    }
-
-    private static func isMirrorRung(_ surface: DeviceSurface) -> Bool {
-        switch surface {
-        case .connecting, .reconnecting, .mirrorLost, .mirrorTaken: true
-        default: false
-        }
-    }
-
-    /// What the ladder must read to show `surface`, a scenario's surface this client cannot feed
-    /// from a Mac (sample data). The mirror's rungs show once the canvas pauses the mirror
-    /// (`canvasMirrorIsDown`).
-    static func sampleInput(for surface: DeviceSurface) -> DeviceSurfaceInput {
-        switch surface {
-        case .preparing: return DeviceSurfaceInput(power: .idle)
-        case .hostUnreachable: return DeviceSurfaceInput(hostUnreachable: true, power: .ready)
-        case .off: return DeviceSurfaceInput(power: .stopped)
-        case .starting: return DeviceSurfaceInput(power: .starting)
-        case .stopping: return DeviceSurfaceInput(power: .stopping)
-        case .restarting: return DeviceSurfaceInput(power: .restarting)
-        case .deleting: return DeviceSurfaceInput(power: .deleting)
-        case .unavailable: return DeviceSurfaceInput(power: .unavailable)
-        case let .workspaceFailed(failure): return DeviceSurfaceInput(power: .failed(failure))
-        case let .physicalUnavailable(guidance):
-            return DeviceSurfaceInput(
-                power: .failed(DeviceSurfaceFailure(token: guidance.token, retryable: false)),
-                physicalGuidance: guidance
-            )
-        case .takingOver: return DeviceSurfaceInput(power: .ready, isTakingOver: true)
-        case let .connectedFree(route): return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .free, route: route)))
-        case .usageOpening: return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .opening)))
-        case .usageStopping: return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .stopping)))
-        case .usageReconnecting: return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .reconnecting)))
-        case let .usageFailed(code, reason):
-            return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(
-                state: .failed,
-                failureCode: code,
-                failureReason: reason
-            )))
-        case .connecting: return DeviceSurfaceInput(power: .ready, mirror: .connecting)
-        case let .reconnecting(attempt): return DeviceSurfaceInput(power: .ready, mirror: .reconnecting(attempt: attempt))
-        case let .mirrorLost(failure): return DeviceSurfaceInput(power: .ready, mirror: failure.map { .failed($0) } ?? .closed)
-        case .mirrorTaken:
-            return DeviceSurfaceInput(
-                power: .ready,
-                mirror: .failed(DeviceSurfaceFailure(token: "sample", mediaSessionTaken: true))
-            )
-        case let .cameraPermissionRequired(denied):
-            return DeviceSurfaceInput(
-                power: .ready,
-                mirror: .failed(DeviceSurfaceFailure(
-                    token: "sample",
-                    retryable: false,
-                    cameraPermissionRequired: !denied,
-                    cameraPermissionDenied: denied
-                ))
-            )
-        case .preparingInput: return DeviceSurfaceInput(power: .probing)
-        case let .inputUnavailable(failure): return DeviceSurfaceInput(power: .inputUnavailable(failure))
-        }
     }
 }

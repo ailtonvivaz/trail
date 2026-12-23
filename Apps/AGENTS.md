@@ -13,9 +13,11 @@ product logic lives in the packages (`Sources/Core`, `Sources/Client`), the apps
   Apps/TrailRemote/Scripts/generate-project.sh
   ```
 
-  The scripts also write the local signing file, and the Desktop one writes `Generated/*.xcconfig` (version,
-  per-checkout Debug bundle id). Rerun after changing `project.yml`, adding or removing files, or pulling changes
+  The scripts also write the local signing file and `Generated/*.xcconfig` (the version from `/VERSION` for both
+  apps, and the Desktop's per-checkout Debug bundle id). Rerun after changing `project.yml`, adding or removing files, or pulling changes
   that do.
+- Release builds carry no debug or sample content: scenarios, sample data, mock screens and debug launch arguments
+  compile under `#if DEBUG`, and their text stays in code (`Text(verbatim:)`), never in the String Catalog.
 - `Apps/TrailDesktop/script/build.sh` builds the Desktop in Debug (it also packages the Android Runner; skip that
   with `TRAIL_DESKTOP_SKIP_ANDROID_RUNNER=1`).
 - Signing: Mac Debug and Simulator builds need no team. For a physical device or distribution, put

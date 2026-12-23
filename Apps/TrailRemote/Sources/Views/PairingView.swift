@@ -172,7 +172,7 @@ private struct PairingStep: View {
                 } else {
                     #if DEBUG
                     if store.isSample {
-                        Button { store.confirmPairingOnMac() } label: { Text("debug.confirmOnMac").frame(maxWidth: .infinity) }
+                        Button { store.confirmPairingOnMac() } label: { Text(verbatim: "Confirm on Mac (mock)").frame(maxWidth: .infinity) }
                             .buttonStyle(.glassProminent)
                     }
                     #endif

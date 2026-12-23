@@ -4,8 +4,8 @@ import TrailMedia
 import TrailMirror
 
 /// What only this client puts in the shared canvas (`DeviceCanvasSlots`): who else controls the
-/// device in the status pill, a finger (and an iPad's keyboard) as the screen's and the 3D mirror's
-/// input, and the sample screen of the DEBUG scenarios. Everything else (shell, mirror, notices,
+/// device in the status pill and a finger (and an iPad's keyboard) as the screen's and the 3D mirror's
+/// input (DEBUG scenarios add the sample screen). Everything else (shell, mirror, notices,
 /// pills, cable notice) is the canvas's, as on Trail Desktop.
 struct RemoteCanvasSlots: DeviceCanvasSlots {
     let workspace: RemoteDeviceWorkspace
@@ -48,8 +48,11 @@ struct RemoteCanvasSlots: DeviceCanvasSlots {
         }
     }
 
+    @ViewBuilder
     func screenOverlay(_ screen: CanvasScreenContext) -> some View {
+        #if DEBUG
         SampleScreenOverlay(workspace: workspace, screen: screen)
+        #endif
     }
 
     func foldInput(_ fold: CanvasFoldContext) -> some View {
@@ -68,9 +71,9 @@ struct RemoteCanvasSlots: DeviceCanvasSlots {
 }
 
 
-/// Where the device's picture lands in the screen's viewport, for Full Screen and the sample
-/// screen: the live picture where the stream's geometry fits it, else the whole display opening of
-/// a shell, else the sample screen's shape fitted in the viewport.
+/// Where the device's picture lands in the screen's viewport, for Full Screen: the live picture
+/// where the stream's geometry fits it, else the whole display opening of a shell, else the shape
+/// of the device's family fitted in the viewport.
 @MainActor
 enum RemoteScreenLayout {
     static func pictureRect(_ screen: CanvasScreenContext, workspace: RemoteDeviceWorkspace) -> CGRect {
@@ -84,68 +87,19 @@ enum RemoteScreenLayout {
         return CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height)
     }
 
-    /// The display's corner at the picture's size: the shell's opening, the sample screen's own;
-    /// a live picture without a shell is square.
+    /// The display's corner at the picture's size: the shell's opening; a picture without a shell
+    /// is square.
     static func cornerRadius(_ screen: CanvasScreenContext, picture: CGRect, workspace: RemoteDeviceWorkspace) -> CGFloat {
         if screen.hasShell, let frame = workspace.deviceFrame.frame, frame.displayRect.width > 0 {
             return frame.cornerRadii.topLeft * screen.viewport.width / frame.displayRect.width
         }
-        guard screen.transform == nil, workspace.isSample else { return 0 }
-        let geometry = ScreenGeometry(device: workspace.device, pose: workspace.flatPose)
-        guard geometry.logicalSize.width > 0 else { return 0 }
-        return geometry.cornerRadius * picture.width / geometry.logicalSize.width
-    }
-}
-
-/// The sample screen standing in for the video of a sample device that runs (DEBUG scenarios, no
-/// Mac). Its interface turns inside the screen as the device is held, as the real one does.
-private struct SampleScreenOverlay: View {
-    let workspace: RemoteDeviceWorkspace
-    let screen: CanvasScreenContext
-
-    var body: some View {
-        if workspace.isSample, workspace.device.isActive, screen.transform == nil {
+        #if DEBUG
+        if screen.transform == nil, workspace.sample != nil {
             let geometry = ScreenGeometry(device: workspace.device, pose: workspace.flatPose)
-            let rect = RemoteScreenLayout.pictureRect(screen, workspace: workspace)
-            // Only a device drawn turned (in its shell, or a physical Android device) turns the
-            // interface back inside it.
-            let turns = screen.hasShell || workspace.physicalAndroidHeldTurns != nil
-                ? (workspace.heldQuarterTurns ?? 0) : 0
-            let content = geometry.contentSize(turns: turns)
-            let scale = geometry.logicalSize.width > 0 ? rect.width / geometry.logicalSize.width : 1
-            MockDeviceScreen(device: workspace.device, geometry: geometry)
-                .frame(width: content.width, height: content.height)
-                .rotationEffect(.degrees(Double(-turns) * 90))
-                .frame(width: geometry.logicalSize.width, height: geometry.logicalSize.height)
-                .scaleEffect(scale)
-                .frame(width: rect.width, height: rect.height)
-                .overlay {
-                    if geometry.showsHinge { hinge(geometry) }
-                }
-                .clipShape(RoundedRectangle(
-                    cornerRadius: RemoteScreenLayout.cornerRadius(screen, picture: rect, workspace: workspace),
-                    style: .continuous
-                ))
-                .overlay {
-                    // As the live screen without a shell (`CanvasScreen`): a hairline sets it off.
-                    if !screen.hasShell {
-                        RoundedRectangle(
-                            cornerRadius: RemoteScreenLayout.cornerRadius(screen, picture: rect, workspace: workspace),
-                            style: .continuous
-                        )
-                        .strokeBorder(.separator, lineWidth: 1)
-                    }
-                }
-                .position(x: rect.midX, y: rect.midY)
-                .allowsHitTesting(false)
+            guard geometry.logicalSize.width > 0 else { return 0 }
+            return geometry.cornerRadius * picture.width / geometry.logicalSize.width
         }
-    }
-
-    private func hinge(_ geometry: ScreenGeometry) -> some View {
-        let wide = geometry.logicalSize.width > geometry.logicalSize.height
-        return Rectangle()
-            .fill(.black.opacity(0.08))
-            .frame(width: wide ? nil : 2, height: wide ? 2 : nil)
+        #endif
+        return 0
     }
 }
-
