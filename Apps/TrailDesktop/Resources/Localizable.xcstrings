@@ -57951,19 +57951,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The chosen output isn’t available now. The device follows Automatic until the Mac uses that output again."
+            "value" : "The chosen output isn’t available now. Until it is, the sound plays on the Mac’s output."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A saída escolhida não está disponível agora. O dispositivo segue Automática até o Mac voltar a usá-la."
+            "value" : "A saída escolhida não está disponível agora. Enquanto isso, o som sai pela saída do Mac."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所选输出目前不可用。在 Mac 重新使用该输出之前，设备按“自动”处理。"
+            "value" : "所选输出目前不可用。在此期间，声音通过 Mac 的输出播放。"
           }
         }
       }

@@ -24,7 +24,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
     public let needsDriver: Bool
     /// `automatic`, `system` or an output's ID, which `outputs` lists while it is connected.
     public let output: String
-    /// The chosen output can play. Without it the device follows automatic.
+    /// The chosen output can play. Without it the device plays on the Mac's current one.
     public let outputAvailable: Bool
     /// The person turned the sound off.
     public let muted: Bool

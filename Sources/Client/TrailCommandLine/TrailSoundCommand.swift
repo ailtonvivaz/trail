@@ -79,7 +79,7 @@ private struct SoundOutputCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "output",
         abstract: "Choose the Mac output the device plays on.",
-        discussion: "Only a person makes this choice. It stays with the device, and an agent using the device does not silence an output you chose. If that output disconnects, the device follows automatic until it is back; Bluetooth headphones are back once the Mac plays on them."
+        discussion: "Only a person makes this choice. It stays with the device, and an agent using the device does not silence an output you chose. If that output disconnects, the device plays on the Mac's current output until it is back; Bluetooth headphones are back once they are the Mac's current output or you choose them again."
     )
 
     @OptionGroup var options: SoundOptions
@@ -108,7 +108,7 @@ func soundOutputText(_ state: SoundOutputState) -> String {
     case "agent": state.recentAgent.map { "silent, \($0) just used the device" } ?? "silent while an agent uses the device"
     default: "on"
     }
-    var lines = ["Sound: \(now)", "Output: \(output)\(state.outputAvailable ? "" : ", not available: follows automatic")"]
+    var lines = ["Sound: \(now)", "Output: \(output)\(state.outputAvailable ? "" : ", not available: plays on the Mac's current output")"]
     if state.needsDriver {
         lines.append("Trail's audio driver is missing or out of date, so this device cannot be silenced: trail microphone driver install")
     }

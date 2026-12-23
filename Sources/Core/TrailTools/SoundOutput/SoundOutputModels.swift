@@ -100,7 +100,7 @@ public struct SoundOutputState: Sendable, Hashable {
     public let deviceID: DeviceID
     public let support: SoundOutputSupport
     public let preference: SoundOutputPreference
-    /// The chosen output can play. Without it the device follows automatic.
+    /// The chosen output can play. Without it the device plays on the Mac's current one.
     public let outputAvailable: Bool
     /// Why nobody hears the device now; nil when it is heard.
     public let silence: SoundOutputPolicy.Silence?

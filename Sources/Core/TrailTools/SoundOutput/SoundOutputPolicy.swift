@@ -9,7 +9,7 @@ public struct SoundOutputPolicy: Sendable, Hashable {
     }
 
     public var preference: SoundOutputPreference
-    /// The chosen output can play. True when the choice names none. Without it the device follows automatic.
+    /// The chosen output can play. True when the choice names none. Without it the device plays on the Mac's current one.
     public var outputAvailable = true
     public var agentUsing = false
     /// Someone turned the sound on for the rest of this agent's use.
@@ -21,7 +21,7 @@ public struct SoundOutputPolicy: Sendable, Hashable {
         self.preference = preference
     }
 
-    private var automatic: Bool { preference.output == SoundOutputPreference.automatic || !outputAvailable }
+    private var automatic: Bool { preference.output == SoundOutputPreference.automatic }
 
     public var silence: Silence? {
         guard canSilence else { return nil }
@@ -32,9 +32,9 @@ public struct SoundOutputPolicy: Sendable, Hashable {
 
     public var destination: SoundOutputDestination {
         if silence != nil { return .silent }
-        if preference.output == SoundOutputPreference.system { return .system }
-        if let output = preference.fixedOutput, outputAvailable { return .device(id: output) }
-        return .original
+        if automatic { return .original }
+        guard let output = preference.fixedOutput, outputAvailable else { return .system }
+        return .device(id: output)
     }
 
     /// Only once the device made a sound: most apps never do. Then while there is something to decide:
