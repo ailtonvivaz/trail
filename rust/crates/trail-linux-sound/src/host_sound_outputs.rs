@@ -1,44 +1,20 @@
-use std::io;
-use std::time::Duration;
-
-use pulseaudio::protocol::{Command, ProtocolError, ServerInfo, SinkInfo, SubscriptionMask};
-use trail_sound_output::{FollowedSoundOutputs, SoundOutputList, SoundOutputReading};
+use pulseaudio::protocol::{Command, ServerInfo, SinkInfo, SubscriptionMask};
+use trail_sound_output::{FollowedSoundOutputs, SoundOutputReading};
 use trail_tools::SoundOutputDevice;
 
-use crate::connection::{Connection, connect};
+use crate::server_list::ServerList;
 
 /// What PulseAudio offers when there is no output at all.
 const NO_OUTPUT: &[u8] = b"auto_null";
 
 /// The computer's outputs as its sound server names them, kept up to date by the server's events.
 pub fn host_sound_outputs() -> FollowedSoundOutputs {
-    FollowedSoundOutputs::start(|| Ok(Box::new(ServerOutputs::open().map_err(io::Error::other)?)))
-}
-
-struct ServerOutputs {
-    events: Connection,
-    /// Apart from the events, whose messages would come between a question and its answer.
-    questions: Connection,
-}
-
-impl ServerOutputs {
-    fn open() -> Result<Self, ProtocolError> {
-        let mut events = Connection::open(connect()?)?;
-        events.subscribe(SubscriptionMask::SINK | SubscriptionMask::SERVER)?;
-        Ok(Self { events, questions: Connection::open(connect()?)? })
-    }
-}
-
-impl SoundOutputList for ServerOutputs {
-    fn read(&mut self) -> io::Result<SoundOutputReading> {
-        let sinks: Vec<SinkInfo> = self.questions.request(&Command::GetSinkInfoList).map_err(io::Error::other)?;
-        let server: ServerInfo = self.questions.request(&Command::GetServerInfo).map_err(io::Error::other)?;
-        Ok(reading(&sinks, &server))
-    }
-
-    fn changed(&mut self, wait: Duration) -> io::Result<bool> {
-        Ok(self.events.next(wait).map_err(io::Error::other)?.is_some())
-    }
+    FollowedSoundOutputs::start(|| {
+        ServerList::open(SubscriptionMask::SINK, |server| {
+            let sinks: Vec<SinkInfo> = server.request(&Command::GetSinkInfoList)?;
+            Ok(reading(&sinks, &server.request(&Command::GetServerInfo)?))
+        })
+    })
 }
 
 fn reading(sinks: &[SinkInfo], server: &ServerInfo) -> SoundOutputReading {

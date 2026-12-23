@@ -2,7 +2,7 @@ use std::io;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use trail_sound_output::{FollowedSoundOutputs, SoundOutputList, SoundOutputReading};
+use trail_sound_output::{FollowedSoundOutputs, SoundDeviceList, SoundOutputReading};
 use trail_windows::ComApartment;
 
 use crate::endpoints::{EndpointWatch, Endpoints};
@@ -33,7 +33,7 @@ impl SystemOutputs {
     }
 }
 
-impl SoundOutputList for SystemOutputs {
+impl SoundDeviceList<SoundOutputReading> for SystemOutputs {
     fn read(&mut self) -> io::Result<SoundOutputReading> {
         Ok(SoundOutputReading::new(self.endpoints.outputs()?, self.endpoints.default_id()?))
     }

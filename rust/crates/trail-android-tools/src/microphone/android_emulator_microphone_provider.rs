@@ -30,6 +30,11 @@ static LOG: Logger = Logger::new(Area::Android, "microphone");
 /// Renders a file or speech selection to headerless mono signed 16-bit PCM at 48 kHz.
 #[async_trait]
 pub trait MicrophoneRenderer: Send + Sync {
+    /// The sources this computer can render.
+    fn sources(&self) -> &'static [&'static str] {
+        &["file", "speech"]
+    }
+
     async fn render(&self, selection: &MicrophoneSelection) -> TrailResult<Vec<u8>>;
 }
 
@@ -326,8 +331,8 @@ impl MicrophoneProvider for AndroidEmulatorMicrophoneProvider {
         if self.host.is_some() {
             sources.push("host");
         }
-        if self.renderer.is_some() {
-            sources.extend(["file", "speech"]);
+        if let Some(renderer) = &self.renderer {
+            sources.extend(renderer.sources());
         }
         sources.push("silence");
         sources.into_iter().map(str::to_owned).collect()

@@ -1,6 +1,6 @@
 [package]
 name = "trail-linux-sound"
-description = "Sound on Linux: plays an Emulator on one of the computer's outputs and lists them, through PulseAudio or PipeWire."
+description = "Sound on Linux: plays an Emulator on one of the computer's outputs and records its microphone, through PulseAudio or PipeWire."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

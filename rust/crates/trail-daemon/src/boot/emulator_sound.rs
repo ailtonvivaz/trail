@@ -1,4 +1,5 @@
-//! Where the Emulators this daemon starts play on a computer whose outputs Trail reaches by itself.
+//! Where the Emulators this daemon starts play on a computer whose outputs Trail reaches by itself,
+//! and the microphone they hear.
 
 use std::sync::Arc;
 
@@ -7,7 +8,7 @@ use trail_base::{DeviceNamespace, SharedClock};
 use trail_daemon_application::{DaemonSoundOutputs, SoundOutputProviders};
 #[cfg(target_os = "linux")]
 use trail_linux_sound as system_sound;
-use trail_tools::SoundOutputProvider;
+use trail_tools::{HostMicrophone, SoundOutputProvider};
 #[cfg(windows)]
 use trail_windows_sound as system_sound;
 
@@ -27,4 +28,14 @@ pub(super) fn sound_outputs(owner: &str, clock: SharedClock) -> DaemonSoundOutpu
         provider: Arc::new(SoundOutputProviders::new([(DeviceNamespace::AndroidEmulator, emulators)])),
         host: Arc::new(system_sound::host_sound_outputs()),
     }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn host_microphone() -> Option<Arc<dyn HostMicrophone>> {
+    system_sound::is_available().then(|| Arc::new(system_sound::host_microphone()) as Arc<dyn HostMicrophone>)
+}
+
+#[cfg(windows)]
+pub(super) fn host_microphone() -> Option<Arc<dyn HostMicrophone>> {
+    None
 }

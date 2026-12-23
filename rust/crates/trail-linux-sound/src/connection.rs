@@ -1,7 +1,7 @@
 //! One connection to the user's sound server, with blocking reads: whoever has one owns a thread.
 
 use std::ffi::CString;
-use std::io::{self, BufRead, BufReader, ErrorKind, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -88,5 +88,22 @@ impl Connection {
         }
         self.reader.get_ref().set_read_timeout(Some(REPLY_TIMEOUT))?;
         Ok(Some(protocol::read_command_message(&mut self.reader, self.version)?.1))
+    }
+
+    /// The next message of a connection that records: what the server says, or the channel and the
+    /// sound it sends. Waits for as long as the server is silent, as with a suspended input.
+    pub(crate) fn next_or_sound(&mut self) -> Result<Result<Command, (u32, Vec<u8>)>, ProtocolError> {
+        self.reader.get_ref().set_read_timeout(None)?;
+        let header = protocol::read_descriptor(&mut self.reader)?;
+        self.reader.get_ref().set_read_timeout(Some(REPLY_TIMEOUT))?;
+        let mut body = Vec::new();
+        self.reader.by_ref().take(u64::from(header.length)).read_to_end(&mut body)?;
+        if body.len() < header.length as usize {
+            return Err(io::Error::from(ErrorKind::UnexpectedEof).into());
+        }
+        if header.channel != u32::MAX {
+            return Ok(Err((header.channel, body)));
+        }
+        Ok(Ok(Command::read_tag_prefixed(&mut body.as_slice(), self.version)?.1))
     }
 }

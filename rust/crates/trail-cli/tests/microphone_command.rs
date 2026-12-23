@@ -214,7 +214,7 @@ async fn the_macs_microphone_shows_its_access_and_the_recording_never_a_signal_c
     assert_eq!(run(&backend, &["microphone", "set", "host", "--app", "com.example.app"]).await, 0);
 
     let text = backend.harness.output();
-    assert!(text.contains("Mac microphone access: authorized"));
+    assert!(text.contains(&format!("{} microphone access: authorized", trail_base::HOST_LABEL)));
     assert!(text.contains("The app is recording."));
     assert!(!text.contains("Sending audio"));
 }

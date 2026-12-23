@@ -100,9 +100,9 @@ impl RemoteAccess {
     }
 }
 
-/// A host with no microphone of its own to lend, and no simulators.
+/// What prepares files for a microphone, the host's own microphone, and the simulators.
 #[cfg(not(target_os = "macos"))]
-type NoHostMicrophone = (
+type MicrophoneParts = (
     Option<Arc<dyn MicrophoneRenderer>>,
     Option<Arc<dyn HostMicrophone>>,
     Option<(DeviceNamespace, Arc<dyn MicrophoneProvider>)>,
@@ -280,10 +280,15 @@ impl DaemonComposition {
             None => (None, None, None),
         };
         #[cfg(not(target_os = "macos"))]
-        let (renderer, host_microphone, simulators): NoHostMicrophone = (None, None, None);
-        let host = simulators.as_ref().map(|(_, provider)| provider.clone());
+        let (renderer, host_microphone, simulators): MicrophoneParts =
+            (Some(Arc::new(trail_sound_files::MicrophoneFiles)), emulator_sound::host_microphone(), None);
         let emulator_microphone: Arc<dyn MicrophoneProvider> =
             Arc::new(AndroidEmulatorMicrophoneProvider::new(renderer, host_microphone, clock.clone()));
+        // Who can open the host's microphone answers for it.
+        #[cfg(target_os = "macos")]
+        let host = simulators.as_ref().map(|(_, provider)| provider.clone());
+        #[cfg(not(target_os = "macos"))]
+        let host = Some(emulator_microphone.clone());
         let providers = simulators.into_iter().chain([(DeviceNamespace::AndroidEmulator, emulator_microphone)]);
         application.microphone_provider = Some(Arc::new(MicrophoneProviders::new(providers, host)));
         #[cfg(target_os = "macos")]
