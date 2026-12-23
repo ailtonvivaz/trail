@@ -8,10 +8,10 @@ use yaml_rust2::{Yaml, YamlLoader};
 
 const METHODS: [&str; 5] = ["get", "put", "post", "delete", "patch"];
 /// Operations with a provider deadline longer than an ordinary request: a cold Simulator or
-/// Emulator start, a device connection, an export, a wait the caller may set to the whole ordinary
+/// Emulator start, a device connection, an export, an enrollment through Settings, a wait the caller may set to the whole ordinary
 /// budget. They get the long budget so the caller receives the daemon's own diagnostic instead of a
 /// client timeout.
-const LONG_OPERATIONS: [&str; 21] = [
+const LONG_OPERATIONS: [&str; 22] = [
     "startDevice",
     "stopDevice",
     "restartDevice",
@@ -31,6 +31,7 @@ const LONG_OPERATIONS: [&str; 21] = [
     "performInputAction",
     "scrollUntil",
     "waitForSynchronization",
+    "setBiometricEnrollment",
     "getMicrophoneDriver",
     "changeMicrophoneDriver",
 ];

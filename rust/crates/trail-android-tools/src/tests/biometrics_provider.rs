@@ -135,6 +135,26 @@ async fn enrolling_an_enrolled_emulator_does_not_open_settings() {
     assert!(!shell_commands(&adb).iter().any(|command| command.contains("am start")));
 }
 
+/// A computer without a GPU: Settings takes longer than 10 s to show its first screen.
+#[tokio::test(start_paused = true)]
+async fn enrolling_waits_for_a_slow_settings_app() {
+    let adb = scripted([dump(0, 0, 0, false), dump(1, 0, 0, false)]);
+    script_shell(&adb, "locksettings verify 2>&1; true", "Lock credential verified successfully");
+    let top = "dumpsys activity activities | grep -m1 -E \"topResumedActivity|ResumedActivity:\"; true";
+    let screens = std::iter::repeat_n("com.android.launcher3/.Launcher", 80)
+        .chain([
+            "com.android.settings/.password.ConfirmLockPassword",
+            "com.android.settings/.FingerprintEnrollFindSensor",
+        ])
+        .map(output);
+    adb.script(on_device(&["shell", top]), screens);
+    let session = Session::open().await;
+
+    let enrolled = provider(adb).set_biometric_enrollment(true, &session.context()).await.unwrap();
+
+    assert!(enrolled);
+}
+
 #[tokio::test]
 async fn enrolling_stops_before_settings_on_an_unknown_screen_lock() {
     let adb = scripted([dump(0, 0, 0, false)]);
