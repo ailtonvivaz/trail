@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::json;
 use trail_client::TrailClientResult;
-use trail_client_models::{SoundOutputChange, SoundOutputState};
+use trail_client_models::{SoundOutput, SoundOutputChange, SoundOutputState};
 use trail_mcp::client::TrailMcpClient;
 
 use crate::more_support::{Log, Session};
@@ -37,7 +37,7 @@ fn state(device_id: &str, silence: Option<&str>) -> SoundOutputState {
         played: true,
         shows_control: true,
         level: None,
-        outputs: Vec::new(),
+        outputs: vec![SoundOutput { id: "hdmi".to_owned(), name: "Screen".to_owned() }],
         default_output: None,
     }
 }
@@ -60,17 +60,21 @@ impl TrailMcpClient for Client {
 }
 
 #[tokio::test]
-async fn an_agent_reads_and_mutes_its_device_and_gets_no_choice_of_output() {
+async fn an_agent_reads_its_device_and_changes_one_thing_at_a_time() {
     let client = Arc::new(Client::default());
     let mut session = Session::start(client.clone(), Some("ios:default")).await;
 
     let read = session.call("get_sound_output", json!({})).await;
     let changed = session.call("set_sound_output", json!({ "deviceId": "ios:one", "muted": false })).await;
-    session.call("set_sound_output", json!({ "output": "system" })).await.refusal();
+    session.call("set_sound_output", json!({ "output": "hdmi" })).await;
+    session.call("set_sound_output", json!({ "muteForAgents": false })).await;
+    session.call("set_sound_output", json!({ "output": "hdmi", "muted": true })).await.refusal();
+    session.call("set_sound_output", json!({})).await.refusal();
 
     assert_eq!(
         read.output(),
-        &json!({ "deviceId": "ios:default", "heard": false, "silence": "agent", "played": true, "needsDriver": false })
+        &json!({ "deviceId": "ios:default", "heard": false, "silence": "agent", "played": true, "needsDriver": false,
+            "output": "system", "outputAvailable": true, "muteForAgents": true, "outputs": [{ "id": "hdmi", "name": "Screen" }] })
     );
     assert_eq!(changed.output()["heard"], true);
     assert_eq!(
@@ -78,6 +82,8 @@ async fn an_agent_reads_and_mutes_its_device_and_gets_no_choice_of_output() {
         [
             Invocation::State("ios:default".into()),
             Invocation::Change("ios:one".into(), SoundOutputChange::Muted(false)),
+            Invocation::Change("ios:default".into(), SoundOutputChange::Output("hdmi".into())),
+            Invocation::Change("ios:default".into(), SoundOutputChange::MuteForAgents(false)),
         ]
     );
 }

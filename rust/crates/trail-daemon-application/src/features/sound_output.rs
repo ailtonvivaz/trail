@@ -17,8 +17,8 @@ use trail_host::DaemonSecureFile;
 use trail_runtime::SessionClientKind;
 use trail_tools::{
     HostSoundOutputs, NoHostSoundOutputs, SavedSoundOutputs, SoundOutputActivity, SoundOutputController,
-    SoundOutputDestination, SoundOutputProvider, SoundOutputRequester, SoundOutputRoute, SoundOutputStore,
-    SoundOutputSupport, SoundOutputUnsupported,
+    SoundOutputDestination, SoundOutputProvider, SoundOutputRoute, SoundOutputStore, SoundOutputSupport,
+    SoundOutputUnsupported,
 };
 
 use crate::{DaemonFeature, ShutdownStage};
@@ -125,13 +125,13 @@ impl Default for DaemonSoundOutputs {
     }
 }
 
-/// Who is behind a client. A person uses the apps, or types commands in a terminal, whose session
-/// the CLI then gives as its instance; under an agent it gives the agent's.
-pub fn sound_output_requester(client_kind: SessionClientKind, client_instance_id: &str) -> SoundOutputRequester {
+/// Whether an agent is behind a client. A person uses the apps, or types commands in a terminal, whose
+/// session the CLI then gives as its instance; under an agent it gives the agent's.
+fn is_agent(client_kind: SessionClientKind, client_instance_id: &str) -> bool {
     match client_kind {
-        SessionClientKind::Mcp => SoundOutputRequester::Agent,
-        SessionClientKind::Cli if !client_instance_id.starts_with("cli-term-") => SoundOutputRequester::Agent,
-        _ => SoundOutputRequester::Person,
+        SessionClientKind::Mcp => true,
+        SessionClientKind::Cli => !client_instance_id.starts_with("cli-term-"),
+        _ => false,
     }
 }
 
@@ -167,8 +167,7 @@ impl SoundOutputs {
                 for device_id in &devices {
                     let agent = runtime.device_control_holder(device_id).filter(|holder| {
                         // A person wants to hear the device they use.
-                        let requester = sound_output_requester(holder.client_kind, &holder.client_instance_id);
-                        requester == SoundOutputRequester::Agent
+                        is_agent(holder.client_kind, &holder.client_instance_id)
                     });
                     let name = agent.as_ref().map(|agent| agent.display_label());
                     let agent = agent.as_ref().map(|agent| agent.client_instance_id.as_str());
@@ -217,15 +216,15 @@ mod tests {
 
     #[test]
     fn a_command_typed_in_a_terminal_is_a_persons() {
-        for (kind, instance, requester) in [
-            (SessionClientKind::Cli, "cli-term-pid-7", SoundOutputRequester::Person),
-            (SessionClientKind::Cli, "cli-claude-1", SoundOutputRequester::Agent),
-            (SessionClientKind::Cli, "cli-task-1", SoundOutputRequester::Agent),
-            (SessionClientKind::Mcp, "one", SoundOutputRequester::Agent),
-            (SessionClientKind::Desktop, "one", SoundOutputRequester::Person),
-            (SessionClientKind::Remote, "one", SoundOutputRequester::Person),
+        for (kind, instance, agent) in [
+            (SessionClientKind::Cli, "cli-term-pid-7", false),
+            (SessionClientKind::Cli, "cli-claude-1", true),
+            (SessionClientKind::Cli, "cli-task-1", true),
+            (SessionClientKind::Mcp, "one", true),
+            (SessionClientKind::Desktop, "one", false),
+            (SessionClientKind::Remote, "one", false),
         ] {
-            assert_eq!(sound_output_requester(kind, instance), requester, "{instance}");
+            assert_eq!(is_agent(kind, instance), agent, "{instance}");
         }
     }
 

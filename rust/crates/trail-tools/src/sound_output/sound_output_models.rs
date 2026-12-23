@@ -12,7 +12,7 @@ pub struct SoundOutputDevice {
     pub is_shared: bool,
 }
 
-/// What the person chose for one device. It outlives the daemon, and an agent never changes it.
+/// What was chosen for one device, by a person or an agent. It outlives the daemon.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SoundOutputPreference {
@@ -132,12 +132,4 @@ pub struct SoundOutputState {
     pub level: Option<f64>,
     pub outputs: Vec<SoundOutputDevice>,
     pub default_output: Option<String>,
-}
-
-/// Who asks for a change. An agent's lasts while it uses the device and never touches the person's
-/// choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SoundOutputRequester {
-    Person,
-    Agent,
 }

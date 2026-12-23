@@ -68,7 +68,9 @@ impl SoundUnmuteCommand {
     pub fn command() -> Command {
         Command::new("unmute")
             .about(concat!("Hear the device on ", the_host!(), " again."))
-            .discussion("While an agent uses the device, you hear it until that agent finishes; the next one starts silent. An agent cannot turn on a device a person muted.")
+            .discussion(
+                "While an agent uses the device, you hear it until that agent finishes; the next one starts silent.",
+            )
             .parses::<Self>()
     }
 }
@@ -84,7 +86,13 @@ impl SoundOutputCommand {
     pub fn command() -> Command {
         Command::new("output")
             .about(concat!("Choose ", the_host!(), " output the device plays on."))
-            .discussion(concat!("Only a person makes this choice. It stays with the device. If that output disconnects, the device plays on ", the_host!(), "'s current output until it is back; Bluetooth headphones are back once they are ", the_host!(), "'s current output or you choose them again."))
+            .discussion(concat!(
+                "It stays with the device. If that output disconnects, the device plays on ",
+                the_host!(),
+                "'s current output until it is back; Bluetooth headphones are back once they are ",
+                the_host!(),
+                "'s current output or you choose them again."
+            ))
             .parses::<Self>()
     }
 }
@@ -107,7 +115,7 @@ impl SoundAgentsCommand {
     pub fn command() -> Command {
         Command::new("agents")
             .about("Choose whether the device is silent while an agent uses it.")
-            .discussion("Only a person makes this choice. It stays with the device, whatever its output.")
+            .discussion("It stays with the device, whatever its output.")
             .parses::<Self>()
     }
 }

@@ -74,12 +74,12 @@ impl SoundOutputState {
 /// One change of a device's sound output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SoundOutputChange {
-    /// `system`, `none` or the ID of one of the Mac's outputs. The person's choice: an agent cannot
-    /// make it.
+    /// `system`, `none` or the ID of one of the Mac's outputs. It stays with the
+    /// device.
     Output(String),
     /// While an agent uses a device that agents mute, lasts until it finishes.
     Muted(bool),
-    /// Silent while an agent uses the device. The person's choice too.
+    /// Silent while an agent uses the device. It stays with the device too.
     MuteForAgents(bool),
 }
 

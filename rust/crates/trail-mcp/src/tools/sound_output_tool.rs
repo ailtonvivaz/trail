@@ -4,17 +4,17 @@ use crate::arguments::decode;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
-use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, refuse};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use trail_base::the_host;
-use trail_client_models::{SoundOutputChange, SoundOutputState};
+use trail_client_models::{SoundOutput, SoundOutputChange, SoundOutputState};
 
 pub(crate) fn get_sound_output() -> Tool {
     Tool {
         name: "get_sound_output".into(),
         title: "Read sound output".into(),
-        description: "Reads whether the person hears this simulator or emulator on the Mac. A device you use is silent there by default; videos still record its sound. played says it made a sound since you started using it.".into(),
+        description: "Reads whether this simulator or emulator is heard on the Mac, where it plays (output) and the Mac's outputs. A device you use is silent there by default (muteForAgents); videos still record its sound. played says it made a sound since you started using it.".into(),
         input_schema: schema::root_object(&[("deviceId", support::device_id_schema())], &[]),
         annotations: support::read_only_annotations("Read sound output"),
         output_schema: Some(output_schema()),
@@ -26,10 +26,15 @@ pub(crate) fn set_sound_output() -> Tool {
     Tool {
         name: "set_sound_output".into(),
         title: "Set sound output".into(),
-        description: "Lets the person hear this device on the Mac (muted false) or silences it again, until you finish using it. Turn it on only when they ask. It never changes what the person chose: that fails with forbidden.".into(),
+        description: "Changes one thing. muted false makes this device heard on the Mac and true silences it, until you finish using it when agents are muted. output stays with the device: system (the Mac's current output), none (no sound) or an id from get_sound_output. muteForAgents false lets it be heard whenever an agent uses it.".into(),
         input_schema: schema::root_object(
-            &[("deviceId", support::device_id_schema()), ("muted", schema::boolean())],
-            &["muted"],
+            &[
+                ("deviceId", support::device_id_schema()),
+                ("muted", schema::boolean()),
+                ("output", schema::string()),
+                ("muteForAgents", schema::boolean()),
+            ],
+            &[],
         ),
         annotations: support::mutating_annotations("Set sound output", false, true),
         output_schema: Some(output_schema()),
@@ -38,6 +43,7 @@ pub(crate) fn set_sound_output() -> Tool {
 }
 
 fn output_schema() -> Value {
+    let output = schema::object(&[("id", schema::string()), ("name", schema::string())], &["id", "name"]);
     schema::root_object(
         &[
             ("deviceId", schema::string()),
@@ -45,9 +51,14 @@ fn output_schema() -> Value {
             ("silence", schema::enumeration(&["person", "agent"])),
             ("played", schema::boolean()),
             ("needsDriver", schema::boolean()),
+            ("output", schema::string()),
+            ("outputAvailable", schema::boolean()),
+            ("muteForAgents", schema::boolean()),
+            ("outputs", schema::array(output)),
+            ("defaultOutput", schema::string()),
             ("unsupportedReason", schema::string()),
         ],
-        &["deviceId", "heard", "played", "needsDriver"],
+        &["deviceId", "heard", "played", "needsDriver", "output", "outputAvailable", "muteForAgents", "outputs"],
     )
 }
 
@@ -66,7 +77,9 @@ struct ReadArguments {
 #[serde(rename_all = "camelCase")]
 struct ChangeArguments {
     device_id: Option<String>,
-    muted: bool,
+    muted: Option<bool>,
+    output: Option<String>,
+    mute_for_agents: Option<bool>,
 }
 
 async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
@@ -76,13 +89,18 @@ async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
 }
 
 async fn set(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
-    let arguments: ChangeArguments = decode(arguments, &["deviceId", "muted"])?;
+    let arguments: ChangeArguments = decode(arguments, &["deviceId", "muted", "output", "muteForAgents"])?;
     let device = context.device(arguments.device_id.as_deref())?;
-    let change = SoundOutputChange::Muted(arguments.muted);
+    let change = match (arguments.muted, arguments.output, arguments.mute_for_agents) {
+        (Some(muted), None, None) => SoundOutputChange::Muted(muted),
+        (None, Some(output), None) => SoundOutputChange::Output(output),
+        (None, None, Some(mute)) => SoundOutputChange::MuteForAgents(mute),
+        _ => return refuse("Give exactly one of muted, output and muteForAgents."),
+    };
     told(&context.client.change_sound_output(&change, &device).await?)
 }
 
-/// What an agent can act on: the host's outputs are the person's to choose.
+/// The state without what only a screen shows.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Output<'a> {
@@ -92,6 +110,12 @@ struct Output<'a> {
     silence: Option<&'a str>,
     played: bool,
     needs_driver: bool,
+    output: &'a str,
+    output_available: bool,
+    mute_for_agents: bool,
+    outputs: &'a [SoundOutput],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default_output: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     unsupported_reason: Option<&'a str>,
 }
@@ -103,12 +127,17 @@ fn told(state: &SoundOutputState) -> ToolAnswer {
         silence: state.silence.as_deref(),
         played: state.played,
         needs_driver: state.needs_driver,
+        output: &state.output,
+        output_available: state.output_available,
+        mute_for_agents: state.mute_for_agents,
+        outputs: &state.outputs,
+        default_output: state.default_output.as_deref(),
         unsupported_reason: state.unsupported_reason.as_deref(),
     };
     let text = match state.silence.as_deref() {
-        Some("person") => "The person turned this device's sound off.",
+        Some("person") => "This device's sound is turned off.",
         Some("agent") => concat!("Silent on ", the_host!(), " while an agent uses the device."),
-        _ => concat!("The person hears this device on ", the_host!(), "."),
+        _ => concat!("This device is heard on ", the_host!(), "."),
     };
     answer(text, &output)
 }

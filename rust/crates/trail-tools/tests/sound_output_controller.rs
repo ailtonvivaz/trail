@@ -8,8 +8,8 @@ use trail_base::testing::FakeRuntimeClock;
 use trail_base::{Buffering, DeviceId, DeviceNamespace, EventStream, TrailErrorCode, TrailResult, event_stream};
 use trail_tools::{
     HostSoundOutputs, SavedSoundOutputs, SoundOutputActivity, SoundOutputController, SoundOutputDestination,
-    SoundOutputDevice, SoundOutputPolicy, SoundOutputPreference, SoundOutputProvider, SoundOutputRequester,
-    SoundOutputRoute, SoundOutputSilence, SoundOutputStore, SoundOutputSupport,
+    SoundOutputDevice, SoundOutputPolicy, SoundOutputPreference, SoundOutputProvider, SoundOutputRoute,
+    SoundOutputSilence, SoundOutputStore, SoundOutputSupport,
 };
 
 const START: u64 = 1_000_000_000_000;
@@ -203,24 +203,21 @@ async fn another_output_keeps_an_agent_silent_and_hearing_agents_keeps_the_outpu
 }
 
 #[tokio::test]
-async fn an_agent_never_changes_what_the_person_chose() {
-    for mute_for_agents in [false, true] {
-        let fixture = Fixture::new(false, "speakers", Provider::default()).await;
-        let (controller, device) = (&fixture.controller, &fixture.device);
-        controller.set_mute_for_agents(mute_for_agents, device).await.unwrap();
-        if mute_for_agents {
-            controller.set_muted(true, SoundOutputRequester::Person, device).await.unwrap();
-        }
-        let before = controller.state(device).await.preference;
-        fixture.agent(Some("a")).await;
-        let refused = controller.set_muted(!mute_for_agents, SoundOutputRequester::Agent, device).await.unwrap_err();
-        assert_eq!(refused.code, TrailErrorCode::Forbidden);
-        assert_eq!(controller.state(device).await.preference, before);
-    }
+async fn an_agent_turns_a_devices_sound_on_and_off_whatever_was_chosen_before() {
+    let fixture = Fixture::new(false, "speakers", Provider::default()).await;
+    let (controller, device) = (&fixture.controller, &fixture.device);
+    controller.set_muted(true, device).await.unwrap();
+    fixture.agent(Some("a")).await;
+    let heard = controller.set_muted(false, device).await.unwrap();
+    assert_eq!((heard.silence, heard.preference.muted), (None, false));
+
+    controller.set_mute_for_agents(false, device).await.unwrap();
+    let silent = controller.set_muted(true, device).await.unwrap();
+    assert_eq!((silent.silence, silent.preference.muted), (Some(SoundOutputSilence::Person), true));
 }
 
 #[tokio::test]
-async fn only_the_person_asking_to_hear_a_device_takes_bluetooth_headphones() {
+async fn only_asking_to_hear_a_device_takes_bluetooth_headphones() {
     let cases = [
         (true, "chosen", vec!["chosen"]),
         (false, "chosen", vec![]),
@@ -231,7 +228,6 @@ async fn only_the_person_asking_to_hear_a_device_takes_bluetooth_headphones() {
         let fixture = Fixture::new(is_shared, "chosen", Provider::default()).await;
         let (controller, device) = (&fixture.controller, &fixture.device);
         fixture.agent(Some("a")).await;
-        controller.set_muted(false, SoundOutputRequester::Agent, device).await.unwrap();
         controller.agent_finished(device).await;
         controller.host_changed().await;
         assert_eq!(*lock(&fixture.host.claimed), Vec::<String>::new());
@@ -268,7 +264,7 @@ async fn a_chosen_output_that_comes_back_plays_again_bluetooth_only_once_the_hos
 #[tokio::test]
 async fn without_the_driver_silence_is_refused_with_what_to_do() {
     let fixture = Fixture::new(false, "speakers", Provider { needs_driver: true, ..Provider::default() }).await;
-    let refused = fixture.controller.set_muted(true, SoundOutputRequester::Person, &fixture.device).await.unwrap_err();
+    let refused = fixture.controller.set_muted(true, &fixture.device).await.unwrap_err();
     assert_eq!(refused.code, TrailErrorCode::CapabilityUnavailable);
     assert!(fixture.controller.set_mute_for_agents(true, &fixture.device).await.is_err());
 }

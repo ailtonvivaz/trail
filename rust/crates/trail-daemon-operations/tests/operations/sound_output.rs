@@ -6,7 +6,7 @@ use trail_base::TrailErrorCode;
 use crate::support::{Daemon, client};
 
 #[tokio::test]
-async fn only_the_person_chooses_an_output_and_a_change_is_one_thing_at_a_time() {
+async fn any_client_may_choose_and_a_change_is_one_thing_at_a_time() {
     let daemon = Daemon::new();
     let state = daemon.json("getSoundOutput", &client(json!({}))).await;
     assert_eq!(state["unsupportedReason"], "unavailable");
@@ -16,7 +16,8 @@ async fn only_the_person_chooses_an_output_and_a_change_is_one_thing_at_a_time()
     for choice in
         [json!({ "output": "system", "clientKind": "mcp" }), json!({ "muteForAgents": false, "clientKind": "mcp" })]
     {
-        assert_eq!(daemon.refusal("setSoundOutput", &client(choice)).await.code, TrailErrorCode::Forbidden);
+        // Allowed: only this device, which no platform plays, cannot change.
+        assert_eq!(daemon.refusal("setSoundOutput", &client(choice)).await.code, TrailErrorCode::CapabilityUnavailable);
     }
     let both = client(json!({ "output": "system", "muted": true, "clientKind": "desktop" }));
     assert_eq!(daemon.refusal("setSoundOutput", &both).await.code, TrailErrorCode::InvalidArgument);

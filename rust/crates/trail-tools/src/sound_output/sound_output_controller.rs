@@ -13,8 +13,8 @@ use trail_logging::{Area, LogValue, Logger};
 
 use super::{
     HostSoundOutputs, SavedSoundOutput, SavedSoundOutputs, SoundOutputActivity, SoundOutputDestination,
-    SoundOutputDevice, SoundOutputPolicy, SoundOutputPreference, SoundOutputProvider, SoundOutputRequester,
-    SoundOutputState, SoundOutputStore, SoundOutputSupport, SoundOutputUnsupported,
+    SoundOutputDevice, SoundOutputPolicy, SoundOutputPreference, SoundOutputProvider, SoundOutputState,
+    SoundOutputStore, SoundOutputSupport, SoundOutputUnsupported,
 };
 
 static LOG: Logger = Logger::new(Area::Tools, "sound-output");
@@ -77,10 +77,6 @@ impl Device {
         if now > since && now - since >= self.window_start {
             self.played = true;
         }
-    }
-
-    fn preference_is_chosen(&self) -> bool {
-        self.saved.preference.muted || !self.saved.preference.mute_for_agents
     }
 }
 
@@ -231,17 +227,12 @@ impl SoundOutputController {
         run_to_completion(async move { inner.set_output(&output, &device_id).await }).await
     }
 
-    pub async fn set_muted(
-        &self,
-        muted: bool,
-        requester: SoundOutputRequester,
-        device_id: &DeviceId,
-    ) -> TrailResult<SoundOutputState> {
+    pub async fn set_muted(&self, muted: bool, device_id: &DeviceId) -> TrailResult<SoundOutputState> {
         let (inner, device_id) = (self.inner.clone(), device_id.clone());
-        run_to_completion(async move { inner.set_muted(muted, requester, &device_id).await }).await
+        run_to_completion(async move { inner.set_muted(muted, &device_id).await }).await
     }
 
-    /// Whether the device is silent while an agent uses it. The person's choice, whatever the output.
+    /// Whether the device is silent while an agent uses it. It stays with the device, whatever the output.
     pub async fn set_mute_for_agents(&self, mute: bool, device_id: &DeviceId) -> TrailResult<SoundOutputState> {
         let (inner, device_id) = (self.inner.clone(), device_id.clone());
         run_to_completion(async move { inner.set_mute_for_agents(mute, &device_id).await }).await
@@ -363,7 +354,7 @@ impl Inner {
             )
             .detail("field", "output"));
         }
-        // The person picked it now, so they expect it to play.
+        // It was picked now, so it is expected to play.
         self.lock().unproven.remove(output);
         self.change(device_id, |device| {
             let preference = &mut device.saved.preference;
@@ -376,40 +367,13 @@ impl Inner {
         Ok(self.state(device_id).await)
     }
 
-    async fn set_muted(
-        self: &Arc<Self>,
-        muted: bool,
-        requester: SoundOutputRequester,
-        device_id: &DeviceId,
-    ) -> TrailResult<SoundOutputState> {
+    async fn set_muted(self: &Arc<Self>, muted: bool, device_id: &DeviceId) -> TrailResult<SoundOutputState> {
         let support = self.require_support(device_id).await?;
         if muted {
             require_driver(support)?;
         }
         let host = self.read_host();
-        let (policy, chosen) = {
-            let mut state = self.lock();
-            (state.policy(device_id, &host), state.device(device_id).preference_is_chosen())
-        };
-        let only_agent_use = policy.changes_only_agent_use();
-        if requester == SoundOutputRequester::Agent && !only_agent_use {
-            // Already what the agent wants: nothing to refuse. An agent that is not using the device
-            // yet has nothing to change either.
-            if policy.silence().is_some() == muted || !chosen {
-                return Ok(self.state(device_id).await);
-            }
-            let message = if muted {
-                "The person chose to always hear this device."
-            } else {
-                "The person turned this device's sound off."
-            };
-            return Err(TrailError::new(TrailErrorCode::Forbidden, message)
-                .detail("reason", "chosen_by_person")
-                .detail(
-                    "remediation",
-                    "Leave the sound as it is. Only the person changes this choice, in Trail Desktop or with `trail sound`.",
-                ));
-        }
+        let only_agent_use = self.lock().policy(device_id, &host).changes_only_agent_use();
         let now = self.clock.now();
         self.change(device_id, |device| {
             if muted && !only_agent_use {
@@ -422,7 +386,7 @@ impl Inner {
             device.unmuted_for_agent = !muted;
         })
         .await?;
-        if !muted && requester == SoundOutputRequester::Person {
+        if !muted {
             self.claim_output(device_id);
         }
         Ok(self.state(device_id).await)
@@ -445,8 +409,7 @@ impl Inner {
         Ok(self.state(device_id).await)
     }
 
-    /// Only when the person asks to hear a device: headphones another device plays on are taken from
-    /// it.
+    /// Only when someone asks to hear a device: headphones another device plays on are taken from it.
     fn claim_output(&self, device_id: &DeviceId) {
         let host = self.read_host();
         let destination = self.lock().policy(device_id, &host).destination();

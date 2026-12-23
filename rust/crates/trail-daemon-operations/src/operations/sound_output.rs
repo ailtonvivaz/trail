@@ -1,7 +1,6 @@
 //! Where a device plays on the host and whether anyone hears it.
 
 use trail_api as api;
-use trail_daemon_application::sound_output_requester;
 
 use super::operations;
 use crate::call::Call;
@@ -21,11 +20,11 @@ async fn get(call: Call) -> OperationResult {
 
 async fn set(call: Call) -> OperationResult {
     let request: api::SoundOutputChangeRequest = call.body()?;
-    let requester = sound_output_requester(call.client_kind(request.client_kind)?, &request.client_instance_id);
+    call.client_kind(request.client_kind)?;
     let device_id = call.device(&request.device_id).await?;
     let state = call
         .application()
-        .change_sound_output(&device_id, request.output.as_deref(), request.muted, request.mute_for_agents, requester)
+        .change_sound_output(&device_id, request.output.as_deref(), request.muted, request.mute_for_agents)
         .await?;
     OperationReply::json(&trail_wire::sound_output_state(&state))
 }
