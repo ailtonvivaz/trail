@@ -1,4 +1,4 @@
-name: TrailRemote
+name: TrailMobile
 
 # Trail on iPhone and iPad: a client of the Trail running on a Mac.
 # Live against the paired Mac's daemon; DEBUG keeps sample States for the layouts.
@@ -34,7 +34,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
-  TrailRemote:
+  TrailMobile:
     type: application
     platform: iOS
     deploymentTarget: "26.0"
@@ -110,7 +110,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(TRAIL_BUNDLE_ID_PREFIX).Trail
         # Associated Domains (universal links). Another team overrides it with `CODE_SIGN_ENTITLEMENTS=`
         # on the command line; without it the app builds and pairs by the in-app scanner and trail:// link.
-        CODE_SIGN_ENTITLEMENTS: Entitlements/TrailRemote.entitlements
+        CODE_SIGN_ENTITLEMENTS: Entitlements/TrailMobile.entitlements
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO

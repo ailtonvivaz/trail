@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Build Trail Remote for TestFlight and, when asked, send it to the testers.
+"""Build Trail Mobile for TestFlight and, when asked, send it to the testers.
 
-  remote_testflight.py run [--mode unsigned|signed|upload] [--work DIR] [--jobs N]
-  remote_testflight.py cleanup --work DIR              remove the keychain and profile a run added
-  remote_testflight.py check-ref                       signing runs only from the default branch
-  remote_testflight.py tool xcodegen|asc --dest DIR    download a pinned tool
+  mobile_testflight.py run [--mode unsigned|signed|upload] [--work DIR] [--jobs N]
+  mobile_testflight.py cleanup --work DIR              remove the keychain and profile a run added
+  mobile_testflight.py check-ref                       signing runs only from the default branch
+  mobile_testflight.py tool xcodegen|asc --dest DIR    download a pinned tool
 
   unsigned  Release archive without signing.
   signed    archive signed for the App Store, .ipa exported and checked. Nothing is sent.
   upload    as signed, then the .ipa goes to App Store Connect: processing, What to Test, the
-            external group and Beta App Review (remote_testflight_store.py).
+            external group and Beta App Review (mobile_testflight_store.py).
 
 The version comes from /VERSION. The build number is the number of commits in HEAD: it needs no
 Apple access, is the same on a Mac and on a runner, and grows with every merge into the default
@@ -42,13 +42,13 @@ import unicodedata
 import urllib.request
 import zipfile
 
-from remote_testflight_store import AppStore, Failure, release_leftovers
+from mobile_testflight_store import AppStore, Failure, release_leftovers
 
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE_ID = "app.vivaz.Trail"
-SCHEME = "TrailRemote"
-PROJECT = ROOT / "Apps/TrailRemote/TrailRemote.xcodeproj"
-ENTITLEMENTS = ROOT / "Apps/TrailRemote/Entitlements/TrailRemote.entitlements"
+SCHEME = "TrailMobile"
+PROJECT = ROOT / "Apps/TrailMobile/TrailMobile.xcodeproj"
+ENTITLEMENTS = ROOT / "Apps/TrailMobile/Entitlements/TrailMobile.entitlements"
 IDENTITY = "Apple Distribution"
 PROTOCOL_SOURCE = "Sources/Core/TrailRuntime/ProtocolVersion.swift"
 PROFILE_SECRET = "TESTFLIGHT_PROVISIONING_PROFILE"
@@ -83,16 +83,16 @@ def protocol_version(source):
     return f"{found.group(1)}.{found.group(2)}"
 
 
-def check_protocol(remote_source, released_source, release):
-    """A Remote connects only to a Mac of its own protocol: testers have the released Mac app."""
-    remote, released = protocol_version(remote_source), protocol_version(released_source)
-    if remote != released:
-        raise Failure(f"This Trail Remote speaks protocol {remote} and the Mac app released as {release} speaks "
+def check_protocol(mobile_source, released_source, release):
+    """Trail Mobile connects only to a Mac of its own protocol: testers have the released Mac app."""
+    mobile, released = protocol_version(mobile_source), protocol_version(released_source)
+    if mobile != released:
+        raise Failure(f"This Trail Mobile speaks protocol {mobile} and the Mac app released as {release} speaks "
                       f"{released}: testers could not connect. Nothing was sent: release the Mac app first.")
 
 
 def check_profile(profile, now):
-    """Returns (team, name, uuid) of an App Store profile for Trail Remote."""
+    """Returns (team, name, uuid) of an App Store profile for Trail Mobile."""
     entitlements = profile.get("Entitlements", {})
     teams = profile.get("TeamIdentifier") or [""]
     team, name, uuid = teams[0], profile.get("Name", ""), profile.get("UUID", "")
@@ -317,14 +317,14 @@ class Run:
         check_protocol((ROOT / PROTOCOL_SOURCE).read_text(), released, tags[0])
 
     def generate_project(self):
-        self.run("Generating the project", ["bash", "Apps/TrailRemote/Scripts/generate-project.sh"], capture=False)
+        self.run("Generating the project", ["bash", "Apps/TrailMobile/Scripts/generate-project.sh"], capture=False)
         # The project resolves the packages at the revisions this repository pins.
         resolved = PROJECT / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
         resolved.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "Package.resolved", resolved)
 
     def archive(self, version, build, signing):
-        archive = self.work / "TrailRemote.xcarchive"
+        archive = self.work / "TrailMobile.xcarchive"
         shutil.rmtree(archive, ignore_errors=True)
         if signing:
             team, profile = signing
@@ -400,7 +400,7 @@ class Run:
                               for c in self.environment["WHAT_TO_TEST"]):
                 raise Failure("What to Test cannot hold emoji or pictographs.")
         version, build = self.version_and_build()
-        print(f"Trail Remote {version} ({build}), {mode}", flush=True)
+        print(f"Trail Mobile {version} ({build}), {mode}", flush=True)
         if upload:
             # Before the long build: what would refuse the upload anyway.
             self.check_released_mac()
@@ -488,7 +488,7 @@ def main(arguments):
         else:
             print(folder)
     else:
-        work = (options.work or Path(tempfile.mkdtemp(prefix="trail-remote-"))).resolve()
+        work = (options.work or Path(tempfile.mkdtemp(prefix="trail-mobile-"))).resolve()
         work.mkdir(parents=True, exist_ok=True)
         runner = Run(work, os.environ, getattr(options, "jobs", None))
         if options.command == "cleanup":

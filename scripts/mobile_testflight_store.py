@@ -1,4 +1,4 @@
-"""The App Store Connect side of scripts/remote_testflight.py: what may be sent, and sending it.
+"""The App Store Connect side of scripts/mobile_testflight.py: what may be sent, and sending it.
 
 Every request goes through the `asc` CLI. Nothing here prints an app, group or build id: the log of
 a public repository shows build numbers and states only.
@@ -9,7 +9,7 @@ import time
 
 GROUP = "Alpha"
 NOTES_LOCALE = "en-US"
-# Sample and debug code a Release build of Trail Remote must not carry: type names left in the
+# Sample and debug code a Release build of Trail Mobile must not carry: type names left in the
 # binary, and String Catalog key prefixes.
 SAMPLE_TYPES = ("MockDeviceScreen", "SampleScreenOverlay", "SampleWifiConnectionService", "LocalDeviceService")
 SAMPLE_KEYS = ("debug.", "sample.")

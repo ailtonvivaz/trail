@@ -47,7 +47,7 @@ class ImpactTests(unittest.TestCase):
             ("Sources/Core/CLAUDE.md", ci.plan(["guides"])),
             ("scripts/check-agents-md.sh", ci.plan(["guides"])),
             ("scripts/test_xcstrings.py", ci.plan(["catalogs", "tools"])),
-            ("Apps/TrailRemote/Resources/InfoPlist.xcstrings", ci.plan(["catalogs", "tools"])),
+            ("Apps/TrailMobile/Resources/InfoPlist.xcstrings", ci.plan(["catalogs", "tools"])),
             ("Executables/Sources/traild/Main.swift", ci.plan(["executables"])),
             ("Executables/Sources/trail/Main.swift", ci.plan(["executables"], command=True)),
             ("Executables/Tests/TrailExecutableTests/TrailMCPCommandTests.swift",
@@ -95,7 +95,7 @@ class ImpactTests(unittest.TestCase):
     def test_repository_contract_inputs_do_not_need_the_root_graph(self):
         for path, expected in [
             ("Apps/TrailDesktop/Resources/Localizable.xcstrings", ci.plan(["repository", "catalogs", "tools"])),
-            ("Apps/TrailRemote/Resources/Localizable.xcstrings", ci.plan(["repository", "catalogs", "tools"])),
+            ("Apps/TrailMobile/Resources/Localizable.xcstrings", ci.plan(["repository", "catalogs", "tools"])),
             ("Apps/TrailDesktop/Sources/Views/Main.swift", ci.plan(["repository"])),
             ("Tests/Repository/Checks/PlatformBoundaryTests.swift", ci.plan(["repository"])),
         ]:

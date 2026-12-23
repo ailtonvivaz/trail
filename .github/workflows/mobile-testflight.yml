@@ -1,7 +1,7 @@
-name: Trail Remote TestFlight
+name: Trail Mobile TestFlight
 
-# Builds Trail Remote (the iPhone and iPad app) and, when asked, sends it to the TestFlight testers.
-# The work is in scripts/remote_testflight.py, which also runs on a Mac. No .ipa, archive, dSYM or
+# Builds Trail Mobile (the iPhone and iPad app) and, when asked, sends it to the TestFlight testers.
+# The work is in scripts/mobile_testflight.py, which also runs on a Mac. No .ipa, archive, dSYM or
 # profile is uploaded as an artifact.
 #
 # Runs by hand only, in one of three modes:
@@ -39,7 +39,7 @@ on:
         type: string
 
 concurrency:
-  group: remote-testflight-${{ github.ref }}
+  group: mobile-testflight-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -63,7 +63,7 @@ jobs:
         if: inputs.mode != 'unsigned'
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: python3 scripts/remote_testflight.py check-ref
+        run: python3 scripts/mobile_testflight.py check-ref
 
       - name: An upload needs What to Test
         if: inputs.mode == 'upload'
@@ -85,10 +85,10 @@ jobs:
           persist-credentials: false
 
       - name: Install XcodeGen
-        run: python3 scripts/remote_testflight.py tool xcodegen --dest "$RUNNER_TEMP/xcodegen"
+        run: python3 scripts/mobile_testflight.py tool xcodegen --dest "$RUNNER_TEMP/xcodegen"
 
       - name: Archive
-        run: python3 scripts/remote_testflight.py run --work "$RUNNER_TEMP/remote"
+        run: python3 scripts/mobile_testflight.py run --work "$RUNNER_TEMP/mobile"
 
   signed:
     name: ${{ inputs.mode == 'upload' && 'Send to TestFlight' || 'Signed .ipa' }}
@@ -105,7 +105,7 @@ jobs:
           persist-credentials: false
 
       - name: Install XcodeGen
-        run: python3 scripts/remote_testflight.py tool xcodegen --dest "$RUNNER_TEMP/xcodegen"
+        run: python3 scripts/mobile_testflight.py tool xcodegen --dest "$RUNNER_TEMP/xcodegen"
 
       - name: Build, check and, in upload mode, send
         env:
@@ -118,10 +118,10 @@ jobs:
           TESTFLIGHT_API_KEY: ${{ inputs.mode == 'upload' && secrets.TESTFLIGHT_API_KEY || '' }}
           TESTFLIGHT_API_KEY_ID: ${{ inputs.mode == 'upload' && secrets.TESTFLIGHT_API_KEY_ID || '' }}
           TESTFLIGHT_API_ISSUER: ${{ inputs.mode == 'upload' && secrets.TESTFLIGHT_API_ISSUER || '' }}
-        run: python3 scripts/remote_testflight.py run --mode "$MODE" --work "$RUNNER_TEMP/remote"
+        run: python3 scripts/mobile_testflight.py run --mode "$MODE" --work "$RUNNER_TEMP/mobile"
 
       - name: Clean up the credentials
         if: always()
         run: |
-          python3 scripts/remote_testflight.py cleanup --work "$RUNNER_TEMP/remote"
-          rm -rf "$RUNNER_TEMP/remote"
+          python3 scripts/mobile_testflight.py cleanup --work "$RUNNER_TEMP/mobile"
+          rm -rf "$RUNNER_TEMP/mobile"
