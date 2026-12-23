@@ -352,7 +352,16 @@ async fn a_new_name_in_a_watched_folder_signals_a_change() {
     let rig = rig(None, None);
     let mut changes = rig.provider.changes();
     write(&rig.fixture.avd_home.join("Ada.ini"), "path=x\n");
-    rig.clock.wait_for_pending_sleeps(1).await;
-    rig.clock.advance_by(WATCH_INTERVAL.as_nanos() as u64);
+    assert_eq!(changes.next().await, Some(()));
+}
+
+#[tokio::test]
+async fn a_folder_that_appears_later_is_watched_too() {
+    let rig = rig(None, None);
+    let images = rig.fixture.sdk.join("system-images");
+    let mut changes = rig.provider.changes();
+    std::fs::create_dir_all(&images).unwrap();
+    assert_eq!(changes.next().await, Some(()));
+    std::fs::create_dir(images.join("android-99")).unwrap();
     assert_eq!(changes.next().await, Some(()));
 }

@@ -53,4 +53,3 @@ pub use manifest::{
     system_wall_clock,
 };
 pub use provider::{AndroidPlatformSetupProvider, AndroidSetupParts, WatchFoldersSource};
-pub use watcher::WATCH_INTERVAL;
