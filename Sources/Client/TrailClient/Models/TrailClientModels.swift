@@ -13,7 +13,24 @@ public struct TrailProtocolVersion: Codable, Hashable, Sendable, CustomStringCon
 
     public static let current = TrailProtocolVersion(major: 0, minor: 6)
 
+    /// The oldest version this client still speaks to another Mac, which may not be updated yet.
+    /// The daemon on this Mac is always `current`.
+    public static let minimum = TrailProtocolVersion(major: 0, minor: 5)
+
     public var description: String { "\(major).\(minor)" }
+}
+
+extension TrailProtocolVersion: Comparable {
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        (lhs.major, lhs.minor) < (rhs.major, rhs.minor)
+    }
+
+    /// `major.minor`, as the protocol header carries it; nil for anything else.
+    init?(header: String) {
+        let parts = header.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2, let major = UInt16(parts[0]), let minor = UInt16(parts[1]) else { return nil }
+        self.init(major: major, minor: minor)
+    }
 }
 
 public struct ResponseMetadata: Codable, Hashable, Sendable {

@@ -17,6 +17,8 @@ actor TrailLiveConnection {
 
     /// Opens a socket on the given path through the given factory, resolving the daemon endpoint.
     typealias Connector = @Sendable (any ObservationSocketFactory, String) async throws -> Opening
+    /// Whether the daemon that refused the endpoint's protocol now speaks another one this client knows.
+    typealias Renegotiator = @Sendable (DaemonEndpoint) async throws -> Bool
     typealias Sleeper = @Sendable (Duration) async throws -> Void
     typealias Jitter = @Sendable (Duration) -> Duration
     typealias NowProvider = @Sendable () -> ContinuousClock.Instant
@@ -81,6 +83,7 @@ actor TrailLiveConnection {
     private let clientInstanceID: String
     private let socketFactory: any ObservationSocketFactory
     private let connector: Connector
+    private let renegotiate: Renegotiator
     private let sleep: Sleeper
     private let jitter: Jitter
     private let now: NowProvider
@@ -103,12 +106,14 @@ actor TrailLiveConnection {
         sleep: @escaping Sleeper = { try await Task.sleep(for: $0) },
         jitter: @escaping Jitter = { $0 * Double.random(in: 0.5 ... 1.0) },
         now: @escaping NowProvider = { ContinuousClock.now },
+        renegotiate: @escaping Renegotiator = { _ in false },
         connector: @escaping Connector
     ) {
         self.clientKind = clientKind
         self.clientInstanceID = clientInstanceID
         self.socketFactory = socketFactory
         self.connector = connector
+        self.renegotiate = renegotiate
         self.sleep = sleep
         self.jitter = jitter
         self.now = now
@@ -253,8 +258,10 @@ actor TrailLiveConnection {
     private func supervise(run: UInt64) async {
         var attempt = 0
         while run == runCounter, !Task.isCancelled {
+            var endpoint: DaemonEndpoint?
             do {
                 let opening = try await connector(socketFactory, Self.path)
+                endpoint = opening.endpoint
                 guard run == runCounter else {
                     await opening.socket.close()
                     return
@@ -262,7 +269,8 @@ actor TrailLiveConnection {
                 try await serve(opening, run: run)
             } catch {
                 guard run == runCounter, !Task.isCancelled else { return }
-                let mapped = Self.normalize(error)
+                let (mapped, ends) = await outcome(of: Self.normalize(error), on: endpoint)
+                guard run == runCounter, !Task.isCancelled else { return }
                 Self.logger.debug(
                     "Observation connection lost.",
                     [
@@ -271,7 +279,7 @@ actor TrailLiveConnection {
                         "subscriptions": .public(subscriptions.count),
                     ]
                 )
-                if Self.isFatal(mapped) {
+                if ends {
                     await failAll(mapped)
                     return
                 }
@@ -298,6 +306,29 @@ actor TrailLiveConnection {
         }
     }
 
+    /// What a lost connection means, and whether it ends every stream. Another Mac refuses the
+    /// upgrade the same way for two reasons, so it is asked again: it changed version, and the next
+    /// attempt speaks the new one, or it forgot this device, and no attempt will ever work. A Mac
+    /// that cannot be asked right now is retried.
+    private func outcome(
+        of error: TrailClientError,
+        on endpoint: DaemonEndpoint?
+    ) async -> (error: TrailClientError, ends: Bool) {
+        guard error.code == .protocolMismatch, let endpoint else { return (error, Self.isFatal(error)) }
+        do {
+            guard try await renegotiate(endpoint) else { return (error, true) }
+            return (TrailClientError(
+                code: .daemonUnavailable,
+                message: "The Mac changed its Trail version; reconnecting.",
+                retryable: true
+            ), false)
+        } catch {
+            Self.logger.debug("The daemon's protocol could not be read again.", ["errorType": .type(of: error)])
+            let failure = Self.normalize(error)
+            return (failure, Self.isFatal(failure) || failure.code == .unauthenticated)
+        }
+    }
+
     /// Runs one connection until it fails. Only returns normally when superseded.
     private func serve(_ opening: Opening, run: UInt64) async throws {
         let socket = opening.socket
@@ -315,7 +346,7 @@ actor TrailLiveConnection {
                     name: TrailClientIdentity.sanitizedName(opening.endpoint.clientName ?? "")
                 )
             )))
-            try Self.validateWelcome(try await Self.receiveText(socket))
+            try Self.validateWelcome(try await Self.receiveText(socket), version: version)
             connectedAt = now()
             connected = true
             let ordered = subscriptions.sorted { $0.value.wireNumber < $1.value.wireNumber }.map(\.key)
@@ -650,14 +681,14 @@ actor TrailLiveConnection {
         )
     }
 
-    private static func validateWelcome(_ text: String) throws {
+    private static func validateWelcome(_ text: String, version: TrailProtocolVersion) throws {
         guard let data = text.data(using: .utf8),
               let header = try? JSONDecoder().decode(Header.self, from: data)
         else { throw TrailObservationDecoding.error("welcome") }
         if header.type == "observe.error" {
             throw header.error.map(GeneratedModelMapper.clientError) ?? TrailObservationDecoding.error("welcome")
         }
-        guard header.type == "observe.welcome", header.version == .current else {
+        guard header.type == "observe.welcome", header.version == version else {
             throw TrailObservationDecoding.error("welcome")
         }
     }

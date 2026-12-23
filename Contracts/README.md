@@ -459,9 +459,10 @@ Protocol:
 
 ## Compatibility with Trail Remote
 
-The Mac and Trail Remote update on different days, so the Mac keeps speaking to an older app. This covers what the
-remote listener reaches (`RemoteRequestSecurityPolicy`): its operations, WebSocket channels and topics, and the
-schemas they use. Everything else is used on one Mac only and may change freely.
+The Mac and Trail Remote update on different days, so the newer side adapts to the older one: a newer Mac answers in
+the app's version, and a newer app asks again in the version an older Mac refused it with. This covers what the remote
+listener reaches (`RemoteRequestSecurityPolicy`): its operations, WebSocket channels and topics, and the schemas they
+use. Everything else is used on one Mac only and may change freely.
 
 Every contract change raises the minor. A change that **breaks** also raises `ProtocolVersion.minimum`, which
 disconnects older apps: it needs the maintainer's agreement and waits until the version that replaces the old form has
@@ -469,9 +470,9 @@ been available for at least 30 days. Until then the new form lives beside the ol
 
 | Change | Effect |
 | --- | --- |
-| New route, topic or schema | adds |
+| New route, topic or schema | adds; the app does without it on an older Mac |
 | New optional field in a request | adds; a client sends it only to a daemon whose version has it |
-| New field in a response | adds, but it is left out for a connection of an older version: a 0.5 client refuses unknown fields |
+| New field in a response | adds, but it is left out for a connection of an older version: a 0.5 client refuses unknown fields. The schema marks it optional, because an older Mac never sends it |
 | New field or `enum` value in an observation payload | breaks: one payload serves every subscriber, whatever its version |
 | New value in a response `enum` | adds only if older versions get a value they know; otherwise breaks |
 | Field or value removed or renamed, type changed, request field now required, response field no longer always sent, tighter request limit | breaks |

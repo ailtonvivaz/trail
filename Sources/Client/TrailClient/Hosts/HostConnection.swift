@@ -174,7 +174,7 @@ public actor HostConnection {
     }
 
     static func speaks(_ version: TrailProtocolVersion) -> Bool {
-        version == .current
+        TrailProtocolVersion.minimum ... .current ~= version
     }
 
     // MARK: - State

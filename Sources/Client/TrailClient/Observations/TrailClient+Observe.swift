@@ -14,7 +14,8 @@ extension TrailClient {
         let connection = liveConnections.connection {
             TrailLiveConnection(
                 clientKind: clientKind.rawValue,
-                clientInstanceID: clientInstanceID
+                clientInstanceID: clientInstanceID,
+                renegotiate: { try await client.speaksAnotherProtocol(than: $0) }
             ) { factory, path in
                 try await client.withEnsuredEndpoint { endpoint in
                     TrailLiveConnection.Opening(

@@ -415,7 +415,17 @@ public struct TrailClient: Sendable {
             return try await timing.measure(TrailClientTiming.PhaseName.operation) {
                 try await operation(refreshed.endpoint.naming(clientName))
             }
+        } catch let error as TrailClientError where error.code == .protocolMismatch {
+            // The other Mac changed version since and no longer speaks the old one. It refuses a
+            // version before it runs anything, so asking again in its own cannot repeat an action.
+            guard let refreshed = try await lifecycle.renegotiated(from: initial.endpoint) else { throw error }
+            return try await operation(refreshed.endpoint.naming(clientName))
         }
+    }
+
+    /// Whether the daemon that refused `endpoint`'s protocol now speaks another one this client knows.
+    func speaksAnotherProtocol(than endpoint: DaemonEndpoint) async throws -> Bool {
+        try await lifecycle.renegotiated(from: endpoint) != nil
     }
 
     func ensureDaemonState() async throws -> LoadedDaemonState {
@@ -457,7 +467,9 @@ public struct TrailClient: Sendable {
         guard let remote = lifecycle as? RemoteDaemonLifecycle else {
             throw TrailClientError(code: .invalidArgument, message: "Pairing needs a client of a remote Mac.")
         }
-        return try await operation(coreWireFactory.makeCoreClient(for: try await remote.pairingEndpoint()))
+        return try await remote.pairing { endpoint in
+            try await operation(coreWireFactory.makeCoreClient(for: endpoint))
+        }
         #else
         throw TrailClientError(code: .hostTransportUnavailable, message: "Trail Remote is unavailable here.")
         #endif
