@@ -30,29 +30,19 @@ final class RemoteDeviceWorkspace {
         /// What a notice over the device asks of its Mac (Start, Take Over, Use…): the app's
         /// device actions, which also update the list.
         var performSurfaceAction: @MainActor (DeviceSurfaceAction, RemoteDevice) -> Void
-        /// Sample data: "Turn On Wi-Fi Connection" worked, so the sample device says it is on.
-        var sampleWifiConnectionTurnedOn: @MainActor (RemoteDevice.ID) -> Void
-    }
-
-    /// A sample device's state that the scenario sets and no Mac feeds (DEBUG States). Plain data,
-    /// so the store builds it only in DEBUG.
-    struct SampleSetup {
-        var rotationLock: DeviceRotationLockState?
-        /// A surface over the device that this client cannot feed yet.
-        var surface: DeviceSurface?
-        /// A Scenario's Run on the device, one state after the other.
-        var scenarioRuns: [TrailScenarioRunResult] = []
-        /// A cable notice held on screen for the capture (the real one leaves by itself).
-        var cable: DeviceCableEvent.Kind?
-        /// The sample shells of `-TrailRemoteSampleFrames`, one file per sample device id.
-        var frames: DeviceFrameLibrary?
+        #if DEBUG
+        /// Set for a sample device (DEBUG States).
+        var sample: SampleSetup? = nil
+        #endif
     }
 
     private(set) var device: RemoteDevice
     /// The device's Mac connection: its client, who controls its devices and the mirror's link.
     let connection: RemoteHostConnection
-    /// Sample data: nothing goes to a Mac.
-    let isSample: Bool
+    #if DEBUG
+    /// Set with sample data: nothing goes to a Mac.
+    private(set) var sample: SampleSetup?
+    #endif
 
     /// "Rotate automatically" of a physical device, followed while its mirror shows.
     let rotationLock: RotationLockController
@@ -79,10 +69,8 @@ final class RemoteDeviceWorkspace {
     /// The other Trail let go of the device: the next resume reopens a stream that failed while it held it.
     private var reopensAfterOtherTrail = false
     /// The fold driver while a foldable's fold is followed (its mirror shows, the Mac said it
-    /// folds); nil for any other device, with sample data, or before the Mac said so.
+    /// folds); nil for any other device, or before the Mac said so.
     private(set) var foldDriver: FoldDeviceDriver?
-    /// A surface the scenario puts over the device (sample data); nil live.
-    private(set) var surfaceOverride: DeviceSurface?
     /// The device's screen as its Mac last reported it (read with a foldable's fold); nil for any
     /// other device, which this client does not read it for.
     private(set) var screenGeometry: MirrorScreenGeometry? {
@@ -112,9 +100,6 @@ final class RemoteDeviceWorkspace {
     @ObservationIgnored var mirrorArea: CGRect = .null
     /// When input trouble last reached the user, so a burst of failures says it once.
     @ObservationIgnored private var lastInputFailureReport: ContinuousClock.Instant?
-    /// The pose a sample foldable shows; live, the device's fold is.
-    private var samplePose: FoldPoseName = .open
-
     @ObservationIgnored private let client: TrailClient?
     /// The device's live screen, the same session from start to end of the workspace; nil without a
     /// Mac. `stream` exposes it while the device can be mirrored.
@@ -148,29 +133,38 @@ final class RemoteDeviceWorkspace {
 
     private static let log = TrailLogger(.app, "workspace")
 
+    private static func service(for client: TrailClient?) -> any DeviceServicing {
+        if let client { return RemoteDeviceService(client: client) }
+        return UnconnectedDeviceService()
+    }
+
     init(
         device: RemoteDevice,
         connection: RemoteHostConnection,
-        environment: Environment,
-        sample: SampleSetup? = nil
+        environment: Environment
     ) {
         self.device = device
         self.connection = connection
-        isSample = sample != nil
         modelLibrary = environment.modelLibrary
         reportError = environment.reportError
         performSurfaceAction = environment.performSurfaceAction
-        surfaceOverride = sample?.surface
 
-        let client = sample == nil ? connection.client : nil
-        self.client = client
         let id = device.id.stringValue
-        let service: any RotationLockServicing & DeviceFrameServicing & DevicePresenceServicing
-        if let client {
-            service = RemoteDeviceService(client: client)
-        } else {
-            service = LocalDeviceService(rotationLock: sample?.rotationLock, scenarioRuns: sample?.scenarioRuns ?? [])
-        }
+        #if DEBUG
+        let sample = environment.sample
+        self.sample = sample
+        // A sample device has no Mac; its shells are filed by its own id (the capture script).
+        let client = sample == nil ? connection.client : nil
+        let frameID = sample == nil ? id : device.id.deviceID
+        let frameLibrary = sample.map { $0.frames ?? DeviceFrameLibrary() } ?? environment.frameLibrary
+        let service: any DeviceServicing = sample.map(SampleDeviceService.init) ?? Self.service(for: client)
+        #else
+        let client = connection.client
+        let frameID = id
+        let frameLibrary = environment.frameLibrary
+        let service = Self.service(for: client)
+        #endif
+        self.client = client
         var session: MirrorStreamSession?
         if let client {
             session = MirrorStreamSession(
@@ -184,23 +178,20 @@ final class RemoteDeviceWorkspace {
         // The shell resolved is how the Mac first says the device folds; set below, once `self`
         // can be captured.
         let resolved = FrameResolvedRelay()
-        let frameLibrary: DeviceFrameLibrary
-        if let sample {
-            frameLibrary = sample.frames ?? DeviceFrameLibrary()
-        } else {
-            frameLibrary = environment.frameLibrary
-        }
         deviceFrame = DeviceFrameController(
-            // The sample shells are filed by the sample device's own id (the capture script).
-            deviceID: sample == nil ? id : device.id.deviceID,
+            deviceID: frameID,
             service: service,
             library: frameLibrary,
             onResolved: { resolved.handler?() }
         )
+        #if DEBUG
         // A scenario's cable notice stays for the capture; a real one leaves by itself.
         cableNotices = sample?.cable == nil
             ? DeviceCableNoticeController()
             : DeviceCableNoticeController(displayDuration: .seconds(24 * 60 * 60))
+        #else
+        cableNotices = DeviceCableNoticeController()
+        #endif
         let touches = session?.remoteTouches
         presence = DevicePresenceController(
             deviceID: id,
@@ -210,27 +201,23 @@ final class RemoteDeviceWorkspace {
             driversChanged: { touches?.presenceChanged($0) }
         )
 
-        let deviceKey = device.id
-        let sampleTurnedOn = environment.sampleWifiConnectionTurnedOn
-        let wifiService: any WifiConnectionServicing = if let client {
-            RemoteDeviceService(client: client)
-        } else {
-            SampleWifiConnectionService { _ in await MainActor.run { sampleTurnedOn(deviceKey) } }
-        }
-        wifiConnection = DeviceWifiConnectionController(deviceID: id, service: wifiService)
-        let isSampleData = sample != nil
-        wifiConnection.turnsOnWirelessWhenPlugged = { [connection] in
-            // Sample data has no Mac to say it: the setting reads off.
-            isSampleData ? false : connection.turnsOnWirelessWhenPlugged
-        }
+
+        wifiConnection = DeviceWifiConnectionController(deviceID: id, service: service)
+        wifiConnection.turnsOnWirelessWhenPlugged = { [connection] in connection.turnsOnWirelessWhenPlugged }
+        #if DEBUG
+        // Sample data has no Mac to say it: the setting reads off.
+        if sample != nil { wifiConnection.turnsOnWirelessWhenPlugged = { false } }
+        #endif
 
         resolved.handler = { [weak self] in self?.frameResolved() }
         rotationLock.onFailure = { [weak self] error in self?.reportError(String(localized: TrailErrorWording.message(for: error))) }
+        #if DEBUG
         if let cable = sample?.cable {
             cableNotices.report(DeviceCableEvent(deviceID: id, kind: cable))
         }
         // Sample data has no mirror to follow the lock with: it is read at once.
         if sample?.rotationLock != nil { rotationLock.start() }
+        #endif
         configurePictureInPicture()
         // Each stream epoch reads the screen again: its corner radii round a device without a
         // shell, as in Trail Desktop. A foldable's driver reads it its own way.
@@ -240,13 +227,13 @@ final class RemoteDeviceWorkspace {
     var link: MirrorLink { connection.link }
 
     /// The device's live screen while it can be mirrored (a virtual device that runs, a physical
-    /// one in use); nil with sample data or without a Mac.
+    /// one in use); nil without a Mac.
     var stream: MirrorStreamSession? {
         device.isActive ? session : nil
     }
 
     private var shouldWatchOtherTrail: Bool {
-        guard client != nil, !isSample, device.isHostUp, device.heldByOtherTrail != nil,
+        guard client != nil, device.isHostUp, device.heldByOtherTrail != nil,
               pendingAction != .takeOver
         else { return false }
         if let physical = device.physical {
@@ -371,8 +358,7 @@ final class RemoteDeviceWorkspace {
 
     // MARK: - Picture in Picture
 
-    /// The device's Picture in Picture window, bound to the stream's video layer; nil with sample
-    /// data and without a Mac.
+    /// The device's Picture in Picture window, bound to the stream's video layer; nil without a Mac.
     private var pictureInPicture: MirrorPictureInPicture? { session?.displayBridge.pictureInPicture }
 
     /// The app setting (Settings › Picture in Picture › Start Automatically).
@@ -386,7 +372,7 @@ final class RemoteDeviceWorkspace {
     }
 
     private func configurePictureInPicture() {
-        guard !isSample, let pip = pictureInPicture else { return }
+        guard let pip = pictureInPicture else { return }
         pip.pausedText = String(localized: "pip.paused")
         pip.onStarting = { [weak self] in self?.updatePictureInPictureVisibility(playing: true) }
         pip.onFailedToStart = { [weak self] in self?.updatePictureInPictureVisibility(playing: false) }
@@ -465,7 +451,10 @@ final class RemoteDeviceWorkspace {
         keyboardPump = nil
         // The daemon releases every button still down when the stream closes.
         heldHardwareButtons = []
-        guard !isSample else { return }
+        #if DEBUG
+        // A sample device keeps the rotation lock it was given.
+        if sample != nil { return }
+        #endif
         rotationLock.stop()
         let fold = foldDriver
         foldDriver = nil
@@ -489,8 +478,8 @@ final class RemoteDeviceWorkspace {
     }
 
     /// Where the device's mirror stands, as the surface ladder reads it; nil while it shows (or
-    /// is still on its first connection, which the screen's own spinner says). With sample data
-    /// the scenario's link stands in for the stream.
+    /// is still on its first connection, which the screen's own spinner says). Without a stream the
+    /// link stands in for it.
     var mirrorTrouble: DeviceSurfaceInput.Mirror? {
         guard let session = stream else {
             switch link {
@@ -522,15 +511,15 @@ final class RemoteDeviceWorkspace {
 
     /// A physical device's mirror is shown: its rotation lock is followed with it.
     private func followRotationLock() {
-        guard !isSample, device.isPhysical else { return }
+        guard device.isPhysical else { return }
         rotationLock.start()
     }
 
     // MARK: - Shell
 
     /// Asks the Mac for the device's shell (it changes with the fold and when the device turns).
-    /// Sample data has no Mac to ask: the lookup fails at once (`LocalDeviceService`), which keeps
-    /// the sample shell and settles a device without one on its bare screen instead of loading.
+    /// Without a Mac to ask the lookup fails at once, which keeps the shell already there and
+    /// settles a device without one on its bare screen instead of loading.
     func refreshFrame() {
         deviceFrame.refresh()
     }
@@ -543,10 +532,11 @@ final class RemoteDeviceWorkspace {
     }
 
     /// Whether the device folds, as the Mac reports its screen (a multi-panel display), never
-    /// from its name: an Android emulator called "Fold" has one panel and no poses. Sample data
-    /// keeps its own families.
+    /// from its name: an Android emulator called "Fold" has one panel and no poses.
     var folds: Bool {
-        guard !isSample else { return device.family == .foldable }
+        #if DEBUG
+        if sample != nil { return device.family == .foldable }
+        #endif
         return deviceFrame.frame?.screenGeometry.isFoldable == true
     }
 
@@ -555,7 +545,7 @@ final class RemoteDeviceWorkspace {
     /// A foldable's stream is shown: its 3D mirror starts with it (once the Mac's shell says the
     /// device folds, which can come after the stream).
     private func followFold() {
-        guard !isSample, foldDriver == nil, isShown, device.isActive, folds,
+        guard foldDriver == nil, isShown, device.isActive, folds,
               let session, let driver = makeFoldDriver()
         else { return }
         foldDriver = driver
@@ -643,22 +633,33 @@ final class RemoteDeviceWorkspace {
     }
 
     /// The poses the pill offers: only the ones the daemon says the device can hold (a Pixel Fold
-    /// has no tent); every pose with sample data.
+    /// has no tent).
     var offeredPoses: [FoldPoseName] {
-        guard let foldDriver else { return isSample ? FoldPoseName.offered : [] }
+        guard let foldDriver else {
+            #if DEBUG
+            if sample != nil { return FoldPoseName.offered }
+            #endif
+            return []
+        }
         return FoldPoseName.offered.filter(foldDriver.supportedPoses.contains)
     }
 
     /// The pose the device rests in (the poses pill marks it), however it is turned.
     func restsInShape(of pose: FoldPoseName) -> Bool {
         if let foldDriver { return foldDriver.restsInShape(of: pose) }
-        return isSample && samplePose == pose
+        #if DEBUG
+        return sample?.pose == pose
+        #else
+        return false
+        #endif
     }
 
     /// The pose a flat (2D) picture of the device stands for: the fold's own, else the lit panel's
     /// usual one (the cover closed, the inner screen open).
     var flatPose: FoldPoseName {
-        if isSample { return samplePose }
+        #if DEBUG
+        if let sample { return sample.pose }
+        #endif
         guard let fold = foldDriver?.fold else { return .open }
         if let pose = fold.pose { return pose }
         return fold.panel == .cover ? .closed : .open
@@ -673,7 +674,7 @@ final class RemoteDeviceWorkspace {
         {
             return Self.turns(orientation)
         }
-        if !askedTurnsPending, !isSample, let reported = reportedTurns { return reported }
+        if !askedTurnsPending, let reported = reportedTurns { return reported }
         return ownHeldTurns
     }
 
@@ -692,11 +693,13 @@ final class RemoteDeviceWorkspace {
             foldDriver.setPose(pose)
             return
         }
-        guard isSample else {
-            Self.log.debug("Pose ignored: the device's fold is not known yet device=\(self.device.id.stringValue, privacy: .id)")
+        #if DEBUG
+        if sample != nil {
+            sample?.pose = pose
             return
         }
-        samplePose = pose
+        #endif
+        Self.log.debug("Pose ignored: the device's fold is not known yet device=\(self.device.id.stringValue, privacy: .id)")
     }
 
     // MARK: - Turns
@@ -722,7 +725,7 @@ final class RemoteDeviceWorkspace {
         }
         guard turns != heldTurns else { return }
         ownHeldTurns = turns
-        guard !isSample, let session else { return }
+        guard let session else { return }
         askedTurnsPending = true
         let pump = drivePump ?? FoldDrivePump(
             sender: { [weak self, session] command in
@@ -779,7 +782,7 @@ final class RemoteDeviceWorkspace {
     /// orientation. False when the device cannot take it now.
     @discardableResult
     func pointerFrame(_ contacts: [ScreenPointerContact]) -> Bool {
-        guard !isSample, let session = stream, !contacts.isEmpty else { return false }
+        guard let session = stream, !contacts.isEmpty else { return false }
         let pump = pointerPump ?? ScreenPointerPump()
         pointerPump = pump
         return pump.send(frame: contacts) { [session] event in
@@ -826,7 +829,7 @@ final class RemoteDeviceWorkspace {
         guard let wire = HardwareButton(rawValue: button.rawValue) else { return }
         switch phase {
         case .down:
-            guard !isSample, isReady, stream != nil,
+            guard isReady, stream != nil,
                   !heldHardwareButtons.contains(button)
             else { return }
             heldHardwareButtons.insert(button)
@@ -852,7 +855,7 @@ final class RemoteDeviceWorkspace {
     /// and keys go in order, text typed while one is in flight joins the next (`ScreenTextPump`,
     /// shared with the Desktop). Nothing is sent unless this client controls the device.
     func keyboardInput(_ input: ScreenKeyboardInput) {
-        guard !isSample, let session = stream, let client else {
+        guard let session = stream, let client else {
             Self.log.debug("Keyboard input dropped: not controlling or no stream device=\(self.device.id.stringValue, privacy: .id)")
             return
         }
@@ -878,8 +881,10 @@ final class RemoteDeviceWorkspace {
     }
 
     private func send(_ command: ScreenStreamCommand, onSent: (@MainActor () -> Void)? = nil) {
+        #if DEBUG
         // Sample data sends nothing and shows the effect as if the device took it.
-        if isSample { onSent?(); return }
+        if sample != nil { onSent?(); return }
+        #endif
         guard let session = stream else { return }
         Task { [weak self] in
             do {
@@ -910,7 +915,7 @@ final class RemoteDeviceWorkspace {
 /// at a time, as on the Desktop.
 extension RemoteDeviceWorkspace: FoldDeviceHost {
     var acceptsFoldInput: Bool {
-        guard !isSample, link == .live,
+        guard link == .live,
               device.isHostUp, device.isActive, device.heldByOtherTrail == nil,
               let session = stream
         else { return false }
@@ -919,7 +924,7 @@ extension RemoteDeviceWorkspace: FoldDeviceHost {
 
     /// Watching is enough to follow the fold: another client may be the one moving it.
     var canReadFold: Bool {
-        !isSample && link == .live && device.isHostUp && device.isActive
+        link == .live && device.isHostUp && device.isActive
             && device.heldByOtherTrail == nil && stream != nil
     }
 

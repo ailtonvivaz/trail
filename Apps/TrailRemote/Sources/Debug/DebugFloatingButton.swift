@@ -44,11 +44,15 @@ struct DebugFloatingButton: View {
 
     private var pairingStepper: some View {
         HStack(spacing: 4) {
-            Button("debug.pairing.previous", systemImage: "chevron.left") { store.debugStepPairing(by: -1) }
+            Button { store.debugStepPairing(by: -1) } label: {
+                Label { Text(verbatim: "Previous Step") } icon: { Image(systemName: "chevron.left") }
+            }
             Text(verbatim: store.debugPairingStepLabel)
                 .font(.caption.monospacedDigit())
                 .frame(minWidth: 36)
-            Button("debug.pairing.next", systemImage: "chevron.right") { store.debugStepPairing(by: 1) }
+            Button { store.debugStepPairing(by: 1) } label: {
+                Label { Text(verbatim: "Next Step") } icon: { Image(systemName: "chevron.right") }
+            }
         }
         .labelStyle(.iconOnly)
         .padding(.horizontal, 8)
@@ -63,27 +67,31 @@ struct DebugFloatingButton: View {
                     store.leaveScenario()
                 } label: {
                     if store.scenario == nil {
-                        Label("debug.realApp", systemImage: "checkmark")
+                        Label { Text(verbatim: "Real App (No Scenario)") } icon: { Image(systemName: "checkmark") }
                     } else {
-                        Text("debug.realApp")
+                        Text(verbatim: "Real App (No Scenario)")
                     }
                 }
                 // Walks the pairing sheet's steps with the arrows beside this button.
-                Button("debug.pairing.steps", systemImage: "rectangle.portrait.on.rectangle.portrait") {
+                Button {
                     store.debugStepPairing(by: 1)
+                } label: {
+                    Label { Text(verbatim: "Pairing Steps") } icon: { Image(systemName: "rectangle.portrait.on.rectangle.portrait") }
                 }
                 // Draws, over a foldable's 3D mirror, where a finger touches the device and where it
                 // turns the model (`RemoteFoldTouchRouter.edgeBand`).
-                Toggle("debug.fold3d.edgeBand", systemImage: "hand.draw", isOn: $showsFoldEdgeBand)
+                Toggle(isOn: $showsFoldEdgeBand) {
+                    Label { Text(verbatim: "Show Fold Touch Area") } icon: { Image(systemName: "hand.draw") }
+                }
                 Divider()
                 ForEach(RemoteStore.Scenario.allCases) { scenario in
                     Button {
                         store.apply(scenario)
                     } label: {
                         if store.scenario == scenario {
-                            Label { Text(scenario.title) } icon: { Image(systemName: "checkmark") }
+                            Label { Text(verbatim: scenario.title) } icon: { Image(systemName: "checkmark") }
                         } else {
-                            Text(scenario.title)
+                            Text(verbatim: scenario.title)
                         }
                     }
                 }
@@ -95,7 +103,7 @@ struct DebugFloatingButton: View {
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
-            .accessibilityLabel(Text("debug.states"))
+            .accessibilityLabel(Text(verbatim: "States"))
     }
 }
 #endif
