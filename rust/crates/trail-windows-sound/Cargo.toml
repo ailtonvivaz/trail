@@ -1,6 +1,6 @@
 [package]
 name = "trail-windows-sound"
-description = "Sound on Windows: plays an Emulator on one of the computer's outputs and lists them, through WASAPI."
+description = "Sound on Windows: plays an Emulator on one of the computer's outputs and records its microphone, through WASAPI."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -19,6 +19,7 @@ trail-sound-output.workspace = true
 trail-tools.workspace = true
 trail-windows.workspace = true
 windows = { version = "0.62", features = [
+    "Devices_Enumeration",
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Media_Audio",

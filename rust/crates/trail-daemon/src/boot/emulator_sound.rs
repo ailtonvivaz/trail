@@ -30,12 +30,6 @@ pub(super) fn sound_outputs(owner: &str, clock: SharedClock) -> DaemonSoundOutpu
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn host_microphone() -> Option<Arc<dyn HostMicrophone>> {
     system_sound::is_available().then(|| Arc::new(system_sound::host_microphone()) as Arc<dyn HostMicrophone>)
-}
-
-#[cfg(windows)]
-pub(super) fn host_microphone() -> Option<Arc<dyn HostMicrophone>> {
-    None
 }
