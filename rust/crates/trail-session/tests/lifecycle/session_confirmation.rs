@@ -58,6 +58,23 @@ async fn session_scope_asks_until_confirmed_then_holds_for_the_rest_of_the_sessi
 }
 
 #[tokio::test]
+async fn a_yes_about_one_application_does_not_cover_another() {
+    let fixture = ConfirmationFixture::new();
+    fixture
+        .runtime
+        .with_session(&fixture.device.device_id, &owner("subject"), SessionOperationKind::Change, |access| async move {
+            access.require_confirmation(&uninstall().about("com.example.app"), true)?;
+            access.require_confirmation(&uninstall().about("com.example.app"), false)?;
+            let refused = access.require_confirmation(&uninstall().about("com.example.other"), false).unwrap_err();
+            assert_eq!(refused.code, TrailErrorCode::ConfirmationRequired);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
 async fn confirming_one_effect_does_not_confirm_another() {
     let fixture = ConfirmationFixture::new();
     fixture

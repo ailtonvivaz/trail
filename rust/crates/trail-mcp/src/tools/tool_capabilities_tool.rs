@@ -55,8 +55,7 @@ async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
             })
             .collect();
         fields.insert("toolsets".to_owned(), sets.into());
-        let how = if session.pinned { toolsets::PINNED_NOTE } else { toolsets::HOW_TO_ENABLE };
-        fields.insert("howToEnable".to_owned(), how.into());
+        fields.insert("howToEnable".to_owned(), toolsets::guidance(session.pinned).into());
     }
     let count = report.capabilities.len();
     answer(&format!("Trail reported {count} tool capabilities for {}{off}.", report.device_id), &output)

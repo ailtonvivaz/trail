@@ -117,8 +117,9 @@ impl TrailClient {
         mapped(send!(self, revoke_remote_client, request))
     }
 
-    /// Marks every pending request the status still shows as hidden, and answers the status with
-    /// the ones that were marked. A request that cannot be marked stays as it was.
+    /// For a surface that reports the pending requests as text (the CLI, the MCP server): marks every
+    /// request the status still shows as hidden, so the device may reveal its code, and answers the
+    /// status with the ones that were marked. A request that cannot be marked stays as it was.
     pub async fn marking_pending_requests_shown(&self, mut status: TrailRemoteAccessStatus) -> TrailRemoteAccessStatus {
         let mut shown = BTreeSet::new();
         for request in status.pending_requests.iter().filter(|request| !request.shown) {
@@ -128,7 +129,7 @@ impl TrailClient {
                 }
                 Err(error) => LOG.debug(
                     "Could not mark a pairing request shown.",
-                    &[("context", LogValue::public("cli_status")), ("cause", LogValue::error(&error))],
+                    &[("context", LogValue::public("status_report")), ("cause", LogValue::error(&error))],
                 ),
             }
         }

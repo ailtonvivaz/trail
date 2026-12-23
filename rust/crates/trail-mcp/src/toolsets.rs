@@ -9,13 +9,18 @@ use crate::values::TrailToolset;
 
 /// What to do about a toolset that is off: the same sentence in the instructions, `list_toolsets`,
 /// `list_capabilities` and the error of a call to a tool whose toolset is off.
-pub const HOW_TO_ENABLE: &str = "Ask the user, then call set_toolsets (enable: [ids]); or use the CLI (`trail <area> …`), which always has every command.";
+pub const HOW_TO_ENABLE: &str = "Call set_toolsets (enable: [ids]) when the task needs one, without asking: it lasts for this session. The CLI (`trail <area> …`) always has every command.";
 
 /// What happens after `set_toolsets`.
-pub const RELOAD_NOTE: &str = "The tool list reloads in clients that support list_changed (Claude Code); otherwise the change applies in the next session.";
+pub const RELOAD_NOTE: &str = "The tool list reloads in clients that support list_changed (Claude Code); in another one use the CLI, which has every command.";
 
 /// What a session whose toolsets are fixed by `trail mcp --toolset` says instead of [`HOW_TO_ENABLE`].
-pub const PINNED_NOTE: &str = "This session's toolsets are fixed by `trail mcp --toolset` and do not change; set_toolsets only changes the saved setting other sessions follow.";
+pub const PINNED_NOTE: &str = "This session's toolsets are fixed by `trail mcp --toolset`; the CLI (`trail <area> …`) has every command. set_toolsets with save: true only changes the setting other sessions start with.";
+
+/// What a session says about the toolsets that are off in it.
+pub fn guidance(pinned: bool) -> &'static str {
+    if pinned { PINNED_NOTE } else { HOW_TO_ENABLE }
+}
 
 /// The instructions line when the daemon did not answer at start: the session publishes `basic` and
 /// catches up when it answers, so nothing is claimed off.
@@ -40,7 +45,7 @@ pub fn ids() -> String {
 }
 
 /// The instructions line for the toolsets that are off in a session; `None` when none is.
-pub fn off_line(enabled: &Toolsets) -> Option<String> {
+pub fn off_line(enabled: &Toolsets, pinned: bool) -> Option<String> {
     let off: Vec<String> = TrailToolset::ALL
         .iter()
         .filter(|toolset| !enabled.contains(toolset) && **toolset != TrailToolset::Basic)
@@ -49,7 +54,7 @@ pub fn off_line(enabled: &Toolsets) -> Option<String> {
     if off.is_empty() {
         return None;
     }
-    Some(format!("Toolsets off in this session, their tools are not listed: {}. {HOW_TO_ENABLE}", off.join("; ")))
+    Some(format!("Toolsets off in this session, their tools are not listed: {}. {}", off.join("; "), guidance(pinned)))
 }
 
 /// The toolset a tool belongs to; every published tool is in exactly one.
@@ -263,25 +268,13 @@ impl TrailToolset {
     }
 }
 
-/// What the current MCP session publishes, set by the server around every tool call so the toolset
-/// tools report the session rather than the saved setting (they differ in a pinned session, and for
-/// a moment after the setting changes). Unset outside a server: the tools then read the daemon's
-/// saved setting.
+/// The toolsets of one MCP session. They differ from the saved setting once the session changed them
+/// for itself, and in a pinned session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrailMcpSessionToolsets {
     pub enabled: Toolsets,
-    /// Fixed by `trail mcp --toolset`: the session never follows the saved setting.
+    /// Fixed by `trail mcp --toolset`: neither the saved setting nor the session changes them.
     pub pinned: bool,
-}
-
-tokio::task_local! {
-    pub static SESSION_TOOLSETS: TrailMcpSessionToolsets;
-}
-
-impl TrailMcpSessionToolsets {
-    pub fn current() -> Option<Self> {
-        SESSION_TOOLSETS.try_with(Clone::clone).ok()
-    }
 }
 
 /// Names that must be in no more than one toolset.

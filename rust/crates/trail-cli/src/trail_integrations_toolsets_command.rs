@@ -16,7 +16,7 @@ impl IntegrationsToolsetsCommand {
     pub fn command() -> Command {
         Command::new("toolsets")
             .about("Show or change which groups of tools agents get from the Trail MCP server.")
-            .discussion("'basic' (the loop, devices and apps) is always on. The other groups are off until you enable them: 'trail integrations toolsets set --enable network --enable logs', or 'set --only network' to make that the whole list. The setting is the same for every agent and for Trail Desktop.")
+            .discussion("'basic' (the loop, devices and apps) is always on. The other groups are off until you enable them: 'trail integrations toolsets set --enable network --enable logs', or 'set --only network' to make that the whole list. The setting is the same for every agent and for Trail Desktop, and every session starts with it; an agent can turn on another group for its own session.")
             .subcommand(IntegrationsToolsetsGetCommand::command())
             .subcommand(IntegrationsToolsetsSetCommand::command())
             .default_subcommand("get")

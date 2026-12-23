@@ -392,6 +392,23 @@ async fn with_elicitation_the_person_decides() {
 }
 
 #[tokio::test]
+async fn a_question_closed_without_a_choice_changes_nothing_and_sends_the_agent_on() {
+    let recorder = Recorder::default();
+    let person: Person = Box::new(|_| json!({ "action": "cancel" }));
+    let mut server = Server::eliciting(daemon(&recorder, ONE, true), person).await;
+    for (name, arguments) in [("delete_capture", json!({ "captureIds": ["a"] })), ("set_clipboard", clipboard_write())]
+    {
+        let text = server.call(name, arguments).await.text();
+        assert!(text.contains(r#""code":"confirmation_unanswered""#), "{text}");
+        assert!(text.contains("Go on with what does not need it"), "{text}");
+    }
+    recorder.read(|state| {
+        assert!(state.deleted.is_empty());
+        assert_eq!(state.writes, [false]);
+    });
+}
+
+#[tokio::test]
 async fn an_ambiguous_device_is_asked_once_and_the_call_runs_again_on_the_chosen_one() {
     let recorder = Recorder::default();
     let person = answering(&recorder, json!({ "deviceId": "ios:two" }));

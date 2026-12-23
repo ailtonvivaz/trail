@@ -26,8 +26,8 @@ fn basic_toolset_reports_39_tools_six_loaded_upfront_with_totals_equal_to_the_ro
     assert_eq!(report.visible_bytes, report.tools.iter().map(|entry| entry.visible_bytes).sum::<usize>());
     assert_eq!(report.output_schema_bytes, report.tools.iter().map(|entry| entry.output_schema_bytes).sum::<usize>());
     assert_eq!(report.wire_bytes, report.tools.iter().map(|entry| entry.wire_bytes).sum::<usize>());
-    let enabled = [TrailToolset::Basic].into_iter().collect();
-    assert_eq!(report.instructions_bytes, instructions::instructions(&enabled, true).len());
+    let session = basic(&[]).starting_session();
+    assert_eq!(report.instructions_bytes, instructions::instructions(&session, true).len());
     assert_eq!(
         report.always_load_visible_bytes,
         report.tools.iter().filter(|entry| entry.always_load).map(|entry| entry.visible_bytes).sum::<usize>()

@@ -35,6 +35,7 @@ fn status(pairing: bool) -> TrailRemoteAccessStatus {
             "requestedAt": "2026-10-28T12:00:00Z",
             "kind": "nearby",
             "origin": "192.0.2.30",
+            "shown": false,
         }],
         "clients": [],
         "recentDirectPairings": [{
@@ -67,6 +68,13 @@ impl TrailMcpClient for Client {
         self.log.push(action);
         Ok(status(self.pairing))
     }
+
+    async fn marking_pending_requests_shown(&self, mut status: TrailRemoteAccessStatus) -> TrailRemoteAccessStatus {
+        for request in &mut status.pending_requests {
+            request.shown = true;
+        }
+        status
+    }
 }
 
 async fn read(pairing: bool) -> (Value, String) {
@@ -75,6 +83,12 @@ async fn read(pairing: bool) -> (Value, String) {
     let result = session.call("get_remote_access", json!({})).await;
     result.output();
     (result.result.clone(), result.text())
+}
+
+#[tokio::test]
+async fn reading_the_status_lets_a_waiting_device_show_its_code() {
+    let (result, _) = read(false).await;
+    assert_eq!(result["structuredContent"]["pendingRequests"][0]["shown"], true);
 }
 
 #[tokio::test]

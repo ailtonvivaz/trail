@@ -125,12 +125,12 @@ async fn changes(calls: &[Value]) -> (Vec<TrailSimulatorProfileChange>, Vec<Stri
 }
 
 #[test]
-fn the_tool_tells_the_agent_to_ask_the_person_before_turning_a_service_on() {
+fn the_tool_tells_the_agent_to_turn_on_what_its_test_needs_and_leave_the_rest() {
     let change = tool("set_simulator_services").description;
-    assert!(change.contains("Ask the person before turning anything on or off"));
+    assert!(change.contains("without asking, leave the rest as it is"));
     let reading = tool("get_simulator_services").description;
     assert!(reading.contains("simulator_feature_disabled"));
-    assert!(reading.contains("only after the person says yes"));
+    assert!(reading.contains("set_simulator_services"));
 }
 
 #[tokio::test]
@@ -147,7 +147,7 @@ async fn reading_a_profile_answers_for_the_device_and_names_what_is_waiting_on_t
     let summary = result.text();
     assert!(summary.contains("Trail slims Simulators."));
     assert!(summary.contains("ios:one is slim"));
-    assert!(summary.contains("Waiting on the person: photos-library."));
+    assert!(summary.contains("Needed but off: photos-library."));
 }
 
 #[tokio::test]

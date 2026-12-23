@@ -201,7 +201,7 @@ async fn names_the_toolset_of_a_tool_that_is_off() {
     let off = connection.call(2, "tools/call", json!({ "name": "get_fold" })).await;
     assert_eq!(
         off["error"]["data"]["detail"],
-        "Tool get_fold is in the toolset 'device', which is off. Ask the user, then call set_toolsets (enable: [ids]); or use the CLI (`trail <area> …`), which always has every command."
+        "Tool get_fold is in the toolset 'device', which is off. Call set_toolsets (enable: [ids]) when the task needs one, without asking: it lasts for this session. The CLI (`trail <area> …`) always has every command."
     );
     let unknown = connection.call(3, "tools/call", json!({ "name": "nothing" })).await;
     assert_eq!(unknown["error"]["message"], "Invalid params: Unknown tool: nothing");
@@ -216,7 +216,7 @@ async fn an_irreversible_call_needs_the_persons_yes() {
     assert_eq!(
         refused["result"],
         json!({
-            "content": [{ "type": "text", "text": "{\"code\":\"confirmation_required\",\"message\":\"Forget Ada: Trail stops listing it until it is connected again. This cannot be undone. Ask the user to confirm it, then call forget_device again with the same arguments and confirm: true.\",\"retryable\":false}" }],
+            "content": [{ "type": "text", "text": "{\"code\":\"confirmation_required\",\"message\":\"Forget Ada: Trail stops listing it until it is connected again. This cannot be undone. Do what does not need it, then ask the user to confirm it and call forget_device again with the same arguments and confirm: true.\",\"retryable\":false}" }],
             "isError": true,
         })
     );
@@ -252,6 +252,50 @@ async fn asks_the_person_through_the_client_and_says_what_they_decided() {
         "The user confirmed this in the client: Forget Ada: Trail stops listing it until it is connected again."
     );
     assert_eq!(calls.lock().unwrap().len(), 1);
+}
+
+/// A server whose questions expire at once, asked one, and its reply to the call.
+async fn unanswered(name: &str, arguments: Value) -> (Connection, Calls, Value, Value) {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let options = ServerOptions { question_limit: std::time::Duration::ZERO, ..ServerOptions::default() };
+    let mut connection = Connection::open(TrailMcpServer::new(definitions(&calls, succeeding()), None, options));
+    connection.initialize(json!({ "elicitation": {} })).await;
+    let call = json!({ "name": name, "arguments": arguments });
+    connection.send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call })).await;
+    let question = connection.receive().await;
+    let taken_back = connection.receive().await;
+    assert_eq!(question["method"], "elicitation/create");
+    assert_eq!(taken_back["method"], "notifications/cancelled");
+    assert_eq!(taken_back["params"]["requestId"], question["id"]);
+    let reply = connection.receive().await;
+    (connection, calls, question, reply)
+}
+
+#[tokio::test]
+async fn a_question_nobody_answers_ends_by_itself_runs_nothing_and_sends_the_agent_on() {
+    let (mut connection, calls, question, reply) = unanswered("forget_device", json!({ "deviceId": "Ada" })).await;
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("confirmation_unanswered") && text.contains("Go on with what does not need it"), "{text}");
+
+    // An answer that comes after its question ended changes nothing.
+    let late = json!({ "action": "accept", "content": { "confirm": true } });
+    connection.send(json!({ "jsonrpc": "2.0", "id": question["id"], "result": late })).await;
+    assert_eq!(connection.call(3, "ping", json!({})).await["result"], json!({}));
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_cancelled_call_takes_its_question_back() {
+    let (mut connection, _) = all();
+    connection.initialize(json!({ "elicitation": {} })).await;
+    let call = json!({ "name": "forget_device", "arguments": { "deviceId": "Ada" } });
+    connection.send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call })).await;
+    let question = connection.receive().await;
+    let cancel = json!({ "requestId": 2 });
+    connection.send(json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": cancel })).await;
+    let taken_back = connection.receive().await;
+    assert_eq!(taken_back["method"], "notifications/cancelled");
+    assert_eq!(taken_back["params"]["requestId"], question["id"]);
 }
 
 #[tokio::test]

@@ -24,17 +24,17 @@ use trail_logging::{Area, LogValue, Logger};
 use crate::client::TrailMcpClient;
 use crate::confirmation::{CONFIRM_ARGUMENT, USER_DECISION_KEY};
 use crate::human_input::{
-    ClientSupport, DaemonConfirmation, ElicitationAnswer, Elicitor, Gate, TrailMcpHumanInput, is_canonical_device_id,
-    requires_confirmation,
+    ClientSupport, DEFAULT_QUESTION_LIMIT, DaemonConfirmation, ElicitationAnswer, Elicitor, Gate, TrailMcpHumanInput,
+    is_canonical_device_id, requires_confirmation,
 };
 use crate::instructions;
 use crate::protocol::{self, Incoming, RequestId, RpcError};
-use crate::publication::{Publication, ToolDefinition};
+use crate::publication::{Publication, SessionPublication, ToolDefinition};
 use crate::result::{self, CallToolResult, ToolFailure};
 use crate::selection::{DEFAULT_MAXIMUM_CONCURRENT_TOOL_CALLS, TrailMcpToolSelection};
 use crate::skill;
 use crate::state_resources::{self, TrailMcpStateResources};
-use crate::toolsets::{self, HOW_TO_ENABLE, SESSION_TOOLSETS};
+use crate::toolsets;
 
 static LOG: Logger = Logger::new(Area::Mcp, "server");
 
@@ -54,6 +54,8 @@ pub struct ServerOptions {
     pub version: String,
     pub maximum_concurrent_tool_calls: usize,
     pub progress_heartbeat: Duration,
+    /// How long a question waits for the person.
+    pub question_limit: Duration,
     pub clock: SharedClock,
     pub client_named: ClientNamed,
 }
@@ -64,6 +66,7 @@ impl Default for ServerOptions {
             version: "development".to_owned(),
             maximum_concurrent_tool_calls: DEFAULT_MAXIMUM_CONCURRENT_TOOL_CALLS,
             progress_heartbeat: DEFAULT_PROGRESS_HEARTBEAT,
+            question_limit: DEFAULT_QUESTION_LIMIT,
             clock: ContinuousRuntimeClock::shared(),
             client_named: Arc::new(|_| {}),
         }
@@ -116,7 +119,7 @@ impl TrailMcpServer {
         // The instructions name the toolsets that are off, so the daemon's are read before the
         // initialize response can be built.
         let known = self.resolve_initial_toolsets().await;
-        let instructions = instructions::instructions(self.publication.enabled_toolsets(), known);
+        let instructions = instructions::instructions(&self.publication.session(), known);
 
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Value>();
         let writer = OwnedTask::spawn(async move {
@@ -129,9 +132,13 @@ impl TrailMcpServer {
             }
             Ok::<(), std::io::Error>(())
         });
+        let outgoing: Arc<Outgoing> = Arc::new(Mutex::new(Some(outgoing)));
+        let announcing = outgoing.clone();
         let shared = Arc::new(Shared {
-            publication: Mutex::new(self.publication),
-            outgoing: Mutex::new(Some(outgoing)),
+            publication: SessionPublication::new(self.publication, move || {
+                send(&announcing, protocol::notification("notifications/tools/list_changed", None));
+            }),
+            outgoing,
             pending: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
             support: Arc::new(ClientSupport::default()),
@@ -183,7 +190,7 @@ impl TrailMcpServer {
         let deadline = trail_base::monotonic_deadline(INITIAL_TOOLSETS_DEADLINE, clock.now());
         let failure = match with_runtime_deadline(deadline, clock, async move { client.toolsets().await }).await {
             RuntimeDeadlineOutcome::Completed(Ok(settings)) => {
-                self.publication.update(toolsets::enabled_toolsets(&settings));
+                self.publication.follow(toolsets::enabled_toolsets(&settings));
                 return true;
             }
             RuntimeDeadlineOutcome::Completed(Err(error)) => error.code.as_str(),
@@ -193,25 +200,17 @@ impl TrailMcpServer {
             "Trail MCP could not read the toolsets; publishing the default",
             &[("error", LogValue::public(failure))],
         );
-        self.publication.update(toolsets::default_toolsets());
         false
     }
 }
 
-/// Follows the `toolsets` topic: every change recomputes what is published and tells the client.
+/// Follows the `toolsets` topic: every change of the saved setting reaches what is published.
 async fn follow_toolsets(shared: Arc<Shared>, client: Arc<dyn TrailMcpClient>) {
     let mut observations = client.observe_toolsets();
     while let Some(observed) = observations.next().await {
         match observed {
             Ok(TrailObserved::Value { value, .. }) => {
-                let settings = TrailToolsetSettings::from(value);
-                let notify = {
-                    let mut publication = lock(&shared.publication);
-                    publication.update(toolsets::enabled_toolsets(&settings)) && publication.client_initialized
-                };
-                if notify {
-                    shared.send(protocol::notification("notifications/tools/list_changed", None));
-                }
+                shared.publication.follow(toolsets::enabled_toolsets(&TrailToolsetSettings::from(value)));
             }
             // The topic is reconnecting, or came back with the value already published.
             Ok(_) => {}
@@ -232,10 +231,20 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 type Pending = oneshot::Sender<Result<Value, String>>;
 
+/// `None` once the server stopped writing.
+type Outgoing = Mutex<Option<mpsc::UnboundedSender<Value>>>;
+
+fn send(outgoing: &Outgoing, message: Value) {
+    if let Some(outgoing) = lock(outgoing).as_ref()
+        && outgoing.send(message).is_err()
+    {
+        LOG.debug("Trail MCP output is closed; a message was dropped", &[]);
+    }
+}
+
 struct Shared {
-    publication: Mutex<Publication>,
-    /// `None` once the server stopped writing.
-    outgoing: Mutex<Option<mpsc::UnboundedSender<Value>>>,
+    publication: Arc<SessionPublication>,
+    outgoing: Arc<Outgoing>,
     /// Requests sent to the client, awaiting its answer.
     pending: Mutex<HashMap<RequestId, Pending>>,
     running: Mutex<HashMap<RequestId, AbortHandle>>,
@@ -259,24 +268,52 @@ impl Drop for CallSlot {
 
 struct ClientElicitor(Arc<Shared>);
 
+/// A question in front of the person. One that ends unanswered is cancelled, so the client can close
+/// its dialog, and an answer that comes later changes nothing.
+struct OpenQuestion {
+    shared: Arc<Shared>,
+    id: RequestId,
+    /// Why the client should stop asking; `None` once it answered.
+    take_back: Option<&'static str>,
+}
+
+impl Drop for OpenQuestion {
+    fn drop(&mut self) {
+        lock(&self.shared.pending).remove(&self.id);
+        if let Some(reason) = self.take_back {
+            let params = json!({ "requestId": self.id.to_value(), "reason": reason });
+            self.shared.send(protocol::notification("notifications/cancelled", Some(params)));
+        }
+    }
+}
+
 #[async_trait]
 impl Elicitor for ClientElicitor {
-    async fn elicit(&self, message: String, requested_schema: Value) -> Result<ElicitationAnswer, ToolFailure> {
+    async fn elicit(&self, message: String, requested_schema: Value) -> Result<Option<ElicitationAnswer>, ToolFailure> {
         let id = RequestId::random();
         let (sender, receiver) = oneshot::channel();
         lock(&self.0.pending).insert(id.clone(), sender);
-        // A dropped call forgets its question.
-        let shared = self.0.clone();
-        let forgotten = id.clone();
-        let _forget = trail_base::OnDrop::new(move || {
-            lock(&shared.pending).remove(&forgotten);
-        });
+        let mut question =
+            OpenQuestion { shared: self.0.clone(), id: id.clone(), take_back: Some("The call that asked has ended.") };
         self.0.send(protocol::request(
             &id,
             "elicitation/create",
             json!({ "message": message, "requestedSchema": requested_schema }),
         ));
-        let answer = match receiver.await {
+        let clock = &self.0.options.clock;
+        let deadline = trail_base::monotonic_deadline(self.0.options.question_limit, clock.now());
+        let answered = tokio::select! {
+            biased;
+            answered = receiver => answered,
+            () = clock.sleep_until(deadline) => {
+                question.take_back = Some("Nobody answered in time.");
+                return Ok(None);
+            }
+        };
+        if answered.is_ok() {
+            question.take_back = None;
+        }
+        let answer = match answered {
             Ok(Ok(answer)) => answer,
             Ok(Err(message)) => {
                 LOG.debug("The client refused a question", &[("error", LogValue::private(&message))]);
@@ -288,10 +325,10 @@ impl Elicitor for ClientElicitor {
             }
         };
         match answer["action"].as_str() {
-            Some(action @ ("accept" | "decline" | "cancel")) => Ok(ElicitationAnswer {
+            Some(action @ ("accept" | "decline" | "cancel")) => Ok(Some(ElicitationAnswer {
                 action: action.to_owned(),
                 content: answer["content"].as_object().cloned().unwrap_or_default(),
-            }),
+            })),
             _ => Err(ToolFailure::Unexpected("ElicitationError")),
         }
     }
@@ -299,11 +336,7 @@ impl Elicitor for ClientElicitor {
 
 impl Shared {
     fn send(&self, message: Value) {
-        if let Some(outgoing) = lock(&self.outgoing).as_ref()
-            && outgoing.send(message).is_err()
-        {
-            LOG.debug("Trail MCP output is closed; a message was dropped", &[]);
-        }
+        send(&self.outgoing, message);
     }
 
     fn reply(&self, id: &RequestId, outcome: Result<Value, RpcError>) {
@@ -437,7 +470,7 @@ impl Shared {
             }
             "ping" => Ok(json!({})),
             "tools/list" if paginated => Err(RpcError::invalid_params("Trail MCP does not paginate tools/list.")),
-            "tools/list" => Ok(json!({ "tools": lock(&self.publication).tools() })),
+            "tools/list" => Ok(self.publication.read(|publication| json!({ "tools": publication.tools() }))),
             "resources/list" if paginated => {
                 Err(RpcError::invalid_params("Trail MCP does not paginate resources/list."))
             }
@@ -463,7 +496,7 @@ impl Shared {
                 .and_then(|capabilities| capabilities.get("elicitation"))
                 .is_some_and(|elicitation| !elicitation.is_null()),
         );
-        lock(&self.publication).client_initialized = true;
+        self.publication.mark_client_initialized();
         json!({
             "protocolVersion": protocol::negotiate(requested),
             "capabilities": {
@@ -531,23 +564,24 @@ impl Shared {
         }
         let _slot = CallSlot(self.clone());
 
-        let (definition, session) = {
-            let publication = lock(&self.publication);
-            let Some(definition) = publication.definition(&name) else {
+        let definition = self.publication.read(|publication| {
+            publication.definition(&name).cloned().ok_or_else(|| {
                 LOG.debug("Trail MCP rejected an unknown tool", &[]);
-                return Err(RpcError::invalid_params(match publication.disabled_toolset(&name) {
-                    Some(toolset) => {
-                        format!("Tool {name} is in the toolset '{}', which is off. {HOW_TO_ENABLE}", toolset.as_str())
-                    }
+                RpcError::invalid_params(match publication.disabled_toolset(&name) {
+                    Some(toolset) => format!(
+                        "Tool {name} is in the toolset '{}', which is off. {}",
+                        toolset.as_str(),
+                        toolsets::guidance(publication.session().pinned)
+                    ),
                     None => format!("Unknown tool: {name}"),
-                }));
-            };
-            (definition.clone(), publication.session())
-        };
+                })
+            })
+        })?;
 
         let run = self.run(&definition, arguments);
-        let outcome = SESSION_TOOLSETS
-            .scope(session, async {
+        let publication = self.publication.clone();
+        let outcome = publication
+            .during(async {
                 match token {
                     Some(token) => {
                         let reporter = self.clone().progress_reporter(token);
@@ -699,7 +733,7 @@ async fn perform_asking_person(
                     arguments = confirmed_arguments;
                     note = Some(joined(note, confirmed_note));
                 }
-                DaemonConfirmation::Declined(result) => return Ok(result),
+                DaemonConfirmation::Refused(result) => return Ok(result),
             }
         } else {
             return Err(failure);

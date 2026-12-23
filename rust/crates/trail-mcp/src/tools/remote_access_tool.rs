@@ -248,7 +248,12 @@ async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
         Operation::Refuse => TrailRemoteAccessAction::Refuse { request_id: named(arguments.request_id, "requestId")? },
         Operation::Revoke => TrailRemoteAccessAction::Revoke { client_id: named(arguments.client_id, "clientId")? },
     };
-    let status = context.client.perform_remote_access(action).await?;
+    let mut status = context.client.perform_remote_access(action).await?;
+    // A waiting device shows its code only once the request was put in front of someone, which reading
+    // the status does, as `trail remote status` does.
+    if matches!(operation, Operation::Status) {
+        status = context.client.marking_pending_requests_shown(status).await;
+    }
     let mut output = output(&status);
     // Only the call that opens the link answers its secret.
     if let (Operation::OpenLink, Some(session)) = (operation, &status.pairing_session) {

@@ -262,6 +262,7 @@ arguments! {
     pub struct ApplicationClearDataCommand {
         application_id: Option<String> = Arg::argument().help(help::APPLICATION_IDENTIFIER_OMIT_TO),
         options: ApplicationDeviceOptions,
+        confirmation: TrailConfirmationOptions,
     }
 }
 
@@ -392,7 +393,11 @@ impl TrailRun for ApplicationClearDataCommand {
         let output = TrailCommandOutput::new(environment);
         let outcome: Operation = async {
             let selected = select_device(self.options.device.as_deref(), environment)?;
-            let receipt = environment.applications().clear_data(&selected, self.application_id.as_deref()).await?;
+            let receipt = TrailCallConfirmation::confirmed(
+                self.confirmation.confirm,
+                environment.applications().clear_data(&selected, self.application_id.as_deref()),
+            )
+            .await?;
             receipt_result(&output, "app.clear-data", self.options.json, &receipt)
         }
         .await;

@@ -183,14 +183,15 @@ impl SessionSlot {
 
     fn confirm(state: &mut SlotState, request: &ConfirmationRequest, confirmed: bool) -> TrailResult<()> {
         let Some(context) = state.ready.as_mut() else { return Err(request.required_error()) };
-        if request.scope == ConfirmationScope::Session && context.confirmed_effects.contains(&request.effect) {
+        let confirmation = (request.effect.clone(), request.subject.clone());
+        if request.scope == ConfirmationScope::Session && context.confirmed_effects.contains(&confirmation) {
             return Ok(());
         }
         if !confirmed {
             return Err(request.required_error());
         }
         if request.scope == ConfirmationScope::Session {
-            context.confirmed_effects.insert(request.effect.clone());
+            context.confirmed_effects.insert(confirmation);
         }
         Ok(())
     }
@@ -249,7 +250,8 @@ impl SessionSlot {
         if self.validate(&state, lease).is_err() {
             return HashSet::new();
         }
-        state.ready.as_ref().map(|context| context.confirmed_effects.clone()).unwrap_or_default()
+        let confirmed = state.ready.iter().flat_map(|context| &context.confirmed_effects);
+        confirmed.map(|(effect, _)| effect.clone()).collect()
     }
 
     /// Writes the original BEFORE the change; the write error aborts the change.

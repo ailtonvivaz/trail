@@ -54,7 +54,7 @@ fn assert_tools_match(selection: &TrailMcpToolSelection, golden: &Value) {
         assert!(&actual == expected, "{}: {}", tool.name, first_difference(&actual, expected, ""));
     }
     assert_eq!(
-        instructions::instructions(&selection.starting_toolsets(), true),
+        instructions::instructions(&selection.starting_session(), true),
         reply(golden, 1)["instructions"].as_str().unwrap()
     );
 }

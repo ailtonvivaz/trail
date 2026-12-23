@@ -21,9 +21,14 @@ impl AndroidDeviceSessionConnection {
     }
 
     /// The person's data on a physical device is real: erasing it needs their yes, once per
-    /// Session.
-    async fn confirm_erasure(&self, effect: ConfirmableEffect, summary: String) -> TrailResult<()> {
-        let request = ConfirmationRequest::new(effect, summary);
+    /// application and Session.
+    async fn confirm_erasure(
+        &self,
+        effect: ConfirmableEffect,
+        application_id: &str,
+        summary: String,
+    ) -> TrailResult<()> {
+        let request = ConfirmationRequest::new(effect, summary).about(application_id);
         let context = self.session_context.lock().unwrap_or_else(PoisonError::into_inner).clone();
         match context {
             Some(context) => (context.require_confirmation)(request).await,
@@ -34,6 +39,7 @@ impl AndroidDeviceSessionConnection {
     async fn confirm_data_erasure(&self, application_id: &str) -> TrailResult<()> {
         self.confirm_erasure(
             ConfirmableEffect::APPLICATION_RESET,
+            application_id,
             format!("Erases the data of {application_id} on this Android device."),
         )
         .await
@@ -57,6 +63,7 @@ impl ApplicationConnection for AndroidDeviceSessionConnection {
     async fn uninstall_application(&self, application_id: &str) -> TrailResult<()> {
         self.confirm_erasure(
             ConfirmableEffect::APPLICATION_UNINSTALL,
+            application_id,
             format!("Uninstalls {application_id} from this Android device, with its data."),
         )
         .await?;

@@ -62,7 +62,7 @@ fn the_question_the_user_sees_says_what_changes_and_does_not_claim_it_cannot_be_
     let published = tool("set_command_link");
     let summary = |operation: &str| {
         let Value::Object(arguments) = json!({ "operation": operation }) else { unreachable!() };
-        human_input::summary(&published, &arguments)
+        human_input::summary(&published, &arguments, "the shared domains")
     };
     assert_eq!(summary("install"), "Link this Trail as the terminal `trail` command");
     assert_eq!(summary("remove"), "Remove the `trail` command link from the terminal folder");

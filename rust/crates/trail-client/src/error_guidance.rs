@@ -132,14 +132,14 @@ impl TrailClientErrorGuidance {
         if code == Code::InputUnsupported && detail("reason") == Some("screen_reader_active") {
             // A physical iPhone with VoiceOver on: a fill through the reader is not supported.
             return Some(format!(
-                "VoiceOver is on, and a field cannot be filled through it on this device. Ask the user before \
-                 turning VoiceOver off, then retry {call}."
+                "VoiceOver is on, and a field cannot be filled through it on this device. Turn VoiceOver off \
+                 with {set_screen_reader}, then retry {call}."
             ));
         }
         if code == Code::InputUnsupported && detail("reason") == Some("ios_simulator_voiceover_touch_unsupported") {
             return Some(format!(
-                "Touch gestures with VoiceOver require iOS 27 or later. If the user turns off VoiceOver \
-                 on this simulator, retry {call}."
+                "Touch gestures with VoiceOver require iOS 27 or later. Turn VoiceOver off on this simulator \
+                 with {set_screen_reader}, then retry {call}."
             ));
         }
         if code == Code::InputUnsupported && error.causes.is_empty() {
@@ -241,8 +241,8 @@ impl TrailClientErrorGuidance {
                 " The confirmation holds until the device Session ends."
             };
             return Some(format!(
-                "Nothing ran, it needs the user's confirmation first: {summary}. Ask the user to confirm it, \
-                 then repeat {call} with {confirmation}.{lasts}"
+                "Nothing ran, it needs the user's confirmation first: {summary}. Do what does not need it, \
+                 then ask the user to confirm it and repeat {call} with {confirmation}.{lasts}"
             ));
         }
         if code == Code::DeviceAmbiguous {

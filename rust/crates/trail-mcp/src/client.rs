@@ -89,6 +89,10 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
+    async fn marking_pending_requests_shown(&self, status: TrailRemoteAccessStatus) -> TrailRemoteAccessStatus {
+        status
+    }
+
     async fn application_icon_image(
         &self,
         _device_id: &str,
@@ -1444,6 +1448,10 @@ impl TrailMcpClient for TrailClient {
         action: TrailRemoteAccessAction,
     ) -> TrailClientResult<TrailRemoteAccessStatus> {
         TrailClient::perform_remote_access(self, action).await
+    }
+
+    async fn marking_pending_requests_shown(&self, status: TrailRemoteAccessStatus) -> TrailRemoteAccessStatus {
+        TrailClient::marking_pending_requests_shown(self, status).await
     }
 
     async fn application_icon_image(

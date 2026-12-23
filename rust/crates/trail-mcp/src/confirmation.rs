@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 
 /// The tools whose every operation erases something that does not come back.
 pub const CONFIRMED_TOOLS: &[&str] = &[
-    "erase_app",
     "delete_capture",
     "delete_microphone_preset",
     "forget_device",
@@ -41,12 +40,12 @@ pub struct ConfirmedOperations {
 pub const CONFIRMED_OPERATIONS: &[ConfirmedOperations] = &[
     ConfirmedOperations { tool: "pair_remote_client", argument: "operation", values: &["open_link", "allow"] },
     ConfirmedOperations { tool: "set_network_sharing", argument: "operation", values: &["enable", "add_domain"] },
-    ConfirmedOperations { tool: "set_microphone", argument: "source", values: &["host"] },
 ];
 
-/// The daemon decides which calls need confirmation, per call or per Session. `run_scenario` and
-/// `run_batch` need it only to erase app data on a physical device.
+/// The daemon decides which calls need confirmation, per call or per Session. `erase_app`,
+/// `run_scenario` and `run_batch` need it only to erase app data on a physical device.
 pub const DAEMON_CONFIRMED_TOOLS: &[&str] = &[
+    "erase_app",
     "run_scenario",
     "run_batch",
     "set_location",
@@ -64,11 +63,13 @@ pub const DAEMON_CONFIRMED_TOOLS: &[&str] = &[
 pub const SELF_CONFIRMED_TOOLS: &[&str] = &["start_platform_setup"];
 
 pub const DAEMON_CONFIRMATION_GUIDANCE: &str =
-    " On a physical device a change may need the person's yes: ask the person first, and only then pass confirm: true.";
+    " On a physical device Trail may ask the person first; pass confirm: true only if they already agreed.";
 
 pub const CONFIRM_ARGUMENT: &str = "confirm";
 pub const CONFIRMATION_REQUIRED_CODE: &str = "confirmation_required";
 pub const CONFIRMATION_DECLINED_CODE: &str = "confirmation_declined";
+/// Nobody answered in time, or the person closed the question without choosing.
+pub const CONFIRMATION_UNANSWERED_CODE: &str = "confirmation_unanswered";
 
 /// Where the result says what the user decided: Claude Code shows the model the structured result,
 /// not the text, so the decision rides in an optional `userDecision` field.

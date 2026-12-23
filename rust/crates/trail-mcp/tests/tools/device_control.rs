@@ -70,7 +70,7 @@ async fn release_device_control_is_interrupting_reversible_confirmed_and_clears_
     assert!(confirmation::REVERSIBLE_CONFIRMED_TOOLS.contains(&"release_device_control"));
 
     let Value::Object(arguments) = json!({ "deviceId": DEVICE }) else { unreachable!() };
-    let summary = human_input::summary(&published, &arguments);
+    let summary = human_input::summary(&published, &arguments, "the shared domains");
     assert!(summary.contains(DEVICE), "{summary}");
     assert!(!summary.contains("cannot be undone"), "{summary}");
 

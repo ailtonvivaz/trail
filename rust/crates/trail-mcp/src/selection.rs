@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use crate::toolsets::{self, Toolsets};
+use crate::toolsets::{self, Toolsets, TrailMcpSessionToolsets};
 use crate::values::TrailToolset;
 
 pub const DEFAULT_MAXIMUM_CONCURRENT_TOOL_CALLS: usize = 8;
@@ -80,5 +80,9 @@ impl TrailMcpToolSelection {
         } else {
             self.toolsets.clone().unwrap_or_else(toolsets::default_toolsets)
         }
+    }
+
+    pub fn starting_session(&self) -> TrailMcpSessionToolsets {
+        TrailMcpSessionToolsets { enabled: self.starting_toolsets(), pinned: self.is_pinned() }
     }
 }

@@ -76,8 +76,8 @@ impl DeviceSessionAccess {
     }
 
     /// Fails `confirmation_required` unless `confirmed` is true or (scope `Session`) the effect
-    /// was confirmed earlier in this Session; a call with `confirmed == true` records it (`Session`
-    /// scope only: an `EveryCall` effect is asked again next time).
+    /// was confirmed earlier in this Session, on the same subject; a call with `confirmed == true`
+    /// records it (`Session` scope only: an `EveryCall` effect is asked again next time).
     pub fn require_confirmation(&self, request: &ConfirmationRequest, confirmed: bool) -> TrailResult<()> {
         self.slot.require_confirmation(request, confirmed, &self.lease)
     }

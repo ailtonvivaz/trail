@@ -167,8 +167,9 @@ struct ReadyContext {
     long_operations: HashMap<String, LongOperationRecord>,
     idle_since: Option<u64>,
     health: SessionHealth,
-    /// Effects the person confirmed in this Session; gone with the Session, never persisted.
-    confirmed_effects: HashSet<ConfirmableEffect>,
+    /// What the person confirmed in this Session, each effect with its subject; gone with the
+    /// Session, never persisted.
+    confirmed_effects: HashSet<(ConfirmableEffect, Option<String>)>,
 }
 
 struct RetirementContext {

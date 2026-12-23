@@ -11,9 +11,10 @@ use trail_api as api;
 use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult, TrailObserved};
 use trail_client_models::{TrailToolset as SavedToolset, TrailToolsetSettings};
 use trail_mcp::client::{Observations, TrailMcpClient};
+use trail_mcp::publication::{Publication, SessionPublication};
 use trail_mcp::result::ToolFailure;
 use trail_mcp::tool_context::ToolContext;
-use trail_mcp::toolsets::{self, SESSION_TOOLSETS, TrailMcpSessionToolsets};
+use trail_mcp::toolsets;
 use trail_mcp::{
     ServerOptions, ToolDefinition, TrailMcpServer, TrailMcpToolSelection, TrailMcpToolSelectionError, TrailToolset,
     catalog,
@@ -88,9 +89,49 @@ async fn list_toolsets_reads_every_toolset_with_its_state_and_tool_count() {
         let on = matches!(toolset.as_str(), "basic" | "network");
         assert_eq!(entry["id"], toolset.as_str());
         assert_eq!(entry["enabled"], on, "{}", toolset.as_str());
+        assert_eq!(entry["saved"], on, "{}", toolset.as_str());
         assert_eq!(entry["tools"], toolset.tool_names().len(), "{}", toolset.as_str());
     }
     assert_eq!(output["howToEnable"], toolsets::HOW_TO_ENABLE);
+}
+
+/// A session of its own over the whole catalog, following the setting unless `toolset_names` pins it.
+fn session(toolset_names: &[&str], enabled: &[TrailToolset]) -> Arc<SessionPublication> {
+    let names: Vec<String> = toolset_names.iter().map(|name| (*name).to_owned()).collect();
+    let selection = TrailMcpToolSelection::from_names(&names, Vec::new()).unwrap();
+    let definitions = catalog::definitions(ToolContext::new(saved(&[]), None));
+    SessionPublication::new(Publication::new(definitions, selection, enabled.iter().copied().collect()), || {})
+}
+
+#[tokio::test]
+async fn set_toolsets_changes_this_session_only_and_the_saved_setting_only_with_save() {
+    let daemon = saved(&[SavedToolset::Logs]);
+    let set = definition(daemon.clone(), "set_toolsets");
+    let session = session(&[], &[TrailToolset::Logs]);
+
+    let here = session.clone().during(structure(&set, json!({ "enable": ["network"] }))).await;
+    assert_eq!(here["enabled"], json!(["basic", "network", "logs"]));
+    assert_eq!(here["changed"], true);
+    assert!(here.get("saved").is_none());
+    assert!(daemon.written.lock().unwrap().is_empty());
+
+    let same = session.clone().during(structure(&set, json!({ "enable": ["network"] }))).await;
+    assert_eq!(same["changed"], false);
+
+    let everywhere = session.clone().during(structure(&set, json!({ "enable": ["device"], "save": true }))).await;
+    assert_eq!(everywhere["enabled"], json!(["basic", "device", "network", "logs"]));
+    assert_eq!(everywhere["saved"], json!(["basic", "device", "logs"]));
+}
+
+#[test]
+fn a_change_of_the_saved_setting_keeps_what_the_session_chose_for_itself() {
+    use TrailToolset::{Basic, Capture, Logs, Network};
+    let session = session(&[], &[Logs]);
+    session.apply(|_| Ok([Basic, Network].into())).unwrap();
+    session.follow([Basic, Logs, Capture].into());
+    assert_eq!(session.session().enabled, [Basic, Network, Capture].into());
+    session.follow([Basic, Logs].into());
+    assert_eq!(session.session().enabled, [Basic, Network].into());
 }
 
 #[tokio::test]
@@ -98,13 +139,13 @@ async fn set_toolsets_enables_and_disables_keeps_basic_and_says_whether_anything
     use SavedToolset::{Basic, Capture, Device, Logs, Network};
     let daemon = saved(&[Network, Logs]);
     let definition = definition(daemon.clone(), "set_toolsets");
-    let changed = structure(&definition, json!({ "enable": ["device"], "disable": ["logs"] })).await;
-    assert_eq!(changed["enabled"], json!(["basic", "device", "network"]));
+    let changed = structure(&definition, json!({ "enable": ["device"], "disable": ["logs"], "save": true })).await;
+    assert_eq!(changed["saved"], json!(["basic", "device", "network"]));
     assert_eq!(changed["changed"], true);
-    let same = structure(&definition, json!({ "enable": ["network"] })).await;
+    let same = structure(&definition, json!({ "enable": ["network"], "save": true })).await;
     assert_eq!(same["changed"], false);
-    let only = structure(&definition, json!({ "only": ["capture"] })).await;
-    assert_eq!(only["enabled"], json!(["basic", "capture"]));
+    let only = structure(&definition, json!({ "only": ["capture"], "save": true })).await;
+    assert_eq!(only["saved"], json!(["basic", "capture"]));
     assert_eq!(
         *daemon.written.lock().unwrap(),
         [
@@ -120,10 +161,10 @@ async fn set_toolsets_refuses_basic_off_unknown_ids_no_arguments_and_only_with_e
     let daemon = saved(&[]);
     let definition = definition(daemon.clone(), "set_toolsets");
     for arguments in [
-        json!({ "disable": ["basic"] }),
-        json!({ "enable": ["nope"] }),
-        json!({}),
-        json!({ "only": ["network"], "enable": ["logs"] }),
+        json!({ "disable": ["basic"], "save": true }),
+        json!({ "enable": ["nope"], "save": true }),
+        json!({ "save": true }),
+        json!({ "only": ["network"], "enable": ["logs"], "save": true }),
     ] {
         let answer = definition.handler.call(arguments.as_object().cloned().unwrap()).await;
         assert!(matches!(answer, Err(ToolFailure::Arguments(_))), "{arguments}: {answer:?}");
@@ -132,16 +173,23 @@ async fn set_toolsets_refuses_basic_off_unknown_ids_no_arguments_and_only_with_e
 }
 
 #[tokio::test]
-async fn a_pinned_session_reports_what_it_publishes_and_says_it_does_not_change() {
-    let session = TrailMcpSessionToolsets { enabled: TrailToolset::ALL.iter().copied().collect(), pinned: true };
+async fn a_pinned_session_says_it_is_fixed_and_changes_only_the_saved_setting() {
+    let session = session(&["all"], TrailToolset::ALL);
     let list = definition(saved(&[SavedToolset::Basic]), "list_toolsets");
-    let output = SESSION_TOOLSETS.scope(session.clone(), structure(&list, json!({}))).await;
+    let output = session.clone().during(structure(&list, json!({}))).await;
     assert!(output["toolsets"].as_array().unwrap().iter().all(|entry| entry["enabled"] == true));
     assert_eq!(output["pinned"], true);
     assert_eq!(output["howToEnable"], toolsets::PINNED_NOTE);
 
     let set = definition(saved(&[SavedToolset::Basic]), "set_toolsets");
-    let output = SESSION_TOOLSETS.scope(session, structure(&set, json!({ "enable": ["network"] }))).await;
+    let here = json!({ "enable": ["network"] }).as_object().cloned().unwrap();
+    let refused = session.clone().during(set.handler.call(here)).await;
+    assert!(
+        matches!(&refused, Err(ToolFailure::Arguments(text)) if text.message == toolsets::PINNED_NOTE),
+        "{refused:?}"
+    );
+    let output = session.during(structure(&set, json!({ "enable": ["network"], "save": true }))).await;
+    assert_eq!(output["saved"], json!(["basic", "network"]));
     assert_eq!(output["note"], toolsets::PINNED_NOTE);
 }
 

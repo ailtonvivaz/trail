@@ -1,13 +1,16 @@
 //! What Trail asks the person at the agent before or during a call: confirming an action that cannot
-//! be undone, and choosing the device when more than one is running and the call named none.
+//! be undone or that reaches beyond the test device, and choosing the device when more than one is
+//! running and the call named none. What stays in the test device and can be undone never asks.
 //!
 //! With a client that declared `elicitation`, the question goes to the person through it
-//! (`elicitation/create`). Without one, an irreversible tool answers `confirmation_required` and
-//! runs only when called again with `confirm: true`; an ambiguous device stays the daemon's
-//! `device_ambiguous` error, which says how to name one.
+//! (`elicitation/create`). It never holds a test for long: without an answer within the limit nothing
+//! runs and the agent goes on with the rest (`confirmation_unanswered`). Without `elicitation`, such a
+//! tool answers `confirmation_required` and runs only when called again with `confirm: true`; an
+//! ambiguous device stays the daemon's `device_ambiguous` error, which says how to name one.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use trail_base::THIS_HOST;
 
 use async_trait::async_trait;
@@ -17,14 +20,23 @@ use trail_logging::{Area, LogValue, Logger};
 
 use crate::client::TrailMcpClient;
 use crate::confirmation::{
-    CONFIRM_ARGUMENT, CONFIRMATION_DECLINED_CODE, CONFIRMATION_REQUIRED_CODE, CONFIRMED_OPERATIONS, CONFIRMED_TOOLS,
-    REVERSIBLE_CONFIRMED_TOOLS,
+    CONFIRM_ARGUMENT, CONFIRMATION_DECLINED_CODE, CONFIRMATION_REQUIRED_CODE, CONFIRMATION_UNANSWERED_CODE,
+    CONFIRMED_OPERATIONS, CONFIRMED_TOOLS, REVERSIBLE_CONFIRMED_TOOLS,
 };
 use crate::result::{self, CallToolResult, ToolFailure, TrailMcpErrorPayload};
 use crate::tool::Tool;
 use crate::tool_context::structured;
 
 static LOG: Logger = Logger::new(Area::Mcp, "server");
+
+/// How long a question waits for the person: long enough to come back to the screen, short enough that
+/// a test nobody is watching goes on.
+pub const DEFAULT_QUESTION_LIMIT: Duration = Duration::from_secs(120);
+
+/// Under the field of every question, so a person who comes back late knows what happened.
+pub fn limit_note() -> String {
+    format!("Without an answer in {} minutes, nothing runs.", DEFAULT_QUESTION_LIMIT.as_secs() / 60)
+}
 
 /// What restarting the adb server does to the computer's other programs.
 pub const ADB_SERVER_RESTART_WARNING: &str = "Restarting the adb server disconnects other programs that use adb for about a second; they reconnect by themselves.";
@@ -46,7 +58,8 @@ impl ElicitationAnswer {
 /// Puts a form in front of the person through the connected client.
 #[async_trait]
 pub trait Elicitor: Send + Sync {
-    async fn elicit(&self, message: String, requested_schema: Value) -> Result<ElicitationAnswer, ToolFailure>;
+    /// `None` when nobody answered within the limit.
+    async fn elicit(&self, message: String, requested_schema: Value) -> Result<Option<ElicitationAnswer>, ToolFailure>;
 }
 
 /// Whether the connected client takes elicitation requests; set once from `initialize`.
@@ -76,11 +89,9 @@ pub enum Gate {
 #[derive(Debug)]
 pub enum DaemonConfirmation {
     /// The person said yes: call again with these arguments (`confirm: true`).
-    Confirmed {
-        arguments: Map<String, Value>,
-        note: String,
-    },
-    Declined(CallToolResult),
+    Confirmed { arguments: Map<String, Value>, note: String },
+    /// The person said no, or nobody answered.
+    Refused(CallToolResult),
 }
 
 /// The device the user picked: the arguments to call again with, and how the picker named it.
@@ -121,19 +132,13 @@ fn irreversible_clause(tool: &Tool) -> &'static str {
     if is_reversible(tool) { "" } else { " This cannot be undone." }
 }
 
+/// What a question calls the shared domains when it cannot name them.
+const SHARED_DOMAINS: &str = "the shared domains";
+
 /// What an irreversible call is about to do, in the words the person sees.
-pub fn summary(tool: &Tool, arguments: &Map<String, Value>) -> String {
+pub fn summary(tool: &Tool, arguments: &Map<String, Value>, shared_domains: &str) -> String {
     let text = |key: &str| arguments.get(key).and_then(Value::as_str);
-    let device = text("deviceId").map_or_else(String::new, |id| format!(" on {id}"));
     match tool.name.as_str() {
-        "erase_app" => {
-            let application = text("applicationId").unwrap_or("the selected application");
-            match text("operation") {
-                Some("reset") => format!("Erase the data of {application} and open it again{device}"),
-                Some("clear_data") => format!("Erase the data of {application}{device}"),
-                _ => format!("Uninstall {application} and its data{device}"),
-            }
-        }
         "delete_microphone_preset" => {
             let preset = text("presetId").unwrap_or("the selected preset");
             let app = text("applicationId").unwrap_or("the selected app");
@@ -177,16 +182,12 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>) -> String {
         },
         "invite_network_sharing_device" => {
             format!(
-                "Make a one-time link that lets a device open the shared domains through {THIS_HOST}'s network and VPN"
+                "Make a one-time link that lets a device open {shared_domains} through {THIS_HOST}'s network and VPN"
             )
         }
-        "set_network_sharing" => match text("domain") {
-            Some(domain) => format!("Let added devices open {domain} through {THIS_HOST}'s network and VPN"),
-            None => format!("Let added devices open the chosen domains through {THIS_HOST}'s network and VPN"),
-        },
-        "set_microphone" => {
-            let input = text("input").map_or_else(String::new, |input| format!(" (input {input})"));
-            format!("Play the real sound around {THIS_HOST}{input} into the microphone of the device{device}")
+        "set_network_sharing" => {
+            let domains = text("domain").unwrap_or(shared_domains);
+            format!("Let added devices open {domains} through {THIS_HOST}'s network and VPN")
         }
         "restart_adb_server" => format!("Restart the adb server. {ADB_SERVER_RESTART_WARNING}"),
         "set_command_link" => match text("operation") {
@@ -238,12 +239,48 @@ fn refusal(code: &str, message: String) -> CallToolResult {
     result::error_result(&TrailMcpErrorPayload::new(code, message, false))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Yes,
+    No,
+    /// Nobody answered in time, or the person closed the question without choosing.
+    Unanswered,
+}
+
+impl Answer {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Yes => "yes",
+            Self::No => "no",
+            Self::Unanswered => "unanswered",
+        }
+    }
+}
+
+/// What the agent reads when there was no yes. After a refusal it stops trying; without an answer it
+/// goes on, because the person may simply not be there.
+fn no_yes(answer: Answer, summary: &str) -> CallToolResult {
+    if answer == Answer::Unanswered {
+        return refusal(
+            CONFIRMATION_UNANSWERED_CODE,
+            format!(
+                "The user did not answer: {summary}. Nothing was changed. Go on with what does not need it and tell \
+                 the user at the end what is left; try again only if they reply."
+            ),
+        );
+    }
+    refusal(
+        CONFIRMATION_DECLINED_CODE,
+        format!("The user did not confirm: {summary}. Nothing was changed; do not retry unless the user asks again."),
+    )
+}
+
 fn yes_no_schema(title: &str) -> Value {
     json!({
         "type": "object",
         "title": title,
         "properties": {
-            (CONFIRM_ARGUMENT): { "type": "boolean", "title": "Yes, do it", "default": false },
+            (CONFIRM_ARGUMENT): { "type": "boolean", "title": "Yes, do it", "description": limit_note(), "default": false },
         },
         "required": [CONFIRM_ARGUMENT],
     })
@@ -333,6 +370,33 @@ impl TrailMcpHumanInput {
         ))
     }
 
+    /// The summary of a call that opens something its arguments do not name: the device that waits, the
+    /// domains that are shared. `None` for any other call, and when the daemon cannot say.
+    async fn current_summary(&self, tool: &Tool, arguments: &Map<String, Value>) -> Option<String> {
+        match tool.name.as_str() {
+            "pair_remote_client" => self.waiting_device_summary(tool, arguments).await,
+            "set_network_sharing" | "invite_network_sharing_device" => {
+                self.shared_domains_summary(tool, arguments).await
+            }
+            _ => None,
+        }
+    }
+
+    /// What turning network sharing on, or letting one more device in, opens: the domains saved now.
+    async fn shared_domains_summary(&self, tool: &Tool, arguments: &Map<String, Value>) -> Option<String> {
+        if arguments.contains_key("domain") {
+            return None;
+        }
+        match self.client.as_ref()?.network_sharing().await {
+            Ok(status) if status.domains.is_empty() => None,
+            Ok(status) => Some(summary(tool, arguments, &status.domains.join(", "))),
+            Err(error) => {
+                LOG.debug("The shared domains could not be read", &[("error", LogValue::error(&error))]);
+                None
+            }
+        }
+    }
+
     /// Lets an irreversible call through only once the person confirmed it; strips `confirm`.
     pub async fn confirm(&self, tool: &Tool, mut arguments: Map<String, Value>) -> Result<Gate, ToolFailure> {
         if !requires_confirmation(&tool.name, &arguments) {
@@ -342,15 +406,16 @@ impl TrailMcpHumanInput {
             return Ok(Gate::Proceed { arguments, note: None });
         }
 
-        let summary = match self.waiting_device_summary(tool, &arguments).await {
+        let summary = match self.current_summary(tool, &arguments).await {
             Some(summary) => summary,
-            None => summary(tool, &arguments),
+            None => summary(tool, &arguments, SHARED_DOMAINS),
         };
         if !self.support.supports_elicitation() {
             return Ok(Gate::Answer(refusal(
                 CONFIRMATION_REQUIRED_CODE,
                 format!(
-                    "{summary}.{} Ask the user to confirm it, then call {} again with the same arguments and confirm: true.",
+                    "{summary}.{} Do what does not need it, then ask the user to confirm it and call {} again with the \
+                     same arguments and confirm: true.",
                     irreversible_clause(tool),
                     tool.name
                 ),
@@ -358,20 +423,32 @@ impl TrailMcpHumanInput {
         }
         let message =
             if is_reversible(tool) { summary.clone() } else { format!("{summary}.{}", irreversible_clause(tool)) };
-        let answer = self.elicitor.elicit(message, yes_no_schema(tool.display_title())).await?;
-        if answer.accepted() && answer.content.get(CONFIRM_ARGUMENT) == Some(&Value::Bool(true)) {
+        let answer = self.ask_for_yes(tool, message).await?;
+        if answer == Answer::Yes {
             return Ok(Gate::Proceed {
                 arguments,
                 note: Some(format!("The user confirmed this in the client: {summary}.")),
             });
         }
-        LOG.debug("The user did not confirm an irreversible Trail tool", &[("tool", LogValue::private(&tool.name))]);
-        Ok(Gate::Answer(refusal(
-            CONFIRMATION_DECLINED_CODE,
-            format!(
-                "The user did not confirm: {summary}. Nothing was changed; do not retry unless the user asks again."
-            ),
-        )))
+        Ok(Gate::Answer(no_yes(answer, &summary)))
+    }
+
+    /// Asks the person for a yes, with a form of one checkbox.
+    async fn ask_for_yes(&self, tool: &Tool, message: String) -> Result<Answer, ToolFailure> {
+        let result = self.elicitor.elicit(message, yes_no_schema(tool.display_title())).await?;
+        let answer = match &result {
+            None => Answer::Unanswered,
+            Some(result) if result.action == "cancel" => Answer::Unanswered,
+            Some(result) if result.accepted() && result.content.get(CONFIRM_ARGUMENT) == Some(&Value::Bool(true)) => {
+                Answer::Yes
+            }
+            Some(_) => Answer::No,
+        };
+        LOG.debug(
+            "The person was asked to confirm a Trail tool",
+            &[("tool", LogValue::private(&tool.name)), ("answer", LogValue::public(answer.name()))],
+        );
+        Ok(answer)
     }
 
     /// The daemon answered `confirmation_required` (an effect on the device that Trail asks the
@@ -388,10 +465,12 @@ impl TrailMcpHumanInput {
         if !self.support.supports_elicitation() {
             return Ok(None);
         }
-        let summary = error.detail_value("summary").unwrap_or(&error.message).to_owned();
+        let question = error.detail_value("summary").unwrap_or(&error.message);
+        // The daemon's summaries are sentences; the texts below add their own period.
+        let summary = question.strip_suffix('.').unwrap_or(question);
         let every_call = error.detail_value("scope") == Some("everyCall");
-        let answer = self.elicitor.elicit(summary.clone(), yes_no_schema(tool.display_title())).await?;
-        if answer.accepted() && answer.content.get(CONFIRM_ARGUMENT) == Some(&Value::Bool(true)) {
+        let answer = self.ask_for_yes(tool, question.to_owned()).await?;
+        if answer == Answer::Yes {
             let mut confirmed = arguments.clone();
             confirmed.insert(CONFIRM_ARGUMENT.into(), Value::Bool(true));
             let scope = if every_call { "" } else { " It holds until this Session ends." };
@@ -400,17 +479,11 @@ impl TrailMcpHumanInput {
                 note: format!("The user confirmed this in the client: {summary}.{scope}"),
             }));
         }
-        LOG.debug("The user did not confirm a Trail operation", &[("tool", LogValue::private(&tool.name))]);
-        Ok(Some(DaemonConfirmation::Declined(refusal(
-            CONFIRMATION_DECLINED_CODE,
-            format!(
-                "The user did not confirm: {summary}. Nothing was changed; do not retry unless the user asks again."
-            ),
-        ))))
+        Ok(Some(DaemonConfirmation::Refused(no_yes(answer, summary))))
     }
 
     /// After `device_ambiguous` on a call that named no device: asks which device and gives the
-    /// arguments to call again with, or `None` when nothing can be asked.
+    /// arguments to call again with, or `None` when nothing can be asked or nobody chose one.
     pub async fn choose_device(
         &self,
         tool: &Tool,
@@ -447,15 +520,15 @@ impl TrailMcpHumanInput {
                 json!({
                     "type": "object",
                     "properties": {
-                        "deviceId": { "type": "string", "title": "Device", "oneOf": choices },
+                        "deviceId": { "type": "string", "title": "Device", "description": limit_note(), "oneOf": choices },
                     },
                     "required": ["deviceId"],
                 }),
             )
             .await?;
-        if !answer.accepted() {
+        let Some(answer) = answer.filter(ElicitationAnswer::accepted) else {
             return Ok(None);
-        }
+        };
         let Some(device_id) = answer.content.get("deviceId").and_then(Value::as_str) else {
             return Ok(None);
         };

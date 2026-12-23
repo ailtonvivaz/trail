@@ -290,6 +290,7 @@ impl IosDeviceApplicationProvider {
         self.require_under_test(application_id, "uninstall").await?;
         self.confirm(
             ConfirmableEffect::APPLICATION_UNINSTALL,
+            application_id,
             format!(
                 "Uninstalls {application_id} from this iPhone, with its data. An App Store or TestFlight app does \
                  not come back through Trail."
@@ -320,6 +321,7 @@ impl IosDeviceApplicationProvider {
         };
         self.confirm(
             ConfirmableEffect::APPLICATION_RESET,
+            application_id,
             format!("Resets {application_id}: uninstalls it with its data and installs the build Trail installed."),
         )
         .await?;
@@ -365,8 +367,9 @@ impl IosDeviceApplicationProvider {
         (self.options.policy.will_terminate)(application_id.to_owned()).await;
     }
 
-    async fn confirm(&self, effect: ConfirmableEffect, summary: String) -> TrailResult<()> {
-        (self.options.policy.confirm)(ConfirmationRequest::new(effect, summary)).await
+    /// A yes about one application does not cover another.
+    async fn confirm(&self, effect: ConfirmableEffect, application_id: &str, summary: String) -> TrailResult<()> {
+        (self.options.policy.confirm)(ConfirmationRequest::new(effect, summary).about(application_id)).await
     }
 
     async fn read_artifact(&self, path: &Path) -> TrailResult<IosDeviceArtifactInfo> {

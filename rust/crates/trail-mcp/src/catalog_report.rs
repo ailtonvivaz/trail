@@ -76,7 +76,7 @@ impl TrailMcpCatalogReport {
                 .map(|entry| entry.visible_bytes)
                 .sum(),
             deferred_name_bytes: entries.iter().filter(|entry| !entry.always_load).map(|entry| entry.name.len()).sum(),
-            instructions_bytes: instructions::instructions(&selection.starting_toolsets(), true).len(),
+            instructions_bytes: instructions::instructions(&selection.starting_session(), true).len(),
             largest_visible_tool: largest
                 .map(|entry| LargestTool { name: entry.name.clone(), visible_bytes: entry.visible_bytes }),
             tools: entries,

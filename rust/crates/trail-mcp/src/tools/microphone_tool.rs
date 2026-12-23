@@ -8,13 +8,14 @@ use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, refuse, structured};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use trail_base::this_host;
 use trail_client_models::{MicrophonePreset, MicrophoneSelection, MicrophoneState};
 
 pub(crate) fn get_microphone() -> Tool {
     Tool {
         name: "get_microphone".into(),
         title: "Read microphone".into(),
-        description: "Lists the sources (file, speech, silence, and host for a real input), the inputs host can play and recent recordings. Only iOS Simulator needs Trail Microphone. If unsupportedReason is driverRequired, ask the user to run trail microphone driver install. For restartRequired, restore sound with stop_device (operation restart) after the user agrees.".into(),
+        description: "Lists the sources (file, speech, silence, and host for a real input), the inputs host can play and recent recordings. Only iOS Simulator needs Trail Microphone. If unsupportedReason is driverRequired, ask the user to run trail microphone driver install. For restartRequired, restore sound with stop_device (operation restart).".into(),
         input_schema: schema::root_object(&[("deviceId", support::device_id_schema())], &[]),
         annotations: support::read_only_annotations("Read microphone"),
         output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("audioDuration", schema::number()),("defaultInput", schema::string()),("deviceId", schema::string()),("history", history_schema()),("injecting", schema::boolean()),("input", schema::string()),("inputs", inputs_schema()),("level", schema::number_range(Some(0.0), Some(1.0))),("pending", schema::boolean()),("permission", schema::string()),("source", schema::string()),("supportedSources", schema::array(schema::string())),("unsupportedReason", schema::string())], &["deviceId","supportedSources","source","injecting","pending","permission","history","inputs"])),
@@ -26,7 +27,7 @@ pub(crate) fn set_microphone() -> Tool {
     Tool {
         name: "set_microphone".into(),
         title: "Set microphone".into(),
-        description: "Chooses what the microphone of the entire simulator or emulator hears: a file, speech, silence, or host, a real input (input, an id from get_microphone; the default one without it). host carries the sound around the person and needs their yes: pass confirm: true only after they agreed. Each recording starts playback from the beginning. applicationId names the app under test. It still needs microphone permission. Use off to restore the previous input. Retry off if the source is releasing.".into(),
+        description: concat!("Chooses what the microphone of the entire simulator or emulator hears: a file, speech, silence, or host, the real sound around ", this_host!(), " (input, an id from get_microphone; the default one without it). Each recording starts playback from the beginning. applicationId names the app under test. It still needs microphone permission. Use off to restore the previous input. Retry off if the source is releasing.").into(),
         input_schema: schema::root_object(&[("applicationId", schema::string()),("deviceId", support::device_id_schema()),("input", schema::described_string("For host, the id of the input to play.")),("language", schema::described_string("Speech language code, such as en-US.")),("loop", schema::boolean()),("path", schema::described_string("Absolute path to the audio file on the host.")),("source", schema::enumeration(&["file","speech","silence","host","off"])),("text", schema::described_string("Up to 256 characters.")),("voice", schema::described_string("Name or identifier of an installed voice."))], &["source"]),
         annotations: support::mutating_annotations("Set microphone", false, false),
         output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("audioDuration", schema::number()),("defaultInput", schema::string()),("deviceId", schema::string()),("history", history_schema()),("injecting", schema::boolean()),("input", schema::string()),("inputs", inputs_schema()),("level", schema::number_range(Some(0.0), Some(1.0))),("pending", schema::boolean()),("permission", schema::string()),("source", schema::string()),("supportedSources", schema::array(schema::string())),("unsupportedReason", schema::string())], &["deviceId","supportedSources","source","injecting","pending","permission","history","inputs"])),

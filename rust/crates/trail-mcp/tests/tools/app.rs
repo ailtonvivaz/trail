@@ -225,10 +225,6 @@ async fn each_application_operation_dispatches_once_and_matches_both_schemas() {
         let name = publishing(operation);
         arguments["operation"] = json!(operation);
         arguments["deviceId"] = json!(SELECTOR);
-        // `erase_app` takes the person's yes; the others do not ask.
-        if name == "erase_app" {
-            arguments["confirm"] = json!(true);
-        }
         let input = tool(name).input_schema;
         assert_eq!(crate::schema::violations(&arguments, &input), Vec::<String>::new(), "{operation}");
         let daemon = daemon();
@@ -265,7 +261,7 @@ async fn the_brief_receipt_is_operation_app_and_completed() {
     }
 
     server.call("launch_app", json!({ "operation": "launch", "detail": "full" })).await.refusal();
-    let reset = json!({ "operation": "reset", "applicationId": APPLICATION, "detail": "full", "confirm": true });
+    let reset = json!({ "operation": "reset", "applicationId": APPLICATION, "detail": "full" });
     server.call("erase_app", reset).await.refusal();
 }
 
@@ -275,7 +271,7 @@ async fn erase_operations_answer_the_whole_receipt() {
     for (operation, expected) in
         [("uninstall", ApplicationOperation::Uninstall), ("reset", ApplicationOperation::Reset)]
     {
-        let arguments = json!({ "operation": operation, "applicationId": APPLICATION, "confirm": true });
+        let arguments = json!({ "operation": operation, "applicationId": APPLICATION });
         let result = server.call("erase_app", arguments).await;
         assert_eq!(result.output(), &wire(&receipt(expected)), "{operation}");
     }
@@ -339,7 +335,7 @@ async fn invalid_application_shapes_are_refused_before_dispatch() {
         ("list_apps", json!({ "endpoint": "must-not-pass" })),
         ("get_app", json!({ "operation": "context", "applicationId": APPLICATION })),
         ("select_app", json!({})),
-        ("erase_app", json!({ "operation": "uninstall", "confirm": true })),
+        ("erase_app", json!({ "operation": "uninstall" })),
         ("install_app", json!({})),
         ("install_app", json!({ "path": "build/Sample.app" })),
         ("open_url", json!({})),

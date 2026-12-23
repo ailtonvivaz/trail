@@ -33,7 +33,7 @@ pub(crate) fn run_scenario() -> Tool {
     Tool {
         name: "run_scenario".into(),
         title: "Run a Scenario".into(),
-        description: "Runs a Scenario and returns step verdicts and evidence. erase_app steps erase app data; on a physical device, ask before passing confirm: true.".into(),
+        description: "Runs a Scenario and returns step verdicts and evidence. erase_app steps erase app data; on a physical device Trail asks the person first, so pass confirm: true only if they already agreed.".into(),
         input_schema: schema::as_root(json!({"additionalProperties": false,"properties": json!({"deviceId": schema::string(),"env": json!({"description": "Values of the Scenario's declared variables. Only these are sent: the MCP process environment is never read.","items": schema::object(&[("name", schema::string()),("value", schema::string())], &["name","value"]),"type": "array"}),"fileName": schema::described_string("Name shown in diagnostics; defaults to the path's name."),"operation": schema::constant_string("run"),"path": schema::described_string("Path of a .trail file on this machine, at most 1 MiB."),"source": schema::described_string("The Scenario text itself (YAML or JSON), instead of path."),"waitSeconds": schema::integer_range(Some(1), Some(1800))}),"required": [],"type": "object"})),
         annotations: support::mutating_annotations("Run a Scenario", true, false),
         output_schema: Some(schema::root_any_of(vec![output_schema_schema(),output_schema_schema_2(),output_schema_schema_3(),schema::object(&[("schemaJSON", schema::string())], &["schemaJSON"])])),

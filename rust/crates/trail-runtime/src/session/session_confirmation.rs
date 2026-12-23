@@ -41,7 +41,8 @@ impl ConfirmableEffect {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ConfirmationScope {
-    /// Confirmed once, it holds until the Session ends. A new Session asks again.
+    /// Confirmed once, it holds for that effect and subject until the Session ends. A new Session
+    /// asks again.
     Session,
     /// Asked on every call (restart).
     EveryCall,
@@ -66,6 +67,9 @@ impl ConfirmationScope {
 pub struct ConfirmationRequest {
     pub effect: ConfirmableEffect,
     pub scope: ConfirmationScope,
+    /// What a yes covers when the effect alone does not say it: the application whose data goes. A
+    /// yes about one is not a yes about another. `None` when the effect is on the device itself.
+    pub subject: Option<String>,
     /// English, for the agent and the CLI: what happens, in full ("Uninstalls com.x from this
     /// iPhone…").
     pub summary: String,
@@ -74,7 +78,13 @@ pub struct ConfirmationRequest {
 impl ConfirmationRequest {
     /// Asked once per Session; set `scope` for one asked on every call.
     pub fn new(effect: ConfirmableEffect, summary: impl Into<String>) -> Self {
-        Self { effect, scope: ConfirmationScope::Session, summary: summary.into() }
+        Self { effect, scope: ConfirmationScope::Session, subject: None, summary: summary.into() }
+    }
+
+    /// The same request about one application.
+    pub fn about(mut self, application_id: impl Into<String>) -> Self {
+        self.subject = Some(application_id.into());
+        self
     }
 
     /// `confirmation_required` with details `effect`, `scope`, `summary`. Nothing ran.

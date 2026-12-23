@@ -26,7 +26,7 @@ pub(crate) fn set_sound_output() -> Tool {
     Tool {
         name: "set_sound_output".into(),
         title: "Set sound output".into(),
-        description: "Changes one thing. muted false makes this device heard on the Mac and true silences it, until you finish using it when agents are muted. output stays with the device: system (the Mac's current output), none (no sound) or an id from get_sound_output. muteForAgents false lets it be heard whenever an agent uses it.".into(),
+        description: "Changes one thing. muted false makes this device heard on the Mac and true silences it. Act on the device first: then it ends when you finish. Before your first action it stays with the device, and a device that agents mute goes silent again as you start. output stays with the device: system (the Mac's current output), none (no sound) or an id from get_sound_output. muteForAgents false lets it be heard whenever an agent uses it.".into(),
         input_schema: schema::root_object(
             &[
                 ("deviceId", support::device_id_schema()),

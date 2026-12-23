@@ -103,7 +103,10 @@ async fn an_agent_makes_every_change_the_command_makes() {
     ];
     for (name, arguments) in without_a_yes {
         let refused = session.call(name, arguments).await;
-        assert!(refused.result.to_string().contains("confirmation_required"), "{name}");
+        let refused = refused.result.to_string();
+        assert!(refused.contains("confirmation_required"), "{name}");
+        // The person reads which domains open, also when the call names none.
+        assert!(refused.contains("open example.com through"), "{refused}");
     }
     assert_eq!(
         client.changes.entries(),
