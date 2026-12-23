@@ -1,4 +1,5 @@
 import Foundation
+import Logging
 import MCP
 import Testing
 import TrailLogging
@@ -78,13 +79,12 @@ struct TrailMCPHumanInputTests {
         }
     }
 
-    @Test("Opening this Mac to another device or to the sound around it needs the person's yes")
+    @Test("Opening this Mac to another device needs the person's yes; what a test hears does not")
     func opensThisMac() {
         let gated: [(String, [String: Value])] = [
             ("set_network_sharing", ["operation": "enable"]),
             ("set_network_sharing", ["operation": "add_domain", "domain": "example.com"]),
             ("invite_network_sharing_device", [:]),
-            ("set_microphone", ["source": "host"]),
         ]
         for (tool, arguments) in gated {
             #expect(TrailMCPHumanInput.requiresConfirmation(toolName: tool, arguments: arguments), "\(tool)")
@@ -92,8 +92,7 @@ struct TrailMCPHumanInputTests {
         let free: [(String, [String: Value])] = [
             ("set_network_sharing", ["operation": "remove_domain", "domain": "example.com"]),
             ("set_network_sharing", ["operation": "remove_device", "sharingDeviceId": "share-1"]),
-            ("set_microphone", ["source": "file"]),
-            ("set_microphone", ["source": "off"]),
+            ("set_microphone", ["source": "host"]),
         ]
         for (tool, arguments) in free {
             #expect(!TrailMCPHumanInput.requiresConfirmation(toolName: tool, arguments: arguments), "\(tool)")
@@ -366,9 +365,110 @@ struct TrailMCPHumanInputTests {
         }
     }
 
+    // MARK: Nobody there to answer
+
+    @Test("a question nobody answers runs nothing and sends the agent on; confirm: true still runs it later")
+    func unansweredConfirmation() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, nobodyAnswers: true, elicitation: nil) { client in
+            let unanswered = try await errorPayload(
+                call(client, "delete_capture", ["captureIds": .array(["cap-1"])])
+            )
+            #expect(unanswered.code == "confirmation_unanswered")
+            #expect(unanswered.message.contains("Go on with what does not need it"))
+            #expect(await recorder.deleted.isEmpty)
+
+            let done = try await call(
+                client,
+                "delete_capture",
+                ["captureIds": .array(["cap-1"]), "confirm": true]
+            )
+            #expect(done.isError != true)
+            #expect(await recorder.deleted == [["cap-1"]])
+        }
+    }
+
+    @Test(
+        "closing the question without choosing is no answer; declining it is a no",
+        arguments: [(.cancel, "confirmation_unanswered"), (.decline, "confirmation_declined")]
+            as [(CreateElicitation.Result.Action, String)]
+    )
+    func closedQuestion(action: CreateElicitation.Result.Action, code: String) async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, elicitation: { _ in .init(action: action) }) { client in
+            let refused = try await errorPayload(
+                call(client, "delete_capture", ["captureIds": .array(["cap-1"])])
+            )
+            #expect(refused.code == code)
+            #expect(await recorder.deleted.isEmpty)
+        }
+    }
+
+    @Test("the daemon's question, when nobody answers, runs nothing either")
+    func unansweredDaemonConfirmation() async throws {
+        let recorder = Recorder()
+        try await withServer(
+            recorder: recorder, daemonAsksConfirmation: true, nobodyAnswers: true, elicitation: nil
+        ) { client in
+            let refused = try await errorPayload(call(client, "set_clipboard", Self.clipboardWrite))
+            #expect(refused.code == "confirmation_unanswered")
+            // The daemon's sentence keeps a single period inside the text around it.
+            #expect(refused.message.hasPrefix(
+                "The user did not answer: Writes the device clipboard. Nothing was changed."
+            ))
+            #expect(await recorder.writes == [false])
+        }
+    }
+
+    @Test("when nobody chooses the device, the agent reads how to name one")
+    func unansweredDeviceChoice() async throws {
+        let recorder = Recorder()
+        try await withServer(
+            recorder: recorder, devices: ["ios:one", "ios:two"], nobodyAnswers: true, elicitation: nil
+        ) { client in
+            let result = try await call(
+                client,
+                "wait_for_settled",
+                ["applicationId": .string("com.example")]
+            )
+            #expect(result.isError == true)
+            #expect(text(result).contains("list_devices"))
+            #expect(await recorder.waitedOn == ["@started"])
+        }
+    }
+
+    @Test("every question says how long it waits")
+    func limitNote() {
+        #expect(TrailMCPHumanInput.limitNote == "Without an answer in 2 minutes, nothing runs.")
+    }
+
+    // MARK: What the daemon asks
+
     private static let daemonSummary = "Writes the device clipboard."
 
     private static let locationSummary = "Simulates the device location."
+
+    private static let erasureSummary = "Erases the data of com.example.app on this device."
+
+    @Test("erasing app data asks nothing on a simulator and once, in the daemon's words, on a physical device")
+    func eraseAppConfirmation() async throws {
+        for physical in [false, true] {
+            let recorder = Recorder()
+            try await withServer(recorder: recorder, daemonAsksConfirmation: physical, elicitation: { parameters in
+                if case let .form(form) = parameters { await recorder.ask(form.message) }
+                return .init(action: .accept, content: ["confirm": .bool(true)])
+            }) { client in
+                let result = try await call(
+                    client,
+                    "erase_app",
+                    ["operation": "clear_data", "applicationId": "com.example.app"]
+                )
+                #expect(result.isError != true)
+                #expect(await recorder.questions == (physical ? [Self.erasureSummary] : []))
+                #expect(await recorder.writes == (physical ? [false, true] : [false]))
+            }
+        }
+    }
 
     private static let clipboardWrite: [String: Value] = [
         "operation": .string("write"),
@@ -495,6 +595,7 @@ struct TrailMCPHumanInputTests {
         recorder: Recorder,
         devices: [String] = ["ios:one"],
         daemonAsksConfirmation: Bool = false,
+        nobodyAnswers: Bool = false,
         elicitation: (@Sendable (CreateElicitation.Parameters) async throws -> CreateElicitation.Result)?,
         operation: (Client) async throws -> Void
     ) async throws {
@@ -572,17 +673,7 @@ struct TrailMCPHumanInputTests {
                 confirmed: TrailCallConfirmation.isConfirmed,
                 asks: daemonAsksConfirmation
             )
-            if refused {
-                throw TrailClientError(
-                    code: .confirmationRequired,
-                    message: "Confirmation is required.",
-                    details: [
-                        .init(key: "effect", value: "clipboard.write"),
-                        .init(key: "scope", value: "session"),
-                        .init(key: "summary", value: Self.daemonSummary),
-                    ]
-                )
-            }
+            if refused { throw Self.refusal(effect: "clipboard.write", summary: Self.daemonSummary) }
             return ClipboardWriteResult(
                 deviceID: "@started",
                 sessionID: "session-human",
@@ -596,23 +687,30 @@ struct TrailMCPHumanInputTests {
                 confirmed: TrailCallConfirmation.isConfirmed,
                 asks: daemonAsksConfirmation
             )
-            if refused {
-                throw TrailClientError(
-                    code: .confirmationRequired,
-                    message: "Confirmation is required.",
-                    details: [
-                        .init(key: "effect", value: "location.simulate"),
-                        .init(key: "scope", value: "session"),
-                        .init(key: "summary", value: Self.locationSummary),
-                    ]
-                )
-            }
+            if refused { throw Self.refusal(effect: "location.simulate", summary: Self.locationSummary) }
             return LocationMutationResult(
                 deviceID: deviceID,
                 sessionID: "session-human",
                 generation: 1,
                 mutation: .set,
                 coordinates: try LocationCoordinates(latitude: latitude, longitude: longitude),
+                metadata: metadata
+            )
+        }
+        handlers.applicationOperation = { deviceID, operation in
+            let refused = await recorder.write(
+                confirmed: TrailCallConfirmation.isConfirmed,
+                asks: daemonAsksConfirmation
+            )
+            if refused { throw Self.refusal(effect: "app.reset", summary: Self.erasureSummary) }
+            return ApplicationOperationReceipt(
+                operation: operation,
+                deviceID: deviceID,
+                applicationID: "com.example.app",
+                selectedApplicationID: nil,
+                sessionID: "session-human",
+                generation: 1,
+                sequence: 1,
                 metadata: metadata
             )
         }
@@ -625,19 +723,26 @@ struct TrailMCPHumanInputTests {
         }
 
         let transports = await InMemoryTransport.createConnectedPair()
-        let server = TrailMCPServer(client: FakeTrailMCPClient(handlers: handlers), environmentDeviceID: nil)
+        let server = TrailMCPServer(
+            client: FakeTrailMCPClient(handlers: handlers),
+            environmentDeviceID: nil,
+            questionLimit: nobodyAnswers ? .zero : TrailMCPServer.defaultQuestionLimit
+        )
         let client = Client(
             name: "trail-human-tests",
             version: "test",
-            capabilities: .init(elicitation: elicitation == nil ? nil : .init()),
+            capabilities: .init(elicitation: elicitation != nil || nobodyAnswers ? .init() : nil),
             configuration: .strict
         )
+        let transport: any Transport = nobodyAnswers
+            ? UnseenQuestionsTransport(transports.client)
+            : transports.client
         if let elicitation {
             await client.withMethodHandler(CreateElicitation.self, handler: elicitation)
         }
         try await server.start(transport: transports.server)
         do {
-            _ = try await client.connect(transport: transports.client)
+            _ = try await client.connect(transport: transport)
             try await operation(client)
         } catch {
             await client.disconnect()
@@ -646,6 +751,19 @@ struct TrailMCPHumanInputTests {
         }
         await client.disconnect()
         await server.stop()
+    }
+
+    /// The daemon's answer to an effect it asks the person for, once per Session.
+    private static func refusal(effect: String, summary: String) -> TrailClientError {
+        TrailClientError(
+            code: .confirmationRequired,
+            message: "Confirmation is required.",
+            details: [
+                .init(key: "effect", value: effect),
+                .init(key: "scope", value: "session"),
+                .init(key: "summary", value: summary),
+            ]
+        )
     }
 
     private func call(_ client: Client, _ name: String, _ arguments: [String: Value]) async throws -> CallTool.Result {
@@ -660,5 +778,40 @@ struct TrailMCPHumanInputTests {
             if case let .text(text, _, _) = content { return text }
             return nil
         }.joined(separator: "\n")
+    }
+}
+
+/// The transport of a client whose person is away: questions arrive and nobody sees them. The SDK's client
+/// answers a question inside its reading loop, so a handler that waited would hold the call's reply too.
+private actor UnseenQuestionsTransport: Transport {
+    nonisolated let logger: Logging.Logger
+    private let base: InMemoryTransport
+
+    init(_ base: InMemoryTransport) {
+        self.base = base
+        logger = base.logger
+    }
+
+    func connect() async throws { try await base.connect() }
+
+    func disconnect() async { await base.disconnect() }
+
+    func send(_ data: Data) async throws { try await base.send(data) }
+
+    func receive() -> AsyncThrowingStream<Data, any Error> {
+        let (messages, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let question = Data(CreateElicitation.name.utf8)
+        let base = self.base
+        Task {
+            do {
+                for try await data in await base.receive() where data.range(of: question) == nil {
+                    continuation.yield(data)
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        return messages
     }
 }

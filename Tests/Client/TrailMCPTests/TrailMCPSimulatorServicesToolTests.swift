@@ -7,7 +7,7 @@ import TrailClient
 
 @Suite("TrailMCP Simulator services tool")
 struct TrailMCPSimulatorServicesToolTests {
-    @Test("The tool tells the agent to ask the person before turning a service on")
+    @Test("The tool tells the agent to turn on what its test needs, without asking, and to leave the rest")
     func descriptionCarriesTheRule() throws {
         let definition = try #require(
             SimulatorServicesTool.definitions(
@@ -23,10 +23,10 @@ struct TrailMCPSimulatorServicesToolTests {
         )
 
         let description = try #require(definition.tool.description)
-        #expect(description.contains("Ask the person before turning anything on or off"))
+        #expect(description.contains("without asking, leave the rest as it is"))
         let readingDescription = try #require(reading.tool.description)
         #expect(readingDescription.contains("simulator_feature_disabled"))
-        #expect(readingDescription.contains("only after the person says yes"))
+        #expect(readingDescription.contains("set_simulator_services"))
     }
 
     @Test("Reading the catalog needs no device")
@@ -61,7 +61,7 @@ struct TrailMCPSimulatorServicesToolTests {
         let summary = text(of: result)
         #expect(summary.contains("Trail slims Simulators."))
         #expect(summary.contains("ios:one is slim"))
-        #expect(summary.contains("Waiting on the person: photos-library."))
+        #expect(summary.contains("Needed but off: photos-library."))
     }
 
     @Test("Enabling carries the feature and a reason the person can be held to")

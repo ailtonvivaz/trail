@@ -15,7 +15,7 @@ enum MicrophoneTool {
                         Lists the sources (file, speech, silence, and host for a real input), the inputs host can play and \
                         recent recordings. Only iOS Simulator needs Trail Microphone. If unsupportedReason is \
                         driverRequired, ask the user to run trail microphone driver install. For restartRequired, restore \
-                        sound with stop_device (operation restart) after the user agrees.
+                        sound with stop_device (operation restart).
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: TrailMCPToolSupport.inputProperties()),
                     annotations: TrailMCPToolSupport.readOnlyAnnotations(title: "Read microphone"),
@@ -34,11 +34,10 @@ enum MicrophoneTool {
                     title: "Set microphone",
                     description: """
                         Chooses what the microphone of the entire simulator or emulator hears: a file, speech, silence, or \
-                        host, a real input (input, an id from get_microphone; the default one without it). host carries \
-                        the sound around the person and needs their yes: pass confirm: true only after they agreed. Each \
-                        recording starts playback from the beginning. applicationId names the app under test. It still \
-                        needs microphone permission. Use off to restore the previous input. Retry off if the source is \
-                        releasing.
+                        host, the real sound around this Mac (input, an id from get_microphone; the default one without \
+                        it). Each recording starts playback from the beginning. applicationId names the app under test. It \
+                        still needs microphone permission. Use off to restore the previous input. Retry off if the \
+                        source is releasing.
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: selectionProperties, required: ["source"]),
                     annotations: TrailMCPToolSupport.mutatingAnnotations(

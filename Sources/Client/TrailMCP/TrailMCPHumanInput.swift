@@ -3,18 +3,18 @@ import TrailLogging
 import MCP
 import TrailClient
 
-/// What Trail asks the person at the agent before or during a call:
-/// confirming an action that cannot be undone, and choosing the device when more than one is
-/// running and the call named none.
+/// What Trail asks the person at the agent before or during a call: confirming an action that cannot
+/// be undone or that reaches beyond the test device, and choosing the device when more than one is
+/// running and the call named none. What stays in the test device and can be undone never asks.
 ///
 /// With a client that declared `elicitation`, the question goes to the person through it
-/// (`elicitation/create`). Without one, an irreversible tool answers `confirmation_required` and
-/// runs only when called again with `confirm: true`; an ambiguous device stays the daemon's
-/// `device_ambiguous` error, which says how to name one.
+/// (`elicitation/create`). It never holds a test for long: without an answer within the limit nothing
+/// runs and the agent goes on with the rest (`confirmation_unanswered`). Without `elicitation`, such a
+/// tool answers `confirmation_required` and runs only when called again with `confirm: true`; an
+/// ambiguous device stays the daemon's `device_ambiguous` error, which says how to name one.
 struct TrailMCPHumanInput: Sendable {
     /// The tools whose every operation erases something that does not come back.
     static let confirmedTools: Set<String> = [
-        "erase_app",
         "delete_capture",
         "delete_microphone_preset",
         "forget_device",
@@ -45,7 +45,6 @@ struct TrailMCPHumanInput: Sendable {
     static let confirmedCalls: [String: ConfirmedCalls] = [
         "pair_remote_client": .init(argument: "operation", values: ["open_link", "allow"]),
         "set_network_sharing": .init(argument: "operation", values: ["enable", "add_domain"]),
-        "set_microphone": .init(argument: "source", values: ["host"]),
     ]
 
     /// Whether this call needs the person's yes before it runs.
@@ -56,9 +55,10 @@ struct TrailMCPHumanInput: Sendable {
         return calls.values.contains(value)
     }
 
-    /// The daemon decides which calls need confirmation, per call or per Session. `run_scenario` and
-    /// `run_batch` need it only to erase app data on a physical device.
+    /// The daemon decides which calls need confirmation, per call or per Session. `erase_app`,
+    /// `run_scenario` and `run_batch` need it only to erase app data on a physical device.
     static let daemonConfirmedTools: Set<String> = [
+        "erase_app",
         "run_scenario",
         "run_batch",
         "set_location",
@@ -80,12 +80,17 @@ struct TrailMCPHumanInput: Sendable {
         .union(selfConfirmedTools).union(confirmedCalls.keys)
 
     static let daemonConfirmationGuidance =
-        " On a physical device a change may need the person's yes: ask the person first, and only "
-        + "then pass confirm: true."
+        " On a physical device Trail may ask the person first; pass confirm: true only if they already agreed."
+
+    /// Under the field of every question, so a person who comes back late knows what happened.
+    static let limitNote =
+        "Without an answer in \(TrailMCPServer.defaultQuestionLimit.components.seconds / 60) minutes, nothing runs."
 
     static let confirmArgument = "confirm"
     static let confirmationRequiredCode = "confirmation_required"
     static let confirmationDeclinedCode = "confirmation_declined"
+    /// Nobody answered in time, or the person closed the question without choosing.
+    static let confirmationUnansweredCode = "confirmation_unanswered"
 
     /// Whether the connected client takes elicitation requests; set once from `initialize`.
     actor ClientSupport {
@@ -102,7 +107,7 @@ struct TrailMCPHumanInput: Sendable {
         case answer(CallTool.Result)
     }
 
-    let server: Server
+    let questions: TrailMCPQuestionTransport
     let support: ClientSupport
     let client: (any TrailMCPClient)?
     let logger: TrailLogger
@@ -123,35 +128,72 @@ struct TrailMCPHumanInput: Sendable {
         guard await support.supportsElicitation else {
             return .answer(Self.refusal(
                 code: Self.confirmationRequiredCode,
-                message: "\(summary).\(Self.irreversibleClause(for: tool)) Ask the user to confirm it, then call "
-                    + "\(tool.name) again with the same arguments and confirm: true."
+                message: "\(summary).\(Self.irreversibleClause(for: tool)) Do what does not need it, then ask the "
+                    + "user to confirm it and call \(tool.name) again with the same arguments and confirm: true."
             ))
         }
-        let answer = try await server.requestElicitation(
+        let answer = try await askForYes(
+            tool: tool,
             message: Self.isReversible(tool)
                 ? summary
-                : "\(summary).\(Self.irreversibleClause(for: tool))",
+                : "\(summary).\(Self.irreversibleClause(for: tool))"
+        )
+        if answer == .yes {
+            return .proceed(arguments, note: "The user confirmed this in the client: \(summary).")
+        }
+        return .answer(Self.refusal(answer, summary: summary))
+    }
+
+    private enum Answer: String, CaseIterable {
+        case yes, no
+        /// Nobody answered in time, or the person closed the question without choosing.
+        case unanswered
+    }
+
+    /// Asks the person for a yes, with a form of one checkbox.
+    private func askForYes(tool: Tool, message: String) async throws -> Answer {
+        let result = try await questions.ask(.init(
+            message: message,
             requestedSchema: .init(
                 title: tool.title ?? tool.annotations.title ?? tool.name,
                 properties: [
                     Self.confirmArgument: .object([
                         "type": .string("boolean"),
                         "title": .string("Yes, do it"),
+                        "description": .string(Self.limitNote),
                         "default": .bool(false),
                     ]),
                 ],
                 required: [Self.confirmArgument]
             )
-        )
-        if answer.action == .accept, answer.content?[Self.confirmArgument] == .bool(true) {
-            return .proceed(arguments, note: "The user confirmed this in the client: \(summary).")
-        }
-        logger.debug("The user did not confirm an irreversible Trail tool", ["tool": .private(tool.name)])
-        return .answer(Self.refusal(
-            code: Self.confirmationDeclinedCode,
-            message: "The user did not confirm: \(summary). Nothing was changed; do not retry "
-                + "unless the user asks again."
         ))
+        let answer: Answer = switch result?.action {
+        case nil, .cancel: .unanswered
+        case .accept where result?.content?[Self.confirmArgument] == .bool(true): .yes
+        case .accept, .decline: .no
+        }
+        logger.debug(
+            "The person was asked to confirm a Trail tool",
+            ["tool": .private(tool.name), "answer": .public(answer)]
+        )
+        return answer
+    }
+
+    /// What the agent reads when there was no yes. After a refusal it stops trying; without an answer it
+    /// goes on, because the person may simply not be there.
+    private static func refusal(_ answer: Answer, summary: String) -> CallTool.Result {
+        guard answer == .unanswered else {
+            return refusal(
+                code: confirmationDeclinedCode,
+                message: "The user did not confirm: \(summary). Nothing was changed; do not retry "
+                    + "unless the user asks again."
+            )
+        }
+        return refusal(
+            code: confirmationUnansweredCode,
+            message: "The user did not answer: \(summary). Nothing was changed. Go on with what does not "
+                + "need it and tell the user at the end what is left; try again only if they reply."
+        )
     }
 
     /// What letting a waiting device in does, naming that device, so the person knows which one
@@ -190,7 +232,8 @@ struct TrailMCPHumanInput: Sendable {
     enum DaemonConfirmation: Sendable {
         /// The person said yes: call again with these arguments (`confirm: true`).
         case confirmed([String: Value], note: String)
-        case declined(CallTool.Result)
+        /// The person said no, or nobody answered.
+        case refused(CallTool.Result)
     }
 
     /// The daemon answered `confirmation_required` (an effect on the device that Trail asks
@@ -204,23 +247,12 @@ struct TrailMCPHumanInput: Sendable {
         arguments: [String: Value]
     ) async throws -> DaemonConfirmation? {
         guard await support.supportsElicitation else { return nil }
-        let summary = error.details.first { $0.key == "summary" }?.value ?? error.message
+        let question = error.details.first { $0.key == "summary" }?.value ?? error.message
+        // The daemon's summaries are sentences; the texts below add their own period.
+        let summary = question.hasSuffix(".") ? String(question.dropLast()) : question
         let everyCall = error.details.first { $0.key == "scope" }?.value == "everyCall"
-        let answer = try await server.requestElicitation(
-            message: summary,
-            requestedSchema: .init(
-                title: tool.title ?? tool.annotations.title ?? tool.name,
-                properties: [
-                    Self.confirmArgument: .object([
-                        "type": .string("boolean"),
-                        "title": .string("Yes, do it"),
-                        "default": .bool(false),
-                    ]),
-                ],
-                required: [Self.confirmArgument]
-            )
-        )
-        if answer.action == .accept, answer.content?[Self.confirmArgument] == .bool(true) {
+        let answer = try await askForYes(tool: tool, message: question)
+        if answer == .yes {
             var confirmed = arguments
             confirmed[Self.confirmArgument] = .bool(true)
             let scope = everyCall ? "" : " It holds until this Session ends."
@@ -229,12 +261,7 @@ struct TrailMCPHumanInput: Sendable {
                 note: "The user confirmed this in the client: \(summary).\(scope)"
             )
         }
-        logger.debug("The user did not confirm a Trail operation", ["tool": .private(tool.name)])
-        return .declined(Self.refusal(
-            code: Self.confirmationDeclinedCode,
-            message: "The user did not confirm: \(summary). Nothing was changed; do not retry "
-                + "unless the user asks again."
-        ))
+        return .refused(Self.refusal(answer, summary: summary))
     }
 
     private static func irreversibleClause(for tool: Tool) -> String {
@@ -247,15 +274,7 @@ struct TrailMCPHumanInput: Sendable {
 
     /// What an irreversible call is about to do, in the words the person sees.
     static func summary(tool: Tool, arguments: [String: Value]) -> String {
-        let device = arguments["deviceId"]?.stringValue.map { " on \($0)" } ?? ""
         switch tool.name {
-        case "erase_app":
-            let application = arguments["applicationId"]?.stringValue ?? "the selected application"
-            switch arguments["operation"]?.stringValue {
-            case "reset": return "Erase the data of \(application) and open it again\(device)"
-            case "clear_data": return "Erase the data of \(application)\(device)"
-            default: return "Uninstall \(application) and its data\(device)"
-            }
         case "delete_microphone_preset":
             let preset = arguments["presetId"]?.stringValue ?? "the selected preset"
             let app = arguments["applicationId"]?.stringValue ?? "the selected app"
@@ -291,9 +310,6 @@ struct TrailMCPHumanInput: Sendable {
         case "set_network_sharing":
             let domains = arguments["domain"]?.stringValue ?? "the chosen domains"
             return "Let added devices open \(domains) through this Mac's network and VPN"
-        case "set_microphone":
-            let input = arguments["input"]?.stringValue.map { " (input \($0))" } ?? ""
-            return "Play the real sound around this Mac\(input) into the microphone of the device\(device)"
         case "restart_adb_server":
             return "Restart the adb server. \(ADBServerRestartNotice.warning)"
         case "set_command_link":
@@ -368,14 +384,14 @@ struct TrailMCPHumanInput: Sendable {
     }
 
     /// After `device_ambiguous` on a call that named no device: asks which device and gives the
-    /// arguments to call again with, or nil when nothing can be asked.
+    /// arguments to call again with, or nil when nothing can be asked or nobody chose one.
     func chooseDevice(tool: Tool, arguments: [String: Value]) async throws -> DeviceChoice? {
         guard await support.supportsElicitation, let client, arguments["deviceId"] == nil,
               Self.acceptsDeviceID(tool.inputSchema)
         else { return nil }
         let started = try await client.devices().devices.filter { $0.observedState == .started }
         guard started.count > 1 else { return nil }
-        let answer = try await server.requestElicitation(
+        let answer = try await questions.ask(.init(
             message: "More than one device is running. Which one should Trail use for "
                 + "\(tool.title ?? tool.annotations.title ?? tool.name)?",
             requestedSchema: .init(
@@ -383,6 +399,7 @@ struct TrailMCPHumanInput: Sendable {
                     "deviceId": .object([
                         "type": .string("string"),
                         "title": .string("Device"),
+                        "description": .string(Self.limitNote),
                         "oneOf": .array(started.map { device in
                             .object([
                                 "const": .string(device.deviceID),
@@ -393,8 +410,8 @@ struct TrailMCPHumanInput: Sendable {
                 ],
                 required: ["deviceId"]
             )
-        )
-        guard answer.action == .accept,
+        ))
+        guard let answer, answer.action == .accept,
               let deviceID = answer.content?["deviceId"]?.stringValue,
               let device = started.first(where: { $0.deviceID == deviceID })
         else { return nil }

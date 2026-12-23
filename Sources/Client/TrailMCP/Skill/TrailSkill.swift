@@ -219,8 +219,8 @@ public enum TrailSkill {
         var lines = [
             "# Commands",
             "",
-            "MCP tools and related `trail` commands by toolset. Check the operation before acting. Ask before erasing data or changing device state. Use `confirm: true` or `--confirm` only for an approved effect that requires confirmation.",
-            "MCP lists enabled toolsets. Check `list_toolsets` and ask before using `set_toolsets`. CLI commands are independent of MCP selection.",
+            "MCP tools and related `trail` commands by toolset. Check the operation before acting. Erase data only when the task asks for it. Use `confirm: true` or `--confirm` only for an effect the person agreed to.",
+            "MCP lists the toolsets that are on in this session. Check `list_toolsets` and turn on what the task needs with `set_toolsets`, without asking. CLI commands are independent of MCP selection.",
         ]
         var listed = Set<String>()
         for toolset in TrailToolset.allCases {
