@@ -1,5 +1,5 @@
-//! The encoders against real frames. The GPU's runs where a driver answers; OpenH264's always.
-#![cfg(target_os = "linux")]
+//! The encoders against real frames. The system's runs where it opens; OpenH264's always.
+#![cfg(any(target_os = "linux", windows))]
 
 use std::time::Instant;
 
@@ -8,7 +8,7 @@ use openh264::decoder::{Decoder, DecoderConfig, Flush};
 use openh264::formats::YUVSource;
 use trail_android_stream::{H264CompressionOutcome, H264CompressionOutput, H264Encoder, H264EncoderConfiguration};
 use trail_base::TrailErrorCode;
-use trail_h264::{H264Backend, LinuxH264EncoderFactory};
+use trail_h264::{H264Backend, SystemH264EncoderFactory};
 
 const WIDTH: usize = 322;
 const HEIGHT: usize = 640;
@@ -19,12 +19,12 @@ fn configuration() -> H264EncoderConfiguration {
 
 /// The encoders this computer has.
 fn encoders(width: usize, height: usize) -> Vec<(H264Backend, Box<dyn H264Encoder>)> {
-    let factory = LinuxH264EncoderFactory::default();
+    let factory = SystemH264EncoderFactory::default();
     let make = |backend| factory.make_encoder_with(backend, width as i64, height as i64, &configuration());
     let mut encoders = vec![(H264Backend::OpenH264, make(H264Backend::OpenH264).unwrap())];
-    match make(H264Backend::Vaapi) {
-        Ok(encoder) => encoders.push((H264Backend::Vaapi, encoder)),
-        Err(error) => eprintln!("the GPU's encoder is not covered here: {error:?}"),
+    match make(H264Backend::SYSTEM) {
+        Ok(encoder) => encoders.push((H264Backend::SYSTEM, encoder)),
+        Err(error) => eprintln!("the system's encoder is not covered here: {error:?}"),
     }
     encoders
 }
@@ -147,8 +147,8 @@ async fn a_closed_encoder_refuses_everything_and_a_foreign_picture_is_refused() 
 
 #[test]
 fn a_size_or_a_rate_of_zero_is_refused() {
-    let factory = LinuxH264EncoderFactory::default();
-    for backend in [H264Backend::OpenH264, H264Backend::Vaapi] {
+    let factory = SystemH264EncoderFactory::default();
+    for backend in [H264Backend::OpenH264, H264Backend::SYSTEM] {
         let error = factory.make_encoder_with(backend, 0, 64, &configuration()).err().unwrap();
         assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
         let still = H264EncoderConfiguration { average_bit_rate: 0, ..configuration() };

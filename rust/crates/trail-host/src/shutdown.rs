@@ -1,5 +1,5 @@
-//! The requests to stop that the host sends a process: `SIGTERM` and `SIGINT` on Unix, Ctrl-C and
-//! Ctrl-Break on Windows. A hang-up is not one: a detached daemon has no terminal to lose.
+//! The requests to stop that the host sends a process: `SIGTERM` and `SIGINT` on Unix, Ctrl-C,
+//! Ctrl-Break, the console closing and the computer shutting down on Windows. A hang-up is not one: a detached daemon has no terminal to lose.
 
 use std::io;
 
@@ -80,23 +80,42 @@ mod platform {
 mod platform {
     use std::io;
 
-    use tokio::signal::windows::{CtrlBreak, CtrlC, ctrl_break, ctrl_c};
+    use tokio::signal::windows::{
+        CtrlBreak, CtrlC, CtrlClose, CtrlShutdown, ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown,
+    };
+    use trail_logging::LogValue;
 
-    use super::TerminationSignal;
+    use super::{LOG, TerminationSignal};
 
     pub(super) struct Inner {
         interrupt: CtrlC,
         terminate: CtrlBreak,
+        close: CtrlClose,
+        shutdown: CtrlShutdown,
     }
 
     pub(super) fn install() -> io::Result<Inner> {
-        Ok(Inner { interrupt: ctrl_c()?, terminate: ctrl_break()? })
+        Ok(Inner { interrupt: ctrl_c()?, terminate: ctrl_break()?, close: ctrl_close()?, shutdown: ctrl_shutdown()? })
     }
 
     pub(super) async fn next(inner: &mut Inner) -> Option<TerminationSignal> {
-        tokio::select! {
-            received = inner.interrupt.recv() => received.map(|()| TerminationSignal::INTERRUPT),
-            received = inner.terminate.recv() => received.map(|()| TerminationSignal::TERMINATE),
+        loop {
+            let (received, typed) = tokio::select! {
+                received = inner.interrupt.recv() => (received.map(|()| TerminationSignal::INTERRUPT), true),
+                received = inner.terminate.recv() => (received.map(|()| TerminationSignal::TERMINATE), true),
+                received = inner.close.recv() => (received.map(|()| TerminationSignal::TERMINATE), false),
+                received = inner.shutdown.recv() => (received.map(|()| TerminationSignal::TERMINATE), false),
+            };
+            // Nobody can type in a console without a window. What arrives there comes from a program
+            // sharing it: the Emulator signals its whole console when it exits.
+            if let Some(signal) = received.filter(|_| typed && !trail_windows::has_console_window()) {
+                LOG.debug(
+                    "Ignored a signal from a program sharing the console",
+                    &[("signal", LogValue::public(signal.name))],
+                );
+                continue;
+            }
+            return received;
         }
     }
 }

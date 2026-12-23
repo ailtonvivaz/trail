@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 RUST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rust")
 NAME = "trail-test-features"
 FOLDER = os.path.join(RUST, "crates", NAME)
-TARGETS = {"macos": "aarch64-apple-darwin", "linux": "x86_64-unknown-linux-gnu"}
+TARGETS = {"macos": "aarch64-apple-darwin", "linux": "x86_64-unknown-linux-gnu", "windows": "x86_64-pc-windows-msvc"}
 # Trail's own test fakes that almost every crate uses. The others would make a base crate's tests build the
 # crates above it.
 OWN = ("trail-base", "trail-device")
@@ -40,7 +40,7 @@ workspace = true
 
 
 def cargo(*arguments):
-    result = subprocess.run(["cargo", *arguments], cwd=RUST, capture_output=True, text=True)
+    result = subprocess.run(["cargo", *arguments], cwd=RUST, capture_output=True, encoding="utf-8")
     if result.returncode:
         sys.exit(result.stderr)
     return result.stdout
@@ -77,11 +77,11 @@ def varying(target, members):
 
 def write(text):
     os.makedirs(os.path.join(FOLDER, "src"), exist_ok=True)
-    with open(os.path.join(FOLDER, "Cargo.toml"), "w") as file:
+    with open(os.path.join(FOLDER, "Cargo.toml"), "w", encoding="utf-8", newline="") as file:
         file.write(text)
-    with open(os.path.join(FOLDER, "src", "lib.rs"), "w") as file:
+    with open(os.path.join(FOLDER, "src", "lib.rs"), "w", encoding="utf-8", newline="") as file:
         file.write("//! Nothing here: the features are in Cargo.toml.\n")
-    with open(os.path.join(FOLDER, "build.rs"), "w") as file:
+    with open(os.path.join(FOLDER, "build.rs"), "w", encoding="utf-8", newline="") as file:
         file.write("//! Cargo reads build dependencies only of a package with a build script.\n\nfn main() {}\n")
 
 
@@ -144,7 +144,7 @@ def depend(members):
     for member in metadata("--no-deps")["packages"]:
         if member["name"] not in members or any(dep["name"] == NAME for dep in member["dependencies"]):
             continue
-        with open(member["manifest_path"]) as file:
+        with open(member["manifest_path"], encoding="utf-8", newline="") as file:
             text = file.read()
         line = f"{NAME}.workspace = true\n"
         if "\n[dev-dependencies]\n" in text:
@@ -153,7 +153,7 @@ def depend(members):
             text = text.replace("\n[lints]\n", f"\n[dev-dependencies]\n{line}\n[lints]\n", 1)
         else:
             text = text.rstrip("\n") + f"\n\n[dev-dependencies]\n{line}"
-        with open(member["manifest_path"], "w") as file:
+        with open(member["manifest_path"], "w", encoding="utf-8", newline="") as file:
             file.write(text)
 
 

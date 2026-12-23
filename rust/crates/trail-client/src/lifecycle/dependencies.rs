@@ -166,9 +166,14 @@ impl DaemonProcessLaunching for SystemDaemonProcessLauncher {
                 "The daemon environment could not be constructed.",
             ));
         }
-        // The daemon makes itself a session leader, so it outlives this client's terminal; a child
-        // already leading a process group could not.
-        let mut command = tokio::process::Command::new(&executable);
+        let mut command = trail_host::process::daemon_command(executable.as_os_str())
+            .map(tokio::process::Command::from)
+            .map_err(|error| {
+                LOG.debug("The daemon's process could not be prepared.", &[("cause", LogValue::private(&error))]);
+                unavailable("The Trail daemon process could not be started.")
+                    .retryable(true)
+                    .detail("reason", "daemon_spawn_failed")
+            })?;
         command
             .env(TrailProduct::HOME_ENVIRONMENT_KEY, data_directory)
             .env("TRAIL_DAEMON_MANAGED", "1")

@@ -25,6 +25,8 @@ pub mod secure_fs;
 pub mod shutdown;
 pub mod token;
 pub mod user_files;
+#[cfg(windows)]
+mod windows_files;
 
 pub use daemon_infrastructure_error::*;
 pub use daemon_interprocess_lock::*;
@@ -32,7 +34,7 @@ pub use daemon_process_detachment::*;
 pub use daemon_process_identity::*;
 pub use daemon_secure_file::*;
 pub use directory_watch::{DirectoryWatch, DirectoryWatchEvent};
-pub use file_identity::{FileIdentity, file_identity};
+pub use file_identity::{FileIdentity, file_identity, open_file_identity};
 pub use host_facts::{computer_name, daemon_transport_available, local_host_name, operating_system_version_string};
 pub use network_interfaces::{InterfaceIpv4Address, interface_index, interface_ipv4_addresses};
 pub use shutdown::{TerminationSignal, TerminationSignals};

@@ -207,7 +207,7 @@ pub fn same_executable(left: &str, right: &str) -> bool {
 }
 
 fn resolving_links(path: &str) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|error| {
+    trail_host::paths::canonicalize(path).unwrap_or_else(|error| {
         REGISTRATION_LOG.debug("Command path not resolved", &[("error", LogValue::error(&error))]);
         Path::new(path).components().filter(|component| *component != Component::CurDir).collect()
     })

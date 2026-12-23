@@ -1,14 +1,17 @@
-//! H.264 encoding on Linux for the Emulator's mirror and its recordings: the GPU through VA-API
-//! when the computer has a driver for it, OpenH264 on the processor otherwise. Both take the same
-//! pictures, write the same colors (BT.709, limited range) and answer AVCC access units with the
+//! H.264 encoding on Linux and Windows for the Emulator's mirror and its recordings: what
+//! the system brings (the GPU through VA-API on Linux, Media Foundation on Windows) when it works
+//! there, OpenH264 on the processor otherwise. All take the same pictures, write the same colors (BT.709, limited range) and answer AVCC access units with the
 //! `avcC` record a WebCodecs decoder takes.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 
 mod color;
 mod factory;
+#[cfg(windows)]
+mod media_foundation;
 mod open_h264;
 mod picture;
+#[cfg(target_os = "linux")]
 mod vaapi;
 mod worker;
 
-pub use factory::{H264Backend, LinuxH264EncoderFactory};
+pub use factory::{H264Backend, SystemH264EncoderFactory};

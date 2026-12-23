@@ -80,7 +80,8 @@ fn a_signing_request_becomes_a_client_certificate_the_authority_issued() {
     let authority = certificate_of(&identity);
     assert_eq!(certificate.public_key().raw, client_key.subject_public_key_info().as_slice());
     assert_eq!(certificate.issuer().as_raw(), authority.subject().as_raw());
-    let authority_key = UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, authority.public_key().subject_public_key.data.to_vec());
+    let authority_key =
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, authority.public_key().subject_public_key.data.to_vec());
     assert!(authority_key.verify(certificate.tbs_certificate.as_ref(), &certificate.signature_value.data).is_ok());
     let usage = certificate.extended_key_usage().unwrap().unwrap().value;
     assert!(usage.client_auth);
@@ -189,8 +190,12 @@ async fn the_remote_listener_asks_for_a_client_certificate_without_requiring_one
 
     // A certificate the authority issued is presented and validated.
     let key = TestDeviceKey::generate();
-    let issued = identity.issue_client_certificate(&key.signing_request("iPhone"), "client-tls", SystemTime::now()).unwrap();
-    let paired = trail_remote::testing::tls_client_configuration(identity.authority_certificate_der(), Some((&issued.der, &key)));
+    let issued =
+        identity.issue_client_certificate(&key.signing_request("iPhone"), "client-tls", SystemTime::now()).unwrap();
+    let paired = trail_remote::testing::tls_client_configuration(
+        identity.authority_certificate_der(),
+        Some((&issued.der, &key)),
+    );
     let (chain, presented) = handshake(&identity, paired).await;
     assert_eq!((chain, presented), (2, 1));
 }

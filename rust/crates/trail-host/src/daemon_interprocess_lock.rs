@@ -1,18 +1,19 @@
 //! The interprocess locks of the daemon's state: one start at a time (`startup.lock`) and one
 //! daemon per data folder for its whole life (`daemon.lock`).
 //!
-//! An advisory `flock` on a file of this user's: the system releases it when the holder dies, so a
-//! crashed daemon never leaves a lock behind.
+//! A lock of the system's on a file of this user's (`flock`, `LockFileEx` on Windows): it is
+//! released when the holder dies, so a crashed daemon never leaves a lock behind.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+#[cfg(unix)]
 use trail_logging::{Area, Logger};
 
 use crate::DaemonInfrastructureResult;
 
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg(unix)]
 static LOG: Logger = Logger::new(Area::Daemon, "interprocess-lock");
 
 /// A held lock. It must be released with [`release`](Self::release) before it is dropped.
@@ -137,23 +138,50 @@ mod platform {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 mod platform {
-    use std::fs::File;
+    use std::fs::{File, OpenOptions, TryLockError};
+    use std::os::windows::fs::OpenOptionsExt;
     use std::path::Path;
 
-    use crate::{DaemonInfrastructureError, DaemonInfrastructureResult};
+    use crate::{DaemonInfrastructureError, DaemonInfrastructureResult, DaemonSecureFile, windows_files};
 
-    pub(super) fn acquire(_: &Path) -> DaemonInfrastructureResult<File> {
-        Err(DaemonInfrastructureError::unsupported_platform("interprocess_lock"))
+    fn text(path: &Path) -> String {
+        path.to_string_lossy().into_owned()
     }
 
-    pub(super) fn release(_: File, _: &Path) -> DaemonInfrastructureResult<()> {
-        Err(DaemonInfrastructureError::unsupported_platform("interprocess_unlock"))
+    pub(super) fn acquire(lock_path: &Path) -> DaemonInfrastructureResult<File> {
+        // The folder's access list, which the file inherits, is what keeps other users out.
+        DaemonSecureFile::prepare_directory(lock_path.parent().unwrap_or_else(|| Path::new(".")))?;
+        let failed = |operation: &str, error: &std::io::Error| {
+            DaemonInfrastructureError::from_io(operation, text(lock_path), error)
+        };
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .custom_flags(windows_files::OPEN_LINK_ITSELF)
+            .open(lock_path)
+            .map_err(|error| failed("open_lock", &error))?;
+        let information = file.metadata().map_err(|error| failed("fstat_lock", &error))?;
+        let protection = windows_files::protection_of(lock_path).map_err(|error| failed("fstat_lock", &error))?;
+        if !information.is_file() || !protection.owned_by_user {
+            return Err(DaemonInfrastructureError::invalid_state("lock_is_not_user_owned_regular_file"));
+        }
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(TryLockError::WouldBlock) => Err(DaemonInfrastructureError::LockAlreadyHeld { path: text(lock_path) }),
+            Err(TryLockError::Error(error)) => Err(failed("acquire_lock", &error)),
+        }
+    }
+
+    pub(super) fn release(file: File, lock_path: &Path) -> DaemonInfrastructureResult<()> {
+        file.unlock().map_err(|error| DaemonInfrastructureError::from_io("release_lock", text(lock_path), &error))
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::DaemonInfrastructureError;
@@ -175,6 +203,7 @@ mod tests {
         second.release().unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_in_place_of_the_lock_is_refused() {
         let root = tempfile::tempdir().unwrap();

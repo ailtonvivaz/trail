@@ -258,7 +258,7 @@ impl AdbInstallation {
     /// Follows symlinks (Homebrew's `bin/adb` points into the Caskroom) and reads the folder next
     /// to the real binary. A broken symlink or an unreadable folder is loose.
     pub fn inspect(executable_path: &Path) -> Self {
-        let read = std::fs::canonicalize(executable_path).and_then(|resolved| {
+        let read = trail_host::paths::canonicalize(executable_path).and_then(|resolved| {
             let folder = resolved.parent().map(Path::to_path_buf).unwrap_or_default();
             std::fs::read_to_string(folder.join("source.properties")).map(|text| (folder, text))
         });

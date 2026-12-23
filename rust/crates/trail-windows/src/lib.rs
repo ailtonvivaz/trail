@@ -1,0 +1,17 @@
+//! The Windows system calls Trail needs, each behind a safe function. `trail-host` is the only
+//! crate that decides with them; here is only how Windows is asked.
+#![cfg(windows)]
+
+mod file;
+mod folder_watch;
+mod network;
+mod process;
+mod protection;
+mod version;
+
+pub use file::{EntryIdentity, entry_identity, open_entry_identity};
+pub use folder_watch::{FolderChange, FolderWatch};
+pub use network::{InterfaceAddress, interface_addresses, listening_process};
+pub use process::{has_console_window, keep_standard_handles_from_children, process_exists, process_start_time};
+pub use protection::{Protection, create_private_file, open_entry, protection, restrict_to_user};
+pub use version::system_version;

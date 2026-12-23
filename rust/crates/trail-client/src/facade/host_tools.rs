@@ -1,6 +1,7 @@
 //! The rest of the Mac's own daemon: Captures, crashes, logs, App Data, the Network capture and
 //! its proxy, location, React Native, permissions, biometrics and the clipboard.
 
+use std::path::Path;
 use std::time::Duration;
 
 use trail_api as api;
@@ -193,7 +194,7 @@ impl TrailClient {
 
     pub async fn export_crash(&self, reference: &str, directory: &str) -> TrailClientResult<CrashExportResult> {
         validate_crash_reference(reference)?;
-        if !directory.starts_with('/') {
+        if !Path::new(directory).is_absolute() {
             return Err(invalid_argument("The export folder must be an absolute path.").detail("directory", directory));
         }
         let request = api::CrashExportRequest { crash_id: reference.to_owned(), directory: directory.to_owned() };
@@ -265,7 +266,7 @@ impl TrailClient {
             return Err(invalid_argument("The log archive lookback must be at least one second.")
                 .detail("field", "lookbackSeconds"));
         }
-        if !destination_directory.starts_with('/') {
+        if !Path::new(destination_directory).is_absolute() {
             return Err(invalid_argument("The log archive destination must be an absolute directory path.")
                 .detail("field", "destinationDirectory"));
         }
@@ -811,7 +812,7 @@ fn validate_crash_reference(reference: &str) -> TrailClientResult<()> {
 fn validate_capture_reference(reference: &CaptureReference) -> TrailClientResult<()> {
     match reference {
         CaptureReference::Id(capture_id) => validate_capture_id(capture_id),
-        CaptureReference::Path(path) if !path.starts_with('/') => {
+        CaptureReference::Path(path) if !Path::new(path).is_absolute() => {
             Err(invalid_argument("A Capture path must be absolute.").detail("path", path.as_str()))
         }
         CaptureReference::Path(_) => Ok(()),

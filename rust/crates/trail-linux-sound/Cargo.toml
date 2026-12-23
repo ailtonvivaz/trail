@@ -14,10 +14,11 @@ workspace = true
 
 # Everything here is for Linux: other hosts build an empty library.
 [target.'cfg(target_os = "linux")'.dependencies]
-async-trait.workspace = true
-trail-android-tools.workspace = true
-trail-base.workspace = true
 trail-logging.workspace = true
+trail-sound-output.workspace = true
 trail-tools.workspace = true
 # MIT, the protocol in Rust: no system library is linked or loaded.
 pulseaudio = "0.3.2"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+trail-android-tools.workspace = true

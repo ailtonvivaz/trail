@@ -13,7 +13,7 @@ static LOG: Logger = Logger::new(Area::Android, "setup.detector");
 /// counts purgeable space, as the system reports it for important usage.
 pub fn system_free_disk_bytes(path: &Path) -> Option<i64> {
     let probe = nearest_existing(path);
-    let resolved = std::fs::canonicalize(&probe)
+    let resolved = trail_host::paths::canonicalize(&probe)
         .inspect_err(|error| {
             LOG.debug("Volume path not resolved", &[("error", trail_logging::LogValue::error(error))]);
         })

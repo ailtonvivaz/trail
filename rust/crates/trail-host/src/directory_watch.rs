@@ -152,7 +152,47 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+mod platform {
+    use std::io;
+    use std::path::Path;
+
+    use tokio::sync::mpsc;
+    use trail_windows::{FolderChange, FolderWatch};
+
+    use super::DirectoryWatchEvent;
+
+    pub(super) struct Inner {
+        changes: mpsc::UnboundedReceiver<DirectoryWatchEvent>,
+        _watch: FolderWatch,
+    }
+
+    pub(super) fn start(directory: &Path) -> io::Result<Inner> {
+        let (sender, changes) = mpsc::unbounded_channel();
+        let watch = FolderWatch::start(directory, move |change| {
+            let event = match change {
+                FolderChange::Entries => DirectoryWatchEvent::Changed,
+                FolderChange::Gone => DirectoryWatchEvent::MovedOrRemoved,
+            };
+            // A closed channel has no reader left: the watch is being dropped.
+            let _ = sender.send(event);
+        })?;
+        Ok(Inner { changes, _watch: watch })
+    }
+
+    pub(super) async fn next(inner: &mut Inner) -> io::Result<DirectoryWatchEvent> {
+        // Nothing more comes once the folder is gone.
+        let mut event = inner.changes.recv().await.unwrap_or(DirectoryWatchEvent::MovedOrRemoved);
+        while let Ok(later) = inner.changes.try_recv() {
+            if later == DirectoryWatchEvent::MovedOrRemoved {
+                event = later;
+            }
+        }
+        Ok(event)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 mod platform {
     use std::io;
     use std::path::Path;
@@ -170,7 +210,7 @@ mod platform {
     }
 }
 
-#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(test, any(target_os = "macos", target_os = "linux", windows)))]
 mod tests {
     use super::*;
 

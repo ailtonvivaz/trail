@@ -29,6 +29,9 @@ kqueue = "1.1"
 libproc = { version = "0.10", default-features = false }
 plist = "1"
 
+[target.'cfg(windows)'.dependencies]
+trail-windows.workspace = true
+
 [dev-dependencies]
 trail-test-features.workspace = true
 serde_json.workspace = true

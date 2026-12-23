@@ -88,6 +88,8 @@ trail-videotoolbox = { path = "crates/trail-videotoolbox" }
 trail-h264 = { path = "crates/trail-h264" }
 trail-linux-sound = { path = "crates/trail-linux-sound" }
 trail-sound-files = { path = "crates/trail-sound-files" }
+trail-sound-output = { path = "crates/trail-sound-output" }
+trail-windows = { path = "crates/trail-windows" }
 trail-screen-recording = { path = "crates/trail-screen-recording" }
 trail-test-features = { path = "crates/trail-test-features" }
 async-trait = "0.1"

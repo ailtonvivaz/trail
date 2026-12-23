@@ -4,6 +4,9 @@
 //! owned by the effective user, and files are read without following a link. A write goes to a new
 //! temporary file in the same folder, is flushed and renamed into place and the folder is flushed
 //! after it, so a reader sees the old content or the new one, never a part.
+//!
+//! On Windows the access list says what the owner and the mode say on Unix, and the file system's
+//! journal keeps a rename: there is no folder to flush.
 
 use std::path::Path;
 
@@ -11,7 +14,6 @@ use trail_logging::{Area, Logger};
 
 use crate::{DaemonInfrastructureError, DaemonInfrastructureResult};
 
-#[cfg_attr(not(unix), allow(dead_code))]
 static LOG: Logger = Logger::new(Area::Daemon, "secure-file");
 
 /// What an ownership check concerns, which names the reason it is refused with.
@@ -74,7 +76,6 @@ impl DaemonSecureFile {
     }
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
 fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -273,26 +274,90 @@ mod platform {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 mod platform {
+    use std::io::{ErrorKind, Read, Write};
     use std::path::Path;
 
-    use crate::{DaemonInfrastructureError, DaemonInfrastructureResult};
+    use super::{LOG, OwnedResource, path_text};
+    use crate::{DaemonInfrastructureError, DaemonInfrastructureResult, windows_files};
+    use trail_logging::LogValue;
 
-    pub(super) fn prepare_directory(_: &Path) -> DaemonInfrastructureResult<()> {
-        Err(DaemonInfrastructureError::unsupported_platform("prepare_user_only_state_directory"))
+    fn io_error(operation: &str, path: &Path, error: &std::io::Error) -> DaemonInfrastructureError {
+        DaemonInfrastructureError::from_io(operation, path_text(path), error)
     }
 
-    pub(super) fn write_atomically(_: &[u8], _: &Path) -> DaemonInfrastructureResult<()> {
-        Err(DaemonInfrastructureError::unsupported_platform("atomic_state_write"))
+    pub(super) fn prepare_directory(directory: &Path) -> DaemonInfrastructureResult<()> {
+        std::fs::create_dir_all(directory).map_err(|error| io_error("create_directory", directory, &error))?;
+        let information =
+            std::fs::symlink_metadata(directory).map_err(|error| io_error("lstat_directory", directory, &error))?;
+        if !information.is_dir() {
+            return Err(DaemonInfrastructureError::invalid_state("state_directory_is_not_a_directory"));
+        }
+        let protection =
+            windows_files::protection_of(directory).map_err(|error| io_error("lstat_directory", directory, &error))?;
+        if !protection.owned_by_user {
+            return Err(DaemonInfrastructureError::invalid_state(OwnedResource::Directory.rejection_reason()));
+        }
+        windows_files::make_directory_private(directory).map_err(|error| io_error("chmod_directory", directory, &error))
     }
 
-    pub(super) fn read_user_only(_: &Path, _: usize) -> DaemonInfrastructureResult<Vec<u8>> {
-        Err(DaemonInfrastructureError::unsupported_platform("read_user_only_state"))
+    pub(super) fn write_atomically(data: &[u8], destination: &Path) -> DaemonInfrastructureResult<()> {
+        let directory = destination.parent().unwrap_or_else(|| Path::new("."));
+        prepare_directory(directory)?;
+        let name = destination.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let temporary = directory.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().to_string().to_uppercase()));
+        let written = write_new(data, &temporary).and_then(|()| {
+            std::fs::rename(&temporary, destination).map_err(|error| io_error("rename_temporary", destination, &error))
+        });
+        if written.is_err()
+            && let Err(error) = std::fs::remove_file(&temporary)
+            && error.kind() != ErrorKind::NotFound
+        {
+            LOG.debug(
+                "Best-effort unlink failed.",
+                &[("path", LogValue::private(temporary.display())), ("error", LogValue::error(&error))],
+            );
+        }
+        written
     }
 
-    pub(super) fn remove_if_present(_: &Path) -> DaemonInfrastructureResult<()> {
-        Err(DaemonInfrastructureError::unsupported_platform("remove_state_file"))
+    /// Creates `path` with `data`, flushed and closed: a file still open here could not be renamed.
+    fn write_new(data: &[u8], path: &Path) -> DaemonInfrastructureResult<()> {
+        let mut file =
+            trail_windows::create_private_file(path).map_err(|error| io_error("open_temporary", path, &error))?;
+        file.write_all(data).map_err(|error| io_error("write_temporary", path, &error))?;
+        file.sync_all().map_err(|error| io_error("fsync_temporary", path, &error))
+    }
+
+    pub(super) fn read_user_only(path: &Path, maximum_byte_count: usize) -> DaemonInfrastructureResult<Vec<u8>> {
+        let file = windows_files::open_for_reading(path).map_err(|error| io_error("open_user_file", path, &error))?;
+        let information = file.metadata().map_err(|error| io_error("fstat_user_file", path, &error))?;
+        if !information.is_file() {
+            return Err(DaemonInfrastructureError::invalid_state("state_file_is_not_regular"));
+        }
+        let protection = trail_windows::protection(&file).map_err(|error| io_error("fstat_user_file", path, &error))?;
+        if !protection.owned_by_user {
+            return Err(DaemonInfrastructureError::invalid_state(OwnedResource::File.rejection_reason()));
+        }
+        if !protection.user_only {
+            return Err(DaemonInfrastructureError::invalid_state("state_file_is_not_user_only"));
+        }
+        let mut contents = Vec::new();
+        file.take(maximum_byte_count as u64 + 1)
+            .read_to_end(&mut contents)
+            .map_err(|error| io_error("read_user_file", path, &error))?;
+        if contents.len() > maximum_byte_count {
+            return Err(DaemonInfrastructureError::invalid_state("state_file_exceeds_size_limit"));
+        }
+        Ok(contents)
+    }
+
+    pub(super) fn remove_if_present(file: &Path) -> DaemonInfrastructureResult<()> {
+        match std::fs::remove_file(file) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(io_error("unlink_state_file", file, &error)),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -302,15 +367,18 @@ pub fn effective_user_id() -> u32 {
     platform::effective_user_id()
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
+    #[cfg(unix)]
     fn mode(path: &Path) -> u32 {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_atomic_write_leaves_a_user_only_file_in_a_user_only_folder() {
         let root = tempfile::tempdir().unwrap();
@@ -326,6 +394,7 @@ mod tests {
         assert_eq!(leftovers, vec!["registry-v1.json".to_owned()]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_loose_folder_is_tightened() {
         let root = tempfile::tempdir().unwrap();
@@ -344,6 +413,7 @@ mod tests {
         assert!(DaemonSecureFile::prepare_directory(&folder).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_in_place_of_the_folder_is_refused() {
         let root = tempfile::tempdir().unwrap();
@@ -357,6 +427,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_readable_file_is_refused() {
         let root = tempfile::tempdir().unwrap();
@@ -369,6 +440,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_is_not_followed() {
         let root = tempfile::tempdir().unwrap();
@@ -414,6 +486,30 @@ mod tests {
         DaemonSecureFile::remove_if_present(&file).unwrap();
         DaemonSecureFile::remove_if_present(&file).unwrap();
         assert!(!file.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_others_can_open_is_tightened_or_refused() {
+        let open_to_everyone = |path: &Path| {
+            let granted = std::process::Command::new("icacls").arg(path).args(["/grant", "*S-1-1-0:R"]).output();
+            assert!(granted.unwrap().status.success());
+        };
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("runtime");
+        std::fs::create_dir(&folder).unwrap();
+        open_to_everyone(&folder);
+        let file = folder.join("registry-v1.json");
+        DaemonSecureFile::write_atomically(b"{}", &file).unwrap();
+        DaemonSecureFile::write_atomically(b"[]", &file).unwrap();
+        assert_eq!(DaemonSecureFile::read_user_only(&file, 64).unwrap(), b"[]");
+        assert!(crate::windows_files::protection_of(&folder).unwrap().user_only);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "a temporary file was left behind");
+        open_to_everyone(&file);
+        assert_eq!(
+            DaemonSecureFile::read_user_only(&file, 64),
+            Err(DaemonInfrastructureError::invalid_state("state_file_is_not_user_only"))
+        );
     }
 
     #[test]

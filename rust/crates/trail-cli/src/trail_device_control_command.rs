@@ -58,7 +58,9 @@ impl TrailRun for DeviceControlGetCommand {
             let selected = select_device(self.device.as_deref(), environment)?;
             let state = environment.device_control(&selected).await?;
             let human = match &state.controller {
-                Some(controller) => format!("{} is controlled by {}.", state.device_id, device_driver_label(controller)),
+                Some(controller) => {
+                    format!("{} is controlled by {}.", state.device_id, device_driver_label(controller))
+                }
                 None => format!("{} is free.", state.device_id),
             };
             output.success("devices.control.get", &state, self.json, &human)

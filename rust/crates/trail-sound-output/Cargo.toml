@@ -1,0 +1,21 @@
+[package]
+name = "trail-sound-output"
+description = "Plays an Emulator on one of the computer's outputs and records its microphone, whatever the sound system."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+trail-android-tools.workspace = true
+trail-base.workspace = true
+trail-logging.workspace = true
+trail-tools.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tokio.workspace = true

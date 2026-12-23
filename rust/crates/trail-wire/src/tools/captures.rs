@@ -26,7 +26,7 @@ pub fn capture_reference(capture_id: Option<&str>, path: Option<&str>) -> TrailR
     match (capture_id, path) {
         (Some(id), None) => Ok(DaemonCaptureReference::Id(id.to_owned())),
         (None, Some(path)) => {
-            if !path.starts_with('/') {
+            if !std::path::Path::new(path).is_absolute() {
                 return Err(invalid("A Capture path must be absolute.").detail("path", path));
             }
             Ok(DaemonCaptureReference::Path(PathBuf::from(path)))

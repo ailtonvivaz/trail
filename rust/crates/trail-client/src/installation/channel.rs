@@ -77,7 +77,7 @@ impl TrailInstallationChannel {
 
 /// `path` with its links resolved, or as given when it does not exist.
 pub(super) fn resolve_links(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    trail_host::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn names(path: &Path) -> Vec<String> {

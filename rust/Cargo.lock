@@ -4220,6 +4220,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-test-features",
+ "uuid",
 ]
 
 [[package]]
@@ -4840,6 +4841,7 @@ dependencies = [
  "trail-base",
  "trail-logging",
  "trail-test-features",
+ "windows",
 ]
 
 [[package]]
@@ -4859,6 +4861,7 @@ dependencies = [
  "tokio",
  "trail-logging",
  "trail-test-features",
+ "trail-windows",
  "uuid",
 ]
 
@@ -5554,11 +5557,10 @@ dependencies = [
 name = "trail-linux-sound"
 version = "0.5.0"
 dependencies = [
- "async-trait",
  "pulseaudio",
  "trail-android-tools",
- "trail-base",
  "trail-logging",
+ "trail-sound-output",
  "trail-test-features",
  "trail-tools",
 ]
@@ -5911,6 +5913,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-sound-output"
+version = "0.5.0"
+dependencies = [
+ "async-trait",
+ "tokio",
+ "trail-android-tools",
+ "trail-base",
+ "trail-logging",
+ "trail-test-features",
+ "trail-tools",
+]
+
+[[package]]
 name = "trail-stream"
 version = "0.5.0"
 dependencies = [
@@ -6048,6 +6063,8 @@ dependencies = [
  "trail-device",
  "uuid",
  "wide",
+ "windows",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
@@ -6106,6 +6123,15 @@ dependencies = [
  "trail-logging",
  "trail-stream",
  "trail-test-features",
+]
+
+[[package]]
+name = "trail-windows"
+version = "0.5.0"
+dependencies = [
+ "tempfile",
+ "trail-test-features",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
