@@ -103,7 +103,8 @@ class AppStore:
     def send(self, ipa, version, build, notes):
         """Uploads the .ipa and takes the build to the group. Safe to run again: done steps are skipped."""
         if self.refuse_if_another_in_review(version, build):
-            print(f"Build {build} of {version} is already in App Store Connect: not uploading it again.")
+            print(f"Build {build} of {version} is already in App Store Connect: not uploading it again. "
+                  "The build there is the one that goes on.")
         else:
             print(f"Uploading {version} ({build})", flush=True)
             # `skip`: an upload Apple already accepted but does not list as a build yet sends nothing.

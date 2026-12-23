@@ -106,13 +106,10 @@ jobs:
       - name: Install XcodeGen
         run: python3 scripts/remote_testflight.py tool xcodegen --dest "$RUNNER_TEMP/xcodegen"
 
-      - name: Install asc
-        if: inputs.mode == 'upload'
-        run: python3 scripts/remote_testflight.py tool asc --dest "$RUNNER_TEMP/asc"
-
       - name: Build, check and, in upload mode, send
         env:
           MODE: ${{ inputs.mode }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           WHAT_TO_TEST: ${{ inputs.what_to_test }}
           TESTFLIGHT_CERTIFICATE: ${{ secrets.TESTFLIGHT_CERTIFICATE }}
           TESTFLIGHT_CERTIFICATE_PASSWORD: ${{ secrets.TESTFLIGHT_CERTIFICATE_PASSWORD }}

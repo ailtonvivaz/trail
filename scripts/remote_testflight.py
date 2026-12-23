@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.request
 import zipfile
 
@@ -178,9 +179,14 @@ class Run:
         if read_only:
             environment["ASC_READ_ONLY"] = "1"
 
+        # Fetched and checked at each use, run by its path: the build in between runs package plugins,
+        # which could replace a binary downloaded earlier.
+        tools = Path(tempfile.mkdtemp(prefix="asc-", dir=self.work))
+        asc = install_tool("asc", tools) / "asc"
+
         def call(arguments):
             what = "asc " + " ".join(part for part in arguments[:3] if not str(part).startswith("-"))
-            result = subprocess.run(["asc", *(str(part) for part in arguments), "--output", "json"],
+            result = subprocess.run([str(asc), *(str(part) for part in arguments), "--output", "json"],
                                     cwd=self.work, env=environment, capture_output=True)
             if result.returncode != 0:
                 detail = redact(result.stderr.decode(errors="replace"), self.private).strip()[-2000:]
@@ -358,9 +364,15 @@ class Run:
     def run_mode(self, mode):
         signed, upload = mode != "unsigned", mode == "upload"
         if signed:
+            if self.in_actions:
+                check_ref(self.environment.get("GITHUB_REF", ""), self.environment.get("DEFAULT_BRANCH", ""))
             missing = missing_secrets(self.environment, self.in_actions, upload)
             if missing:
                 raise Failure("Missing secrets or notes: " + ", ".join(missing) + ".")
+            # App Store Connect refuses emoji in What to Test, and only after the build was processed.
+            if upload and any(unicodedata.category(c) == "So" or ord(c) > 0xFFFF
+                              for c in self.environment["WHAT_TO_TEST"]):
+                raise Failure("What to Test cannot hold emoji or pictographs.")
         version, build = self.version_and_build()
         print(f"Trail Remote {version} ({build}), {mode}", flush=True)
         if upload:
