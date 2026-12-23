@@ -103,10 +103,9 @@ impl MicrophoneSelection {
         }
         match self.source.as_str() {
             "file" => {
-                let absolute = self
-                    .path
-                    .as_deref()
-                    .is_some_and(|path| path.starts_with('/') && !path.contains('\0') && path.len() <= 4096);
+                let absolute = self.path.as_deref().is_some_and(|path| {
+                    std::path::Path::new(path).is_absolute() && !path.contains('\0') && path.len() <= 4096
+                });
                 if !absolute {
                     return Err(invalid("path", "Provide an absolute path to an audio file on the host."));
                 }

@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-/// Whether this host can run the daemon's loopback transport: its state files, locks and signals
-/// exist only on Unix hosts.
+/// Whether this host can run the daemon's loopback transport: this crate has its state files, locks
+/// and signals.
 pub fn daemon_transport_available() -> bool {
-    cfg!(unix)
+    cfg!(any(unix, windows))
 }
 
 /// The operating system's own description of its version, such as `Version 26.3 (Build 25D125)`;
@@ -17,6 +17,16 @@ pub fn operating_system_version_string() -> Option<String> {
         let build = plist_string(&text, "ProductBuildVersion")?;
         return Some(format!("Version {version} (Build {build})"));
     }
+    other_system_version()
+}
+
+#[cfg(windows)]
+fn other_system_version() -> Option<String> {
+    trail_windows::system_version().map(|version| format!("Windows {version}"))
+}
+
+#[cfg(not(windows))]
+fn other_system_version() -> Option<String> {
     let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").ok()?;
     Some(format!("Linux {}", release.trim()))
 }

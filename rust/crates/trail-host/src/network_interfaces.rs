@@ -15,6 +15,9 @@ pub struct InterfaceIpv4Address {
     pub up: bool,
     /// The interface is the loopback one (`IFF_LOOPBACK`).
     pub loopback: bool,
+    /// Whether the interface is Wi-Fi or Ethernet, where the system says so; `None` where only its
+    /// name tells.
+    pub local_network: Option<bool>,
 }
 
 /// Every IPv4 address of every interface, in the order the system lists them. An address without
@@ -34,16 +37,34 @@ pub fn interface_ipv4_addresses() -> io::Result<Vec<InterfaceIpv4Address>> {
                 netmask,
                 up: entry.flags.contains(InterfaceFlags::IFF_UP),
                 loopback: entry.flags.contains(InterfaceFlags::IFF_LOOPBACK),
+                local_network: None,
             })
         })
         .collect())
 }
 
-/// Every IPv4 address of every interface: none on a host whose interfaces this crate does not
-/// read yet.
-#[cfg(not(unix))]
+/// Every IPv4 address of every interface, in the order the system lists them. The interface's name
+/// is the one the person sees, such as `Ethernet`.
+#[cfg(windows)]
 pub fn interface_ipv4_addresses() -> io::Result<Vec<InterfaceIpv4Address>> {
-    Ok(Vec::new())
+    let addresses = trail_windows::interface_addresses()?;
+    Ok(addresses
+        .into_iter()
+        .map(|entry| InterfaceIpv4Address {
+            interface: entry.interface,
+            address: entry.address,
+            netmask: netmask(entry.prefix_length),
+            up: entry.up,
+            loopback: entry.loopback,
+            local_network: Some(entry.local_network),
+        })
+        .collect())
+}
+
+/// The netmask whose first `prefix_length` bits are set.
+#[cfg(windows)]
+fn netmask(prefix_length: u8) -> Ipv4Addr {
+    Ipv4Addr::from(u32::MAX.checked_shl(32 - u32::from(prefix_length.min(32))).unwrap_or(0))
 }
 
 /// The index of the interface named `name`; `0` (any interface) when there is none.
@@ -52,16 +73,23 @@ pub fn interface_index(name: &str) -> u32 {
     nix::net::if_::if_nametoindex(name).unwrap_or(0)
 }
 
-/// The index of the interface named `name`; `0` (any interface) on a host whose interfaces this
-/// crate does not read yet.
-#[cfg(not(unix))]
-pub fn interface_index(_name: &str) -> u32 {
-    0
+/// The index of the interface named `name`; `0` (any interface) when there is none.
+#[cfg(windows)]
+pub fn interface_index(name: &str) -> u32 {
+    let addresses = trail_windows::interface_addresses().unwrap_or_default();
+    addresses.into_iter().find(|entry| entry.interface == name).map_or(0, |entry| entry.index)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_prefix_becomes_its_netmask() {
+        let masks = [0, 8, 24, 32].map(|prefix| netmask(prefix).to_string());
+        assert_eq!(masks, ["0.0.0.0", "255.0.0.0", "255.255.255.0", "255.255.255.255"]);
+    }
 
     #[test]
     fn every_listed_address_has_its_interface_name() {

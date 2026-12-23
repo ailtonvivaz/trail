@@ -4802,6 +4802,7 @@ dependencies = [
  "tokio",
  "trail-logging",
  "trail-test-features",
+ "trail-windows",
  "uuid",
 ]
 
@@ -5934,7 +5935,6 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation",
  "objc2-image-io",
- "objc2-io-surface",
  "objc2-metal",
  "plist",
  "proc-macro2",
@@ -5970,6 +5970,8 @@ dependencies = [
  "trail-base",
  "trail-device",
  "uuid",
+ "windows",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
@@ -6028,6 +6030,15 @@ dependencies = [
  "trail-logging",
  "trail-stream",
  "trail-test-features",
+]
+
+[[package]]
+name = "trail-windows"
+version = "0.4.0"
+dependencies = [
+ "tempfile",
+ "trail-test-features",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

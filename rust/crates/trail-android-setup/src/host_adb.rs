@@ -66,7 +66,7 @@ pub fn host_adb_watch_folders(environment: &HostEnvironment) -> Vec<PathBuf> {
         environment,
     ) {
         Ok(adb) => {
-            let real = std::fs::canonicalize(&adb.executable_path)
+            let real = trail_host::paths::canonicalize(&adb.executable_path)
                 .inspect_err(|error| WATCHER_LOG.debug("adb path not resolved", &[("error", LogValue::error(error))]))
                 .unwrap_or(adb.executable_path);
             folders.extend(real.parent().map(Path::to_path_buf));
@@ -136,7 +136,7 @@ impl AndroidLooseAdbHealth {
 }
 
 fn stamp(executable: &Path) -> Stamp {
-    let path = std::fs::canonicalize(executable)
+    let path = trail_host::paths::canonicalize(executable)
         .inspect_err(|error| LOG.debug("Loose adb path not resolved", &[("error", LogValue::error(error))]))
         .unwrap_or_else(|_| executable.to_path_buf());
     match std::fs::metadata(&path) {

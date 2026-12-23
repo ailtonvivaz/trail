@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
 use trail_android_runner::{
     AndroidRunnerArtifactIdentities, AndroidRunnerArtifactInputs, AndroidRunnerArtifactSource,
     AndroidRunnerArtifactSourceKind,
@@ -92,6 +91,7 @@ impl AndroidEmulatorConfiguration {
     /// Where the screen stream keeps the file the Emulator writes frames into (one per Session
     /// generation, removed at teardown).
     pub fn emulator_frames_directory(&self) -> PathBuf {
+        #[cfg(unix)]
         if cfg!(target_os = "linux") {
             return self.linux_frames_directory(&|key| std::env::var(key).ok());
         }
@@ -102,8 +102,10 @@ impl AndroidEmulatorConfiguration {
     /// `$XDG_RUNTIME_DIR/avd/running` is private to the user and in memory, so frames never reach
     /// the disk; without a runtime directory, the Emulator's own `/tmp/android-$USER`. The name
     /// carries a digest of the data folder: two daemons never share a file.
+    #[cfg(unix)]
     fn linux_frames_directory(&self, environment: &dyn Fn(&str) -> Option<String>) -> PathBuf {
         let value = |key: &str| environment(key).filter(|value| !value.is_empty());
+        use sha2::{Digest as _, Sha256};
         let digest = Sha256::digest(standardized(&self.data_directory).as_os_str().as_encoded_bytes());
         let digest: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
         let place = match value("XDG_RUNTIME_DIR") {
@@ -164,6 +166,7 @@ mod tests {
         assert_eq!(elsewhere.development_source_project(), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn on_linux_frames_live_where_the_emulator_takes_them_apart_for_each_data_folder() {
         let environment = |key: &str| match key {

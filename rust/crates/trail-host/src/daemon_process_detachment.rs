@@ -31,12 +31,14 @@ mod platform {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 mod platform {
-    use crate::{DaemonInfrastructureError, DaemonInfrastructureResult};
+    use crate::DaemonInfrastructureResult;
 
+    /// The client that started this process already gave it a console of its own, without a window
+    /// ([`daemon_command`](crate::process::daemon_command)): closing the client's does not reach it.
     pub(super) fn detach() -> DaemonInfrastructureResult<()> {
-        Err(DaemonInfrastructureError::unsupported_platform("managed_daemon_detach"))
+        Ok(())
     }
 }
 

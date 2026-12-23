@@ -129,7 +129,7 @@ impl TrailRemoteLocalNetwork {
             if !entry.up || entry.loopback {
                 continue;
             }
-            if !Self::is_wifi_or_ethernet(&entry.interface) {
+            if !entry.local_network.unwrap_or_else(|| Self::is_wifi_or_ethernet(&entry.interface)) {
                 continue;
             }
             let address = entry.address.to_string();

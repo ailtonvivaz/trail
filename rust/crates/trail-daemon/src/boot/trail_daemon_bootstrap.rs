@@ -85,7 +85,7 @@ impl TrailDaemonBootstrap {
         if !trail_host::daemon_transport_available() {
             return Err(TrailError::new(
                 TrailErrorCode::HostTransportUnavailable,
-                "The Trail daemon host transport is unavailable on Windows in R1.",
+                "The Trail daemon does not run on this operating system.",
             )
             .into());
         }

@@ -44,6 +44,12 @@ pub fn environment_contains(process_id: u32, entry: &str) -> bool {
     }
 }
 
+/// The process listening on the IPv4 TCP `port` of this computer.
+#[cfg(windows)]
+pub fn listening_process(port: u16) -> std::io::Result<Option<u32>> {
+    trail_windows::listening_process(port)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
     #[error("could not start {program}: {source}")]
@@ -138,6 +144,25 @@ pub fn detached_command(program: &OsStr) -> std::process::Command {
         command.creation_flags(CREATE_NEW_PROCESS_GROUP);
     }
     command
+}
+
+/// Builds the command that starts `traild` for a client, to outlive it. On Windows it gets a console
+/// of its own without a window, which the tools it runs share instead of each opening one, and none
+/// of the client's own input and output. On Unix the daemon leaves the client's session by itself
+/// ([`DaemonProcessDetachment`](crate::DaemonProcessDetachment)), which it could not do already
+/// leading a process group.
+pub fn daemon_command(program: &OsStr) -> std::io::Result<std::process::Command> {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        trail_windows::keep_standard_handles_from_children()?;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    }
+    Ok(command)
 }
 
 /// The executable file name for `base` on this host (`adb` → `adb.exe` on Windows).

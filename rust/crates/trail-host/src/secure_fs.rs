@@ -6,9 +6,8 @@
 //! used. Writes go to a temporary file in the same directory and are renamed into place, so a
 //! reader sees either the old or the new content, never a partial one.
 //!
-//! On Windows the user's profile ACL protects `%LOCALAPPDATA%`; this module creates the files
-//! there with default (owner-inherited) ACLs. Tightening the ACL explicitly is not done yet and
-//! is recorded as a gap of the Windows host.
+//! On Windows the access list says the same: only this user, the system and the administrators,
+//! wherever the data folder is.
 
 use crate::{HostError, Result};
 use std::io::{Read, Write};
@@ -29,6 +28,8 @@ pub fn create_private_directory(path: &Path) -> Result<()> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
             .map_err(|e| HostError::io("restrict directory", path, e))?;
     }
+    #[cfg(windows)]
+    crate::windows_files::make_directory_private(path).map_err(|e| HostError::io("restrict directory", path, e))?;
     Ok(())
 }
 
@@ -73,6 +74,14 @@ pub fn validate_private_directory(path: &Path) -> Result<()> {
             return Err(HostError::Unsafe(format!("{} has unsafe ownership or permissions", path.display())));
         }
     }
+    #[cfg(windows)]
+    {
+        let protection =
+            crate::windows_files::protection_of(path).map_err(|e| HostError::io("inspect directory", path, e))?;
+        if !protection.owned_by_user || !protection.user_only {
+            return Err(HostError::Unsafe(format!("{} has unsafe ownership or permissions", path.display())));
+        }
+    }
     Ok(())
 }
 
@@ -83,17 +92,13 @@ pub fn write_private_file(path: &Path, contents: &[u8]) -> Result<()> {
     let mut suffix = [0u8; 8];
     getrandom::fill(&mut suffix).map_err(|e| HostError::Unsafe(format!("random suffix: {e}")))?;
     let temporary = directory.join(format!(".{file_name}.{}.tmp", crate::token::hex(&suffix)));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    }
     let result = (|| {
-        let mut file = options.open(&temporary).map_err(|e| HostError::io("create state file", &temporary, e))?;
+        let mut file =
+            create_private_file(&temporary).map_err(|e| HostError::io("create state file", &temporary, e))?;
         file.write_all(contents).map_err(|e| HostError::io("write state file", &temporary, e))?;
         file.sync_all().map_err(|e| HostError::io("sync state file", &temporary, e))?;
+        // Windows does not rename a file this process still has open.
+        drop(file);
         std::fs::rename(&temporary, path).map_err(|e| HostError::io("publish state file", path, e))
     })();
     if result.is_err()
@@ -109,7 +114,21 @@ pub fn write_private_file(path: &Path, contents: &[u8]) -> Result<()> {
     sync_directory(directory)
 }
 
-/// Flushes `directory` itself, so a rename or removal inside it survives a crash.
+#[cfg(unix)]
+fn create_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    options.open(path)
+}
+
+#[cfg(windows)]
+fn create_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    trail_windows::create_private_file(path)
+}
+
+/// Flushes `directory` itself, so a rename or removal inside it survives a crash. On Windows the
+/// file system's journal does that.
 fn sync_directory(directory: &Path) -> Result<()> {
     #[cfg(unix)]
     {
@@ -125,14 +144,7 @@ fn sync_directory(directory: &Path) -> Result<()> {
 /// Reads a protected state file, refusing links, foreign owners, loose permissions and files
 /// larger than [`MAXIMUM_STATE_FILE_BYTES`].
 pub fn read_private_file(path: &Path) -> Result<Vec<u8>> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    }
-    let file = options.open(path).map_err(|e| HostError::io("open state file", path, e))?;
+    let file = open_for_reading(path).map_err(|e| HostError::io("open state file", path, e))?;
     let metadata = file.metadata().map_err(|e| HostError::io("inspect state file", path, e))?;
     if !metadata.is_file() || metadata.len() > MAXIMUM_STATE_FILE_BYTES {
         return Err(HostError::Unsafe(format!("{} is not a small regular file", path.display())));
@@ -144,6 +156,13 @@ pub fn read_private_file(path: &Path) -> Result<Vec<u8>> {
             return Err(HostError::Unsafe(format!("{} has unsafe ownership or permissions", path.display())));
         }
     }
+    #[cfg(windows)]
+    {
+        let protection = trail_windows::protection(&file).map_err(|e| HostError::io("inspect state file", path, e))?;
+        if !protection.owned_by_user || !protection.user_only {
+            return Err(HostError::Unsafe(format!("{} has unsafe ownership or permissions", path.display())));
+        }
+    }
     let mut contents = Vec::with_capacity(metadata.len() as usize);
     file.take(MAXIMUM_STATE_FILE_BYTES + 1)
         .read_to_end(&mut contents)
@@ -152,6 +171,17 @@ pub fn read_private_file(path: &Path) -> Result<Vec<u8>> {
         return Err(HostError::Unsafe(format!("{} grew past the size limit", path.display())));
     }
     Ok(contents)
+}
+
+#[cfg(unix)]
+fn open_for_reading(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)
+}
+
+#[cfg(windows)]
+fn open_for_reading(path: &Path) -> std::io::Result<std::fs::File> {
+    crate::windows_files::open_for_reading(path)
 }
 
 /// Removes `path`; a file that is already gone is not an error.

@@ -2,8 +2,8 @@
 //!
 //! A client trusts the registry only while the process that wrote it is still the same process:
 //! a PID alone can be reused. The start identity pairs the PID with the process start time in a
-//! host-specific format (`darwin:<pid>:<sec>:<usec>`, `linux:<pid>:<ticks>`); another host has
-//! none, so its identities are never proven. The build identity tells which `traild` build is running,
+//! host-specific format (`darwin:<pid>:<sec>:<usec>`, `linux:<pid>:<ticks>`,
+//! `windows:<pid>:<filetime>`); another host has none, so its identities are never proven. The build identity tells which `traild` build is running,
 //! so a client from one build does not quietly use a daemon from another: it is the executable's
 //! Mach-O `LC_UUID` (`uuid:<32 hex>`), or its size and modification time where there is none.
 

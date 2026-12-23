@@ -12,15 +12,18 @@ pub enum DaemonProcessStartIdentitySource {
     Darwin,
     /// `linux:<pid>:<start ticks>`.
     Linux,
+    /// `windows:<pid>:<start, in 100 ns intervals since 1601-01-01>`.
+    Windows,
 }
 
 impl DaemonProcessStartIdentitySource {
-    pub const ALL: [Self; 2] = [Self::Darwin, Self::Linux];
+    pub const ALL: [Self; 3] = [Self::Darwin, Self::Linux, Self::Windows];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Darwin => "darwin",
             Self::Linux => "linux",
+            Self::Windows => "windows",
         }
     }
 
@@ -46,7 +49,7 @@ impl DaemonProcessStartIdentity {
         let source = DaemonProcessStartIdentitySource::from_raw(components[0]).ok_or_else(invalid)?;
         let expected = match source {
             DaemonProcessStartIdentitySource::Darwin => 4,
-            DaemonProcessStartIdentitySource::Linux => 3,
+            DaemonProcessStartIdentitySource::Linux | DaemonProcessStartIdentitySource::Windows => 3,
         };
         if components.len() != expected {
             return Err(invalid());
@@ -64,9 +67,9 @@ impl DaemonProcessStartIdentity {
                 }
                 format!("darwin:{process_id}:{seconds}:{microseconds}")
             }
-            DaemonProcessStartIdentitySource::Linux => {
-                let ticks: u64 = components[2].parse().map_err(|_| invalid())?;
-                format!("linux:{process_id}:{ticks}")
+            DaemonProcessStartIdentitySource::Linux | DaemonProcessStartIdentitySource::Windows => {
+                let started: u64 = components[2].parse().map_err(|_| invalid())?;
+                format!("{}:{process_id}:{started}", source.as_str())
             }
         };
         if raw_value != canonical {
@@ -87,6 +90,14 @@ impl DaemonProcessStartIdentity {
         Self {
             raw_value: format!("linux:{process_id}:{start_ticks}"),
             source: DaemonProcessStartIdentitySource::Linux,
+            process_id,
+        }
+    }
+
+    pub fn windows(process_id: i32, start_time: u64) -> Self {
+        Self {
+            raw_value: format!("windows:{process_id}:{start_time}"),
+            source: DaemonProcessStartIdentitySource::Windows,
             process_id,
         }
     }
@@ -117,7 +128,8 @@ pub trait DaemonProcessIdentityReading: Send + Sync {
     fn lookup(&self, process_id: i32) -> DaemonInfrastructureResult<DaemonProcessIdentityLookup>;
 }
 
-/// The system's own record of a process: the BSD info on macOS, `/proc/<pid>/stat` on Linux.
+/// The system's own record of a process: the BSD info on macOS, `/proc/<pid>/stat` on Linux, its
+/// times on Windows.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemDaemonProcessIdentityReader;
 
@@ -226,7 +238,30 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+mod platform {
+    use super::{DaemonProcessIdentityLookup, DaemonProcessStartIdentity};
+    use crate::{DaemonInfrastructureError, DaemonInfrastructureResult};
+
+    pub(super) fn lookup(process_id: i32) -> DaemonInfrastructureResult<DaemonProcessIdentityLookup> {
+        match trail_windows::process_start_time(process_id.unsigned_abs()) {
+            Ok(Some(started)) => {
+                Ok(DaemonProcessIdentityLookup::Running(DaemonProcessStartIdentity::windows(process_id, started)))
+            }
+            Ok(None) => Ok(DaemonProcessIdentityLookup::NotRunning),
+            Err(error) => Err(DaemonInfrastructureError::ProcessIdentityUnavailable {
+                process_id,
+                reason: format!("process_times_unreadable_{error}"),
+            }),
+        }
+    }
+
+    pub(super) fn exists(process_id: i32) -> bool {
+        trail_windows::process_exists(process_id.unsigned_abs())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 mod platform {
     use super::DaemonProcessIdentityLookup;
     use crate::{DaemonInfrastructureError, DaemonInfrastructureResult};
@@ -252,6 +287,8 @@ mod tests {
         let linux = DaemonProcessStartIdentity::new("linux:42:987654").unwrap();
         assert_eq!(linux.source, DaemonProcessStartIdentitySource::Linux);
         assert_eq!(linux, DaemonProcessStartIdentity::linux(42, 987_654));
+        let windows = DaemonProcessStartIdentity::new("windows:42:134100000000000000").unwrap();
+        assert_eq!(windows, DaemonProcessStartIdentity::windows(42, 134_100_000_000_000_000));
     }
 
     #[test]
@@ -265,7 +302,8 @@ mod tests {
             "darwin:42:1:1000000",
             "linux:42",
             "linux:42:1:2",
-            "windows:42:1",
+            "windows:42",
+            "plan9:42:1",
             "darwin:x:1:2",
         ] {
             assert_eq!(DaemonProcessStartIdentity::new(raw), Err(invalid.clone()), "{raw}");
@@ -284,7 +322,7 @@ mod tests {
         assert!(serde_json::from_str::<DaemonProcessStartIdentity>("\"linux:03:4\"").is_err());
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     #[test]
     fn this_process_proves_its_own_identity() {
         let reader = SystemDaemonProcessIdentityReader;

@@ -8,7 +8,7 @@ use std::time::SystemTime;
 /// The identity of the entry at a path, as the file system records it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileIdentity {
-    /// The device the entry lives on (`st_dev`).
+    /// The device the entry lives on (`st_dev`; the volume's serial number on Windows).
     pub volume: u64,
     pub inode: u64,
     pub is_directory: bool,
@@ -22,8 +22,7 @@ pub struct FileIdentity {
     pub modified: Option<SystemTime>,
 }
 
-/// The identity of the entry at `path`; a link is described, not followed. Fails `Unsupported` on
-/// a host whose file system has no inodes to read.
+/// The identity of the entry at `path`; a link is described, not followed.
 pub fn file_identity(path: &Path) -> io::Result<FileIdentity> {
     platform::read(path)
 }
@@ -52,15 +51,32 @@ mod platform {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 mod platform {
     use std::io;
     use std::path::Path;
 
     use super::FileIdentity;
 
-    pub(super) fn read(_: &Path) -> io::Result<FileIdentity> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "file identities are not available on this host"))
+    /// From 1601-01-01, where Windows counts from, to 1970-01-01, in 100 ns intervals.
+    const UNIX_EPOCH: i64 = 116_444_736_000_000_000;
+    const INTERVALS_PER_SECOND: i64 = 10_000_000;
+
+    pub(super) fn read(path: &Path) -> io::Result<FileIdentity> {
+        let metadata = std::fs::symlink_metadata(path)?;
+        let entry = trail_windows::entry_identity(path)?;
+        let changed = entry.changed - UNIX_EPOCH;
+        Ok(FileIdentity {
+            volume: entry.volume,
+            inode: entry.index,
+            is_directory: metadata.file_type().is_dir(),
+            is_file: metadata.file_type().is_file(),
+            length: metadata.len(),
+            created: metadata.created().ok(),
+            changed_seconds: changed.div_euclid(INTERVALS_PER_SECOND),
+            changed_nanoseconds: changed.rem_euclid(INTERVALS_PER_SECOND) * 100,
+            modified: metadata.modified().ok(),
+        })
     }
 }
 

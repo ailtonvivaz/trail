@@ -41,18 +41,12 @@ mod remote_pairing {
             request.confirmation_code,
             RemotePairingCoordinator::confirmation_code(&session.secret, &key.subject_public_key_info())
         );
-        let pending: Vec<String> = coordinator.pending_requests(now).into_iter().map(|request| request.request_id).collect();
+        let pending: Vec<String> =
+            coordinator.pending_requests(now).into_iter().map(|request| request.request_id).collect();
         assert_eq!(pending, vec![request.request_id.clone()]);
         // One device per window.
-        let second = coordinator.submit(
-            &session.session_id,
-            &session.secret,
-            "Other",
-            "x",
-            &signing_request(),
-            None,
-            now,
-        );
+        let second =
+            coordinator.submit(&session.session_id, &session.secret, "Other", "x", &signing_request(), None, now);
         assert!(second.is_err());
     }
 
@@ -68,7 +62,8 @@ mod remote_pairing {
         let coordinator = RemotePairingCoordinator::new();
         let now = SystemTime::now();
         let session = coordinator.start_session(RemotePairingSecretKind::Qr, now).unwrap();
-        let refused = coordinator.submit(&session.session_id, &session.secret, "\u{1B}", "x", &signing_request(), None, now);
+        let refused =
+            coordinator.submit(&session.session_id, &session.secret, "\u{1B}", "x", &signing_request(), None, now);
         assert!(refused.is_err());
         let request = coordinator
             .submit(
@@ -103,7 +98,9 @@ mod remote_pairing {
         let start = SystemTime::now();
         let session = coordinator.start_session(RemotePairingSecretKind::Qr, start).unwrap();
         let late = adding(start, RemotePairingCoordinator::SESSION_LIFETIME + 1.0);
-        assert!(coordinator.submit(&session.session_id, &session.secret, "a", "b", &signing_request(), None, late).is_err());
+        assert!(
+            coordinator.submit(&session.session_id, &session.secret, "a", "b", &signing_request(), None, late).is_err()
+        );
     }
 
     #[tokio::test]

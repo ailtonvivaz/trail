@@ -28,7 +28,7 @@ RUST = os.path.join(ROOT, "rust")
 LOCK = os.path.join(RUST, "Cargo.lock")
 OUTPUT = os.path.join(RUST, "THIRD_PARTY_LICENSES.txt")
 BINARIES = ("trail-daemon", "trail-cli")
-TARGETS = {"Linux": "x86_64-unknown-linux-gnu", "macOS": "aarch64-apple-darwin"}
+TARGETS = {"Linux": "x86_64-unknown-linux-gnu", "macOS": "aarch64-apple-darwin", "Windows": "x86_64-pc-windows-msvc"}
 
 BANNER = "=" * 100
 RULE = "-" * 100
@@ -278,7 +278,7 @@ def lock_is_current(output=OUTPUT, lock_path=LOCK):
 
 
 def cargo(*arguments):
-    return subprocess.run(["cargo", *arguments], cwd=RUST, check=True, stdout=subprocess.PIPE, text=True).stdout
+    return subprocess.run(["cargo", *arguments], cwd=RUST, check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
 
 
 def read_crates():

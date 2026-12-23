@@ -55,7 +55,7 @@ pub(crate) fn standardized(path: &Path) -> PathBuf {
 
 /// `path` with every link resolved, or as it is when it does not exist.
 pub(crate) fn resolving_links(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|error| {
+    trail_host::paths::canonicalize(path).unwrap_or_else(|error| {
         trail_android::log::DEVICE.debug(
             "Path links not resolved, using the path as it is",
             &[("error", trail_logging::LogValue::error(&error))],

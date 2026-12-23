@@ -191,10 +191,28 @@ pub fn development_key(executable: &Path) -> String {
     format!("{hash:016x}")
 }
 
+/// [`std::fs::canonicalize`], in the form every program takes. Windows answers with a verbatim path
+/// (`\\?\C:\…`), which many programs do not open: it loses that prefix when the plain path is short
+/// enough to name the same file.
+pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    let resolved = std::fs::canonicalize(path)?;
+    #[cfg(windows)]
+    {
+        /// The longest path Windows takes without the prefix, its NUL included.
+        const MAX_PATH: usize = 260;
+        let plain = resolved.to_str().and_then(|text| text.strip_prefix(r"\\?\"));
+        // `\\?\UNC\…` names a network folder and has no drive letter.
+        if let Some(plain) = plain.filter(|text| text.as_bytes().get(1) == Some(&b':') && text.len() < MAX_PATH) {
+            return Ok(PathBuf::from(plain));
+        }
+    }
+    Ok(resolved)
+}
+
 /// `path` with its links resolved and made absolute. On macOS a resolved path under `/private`
 /// drops that prefix when the shorter path names the same existing file (`/tmp`, `/var`).
 pub fn resolving_symlinks(path: &Path) -> PathBuf {
-    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| standardized(path));
+    let resolved = canonicalize(path).unwrap_or_else(|_| standardized(path));
     if cfg!(target_os = "macos")
         && let Ok(rest) = resolved.strip_prefix("/private")
     {
@@ -241,6 +259,11 @@ pub fn user_home() -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    /// `path` as this host makes it absolute: a Windows path starts at a drive.
+    fn absolute(path: &str) -> PathBuf {
+        std::path::absolute(path).unwrap()
+    }
+
     #[test]
     fn the_owners_folder_sits_beside_the_release_folder_unless_overridden() {
         let env = |_: &str| None;
@@ -249,7 +272,7 @@ mod tests {
             assert_eq!(owners, PathBuf::from("/Users/dev/Library/Application Support/Trail-devices"));
         }
         let env = |k: &str| (k == DEVICE_OWNERS_ENVIRONMENT_KEY).then(|| "/tmp/owners/../shared".to_string());
-        assert_eq!(device_owners_directory(&env, Path::new("/Users/dev")), PathBuf::from("/tmp/shared"));
+        assert_eq!(device_owners_directory(&env, Path::new("/Users/dev")), absolute("/tmp/shared"));
     }
 
     #[test]
@@ -266,7 +289,7 @@ mod tests {
     #[test]
     fn trail_home_wins() {
         let env = |k: &str| (k == HOME_ENVIRONMENT_KEY).then(|| "/tmp/x".to_string());
-        assert_eq!(resolve_data_home(&env, Path::new("/Users/dev"), None, true), PathBuf::from("/tmp/x"));
+        assert_eq!(resolve_data_home(&env, Path::new("/Users/dev"), None, true), absolute("/tmp/x"));
     }
 
     #[test]
@@ -283,10 +306,10 @@ mod tests {
 
     #[test]
     fn fnv_matches_the_reference_value() {
-        // FNV-1a 64 of "/nonexistent/build", computed independently.
+        // FNV-1a 64 of the folder's path, computed independently.
         let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
-        for b in b"/nonexistent/build" {
-            hash ^= u64::from(*b);
+        for b in absolute("/nonexistent/build").to_string_lossy().bytes() {
+            hash ^= u64::from(b);
             hash = hash.wrapping_mul(0x100_0000_01B3);
         }
         assert_eq!(development_key(Path::new("/nonexistent/build/traild")), format!("{hash:016x}"));

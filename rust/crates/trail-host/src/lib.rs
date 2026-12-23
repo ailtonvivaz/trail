@@ -25,6 +25,8 @@ pub mod secure_fs;
 pub mod shutdown;
 pub mod token;
 pub mod user_files;
+#[cfg(windows)]
+mod windows_files;
 
 pub use daemon_infrastructure_error::*;
 pub use daemon_interprocess_lock::*;

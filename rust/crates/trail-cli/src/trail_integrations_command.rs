@@ -74,7 +74,7 @@ fn trail_executable_ensuring_link() -> TrailStableExecutable {
     let link = TrailCommandLink::current();
     let invoked = std::env::current_exe().ok();
     let current = invoked.as_deref().map(|path| {
-        std::fs::canonicalize(path).unwrap_or_else(|error| {
+        trail_host::paths::canonicalize(path).unwrap_or_else(|error| {
             LOG.debug("The running executable was not resolved.", &[("error", LogValue::private(&error))]);
             path.to_path_buf()
         })

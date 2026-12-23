@@ -132,9 +132,8 @@ impl DevicePose {
 }
 
 pub(crate) fn fold_state_text(state: &DeviceFoldState) -> String {
-    let hinge = state
-        .hinge_angle_degrees
-        .map_or_else(|| "Hinge: no reading".to_owned(), |angle| format!("Hinge: {angle:.1}°"));
+    let hinge =
+        state.hinge_angle_degrees.map_or_else(|| "Hinge: no reading".to_owned(), |angle| format!("Hinge: {angle:.1}°"));
     let poses: Vec<&str> = state.supported_poses.iter().map(|pose| pose.as_str()).collect();
     [
         format!("Posture: {}", state.posture.as_str()),
@@ -187,7 +186,8 @@ impl TrailRun for FoldSetCommand {
             let target = fold_target(self.posture, self.pose, self.angle)?;
             let selected = select_device(self.device.as_deref(), environment)?;
             let pose = self.pose.map(|pose| pose.model().as_str());
-            let stage = pose.map_or_else(|| "Moving the hinge…".to_owned(), |pose| format!("Moving to the {pose} pose…"));
+            let stage =
+                pose.map_or_else(|| "Moving the hinge…".to_owned(), |pose| format!("Moving to the {pose} pose…"));
             let orientation = self.orientation.map(HoldOrientation::physical);
             let result = with_progress(
                 environment,

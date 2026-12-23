@@ -205,10 +205,10 @@ impl<R: CommandRunner> AndroidADBServerSteward<R> {
     }
 }
 
-/// The real processes: `lsof` (`/proc` on Linux) for the listener on 5037, the host's process
-/// identity for start times.
+/// The real processes: `lsof` (`/proc` on Linux, the system's table on Windows) for the listener on
+/// 5037, the host's process identity for start times.
 pub struct SystemProcessInspector<R> {
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    #[cfg_attr(any(target_os = "linux", windows), allow(dead_code))]
     executor: R,
 }
 
@@ -267,7 +267,18 @@ impl<R: CommandRunner> AndroidProcessInspecting for SystemProcessInspector<R> {
         })
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    async fn listening_adb_server_pid(&self) -> Option<i32> {
+        match trail_host::process::listening_process(5_037) {
+            Ok(process) => process.and_then(|process| i32::try_from(process).ok()),
+            Err(error) => {
+                LOG.debug("The adb server port could not be read", &[("error", LogValue::error(&error))]);
+                None
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     async fn listening_adb_server_pid(&self) -> Option<i32> {
         let command = AndroidCommand::new("/usr/sbin/lsof", ["-nP", "-iTCP:5037", "-sTCP:LISTEN", "-t"]);
         match self.executor.run(command, Duration::from_secs(5)).await {
