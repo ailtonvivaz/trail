@@ -19,8 +19,8 @@ struct TrailMCPWaitForChangeToolTests {
         #expect(definition.tool.name == "wait_for_state_change")
         #expect(input["additionalProperties"] == false)
         #expect(topics == [
-            "devices", "sessions", "applicationContext", "permissions", "camera", "microphone", "locationTrip", "locationTripPath",
-            "deviceDrivers",
+            "devices", "sessions", "applicationContext", "permissions", "camera", "microphone", "soundOutput", "locationTrip",
+            "locationTripPath", "deviceDrivers",
             "screenReader", "screenReaderCursor", "networkCondition", "hostCameras", "screenGeometry", "location", "locationPlaces",
             "deepLinks", "microphonePresets", "appDataSources", "appDataContent", "appDataTable", "perception", "accessibilityTree",
             "screenGate", "fold", "performance", "simulatorServices", "accessibilitySettings", "reactNative",

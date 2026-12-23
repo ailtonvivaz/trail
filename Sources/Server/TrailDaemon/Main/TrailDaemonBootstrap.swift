@@ -197,6 +197,7 @@ public enum TrailDaemonBootstrap {
             systemAudio: systemAudio,
             microphoneProvider: platform.microphoneProvider,
             microphoneDriver: platform.microphoneDriver,
+            soundOutputs: platform.soundOutputs,
             simulatorProfileStore: platform.simulatorProfileStore,
             simulatorProfileOperations: platform.simulatorProfileOperations,
             platformSetupProviders: platform.platformSetupProviders,
@@ -342,6 +343,7 @@ public enum TrailDaemonBootstrap {
         let toolProviders: [any ToolProvider]
         var microphoneProvider: (any MicrophoneProvider)?
         var microphoneDriver: (any DaemonMicrophoneDriverControlling)?
+        var soundOutputs = DaemonSoundOutputs()
         /// Work a previous daemon left unfinished on a device, undone before this one serves.
         var recoverPendingWork: @Sendable () async -> Void = {}
         /// How Trail runs Simulators: the config everyone shares, and the platform that applies it.
@@ -397,6 +399,13 @@ public enum TrailDaemonBootstrap {
         adbInUseByAnotherTrail: @escaping @Sendable () async -> Bool
     ) -> PlatformComposition {
         let androidRoot = configuration.runnerAndroidSourceDirectory
+        // Trail plays the sound of the emulators it starts, where the person chose; only this daemon's own.
+        #if os(macOS)
+        let soundOwner = configuration.dataDirectory.standardizedFileURL.path
+        let emulatorLauncher: (any AndroidEmulatorLaunching)? = LocalAndroidEmulatorLauncher(soundOwner: soundOwner)
+        #else
+        let emulatorLauncher: (any AndroidEmulatorLaunching)? = nil
+        #endif
         let androidAdapter = AndroidEmulatorAdapter(
             configuration: AndroidEmulatorConfiguration(
                 dataDirectory: configuration.dataDirectory,
@@ -404,6 +413,7 @@ public enum TrailDaemonBootstrap {
                 packagedArtifactDirectory: androidRoot
                     .appendingPathComponent("Artifacts", isDirectory: true)
             ),
+            emulatorLauncher: emulatorLauncher,
             // The same adb tracking that feeds the device catalog: start and restart waits follow
             // the device list instead of reading it on a beat.
             deviceChanges: {
@@ -564,6 +574,17 @@ public enum TrailDaemonBootstrap {
                     .appendingPathComponent("microphone-driver", isDirectory: true),
                 commandExecutor: commandExecutor
             )),
+            soundOutputs: DaemonSoundOutputs(
+                provider: SoundOutputProviders(providers: [
+                    .iOSSimulator: IOSSimulatorSoundOutputProvider(),
+                    .androidEmulator: AndroidEmulatorSoundOutputProvider(
+                        owner: soundOwner, player: { HostSoundPlayer(output: $0) }
+                    ),
+                ]),
+                host: .mac(excluding: [
+                    TrailMicrophoneDriver.deviceUID, TrailMicrophoneDriver.feedUID, TrailMicrophoneDriver.silentUID,
+                ])
+            ),
             recoverPendingWork: { await iosAdapter.recoverPendingSlimBoots() },
             simulatorProfileStore: profileStore,
             simulatorProfileOperations: iosAdapter,

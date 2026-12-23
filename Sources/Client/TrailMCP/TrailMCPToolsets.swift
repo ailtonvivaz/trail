@@ -66,7 +66,7 @@ extension TrailToolset {
         case .screenReader:
             "screen reader: read and drive VoiceOver/TalkBack"
         case .locationCamera:
-            "simulated location, place search, trips, saved places, camera and microphone sources"
+            "simulated location, place search, trips, saved places, camera and microphone sources, sound output"
         case .network:
             "proxy, traffic, flows, network conditions, network sharing, React Native"
         case .logs:
@@ -132,6 +132,7 @@ extension TrailToolset {
                 "control_location_trip",
                 "get_camera", "set_camera_source", "reset_camera_runtime", "confirm_camera_active",
                 "get_microphone", "set_microphone",
+                "get_sound_output", "set_sound_output",
                 "list_microphone_presets", "save_microphone_preset", "delete_microphone_preset",
             ]
         case .network:

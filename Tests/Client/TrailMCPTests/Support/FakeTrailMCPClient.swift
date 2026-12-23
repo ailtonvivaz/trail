@@ -558,6 +558,12 @@ actor FakeTrailMCPClient: TrailMCPClient {
                 async throws -> NetworkFlowQueryResult = { _, _, _, _, _, _ in
                     throw FakeTrailMCPClientError.unimplemented
                 }
+        var soundOutput: @Sendable (String) async throws -> SoundOutputState = { _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
+        var changeSoundOutput: @Sendable (String, SoundOutputChange) async throws -> SoundOutputState = { _, _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
         var microphone: @Sendable (String) async throws -> MicrophoneState = { _ in
             throw FakeTrailMCPClientError.unimplemented
         }
@@ -840,6 +846,8 @@ actor FakeTrailMCPClient: TrailMCPClient {
             limit: Int,
             filter: NetworkFlowQueryFilter
         )
+        case soundOutput(deviceID: String)
+        case changeSoundOutput(deviceID: String, change: SoundOutputChange)
         case microphone(deviceID: String)
         case setMicrophone(deviceID: String, selection: MicrophoneSelection)
         case microphonePresets(applicationID: String)
@@ -1818,6 +1826,16 @@ actor FakeTrailMCPClient: TrailMCPClient {
         return try await handlers.queryNetworkFlows(
             deviceID, trafficID, operation, flowID, limit, filter
         )
+    }
+
+    func soundOutput(deviceID: String) async throws -> SoundOutputState {
+        invocations.append(.soundOutput(deviceID: deviceID))
+        return try await handlers.soundOutput(deviceID)
+    }
+
+    func changeSoundOutput(_ change: SoundOutputChange, deviceID: String) async throws -> SoundOutputState {
+        invocations.append(.changeSoundOutput(deviceID: deviceID, change: change))
+        return try await handlers.changeSoundOutput(deviceID, change)
     }
 
     func microphone(deviceID: String) async throws -> MicrophoneState {

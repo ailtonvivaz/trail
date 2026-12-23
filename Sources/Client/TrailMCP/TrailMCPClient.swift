@@ -122,6 +122,9 @@ protocol TrailMCPClient: Sendable {
     func observeMicrophonePresets(
         applicationID: String
     ) -> AsyncThrowingStream<TrailObserved<MicrophonePresetCollection>, any Error>
+
+    /// Where one device plays on the Mac (`soundOutput` topic).
+    func observeSoundOutput(deviceID: String) -> AsyncThrowingStream<TrailObserved<SoundOutputState>, any Error>
     /// One application's saved Deep Links (`deepLinks` topic).
     func observeDeepLinks(
         applicationID: String
@@ -631,6 +634,8 @@ protocol TrailMCPClient: Sendable {
         deviceID: String,
         applicationID: String
     ) async throws -> ApplicationIconResult
+    func soundOutput(deviceID: String) async throws -> SoundOutputState
+    func changeSoundOutput(_ change: SoundOutputChange, deviceID: String) async throws -> SoundOutputState
     func microphonePresets(applicationID: String) async throws -> MicrophonePresetCollection
     func saveMicrophonePreset(_ preset: MicrophonePreset) async throws -> MicrophonePresetCollection
     func deleteMicrophonePreset(id: String, applicationID: String) async throws -> MicrophonePresetCollection
@@ -865,6 +870,10 @@ extension TrailMCPClient {
     }
 
     func observeLocationPlaces() -> AsyncThrowingStream<TrailObserved<LocationPlacesSnapshot>, any Error> {
+        Self.unavailableObservation()
+    }
+
+    func observeSoundOutput(deviceID _: String) -> AsyncThrowingStream<TrailObserved<SoundOutputState>, any Error> {
         Self.unavailableObservation()
     }
 
@@ -1186,6 +1195,10 @@ extension TrailClient: TrailMCPClient {
         deviceID: String
     ) -> AsyncThrowingStream<TrailObserved<TrailObservedReading<CameraRuntimeHealthResult>>, any Error> {
         observe(TrailObservationTopic<TrailObservedReading<CameraRuntimeHealthResult>>.camera(deviceID: deviceID))
+    }
+
+    func observeSoundOutput(deviceID: String) -> AsyncThrowingStream<TrailObserved<SoundOutputState>, any Error> {
+        observe(TrailObservationTopic<SoundOutputState>.soundOutput(deviceID: deviceID))
     }
 
     func observeMicrophone(

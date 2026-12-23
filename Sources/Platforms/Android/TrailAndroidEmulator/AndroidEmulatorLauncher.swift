@@ -32,9 +32,13 @@ public final class LocalAndroidEmulatorLauncher: AndroidEmulatorLaunching, @unch
     private var running: [UUID: Process] = [:]
     private var processIdentifiers: [String: Int32] = [:]
     private let avdHome: URL
+    private let soundOwner: String?
 
-    public init(avdHome: URL = AndroidAVDHome.directory()) {
+    /// `soundOwner` names the Trail that plays the sound of the Emulators it starts
+    /// (`AndroidEmulatorHostSound`); nil lets each Emulator play its own.
+    public init(avdHome: URL = AndroidAVDHome.directory(), soundOwner: String? = nil) {
         self.avdHome = avdHome
+        self.soundOwner = soundOwner
     }
 
     @discardableResult
@@ -59,6 +63,9 @@ public final class LocalAndroidEmulatorLauncher: AndroidEmulatorLaunching, @unch
             grpcPort: AndroidEmulatorLaunchArguments.freeLoopbackPort(),
             bootMode: bootMode
         )
+        if let soundOwner {
+            process.environment = AndroidEmulatorHostSound.environment(owner: soundOwner)
+        }
         process.standardInput = FileHandle.nullDevice
         // The Emulator says whether it restored the snapshot on its own output; a file beside the
         // AVD keeps that for `restoredSnapshot` (no log file: the output is dropped).
@@ -142,8 +149,8 @@ enum AndroidEmulatorLaunchArguments {
     /// `-camera-back virtualscene`: the back camera renders the AVD environment scene, which
     /// Trail switches live over gRPC (`AndroidEmulatorCameraScene`); no source needs a reboot.
     ///
-    /// Audio stays on: the device's sound plays on the Mac, so TalkBack's speech
-    /// is heard (`-no-audio` left only the text). Input stays off: without `-allow-host-audio` the
+    /// Audio stays on (`-no-audio` would leave `streamAudio` with nothing to send); who plays it on
+    /// the Mac is decided by `AndroidEmulatorHostSound`. Input stays off: without `-allow-host-audio` the
     /// Emulator zeroes the Mac's microphone.
     ///
     /// `-grpc <port> -grpc-use-token`: the Emulator mints a token and writes it, with the port,

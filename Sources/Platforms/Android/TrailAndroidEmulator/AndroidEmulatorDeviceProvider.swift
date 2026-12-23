@@ -56,6 +56,7 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
         overrides: AndroidHostToolOverrides = AndroidHostToolOverrides(),
         environment: AndroidHostEnvironment = .process,
         sessionConnections: AndroidEmulatorSessionConnections = .process,
+        emulatorLauncher: (any AndroidEmulatorLaunching)? = nil,
         deviceChanges: AndroidDeviceListChanges? = nil,
         clock: any RuntimeClock = ContinuousRuntimeClock()
     ) {
@@ -77,6 +78,7 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
                 ),
                 sessionOpener: AndroidRunnerSessionOpener(clock: clock),
                 screenshotCapturer: AndroidScreenshotCapturer(),
+                emulatorLauncher: emulatorLauncher,
                 sessionConnections: sessionConnections,
                 clock: clock
             )

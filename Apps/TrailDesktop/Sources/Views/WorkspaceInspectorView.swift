@@ -173,6 +173,8 @@ struct WorkspaceInspectorView: View {
             regional: workspace.regional,
             toolAvailability: workspace.toolAvailability,
             rotationLock: workspace.rotationLock,
+            sound: workspace.soundOutput,
+            installSoundDriver: { state.offerSoundDriver() },
             pairing: state.pairing,
             showsVolatile: showsVolatile,
             forget: device.canForget ? { state.requestForgetDevice(device.id, from: .inspector) } : nil,

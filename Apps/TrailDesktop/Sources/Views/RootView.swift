@@ -34,6 +34,11 @@ struct RootView: View {
                 AndroidWifiPairingSheet(controller: state.pairing)
             }
             .errorAlert(error: state.presentedError) { state.presentedError = nil }
+            .microphoneDriverConfirmation(
+                Bindable(state).soundDriverChange, simulators: state.microphoneDriver.openSimulatorNames
+            ) { change, restart in
+                state.microphoneDriver.perform(change, restartSimulators: restart) { state.presentedError = $0 }
+            }
     }
 
     /// The device's name, else the app's: a `Text`, so the fallback stays a localized key.

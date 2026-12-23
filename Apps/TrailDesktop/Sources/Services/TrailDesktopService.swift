@@ -117,6 +117,7 @@ protocol DesktopServicing:
     DesktopSimulatorServicesServicing,
     DesktopRegionalServicing,
     RotationLockServicing,
+    SoundOutputServicing,
     DesktopCrashesServicing,
     DesktopApplicationInventoryServicing,
     DesktopScreenReaderServicing,

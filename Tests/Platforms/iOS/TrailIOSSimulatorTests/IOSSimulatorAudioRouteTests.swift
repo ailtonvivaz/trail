@@ -123,20 +123,29 @@ struct IOSSimulatorAudioRouteTests {
             #expect(!port.observing)
         }
 
-        @Test("The native reply cannot substitute for reading back both scopes", arguments: [
-            FakeAudioPort.Reply.ignored, .changedOutput,
-        ])
-        func mismatch(_ reply: FakeAudioPort.Reply) async throws {
+        @Test("The native reply cannot substitute for reading back the input")
+        func mismatch() async throws {
             let port = FakeAudioPort()
-            port.next = reply
+            port.next = .ignored
             let route = IOSSimulatorAudioRoute { port }
 
             let error = await #expect(throws: TrailError.self) { try await route.selectHost() }
             #expect(error?.code == .deviceChanged)
             #expect(port.writes == [systemInput])
-            let restored = try await route.restore()
-            #expect(restored == (reply == .changedOutput))
-            #expect(port.writes == (restored ? [systemInput, "input-a"] : [systemInput]))
+            #expect(try await !route.restore())
+            #expect(port.writes == [systemInput])
+        }
+
+        @Test("The output may be routed while the input changes")
+        func outputChangesToo() async throws {
+            let port = FakeAudioPort()
+            port.next = .changedOutput
+            let route = IOSSimulatorAudioRoute { port }
+
+            _ = try await route.selectHost()
+            #expect(port.read().input == systemInput)
+            #expect(try await route.restore())
+            #expect(port.writes == [systemInput, "input-a"])
         }
 
         @Test("A missing reply respects cancellation and the deadline", arguments: [false, true])

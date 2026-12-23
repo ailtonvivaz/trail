@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -1988,6 +1988,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MicrophoneState"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/device-sound-outputs:
+    post:
+      operationId: getSoundOutput
+      description: >-
+        Reads where a simulator or emulator plays its sound on the Mac, and why it is silent when it is.
+        Needs no Session and never asks for a permission.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SoundOutputRequest"
+      responses:
+        "200":
+          description: The sound output now.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SoundOutputState"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/device-sound-output-changes:
+    post:
+      operationId: setSoundOutput
+      description: >-
+        Changes a device's sound output: exactly one of `output`, `muted` and `muteForAgents`. `output` and
+        `muteForAgents` are the person's choices and outlive the daemon; an agent's request for them is forbidden.
+        `muted` while an agent uses a device that agents mute lasts until that agent finishes; otherwise it is the person's choice, and an
+        agent's request to override it is forbidden. Recordings keep the sound in every case.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SoundOutputChangeRequest"
+      responses:
+        "200":
+          description: The sound output after the change.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SoundOutputState"
         default:
           $ref: "#/components/responses/ErrorResponse"
   /v0/microphone-driver-descriptions:
@@ -14003,6 +14057,64 @@ components:
         voice: { type: string, description: Speech voice identifier. }
         language: { type: string, description: Speech language tag. }
         input: { type: string, description: For host, the Mac's input to play, by its id from inputs; the Mac's default input when absent. }
+    SoundOutputRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId, clientKind, clientInstanceId]
+      properties:
+        deviceId: { type: string, minLength: 1, maxLength: 512 }
+        clientKind: { $ref: "#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1, maxLength: 256 }
+    SoundOutputChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId, clientKind, clientInstanceId]
+      properties:
+        deviceId: { type: string, minLength: 1, maxLength: 512 }
+        clientKind: { $ref: "#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1, maxLength: 256 }
+        output:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: system (the Mac's current output), none (muted, whoever uses the device) or the id of one of outputs. Any but none turns the sound on.
+        muted: { type: boolean }
+        muteForAgents: { type: boolean, description: "Silent while an agent uses the device, whatever the output." }
+    SoundOutputDevice:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    SoundOutputState:
+      type: object
+      additionalProperties: false
+      required: [deviceId, needsDriver, output, outputAvailable, muted, muteForAgents, agentUsing, played, showsControl, outputs]
+      properties:
+        deviceId: { type: string, minLength: 1 }
+        unsupportedReason:
+          type: string
+          description: Why the output cannot change (physicalDevice, startedOutsideTrail or unavailable); absent when it can.
+        needsDriver: { type: boolean, description: Silencing this device needs Trail's audio driver, which is missing or out of date. }
+        output: { type: string, description: The chosen output (system or an id of outputs). }
+        outputName: { type: string, description: "The chosen output's name, also while it is not connected; absent for system." }
+        outputAvailable: { type: boolean, description: "False while the chosen output is not connected, or is a Bluetooth one that connected again and is not the Mac's current output. The device plays on the Mac's current output until then." }
+        muted: { type: boolean, description: The person turned the sound off. }
+        muteForAgents: { type: boolean, description: The person wants it silent while an agent uses the device. On unless they turned it off. }
+        silence:
+          type: string
+          description: Why nobody hears the device now (person or agent); absent when it is heard.
+        agentUsing: { type: boolean, description: An agent uses the device, or stopped less than two minutes ago. }
+        recentAgent: { type: string, description: The agent that stopped less than two minutes ago and still counts as using the device; absent while it works. }
+        played: { type: boolean, description: The device made a sound in the current use. }
+        showsControl: { type: boolean, description: Whether a client offers the quick mute now. }
+        level: { type: number, format: double, minimum: 0, maximum: 1, description: The sound's peak now; absent when it cannot be measured. }
+        outputs:
+          type: array
+          maxItems: 64
+          items: { $ref: "#/components/schemas/SoundOutputDevice" }
+        defaultOutput: { type: string, description: The Mac's current output, by its id. }
     MicrophoneDriverRequest:
       type: object
       additionalProperties: false
