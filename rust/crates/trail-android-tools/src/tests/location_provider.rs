@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use trail_base::TrailErrorCode;
+use trail_base::{Buffering, TrailErrorCode, event_stream};
 use trail_location::{
     LocationAppliedProvenance, LocationAppliedState, LocationCoordinates, LocationSessionAccess, LocationToolProvider,
 };
@@ -129,4 +129,50 @@ async fn a_reboot_during_a_location_change_fails_the_boot_fence() {
     assert_eq!(error.code, TrailErrorCode::DeviceChanged);
     assert!(error.retryable);
     assert_eq!(error.detail_value("actualBootIdentity"), Some(OTHER_BOOT));
+}
+
+/// The guest's first fix after a boot is the factory position: the first location waits until the
+/// guest moved from it, and the next ones do not wait.
+#[tokio::test]
+async fn the_first_location_of_a_boot_waits_for_the_guest() {
+    let control = Arc::new(FakeControl::default());
+    let session = Session::open().await;
+    let (moved, changes) = event_stream(Buffering::Unbounded);
+    let (_never, unopened) = event_stream(Buffering::Unbounded);
+    session.runner.location_changes.lock().unwrap().extend([unopened, changes]);
+    let provider = Arc::new(provider_with(FakeAdb::new(), Some(control.clone())));
+    let access = location_access(&session);
+    let coordinates = LocationCoordinates::new(-23.55, -46.63).unwrap();
+
+    let first = tokio::spawn({
+        let (provider, access) = (provider.clone(), access.clone());
+        async move { provider.set_location(coordinates, &access).await }
+    });
+    while control.gps_sets.lock().unwrap().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    assert!(!first.is_finished());
+    moved.send(());
+    first.await.unwrap().unwrap();
+
+    provider.set_location(coordinates, &access).await.unwrap();
+
+    assert_eq!(control.gps_sets.lock().unwrap().len(), 2);
+    assert_eq!(session.runner.location_changes.lock().unwrap().len(), 1);
+}
+
+/// The signal ended (the Runner went away): the location is set, and the next one asks again.
+#[tokio::test]
+async fn a_guest_signal_that_ends_does_not_fail_the_location() {
+    let session = Session::open().await;
+    let streams = [(); 2].map(|()| event_stream(Buffering::Unbounded).1);
+    session.runner.location_changes.lock().unwrap().extend(streams);
+    let provider = provider_with(FakeAdb::new(), Some(Arc::new(FakeControl::default())));
+    let coordinates = LocationCoordinates::new(-23.55, -46.63).unwrap();
+
+    for _ in 0..2 {
+        provider.set_location(coordinates, &location_access(&session)).await.unwrap();
+    }
+
+    assert!(session.runner.location_changes.lock().unwrap().is_empty());
 }

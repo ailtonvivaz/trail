@@ -4,7 +4,8 @@
 //! the Emulator has is offered here, so the daemon sees one stable, deterministic capability
 //! catalog. A capability Trail does not serve is neither offered nor listed.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use trail_android::command::{SharedCommandRunner, SubprocessRunner};
@@ -43,6 +44,8 @@ pub struct AndroidEmulatorPlatform {
     pub(crate) network: Option<Arc<AndroidNetworkCoordinator>>,
     /// How Trail reaches each running Emulator's own control endpoint (gRPC).
     pub emulator_locator: Arc<dyn AndroidCameraEmulatorLocating>,
+    /// The boot in which each Emulator's guest already took a location Trail set.
+    pub(crate) located_boots: Mutex<HashMap<DeviceId, String>>,
 }
 
 pub type AndroidEmulatorToolsProvider = AndroidToolsBacking<AndroidEmulatorPlatform>;
@@ -105,6 +108,7 @@ impl AndroidEmulatorPlatform {
             }),
             tools,
             emulator_locator,
+            located_boots: Mutex::default(),
         };
         let mut provider = AndroidToolsBacking::new(platform, adb, diagnostic, command_runner);
         provider.screen_reader_restore_store = screen_reader_restore_store;
