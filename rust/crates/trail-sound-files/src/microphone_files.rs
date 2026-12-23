@@ -10,7 +10,7 @@ use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailResult, this_host};
 use trail_logging::{Area, LogValue, Logger};
 use trail_tools::MicrophoneSelection;
 
-use crate::decode::{DecodeError, decode};
+use crate::decode::{DecodeError, Sound, decode, decode_wav};
 use crate::resample::{RATE, to_microphone_rate};
 
 static LOG: Logger = Logger::new(Area::Media, "microphone");
@@ -19,13 +19,21 @@ static LOG: Logger = Logger::new(Area::Media, "microphone");
 /// before a person speaks, and a speech recognizer needs a moment before it hears.
 const LEAD_IN_BYTES: usize = RATE as usize / 2 * 2;
 
-/// Plays files, on a computer whose system has no voices to speak with.
+/// Plays files, and what the device speaks, on a computer whose system has no voices of its own.
 pub struct MicrophoneFiles;
 
 #[async_trait]
 impl MicrophoneRenderer for MicrophoneFiles {
-    fn sources(&self) -> &'static [&'static str] {
-        &["file"]
+    fn device_speaks(&self) -> bool {
+        true
+    }
+
+    async fn spoken(&self, wav: Vec<u8>) -> TrailResult<Vec<u8>> {
+        let sound = decode_wav(&wav).map_err(|error| {
+            LOG.debug("Could not read the device's speech", &[("cause", LogValue::private(format!("{error:?}")))]);
+            TrailError::new(TrailErrorCode::CapabilityUnavailable, "The device's voice did not provide PCM audio.")
+        })?;
+        microphone_audio(sound)
     }
 
     async fn render(&self, selection: &MicrophoneSelection) -> TrailResult<Vec<u8>> {
@@ -58,6 +66,11 @@ fn prepare(path: &Path, cancelled: &AtomicBool) -> TrailResult<Vec<u8>> {
             invalid(UNREADABLE)
         }
     })?;
+    microphone_audio(sound)
+}
+
+/// `sound` at the microphone's rate, after the lead-in.
+fn microphone_audio(sound: Sound) -> TrailResult<Vec<u8>> {
     if sound.samples.is_empty() {
         return Err(invalid("The microphone source contains no audio."));
     }
@@ -104,6 +117,17 @@ mod tests {
         assert_eq!(pcm.len(), LEAD_IN_BYTES + 48_000 * 2);
         assert_eq!((sample(&pcm, 0), sample(&pcm, 23_999)), (0, 0));
         assert!(sample(&pcm, 48_000).abs_diff(8_000) <= 1);
+    }
+
+    #[tokio::test]
+    async fn what_the_device_spoke_plays_as_a_file_does_and_damaged_audio_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let spoken = std::fs::read(wav(folder.path(), 24_000, 1, 24_000, 8_000)).unwrap();
+        let pcm = MicrophoneFiles.spoken(spoken).await.unwrap();
+        assert_eq!(pcm.len(), LEAD_IN_BYTES + 48_000 * 2);
+        assert!(sample(&pcm, 48_000).abs_diff(8_000) <= 1);
+        let error = MicrophoneFiles.spoken(b"RIFF".to_vec()).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
     }
 
     #[test]

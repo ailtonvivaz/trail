@@ -1,6 +1,9 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use trail_android::{AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState};
+use trail_android::{
+    AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState, AndroidRunnerSpeech, AndroidRunnerSpeechFailure,
+    AndroidRunnerSpeechRequest,
+};
 use trail_runtime::{NormalizedPoint, ScreenPixelSize};
 
 use super::*;
@@ -411,6 +414,53 @@ fn microphone_results_are_validated() {
     let push =
         body("runner.microphone.changed", None, AndroidRunnerInstancePayload { runner_instance_id: RUNNER.into() });
     assert_eq!(Protocol::push(&push), Some(AndroidRunnerPush::MicrophoneChanged));
+}
+
+#[test]
+fn speech_requests_are_strict() {
+    let speech = |text: &str, voice: Option<&str>, language: Option<&str>| AndroidRunnerSpeechRequest {
+        text: text.into(),
+        voice: voice.map(str::to_owned),
+        language: language.map(str::to_owned),
+    };
+    let start: AndroidRunnerEnvelope<AndroidRunnerSpeechStartPayload> =
+        sent(Protocol::speech_start_body(REQUEST, &speech("Good morning", None, Some("en-US"))));
+    assert_eq!(start.kind, message_type::SPEECH_START);
+    let expected =
+        AndroidRunnerSpeechStartPayload { text: "Good morning".into(), voice: None, language: Some("en-US".into()) };
+    assert_eq!(start.payload, expected);
+    let long = "a".repeat(Protocol::MAXIMUM_SPEECH_TEXT_BYTES + 1);
+    for refused in [speech(" ", None, None), speech(&long, None, None), speech("Hi", Some(""), None)] {
+        assert!(Protocol::speech_start_body(REQUEST, &refused).is_err());
+    }
+    let read: AndroidRunnerEnvelope<AndroidRunnerSpeechReadPayload> = sent(Protocol::speech_read_body(REQUEST, 7));
+    assert_eq!((read.kind.as_str(), read.payload.id), (message_type::SPEECH_READ, 7));
+}
+
+#[test]
+fn speech_answers_are_validated() {
+    let read = |state: &str, wav: Option<&[u8]>, reason: Option<&str>| {
+        let body = answer(
+            message_type::SPEECH_READ_RESULT,
+            AndroidRunnerSpeechStatePayload {
+                runner_instance_id: RUNNER.into(),
+                state: state.into(),
+                wav_base64: wav.map(|wav| STANDARD.encode(wav)),
+                reason: reason.map(str::to_owned),
+            },
+        );
+        Protocol::speech(&body, REQUEST, RUNNER)
+    };
+    assert_eq!(read("pending", None, None).expect("pending"), AndroidRunnerSpeech::Pending);
+    assert_eq!(read("done", Some(b"RIFF"), None).expect("done"), AndroidRunnerSpeech::Done(b"RIFF".to_vec()));
+    assert_eq!(
+        read("failed", None, Some("no_voice")).expect("failed"),
+        AndroidRunnerSpeech::Failed(AndroidRunnerSpeechFailure::NoVoice)
+    );
+    protocol_error(read("done", None, None));
+    protocol_error(read("done", Some(b""), None));
+    protocol_error(read("pending", None, Some("no_voice")));
+    protocol_error(read("failed", None, Some("made_up")));
 }
 
 fn read_result(text_base64: String) -> Vec<u8> {

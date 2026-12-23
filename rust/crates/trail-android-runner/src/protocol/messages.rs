@@ -48,6 +48,11 @@ pub mod message_type {
     pub const MICROPHONE_STREAM_RESULT: &str = "runner.microphone.stream-result";
     pub const MICROPHONE_CLEAR: &str = "runner.microphone.clear";
     pub const MICROPHONE_CLEAR_RESULT: &str = "runner.microphone.clear-result";
+    /// Text spoken by the device's own voice into audio nobody hears.
+    pub const SPEECH_START: &str = "runner.speech.start";
+    pub const SPEECH_STARTED: &str = "runner.speech.started";
+    pub const SPEECH_READ: &str = "runner.speech.read";
+    pub const SPEECH_READ_RESULT: &str = "runner.speech.read-result";
     pub const MICROPHONE_STATE: &str = "runner.microphone.state";
     pub const MICROPHONE_STATE_RESULT: &str = "runner.microphone.state-result";
     // The pushes and their subscribes: `AndroidRunnerPush`.

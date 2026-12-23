@@ -24,6 +24,7 @@ internal class RunnerService(
   private val hingeChanges: RunnerHingeChangeSource? = null,
   private val locationChanges: RunnerLocationChangeSource? = null,
   private val microphone: RunnerMicrophone? = null,
+  private val speech: RunnerSpeech? = null,
   private val screenReaderChanges: RunnerScreenReaderChangeSource? = null,
   /** A turn of the device re-reads the screen through the `ui` push, though the interface may not move. */
   private val gravity: RunnerGravityObserver? = null,
@@ -398,6 +399,18 @@ internal class RunnerService(
               type = RunnerProtocol.MICROPHONE_STREAM_RESULT,
             ),
           )
+        }
+        RunnerProtocol.SPEECH_START -> performSemanticRequest(socket, message) { requestID ->
+          val request = message.speechStartRequest()
+          val target = speech ?: throw RunnerCommandError.capabilityUnavailable("This Runner cannot speak.")
+          OutboundRunnerMessage.control(
+            RunnerMessages.speechStarted(requestID, runnerInstanceID, target.start(request)),
+          )
+        }
+        RunnerProtocol.SPEECH_READ -> performSemanticRequest(socket, message) { requestID ->
+          val id = message.speechReadRequest()
+          val target = speech ?: throw RunnerCommandError.capabilityUnavailable("This Runner cannot speak.")
+          OutboundRunnerMessage.tool(RunnerMessages.speechState(requestID, runnerInstanceID, target.take(id)))
         }
         RunnerProtocol.MICROPHONE_STATE -> performSemanticRequest(socket, message) { requestID ->
           message.requireEmptyPayload(RunnerProtocol.MICROPHONE_STATE)

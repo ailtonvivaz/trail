@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use trail_android::{
-    AndroidMicrophoneChannel, AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState,
+    AndroidMicrophoneChannel, AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState, AndroidRunnerSpeechRequest,
     MAXIMUM_MICROPHONE_CHUNK_BYTES,
 };
 use trail_android_tools::{AndroidEmulatorMicrophoneProvider, LiveMicrophone, MicrophoneRenderer};
@@ -34,6 +34,26 @@ struct Renderer;
 impl MicrophoneRenderer for Renderer {
     async fn render(&self, selection: &MicrophoneSelection) -> TrailResult<Vec<u8>> {
         Ok(vec![0; if selection.source == "file" { 8 } else { 4 }])
+    }
+}
+
+/// A computer without voices: what the device spoke becomes three samples.
+struct DeviceRenderer;
+
+#[async_trait]
+impl MicrophoneRenderer for DeviceRenderer {
+    fn device_speaks(&self) -> bool {
+        true
+    }
+
+    async fn spoken(&self, wav: Vec<u8>) -> TrailResult<Vec<u8>> {
+        assert_eq!(wav, b"RIFF");
+        Ok(vec![0; 6])
+    }
+
+    async fn render(&self, selection: &MicrophoneSelection) -> TrailResult<Vec<u8>> {
+        assert_eq!(selection.source, "file");
+        Ok(vec![0; 8])
     }
 }
 
@@ -171,6 +191,11 @@ impl AndroidMicrophoneChannel for Channel {
         Ok(true)
     }
 
+    async fn speak(&self, speech: &AndroidRunnerSpeechRequest) -> TrailResult<Vec<u8>> {
+        lock(&self.state).calls.push(format!("speak {} {:?}", speech.text, speech.language));
+        Ok(b"RIFF".to_vec())
+    }
+
     async fn clear(&self) -> TrailResult<AndroidRunnerMicrophoneResult> {
         let mut state = lock(&self.state);
         state.calls.push("clear".to_owned());
@@ -303,6 +328,27 @@ fn only_an_android_emulator_offers_sources_and_the_hosts_input_only_with_a_host_
     assert!(with_host.host_calls().is_empty());
     let bare = AndroidEmulatorMicrophoneProvider::new(None, None, Arc::new(FakeRuntimeClock::new(0)));
     assert_eq!(bare.supported_sources(&fixture.device_id), ["silence"]);
+}
+
+#[tokio::test]
+async fn without_voices_here_the_device_speaks_and_hears_it_as_any_other_sound() {
+    let mut fixture = Fixture::new();
+    fixture.provider =
+        AndroidEmulatorMicrophoneProvider::new(Some(Arc::new(DeviceRenderer)), None, fixture.clock.clone());
+    assert_eq!(fixture.provider.supported_sources(&fixture.device_id), ["file", "speech", "silence"]);
+    let mut selection = speech();
+    selection.language = Some("en-US".to_owned());
+
+    fixture.apply(selection).await.unwrap();
+
+    assert_eq!(
+        fixture.channel.calls()[..3],
+        ["speak Hi Some(\"en-US\")".to_owned(), "changes".to_owned(), format!("set {APP} 6 once")]
+    );
+    assert_eq!(fixture.next().await, Event::Prepared { duration: 3.0 / 48_000.0 });
+
+    fixture.apply(file()).await.unwrap();
+    assert_eq!(fixture.next().await, Event::Prepared { duration: 4.0 / 48_000.0 });
 }
 
 #[tokio::test]

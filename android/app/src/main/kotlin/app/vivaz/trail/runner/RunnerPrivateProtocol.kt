@@ -99,6 +99,11 @@ internal object RunnerProtocol {
   const val MICROPHONE_SUBSCRIBED = "runner.microphone.subscribed"
   /** Unsolicited (no requestID): the app started or stopped recording. Carries no value. */
   const val MICROPHONE_CHANGED = "runner.microphone.changed"
+  /** Speaks text with the device's own voice into audio nobody hears; [SPEECH_READ] brings it. */
+  const val SPEECH_START = "runner.speech.start"
+  const val SPEECH_STARTED = "runner.speech.started"
+  const val SPEECH_READ = "runner.speech.read"
+  const val SPEECH_READ_RESULT = "runner.speech.read-result"
   /** Asks the Runner to push [UI_CHANGED] from now on. */
   const val UI_SUBSCRIBE = "runner.ui.subscribe"
   const val UI_SUBSCRIBED = "runner.ui.subscribed"
@@ -671,6 +676,24 @@ internal object RunnerMessages {
       payload = JSONObject().put("runnerInstanceID", runnerInstanceID).put("accepted", accepted),
     )
 
+  fun speechStarted(requestID: String, runnerInstanceID: String, id: Int): JSONObject =
+    envelope(
+      type = RunnerProtocol.SPEECH_STARTED,
+      requestID = requestID,
+      payload = JSONObject().put("runnerInstanceID", runnerInstanceID).put("id", id),
+    )
+
+  fun speechState(requestID: String, runnerInstanceID: String, state: RunnerSpeechState): JSONObject {
+    val payload = JSONObject().put("runnerInstanceID", runnerInstanceID)
+    when (state) {
+      RunnerSpeechState.Pending -> payload.put("state", "pending")
+      is RunnerSpeechState.Done ->
+        payload.put("state", "done").put("wavBase64", java.util.Base64.getEncoder().encodeToString(state.wav))
+      is RunnerSpeechState.Failed -> payload.put("state", "failed").put("reason", state.reason)
+    }
+    return envelope(type = RunnerProtocol.SPEECH_READ_RESULT, requestID = requestID, payload = payload)
+  }
+
   fun microphoneSubscribed(requestID: String, runnerInstanceID: String): JSONObject =
     envelope(
       type = RunnerProtocol.MICROPHONE_SUBSCRIBED,
@@ -912,6 +935,35 @@ internal data class IncomingRunnerMessage(
       throw RunnerProtocolException("microphone audio chunk is out of range")
     }
     return offset to chunk
+  }
+
+  /** The text to speak, and the voice or language that speaks it. */
+  fun speechStartRequest(): RunnerSpeechRequest {
+    if (type != RunnerProtocol.SPEECH_START) throw RunnerProtocolException("message is not a speech start request")
+    requireOnlyKeys(payload, setOf("text", "voice", "language"), "speech start payload")
+    val text = requiredString(payload, "text")
+    if (text.isBlank() || text.toByteArray().size > RunnerSpeech.MAXIMUM_TEXT_BYTES) {
+      throw RunnerProtocolException("text is out of range")
+    }
+    val name = { key: String ->
+      if (payload.has(key)) {
+        requiredString(payload, key).also {
+          if (it.isBlank() || it.toByteArray().size > RunnerSpeech.MAXIMUM_NAME_BYTES) {
+            throw RunnerProtocolException("$key is out of range")
+          }
+        }
+      } else {
+        null
+      }
+    }
+    return RunnerSpeechRequest(text, name("voice"), name("language"))
+  }
+
+  /** The speech whose audio the host wants. */
+  fun speechReadRequest(): Int {
+    if (type != RunnerProtocol.SPEECH_READ) throw RunnerProtocolException("message is not a speech read request")
+    requireOnlyKeys(payload, setOf("id"), "speech read payload")
+    return payload.opt("id") as? Int ?: throw RunnerProtocolException("id is missing or not an integer")
   }
 
   /** The bytes of a live microphone chunk. */

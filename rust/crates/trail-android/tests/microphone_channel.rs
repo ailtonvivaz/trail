@@ -5,14 +5,17 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use trail_android::{
     AndroidMicrophoneChannel, AndroidRunnerMicrophone, AndroidRunnerMicrophoneChannel, AndroidRunnerMicrophoneResult,
-    AndroidRunnerMicrophoneState, MAXIMUM_MICROPHONE_CHUNK_BYTES,
+    AndroidRunnerMicrophoneState, AndroidRunnerSpeech, AndroidRunnerSpeechFailure, AndroidRunnerSpeechRequest,
+    MAXIMUM_MICROPHONE_CHUNK_BYTES,
 };
-use trail_base::{Buffering, EventStream, TrailResult, event_stream};
+use trail_base::{Buffering, EventStream, TrailErrorCode, TrailResult, event_stream};
 
 #[derive(Default)]
 struct State {
     calls: Vec<String>,
     received: Vec<u8>,
+    /// What each read of a speech answers, the last one first.
+    speech: Vec<AndroidRunnerSpeech>,
 }
 
 struct Runner {
@@ -61,6 +64,17 @@ impl AndroidRunnerMicrophone for Runner {
 
     async fn stream_microphone_audio(&self, _chunk: &[u8]) -> TrailResult<bool> {
         Ok(true)
+    }
+
+    async fn start_speech(&self, speech: &AndroidRunnerSpeechRequest) -> TrailResult<i64> {
+        self.state.lock().unwrap().calls.push(format!("speak {}", speech.text));
+        Ok(7)
+    }
+
+    async fn read_speech(&self, id: i64) -> TrailResult<AndroidRunnerSpeech> {
+        let mut state = self.state.lock().unwrap();
+        state.calls.push(format!("read {id}"));
+        Ok(state.speech.pop().unwrap())
     }
 
     async fn clear_microphone(&self) -> TrailResult<AndroidRunnerMicrophoneResult> {
@@ -137,4 +151,36 @@ async fn odd_length_audio_is_refused_before_the_runner_hears_of_it() {
 
     assert!(outcome.is_err());
     assert!(runner.calls().is_empty());
+}
+
+#[tokio::test]
+async fn a_speech_is_asked_for_until_the_device_has_spoken_it() {
+    let runner = Runner::accepting();
+    runner.state.lock().unwrap().speech =
+        vec![AndroidRunnerSpeech::Done(b"RIFF".to_vec()), AndroidRunnerSpeech::Pending];
+    let speech = AndroidRunnerSpeechRequest { text: "Hi".to_owned(), ..Default::default() };
+
+    let wav = AndroidRunnerMicrophoneChannel::new(runner.clone()).speak(&speech).await.unwrap();
+
+    assert_eq!(wav, b"RIFF");
+    assert_eq!(runner.calls(), ["speak Hi", "read 7", "read 7"]);
+}
+
+#[tokio::test]
+async fn a_speech_the_device_cannot_speak_says_what_to_change() {
+    for (failure, code, field) in [
+        (AndroidRunnerSpeechFailure::NoVoice, TrailErrorCode::CapabilityUnavailable, None),
+        (AndroidRunnerSpeechFailure::VoiceUnavailable, TrailErrorCode::InvalidArgument, Some("voice")),
+        (AndroidRunnerSpeechFailure::LanguageUnavailable, TrailErrorCode::InvalidArgument, Some("language")),
+        (AndroidRunnerSpeechFailure::Replaced, TrailErrorCode::Cancelled, None),
+    ] {
+        let runner = Runner::accepting();
+        runner.state.lock().unwrap().speech = vec![AndroidRunnerSpeech::Failed(failure)];
+        let error = AndroidRunnerMicrophoneChannel::new(runner)
+            .speak(&AndroidRunnerSpeechRequest::default())
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, code, "{failure:?}");
+        assert_eq!(error.detail_value("field"), field, "{failure:?}");
+    }
 }

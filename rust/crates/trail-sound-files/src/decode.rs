@@ -1,7 +1,7 @@
 //! One sound file as one channel of samples in -1...1 at the file's own rate.
 
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -91,7 +91,12 @@ fn is_adts(start: &[u8]) -> bool {
     matches!(start, [0xFF, second, ..] if second & 0xF6 == 0xF0)
 }
 
-fn wav(file: BufReader<File>, cancelled: &AtomicBool) -> Result<Sound, DecodeError> {
+/// A WAV file already in memory.
+pub(crate) fn decode_wav(bytes: &[u8]) -> Result<Sound, DecodeError> {
+    wav(Cursor::new(bytes), &AtomicBool::new(false))
+}
+
+fn wav(file: impl Read, cancelled: &AtomicBool) -> Result<Sound, DecodeError> {
     let mut reader = hound::WavReader::new(file).map_err(unreadable)?;
     let spec = reader.spec();
     let mut mix = Mix::new(spec.sample_rate, usize::from(spec.channels), cancelled)?;

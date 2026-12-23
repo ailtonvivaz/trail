@@ -3,6 +3,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::Serialize;
+use trail_android::AndroidRunnerSpeechRequest;
 use trail_base::{TrailError, TrailErrorCode};
 use trail_runtime::{
     ElementTarget, InputActionKind, InputKey, InputScope, InteractivePointerEvent, NormalizedPoint, PerceptionRequest,
@@ -185,6 +186,10 @@ impl AndroidRunnerPrivateProtocol {
     pub const MAXIMUM_MICROPHONE_AUDIO_BYTES: i64 = 48_000 * 2 * 600;
     /// Raw bytes of one audio chunk; in base64 it stays under the control frame limit.
     pub const MAXIMUM_MICROPHONE_CHUNK_BYTES: usize = 524_288;
+    pub const MAXIMUM_SPEECH_TEXT_BYTES: usize = 16_384;
+    pub const MAXIMUM_SPEECH_NAME_BYTES: usize = 255;
+    /// The largest WAV file a speech brings; in base64 it stays under the tool frame limit.
+    pub const MAXIMUM_SPEECH_WAV_BYTES: usize = 6_000_000;
 
     pub(crate) fn encode<Payload: Serialize>(
         envelope: &AndroidRunnerEnvelope<Payload>,
@@ -495,6 +500,26 @@ impl AndroidRunnerPrivateProtocol {
             request_id,
             AndroidRunnerMicrophoneAudioPayload { offset, audio_base64: STANDARD.encode(chunk) },
         )
+    }
+
+    pub(crate) fn speech_start_body(request_id: &str, speech: &AndroidRunnerSpeechRequest) -> RunnerResult<Vec<u8>> {
+        let fits = |value: &str, limit| !value.trim().is_empty() && value.len() <= limit;
+        let names = [&speech.voice, &speech.language];
+        if !fits(&speech.text, Self::MAXIMUM_SPEECH_TEXT_BYTES)
+            || names.into_iter().flatten().any(|name| !fits(name, Self::MAXIMUM_SPEECH_NAME_BYTES))
+        {
+            return Err(AndroidRunnerPrivateProtocolError::FieldMismatch { field: "speech.start" }.into());
+        }
+        let AndroidRunnerSpeechRequest { text, voice, language } = speech.clone();
+        Self::request_body(
+            message_type::SPEECH_START,
+            request_id,
+            AndroidRunnerSpeechStartPayload { text, voice, language },
+        )
+    }
+
+    pub(crate) fn speech_read_body(request_id: &str, id: i64) -> RunnerResult<Vec<u8>> {
+        Self::request_body(message_type::SPEECH_READ, request_id, AndroidRunnerSpeechReadPayload { id })
     }
 
     pub(crate) fn microphone_clear_body(request_id: &str) -> RunnerResult<Vec<u8>> {
