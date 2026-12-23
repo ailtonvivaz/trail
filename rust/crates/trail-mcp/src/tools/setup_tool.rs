@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::json;
 use trail_api as api;
+use trail_base::THIS_HOST;
 use trail_client::{TrailCallConfirmation, TrailClientError, TrailClientErrorCode};
 use trail_client_models::{
     DevicePlatform, TrailPlatformSetupDisk, TrailPlatformSetupEntry, TrailPlatformSetupJob,
@@ -488,7 +489,7 @@ fn entry(
     platforms.into_iter().find(|entry| entry.platform == platform).ok_or_else(|| {
         TrailClientError::new(
             TrailClientErrorCode::CapabilityUnavailable,
-            format!("{} setup is not available on this Mac.", platform.as_str()),
+            format!("{} setup is not available on {THIS_HOST}.", platform.as_str()),
         )
         .into()
     })

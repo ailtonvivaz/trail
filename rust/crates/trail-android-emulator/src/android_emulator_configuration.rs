@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
 use trail_android_runner::{
     AndroidRunnerArtifactIdentities, AndroidRunnerArtifactInputs, AndroidRunnerArtifactSource,
     AndroidRunnerArtifactSourceKind,
@@ -91,7 +92,29 @@ impl AndroidEmulatorConfiguration {
     /// Where the screen stream keeps the file the Emulator writes frames into (one per Session
     /// generation, removed at teardown).
     pub fn emulator_frames_directory(&self) -> PathBuf {
+        if cfg!(target_os = "linux") {
+            return self.linux_frames_directory(&|key| std::env::var(key).ok());
+        }
         TrailPaths::new(&self.data_directory).cache().join("emulator-frames")
+    }
+
+    /// On Linux the Emulator takes shared memory only inside directories of its own list. Of those,
+    /// `$XDG_RUNTIME_DIR/avd/running` is private to the user and in memory, so frames never reach
+    /// the disk; without a runtime directory, the Emulator's own `/tmp/android-$USER`. The name
+    /// carries a digest of the data folder: two daemons never share a file.
+    fn linux_frames_directory(&self, environment: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+        let value = |key: &str| environment(key).filter(|value| !value.is_empty());
+        let digest = Sha256::digest(standardized(&self.data_directory).as_os_str().as_encoded_bytes());
+        let digest: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
+        let place = match value("XDG_RUNTIME_DIR") {
+            Some(runtime) => Path::new(&runtime).join("avd").join("running"),
+            None => {
+                let user = value("USER").or_else(|| value("LOGNAME"));
+                let user = user.unwrap_or_else(|| trail_host::effective_user_id().to_string());
+                PathBuf::from(format!("/tmp/android-{user}"))
+            }
+        };
+        place.join(format!("trail-frames-{digest}"))
     }
 
     /// The Gradle project behind the development artifact, when it sits where
@@ -142,9 +165,24 @@ mod tests {
     }
 
     #[test]
+    fn on_linux_frames_live_where_the_emulator_takes_them_apart_for_each_data_folder() {
+        let environment = |key: &str| match key {
+            "XDG_RUNTIME_DIR" => Some("/run/user/1000".to_owned()),
+            _ => None,
+        };
+        let of = |data: &str| AndroidEmulatorConfiguration::new(data, "/dev", "/packaged");
+        let folder = of("/data").linux_frames_directory(&environment);
+        assert_eq!(folder.parent(), Some(Path::new("/run/user/1000/avd/running")));
+        assert_ne!(folder, of("/other").linux_frames_directory(&environment));
+        let without_runtime = of("/data").linux_frames_directory(&|key| (key == "USER").then(|| "dev".to_owned()));
+        assert_eq!(without_runtime, Path::new("/tmp/android-dev").join(folder.file_name().unwrap()));
+    }
+
+    #[test]
     fn caches_live_under_the_data_folder() {
         let configuration = AndroidEmulatorConfiguration::new("/data", "/dev", "/packaged");
         assert_eq!(configuration.artifact_cache_directory(), PathBuf::from("/data/cache/android-runner"));
+        #[cfg(not(target_os = "linux"))]
         assert_eq!(configuration.emulator_frames_directory(), PathBuf::from("/data/cache/emulator-frames"));
         let inputs = configuration.artifact_inputs();
         assert_eq!(inputs.cache_directory, PathBuf::from("/data/cache/android-runner"));

@@ -344,7 +344,7 @@ fn service_info(announcement: &RemoteBonjourAnnouncement) -> mdns_sd::Result<Ser
 /// Ethernet interface, as the listener listens on.
 fn announces_on(interface: &if_addrs::Interface) -> bool {
     let if_addrs::IfAddr::V4(address) = &interface.addr else { return false };
-    (interface.name.starts_with("en") || interface.name.starts_with("bridge"))
+    TrailRemoteLocalNetwork::is_wifi_or_ethernet(&interface.name)
         && TrailRemoteLocalNetwork::is_eligible(&address.ip.to_string())
 }
 

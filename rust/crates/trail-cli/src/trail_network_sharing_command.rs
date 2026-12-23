@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use time::OffsetDateTime;
 use trail_args::{Arg, arguments};
+use trail_base::{THIS_HOST, this_host};
 use trail_client_models::{
     TrailNetworkSharingChange, TrailNetworkSharingDevice, TrailNetworkSharingDeviceKind, TrailNetworkSharingIssue,
     TrailNetworkSharingStatus,
@@ -15,8 +16,16 @@ pub struct NetworkSharingCommand;
 impl NetworkSharingCommand {
     pub fn command() -> Command {
         Command::new("network-sharing")
-            .about("Let physical devices on the same Wi-Fi open chosen domains through this Mac's network and VPN.")
-            .discussion("Add a domain, turn it on, then add each device once per Wi-Fi network. Only the domains go through this Mac; everything else on the device goes straight out. Trail relays encrypted traffic without opening it.")
+            .about(concat!(
+                "Let physical devices on the same Wi-Fi open chosen domains through ",
+                this_host!(),
+                "'s network and VPN."
+            ))
+            .discussion(concat!(
+                "Add a domain, turn it on, then add each device once per Wi-Fi network. Only the domains go through ",
+                this_host!(),
+                "; everything else on the device goes straight out. Trail relays encrypted traffic without opening it."
+            ))
             .subcommand(NetworkSharingStatusCommand::command())
             .subcommand(NetworkSharingEnableCommand::command())
             .subcommand(NetworkSharingDisableCommand::command())
@@ -37,7 +46,7 @@ arguments! {
 impl NetworkSharingStatusCommand {
     pub fn command() -> Command {
         Command::new("status")
-            .about("Whether sharing is on, this Mac's address, the domains and the devices.")
+            .about(concat!("Whether sharing is on, ", this_host!(), "'s address, the domains and the devices."))
             .parses::<Self>()
     }
 }
@@ -80,7 +89,7 @@ arguments! {
 impl NetworkSharingAddDomainCommand {
     pub fn command() -> Command {
         Command::new("add-domain")
-            .about("Send a host, or the hosts a pattern with * matches, through this Mac.")
+            .about(concat!("Send a host, or the hosts a pattern with * matches, through ", this_host!(), "."))
             .parses::<Self>()
     }
 }
@@ -95,7 +104,11 @@ arguments! {
 impl NetworkSharingRemoveDomainCommand {
     pub fn command() -> Command {
         Command::new("remove-domain")
-            .about("Stop sending a domain through this Mac; removing the last one turns sharing off.")
+            .about(concat!(
+                "Stop sending a domain through ",
+                this_host!(),
+                "; removing the last one turns sharing off."
+            ))
             .parses::<Self>()
     }
 }
@@ -125,7 +138,7 @@ arguments! {
 impl NetworkSharingRemoveDeviceCommand {
     pub fn command() -> Command {
         Command::new("remove-device")
-            .about("Stop a device from using this Mac's network and close its connections.")
+            .about(concat!("Stop a device from using ", this_host!(), "'s network and close its connections."))
             .parses::<Self>()
     }
 }
@@ -138,7 +151,7 @@ fn network_sharing_description(status: &TrailNetworkSharingStatus) -> String {
     } else if status.issue == Some(TrailNetworkSharingIssue::PortUnavailable) {
         format!("Network sharing: on, but Trail couldn't open port {}", status.port)
     } else {
-        "Network sharing: on, but this Mac is not on a local network".to_owned()
+        concat!("Network sharing: on, but ", this_host!(), " is not on a local network").to_owned()
     }];
     lines.push(if status.domains.is_empty() {
         "Domains: none (add one with `trail network-sharing add-domain <domain>`)".to_owned()
@@ -160,14 +173,14 @@ fn network_sharing_description(status: &TrailNetworkSharingStatus) -> String {
 
 fn device_use(device: &TrailNetworkSharingDevice) -> String {
     if device.address_changed {
-        return "set up with an address this Mac no longer has, add it again".to_owned();
+        return concat!("set up with an address ", this_host!(), " no longer has, add it again").to_owned();
     }
     if device.in_use {
         return "in use".to_owned();
     }
     match device.last_used_at {
         Some(last_used) => format!("last used {}", internet_date_time_text(last_used)),
-        None => "its Wi-Fi settings do not use this Mac yet".to_owned(),
+        None => concat!("its Wi-Fi settings do not use ", this_host!(), " yet").to_owned(),
     }
 }
 
@@ -221,7 +234,7 @@ impl TrailRun for NetworkSharingAddDeviceCommand {
             let mut lines = qr_lines(&invitation.url);
             lines.push(format!("Link: {}", invitation.url));
             lines.push(format!(
-                "Scan it with the camera of the device, on the same Wi-Fi as this Mac, and follow the page. Works once, for {seconds} s."
+                "Scan it with the camera of the device, on the same Wi-Fi as {THIS_HOST}, and follow the page. Works once, for {seconds} s."
             ));
             output.success(COMMAND, &invitation, self.json, &lines.join("\n"))
         }

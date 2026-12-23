@@ -346,7 +346,7 @@ impl Pipeline {
         let size = self.dependencies.configuration.maximum_size;
         let path = self.dependencies.mapping_path.clone();
         if let Some(directory) = path.parent() {
-            std::fs::create_dir_all(directory).map_err(|error| {
+            prepare_directory(directory).map_err(|error| {
                 TrailError::new(
                     TrailErrorCode::HostTransportUnavailable,
                     "The Android Emulator frame mapping could not be created.",
@@ -354,6 +354,7 @@ impl Pipeline {
                 .retryable(true)
                 .detail("operation", "mkdir")
                 .detail("errno", error.raw_os_error().unwrap_or_default().to_string())
+                .detail("cause", error.to_string())
                 .detail("path", directory.display().to_string())
             })?;
         }
@@ -884,4 +885,15 @@ async fn follow_rotation(
         }
     }
     Ok(())
+}
+/// The folder of the frames file. On Linux it is one the Emulator takes, which may be under `/tmp`:
+/// the screen is in that file, so a folder another user could tamper with is refused.
+fn prepare_directory(directory: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    return trail_host::secure_fs::create_directory_in_shared_place(directory).map_err(|error| match error {
+        trail_host::HostError::Io { source, .. } => source,
+        other => std::io::Error::other(other),
+    });
+    #[cfg(not(target_os = "linux"))]
+    return std::fs::create_dir_all(directory);
 }

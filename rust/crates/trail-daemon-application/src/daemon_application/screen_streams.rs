@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use trail_base::this_host;
 
 use async_trait::async_trait;
 use futures_util::FutureExt;
@@ -229,7 +230,7 @@ impl WatchStretches {
                 if holder.data_home.is_empty() {
                     return Err(TrailError::new(
                         TrailErrorCode::DeviceInUse,
-                        "Another Trail on this Mac holds the device and cannot be watched.",
+                        concat!("Another Trail on ", this_host!(), " holds the device and cannot be watched."),
                     )
                     .detail("reason", "holder_not_watchable")
                     .into());

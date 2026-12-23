@@ -1,0 +1,22 @@
+//! What Trail calls the computer it runs on, in the texts people and agents read.
+
+/// `this Mac` or `this computer`, as a literal for `concat!`.
+#[cfg(target_os = "macos")]
+#[macro_export]
+macro_rules! this_host {
+    () => {
+        "this Mac"
+    };
+}
+
+/// `this Mac` or `this computer`, as a literal for `concat!`.
+#[cfg(not(target_os = "macos"))]
+#[macro_export]
+macro_rules! this_host {
+    () => {
+        "this computer"
+    };
+}
+
+/// The same words, for a format string.
+pub const THIS_HOST: &str = this_host!();

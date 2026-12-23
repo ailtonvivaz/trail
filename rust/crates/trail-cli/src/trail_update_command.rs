@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use serde::Serialize;
 use trail_args::{Arg, arguments};
+use trail_base::THIS_HOST;
 use trail_base::TrailErrorDetail;
 use trail_client::installation::TrailInstallationChannel;
 use trail_client::{TrailClientError, TrailClientErrorCode};
@@ -97,7 +98,7 @@ pub(crate) async fn update_report(environment: &dyn CommandEnvironment, confirm:
             .minimum_system_version
             .as_ref()
             .map_or_else(|| "a newer macOS".to_owned(), |version| format!("macOS {version}"));
-        let message = format!("Trail {latest} needs {system}; this Mac cannot install it.");
+        let message = format!("Trail {latest} needs {system}; {THIS_HOST} cannot install it.");
         return Ok(report(TrailUpdateAction::None, message, None));
     }
     if !status.is_update_available {

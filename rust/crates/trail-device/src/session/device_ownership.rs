@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use trail_base::this_host;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -113,7 +114,7 @@ impl DeviceHolder {
     pub fn in_use_error(&self, device_id: &DeviceId, message: Option<&str>) -> TrailError {
         let mut error = TrailError::new(
             TrailErrorCode::DeviceInUse,
-            message.unwrap_or("Another Trail on this Mac is using this device."),
+            message.unwrap_or(concat!("Another Trail on ", this_host!(), " is using this device.")),
         )
         .detail("deviceId", device_id.as_str())
         .detail("holderProcessId", self.process_id.to_string())

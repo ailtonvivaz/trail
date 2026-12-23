@@ -21,6 +21,9 @@ uuid.workspace = true
 libc = "0.2"
 nix = { version = "0.32", default-features = false, features = ["fs", "net", "process", "signal", "user"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["inotify"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 kqueue = "1.1"
 libproc = { version = "0.10", default-features = false }

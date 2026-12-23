@@ -82,7 +82,77 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+mod platform {
+    use std::io;
+    use std::os::fd::{AsFd, AsRawFd, RawFd};
+    use std::path::Path;
+
+    use nix::errno::Errno;
+    use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
+    use tokio::io::Interest;
+    use tokio::io::unix::AsyncFd;
+
+    use super::DirectoryWatchEvent;
+
+    struct Queue(Inotify);
+
+    impl AsRawFd for Queue {
+        fn as_raw_fd(&self) -> RawFd {
+            self.0.as_fd().as_raw_fd()
+        }
+    }
+
+    pub(super) struct Inner(AsyncFd<Queue>);
+
+    pub(super) fn start(directory: &Path) -> io::Result<Inner> {
+        let queue = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)?;
+        let changes = AddWatchFlags::IN_CREATE
+            | AddWatchFlags::IN_DELETE
+            | AddWatchFlags::IN_MOVED_FROM
+            | AddWatchFlags::IN_MOVED_TO
+            | AddWatchFlags::IN_DELETE_SELF
+            | AddWatchFlags::IN_MOVE_SELF;
+        queue.add_watch(directory, changes | AddWatchFlags::IN_ONLYDIR)?;
+        // The queue owns its descriptor until it is dropped, which is all `AsyncFd` needs to stay
+        // sound.
+        #[allow(deprecated)]
+        let registered = AsyncFd::with_interest(Queue(queue), Interest::READABLE)?;
+        Ok(Inner(registered))
+    }
+
+    pub(super) async fn next(inner: &mut Inner) -> io::Result<DirectoryWatchEvent> {
+        // `IN_IGNORED` ends every watch the system takes away, an unmounted disk's included.
+        let gone = AddWatchFlags::IN_DELETE_SELF | AddWatchFlags::IN_MOVE_SELF | AddWatchFlags::IN_IGNORED;
+        loop {
+            let mut ready = inner.0.readable().await?;
+            let mut outcome = None;
+            loop {
+                match ready.get_inner().0.read_events() {
+                    // A queue that overflowed says so with an event of its own: a change.
+                    Ok(events) => {
+                        for event in events {
+                            if event.mask.intersects(gone) {
+                                outcome = Some(DirectoryWatchEvent::MovedOrRemoved);
+                            } else {
+                                outcome = outcome.or(Some(DirectoryWatchEvent::Changed));
+                            }
+                        }
+                    }
+                    Err(Errno::EAGAIN) => break,
+                    Err(Errno::EINTR) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            ready.clear_ready();
+            if let Some(event) = outcome {
+                return Ok(event);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod platform {
     use std::io;
     use std::path::Path;
@@ -100,7 +170,7 @@ mod platform {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests {
     use super::*;
 

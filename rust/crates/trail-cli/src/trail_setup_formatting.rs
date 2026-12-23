@@ -2,6 +2,7 @@
 //! daemon's `TrailPlatformSetupSnapshot` (the same document as the Desktop row and the MCP `setup`
 //! tool). Raw installer codes never reach this text; they go to the daemon's debug log.
 
+use trail_base::this_host;
 use trail_client_models::{
     DevicePlatform, TrailPlatformSetupBlock, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass,
     TrailPlatformSetupJob, TrailPlatformSetupOutcome, TrailPlatformSetupPhase, TrailPlatformSetupReason,
@@ -179,7 +180,9 @@ fn reason_text(entry: &TrailPlatformSetupEntry, toolchain: Option<String>) -> St
             );
             joined([system, Some(creates)])
         }
-        None if entry.status == TrailPlatformSetupStatus::Unsupported => "Not supported on this Mac.".to_owned(),
+        None if entry.status == TrailPlatformSetupStatus::Unsupported => {
+            concat!("Not supported on ", this_host!(), ".").to_owned()
+        }
         None => "Needs setup.".to_owned(),
     }
 }

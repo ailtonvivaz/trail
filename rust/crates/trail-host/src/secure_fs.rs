@@ -32,6 +32,34 @@ pub fn create_private_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Creates `path` private to the user in a place other users may write to, such as `/tmp`, and
+/// refuses it, or its parent, when it is not a real directory that this user owns and nobody else
+/// can write to: another user could create either one first and swap what is inside for a link.
+#[cfg(unix)]
+pub fn create_directory_in_shared_place(path: &Path) -> Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+        .map_err(|e| HostError::io("create directory", path, e))?;
+    for directory in path.parent().into_iter().chain([path]) {
+        let metadata =
+            std::fs::symlink_metadata(directory).map_err(|e| HostError::io("inspect directory", directory, e))?;
+        let refusal = if !metadata.is_dir() {
+            "is not a directory"
+        } else if metadata.uid() != crate::effective_user_id() {
+            "belongs to another user"
+        } else if metadata.mode() & 0o022 != 0 {
+            "can be written by other users"
+        } else {
+            continue;
+        };
+        return Err(HostError::Unsafe(format!("{} {refusal}", directory.display())));
+    }
+    Ok(())
+}
+
 /// Checks that `path` is a directory owned by this user that nobody else can enter.
 pub fn validate_private_directory(path: &Path) -> Result<()> {
     let metadata = std::fs::symlink_metadata(path).map_err(|e| HostError::io("inspect directory", path, e))?;

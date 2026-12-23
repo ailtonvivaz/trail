@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use trail_args::{Arg, arguments};
 use trail_base::TrailErrorDetail;
+use trail_base::this_host;
 use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_client_models::{
     MicrophoneDriverState, MicrophoneDriverStatus, MicrophonePreset, MicrophonePresetCollection, MicrophoneSelection,
@@ -473,7 +474,7 @@ async fn run_driver(
                 return Err(confirmation_required(
                     "Removing Trail Microphone requires --confirm.",
                     "remove_microphone_driver",
-                    "Remove Trail Microphone from this Mac.".to_owned(),
+                    concat!("Remove Trail Microphone from ", this_host!(), ".").to_owned(),
                 )
                 .into());
             }

@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use trail_base::this_host;
 
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
@@ -201,7 +202,7 @@ impl FileDeviceOwnershipRegistry {
     /// data folder, then take the device over again.
     pub fn remediation(holder: &DeviceHolder) -> String {
         if holder.data_home.is_empty() {
-            return "Quit the other Trail on this Mac, then take the device over again.".to_owned();
+            return concat!("Quit the other Trail on ", this_host!(), ", then take the device over again.").to_owned();
         }
         let folder = format!("'{}'", holder.data_home.replace('\'', "'\\''"));
         format!(
@@ -273,9 +274,10 @@ impl Inner {
     fn acquire(&self, device_id: &DeviceId) -> TrailResult<Box<dyn DeviceOwnership>> {
         let me = self.me();
         if let Some(request) = self.foreign_request(device_id, me.process_id) {
-            return Err(request
-                .requester
-                .in_use_error(device_id, Some("Another Trail on this Mac is taking this device over.")));
+            return Err(request.requester.in_use_error(
+                device_id,
+                Some(concat!("Another Trail on ", this_host!(), " is taking this device over.")),
+            ));
         }
         if let Some(holder) = self.foreign_heartbeat_holder(device_id, me.process_id) {
             return Err(holder.in_use_error(device_id, None));

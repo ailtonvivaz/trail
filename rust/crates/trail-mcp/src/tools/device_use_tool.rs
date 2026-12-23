@@ -9,6 +9,7 @@ use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, Tool
 use crate::values::*;
 use serde::Deserialize;
 use serde_json::Value;
+use trail_base::this_host;
 use trail_client::device_use_failure;
 
 pub(crate) fn use_device() -> Tool {
@@ -39,7 +40,7 @@ pub(crate) fn take_over_device() -> Tool {
     Tool {
         name: "take_over_device".into(),
         title: "Take over a device".into(),
-        description: "Asks the other Trail on this Mac that holds the device (device_in_use) to let it go: that Trail's Session ends and Trail opens the device here; previousHolder says who had it, absent when it was free. Needs the user's yes: pass confirm: true only after they agreed.".into(),
+        description: concat!("Asks the other Trail on ", this_host!(), " that holds the device (device_in_use) to let it go: that Trail's Session ends and Trail opens the device here; previousHolder says who had it, absent when it was free. Needs the user's yes: pass confirm: true only after they agreed.").into(),
         input_schema: schema::root_object(&[("deviceId", support::device_id_schema()),("operation", schema::constant_string("take_over"))], &["deviceId"]),
         annotations: support::mutating_annotations("Take over a device", true, false),
         output_schema: Some(schema::root_object(&[("deviceID", schema::string()),("metadata", common::response_metadata()),("previousHolder", previous_holder_schema()),("released", schema::boolean()),("usage", usage_schema())], &["deviceID","metadata"])),

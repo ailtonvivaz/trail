@@ -105,8 +105,8 @@ impl std::fmt::Debug for AndroidStreamControlTarget {
     }
 }
 
-/// The mirror on a host that cannot encode: the Emulator's frames are encoded on the Mac's
-/// hardware, so elsewhere the Android adapter runs without a mirror and says so.
+/// The mirror on a host with no H.264 encoder: the Android adapter runs without a mirror and says
+/// so.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AndroidUnavailableScreenStreamSource;
 
@@ -114,7 +114,7 @@ impl AndroidUnavailableScreenStreamSource {
     pub fn error() -> TrailError {
         TrailError::new(
             TrailErrorCode::CapabilityUnavailable,
-            "The Android mirror is encoded with VideoToolbox and needs macOS.",
+            "The Android mirror needs an H.264 encoder, and Trail has none for this computer.",
         )
         .detail("capability", "screenStream")
     }

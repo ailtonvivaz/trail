@@ -1,4 +1,5 @@
 use std::path::Path;
+use trail_base::this_host;
 
 use async_trait::async_trait;
 use serde::Serialize;
@@ -35,7 +36,7 @@ arguments! {
 impl DoctorCommand {
     pub fn command() -> Command {
         Command::new("doctor")
-            .about("Check whether this Mac can run Trail's iOS and Android platforms.")
+            .about(concat!("Check whether ", this_host!(), " can run Trail's iOS and Android platforms."))
             .discussion("Read-only: runs the daemon's bounded readiness probes (starting the daemon when none is running) and never boots a device. One ready platform is enough. Exits non-zero when no platform can run Trail.")
             .parses::<Self>()
     }
@@ -91,7 +92,7 @@ pub(crate) fn doctor_lines(report: &HostReadinessReport) -> Vec<String> {
     let verdict = if report.can_use_trail {
         format!("Ready: {}", ready.join(" + "))
     } else {
-        "Not ready: no platform can run Trail on this Mac.".to_owned()
+        concat!("Not ready: no platform can run Trail on ", this_host!(), ".").to_owned()
     };
     let mut lines = host_platform_lines(report);
     lines.extend(poll_exception_lines(&report.poll_exceptions));

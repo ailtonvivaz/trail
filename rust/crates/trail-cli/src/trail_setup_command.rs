@@ -3,6 +3,7 @@ use futures_util::StreamExt;
 use serde::Serialize;
 use trail_api as api;
 use trail_args::{Arg, arg_enum, arguments};
+use trail_base::THIS_HOST;
 use trail_client::Refusal;
 use trail_client::{TrailClientError, TrailClientErrorCode, TrailObserved, TrailProgress};
 use trail_client_models::{
@@ -263,7 +264,7 @@ impl TrailRun for SetupCatalogCommand {
                 let name = trail_setup_formatting::platform_name(platform);
                 return Err(TrailClientError::new(
                     TrailClientErrorCode::CapabilityUnavailable,
-                    format!("{name} setup is not available on this Mac."),
+                    format!("{name} setup is not available on {THIS_HOST}."),
                 )
                 .into());
             };

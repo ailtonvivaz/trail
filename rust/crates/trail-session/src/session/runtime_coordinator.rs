@@ -6,6 +6,7 @@ use std::fmt;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
+use trail_base::this_host;
 
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -388,9 +389,10 @@ impl RuntimeCoordinator {
                     ownership.report_release_phase(&device_id, DeviceReleasePhase::Retiring);
                     return;
                 };
-                let phase = slot.surrender(
-                    requester.in_use_error(&device_id, Some("Another Trail on this Mac took this device over.")),
-                );
+                let phase = slot.surrender(requester.in_use_error(
+                    &device_id,
+                    Some(concat!("Another Trail on ", this_host!(), " took this device over.")),
+                ));
                 if let Some(phase) = phase {
                     ownership.report_release_phase(&device_id, phase);
                 }
@@ -538,7 +540,11 @@ impl RuntimeCoordinator {
         if let Some(holder) = self.ownership.foreign_holder(device_id) {
             return Err(holder.in_use_error(
                 device_id,
-                Some("Another Trail on this Mac is using this device. Ask it to let go (take over the device), then delete it."),
+                Some(concat!(
+                    "Another Trail on ",
+                    this_host!(),
+                    " is using this device. Ask it to let go (take over the device), then delete it."
+                )),
             ));
         }
         let coordinator = self.arc();

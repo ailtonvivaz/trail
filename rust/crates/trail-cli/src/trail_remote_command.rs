@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use time::OffsetDateTime;
 use trail_args::{Arg, arguments};
+use trail_base::this_host;
 use trail_client::PhysicalDevicePairingQRCode;
 use trail_client_models::{TrailRemoteAccessStatus, TrailRemoteNearbyPairingState, is_control_scalar};
 
@@ -14,7 +15,7 @@ pub struct RemoteCommand;
 impl RemoteCommand {
     pub fn command() -> Command {
         Command::new("remote")
-            .about("Let a paired iPhone or iPad use this Mac's devices over the local network.")
+            .about(concat!("Let a paired iPhone or iPad use ", this_host!(), "'s devices over the local network."))
             .subcommand(RemoteStatusCommand::command())
             .subcommand(RemoteEnableCommand::command())
             .subcommand(RemoteDisableCommand::command())
@@ -36,7 +37,11 @@ arguments! {
 impl RemoteStatusCommand {
     pub fn command() -> Command {
         Command::new("status")
-            .about("Whether remote access is on, this Mac's addresses, paired devices and devices waiting.")
+            .about(concat!(
+                "Whether remote access is on, ",
+                this_host!(),
+                "'s addresses, paired devices and devices waiting."
+            ))
             .parses::<Self>()
     }
 }
@@ -200,7 +205,7 @@ fn nearby_line(state: &TrailRemoteNearbyPairingState, now: OffsetDateTime) -> St
     if state.approver_present {
         "Nearby pairing: not accepting".to_owned()
     } else {
-        "Nearby pairing: not accepting (open Trail on this Mac to approve)".to_owned()
+        concat!("Nearby pairing: not accepting (open Trail on ", this_host!(), " to approve)").to_owned()
     }
 }
 
@@ -218,8 +223,12 @@ fn remote_access_description(status: &TrailRemoteAccessStatus, showing_qr: bool,
         }
         if status.local_network_denied {
             lines.push(
-                "Local Network: denied by macOS, so Trail for iPhone and iPad cannot find this Mac. Allow Trail in System Settings \u{203A} Privacy & Security \u{203A} Local Network."
-                    .to_owned(),
+                concat!(
+                    "Local Network: denied by macOS, so Trail for iPhone and iPad cannot find ",
+                    this_host!(),
+                    ". Allow Trail in System Settings \u{203A} Privacy & Security \u{203A} Local Network."
+                )
+                .to_owned(),
             );
         }
     } else {

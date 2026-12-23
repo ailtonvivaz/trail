@@ -9,6 +9,7 @@ use std::error::Error;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use trail_base::this_host;
 
 use async_trait::async_trait;
 use futures_util::stream::{SplitSink, SplitStream};
@@ -130,7 +131,10 @@ impl HolderEndpoint {
     pub async fn open(&self, device_id: &DeviceId) -> Result<ScreenStream, WatchOpenError> {
         // The holder's token only ever goes to a daemon on this computer.
         let address = loopback_address(&self.base_url).ok_or_else(|| {
-            unavailable("The Trail that holds the device does not listen on this Mac.", "holder_not_loopback")
+            unavailable(
+                concat!("The Trail that holds the device does not listen on ", this_host!(), "."),
+                "holder_not_loopback",
+            )
         })?;
         let socket = match tokio::time::timeout(CONNECT_TIMEOUT, self.connect(&address)).await {
             Ok(connected) => connected.map_err(unreachable)?,

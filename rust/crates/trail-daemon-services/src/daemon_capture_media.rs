@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use trail_base::this_host;
 
 use async_trait::async_trait;
 use image::RgbaImage;
@@ -43,8 +44,12 @@ impl CaptureMediaError {
             Self::NotDrawn => "The Capture could not be drawn.",
             Self::UnframedFoldableVideo => "A foldable's video exports only with its 3D device.",
             Self::NoFoldModel => {
-                "The device's 3D model is not on this Mac (the iPhone Duo's ships with Xcode 27; an Android fold's \
+                concat!(
+                    "The device's 3D model is not on ",
+                    this_host!(),
+                    " (the iPhone Duo's ships with Xcode 27; an Android fold's \
                  art is its emulator skin, or Trail downloads it the first time the device is shown)."
+                )
             }
             Self::Other(error) => &error.message,
         }

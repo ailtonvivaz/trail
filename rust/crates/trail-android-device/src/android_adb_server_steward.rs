@@ -205,9 +205,10 @@ impl<R: CommandRunner> AndroidADBServerSteward<R> {
     }
 }
 
-/// The real processes: `lsof` for the listener on 5037, the host's process identity for start
-/// times.
+/// The real processes: `lsof` (`/proc` on Linux) for the listener on 5037, the host's process
+/// identity for start times.
 pub struct SystemProcessInspector<R> {
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     executor: R,
 }
 
@@ -256,6 +257,17 @@ impl<R: CommandRunner> AndroidProcessInspecting for SystemProcessInspector<R> {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    async fn listening_adb_server_pid(&self) -> Option<i32> {
+        // Walks every process's descriptors, so not on the runtime's threads.
+        let searched = tokio::task::spawn_blocking(|| crate::linux_listening_process::listening_process(5_037)).await;
+        searched.unwrap_or_else(|error| {
+            LOG.debug("The search for the adb server's process did not finish", &[("error", LogValue::error(&error))]);
+            None
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
     async fn listening_adb_server_pid(&self) -> Option<i32> {
         let command = AndroidCommand::new("/usr/sbin/lsof", ["-nP", "-iTCP:5037", "-sTCP:LISTEN", "-t"]);
         match self.executor.run(command, Duration::from_secs(5)).await {

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use trail_base::this_host;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -260,7 +261,7 @@ arguments! {
 impl DeviceTakeOverCommand {
     pub fn command() -> Command {
         Command::new("take-over")
-            .about("Take a device over from another Trail on this Mac; ends that Trail's Session (needs --confirm).")
+            .about(concat!("Take a device over from another Trail on ", this_host!(), "; ends that Trail's Session (needs --confirm)."))
             .discussion("Needs --confirm: the other Trail's Session on the device ends and whatever it was doing there is interrupted.")
             .parses::<Self>()
     }

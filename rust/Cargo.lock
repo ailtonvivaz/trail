@@ -1607,6 +1607,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "libloading"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
+dependencies = [
+ "cfg-if",
+ "windows-link 0.2.1",
+]
+
+[[package]]
 name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1871,6 +1881,15 @@ name = "multimap"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
+
+[[package]]
+name = "nasm-rs"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "706bf8a5e8c8ddb99128c3291d31bd21f4bcde17f0f4c20ec678d85c74faa149"
+dependencies = [
+ "log",
+]
 
 [[package]]
 name = "netlink-packet-core"
@@ -2382,6 +2401,27 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "openh264"
+version = "0.9.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a30840cd2b2cd6ae39af2544f66adf55357f68e0e4938a096fe0e9f8f412b59"
+dependencies = [
+ "openh264-sys2",
+ "wide",
+]
+
+[[package]]
+name = "openh264-sys2"
+version = "0.9.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8de206369120cab1be98e587adad1389e2ec00b63c62cdb3c13238000c1290a"
+dependencies = [
+ "cc",
+ "nasm-rs",
+ "walkdir",
+]
 
 [[package]]
 name = "openssl-probe"
@@ -4445,6 +4485,7 @@ dependencies = [
  "trail-android-device",
  "trail-android-emulator",
  "trail-android-setup",
+ "trail-android-stream",
  "trail-android-tools",
  "trail-api",
  "trail-base",
@@ -4456,6 +4497,7 @@ dependencies = [
  "trail-device",
  "trail-diagnostics",
  "trail-fold-drawing",
+ "trail-h264",
  "trail-host",
  "trail-ios",
  "trail-ios-accessibility",
@@ -4668,6 +4710,20 @@ dependencies = [
  "trail-daemon-services",
  "trail-logging",
  "trail-media-video",
+]
+
+[[package]]
+name = "trail-h264"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "libloading",
+ "openh264",
+ "openh264-sys2",
+ "tokio",
+ "trail-android-stream",
+ "trail-base",
+ "trail-logging",
 ]
 
 [[package]]
@@ -5544,7 +5600,10 @@ version = "0.4.0"
 dependencies = [
  "block2",
  "dispatch2",
+ "nix 0.32.0",
+ "tokio",
  "trail-base",
+ "trail-logging",
 ]
 
 [[package]]
@@ -6118,6 +6177,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
 dependencies = [
  "rustls-pki-types",
+]
+
+[[package]]
+name = "wide"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]

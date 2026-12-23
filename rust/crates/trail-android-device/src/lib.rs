@@ -16,6 +16,8 @@ mod android_physical_device_inventory;
 mod android_physical_device_presence;
 mod android_wireless_pairing;
 mod android_wireless_service_browsing;
+#[cfg(target_os = "linux")]
+mod linux_listening_process;
 #[cfg(test)]
 mod test_support;
 mod tools;

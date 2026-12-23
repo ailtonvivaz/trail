@@ -5,6 +5,7 @@
 //! vocabulary of its own surface (a tool name for MCP, a command for the CLI).
 
 use crate::{TrailClientError, TrailClientErrorCode as Code};
+use trail_base::THIS_HOST;
 
 /// How a surface names the things guidance points at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -346,7 +347,7 @@ impl TrailClientErrorGuidance {
         match diagnostic {
             "adb_local_network_denied" => Some(format!(
                 "macOS did not let the adb server reach the local network (\"No route to host\"), or the \
-                 device is not on this Mac's network. Allow Local Network for Trail in System Settings > \
+                 device is not on {THIS_HOST}'s network. Allow Local Network for Trail in System Settings > \
                  Privacy & Security > Local Network, run `adb kill-server` once so the server restarts with \
                  that permission (Trail never stops it), check that the device is on the same Wi-Fi network, \
                  then retry {call}."
@@ -358,7 +359,7 @@ impl TrailClientErrorGuidance {
             )),
             "wireless_enable_failed" => Some(format!(
                 "The device did not take wireless debugging from the cable. Check it is on the same Wi-Fi \
-                 network as this Mac, or turn Wireless debugging on in Developer options yourself and use \
+                 network as {THIS_HOST}, or turn Wireless debugging on in Developer options yourself and use \
                  {connect_device} with the IP address & port its screen shows."
             )),
             "wireless_route_timeout" => Some(format!(

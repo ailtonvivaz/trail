@@ -13,6 +13,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use trail_base::THIS_HOST;
 
 use time::OffsetDateTime;
 use tokio::runtime::Handle;
@@ -502,7 +503,7 @@ impl PlatformSetupService {
                 let kind = if platform == DevicePlatform::Ios { "simulator" } else { "virtual device" };
                 return format!("Setting up {name} creates a {kind}: {device}.");
             }
-            return format!("Setting up {name} changes system files on this Mac.");
+            return format!("Setting up {name} changes system files on {THIS_HOST}.");
         }
         let mut text = format!("Setting up {name} downloads {}", size_text(download));
         if let Some(peak) = plan.iter().filter_map(|step| step.peak_disk_bytes).max() {

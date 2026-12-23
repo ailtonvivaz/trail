@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use trail_base::THIS_HOST;
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
@@ -146,7 +147,7 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>) -> String {
             }
         }
         "take_over_device" => format!(
-            "Take {} over from another Trail on this Mac: that Trail's Session on it ends",
+            "Take {} over from another Trail on {THIS_HOST}: that Trail's Session on it ends",
             text("deviceId").unwrap_or("the device")
         ),
         "release_device_control" => {

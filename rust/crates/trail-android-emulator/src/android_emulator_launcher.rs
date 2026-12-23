@@ -106,10 +106,20 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
         };
         // The camera scene reloads live only if the AVD loaded `environment.ini` at boot.
         AndroidEmulatorEnvironmentFile::for_avd(avd_name, &self.avd_home).prepare_for_boot()?;
+        let gpu = AndroidEmulatorGpuMode::current();
+        LOG.notice(
+            "Android Emulator GPU mode",
+            &[
+                ("avd", LogValue::private(avd_name)),
+                ("gpu", LogValue::public(gpu.argument())),
+                ("reason", LogValue::public(gpu.reason())),
+            ],
+        );
         let arguments = AndroidEmulatorLaunchArguments::make(
             avd_name,
             AndroidEmulatorLaunchArguments::free_loopback_port()?,
             boot_mode,
+            gpu,
         );
         let mut command =
             tokio::process::Command::from(trail_host::process::detached_command(executable_path.as_os_str()));
@@ -167,6 +177,41 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
     }
 }
 
+/// How the Emulator draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AndroidEmulatorGpuMode {
+    /// On the computer's GPU.
+    Host,
+    /// What the Emulator picks without a window: a software renderer.
+    Automatic,
+}
+
+impl AndroidEmulatorGpuMode {
+    pub fn current() -> Self {
+        Self::on(cfg!(target_os = "linux"), std::env::var_os("DISPLAY").as_deref())
+    }
+
+    /// On Linux the Emulator reaches the GPU through X11, even with `-no-window`: with `host` and no
+    /// `DISPLAY` its renderer never starts and the boot hangs. Elsewhere the GPU needs no display.
+    fn on(linux: bool, display: Option<&std::ffi::OsStr>) -> Self {
+        if linux && display.is_none_or(std::ffi::OsStr::is_empty) { Self::Automatic } else { Self::Host }
+    }
+
+    fn argument(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::Automatic => "auto",
+        }
+    }
+
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Host => "available",
+            Self::Automatic => "noDisplay",
+        }
+    }
+}
+
 /// The Emulator's command line. It is a contract: the same arguments in the same order on every
 /// boot, so a snapshot saved by one boot restores on the next.
 pub struct AndroidEmulatorLaunchArguments;
@@ -179,7 +224,8 @@ impl AndroidEmulatorLaunchArguments {
     /// SwiftShader), so every app draws on the host CPU. Measured on API 36, SystemUI shade: 72%
     /// janky frames, median 57 ms → 12% janky, median 17 ms (60 fps) with the host GPU (gfxstream
     /// on Metal); cold boot 28 s → 19 s. The mirror reads the Emulator's own composited frames over
-    /// gRPC, which the host renderer produces too.
+    /// gRPC, which the host renderer produces too. `AndroidEmulatorGpuMode` says where it is not
+    /// possible.
     ///
     /// `-camera-back virtualscene`: the back camera renders the AVD environment scene, which Trail
     /// switches live over gRPC (`AndroidEmulatorCameraScene`); no source needs a reboot.
@@ -197,7 +243,12 @@ impl AndroidEmulatorLaunchArguments {
     /// saves `AndroidEmulatorQuickbootSnapshot::NAME` itself right before it stops the Emulator, so
     /// the snapshot is the state the user left. The restore needs the same hardware arguments as
     /// the save (camera, GPU, audio).
-    pub fn make(avd_name: &str, grpc_port: u16, boot_mode: AndroidEmulatorBootMode) -> Vec<String> {
+    pub fn make(
+        avd_name: &str,
+        grpc_port: u16,
+        boot_mode: AndroidEmulatorBootMode,
+        gpu: AndroidEmulatorGpuMode,
+    ) -> Vec<String> {
         let snapshot: &[&str] = match boot_mode {
             AndroidEmulatorBootMode::Cold => &["-no-snapshot-load"],
             AndroidEmulatorBootMode::Snapshot => &["-snapshot", AndroidEmulatorQuickbootSnapshot::NAME],
@@ -205,7 +256,7 @@ impl AndroidEmulatorLaunchArguments {
         let mut arguments: Vec<String> = vec!["-avd".into(), avd_name.into()];
         arguments.extend(["-camera-back".into(), AndroidEmulatorCameraScene::CAMERA_BACK_VALUE.into()]);
         arguments.extend(["-grpc".into(), grpc_port.to_string(), "-grpc-use-token".into()]);
-        arguments.extend(["-no-window", "-gpu", "host"].map(String::from));
+        arguments.extend(["-no-window", "-gpu", gpu.argument()].map(String::from));
         arguments.extend(snapshot.iter().map(|argument| (*argument).to_owned()));
         arguments.extend(["-no-snapshot-save", "-no-metrics"].map(String::from));
         arguments
@@ -274,7 +325,12 @@ mod tests {
 
     #[test]
     fn launch_arguments_boot_virtualscene_with_a_token_grpc_endpoint() {
-        let arguments = AndroidEmulatorLaunchArguments::make("Pixel_9", 8600, AndroidEmulatorBootMode::Cold);
+        let arguments = AndroidEmulatorLaunchArguments::make(
+            "Pixel_9",
+            8600,
+            AndroidEmulatorBootMode::Cold,
+            AndroidEmulatorGpuMode::Host,
+        );
 
         assert_eq!(&arguments[..2], ["-avd", "Pixel_9"]);
         let after = |flag: &str| {
@@ -292,9 +348,31 @@ mod tests {
     }
 
     #[test]
+    fn the_gpu_is_left_out_only_on_linux_without_a_display() {
+        use std::ffi::OsStr;
+        let on = AndroidEmulatorGpuMode::on;
+        assert_eq!(on(false, None), AndroidEmulatorGpuMode::Host);
+        assert_eq!(on(true, Some(OsStr::new(":0"))), AndroidEmulatorGpuMode::Host);
+        assert_eq!(on(true, Some(OsStr::new(""))), AndroidEmulatorGpuMode::Automatic);
+        assert_eq!(on(true, None), AndroidEmulatorGpuMode::Automatic);
+        let arguments = AndroidEmulatorLaunchArguments::make(
+            "Pixel_9",
+            8600,
+            AndroidEmulatorBootMode::Cold,
+            AndroidEmulatorGpuMode::Automatic,
+        );
+        assert!(arguments.windows(2).any(|pair| pair == ["-gpu", "auto"]));
+    }
+
+    #[test]
     fn the_command_line_is_the_same_byte_for_byte() {
         assert_eq!(
-            AndroidEmulatorLaunchArguments::make("Pixel_9", 8600, AndroidEmulatorBootMode::Snapshot),
+            AndroidEmulatorLaunchArguments::make(
+                "Pixel_9",
+                8600,
+                AndroidEmulatorBootMode::Snapshot,
+                AndroidEmulatorGpuMode::Host
+            ),
             [
                 "-avd",
                 "Pixel_9",
@@ -313,7 +391,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            AndroidEmulatorLaunchArguments::make("Pixel_9", 8600, AndroidEmulatorBootMode::Cold),
+            AndroidEmulatorLaunchArguments::make(
+                "Pixel_9",
+                8600,
+                AndroidEmulatorBootMode::Cold,
+                AndroidEmulatorGpuMode::Host
+            ),
             [
                 "-avd",
                 "Pixel_9",
@@ -334,8 +417,18 @@ mod tests {
 
     #[test]
     fn a_snapshot_boot_restores_the_quickboot_snapshot_and_never_saves_on_exit() {
-        let cold = AndroidEmulatorLaunchArguments::make("Pixel_9", 8600, AndroidEmulatorBootMode::Cold);
-        let quick = AndroidEmulatorLaunchArguments::make("Pixel_9", 8600, AndroidEmulatorBootMode::Snapshot);
+        let cold = AndroidEmulatorLaunchArguments::make(
+            "Pixel_9",
+            8600,
+            AndroidEmulatorBootMode::Cold,
+            AndroidEmulatorGpuMode::Host,
+        );
+        let quick = AndroidEmulatorLaunchArguments::make(
+            "Pixel_9",
+            8600,
+            AndroidEmulatorBootMode::Snapshot,
+            AndroidEmulatorGpuMode::Host,
+        );
         let after = |arguments: &[String], flag: &str| {
             arguments.iter().position(|argument| argument == flag).map(|index| arguments[index + 1].clone())
         };

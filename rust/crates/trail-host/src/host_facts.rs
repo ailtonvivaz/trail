@@ -61,7 +61,18 @@ fn host_local_host_name() -> Option<String> {
     network.get("HostNames")?.as_dictionary()?.get("LocalHostName")?.as_string().map(str::to_owned)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The `.local` name exists only while something answers for it: on Linux, Avahi.
+#[cfg(target_os = "linux")]
+fn host_local_host_name() -> Option<String> {
+    if !Path::new("/run/avahi-daemon/pid").exists() {
+        return None;
+    }
+    let name = host_computer_name()?;
+    // Avahi announces the first label of a full name.
+    name.trim().split('.').next().map(str::to_owned)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn host_local_host_name() -> Option<String> {
     None
 }

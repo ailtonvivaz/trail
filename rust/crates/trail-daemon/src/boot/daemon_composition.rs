@@ -16,6 +16,7 @@ use trail_android_emulator::{
     AndroidEmulatorAdapter, AndroidEmulatorAdapterHost, AndroidEmulatorConfiguration, AndroidFoldArtSources,
 };
 use trail_android_setup::{AndroidPlatformSetupProvider, system_free_disk_bytes};
+use trail_android_stream::H264EncoderFactory;
 use trail_android_tools::{
     AndroidDevicePlatform, AndroidEmulatorMicrophoneProvider, AndroidEmulatorPlatform, MicrophoneRenderer,
 };
@@ -47,7 +48,6 @@ use trail_stream::{SpawnLedger, SpawnLedgerReporter};
 #[cfg(not(target_os = "macos"))]
 use trail_tools::HostMicrophone;
 use trail_tools::{MicrophoneProvider, MicrophoneProviders, ToolProvider};
-use trail_videotoolbox::VideoToolboxH264EncoderFactory;
 
 use super::android_fold_model_source::AndroidFoldModelSource;
 #[cfg(target_os = "macos")]
@@ -172,6 +172,8 @@ impl DaemonComposition {
                 shared_devices: shared_ios_devices.clone(),
             })
         });
+        // Only the Mac adds its own platforms.
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut platforms = platforms(
             configuration,
             &clock,
@@ -479,7 +481,7 @@ fn platforms(
         configuration: emulator_configuration,
         device_changes: Some(Arc::new(move || of_adapter.changes())),
         clock: clock.clone(),
-        encoder_factory: Arc::new(VideoToolboxH264EncoderFactory),
+        encoder_factory: h264_encoder_factory(),
         sounds: recording_sounds(),
         ..AndroidEmulatorAdapterHost::default()
     });
@@ -503,6 +505,14 @@ impl PlatformSetupNetworkMonitoring for SystemNetworkMonitor {
     fn reachability(&self) -> EventStream<bool> {
         trail_network_path::reachability().unwrap_or_else(|| event_stream(Buffering::Newest(1)).1)
     }
+}
+
+/// The encoder of the Emulator's mirror and recordings.
+fn h264_encoder_factory() -> Arc<dyn H264EncoderFactory> {
+    #[cfg(target_os = "linux")]
+    return Arc::new(trail_h264::LinuxH264EncoderFactory::default());
+    #[cfg(not(target_os = "linux"))]
+    return Arc::new(trail_videotoolbox::VideoToolboxH264EncoderFactory);
 }
 
 /// Writes the sound of recordings, with the encoder the system has.

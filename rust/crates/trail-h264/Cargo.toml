@@ -1,0 +1,24 @@
+[package]
+name = "trail-h264"
+description = "H.264 encoding on Linux: the GPU through VA-API, or OpenH264 on the processor."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Everything here is for Linux: other hosts build an empty library and no C++ code.
+[target.'cfg(target_os = "linux")'.dependencies]
+trail-android-stream.workspace = true
+trail-base.workspace = true
+trail-logging.workspace = true
+async-trait.workspace = true
+# Loads `libva` when it is there: a computer without it uses the processor.
+libloading = "0.8"
+# BSD-2-Clause, built from source. With `nasm` on the PATH at build time it uses the processor's
+# vector instructions; without it the encoder works and is several times slower.
+openh264 = "0.9.10"
+openh264-sys2 = "0.9.10"
+tokio.workspace = true

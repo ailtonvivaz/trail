@@ -85,6 +85,7 @@ trail-daemon-application = { path = "crates/trail-daemon-application" }
 trail-daemon-operations = { path = "crates/trail-daemon-operations" }
 trail-daemon-runtime = { path = "crates/trail-daemon-runtime" }
 trail-videotoolbox = { path = "crates/trail-videotoolbox" }
+trail-h264 = { path = "crates/trail-h264" }
 trail-screen-recording = { path = "crates/trail-screen-recording" }
 async-trait = "0.1"
 base64 = "0.22"
@@ -117,6 +118,13 @@ debug = false
 
 [profile.dev.package.trail-android-stream]
 # Turning and converting an Emulator frame takes longer than the frame lasts without optimization.
+opt-level = 3
+
+[profile.dev.package.trail-h264]
+# Converting a frame's colors, and the C++ encoder, cannot keep up without optimization.
+opt-level = 3
+
+[profile.dev.package.openh264-sys2]
 opt-level = 3
 
 [profile.dev.package.trail-idevice]

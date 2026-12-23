@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
+use trail_base::this_host;
 
 use futures_util::future::try_join_all;
 use trail_base::{DeviceEnvironment, DeviceId, EventStream, TrailError, TrailErrorCode, TrailResult};
@@ -243,7 +244,11 @@ impl DaemonRuntimeService {
         if let Some(holder) = self.runtime.foreign_holder(device_id) {
             return Err(holder.in_use_error(
                 device_id,
-                Some("Another Trail on this Mac is using this device. Ask it to let go (take over the device), then delete it."),
+                Some(concat!(
+                    "Another Trail on ",
+                    this_host!(),
+                    " is using this device. Ask it to let go (take over the device), then delete it."
+                )),
             ));
         }
         let usage = self.runtime.device_usage().remove(device_id);

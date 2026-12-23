@@ -473,6 +473,9 @@ impl DiagnosticsExporter {
     }
 
     async fn collect_unified_log(&self, staging: &Path) -> DiagnosticsSection {
+        if cfg!(target_os = "linux") {
+            return DiagnosticsSection::skipped("oslog", "Only macOS has a unified log.");
+        }
         let file = staging.join("oslog.txt");
         let predicate = format!("subsystem == \"{SUBSYSTEM}\"");
         let arguments = [
@@ -520,10 +523,11 @@ impl DiagnosticsExporter {
         if let Err(error) = fs::create_dir_all(&folder) {
             return failed("host", &error);
         }
-        let commands: [(&str, &str, &[&str]); 7] = [
+        // Not `-a`: it names the computer, often after its owner.
+        let kernel: (&str, &str, &[&str]) = ("uname.txt", "/usr/bin/uname", &["-srm"]);
+        let mac_commands: [(&str, &str, &[&str]); 7] = [
             ("sw_vers.txt", "/usr/bin/sw_vers", &[]),
-            // Not `-a`: it names the Mac, often after its owner.
-            ("uname.txt", "/usr/bin/uname", &["-srm"]),
+            kernel,
             ("xcode-select.txt", "/usr/bin/xcode-select", &["-p"]),
             ("xcodebuild-version.txt", "/usr/bin/xcodebuild", &["-version"]),
             ("xcode-system-resources.txt", "/usr/sbin/pkgutil", &["--pkg-info", "com.apple.pkg.XcodeSystemResources"]),
@@ -531,8 +535,10 @@ impl DiagnosticsExporter {
             // JSON, so the export can leave out the names users give their simulators.
             ("simctl-devices.json", "/usr/bin/xcrun", &["simctl", "list", "devices", "available", "-j"]),
         ];
+        let linux_commands = [kernel, ("os-release.txt", "/usr/bin/cat", &["/etc/os-release"])];
+        let commands: &[_] = if cfg!(target_os = "linux") { &linux_commands } else { &mac_commands };
         let mut failures = Vec::new();
-        for (file, executable, arguments) in commands {
+        for (file, executable, arguments) in commands.iter().copied() {
             let outcome = self.environment.commands.run(executable, arguments, Duration::from_secs(20)).await;
             let mut text = outcome.text;
             if let Some(failure) = outcome.failure {
@@ -546,6 +552,11 @@ impl DiagnosticsExporter {
                 LOG.debug("Host fact file not written", &[("error.type", LogValue::error(&error))]);
                 failures.push(file);
             }
+        }
+        if cfg!(target_os = "linux") {
+            // The rest is about Xcode.
+            let detail = (!failures.is_empty()).then(|| format!("Without: {}.", failures.join(", ")));
+            return DiagnosticsSection::collected("host", detail);
         }
         let summary = DiagnosticsHostFacts::read(&self.environment.system_root).summary_lines().join("\n");
         if let Err(error) = fs::write(folder.join("summary.txt"), format!("{summary}\n")) {

@@ -21,6 +21,7 @@ trail-android.workspace = true
 trail-android-device = { path = "../trail-android-device" }
 trail-android-emulator.workspace = true
 trail-android-setup = { path = "../trail-android-setup" }
+trail-android-stream.workspace = true
 trail-android-tools.workspace = true
 trail-api.workspace = true
 trail-base.workspace = true
@@ -43,7 +44,6 @@ trail-screen-recording.workspace = true
 trail-session.workspace = true
 trail-stream.workspace = true
 trail-tools.workspace = true
-trail-videotoolbox.workspace = true
 trail-wire.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
@@ -78,6 +78,12 @@ trail-ios-stream.workspace = true
 trail-ios-toolchain.workspace = true
 trail-media-sound.workspace = true
 trail-media-video.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+trail-h264.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+trail-videotoolbox.workspace = true
 
 [build-dependencies]
 yaml-rust2 = { version = "0.10", default-features = false }

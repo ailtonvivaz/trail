@@ -14,6 +14,7 @@ use crate::tool_context::{
 use crate::values::*;
 use serde::Deserialize;
 use serde_json::json;
+use trail_base::this_host;
 use trail_client::ApplicationInstallLaunch;
 use trail_client_models::{
     ApplicationBrief, ApplicationContextSnapshot, ApplicationContextSurface, ApplicationFrontBrief,
@@ -148,8 +149,8 @@ pub(crate) fn export_app() -> Tool {
     Tool {
         name: "export_app".into(),
         title: "Export an application".into(),
-        description: "Copies an installed application to a folder on this Mac: the .app on iOS, the base and split APKs on Android. Never overwrites a file; system applications cannot be exported.".into(),
-        input_schema: schema::root_object(&[("applicationId", schema::described_string("Application identifier (bundle ID on iOS, package name on Android).")),("destination", schema::described_string("Absolute folder on this Mac.")),("deviceId", support::device_id_schema()),("operation", schema::constant_string("export"))], &["applicationId","destination"]),
+        description: concat!("Copies an installed application to a folder on ", this_host!(), ": the .app on iOS, the base and split APKs on Android. Never overwrites a file; system applications cannot be exported.").into(),
+        input_schema: schema::root_object(&[("applicationId", schema::described_string("Application identifier (bundle ID on iOS, package name on Android).")),("destination", schema::described_string(concat!("Absolute folder on ", this_host!(), "."))),("deviceId", support::device_id_schema()),("operation", schema::constant_string("export"))], &["applicationId","destination"]),
         annotations: support::mutating_annotations("Export an application", false, false),
         output_schema: Some(schema::root_object(&[("applicationID", schema::string()),("files", schema::array(schema::string())),("metadata", common::response_metadata())], &["applicationID","files","metadata"])),
         meta: None,

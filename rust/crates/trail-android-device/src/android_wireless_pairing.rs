@@ -20,6 +20,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
+use trail_base::this_host;
 
 use time::OffsetDateTime;
 use trail_android::adb::{
@@ -956,8 +957,12 @@ impl Inner {
         Err(failure(
             TrailErrorCode::DeviceNotReady,
             PhysicalDevicePairingDiagnostic::WirelessRouteTimeout,
-            "Wireless debugging is on, but the device did not show up over Wi‑Fi. The phone and this Mac \
-             must be on the same network, and Trail needs Local Network access.",
+            concat!(
+                "Wireless debugging is on, but the device did not show up over Wi‑Fi. The phone and ",
+                this_host!(),
+                " \
+             must be on the same network, and Trail needs Local Network access."
+            ),
         )
         .retryable(true))
     }
@@ -1023,7 +1028,11 @@ impl Inner {
                 Err(failure(
                     TrailErrorCode::DeviceNotReady,
                     PhysicalDevicePairingDiagnostic::WirelessEnableFailed,
-                    "The phone did not answer over the cable. Check that it is unlocked and still trusts this Mac.",
+                    concat!(
+                        "The phone did not answer over the cable. Check that it is unlocked and still trusts ",
+                        this_host!(),
+                        "."
+                    ),
                 ))
             }
         }

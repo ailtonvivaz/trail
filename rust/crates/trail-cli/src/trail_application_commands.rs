@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use trail_base::this_host;
 
 use async_trait::async_trait;
 use serde::Serialize;
@@ -291,7 +292,7 @@ impl ApplicationInfoCommand {
 arguments! {
     pub struct ApplicationExportCommand {
         application_id: String = Arg::argument().help(help::APPLICATION_IDENTIFIER),
-        destination: String = Arg::argument().help("Destination folder on this Mac; created when missing."),
+        destination: String = Arg::argument().help(concat!("Destination folder on ", this_host!(), "; created when missing.")),
         options: ApplicationDeviceOptions,
     }
 }
@@ -299,7 +300,11 @@ arguments! {
 impl ApplicationExportCommand {
     pub fn command() -> Command {
         Command::new("export")
-            .about("Copy the installed application to a folder on this Mac (.app on iOS, APKs on Android).")
+            .about(concat!(
+                "Copy the installed application to a folder on ",
+                this_host!(),
+                " (.app on iOS, APKs on Android)."
+            ))
             .parses::<Self>()
     }
 }
@@ -758,7 +763,11 @@ impl TrailRun for ApplicationOpenDataCommand {
             let Some(path) = &result.data_container_path else {
                 return Err(TrailClientError::new(
                     TrailClientErrorCode::InvalidArgument,
-                    "This application's data is not on this Mac; only iOS Simulator apps keep it here.",
+                    concat!(
+                        "This application's data is not on ",
+                        this_host!(),
+                        "; only iOS Simulator apps keep it here."
+                    ),
                 )
                 .into());
             };

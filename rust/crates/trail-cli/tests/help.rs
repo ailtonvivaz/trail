@@ -15,7 +15,7 @@ fn every_help_text_matches() {
             Err(exit) => exit.stdout + &exit.stderr,
         };
         let want = format!("{}{}", expected["stdout"].as_str().unwrap(), expected["stderr"].as_str().unwrap());
-        if got != want {
+        if comparable(&got) != comparable(&want) {
             wrong.push((path.clone(), got, want));
         }
     }
@@ -39,9 +39,19 @@ fn the_dumped_tree_matches() {
     let Err(exit) = parse(&TrailCommand::command(), &arguments, &context) else {
         panic!("the dump request ran a command");
     };
-    let got: serde_json::Value = serde_json::from_str(&exit.stdout).unwrap();
+    let dump = exit.stdout.replace(trail_base::THIS_HOST, "this Mac");
+    let got: serde_json::Value = serde_json::from_str(&dump).unwrap();
     compare("trail", &got["command"], &golden["command"]);
     assert_eq!(got["serializationVersion"], golden["serializationVersion"]);
+}
+
+/// The golden texts are the Mac's. Another host has its own name in them, so its lines break elsewhere.
+fn comparable(help: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return help.to_owned();
+    }
+    let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    words.replace(trail_base::THIS_HOST, "this Mac")
 }
 
 /// Reports the first command that differs instead of the whole tree.

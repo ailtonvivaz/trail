@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use trail_args::{Arg, arguments};
+use trail_base::{THIS_HOST, this_host};
 use trail_client_models::{
     DeviceShellFrameDiagnosis, DeviceShellFrameRepairReport, DeviceShellFrameState, DeviceShellFrameUnrepairableReason,
 };
@@ -134,7 +135,7 @@ fn shell_frame_state_text(state: DeviceShellFrameState) -> &'static str {
         DeviceShellFrameState::Available => "frame available",
         DeviceShellFrameState::FrameDisabled => "frame turned off in the AVD's settings",
         DeviceShellFrameState::SkinNotDeclared => "config.ini declares no skin",
-        DeviceShellFrameState::SkinPathMissing => "the declared skin is not on this Mac",
+        DeviceShellFrameState::SkinPathMissing => concat!("the declared skin is not on ", this_host!()),
         DeviceShellFrameState::NoHardwareProfile => "config.ini has no hardware profile (hw.device.name)",
         DeviceShellFrameState::ConfigUnreadable => "config.ini could not be read",
     }
@@ -143,7 +144,7 @@ fn shell_frame_state_text(state: DeviceShellFrameState) -> &'static str {
 fn shell_frame_unrepairable_text(diagnosis: &DeviceShellFrameDiagnosis) -> String {
     match diagnosis.unrepairable_reason {
         Some(DeviceShellFrameUnrepairableReason::SkinNotOnThisMac) => format!(
-            "no skin artwork for {}, neither on this Mac nor in Android Studio's public art",
+            "no skin artwork for {}, neither on {THIS_HOST} nor in Android Studio's public art",
             diagnosis.hardware_model.as_deref().unwrap_or("this device")
         ),
         Some(DeviceShellFrameUnrepairableReason::NoHardwareProfile) => {

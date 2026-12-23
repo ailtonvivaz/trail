@@ -106,9 +106,16 @@ impl TrailRemoteLocalNetwork {
         value >> 16 != 0xA9FE
     }
 
-    /// Up, non-loopback IPv4 addresses of this machine's Wi-Fi and Ethernet interfaces (`en*`,
-    /// `bridge*`) that are eligible (`is_eligible`). VPN tunnels (`utun`), cellular (`pdp_ip`) and
-    /// the like are left out.
+    /// Whether `interface` is Wi-Fi or Ethernet, by the names the system gives them. VPN tunnels
+    /// (`utun`, `tun`, `wg`), cellular (`pdp_ip`), containers (`docker`, `br-`, `veth`, `virbr`) and
+    /// the like are not.
+    pub fn is_wifi_or_ethernet(interface: &str) -> bool {
+        let prefixes: &[&str] = if cfg!(target_os = "linux") { &["en", "eth", "wl"] } else { &["en", "bridge"] };
+        prefixes.iter().any(|prefix| interface.starts_with(prefix))
+    }
+
+    /// Up, non-loopback IPv4 addresses of this machine's Wi-Fi and Ethernet interfaces
+    /// (`is_wifi_or_ethernet`) that are eligible (`is_eligible`).
     pub fn interface_addresses() -> Vec<InterfaceAddress> {
         let entries = match trail_host::interface_ipv4_addresses() {
             Ok(entries) => entries,
@@ -122,7 +129,7 @@ impl TrailRemoteLocalNetwork {
             if !entry.up || entry.loopback {
                 continue;
             }
-            if !(entry.interface.starts_with("en") || entry.interface.starts_with("bridge")) {
+            if !Self::is_wifi_or_ethernet(&entry.interface) {
                 continue;
             }
             let address = entry.address.to_string();

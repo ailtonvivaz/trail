@@ -17,6 +17,7 @@ pub mod stream;
 pub mod task;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod this_host;
 
 pub use backoff::RetryBackoff;
 pub use capability::{Capabilities, CapabilityRequest, capability_of};
@@ -32,3 +33,4 @@ pub use stream::{
     throwing_event_stream,
 };
 pub use task::{OnDrop, OwnedTask, run_to_completion};
+pub use this_host::THIS_HOST;

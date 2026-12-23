@@ -17,6 +17,7 @@ pub enum AndroidH264AnnexBConversionError {
     UnexpectedConfigurationNalUnit { unit_type: u8 },
     MissingSequenceParameterSet,
     MissingPictureParameterSet,
+    MissingPicture,
     TooManySequenceParameterSets(usize),
     TooManyPictureParameterSets(usize),
     ParameterSetTooLarge(usize),
@@ -45,8 +46,24 @@ struct HighProfileFields {
     bit_depth_chroma_minus_eight: u8,
 }
 
+const IDR: u8 = 5;
+const SPS: u8 = 7;
+const PPS: u8 = 8;
+const DELIMITER: u8 = 9;
+const FILLER: u8 = 12;
+
 const PROFILES_WITH_CONFIGURATION_EXTENSION: [u8; 14] =
     [44, 83, 86, 100, 110, 118, 122, 128, 134, 135, 138, 139, 144, 244];
+
+/// One encoded picture, ready for a decoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AndroidH264AccessUnit {
+    pub is_keyframe: bool,
+    /// The `avcC` record of the parameter sets that came with the picture.
+    pub decoder_configuration: Option<Bytes>,
+    /// The picture alone, in AVCC framing.
+    pub payload: Bytes,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidH264AnnexBConverter {
@@ -73,6 +90,25 @@ impl AndroidH264AnnexBConverter {
             ScreenStreamChunkKind::Configuration => self.make_decoder_configuration(&units, payload),
             ScreenStreamChunkKind::Keyframe | ScreenStreamChunkKind::Delta => self.make_access_unit(&units, payload),
         }
+    }
+
+    /// Splits what an encoder wrote for one picture: its parameter sets go to the decoder's
+    /// configuration, and delimiters and filler, which AVCC does without, are left out.
+    pub fn convert_access_unit(&self, payload: &[u8]) -> Result<AndroidH264AccessUnit, Error> {
+        let mut units = self.parse_nal_units(payload)?;
+        units.retain(|unit| unit.unit_type != DELIMITER && unit.unit_type != FILLER);
+        let (sets, picture): (Vec<_>, Vec<_>) =
+            units.into_iter().partition(|unit| unit.unit_type == SPS || unit.unit_type == PPS);
+        if picture.is_empty() {
+            return Err(Error::MissingPicture);
+        }
+        let decoder_configuration =
+            if sets.is_empty() { None } else { Some(self.make_decoder_configuration(&sets, payload)?) };
+        Ok(AndroidH264AccessUnit {
+            is_keyframe: picture.iter().any(|unit| unit.unit_type == IDR),
+            decoder_configuration,
+            payload: self.make_access_unit(&picture, payload)?,
+        })
     }
 
     fn parse_nal_units(&self, payload: &[u8]) -> Result<Vec<NalUnit>, Error> {

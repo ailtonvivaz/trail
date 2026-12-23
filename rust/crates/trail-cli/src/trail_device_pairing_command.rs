@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use trail_args::{Arg, arguments};
+use trail_base::this_host;
 
 use crate::environment::CommandEnvironment;
 use crate::*;
@@ -16,7 +17,7 @@ impl DeviceWifiCommand {
     pub fn command() -> Command {
         Command::new("wifi")
             .about("Use a physical device over Wi-Fi: turn its wireless connection on through the USB cable.")
-            .discussion("Android: turns wireless debugging on through the cable and waits for the device's network route; no QR code and no code to type. iPhone and iPad: turns on the switches that let this Mac reach the device over Wi-Fi (Finder's \"Show this iPhone when on Wi-Fi\" and Xcode's \"Connect via network\") and returns once they are on; the route appears when the device announces itself on the network. The setting stays on afterwards.")
+            .discussion(concat!("Android: turns wireless debugging on through the cable and waits for the device's network route; no QR code and no code to type. iPhone and iPad: turns on the switches that let ", this_host!(), " reach the device over Wi-Fi (Finder's \"Show this iPhone when on Wi-Fi\" and Xcode's \"Connect via network\") and returns once they are on; the route appears when the device announces itself on the network. The setting stays on afterwards."))
             .parses::<Self>()
     }
 }
