@@ -5,6 +5,11 @@ use std::ffi::{OsStr, OsString};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
+#[cfg(target_os = "linux")]
+use trail_logging::{Area, LogValue, Logger};
+
+#[cfg(target_os = "linux")]
+static LOG: Logger = Logger::new(Area::Daemon, "process");
 
 /// Output of a finished tool invocation.
 #[derive(Debug, Clone)]
@@ -23,6 +28,19 @@ impl Output {
     }
     pub fn stderr_text(&self) -> String {
         String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+}
+
+/// Whether the process was started with `entry` (`NAME=value`) in its environment. False for a
+/// process that is gone or belongs to someone else.
+#[cfg(target_os = "linux")]
+pub fn environment_contains(process_id: u32, entry: &str) -> bool {
+    match std::fs::read(format!("/proc/{process_id}/environ")) {
+        Ok(environment) => environment.split(|byte| *byte == 0).any(|known| known == entry.as_bytes()),
+        Err(error) => {
+            LOG.debug("Could not read a process's environment", &[("error", LogValue::error(&error))]);
+            false
+        }
     }
 }
 

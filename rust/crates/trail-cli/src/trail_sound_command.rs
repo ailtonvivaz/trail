@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use trail_args::{Arg, arg_enum, arguments};
+use trail_base::{the_host, this_host};
 use trail_client_models::{SoundOutputChange, SoundOutputState};
 
 use crate::environment::CommandEnvironment;
@@ -10,8 +11,8 @@ pub struct SoundCommand;
 impl SoundCommand {
     pub fn command() -> Command {
         Command::new("sound")
-            .about("Choose where a simulator or emulator plays its sound on the Mac.")
-            .discussion("A device plays on the Mac's current output, or on the one you choose, and is silent while an agent uses it ('trail sound agents' changes that); its sound comes back two minutes after the agent's last command, or at once when you take the device over. Videos keep the sound in every case. Silencing an iOS Simulator needs Trail's audio driver ('trail microphone driver install'). An emulator started outside Trail always plays its own sound.")
+            .about(concat!("Choose where a simulator or emulator plays its sound on ", the_host!(), "."))
+            .discussion(concat!("A device plays on ", the_host!(), "'s current output, or on the one you choose, and is silent while an agent uses it ('trail sound agents' changes that); its sound comes back two minutes after the agent's last command, or at once when you take the device over. Videos keep the sound in every case. Silencing an iOS Simulator needs Trail's audio driver ('trail microphone driver install'). An emulator started outside Trail always plays its own sound."))
             .subcommand(SoundStatusCommand::command())
             .subcommand(SoundMuteCommand::command())
             .subcommand(SoundUnmuteCommand::command())
@@ -37,7 +38,7 @@ arguments! {
 impl SoundStatusCommand {
     pub fn command() -> Command {
         Command::new("status")
-            .about("Show where the device plays, why it is silent and the Mac's outputs.")
+            .about(concat!("Show where the device plays, why it is silent and ", the_host!(), "'s outputs."))
             .parses::<Self>()
     }
 }
@@ -51,7 +52,7 @@ arguments! {
 impl SoundMuteCommand {
     pub fn command() -> Command {
         Command::new("mute")
-            .about("Silence the device on the Mac.")
+            .about(concat!("Silence the device on ", the_host!(), "."))
             .discussion("While an agent uses the device, this lasts until the agent finishes. Otherwise it stays until 'trail sound unmute'.")
             .parses::<Self>()
     }
@@ -66,7 +67,7 @@ arguments! {
 impl SoundUnmuteCommand {
     pub fn command() -> Command {
         Command::new("unmute")
-            .about("Hear the device on the Mac again.")
+            .about(concat!("Hear the device on ", the_host!(), " again."))
             .discussion("While an agent uses the device, you hear it until that agent finishes; the next one starts silent. An agent cannot turn on a device a person muted.")
             .parses::<Self>()
     }
@@ -75,15 +76,15 @@ impl SoundUnmuteCommand {
 arguments! {
     pub struct SoundOutputCommand {
         options: SoundOptions,
-        output: String = Arg::argument().help("system (the Mac's current output), none (no sound, whoever uses the device) or an output's id from 'trail sound status'."),
+        output: String = Arg::argument().help(concat!("system (", the_host!(), "'s current output), none (no sound, whoever uses the device) or an output's id from 'trail sound status'.")),
     }
 }
 
 impl SoundOutputCommand {
     pub fn command() -> Command {
         Command::new("output")
-            .about("Choose the Mac output the device plays on.")
-            .discussion("Only a person makes this choice. It stays with the device. If that output disconnects, the device plays on the Mac's current output until it is back; Bluetooth headphones are back once they are the Mac's current output or you choose them again.")
+            .about(concat!("Choose ", the_host!(), " output the device plays on."))
+            .discussion(concat!("Only a person makes this choice. It stays with the device. If that output disconnects, the device plays on ", the_host!(), "'s current output until it is back; Bluetooth headphones are back once they are ", the_host!(), "'s current output or you choose them again."))
             .parses::<Self>()
     }
 }
@@ -118,12 +119,12 @@ pub(crate) fn sound_output_text(state: &SoundOutputState) -> String {
             "startedOutsideTrail" => {
                 "Another tool started this emulator: it plays its own sound. Restart it with Trail to change that."
             }
-            _ => "This device's sound output cannot be changed on this Mac.",
+            _ => concat!("This device's sound output cannot be changed on ", this_host!(), "."),
         }
         .to_owned();
     }
     let output = match state.output.as_str() {
-        SoundOutputState::SYSTEM => "the Mac's current output",
+        SoundOutputState::SYSTEM => concat!(the_host!(), "'s current output"),
         _ => state.chosen_name(),
     };
     let now = match state.silence.as_deref() {
@@ -134,7 +135,11 @@ pub(crate) fn sound_output_text(state: &SoundOutputState) -> String {
         ),
         _ => "on".to_owned(),
     };
-    let away = if state.output_available { "" } else { ", not available: plays on the Mac's current output" };
+    let away = if state.output_available {
+        ""
+    } else {
+        concat!(", not available: plays on ", the_host!(), "'s current output")
+    };
     let agents = if state.mute_for_agents { "silent while one uses the device" } else { "heard" };
     let mut lines = vec![format!("Sound: {now}"), format!("Output: {output}{away}"), format!("Agents: {agents}")];
     if state.needs_driver {

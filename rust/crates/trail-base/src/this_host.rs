@@ -20,3 +20,24 @@ macro_rules! this_host {
 
 /// The same words, for a format string.
 pub const THIS_HOST: &str = this_host!();
+
+/// `the Mac` or `the computer`, as a literal for `concat!`.
+#[cfg(target_os = "macos")]
+#[macro_export]
+macro_rules! the_host {
+    () => {
+        "the Mac"
+    };
+}
+
+/// `the Mac` or `the computer`, as a literal for `concat!`.
+#[cfg(not(target_os = "macos"))]
+#[macro_export]
+macro_rules! the_host {
+    () => {
+        "the computer"
+    };
+}
+
+/// The same words, for a format string.
+pub const THE_HOST: &str = the_host!();

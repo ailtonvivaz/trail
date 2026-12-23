@@ -1,0 +1,22 @@
+[package]
+name = "trail-linux-sound"
+description = "Sound on Linux: plays an Emulator on one of the computer's outputs and lists them, through PulseAudio or PipeWire."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true
+
+# Everything here is for Linux: other hosts build an empty library.
+[target.'cfg(target_os = "linux")'.dependencies]
+trail-android-tools.workspace = true
+trail-base.workspace = true
+trail-logging.workspace = true
+trail-tools.workspace = true
+# MIT, the protocol in Rust: no system library is linked or loaded.
+pulseaudio = "0.3.2"

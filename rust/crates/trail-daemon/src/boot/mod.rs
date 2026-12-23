@@ -9,6 +9,8 @@ mod devicectl;
 mod ios_device_platform;
 #[cfg(target_os = "macos")]
 mod ios_platform;
+#[cfg(target_os = "linux")]
+mod linux_sound;
 mod trail_daemon_bootstrap;
 mod trail_daemon_configuration;
 #[cfg(target_os = "macos")]

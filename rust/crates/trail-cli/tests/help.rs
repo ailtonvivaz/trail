@@ -39,7 +39,7 @@ fn the_dumped_tree_matches() {
     let Err(exit) = parse(&TrailCommand::command(), &arguments, &context) else {
         panic!("the dump request ran a command");
     };
-    let dump = exit.stdout.replace(trail_base::THIS_HOST, "this Mac");
+    let dump = exit.stdout.replace(trail_base::THIS_HOST, "this Mac").replace(trail_base::THE_HOST, "the Mac");
     let got: serde_json::Value = serde_json::from_str(&dump).unwrap();
     compare("trail", &got["command"], &golden["command"]);
     assert_eq!(got["serializationVersion"], golden["serializationVersion"]);
@@ -51,7 +51,7 @@ fn comparable(help: &str) -> String {
         return help.to_owned();
     }
     let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
-    words.replace(trail_base::THIS_HOST, "this Mac")
+    words.replace(trail_base::THIS_HOST, "this Mac").replace(trail_base::THE_HOST, "the Mac")
 }
 
 /// Reports the first command that differs instead of the whole tree.

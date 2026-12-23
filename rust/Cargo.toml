@@ -86,6 +86,7 @@ trail-daemon-operations = { path = "crates/trail-daemon-operations" }
 trail-daemon-runtime = { path = "crates/trail-daemon-runtime" }
 trail-videotoolbox = { path = "crates/trail-videotoolbox" }
 trail-h264 = { path = "crates/trail-h264" }
+trail-linux-sound = { path = "crates/trail-linux-sound" }
 trail-screen-recording = { path = "crates/trail-screen-recording" }
 trail-test-features = { path = "crates/trail-test-features" }
 async-trait = "0.1"

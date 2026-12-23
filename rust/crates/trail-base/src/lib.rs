@@ -33,4 +33,4 @@ pub use stream::{
     throwing_event_stream,
 };
 pub use task::{OnDrop, OwnedTask, run_to_completion};
-pub use this_host::THIS_HOST;
+pub use this_host::{THE_HOST, THIS_HOST};

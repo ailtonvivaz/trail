@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use trail_base::{
     Buffering, DeviceEnvironment, DeviceId, EventSender, EventStream, OwnedTask, SharedClock, TrailError,
-    TrailErrorCode, TrailResult, event_stream, run_to_completion,
+    TrailErrorCode, TrailResult, event_stream, run_to_completion, this_host,
 };
 use trail_logging::{Area, LogValue, Logger};
 
@@ -355,7 +355,11 @@ impl Inner {
         if output != SoundOutputPreference::SYSTEM && name.is_none() {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
-                "The Mac has no such sound output. List them with `trail sound status`.",
+                if cfg!(target_os = "macos") {
+                    "The Mac has no such sound output. List them with `trail sound status`."
+                } else {
+                    "The computer has no such sound output. List them with `trail sound status`."
+                },
             )
             .detail("field", "output"));
         }
@@ -658,7 +662,9 @@ impl Inner {
             SoundOutputUnsupported::StartedOutsideTrail => {
                 "Another tool started this emulator, so its sound cannot be changed. Restart it with Trail."
             }
-            SoundOutputUnsupported::Unavailable => "This device's sound output cannot be changed on this Mac.",
+            SoundOutputUnsupported::Unavailable => {
+                concat!("This device's sound output cannot be changed on ", this_host!(), ".")
+            }
         };
         Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, message).detail("reason", unsupported.as_str()))
     }
@@ -749,7 +755,7 @@ fn require_driver(support: SoundOutputSupport) -> TrailResult<()> {
     }
     Err(TrailError::new(
         TrailErrorCode::CapabilityUnavailable,
-        "Silencing a simulator needs Trail's audio driver on this Mac.",
+        concat!("Silencing a simulator needs Trail's audio driver on ", this_host!(), "."),
     )
     .detail("reason", "audio_driver_required")
     .detail(

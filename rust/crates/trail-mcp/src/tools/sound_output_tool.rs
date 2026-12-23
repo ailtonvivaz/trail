@@ -7,6 +7,7 @@ use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use trail_base::the_host;
 use trail_client_models::{SoundOutputChange, SoundOutputState};
 
 pub(crate) fn get_sound_output() -> Tool {
@@ -81,7 +82,7 @@ async fn set(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
     told(&context.client.change_sound_output(&change, &device).await?)
 }
 
-/// What an agent can act on: the Mac's outputs are the person's to choose.
+/// What an agent can act on: the host's outputs are the person's to choose.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Output<'a> {
@@ -106,8 +107,8 @@ fn told(state: &SoundOutputState) -> ToolAnswer {
     };
     let text = match state.silence.as_deref() {
         Some("person") => "The person turned this device's sound off.",
-        Some("agent") => "Silent on the Mac while an agent uses the device.",
-        _ => "The person hears this device on the Mac.",
+        Some("agent") => concat!("Silent on ", the_host!(), " while an agent uses the device."),
+        _ => concat!("The person hears this device on ", the_host!(), "."),
     };
     answer(text, &output)
 }

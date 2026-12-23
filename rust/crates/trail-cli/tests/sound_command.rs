@@ -66,7 +66,7 @@ async fn status_is_the_default_and_each_subcommand_sends_its_change() {
     };
     assert_eq!(run(&backend, &["sound"]).await, 0);
     assert_eq!(
-        backend.harness.output(),
+        backend.harness.output().replace(trail_base::THE_HOST, "the Mac"),
         "Sound: silent while an agent uses the device\nOutput: the Mac's current output\nAgents: silent while one uses the device\n  a  Speakers (current)\n"
     );
 
