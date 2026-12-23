@@ -9,11 +9,15 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use crate::geometry::{CGPoint, CGRect, CGSize};
+#[cfg(target_os = "macos")]
 use objc2_core_video::CVPixelBuffer;
 
+#[cfg(target_os = "macos")]
 use crate::LOG;
-use crate::native::{Bitmap, Color, Font, Line, Picture, Typesetter, with_bgra_bitmap};
+use crate::native::{Bitmap, Color, Font, Line, Picture, Typesetter};
+#[cfg(target_os = "macos")]
+use crate::native::with_bgra_bitmap;
 use crate::video_caption::VideoCaption;
 use crate::video_caption_parts;
 
@@ -94,6 +98,7 @@ impl VideoCaptionStrips {
     }
 
     /// Draws the caption said at `seconds` on a 32BGRA picture of the canvas's size, in place.
+    #[cfg(target_os = "macos")]
     pub fn draw_on_buffer(&self, seconds: f64, buffer: &CVPixelBuffer) {
         let Some(strip) = self.strip(seconds) else { return };
         if with_bgra_bitmap(buffer, |bitmap| bitmap.draw(&strip.image, strip.frame)).is_none() {

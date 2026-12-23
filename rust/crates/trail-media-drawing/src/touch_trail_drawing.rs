@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use objc2_core_foundation::{CGAffineTransform, CGPoint, CGRect, CGSize};
+use crate::geometry::{CGAffineTransform, CGPoint, CGRect, CGSize};
 
 use crate::native::{Bitmap, Color, Path};
 use crate::touch_trail::{TouchSample, TouchTrail};

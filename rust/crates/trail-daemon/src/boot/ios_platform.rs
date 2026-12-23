@@ -157,7 +157,7 @@ pub(super) fn capture_media_codec(data_directory: &Path) -> Arc<dyn CaptureMedia
         .inspect_err(|error| LOG.debug("Executable path unreadable", &[("error", LogValue::error(error))]))
         .ok();
     let fold = trail_fold_drawing::FoldDrawing::beside(executable.as_deref(), data_directory);
-    Arc::new(trail_media_video::MacCaptureCodec::new(Some(Arc::new(fold))))
+    Arc::new(trail_media_video::HostCaptureCodec::new(Some(Arc::new(fold))))
 }
 
 /// The Mac's cameras for the Android Emulator's camera.

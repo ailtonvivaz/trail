@@ -2,7 +2,7 @@
 //! drawn under the screen, the screen's opening as a mask, and what is drawn over it. Rendered once
 //! per export from the shell artwork, the way the mirror draws it.
 
-use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use crate::geometry::{CGPoint, CGRect, CGSize};
 use trail_daemon_services::{CaptureShell, CaptureShellLayer, CaptureShellRole};
 use trail_logging::LogValue;
 use trail_runtime::ScreenRect;

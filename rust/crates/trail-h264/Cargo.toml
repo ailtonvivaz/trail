@@ -17,7 +17,9 @@ workspace = true
 trail-android-stream.workspace = true
 trail-base.workspace = true
 trail-logging.workspace = true
+trail-screen-recording.workspace = true
 async-trait.workspace = true
+bytes = "1"
 # BSD-2-Clause, built from source. With `nasm` on the PATH at build time it uses the processor's
 # vector instructions; without it the encoder works and is several times slower.
 openh264 = "0.9.10"

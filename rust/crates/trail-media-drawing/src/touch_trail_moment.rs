@@ -6,7 +6,7 @@ use crate::native::{Bitmap, Color};
 use crate::touch_trail::{TouchPathPoint, TouchTrail};
 use crate::video_timeline::{VideoTimeline, VideoTimelineAction, native_point};
 
-use objc2_core_foundation::CGPoint;
+use crate::geometry::CGPoint;
 
 /// A touch to draw on a frame: the trail, the moment it is drawn at, and the clockwise quarter
 /// turns that brought the frame upright when it was recorded (0 for a frame already upright).

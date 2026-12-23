@@ -8,7 +8,7 @@
 //! ([`TouchTrail::unit`]), so the drawing keeps a finger's size on a phone and on a foldable's
 //! nearly square inner panel alike, and looks the same at any resolution.
 
-use objc2_core_foundation::CGPoint;
+use crate::geometry::CGPoint;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TouchSample {

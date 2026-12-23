@@ -9,9 +9,13 @@ mod encoded_screen_video_track;
 mod mp4;
 mod screen_video_sound_track;
 mod sound_file;
+mod text_file;
+mod video_file;
 
 pub use decoder_configuration::*;
 pub use encoded_screen_video_recorder::*;
 pub use encoded_screen_video_track::*;
 pub use screen_video_sound_track::*;
-pub use sound_file::{AacFile, join_sound};
+pub use sound_file::{AacFile, Companion, join_sound, join_tracks};
+pub use text_file::{TimedText, write_texts};
+pub use video_file::{RecordedPicture, RecordedVideoFile};

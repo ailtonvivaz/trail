@@ -18,17 +18,17 @@ use trail_runtime::{ScreenVideoSound, ScreenVideoStretch};
 
 use crate::export_queue::{self, Cancellation};
 use crate::fold::FoldPictureDrawing;
-use crate::native::{asset, framed, movie, pooled};
+use crate::native::{asset, check_media, framed, movie, pooled};
 use crate::{LOG, byte_count};
 
-/// Draws Captures with the Mac's media frameworks. A foldable is drawn by `fold`; without one its
-/// model cannot be drawn.
+/// Draws Captures with what this host has: the Mac's media frameworks, or the processor. A foldable
+/// is drawn by `fold`; without one its model cannot be drawn.
 #[derive(Clone, Default)]
-pub struct MacCaptureCodec {
+pub struct HostCaptureCodec {
     fold: Option<Arc<dyn FoldPictureDrawing>>,
 }
 
-impl MacCaptureCodec {
+impl HostCaptureCodec {
     pub fn new(fold: Option<Arc<dyn FoldPictureDrawing>>) -> Self {
         Self { fold }
     }
@@ -112,7 +112,7 @@ fn export_in_shell(
 }
 
 #[async_trait]
-impl CaptureMediaCodec for MacCaptureCodec {
+impl CaptureMediaCodec for HostCaptureCodec {
     fn has_fold_model(&self, hardware_model: Option<&str>) -> bool {
         self.fold_with_model(hardware_model).is_some()
     }
@@ -225,6 +225,7 @@ impl CaptureMediaCodec for MacCaptureCodec {
         }
         let file = file.to_path_buf();
         export_queue::run(move |cancellation| {
+            check_media(codec, video.segments.iter().map(|segment| video.folder.join(&segment.file)))?;
             Ok(pooled(|| export_in_shell(&video, shell.as_ref(), style, codec, &file, &progress, &cancellation)))
         })
         .await

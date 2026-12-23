@@ -6,7 +6,7 @@ use trail_daemon_services::{
     DaemonCaptureDevice, DaemonCaptureExportOptions, DaemonCaptureMedia, DaemonCapturePreview, DaemonCaptureStore,
 };
 
-use crate::MacCaptureCodec;
+use crate::HostCaptureCodec;
 
 #[tokio::test]
 async fn without_the_model_a_foldable_image_leaves_as_its_drawn_preview() {
@@ -31,7 +31,7 @@ async fn without_the_model_a_foldable_image_leaves_as_its_drawn_preview() {
         quick_look: None,
         revision: None,
     });
-    let media = DaemonCaptureMedia::new(Arc::new(MacCaptureCodec::default()));
+    let media = DaemonCaptureMedia::new(Arc::new(HostCaptureCodec::default()));
     let options = DaemonCaptureExportOptions::default();
 
     let image = folder.path().join("image.png");

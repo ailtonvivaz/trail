@@ -133,50 +133,61 @@ fn descriptor(configuration: &[u8]) -> Vec<u8> {
 /// Writes `video` with `sound` beside its pictures into `file`: both tracks as they are. The sound
 /// starts `sound_start_nanoseconds` into the video. Returns the file's length.
 pub fn join_sound(video: &Path, sound: &Path, sound_start_nanoseconds: u64, file: &Path) -> io::Result<u64> {
+    join_tracks(video, &[Companion { file: sound, start_nanoseconds: sound_start_nanoseconds }], file)
+}
+
+/// A file with one track that plays along a video.
+#[derive(Debug, Clone, Copy)]
+pub struct Companion<'a> {
+    pub file: &'a Path,
+    /// Where it starts on the video's clock.
+    pub start_nanoseconds: u64,
+}
+
+/// Writes `video` with every companion's track beside its pictures into `file`, each as it is.
+/// Returns the file's length.
+pub fn join_tracks(video: &Path, companions: &[Companion<'_>], file: &Path) -> io::Result<u64> {
     let (mut pictures, video_length) = open(video)?;
-    let (mut samples, sound_length) = open(sound)?;
     let video_movie = Movie::read(&mut pictures, video_length)?;
-    let sound_movie = Movie::read(&mut samples, sound_length)?;
 
     let mut output = BufWriter::new(File::create(file)?);
-    let mut length = 0;
-    let mut write = |bytes: &[u8]| {
-        length += bytes.len() as u64;
-        output.write_all(bytes)
-    };
-    write(&crate::mp4::file_type())?;
+    let kind = crate::mp4::file_type();
+    output.write_all(&kind)?;
+    let mut length = kind.len() as u64;
     // Each file goes whole into the data, so its samples keep their places in it.
-    let mut starts = [0; 2];
-    for ((source, source_length), start) in
-        [(&mut pictures, video_length), (&mut samples, sound_length)].into_iter().zip(&mut starts)
-    {
+    let mut add = |source: &mut BufReader<File>, source_length: u64| -> io::Result<u64> {
         let header = large_data_header(source_length);
-        length += header.len() as u64;
         output.write_all(&header)?;
-        *start = length;
+        let start = length + header.len() as u64;
         source.seek(SeekFrom::Start(0))?;
-        length += io::copy(&mut source.take(source_length), &mut output)?;
-    }
+        length = start + io::copy(&mut source.take(source_length), &mut output)?;
+        Ok(start)
+    };
 
+    let start = add(&mut pictures, video_length)?;
     let mut tracks = Vec::new();
     for track in video_movie.tracks() {
         let mut track = track?.to_vec();
-        shift(&mut track, starts[0])?;
+        shift(&mut track, start)?;
         tracks.extend(boxed(b"trak", &track));
     }
-    let mut end = video_movie.duration;
-    let sound_track = sound_movie.tracks().next().ok_or_else(|| invalid("the sound has no track"))??;
-    let start = scale(sound_start_nanoseconds, 1_000_000_000, video_movie.timescale);
-    let duration = scale(sound_movie.duration, sound_movie.timescale, video_movie.timescale);
-    end = end.max(start + duration);
-    let mut track = sound_track.to_vec();
-    shift(&mut track, starts[1])?;
-    let track = placed(&track, video_movie.next_track, start, |ticks| {
-        scale(ticks, sound_movie.timescale, video_movie.timescale)
-    })?;
-    tracks.extend(boxed(b"trak", &track));
+    let (mut end, mut number) = (video_movie.duration, video_movie.next_track);
+    for companion in companions {
+        let (mut samples, companion_length) = open(companion.file)?;
+        let movie = Movie::read(&mut samples, companion_length)?;
+        let data = add(&mut samples, companion_length)?;
+        let track = movie.tracks().next().ok_or_else(|| invalid("a joined file has no track"))??;
+        let start = scale(companion.start_nanoseconds, 1_000_000_000, video_movie.timescale);
+        end = end.max(start + scale(movie.duration, movie.timescale, video_movie.timescale));
+        let mut track = track.to_vec();
+        shift(&mut track, data)?;
+        let track =
+            placed(&track, number, start, |ticks| scale(ticks, movie.timescale, video_movie.timescale))?;
+        tracks.extend(boxed(b"trak", &track));
+        number += 1;
+    }
 
-    let mut movie = full(b"mvhd", 1, 0, &movie_header(video_movie.timescale, end, video_movie.next_track + 1).0);
+    let mut movie = full(b"mvhd", 1, 0, &movie_header(video_movie.timescale, end, number).0);
     movie.extend(tracks);
     let movie = boxed(b"moov", &movie);
     output.write_all(&movie)?;
@@ -184,26 +195,26 @@ pub fn join_sound(video: &Path, sound: &Path, sound_start_nanoseconds: u64, file
     Ok(length + movie.len() as u64)
 }
 
-fn open(path: &Path) -> io::Result<(BufReader<File>, u64)> {
+pub(crate) fn open(path: &Path) -> io::Result<(BufReader<File>, u64)> {
     let file = File::open(path)?;
     let length = file.metadata()?.len();
     Ok((BufReader::new(file), length))
 }
 
-fn invalid(message: &'static str) -> io::Error {
+pub(crate) fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-fn scale(value: u64, from: u32, to: u32) -> u64 {
+pub(crate) fn scale(value: u64, from: u32, to: u32) -> u64 {
     u64::try_from(u128::from(value) * u128::from(to) / u128::from(from.max(1))).unwrap_or(u64::MAX)
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> io::Result<u32> {
+pub(crate) fn u32_at(bytes: &[u8], at: usize) -> io::Result<u32> {
     let field = bytes.get(at..at + 4).and_then(|field| field.try_into().ok());
     field.map(u32::from_be_bytes).ok_or_else(|| invalid("a box ends early"))
 }
 
-fn u64_at(bytes: &[u8], at: usize) -> io::Result<u64> {
+pub(crate) fn u64_at(bytes: &[u8], at: usize) -> io::Result<u64> {
     Ok(u64::from(u32_at(bytes, at)?) << 32 | u64::from(u32_at(bytes, at + 4)?))
 }
 
@@ -232,7 +243,7 @@ fn boxes(bytes: &[u8]) -> impl Iterator<Item = io::Result<([u8; 4], std::ops::Ra
     })
 }
 
-fn child(bytes: &[u8], path: &[&[u8; 4]]) -> io::Result<Option<std::ops::Range<usize>>> {
+pub(crate) fn child(bytes: &[u8], path: &[&[u8; 4]]) -> io::Result<Option<std::ops::Range<usize>>> {
     let mut range = 0..bytes.len();
     for kind in path {
         let mut found = None;
@@ -252,15 +263,15 @@ fn child(bytes: &[u8], path: &[&[u8; 4]]) -> io::Result<Option<std::ops::Range<u
 }
 
 /// The `moov` of a finished file.
-struct Movie {
+pub(crate) struct Movie {
     content: Vec<u8>,
-    timescale: u32,
-    duration: u64,
+    pub timescale: u32,
+    pub duration: u64,
     next_track: u32,
 }
 
 impl Movie {
-    fn read(file: &mut (impl Read + Seek), length: u64) -> io::Result<Self> {
+    pub fn read(file: &mut (impl Read + Seek), length: u64) -> io::Result<Self> {
         let mut at = 0;
         while at + 8 <= length {
             file.seek(SeekFrom::Start(at))?;
@@ -304,7 +315,7 @@ impl Movie {
         Ok(Self { timescale, duration, next_track, content })
     }
 
-    fn tracks(&self) -> impl Iterator<Item = io::Result<&[u8]>> {
+    pub fn tracks(&self) -> impl Iterator<Item = io::Result<&[u8]>> {
         boxes(&self.content).filter_map(|entry| match entry {
             Ok((kind, content)) => (&kind == b"trak").then(|| Ok(&self.content[content])),
             Err(error) => Some(Err(error)),
@@ -345,6 +356,10 @@ fn placed(track: &[u8], number: u32, start: u64, ticks: impl Fn(u64) -> u64) -> 
         Some(1) => u64_at(header, 28)?,
         _ => u64::from(u32_at(header, 20)?),
     });
+    // Whether it plays unasked, how loud it is, where and how big it shows.
+    let flags = u32_at(header, 0)? & 0x00ff_ffff;
+    let shown = header.len().checked_sub(52).and_then(|at| header.get(at..));
+    let shown = shown.ok_or_else(|| invalid("a track's header ends early"))?;
     let mut edits = Vec::new();
     if let Some(list) = child(track, &[b"edts", b"elst"])? {
         let list = &track[list];
@@ -369,7 +384,8 @@ fn placed(track: &[u8], number: u32, start: u64, ticks: impl Fn(u64) -> u64) -> 
     let list = edits.iter().fold(Body::default().u32(edits.len() as u32), |body, &(length, media, rate)| {
         body.u64(length).u64(media).u32(rate)
     });
-    let mut result = full(b"tkhd", 1, 7, &track_header(number, start + duration, 0x0100).0);
+    let header = Body::default().u64(0).u64(0).u32(number).zeros(4).u64(start + duration).bytes(shown);
+    let mut result = full(b"tkhd", 1, flags, &header.0);
     result.extend(boxed(b"edts", &full(b"elst", 1, 0, &list.0)));
     for entry in boxes(track) {
         let (kind, content) = entry?;

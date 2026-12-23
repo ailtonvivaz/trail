@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use objc2_core_foundation::CGPoint;
+use crate::geometry::CGPoint;
 use serde::Deserialize;
 use trail_logging::LogValue;
 

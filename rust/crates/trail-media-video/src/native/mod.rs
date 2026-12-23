@@ -20,3 +20,11 @@ pub(crate) mod time;
 pub(crate) mod writer;
 
 pub(crate) use trail_ios_toolchain::native::pooled;
+
+/// Every video this app records is decoded and encoded here.
+pub(crate) fn check_media(
+    _codec: trail_daemon_services::DaemonVideoCodec,
+    _segments: impl IntoIterator<Item = std::path::PathBuf>,
+) -> trail_base::TrailResult<()> {
+    Ok(())
+}

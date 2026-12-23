@@ -37,7 +37,7 @@ async fn an_export_that_needs_to_draw_is_refused_on_a_host_without_a_codec() {
     let id = image(&daemon).await["captureId"].clone();
     let refused = daemon.refusal("exportCapture", &json!({ "captureId": id })).await;
     assert_eq!(refused.code, TrailErrorCode::CapabilityUnavailable);
-    assert_eq!(refused.message, "Drawing a Capture for an export needs macOS.");
+    assert_eq!(refused.message, "This daemon was started without what draws a Capture.");
     let read = daemon.json("readCapture", &json!({ "captureId": id })).await;
     assert_eq!(read["capture"]["exports"][0]["phase"], "failed");
 }
