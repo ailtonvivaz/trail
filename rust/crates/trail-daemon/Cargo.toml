@@ -85,6 +85,9 @@ trail-linux-sound.workspace = true
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 trail-sound-files.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+trail-windows-sound.workspace = true
+
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
 trail-h264.workspace = true
 

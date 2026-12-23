@@ -90,6 +90,7 @@ trail-linux-sound = { path = "crates/trail-linux-sound" }
 trail-sound-files = { path = "crates/trail-sound-files" }
 trail-sound-output = { path = "crates/trail-sound-output" }
 trail-windows = { path = "crates/trail-windows" }
+trail-windows-sound = { path = "crates/trail-windows-sound" }
 trail-screen-recording = { path = "crates/trail-screen-recording" }
 trail-test-features = { path = "crates/trail-test-features" }
 async-trait = "0.1"
