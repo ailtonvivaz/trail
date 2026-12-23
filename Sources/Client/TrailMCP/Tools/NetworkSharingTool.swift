@@ -106,8 +106,8 @@ enum NetworkSharingTool {
                 outputSchema: outputSchema
             ),
             handler: { arguments in
-                let change = try change(arguments)
-                return try result(try await client.changeNetworkSharing(change))
+                let requested = try change(arguments)
+                return try result(try await client.changeNetworkSharing(requested))
             }
         )
     }
