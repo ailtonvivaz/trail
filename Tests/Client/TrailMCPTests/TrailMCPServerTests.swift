@@ -277,9 +277,13 @@ struct TrailMCPServerTests {
             ("export_app", nil),
             ("get_daemon_status", nil),
             ("get_remote_access", nil),
+            ("enable_remote_access", nil),
+            ("pair_remote_client", ["open_link", "allow", "resume_nearby"]),
             ("disable_remote_access", nil),
             ("remove_remote_client", ["refuse", "revoke"]),
             ("get_network_sharing", nil),
+            ("set_network_sharing", ["enable", "add_domain", "remove_domain", "remove_device"]),
+            ("invite_network_sharing_device", nil),
             ("disable_network_sharing", nil),
             ("run_doctor", nil),
             ("export_diagnostics", nil),
@@ -382,8 +386,8 @@ struct TrailMCPServerTests {
         // reader's speech rate; 115 with list_toolsets and set_toolsets; 116 with the platform setup read; 118 with its start and cancel; 120 with the location
         // trip, search and place operations (get/set/save/delete/control split); 122 with get/set_capture_settings;
         // 124 with network sharing (status, disable); 125 with the reader's caption panel; 130 with the microphone
-        // and its presets.
-        #expect(variantCount == 132)
+        // and its presets; 141 with remote access enable and pairing and network sharing changes and invitations.
+        #expect(variantCount == 141)
     }
 
     @Test("the daemon notice rides _meta once, on success and on failure, never in the structure")

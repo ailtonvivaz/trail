@@ -12,10 +12,10 @@ enum MicrophoneTool {
                     name: "get_microphone",
                     title: "Read microphone",
                     description: """
-                        Lists simulated sources (file, speech, silence) and recent recordings. Only iOS Simulator needs \
-                        Trail Microphone. If unsupportedReason is driverRequired, ask the user to run trail microphone \
-                        driver install. For restartRequired, restore sound with stop_device (operation restart) after \
-                        the user agrees. Never use the Mac's microphone.
+                        Lists the sources (file, speech, silence, and host for a real input), the inputs host can play and \
+                        recent recordings. Only iOS Simulator needs Trail Microphone. If unsupportedReason is \
+                        driverRequired, ask the user to run trail microphone driver install. For restartRequired, restore \
+                        sound with stop_device (operation restart) after the user agrees.
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: TrailMCPToolSupport.inputProperties()),
                     annotations: TrailMCPToolSupport.readOnlyAnnotations(title: "Read microphone"),
@@ -33,9 +33,11 @@ enum MicrophoneTool {
                     name: "set_microphone",
                     title: "Set microphone",
                     description: """
-                        Simulates the microphone with a file, speech or silence for the entire simulator or emulator. \
-                        Each recording starts playback from the beginning. applicationId names the app under test. \
-                        It still needs microphone permission. Use off to restore the previous input. Retry off if the source is releasing.
+                        Chooses what the microphone of the entire simulator or emulator hears: a file, speech, silence, or \
+                        host, a real input (input, an id from get_microphone; the default one without it). host carries \
+                        the sound around the person: tell them first. Each recording starts playback from the beginning. \
+                        applicationId names the app under test. It still needs microphone permission. Use off to restore \
+                        the previous input. Retry off if the source is releasing.
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: selectionProperties, required: ["source"]),
                     annotations: TrailMCPToolSupport.mutatingAnnotations(
@@ -48,7 +50,6 @@ enum MicrophoneTool {
                     let selection = try TrailMCPArgumentDecoder.decode(
                         MicrophoneSelection.self, from: arguments, allowedKeys: Set(selectionProperties.keys)
                     )
-                    // The Mac's microphone carries real sound from around the Mac: agents simulate audio only.
                     guard sources.contains(selection.source) else {
                         throw TrailMCPArgumentError(message: "source must be one of \(sources.joined(separator: ", ")).")
                     }
@@ -73,10 +74,10 @@ enum MicrophoneTool {
         )
     }
 
-    private static let sources = ["file", "speech", "silence", "off"]
+    private static let sources = ["file", "speech", "silence", "host", "off"]
 
-    /// What an agent reads: the Mac's own inputs are never offered to it.
-    private struct Simulated: Codable {
+    /// The state, with the input the host source plays in place of the whole selection.
+    private struct Output: Codable {
         let deviceId: String
         let supportedSources: [String]
         let unsupportedReason: String?
@@ -88,12 +89,20 @@ enum MicrophoneTool {
         let history: [MicrophoneEvent]
         let level: Double?
         let audioDuration: Double?
+        let input: String?
+        let inputs: [Input]
+        let defaultInput: String?
+
+        struct Input: Codable {
+            let id: String
+            let name: String
+        }
     }
 
     private static func result(_ state: MicrophoneState) throws -> CallTool.Result {
-        let simulated = Simulated(
+        let output = Output(
             deviceId: state.deviceID,
-            supportedSources: state.supportedSources.filter { $0 != "host" },
+            supportedSources: state.supportedSources,
             unsupportedReason: state.unsupportedReason,
             source: state.source,
             applicationId: state.applicationID,
@@ -102,9 +111,12 @@ enum MicrophoneTool {
             permission: state.permission,
             history: state.history,
             level: state.level,
-            audioDuration: state.audioDuration
+            audioDuration: state.audioDuration,
+            input: state.selection?.input,
+            inputs: state.inputs.map { .init(id: $0.id, name: $0.name) },
+            defaultInput: state.defaultInput
         )
-        return try TrailMCPResult.success(text: "Microphone on \(state.deviceID): \(state.source).", output: simulated)
+        return try TrailMCPResult.success(text: "Microphone on \(state.deviceID): \(state.source).", output: output)
     }
 
     fileprivate static let presetProperties = [
@@ -118,7 +130,10 @@ enum MicrophoneTool {
     ]
 
     private static let selectionProperties = TrailMCPToolSupport.inputProperties(
-        presetProperties.merging(["source": TrailMCPSchema.string(enum: sources)]) { _, new in new }
+        presetProperties.merging([
+            "source": TrailMCPSchema.string(enum: sources),
+            "input": TrailMCPSchema.string(description: "For host, the id of the input to play."),
+        ]) { _, new in new }
     )
 
     private static let outputSchema = TrailMCPSchema.rootObject(
@@ -133,6 +148,12 @@ enum MicrophoneTool {
             "permission": TrailMCPSchema.string(),
             "level": TrailMCPSchema.number(minimum: 0, maximum: 1),
             "audioDuration": TrailMCPSchema.number(),
+            "input": TrailMCPSchema.string(),
+            "inputs": TrailMCPSchema.array(items: TrailMCPSchema.object(
+                properties: ["id": TrailMCPSchema.string(), "name": TrailMCPSchema.string()],
+                required: ["id", "name"]
+            )),
+            "defaultInput": TrailMCPSchema.string(),
             "history": TrailMCPSchema.array(items: TrailMCPSchema.object(
                 properties: [
                     "source": TrailMCPSchema.string(),
@@ -145,7 +166,7 @@ enum MicrophoneTool {
                 required: ["source", "kind", "timestamp"]
             )),
         ],
-        required: ["deviceId", "supportedSources", "source", "injecting", "pending", "permission", "history"]
+        required: ["deviceId", "supportedSources", "source", "injecting", "pending", "permission", "history", "inputs"]
     )
 }
 

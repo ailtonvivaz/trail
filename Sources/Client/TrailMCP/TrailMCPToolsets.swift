@@ -140,7 +140,8 @@ extension TrailToolset {
                 "get_network_proxy", "set_network_proxy", "get_network_traffic", "set_network_traffic",
                 "list_network_flows", "export_network_flows",
                 "get_network_condition", "set_network_condition",
-                "get_network_sharing", "disable_network_sharing",
+                "get_network_sharing", "set_network_sharing", "invite_network_sharing_device",
+                "disable_network_sharing",
                 "get_react_native", "connect_react_native",
             ]
         case .logs:
@@ -159,7 +160,8 @@ extension TrailToolset {
                 "get_daemon_status", "run_doctor", "get_platform_setup", "start_platform_setup",
                 "cancel_platform_setup", "export_diagnostics",
                 "get_quit_settings", "set_quit_settings", "probe_stream",
-                "get_remote_access", "disable_remote_access", "remove_remote_client",
+                "get_remote_access", "enable_remote_access", "pair_remote_client", "disable_remote_access",
+                "remove_remote_client",
                 "get_command_link", "set_command_link",
                 "get_simulator_services", "set_simulator_services", "restore_simulator_services",
             ]

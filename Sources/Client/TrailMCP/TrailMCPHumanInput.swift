@@ -24,19 +24,19 @@ struct TrailMCPHumanInput: Sendable {
         "release_device",
         "take_over_device",
         "release_device_control",
+        "enable_remote_access",
     ]
 
     /// Tools in `confirmedTools` whose effect is disruptive but not irreversible: the refusal says
     /// what happens instead of "cannot be undone".
     static let reversibleConfirmedTools: Set<String> = [
         "restart_adb_server", "set_command_link", "release_device", "take_over_device",
-        "release_device_control",
+        "release_device_control", "enable_remote_access",
     ]
 
     /// Tools that confirm only some of their operations: the operation names that need the person's
-    /// yes. Disruptive, not irreversible. None today: `release_device` and `take_over_device` are
-    /// tools of their own and confirm as a whole.
-    static let confirmedOperations: [String: Set<String>] = [:]
+    /// yes. Disruptive, not irreversible.
+    static let confirmedOperations: [String: Set<String>] = ["pair_remote_client": ["open_link", "allow"]]
 
     /// Whether this call needs the person's yes before it runs.
     static func requiresConfirmation(toolName: String, arguments: [String: Value]) -> Bool {
@@ -236,6 +236,13 @@ struct TrailMCPHumanInput: Sendable {
             return "Forget \(arguments["deviceId"]?.stringValue ?? "the device"): Trail stops listing it until it is connected again"
         case "delete_device":
             return "Delete \(arguments["deviceId"]?.stringValue ?? "the device"): it is turned off if it is on and removed with its apps and data"
+        case "enable_remote_access":
+            return "Let paired iPhones and iPads use the devices of this Mac over the local network"
+        case "pair_remote_client":
+            guard let request = arguments["requestId"]?.stringValue else {
+                return "Make a one-time link that pairs an iPhone or iPad with this Mac"
+            }
+            return "Let the device of request \(request) use the devices of this Mac"
         case "restart_adb_server":
             return "Restart the adb server. \(ADBServerRestartNotice.warning)"
         case "set_command_link":

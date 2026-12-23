@@ -9,8 +9,9 @@ The daemon's clients in Swift: `TrailClient` (REST + WebSocket client, observati
 - Anything the apps read or change, the CLI and the MCP server can too, in the same change, calling the same
   `TrailClient` code. No decision (waiting, settle, re-grounding, state detection) is made here: it comes from
   `TrailRuntime`/`TrailCoreAPI` through the daemon.
-- The exception: what opens this Mac to other devices (remote access, network sharing) is turned on and given to a
-  device only by the person, in the app or the CLI. The MCP server reads it and takes it away.
+- Trail does not limit agents: every choice the apps offer is the CLI's and the MCP server's too, including what
+  opens this Mac to other devices (remote access, network sharing). What opens the Mac over remote access needs the
+  person's yes (`TrailMCPHumanInput`).
 - Names of tools, commands, subcommands and flags are a contract with agents and scripts. Load the `add-feature`
   skill and read `references/naming.md` before adding, renaming or removing one, or changing a parameter;
   `references/agent-surface.md` covers toolsets, hints, always-load, destructive tools and budgets.

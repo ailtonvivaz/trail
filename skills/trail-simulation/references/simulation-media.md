@@ -10,7 +10,7 @@ Replace the path with an approved absolute path. Open the app’s camera with pe
 
 ## Microphone
 
-Simulate a file, speech or silence. Never select the Mac's microphone. Check supported sources with `trail microphone get`. Only iOS Simulator needs Trail Microphone. If Trail reports a missing driver, ask the user to run `trail microphone driver install` with administrator approval. If the simulator lost sound, ask before restarting it with `trail devices restart <device>`.
+Simulate a file, speech or silence, or play a real input of the Mac with `trail microphone set host` (`--input` picks one). The host source carries the sound around the person: tell them first. Check supported sources with `trail microphone get`. Only iOS Simulator needs Trail Microphone. If Trail reports a missing driver, ask the user to run `trail microphone driver install` with administrator approval. If the simulator lost sound, ask before restarting it with `trail devices restart <device>`.
 
 ```sh
 trail microphone set speech --app com.example.app --text "Hello"
@@ -20,4 +20,4 @@ Each recording by the app plays the audio from the start, after half a second of
 
 ## Sound output
 
-While you use a simulator or an emulator, nobody hears it on the Mac. Videos still record its sound and the screen reader's phrases are still read, so leave it silent. When the person asks to hear it, run `trail sound unmute`: it lasts until you finish. `trail sound mute` undoes it. Only the person chooses the output and whether agents are heard. If `trail sound` says that silence needs the audio driver, ask them to run `trail microphone driver install`.
+While you use a simulator or an emulator, nobody hears it on the Mac. Videos still record its sound and the screen reader's phrases are still read, so leave it silent. When the person asks to hear it, run `trail sound unmute`: it lasts until you finish. `trail sound mute` undoes it. `trail sound output` chooses where the device plays and `trail sound agents` whether it is silent while an agent uses it; both stay with the device after you finish, so change them only when the person asks. If `trail sound` says that silence needs the audio driver, ask them to run `trail microphone driver install`.
