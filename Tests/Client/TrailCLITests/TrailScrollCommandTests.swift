@@ -64,14 +64,18 @@ struct TrailScrollCommandTests {
         let data = Data(backend.stdout.utf8)
         let envelope = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let error = try #require(envelope["error"] as? [String: Any])
-        let hint = " The positional argument names an element. "
+        let hint = "The positional argument names an element. "
             + "To scroll one page, use `trail scroll --direction \(arguments[0])`."
-        let expected = suggestsDirection ? failure.message + hint : failure.message
+        var details = [["key": "reason", "value": "end_of_list"]]
+        if suggestsDirection { details.append(["key": "remediation", "value": hint]) }
         #expect(error["code"] as? String == "target_not_found")
-        #expect(error["message"] as? String == expected)
+        #expect(error["message"] as? String == failure.message)
         #expect(error["correlationId"] as? String == failure.correlationID)
-        #expect(error["details"] as? [[String: String]] == [["key": "reason", "value": "end_of_list"]])
-        #expect(backend.stderr.hasPrefix("error [target_not_found]: \(expected)\n"))
+        #expect(error["details"] as? [[String: String]] == details)
+        let lines = backend.stderr.components(separatedBy: "\n")
+        #expect(lines.first == "error [target_not_found]: \(failure.message)")
+        #expect(lines.filter { $0.hasPrefix("remediation:") } == (suggestsDirection ? ["remediation: \(hint)"] : []))
+        #expect(lines.contains { $0.hasPrefix("next:") } == !suggestsDirection)
     }
 
     @Test("--detail is not an accepted option")

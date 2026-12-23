@@ -87,16 +87,18 @@ struct ScrollCommand: AsyncParsableCommand {
                     // A direction word can be a real element. Only suggest the flag if lookup failed.
                     guard error.code == .targetNotFound, request.direction == .auto,
                           let value = options.value, let page = ScrollDirection(rawValue: value), page != .auto,
-                          options.selector.isEmpty, options.until == nil, options.text == nil else {
+                          options.selector.isEmpty, options.until == nil, options.text == nil,
+                          !error.details.contains(where: { $0.key == "remediation" }) else {
                         throw error
                     }
+                    let hint = "The positional argument names an element. "
+                        + "To scroll one page, use `trail scroll --direction \(value)`."
                     throw TrailClientError(
                         code: error.code,
-                        message: error.message + " The positional argument names an element. "
-                            + "To scroll one page, use `trail scroll --direction \(value)`.",
+                        message: error.message,
                         retryable: error.retryable,
                         correlationID: error.correlationID,
-                        details: error.details,
+                        details: error.details + [.init(key: "remediation", value: hint)],
                         causes: error.causes
                     )
                 }
