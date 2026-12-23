@@ -1,0 +1,20 @@
+[package]
+name = "trail-sound-output"
+description = "Plays an Emulator on one of the computer's outputs and follows the list of them, whatever the sound system."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+trail-android-tools.workspace = true
+trail-base.workspace = true
+trail-logging.workspace = true
+trail-tools.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tokio.workspace = true

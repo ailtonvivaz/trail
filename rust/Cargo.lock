@@ -5502,8 +5502,8 @@ version = "0.5.0"
 dependencies = [
  "pulseaudio",
  "trail-android-tools",
- "trail-base",
  "trail-logging",
+ "trail-sound-output",
  "trail-test-features",
  "trail-tools",
 ]
@@ -5834,6 +5834,18 @@ dependencies = [
  "trail-test-features",
  "unicode-normalization",
  "uuid",
+]
+
+[[package]]
+name = "trail-sound-output"
+version = "0.5.0"
+dependencies = [
+ "tokio",
+ "trail-android-tools",
+ "trail-base",
+ "trail-logging",
+ "trail-test-features",
+ "trail-tools",
 ]
 
 [[package]]

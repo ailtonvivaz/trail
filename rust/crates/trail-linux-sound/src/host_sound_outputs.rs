@@ -1,137 +1,58 @@
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::io;
 use std::time::Duration;
 
 use pulseaudio::protocol::{Command, ProtocolError, ServerInfo, SinkInfo, SubscriptionMask};
-use trail_base::{Buffering, EventSender, EventStream, event_stream};
-use trail_logging::{Area, LogValue, Logger};
-use trail_tools::{HostSoundOutputs, SoundOutputDevice};
+use trail_sound_output::{FollowedSoundOutputs, SoundOutputList, SoundOutputReading};
+use trail_tools::SoundOutputDevice;
 
 use crate::connection::{Connection, connect};
 
-static LOG: Logger = Logger::new(Area::Media, "sound-output");
-
-/// Between attempts to reach a server that is not there or left.
-const RETRY_TIME: Duration = Duration::from_secs(5);
-/// How long the thread waits before it looks whether anyone still wants the outputs.
-const CHECK_INTERVAL: Duration = Duration::from_secs(5);
-/// Moving a volume slider sends many events: they are read as one.
-const SETTLE_TIME: Duration = Duration::from_millis(100);
 /// What PulseAudio offers when there is no output at all.
 const NO_OUTPUT: &[u8] = b"auto_null";
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-struct Reading {
-    outputs: Vec<SoundOutputDevice>,
-    default_output: Option<String>,
-}
-
-impl Reading {
-    fn new(sinks: &[SinkInfo], server: &ServerInfo) -> Self {
-        let outputs: Vec<SoundOutputDevice> = sinks
-            .iter()
-            .filter(|sink| sink.name.as_bytes() != NO_OUTPUT)
-            .map(|sink| {
-                let id = sink.name.to_string_lossy().into_owned();
-                let name = sink.description.as_ref().map(|name| name.to_string_lossy().into_owned());
-                SoundOutputDevice { name: name.unwrap_or_else(|| id.clone()), id, is_shared: false }
-            })
-            .collect();
-        let default_output = server.default_sink_name.as_ref().map(|name| name.to_string_lossy().into_owned());
-        let default_output = default_output.filter(|id| outputs.iter().any(|output| output.id == *id));
-        Self { outputs, default_output }
-    }
-}
-
-#[derive(Default)]
-struct Shared {
-    reading: Mutex<Reading>,
-    observers: Mutex<Vec<EventSender<()>>>,
-}
-
-fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    // Every update leaves the value consistent.
-    value.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-impl Shared {
-    fn update(&self, reading: Reading) {
-        if std::mem::replace(&mut *lock(&self.reading), reading.clone()) == reading {
-            return;
-        }
-        let mut observers = lock(&self.observers);
-        observers.retain(|observer| !observer.is_terminated());
-        observers.iter().for_each(|observer| {
-            observer.send(());
-        });
-    }
-}
-
 /// The computer's outputs as its sound server names them, kept up to date by the server's events.
-pub struct LinuxHostSoundOutputs {
-    shared: Arc<Shared>,
+pub fn host_sound_outputs() -> FollowedSoundOutputs {
+    FollowedSoundOutputs::start(|| Ok(Box::new(ServerOutputs::open().map_err(io::Error::other)?)))
 }
 
-impl LinuxHostSoundOutputs {
-    pub fn start() -> Self {
-        let shared = Arc::<Shared>::default();
-        let watched = Arc::downgrade(&shared);
-        let thread = std::thread::Builder::new().name("trail-sound-outputs".to_owned());
-        if let Err(error) = thread.spawn(move || watch(&watched)) {
-            LOG.error("Could not follow this computer's sound outputs", &[("error", LogValue::error(&error))]);
-        }
-        Self { shared }
-    }
+struct ServerOutputs {
+    events: Connection,
+    /// Apart from the events, whose messages would come between a question and its answer.
+    questions: Connection,
 }
 
-impl HostSoundOutputs for LinuxHostSoundOutputs {
-    fn outputs(&self) -> Vec<SoundOutputDevice> {
-        lock(&self.shared.reading).outputs.clone()
-    }
-
-    fn default_output(&self) -> Option<String> {
-        lock(&self.shared.reading).default_output.clone()
-    }
-
-    fn changes(&self) -> Option<EventStream<()>> {
-        let (sender, stream) = event_stream(Buffering::Newest(1));
-        // The outputs may have arrived before this observer.
-        sender.send(());
-        lock(&self.shared.observers).push(sender);
-        Some(stream)
+impl ServerOutputs {
+    fn open() -> Result<Self, ProtocolError> {
+        let mut events = Connection::open(connect()?)?;
+        events.subscribe(SubscriptionMask::SINK | SubscriptionMask::SERVER)?;
+        Ok(Self { events, questions: Connection::open(connect()?)? })
     }
 }
 
-fn watch(shared: &Weak<Shared>) {
-    while shared.strong_count() > 0 {
-        if let Err(error) = follow(shared) {
-            LOG.debug("The sound server is not available now", &[("error", LogValue::error(&error))]);
-        }
-        let Some(shared) = shared.upgrade() else { return };
-        shared.update(Reading::default());
-        drop(shared);
-        std::thread::sleep(RETRY_TIME);
+impl SoundOutputList for ServerOutputs {
+    fn read(&mut self) -> io::Result<SoundOutputReading> {
+        let sinks: Vec<SinkInfo> = self.questions.request(&Command::GetSinkInfoList).map_err(io::Error::other)?;
+        let server: ServerInfo = self.questions.request(&Command::GetServerInfo).map_err(io::Error::other)?;
+        Ok(reading(&sinks, &server))
+    }
+
+    fn changed(&mut self, wait: Duration) -> io::Result<bool> {
+        Ok(self.events.next(wait).map_err(io::Error::other)?.is_some())
     }
 }
 
-/// Returns when nobody wants the outputs any more.
-fn follow(shared: &Weak<Shared>) -> Result<(), ProtocolError> {
-    let mut events = Connection::open(connect()?)?;
-    events.subscribe(SubscriptionMask::SINK | SubscriptionMask::SERVER)?;
-    // Apart from the events, whose messages would come between a question and its answer.
-    let mut questions = Connection::open(connect()?)?;
-    loop {
-        let sinks: Vec<SinkInfo> = questions.request(&Command::GetSinkInfoList)?;
-        let server: ServerInfo = questions.request(&Command::GetServerInfo)?;
-        let Some(shared_now) = shared.upgrade() else { return Ok(()) };
-        shared_now.update(Reading::new(&sinks, &server));
-        drop(shared_now);
-        while events.next(CHECK_INTERVAL)?.is_none() {
-            if shared.strong_count() == 0 {
-                return Ok(());
-            }
-        }
-        while events.next(SETTLE_TIME)?.is_some() {}
-    }
+fn reading(sinks: &[SinkInfo], server: &ServerInfo) -> SoundOutputReading {
+    let outputs = sinks
+        .iter()
+        .filter(|sink| sink.name.as_bytes() != NO_OUTPUT)
+        .map(|sink| {
+            let id = sink.name.to_string_lossy().into_owned();
+            let name = sink.description.as_ref().map(|name| name.to_string_lossy().into_owned());
+            SoundOutputDevice { name: name.unwrap_or_else(|| id.clone()), id, is_shared: false }
+        })
+        .collect();
+    let default_output = server.default_sink_name.as_ref().map(|name| name.to_string_lossy().into_owned());
+    SoundOutputReading::new(outputs, default_output)
 }
 
 #[cfg(test)]
@@ -151,9 +72,9 @@ mod tests {
         let device = |id: &str, name: &str| SoundOutputDevice { id: id.into(), name: name.into(), is_shared: false };
         let outputs = vec![device("analog", "Speakers"), device("hdmi", "hdmi")];
         assert_eq!(
-            Reading::new(&sinks, &server(c"analog")),
-            Reading { outputs: outputs.clone(), default_output: Some("analog".into()) }
+            reading(&sinks, &server(c"analog")),
+            SoundOutputReading { outputs: outputs.clone(), default_output: Some("analog".into()) }
         );
-        assert_eq!(Reading::new(&sinks, &server(c"auto_null")), Reading { outputs, default_output: None });
+        assert_eq!(reading(&sinks, &server(c"auto_null")), SoundOutputReading { outputs, default_output: None });
     }
 }

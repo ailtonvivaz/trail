@@ -8,5 +8,5 @@ mod host_sound_outputs;
 mod host_sound_player;
 
 pub use connection::is_available;
-pub use host_sound_outputs::LinuxHostSoundOutputs;
-pub use host_sound_player::LinuxSoundPlayer;
+pub use host_sound_outputs::host_sound_outputs;
+pub use host_sound_player::sound_player;

@@ -1,251 +1,107 @@
-//! Plays live 48 kHz stereo signed 16-bit PCM on one of the computer's outputs. Sound that arrives
-//! faster than it plays is dropped, so what is heard stays close to the device. The output is open
-//! only while there is something to play.
+//! One of the sound server's outputs, for the shared player.
 
-use std::collections::VecDeque;
 use std::ffi::CString;
 use std::io::{self, ErrorKind, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulseaudio::protocol::{self, Command, ProtocolError};
-use trail_android_tools::SoundPlaying;
 use trail_logging::{Area, LogValue, Logger};
+use trail_sound_output::{
+    LEAD, OUTPUT_LAG, OpenSoundOutput, SAMPLE_RATE, SoundOutputRequests, SoundOutputWriter, SoundPlayer,
+};
 
 use crate::connection::{Connection, connect};
 
 static LOG: Logger = Logger::new(Area::Media, "sound-output");
 
-const FRAME: usize = 4;
-const BYTES_PER_SECOND: usize = 48_000 * FRAME;
-/// The server waits for this much, 0.04 s, before it starts, so the first late packet is not a gap.
-const LEAD: usize = BYTES_PER_SECOND * 4 / 100;
-/// The sound the server keeps: 0.08 s.
-const SERVER_LAG: usize = BYTES_PER_SECOND * 8 / 100;
-/// The most sound that may wait here for the server to ask for it: 0.04 s.
-const MAXIMUM_WAITING: usize = BYTES_PER_SECOND * 4 / 100;
-/// How long the output stays open without sound.
-const IDLE_TIME: Duration = Duration::from_secs(2);
-/// A server that asks for nothing this long, with sound waiting, stopped playing it.
-const STALL_TIME: Duration = Duration::from_secs(1);
-const RETRY_TIME: Duration = Duration::from_secs(2);
-const CHECK_INTERVAL: Duration = Duration::from_millis(250);
+/// `output` is the ID of one of [`crate::host_sound_outputs`]; `None` follows the computer's current
+/// output.
+pub fn sound_player(output: Option<&str>) -> SoundPlayer {
+    player_with(output, connect)
+}
 
-type Connect = Box<dyn Fn() -> io::Result<UnixStream> + Send + Sync>;
+fn player_with(
+    output: Option<&str>,
+    connect: impl Fn() -> io::Result<UnixStream> + Send + Sync + 'static,
+) -> SoundPlayer {
+    // An ID comes from the server's own names, which have no NUL.
+    let output = output.and_then(|output| CString::new(output).ok());
+    SoundPlayer::new(move || open(connect()?, output.clone()).map_err(io::Error::other))
+}
 
-struct Output {
+fn open(socket: UnixStream, output: Option<CString>) -> Result<OpenSoundOutput, ProtocolError> {
+    let mut connection = Connection::open(socket)?;
+    let stream: protocol::CreatePlaybackStreamReply =
+        connection.request(&Command::CreatePlaybackStream(stream(output)))?;
+    Ok(OpenSoundOutput {
+        writer: Box::new(Writer { socket: connection.socket()?, channel: stream.channel }),
+        requests: Box::new(Requests(connection)),
+        requested: stream.requested_bytes as usize,
+    })
+}
+
+struct Writer {
     socket: UnixStream,
     channel: u32,
-    /// Bytes the server asked for and did not get yet.
-    requested: usize,
-    asked_at: Instant,
 }
 
-#[derive(Default)]
-struct State {
-    waiting: VecDeque<u8>,
-    output: Option<Output>,
-    /// A thread has the output open, or is opening it.
-    serving: bool,
-    heard_at: Option<Instant>,
-    retry_at: Option<Instant>,
-    failed_before: bool,
-    stopped: bool,
-}
-
-impl State {
-    /// Gives the server what it asked for, as far as there is sound.
-    fn hand_over(&mut self) -> io::Result<()> {
-        let Some(output) = &mut self.output else { return Ok(()) };
-        let size = output.requested.min(self.waiting.len()) / FRAME * FRAME;
-        if size == 0 {
-            return Ok(());
-        }
-        let pcm: Vec<u8> = self.waiting.drain(..size).collect();
-        let mut message = Vec::with_capacity(protocol::DESCRIPTOR_SIZE + size);
-        protocol::write_memblock(&mut message, output.channel, &pcm, 0).map_err(io::Error::other)?;
-        output.requested -= size;
-        output.socket.write_all(&message)
-    }
-
-    fn close(&mut self) {
-        if let Some(output) = self.output.take()
-            && let Err(error) = output.socket.shutdown(Shutdown::Both)
-        {
-            LOG.debug("The sound server had already closed the output", &[("error", LogValue::error(&error))]);
-        }
-        self.waiting.clear();
-    }
-}
-
-struct Inner {
-    output: Option<CString>,
-    connect: Connect,
-    state: Mutex<State>,
-}
-
-pub struct LinuxSoundPlayer {
-    inner: Arc<Inner>,
-}
-
-impl LinuxSoundPlayer {
-    /// `output` is the ID of one of [`crate::LinuxHostSoundOutputs`]; `None` follows the computer's
-    /// current output.
-    pub fn new(output: Option<&str>) -> Self {
-        Self::with_connection(output, Box::new(connect))
-    }
-
-    fn with_connection(output: Option<&str>, connect: Connect) -> Self {
-        // An ID comes from the server's own names, which have no NUL.
-        let output = output.and_then(|output| CString::new(output).ok());
-        Self { inner: Arc::new(Inner { output, connect, state: Mutex::default() }) }
-    }
-}
-
-impl SoundPlaying for LinuxSoundPlayer {
-    fn play(&self, pcm: &[u8]) {
-        let mut state = self.inner.lock();
-        if state.stopped || pcm.is_empty() {
-            return;
-        }
-        let now = Instant::now();
-        state.heard_at = Some(now);
-        if !state.serving {
-            if state.retry_at.is_some_and(|retry| now < retry) {
-                return;
-            }
-            let inner = self.inner.clone();
-            let thread = std::thread::Builder::new().name("trail-sound-output".to_owned());
-            match thread.spawn(move || inner.serve()) {
-                Ok(_) => state.serving = true,
-                Err(error) => {
-                    state.retry_at = Some(now + RETRY_TIME);
-                    return LOG.error("Could not start a device's sound", &[("error", LogValue::error(&error))]);
-                }
-            }
-        }
-        if state.waiting.len() < MAXIMUM_WAITING {
-            state.waiting.extend(pcm);
-        }
-        if let Err(error) = state.hand_over() {
-            LOG.debug("Could not play a device's sound", &[("error", LogValue::error(&error))]);
-            // Its thread sees the end and lets the next sound open it again.
-            state.close();
-        }
+impl SoundOutputWriter for Writer {
+    fn write(&mut self, pcm: &[u8]) -> io::Result<()> {
+        let mut message = Vec::with_capacity(protocol::DESCRIPTOR_SIZE + pcm.len());
+        protocol::write_memblock(&mut message, self.channel, pcm, 0).map_err(io::Error::other)?;
+        self.socket.write_all(&message)
     }
 
     /// The server drops what it still had when its client leaves.
-    fn stop(&self) {
-        let mut state = self.inner.lock();
-        state.stopped = true;
-        state.close();
+    fn close(&mut self) {
+        if let Err(error) = self.socket.shutdown(Shutdown::Both) {
+            LOG.debug("The sound server had already closed the output", &[("error", LogValue::error(&error))]);
+        }
     }
 }
 
-impl Drop for LinuxSoundPlayer {
-    fn drop(&mut self) {
-        self.stop();
+struct Requests(Connection);
+
+impl SoundOutputRequests for Requests {
+    fn next(&mut self, wait: Duration) -> io::Result<Option<usize>> {
+        match self.0.next(wait).map_err(io::Error::other)? {
+            Some(Command::Request(request)) => Ok(Some(request.length as usize)),
+            Some(Command::PlaybackStreamKilled(_)) => Err(io::Error::new(ErrorKind::BrokenPipe, "the output is gone")),
+            _ => Ok(None),
+        }
     }
 }
 
-impl Inner {
-    fn lock(&self) -> MutexGuard<'_, State> {
-        // Every update leaves the state consistent.
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Keeps the output open until there is no more sound for it.
-    fn serve(&self) {
-        let ended = self.play_until_idle();
-        let mut state = self.lock();
-        state.close();
-        state.serving = false;
-        let Err(error) = ended else { return state.failed_before = false };
-        if state.stopped {
-            return;
-        }
-        state.retry_at = Some(Instant::now() + RETRY_TIME);
-        let fields = [("error", LogValue::error(&error))];
-        if std::mem::replace(&mut state.failed_before, true) {
-            LOG.debug("The output for a device's sound is still not available", &fields);
-        } else {
-            LOG.error("Could not play a device's sound on this computer's output", &fields);
-        }
-    }
-
-    fn play_until_idle(&self) -> Result<(), ProtocolError> {
-        let mut connection = Connection::open((self.connect)()?)?;
-        let stream: protocol::CreatePlaybackStreamReply =
-            connection.request(&Command::CreatePlaybackStream(self.stream()))?;
-        {
-            let mut state = self.lock();
-            if state.stopped {
-                return Ok(());
-            }
-            state.output = Some(Output {
-                socket: connection.socket()?,
-                channel: stream.channel,
-                requested: stream.requested_bytes as usize,
-                asked_at: Instant::now(),
-            });
-            state.hand_over()?;
-        }
-        loop {
-            let said = connection.next(CHECK_INTERVAL)?;
-            let mut state = self.lock();
-            if state.stopped || state.heard_at.is_none_or(|heard| heard.elapsed() > IDLE_TIME) {
-                return Ok(());
-            }
-            match said {
-                Some(Command::Request(request)) => {
-                    if let Some(output) = &mut state.output {
-                        output.requested += request.length as usize;
-                        output.asked_at = Instant::now();
-                    }
-                    state.hand_over()?;
-                }
-                Some(Command::PlaybackStreamKilled(_)) => {
-                    return Err(io::Error::new(ErrorKind::BrokenPipe, "the output is gone").into());
-                }
-                _ => {}
-            }
-            let is_stalled = state.waiting.len() >= MAXIMUM_WAITING
-                && state.output.as_ref().is_none_or(|output| output.asked_at.elapsed() > STALL_TIME);
-            if is_stalled {
-                return Err(io::Error::new(ErrorKind::TimedOut, "the output stopped playing").into());
-            }
-        }
-    }
-
-    fn stream(&self) -> protocol::PlaybackStreamParams {
-        let mut properties = protocol::Props::new();
-        properties.set(protocol::Prop::MediaName, c"Android Emulator");
-        protocol::PlaybackStreamParams {
-            sample_spec: protocol::SampleSpec {
-                format: protocol::SampleFormat::S16Le,
-                channels: 2,
-                sample_rate: 48_000,
-            },
-            channel_map: protocol::ChannelMap::stereo(),
-            sink_name: self.output.clone(),
-            buffer_attr: protocol::stream::BufferAttr {
-                target_length: SERVER_LAG as u32,
-                pre_buffering: LEAD as u32,
-                ..Default::default()
-            },
-            props: properties,
-            flags: protocol::stream::StreamFlags { adjust_latency: true, ..Default::default() },
+fn stream(output: Option<CString>) -> protocol::PlaybackStreamParams {
+    let mut properties = protocol::Props::new();
+    properties.set(protocol::Prop::MediaName, c"Android Emulator");
+    protocol::PlaybackStreamParams {
+        sample_spec: protocol::SampleSpec {
+            format: protocol::SampleFormat::S16Le,
+            channels: trail_sound_output::CHANNELS,
+            sample_rate: SAMPLE_RATE,
+        },
+        channel_map: protocol::ChannelMap::stereo(),
+        sink_name: output,
+        buffer_attr: protocol::stream::BufferAttr {
+            target_length: OUTPUT_LAG as u32,
+            pre_buffering: LEAD as u32,
             ..Default::default()
-        }
+        },
+        props: properties,
+        flags: protocol::stream::StreamFlags { adjust_latency: true, ..Default::default() },
+        ..Default::default()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::{BufReader, Read};
-    use std::sync::mpsc;
+    use std::sync::{Mutex, mpsc};
+
+    use trail_android_tools::SoundPlaying;
 
     use super::*;
 
@@ -300,7 +156,7 @@ mod tests {
         let (client, heard, opened) = server(8);
         let client = Mutex::new(Some(client));
         let connect = move || client.lock().unwrap().take().ok_or_else(|| io::Error::from(ErrorKind::NotFound));
-        let player = LinuxSoundPlayer::with_connection(Some("hdmi"), Box::new(connect));
+        let player = player_with(Some("hdmi"), connect);
 
         player.play(&[1; 16]);
 
@@ -311,7 +167,5 @@ mod tests {
         assert_eq!(heard.recv_timeout(WAIT).unwrap(), [1; 4]);
         player.stop();
         assert_eq!(heard.recv_timeout(WAIT), Err(mpsc::RecvTimeoutError::Disconnected));
-        player.play(&[1; 16]);
-        assert!(!player.inner.lock().serving || player.inner.lock().waiting.is_empty());
     }
 }
