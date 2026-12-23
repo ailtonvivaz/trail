@@ -45,8 +45,16 @@ struct UUIDDaemonCorrelationIDGenerator: DaemonCorrelationIDGenerating {
 enum DaemonWireProtocol {
     static let current = ProtocolVersion.current
     static let currentText = text(for: current)
+    /// The loopback listener: app, command line and daemon ship together.
+    static let localVersions = current...current
+    /// The remote listener: Trail Remote may be older than this Mac.
+    static let remoteVersions = ProtocolVersion.minimum...current
 
-    static func negotiate(_ requestedText: String?) throws -> ProtocolVersion {
+    /// The version a connection speaks: the one it asked for, when `accepted` has it.
+    static func negotiate(
+        _ requestedText: String?,
+        accepting accepted: ClosedRange<ProtocolVersion> = localVersions
+    ) throws -> ProtocolVersion {
         guard let requestedText else {
             throw TrailError(
                 code: .invalidArgument,
@@ -68,18 +76,30 @@ enum DaemonWireProtocol {
             )
         }
 
-        guard ProtocolVersion(major: major, minor: minor) == current else {
+        let requested = ProtocolVersion(major: major, minor: minor)
+        guard accepted.contains(requested) else {
             throw TrailError(
                 code: .protocolMismatch,
                 message: "The requested protocol version is not supported.",
                 details: [
                     .init(key: "requested", value: requestedText),
-                    .init(key: "supported", value: currentText),
+                    .init(key: "supported", value: text(for: accepted.upperBound)),
+                    .init(key: "minimum", value: text(for: accepted.lowerBound)),
                 ]
             )
         }
 
-        return current
+        return requested
+    }
+
+    /// A channel's own check of the version its upgrade negotiated.
+    static func requireSpoken(_ version: ProtocolVersion, by channel: String) throws {
+        guard remoteVersions.contains(version) else {
+            throw TrailError(
+                code: .protocolMismatch,
+                message: "\(channel) speaks another Trail protocol."
+            )
+        }
     }
 
     static func text(for version: ProtocolVersion) -> String {

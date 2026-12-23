@@ -437,8 +437,18 @@ struct RemoteListenerTLSTests {
         #expect(try await anonymous.status("POST", "/v0/remote-pairings", body: oversized) == 413)
         #expect(try await anonymous.status("POST", "/v0/remote-pairings", body: "{}") != 413)
 
+        // Trail Remote may be older than this Mac: it is answered in the version it asked for.
+        for version in ["0.5", "0.6"] {
+            #expect(try await paired.answer("GET", "/v0/health", version: version) == .init(status: 200, version: version))
+        }
+        let refused = try await paired.answer("GET", "/v0/health", version: "0.4")
+        #expect(refused.status != 200)
+        #expect(refused.version == DaemonWireProtocol.currentText)
+
         _ = try await fixture.service.revoke(clientID: "client-tls")
         #expect(try await paired.status("GET", "/v0/health") == 401)
+        // It reads the version before the error: in any other it would say "update" instead of "forgotten".
+        #expect(try await paired.answer("GET", "/v0/health", version: "0.5") == .init(status: 401, version: "0.5"))
 
         _ = try await fixture.service.setEnabled(false)
         #expect(await listener.isListening == false)
@@ -590,8 +600,14 @@ enum RemoteAccessTestSupport {
         }
     }
 
-    /// A bare TLS HTTP/1.1 client: one request per connection, the status code back.
+    /// A bare TLS HTTP/1.1 client: one request per connection, the status code and version back.
     struct TLSClient {
+        struct Answer: Equatable {
+            let status: Int
+            /// `X-Trail-Protocol-Version`, absent when the listener answered before the daemon did.
+            let version: String?
+        }
+
         let port: Int
         let host: String
         let context: NIOSSLContext
@@ -616,6 +632,16 @@ enum RemoteAccessTestSupport {
         }
 
         func status(_ method: String, _ path: String, origin: String? = nil, body: String? = nil) async throws -> Int {
+            try await answer(method, path, origin: origin, body: body).status
+        }
+
+        func answer(
+            _ method: String,
+            _ path: String,
+            version: String = DaemonWireProtocol.currentText,
+            origin: String? = nil,
+            body: String? = nil
+        ) async throws -> Answer {
             let collector = ResponseCollector()
             let channel: any Channel
             do {
@@ -632,7 +658,7 @@ enum RemoteAccessTestSupport {
                 collector.response.fail(error)
                 throw error
             }
-            var request = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nX-Trail-Protocol-Version: \(DaemonWireProtocol.currentText)\r\nConnection: close\r\n"
+            var request = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nX-Trail-Protocol-Version: \(version)\r\nConnection: close\r\n"
             if let origin { request += "Origin: \(origin)\r\n" }
             if let body {
                 request += "Content-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
@@ -644,7 +670,12 @@ enum RemoteAccessTestSupport {
             guard let line = text.split(separator: "\r\n").first,
                   let code = line.split(separator: " ").dropFirst().first.flatMap({ Int($0) })
             else { throw TrailError(code: .internal, message: "No HTTP status in \(text.prefix(80))") }
-            return code
+            let header = "x-trail-protocol-version:"
+            let answered = text.split(separator: "\r\n").first { $0.lowercased().hasPrefix(header) }
+            return Answer(
+                status: code,
+                version: answered.map { $0.dropFirst(header.count).trimmingCharacters(in: .whitespaces) }
+            )
         }
     }
 
