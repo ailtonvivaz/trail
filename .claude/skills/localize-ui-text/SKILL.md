@@ -1,12 +1,12 @@
 ---
 name: localize-ui-text
-description: Writes, translates and reviews the user-visible text of the Trail Desktop and Trail Remote apps. Covers String Catalogs edited only through scripts/xcstrings.py (export to YAML, translate, review, import, check), semantic keys, which SwiftUI/AppKit API carries text, technical terms kept in English, "Trail" never translated, plurals and the copy style. Use when adding, changing, removing or translating any text a person sees in the apps (labels, buttons, menus, help tags, accessibility labels, empty states, errors, alerts), when adding a language, or when typing a property that carries text.
+description: Writes, translates and reviews the user-visible text of the Trail Desktop and Trail Mobile apps. Covers String Catalogs edited only through scripts/xcstrings.py (export to YAML, translate, review, import, check), semantic keys, which SwiftUI/AppKit API carries text, technical terms kept in English, "Trail" never translated, plurals and the copy style. Use when adding, changing, removing or translating any text a person sees in the apps (labels, buttons, menus, help tags, accessibility labels, empty states, errors, alerts), when adding a language, or when typing a property that carries text.
 ---
 
 # Localize UI text
 
 Catalogs: `Apps/TrailDesktop/Resources/Localizable.xcstrings` (+ `InfoPlist.xcstrings`) and
-`Apps/TrailRemote/Resources/Localizable.xcstrings`. Languages: `en` (source), `pt-BR`, `zh-Hans`.
+`Apps/TrailMobile/Resources/Localizable.xcstrings`. Languages: `en` (source), `pt-BR`, `zh-Hans`.
 `Apps/TrailDesktop/Tests/LocalizationTests.swift` fails when a key is missing in any language, and CI runs
 `python3 scripts/xcstrings.py check` on every catalog. The CLI and the MCP server are out of scope: their text is
 English only and never localized.
@@ -71,7 +71,7 @@ Full style and per-language notes: [references/writing-style.md](references/writ
 5. `python3 scripts/xcstrings.py check <catalog>` and
    `python3 scripts/xcstrings.py roundtrip <catalog>`. Red (a missing translation, a placeholder) → fix the YAML,
    import again.
-6. On a Mac, `lochness check <catalog> -p macOS` (Desktop) or `-p iOS` (Remote) for the keys you touched
+6. On a Mac, `lochness check <catalog> -p macOS` (Desktop) or `-p iOS` (Mobile) for the keys you touched
    (`lochness` = `scripts/lochness/lochness-cli` in this skill's folder): system vocabulary that differs from
    Apple's is fixed, other differences are explained in the PR.
 
@@ -93,7 +93,7 @@ categories it needs (`zh-Hans`: only `other`).
 ```sh
 python3 scripts/xcstrings.py check Apps/TrailDesktop/Resources/Localizable.xcstrings
 python3 scripts/xcstrings.py roundtrip Apps/TrailDesktop/Resources/Localizable.xcstrings
-python3 scripts/xcstrings.py check Apps/TrailRemote/Resources/Localizable.xcstrings
+python3 scripts/xcstrings.py check Apps/TrailMobile/Resources/Localizable.xcstrings
 python3 scripts/test_xcstrings.py   # only when you changed the tool itself
 ```
 

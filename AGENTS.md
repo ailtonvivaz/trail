@@ -3,7 +3,7 @@
 Guide for coding agents (and people) working on Trail. `CLAUDE.md` points here.
 
 Trail runs, inspects and automates iOS and Android devices from a Mac. One daemon (`traild`) owns the devices; the
-command line and MCP server (`trail`), the Mac app (Trail Desktop) and the iPhone/iPad app (Trail Remote) are clients
+command line and MCP server (`trail`), the Mac app (Trail Desktop) and the iPhone/iPad app (Trail Mobile) are clients
 of it.
 
 ## Layout
@@ -15,7 +15,7 @@ of it.
 | `Sources/Client` | `TrailClient`, `TrailCommandLine` (CLI), `TrailMCP`, `TrailMirror`, `TrailAppUI` (UI shared by both apps) |
 | `Sources/Platforms` | iOS Simulator, iOS device and Android providers |
 | `Sources/Media` | Screen stream and capture |
-| `Apps/TrailDesktop`, `Apps/TrailRemote` | The two apps (XcodeGen `project.yml`) |
+| `Apps/TrailDesktop`, `Apps/TrailMobile` | The two apps (XcodeGen `project.yml`) |
 | `Executables` | Package that builds `trail` and `traild` |
 | `Contracts` | `openapi.yaml`, `websocket.yaml` and golden fixtures: the source of the protocol |
 | `Tests` | Mirrors `Sources` (`Tests/<Area>/<Module>Tests`); `Tests/Support` and `Tests/Fixtures` hold shared helpers and samples |
@@ -32,7 +32,7 @@ Requirements: macOS 26.3, Xcode 27 (Swift 6.4), XcodeGen. Building needs the mac
 swift build                                   # all library targets
 swift build --package-path Executables        # trail + traild
 Apps/TrailDesktop/Scripts/generate-project.sh # then open or xcodebuild Apps/TrailDesktop/TrailDesktop.xcodeproj
-Apps/TrailRemote/Scripts/generate-project.sh
+Apps/TrailMobile/Scripts/generate-project.sh
 timeout 900 swift test --filter '^TrailRuntimeTests\.<Suite>'  # filter to the new/modified test suite
 ```
 
@@ -74,7 +74,7 @@ there. Read the one for the folder you work in:
 | [`Sources/Client`](Sources/Client/AGENTS.md) | CLI and MCP parity, names, brief responses, catalog and budget tests |
 | [`Sources/Platforms`](Sources/Platforms/AGENTS.md) | iOS and Android providers, device ownership, live tests |
 | [`Contracts`](Contracts/AGENTS.md) | OpenAPI and WebSocket contracts, generated code, routes and topics |
-| [`Apps`](Apps/AGENTS.md) | Trail Desktop and Trail Remote: XcodeGen, signing, UI components, hosted tests |
+| [`Apps`](Apps/AGENTS.md) | Trail Desktop and Trail Mobile: XcodeGen, signing, UI components, hosted tests |
 | [`android`](android/AGENTS.md) | The Kotlin Runner: build, signing, protocol |
 | [`native`](native/AGENTS.md) | The Rust library for physical iPhones: C ABI, vendored code, licenses |
 

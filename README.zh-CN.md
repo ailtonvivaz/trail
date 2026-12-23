@@ -3,7 +3,7 @@
 [![最新版本](https://img.shields.io/github/v/release/ailtonvivaz/trail)](https://github.com/ailtonvivaz/trail/releases/latest)
 [![许可证：Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![macOS 26.3+，Apple 芯片](https://img.shields.io/badge/macOS-26.3%2B%20%C2%B7%20Apple%20silicon-black)](https://gettrail.dev)
-[![通过 TestFlight 获取 Trail Remote](https://img.shields.io/badge/Trail%20Remote-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
+[![通过 TestFlight 获取 Trail Mobile](https://img.shields.io/badge/Trail%20Mobile-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
 [![Glama 上的 Trail MCP 服务器](https://glama.ai/mcp/servers/ailtonvivaz/trail/badges/score.svg)](https://glama.ai/mcp/servers/ailtonvivaz/trail)
 
 Trail 可在 Mac 上运行、检查并自动化 iOS 和 Android 设备（模拟器、仿真器和真机），应用能做的一切，AI 智能体也可以通过命令行（CLI）和 MCP 服务器完成。
@@ -24,9 +24,9 @@ brew install --cask ailtonvivaz/tap/trail
 
 也可以下载 [Trail.dmg](https://github.com/ailtonvivaz/trail/releases/latest/download/Trail.dmg)，然后把 Trail 拖到“应用程序”文件夹。
 
-通过 [TestFlight 获取适用于 iPhone 和 iPad 的 Trail Remote](https://testflight.apple.com/join/d6vz8WXF)。需要 iOS 或 iPadOS 26 或更高版本。
+通过 [TestFlight 获取适用于 iPhone 和 iPad 的 Trail Mobile](https://testflight.apple.com/join/d6vz8WXF)。需要 iOS 或 iPadOS 26 或更高版本。
 
-<!-- screenshot: docs/assets/remote.webp — pending -->
+<!-- screenshot: docs/assets/mobile.webp — pending -->
 
 ### 让智能体帮你配置
 
@@ -40,7 +40,7 @@ brew install --cask ailtonvivaz/tap/trail
 
 - Apple 芯片的 Mac，macOS 26.3 或更高版本。
 - 使用 iOS 模拟器需要 Xcode；使用 Android 仿真器和设备需要 Android SDK。
-- Trail Remote：iOS 或 iPadOS 26.0 或更高版本。
+- Trail Mobile：iOS 或 iPadOS 26.0 或更高版本。
 - iPhone 和 iPad 真机：iOS 17 或更高版本（已在 iOS 26 和 27 上测试）。通过数据线配对后的 Wi-Fi 连接已在 iOS 27 上验证。
 - Android 真机：Android 8.0（API 26）或更高版本，支持 USB 或无线调试。
 - 在 Apple 真机上完整控制 VoiceOver 需要 iOS 27 或更高版本。
@@ -81,7 +81,7 @@ trail screen image screen.png --device <device>     # write the current screen t
 swift build                                    # library targets
 swift build --package-path Executables         # trail and traild
 Apps/TrailDesktop/Scripts/generate-project.sh  # then open Apps/TrailDesktop/TrailDesktop.xcodeproj
-Apps/TrailRemote/Scripts/generate-project.sh
+Apps/TrailMobile/Scripts/generate-project.sh
 ```
 
 仓库不包含任何 Apple 开发团队。Mac 的 Debug 构建和 iOS 模拟器构建可直接使用；要在 iPhone 真机上运行，需要使用你自己的团队。参见 [Apps/Signing.xcconfig](Apps/Signing.xcconfig)。

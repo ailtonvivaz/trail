@@ -7,7 +7,7 @@ string, or the UI phrases inside it, in macOS and the iOS simulator runtime inst
 evidence while translating and reviewing. It runs only on a Mac; without it, follow the rest of the skill.
 
 Below, `lochness` is `.claude/skills/localize-ui-text/scripts/lochness/lochness-cli`
-(from the repository root). Platform: `-p macOS` for Trail Desktop, `-p iOS` for Trail Remote. Languages: the
+(from the repository root). Platform: `-p macOS` for Trail Desktop, `-p iOS` for Trail Mobile. Languages: the
 catalog's own (`-l pt-BR,zh-Hans` today; leave `-l` out to use the catalog's).
 
 ## 1. The database
@@ -62,7 +62,7 @@ Write `suggest` output to a scratch file outside the repository and read it in p
 
 ```sh
 lochness check Apps/TrailDesktop/Resources/Localizable.xcstrings -p macOS
-lochness check Apps/TrailRemote/Resources/Localizable.xcstrings -p iOS
+lochness check Apps/TrailMobile/Resources/Localizable.xcstrings -p iOS
 ```
 
 `check` lists strings whose English matches Apple's exactly but whose translation differs, and the ones missing

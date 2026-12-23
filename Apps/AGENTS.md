@@ -1,6 +1,6 @@
 # Apps
 
-Trail Desktop (`TrailDesktop`, macOS) and Trail Mobile (`TrailRemote`, iPhone/iPad). Both are clients of the daemon:
+Trail Desktop (`TrailDesktop`, macOS) and Trail Mobile (`TrailMobile`, iPhone/iPad). Both are clients of the daemon:
 product logic lives in the packages (`Sources/Core`, `Sources/Client`), the apps present it.
 
 ## Projects

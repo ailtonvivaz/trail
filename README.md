@@ -3,7 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/ailtonvivaz/trail)](https://github.com/ailtonvivaz/trail/releases/latest)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![macOS 26.3+, Apple silicon](https://img.shields.io/badge/macOS-26.3%2B%20%C2%B7%20Apple%20silicon-black)](https://gettrail.dev)
-[![Trail Remote on TestFlight](https://img.shields.io/badge/Trail%20Remote-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
+[![Trail Mobile on TestFlight](https://img.shields.io/badge/Trail%20Mobile-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
 [![Trail MCP server on Glama](https://glama.ai/mcp/servers/ailtonvivaz/trail/badges/score.svg)](https://glama.ai/mcp/servers/ailtonvivaz/trail)
 
 Trail runs, inspects and automates iOS and Android devices (simulators, emulators and physical devices) from a Mac, and everything the app does is also available to AI agents through the CLI and an MCP server.
@@ -24,9 +24,9 @@ brew install --cask ailtonvivaz/tap/trail
 
 Or download [Trail.dmg](https://github.com/ailtonvivaz/trail/releases/latest/download/Trail.dmg) and drag Trail to Applications.
 
-Get [Trail Remote for iPhone and iPad on TestFlight](https://testflight.apple.com/join/d6vz8WXF). It requires iOS or iPadOS 26 or later.
+Get [Trail Mobile for iPhone and iPad on TestFlight](https://testflight.apple.com/join/d6vz8WXF). It requires iOS or iPadOS 26 or later.
 
-<!-- screenshot: docs/assets/remote.webp — pending -->
+<!-- screenshot: docs/assets/mobile.webp — pending -->
 
 ### Let your agent set it up
 
@@ -40,7 +40,7 @@ Install Trail on this Mac and connect it to yourself. Follow https://gettrail.de
 
 - A Mac with Apple Silicon and macOS 26.3 or later.
 - Xcode for iOS Simulator work; the Android SDK for Android emulators and devices.
-- Trail Remote: iOS or iPadOS 26.0 or later.
+- Trail Mobile: iOS or iPadOS 26.0 or later.
 - Physical iPhone and iPad: iOS 17 or later (tested on iOS 26 and 27). Wi-Fi after cable pairing has been validated on iOS 27.
 - Physical Android devices: Android 8.0 (API 26) or later, over USB or wireless debugging.
 - Full VoiceOver control on physical Apple devices requires iOS 27 or later.
@@ -108,7 +108,7 @@ You need Xcode 27 (macOS 27 SDK) and [XcodeGen](https://github.com/yonaskolb/Xco
 swift build                                    # library targets
 swift build --package-path Executables         # trail and traild
 Apps/TrailDesktop/Scripts/generate-project.sh  # then open Apps/TrailDesktop/TrailDesktop.xcodeproj
-Apps/TrailRemote/Scripts/generate-project.sh
+Apps/TrailMobile/Scripts/generate-project.sh
 ```
 
 The repository carries no Apple team. Mac Debug and iOS Simulator builds work as they are; running on a physical iPhone needs your own team. See [Apps/Signing.xcconfig](Apps/Signing.xcconfig).

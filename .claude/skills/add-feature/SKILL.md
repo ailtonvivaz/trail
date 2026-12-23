@@ -1,6 +1,6 @@
 ---
 name: add-feature
-description: Adds a feature to Trail end to end, the same in every client. Covers the accepted proposal it needs first, product logic in TrailRuntime/TrailCoreAPI, contract changes in Contracts/openapi.yaml and websocket.yaml, live UI state through a /v0/observations topic, the CLI command and MCP tool for anything the UI reads or changes (names, toolsets, hints, the CLI↔MCP map, budgets), system permissions behind the intent gate, localized text, tests per layer and proof on a device. Use when adding or changing a capability, an MCP tool, a `trail` command, subcommand or flag, a parameter, a toolset, or anything the Desktop or Remote app shows or changes. Load before choosing a name.
+description: Adds a feature to Trail end to end, the same in every client. Covers the accepted proposal it needs first, product logic in TrailRuntime/TrailCoreAPI, contract changes in Contracts/openapi.yaml and websocket.yaml, live UI state through a /v0/observations topic, the CLI command and MCP tool for anything the UI reads or changes (names, toolsets, hints, the CLI↔MCP map, budgets), system permissions behind the intent gate, localized text, tests per layer and proof on a device. Use when adding or changing a capability, an MCP tool, a `trail` command, subcommand or flag, a parameter, a toolset, or anything the Desktop or Mobile app shows or changes. Load before choosing a name.
 ---
 
 # Add a feature
