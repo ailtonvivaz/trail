@@ -463,7 +463,7 @@ actor DaemonScreenStreamWireSession {
                 connectionID: connectionID,
                 deviceID: try await application.resolveDeviceSelector(request.deviceId),
                 owner: try SessionOwnerRequest(
-                    // Through Trail Remote's listener the daemon names the client itself.
+                    // Through the remote listener the daemon names the client itself.
                     clientKind: DaemonRemoteRequest.caller != nil
                         ? .remote
                         : sessionClientKind(request.clientKind),

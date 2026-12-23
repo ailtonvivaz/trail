@@ -1,6 +1,6 @@
 import Foundation
 
-/// How a device's runtime reads in a list, the same on Trail Desktop and Trail Remote.
+/// How a device's runtime reads in a list, the same on Trail Desktop and Trail Mobile.
 public enum DeviceRuntimeName {
     /// "iOS 27.2" from `com.apple.CoreSimulator.SimRuntime.iOS-27-2`; a runtime built for one
     /// device type ("iOS-27-2-iPhone19-4") keeps the OS and its version only. Other runtimes

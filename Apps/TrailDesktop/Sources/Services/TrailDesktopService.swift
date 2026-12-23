@@ -672,7 +672,7 @@ actor TrailDesktopService: DesktopServicing {
     }
 
     /// Models are kept by sha256 under Application Support/TrailDesktop/DeviceModels, as Trail
-    /// Remote keeps them: one download per model the daemon names.
+    /// Mobile keeps them: one download per model the daemon names.
     @MainActor static let deviceModels = DeviceModelLibrary.persistent(appFolder: "TrailDesktop")
 
     @MainActor

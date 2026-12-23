@@ -38,7 +38,7 @@ public protocol VideoDisplayEpochHosting: AnyObject {
 
 /// Feeds the stream's samples to the display layer the view currently shows. A new layer (the
 /// view was replaced) is a new target generation that waits for its own configuration and
-/// keyframe. Trail Desktop hosts the layer in an NSView, Trail Remote in a UIView.
+/// keyframe. Trail Desktop hosts the layer in an NSView, Trail Mobile in a UIView.
 @MainActor
 public final class VideoDisplayBridge {
     public init() {}

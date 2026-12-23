@@ -5,7 +5,7 @@ import TrailInstallation
 /// Generated wire types never cross this façade.
 ///
 /// This file is the shared core of the client: it reaches a daemon through `TrailClientCoreWire`
-/// (the operations Trail Remote and the Mac both need), the screen stream, the Session hold and the
+/// (the operations Trail Mobile and the Mac both need), the screen stream, the Session hold and the
 /// observation connection. What only the Mac's own daemon offers lives in `TrailClient+Host*.swift`,
 /// behind `hostServices`.
 public struct TrailClient: Sendable {
@@ -471,7 +471,7 @@ public struct TrailClient: Sendable {
             try await operation(coreWireFactory.makeCoreClient(for: endpoint))
         }
         #else
-        throw TrailClientError(code: .hostTransportUnavailable, message: "Trail Remote is unavailable here.")
+        throw TrailClientError(code: .hostTransportUnavailable, message: "Remote access is unavailable here.")
         #endif
     }
 

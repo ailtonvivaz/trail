@@ -124,7 +124,7 @@ struct SidebarFooterPending: View {
         )
     }
 
-    /// Offers: a coding agent not connected yet, and Trail Remote with no paired device.
+    /// Offers: a coding agent not connected yet, and Trail Mobile with no paired device.
     private var offerItems: [SidebarFooterItem] {
         var list: [SidebarFooterItem] = []
         let agents = state.settings.agentSnapshots

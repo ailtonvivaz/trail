@@ -3,7 +3,7 @@ import Synchronization
 
 /// The single agent (CLI or MCP client) currently holding exclusive control of a device.
 ///
-/// Desktop and Trail Remote represent the same human and never hold an agent control reservation.
+/// Desktop and Trail Mobile represent the same human and never hold an agent control reservation.
 /// While an agent holds control, competing agents receive `device_control_conflict` until the
 /// reservation expires after inactivity or the human releases control (Take Over).
 public struct DeviceControlHolder: Codable, Sendable, Hashable {

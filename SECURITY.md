@@ -15,7 +15,7 @@ Report it privately in one of two ways:
 
 Please include:
 
-- What is affected: the component (`traild`, `trail` CLI or MCP server, Trail Desktop, Trail Remote) and the Trail version.
+- What is affected: the component (`traild`, `trail` CLI or MCP server, Trail Desktop, Trail Mobile) and the Trail version.
 - Steps to reproduce, or a proof of concept.
 - The impact you expect: what an attacker could read or do.
 - Your macOS version and, if relevant, the device and OS version.

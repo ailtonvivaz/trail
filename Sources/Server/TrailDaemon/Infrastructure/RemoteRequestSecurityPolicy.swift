@@ -1,7 +1,7 @@
 import Foundation
 import TrailRuntime
 
-/// What Trail Remote's listener admits. A browser never reaches it (any `Origin` is refused);
+/// What the remote listener admits. A browser never reaches it (any `Origin` is refused);
 /// a device without a paired client certificate may only pair; a paired device may only list
 /// and run devices, use a physical one (and turn on its Wi-Fi connection), watch them, mirror them and drive them as the mirror does (touches, buttons
 /// and turns ride the stream; a foldable's pose and its reading are their own operations), read

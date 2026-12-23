@@ -5,7 +5,7 @@ import TrailClient
 import CoreImage
 #endif
 
-/// `trail remote …`: Trail Remote's access to this Mac, the same actions as the Desktop's
+/// `trail remote …`: remote access to this Mac, the same actions as the Desktop's
 /// Settings and the MCP tool (`TrailRemoteAccessAction`).
 struct RemoteCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(

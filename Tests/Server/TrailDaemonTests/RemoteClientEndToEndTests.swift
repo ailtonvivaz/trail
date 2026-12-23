@@ -5,7 +5,7 @@ import Testing
 import TrailClient
 @testable import TrailDaemon
 
-@Suite("Trail Remote client against the remote listener")
+@Suite("Trail Mobile client against the remote listener")
 struct RemoteClientEndToEndTests {
     @Test("TrailClient(remote:) pairs by the copied link through the pinned listener and reads its certificate once allowed")
     func pairsThroughTrailClient() async throws {

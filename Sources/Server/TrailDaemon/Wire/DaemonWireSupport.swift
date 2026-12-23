@@ -11,8 +11,8 @@ enum DaemonWireHeaders {
     /// `true` when the person confirmed the operation. Anything else, or absent, is not confirmed.
     static let confirm = HTTPField.Name("Trail-Confirm")!
 
-    /// The name the daemon shows for the client of a request (or WebSocket upgrade). Through Trail
-    /// Remote's listener the daemon names the client itself, as it does its kind: the name the
+    /// The name the daemon shows for the client of a request (or WebSocket upgrade). Through the
+    /// remote listener the daemon names the client itself, as it does its kind: the name the
     /// device paired with, kept in its pairing record and shown on the Mac when it was approved
     /// ("Ada's iPhone"), whatever the header says now. No usable name there: none (the UI says
     /// the kind). Else the sanitized header, if any.
@@ -47,7 +47,7 @@ enum DaemonWireProtocol {
     static let currentText = text(for: current)
     /// The loopback listener: app, command line and daemon ship together.
     static let localVersions = current...current
-    /// The remote listener: Trail Remote may be older than this Mac.
+    /// The remote listener: Trail Mobile may be older than this Mac.
     static let remoteVersions = ProtocolVersion.minimum...current
 
     /// The version a connection speaks: the one it asked for, when `accepted` has it.

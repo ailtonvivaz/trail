@@ -3,7 +3,7 @@ import CoreGraphics
 /// A touch that comes down off the device's screen (on its frame) and slides onto it starts where it
 /// crossed the screen's edge, not at the first event inside: a fast drag lands well past the edge,
 /// and the guest recognizes an edge swipe (Home, Notification Center, Control Center, Back) only from
-/// a touch that begins on it. Shared by Trail Desktop's pointer and Trail Remote's fingers.
+/// a touch that begins on it. Shared by Trail Desktop's pointer and Trail Mobile's fingers.
 public enum ScreenEdgeEntry {
     /// The device point where the segment from `outside` (off the screen) to `inside` crosses onto
     /// the screen, or nil while `inside` is still off it. `devicePoint` maps a view point to the

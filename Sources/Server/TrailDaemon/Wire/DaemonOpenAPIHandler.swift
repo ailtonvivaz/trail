@@ -10,7 +10,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
     let application: DaemonApplication
     private let correlationGenerator: any DaemonCorrelationIDGenerating
     private let shutdownObserver: ShutdownObserver
-    /// Trail Remote's access; nil where the daemon offers none (tests, other hosts).
+    /// Remote access; nil where the daemon offers none (tests, other hosts).
     let remoteAccess: RemoteAccessService?
 
     init(

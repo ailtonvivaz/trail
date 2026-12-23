@@ -6,7 +6,7 @@ import TrailMirror
 
 /// Tracks who controls the device this mirror shows, pushed live by the daemon on `deviceDrivers`.
 ///
-/// Desktop and Trail Remote represent the same human and never put each other in Watch mode or
+/// Desktop and Trail Mobile represent the same human and never put each other in Watch mode or
 /// draw a presence glow for each other. Only an external agent (CLI or MCP client) holding
 /// exclusive control triggers Watch mode, the presence glow, and the bottom `AgentControlPill`.
 @MainActor
@@ -25,7 +25,7 @@ public final class DevicePresenceController {
     /// True while a human Take Over request is in flight.
     public private(set) var isTakingOver = false
     /// Incremented on accidental mirror touch/click/drag while watching an agent: drives the bottom
-    /// pill's shake + Take Over highlight (and Remote's warning haptic).
+    /// pill's shake + Take Over highlight (and Trail Mobile's warning haptic).
     public private(set) var nudgeCount = 0
 
     private let deviceID: String

@@ -344,7 +344,7 @@ struct MirrorInputSurface: ViewModifier {
     }
 
     /// The device point where the drag from `outside` to `inside` crosses onto the screen
-    /// (`ScreenEdgeEntry`, shared with Trail Remote), or nil while `inside` is still off it.
+    /// (`ScreenEdgeEntry`, shared with Trail Mobile), or nil while `inside` is still off it.
     private func screenEntry(from outside: CGPoint, to inside: CGPoint) -> CGPoint? {
         ScreenEdgeEntry.point(from: outside, to: inside, devicePoint: devicePoint)
     }

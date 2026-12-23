@@ -1,4 +1,4 @@
-// Code signing for the Trail apps (Trail Desktop, Trail Remote). Included by their XcodeGen specs.
+// Code signing for the Trail apps (Trail Desktop, Trail Mobile). Included by their XcodeGen specs.
 //
 // The repository carries no Apple team. Without one, Mac Debug and iOS Simulator builds work as they
 // are (signed ad hoc, to run on this Mac only). Running on a physical iPhone, or distributing,
@@ -13,7 +13,7 @@
 // Then regenerate the Xcode project with the app's Scripts/generate-project.sh.
 //
 // TRAIL_BUNDLE_ID_PREFIX changes the apps' bundle ids only; URL scheme names and other app-owned
-// identifiers keep app.vivaz. Trail Remote asks for Associated Domains, which a free personal team
+// identifiers keep app.vivaz. Trail Mobile asks for Associated Domains, which a free personal team
 // cannot sign: build it with CODE_SIGN_ENTITLEMENTS= on the xcodebuild command line (pairing still
 // works through the in-app scanner and trail:// links).
 

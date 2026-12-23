@@ -6,7 +6,7 @@ import TrailClient
 import TrailMedia
 
 /// What the fold driver reads and changes on the device: the fold, a pose change and the screen
-/// geometry. Trail Desktop reaches them through the local daemon, Trail Remote through the paired
+/// geometry. Trail Desktop reaches them through the local daemon, Trail Mobile through the paired
 /// Mac. Explicit only: no client folds a device implicitly.
 public protocol FoldDeviceServicing: Sendable {
     func deviceFold(deviceID: String) async throws -> MirrorDeviceFold
@@ -71,7 +71,7 @@ public protocol FoldDeviceHost: AnyObject {
 }
 
 /// The fold of a foldable device as both clients drive it, one state machine for Trail Desktop and
-/// Trail Remote: the fold shown (a pose starts on the click and its reading corrects it), live
+/// Trail Mobile: the fold shown (a pose starts on the click and its reading corrects it), live
 /// hinge drives (slider, edge grip, fling and coast), turns by hand that let go to a placement and
 /// an orientation, the rotate buttons, the reconciliation of the guest's hinge sensor with the
 /// angle a drive left, the screen geometry re-read of a new stream epoch, and following the fold

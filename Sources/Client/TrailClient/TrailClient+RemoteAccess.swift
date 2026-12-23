@@ -1,7 +1,7 @@
 import Foundation
 import TrailLogging
 
-/// Trail Remote's access to this Mac, as every surface reads and changes it.
+/// Remote access to this Mac, as every surface reads and changes it.
 ///
 /// The same calls back the CLI, the MCP and the Desktop's Settings, so they cannot drift. They
 /// work on the loopback listener only: a paired iPhone never reaches them.

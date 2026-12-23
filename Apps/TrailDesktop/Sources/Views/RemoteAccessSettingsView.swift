@@ -302,7 +302,7 @@ struct RemoteAccessSettingsView: View {
         return pasteboard.changeCount
     }
 
-    /// First 16 hex chars in groups of four (`7fc6 26b1 22de 189c`), matching what Trail Remote
+    /// First 16 hex chars in groups of four (`7fc6 26b1 22de 189c`), matching what Trail Mobile
     /// shows when confirming a pairing link.
     static func shortFingerprint(_ fingerprint: String) -> String {
         grouped(String(fingerprint.prefix(16)))

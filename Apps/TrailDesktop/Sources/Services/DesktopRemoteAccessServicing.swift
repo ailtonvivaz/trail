@@ -1,7 +1,7 @@
 import Foundation
 import TrailClient
 
-/// Trail Remote's access to this Mac, as Settings reads and changes it. The same action backs
+/// Remote access to this Mac, as Settings reads and changes it. The same action backs
 /// `trail remote …` and the MCP tool, so the three cannot drift.
 protocol DesktopRemoteAccessServicing: Sendable {
     func remoteAccess(_ action: TrailRemoteAccessAction) async throws -> TrailRemoteAccessStatus

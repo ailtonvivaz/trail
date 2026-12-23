@@ -30,7 +30,7 @@ enum RemotePairingApprovalPresentation: Equatable {
     var postsNotice: Bool { self == .floatAbove }
 }
 
-/// The macOS notices of Trail Remote pairing.
+/// The macOS notices of remote pairing.
 ///
 /// - `remote.paired`: a device paired straight from the QR (no code step). Offers Forget; tapping
 ///   it opens Settings › Remote Access.

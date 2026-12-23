@@ -14,7 +14,7 @@ import TrailLogging
 public struct KeychainHostStore: HostStore {
     static let service = "app.vivaz.trail.paired-host"
     static let certificateLabelPrefix = "Trail client certificate "
-    // The single-Mac layout of Trail Remote, read once by `migrateLegacyRecord()`.
+    // The single-Mac layout of Trail Mobile, read once by `migrateLegacyRecord()`.
     static let legacyService = "app.vivaz.trail.remote.paired-mac"
     static let legacyCertificateLabel = "Trail Remote client certificate"
 
@@ -117,7 +117,7 @@ public struct KeychainHostStore: HostStore {
 
     // MARK: - One-shot migration
 
-    /// Moves the single-Mac record Trail Remote kept before hosts into this layout, once: the old
+    /// Moves the single-Mac record Trail Mobile kept before hosts into this layout, once: the old
     /// record becomes one item under its daemon ID, its certificate is relabelled for that
     /// daemon, and the old record goes. Nothing is read from the old layout afterwards. Returns
     /// the migrated record, or nil when there was nothing to migrate.
@@ -188,7 +188,7 @@ public struct KeychainHostStore: HostStore {
     }
 }
 
-/// The record Trail Remote stored for its one Mac, before hosts.
+/// The record Trail Mobile stored for its one Mac, before hosts.
 private struct LegacyPairedMac: Decodable {
     let daemonID: String
     let name: String

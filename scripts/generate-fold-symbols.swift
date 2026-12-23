@@ -12,7 +12,7 @@
 // slim closed phone hinged on the left, a near-square open display, a portrait book folding inward and a wide
 // landscape laptop.
 //
-// Writes Sources/Client/TrailMirror/Resources/Symbols.xcassets (Desktop and Remote share it through `DeviceSymbol`)
+// Writes Sources/Client/TrailMirror/Resources/Symbols.xcassets (Desktop and Mobile share it through `DeviceSymbol`)
 // and the inspector mock's Symbols.xcassets.
 import CoreGraphics
 import Foundation

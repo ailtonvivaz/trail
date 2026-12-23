@@ -4,7 +4,7 @@ import TrailClient
 import TrailLogging
 import TrailMedia
 
-/// Opens a device's screen stream. Trail Desktop opens it through the local daemon; Trail Remote
+/// Opens a device's screen stream. Trail Desktop opens it through the local daemon; Trail Mobile
 /// through the paired Mac.
 public protocol MirrorStreamOpening: Sendable {
     func openScreenStream(deviceID: String) async throws -> ScreenStream

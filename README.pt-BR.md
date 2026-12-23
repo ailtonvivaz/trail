@@ -3,7 +3,7 @@
 [![Última versão](https://img.shields.io/github/v/release/ailtonvivaz/trail)](https://github.com/ailtonvivaz/trail/releases/latest)
 [![Licença: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![macOS 26.3+, Apple silicon](https://img.shields.io/badge/macOS-26.3%2B%20%C2%B7%20Apple%20silicon-black)](https://gettrail.dev)
-[![Trail Remote no TestFlight](https://img.shields.io/badge/Trail%20Remote-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
+[![Trail Mobile no TestFlight](https://img.shields.io/badge/Trail%20Mobile-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
 [![Servidor MCP do Trail no Glama](https://glama.ai/mcp/servers/ailtonvivaz/trail/badges/score.svg)](https://glama.ai/mcp/servers/ailtonvivaz/trail)
 
 O Trail roda, inspeciona e automatiza dispositivos iOS e Android (simuladores, emuladores e dispositivos físicos) a partir de um Mac, e tudo o que o app faz também está disponível para agentes de IA pela CLI e por um servidor MCP.
@@ -24,9 +24,9 @@ brew install --cask ailtonvivaz/tap/trail
 
 Ou baixe [Trail.dmg](https://github.com/ailtonvivaz/trail/releases/latest/download/Trail.dmg) e arraste o Trail para Aplicativos.
 
-Baixe o [Trail Remote para iPhone e iPad pelo TestFlight](https://testflight.apple.com/join/d6vz8WXF). Requer iOS ou iPadOS 26 ou posterior.
+Baixe o [Trail Mobile para iPhone e iPad pelo TestFlight](https://testflight.apple.com/join/d6vz8WXF). Requer iOS ou iPadOS 26 ou posterior.
 
-<!-- screenshot: docs/assets/remote.webp — pending -->
+<!-- screenshot: docs/assets/mobile.webp — pending -->
 
 ### Deixe seu agente configurar
 
@@ -40,7 +40,7 @@ Instale o Trail neste Mac e conecte-o a você. Siga https://gettrail.dev/install
 
 - Um Mac com Apple Silicon e macOS 26.3 ou posterior.
 - Xcode para trabalhar com o iOS Simulator; o Android SDK para emuladores e dispositivos Android.
-- Trail Remote: iOS ou iPadOS 26.0 ou posterior.
+- Trail Mobile: iOS ou iPadOS 26.0 ou posterior.
 - iPhone e iPad físicos: iOS 17 ou posterior (testado no iOS 26 e 27). Wi-Fi após pareamento por cabo validado no iOS 27.
 - Android físico: Android 8.0 (API 26) ou posterior, por USB ou depuração sem fio.
 - Controle completo do VoiceOver em aparelhos Apple físicos exige iOS 27 ou posterior.
@@ -81,7 +81,7 @@ Você precisa do Xcode 27 (SDK do macOS 27) e do [XcodeGen](https://github.com/y
 swift build                                    # targets de biblioteca
 swift build --package-path Executables         # trail e traild
 Apps/TrailDesktop/Scripts/generate-project.sh  # depois abra Apps/TrailDesktop/TrailDesktop.xcodeproj
-Apps/TrailRemote/Scripts/generate-project.sh
+Apps/TrailMobile/Scripts/generate-project.sh
 ```
 
 O repositório não carrega nenhum time da Apple. Builds Debug para Mac e para o iOS Simulator funcionam como estão; rodar em um iPhone físico exige o seu próprio time. Veja [Apps/Signing.xcconfig](Apps/Signing.xcconfig).

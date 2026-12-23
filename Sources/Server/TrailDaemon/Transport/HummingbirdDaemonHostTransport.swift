@@ -555,7 +555,7 @@ func daemonWebSocketSafeLogger(_ logger: Logging.Logger) -> Logging.Logger {
 
 extension DaemonHostTransport {
     /// `/v0/observations`: every observation topic multiplexed on one connection, on the loopback
-    /// listener and on Trail Remote's listener alike. The daemon sends `observe.welcome` right
+    /// listener and on the remote listener alike. The daemon sends `observe.welcome` right
     /// after the upgrade; one task reads client messages and one writes the connection's single
     /// outbound queue. `resolveCaller` names the remote client a connection belongs to (nil on
     /// loopback): a remote connection only sees the topics the remote policy allows and is always
@@ -604,7 +604,7 @@ extension DaemonHostTransport {
                         selectedVersion: selected,
                         maximumMessageBytes: maximumWebSocketMessageBytes,
                         connectionID: connectionID,
-                        // Through Trail Remote's listener the daemon names the client itself.
+                        // Through the remote listener the daemon names the client itself.
                         forcedClientKind: caller == nil ? nil : SessionClientKind.remote.rawValue,
                         // A per-device topic outlives the device's power state (a stopped device is an
                         // `unavailable` reading, not a refused subscription), so a canonical id is
@@ -669,7 +669,7 @@ extension DaemonHostTransport {
 #endif
 
 extension DaemonHostTransport {
-    /// The live screen stream, on the loopback listener and on Trail Remote's listener alike.
+    /// The live screen stream, on the loopback listener and on the remote listener alike.
     /// `resolveCaller` names the remote client a connection belongs to (nil on loopback);
     /// `connections` lets a revocation close a remote client's open streams.
     static func registerScreenStreamRoute<Context: WebSocketRequestContext>(

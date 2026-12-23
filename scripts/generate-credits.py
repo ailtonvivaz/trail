@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate Trail's credits from THIRD_PARTY_LICENSES.txt: Credits.rtf (Trail Desktop's bundle, CLI/DMG)
-and Apps/Shared/Acknowledgments.json (the Acknowledgments screens of Trail Desktop and Trail Remote).
+and Apps/Shared/Acknowledgments.json (the Acknowledgments screens of Trail Desktop and Trail Mobile).
 
 Deterministic, stdlib only.
 

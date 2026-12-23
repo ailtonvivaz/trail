@@ -6,7 +6,7 @@ import FoundationNetworking
 import CryptoKit
 import Security
 
-/// A Mac's Trail daemon as Trail Remote reaches it: its remote listener on the local network,
+/// A Mac's Trail daemon as Trail Mobile reaches it: its remote listener on the local network,
 /// pinned to the daemon's own certificate authority, with this device's client identity once
 /// paired.
 public struct TrailRemoteEndpoint: Sendable, Hashable {

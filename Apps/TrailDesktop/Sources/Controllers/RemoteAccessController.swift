@@ -4,7 +4,7 @@ import Observation
 import TrailLogging
 import TrailClient
 
-/// Trail Remote's access to this Mac, app-wide: turning it on and off, pairing an iPhone or iPad,
+/// Remote access to this Mac, app-wide: turning it on and off, pairing an iPhone or iPad,
 /// allowing the device that asks, and forgetting paired ones.
 ///
 /// It is also the pairing approver. The daemon takes a nearby request only while an
@@ -146,7 +146,7 @@ final class RemoteAccessController {
     /// Remote access is turning on now.
     var isTurningOn: Bool { pendingEnabled == true }
 
-    /// Remote access is on and macOS denies Trail the Local Network: Trail Remote cannot find this Mac.
+    /// Remote access is on and macOS denies Trail the Local Network: Trail Mobile cannot find this Mac.
     var isLocalNetworkDenied: Bool {
         guard let status, status.enabled, pendingEnabled != false else { return false }
         return status.localNetworkDenied

@@ -52,7 +52,7 @@ public enum TrailClientKind: String, Codable, Hashable, Sendable, CaseIterable {
     case cli
     case desktop
     case mcp
-    /// Trail Remote on iPhone or iPad.
+    /// Trail Mobile on iPhone or iPad.
     case remote
     case test
     case unknown

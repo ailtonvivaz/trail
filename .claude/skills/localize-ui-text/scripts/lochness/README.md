@@ -10,7 +10,7 @@ $L status
 $L scan --only macOS --only iOS --langs pt-BR,zh-Hans   # about a minute, well under 1 GB
 $L lookup "Not Now" -l pt-BR,zh-Hans -p macOS
 $L suggest Apps/TrailDesktop/Resources/Localizable.xcstrings -p macOS --only-missing -o <scratch>/suggest.json
-$L check Apps/TrailRemote/Resources/Localizable.xcstrings -p iOS
+$L check Apps/TrailMobile/Resources/Localizable.xcstrings -p iOS
 ```
 
 - macOS and Python 3.9+, standard library only. iOS wording needs an installed iOS simulator runtime.

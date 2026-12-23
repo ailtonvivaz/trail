@@ -14,7 +14,7 @@ struct DaemonEndpoint: Sendable, Hashable {
     let daemonBootID: String
     let processID: Int32
     let protocolVersion: TrailProtocolVersion
-/// URL sessions that carry TLS pinning and the client identity (Trail Remote); nil uses the
+/// URL sessions that carry TLS pinning and the client identity (Trail Mobile); nil uses the
     /// system sessions, as on loopback.
     var transport: DaemonTransport? = nil
     /// The client's display name (`TrailClientIdentity.name`), sent as `X-Trail-Client-Name` on

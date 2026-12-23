@@ -1,11 +1,11 @@
 import Foundation
 
-/// Trail Remote's access to this Mac's daemon, as the Desktop, the CLI and the MCP read it.
+/// Remote access to this Mac's daemon, as the Desktop, the CLI and the MCP read it.
 public struct TrailRemoteAccessStatus: Codable, Hashable, Sendable {
     public let enabled: Bool
     /// Whether the remote listener accepts connections now.
     public let listening: Bool
-    /// Whether macOS denies Trail the Local Network while remote access is on: Trail Remote cannot
+    /// Whether macOS denies Trail the Local Network while remote access is on: Trail Mobile cannot
     /// find this Mac until the person allows Trail in System Settings › Privacy & Security › Local Network.
     public let localNetworkDenied: Bool
     public let port: Int

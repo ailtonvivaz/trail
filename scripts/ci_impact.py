@@ -20,7 +20,7 @@ FIXTURES = {
     "Tests/Fixtures/CrashReports/ios-simulator/": {"TrailIOSSharedTests", "TrailIOSSimulatorToolsTests"},
     "Tests/Fixtures/trailcapture/": {"TrailDaemonTests"},
 }
-CATALOGS = {f"Apps/Trail{app}/Resources/Localizable.xcstrings" for app in ("Desktop", "Remote")}
+CATALOGS = {f"Apps/Trail{app}/Resources/Localizable.xcstrings" for app in ("Desktop", "Mobile")}
 
 
 def plan(jobs, targets="", command=False):

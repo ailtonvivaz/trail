@@ -4138,7 +4138,7 @@ private let deviceModelStore: DaemonDeviceModelStore
 
     /// Watches the screen of a Session of `deviceID` and keeps following the device
     /// (`FollowingWatchStream`): when another Trail on this Mac holds it, relays a watch-only
-    /// stream from that daemon (so Trail Desktop and Trail Remote both work through their own
+    /// stream from that daemon (so Trail Desktop and Trail Mobile both work through their own
     /// daemon); otherwise watches this daemon's own Session passively. The wait has no deadline of
     /// its own: closing the connection or stopping the daemon ends it.
     private func watchScreenStream(
