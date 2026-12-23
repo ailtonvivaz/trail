@@ -7,6 +7,8 @@ pub(crate) mod movie;
 mod output;
 mod pictures;
 pub(crate) mod plain;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 use std::path::PathBuf;
 
@@ -32,8 +34,18 @@ pub(crate) fn check_media(codec: DaemonVideoCodec, segments: impl IntoIterator<I
                 .detail("cause", error.to_string())
         })?;
         if video.codec != ScreenStreamCodec::H264 {
-            return refused("This video was recorded in HEVC, which this computer does not decode; export it on a Mac.");
+            return refused(
+                "This video was recorded in HEVC, which this computer does not decode; export it on a Mac.",
+            );
         }
     }
     Ok(())
+}
+
+/// The error's message with what caused it.
+fn explained(error: &TrailError) -> String {
+    match error.details.iter().find(|detail| detail.key == "cause") {
+        Some(cause) => format!("{} {}", error.message, cause.value),
+        None => error.message.clone(),
+    }
 }

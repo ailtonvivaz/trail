@@ -43,7 +43,7 @@ impl Picture {
         self.0.height() as usize
     }
 
-    /// Reads a PNG.
+    /// Reads a PNG or a WebP, whichever the data is.
     pub fn decode(data: &[u8]) -> Option<Self> {
         Self::from_rgba(&image::load_from_memory(data).ok()?.into_rgba8())
     }

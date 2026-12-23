@@ -37,7 +37,7 @@ getrandom-0-4 = { package = "getrandom", version = "0.4", default-features = fal
 hmac-0-12 = { package = "hmac", version = "0.12", default-features = false, features = ["reset"] }
 hyper-1 = { package = "hyper", version = "1", default-features = false, features = ["client", "default", "http1", "http2", "server"] }
 hyper-util-0-1 = { package = "hyper-util", version = "0.1", default-features = false, features = ["client", "client-legacy", "client-proxy", "client-proxy-system", "default", "http1", "http2", "server", "server-auto", "service", "tokio"] }
-image-0-25 = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image-0-25 = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 indexmap-2 = { package = "indexmap", version = "2", default-features = false, features = ["default", "serde", "std"] }
 lazy_static-1 = { package = "lazy_static", version = "1", default-features = false, features = ["spin", "spin_no_std"] }
 libc-0-2 = { package = "libc", version = "0.2", default-features = false, features = ["default", "extra_traits", "std"] }
@@ -108,7 +108,7 @@ getrandom-0-3 = { package = "getrandom", version = "0.3", default-features = fal
 hmac-0-12 = { package = "hmac", version = "0.12", default-features = false, features = ["reset"] }
 hyper-1 = { package = "hyper", version = "1", default-features = false, features = ["client", "default", "http1", "http2", "server"] }
 hyper-util-0-1 = { package = "hyper-util", version = "0.1", default-features = false, features = ["client", "client-legacy", "client-proxy", "client-proxy-system", "default", "http1", "http2", "server", "server-auto", "service", "tokio"] }
-image-0-25 = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image-0-25 = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 indexmap-2 = { package = "indexmap", version = "2", default-features = false, features = ["default", "serde", "std"] }
 libc-0-2 = { package = "libc", version = "0.2", default-features = false, features = ["default", "extra_traits", "std"] }
 log-0-4 = { package = "log", version = "0.4", default-features = false, features = ["alloc", "std"] }
@@ -165,7 +165,7 @@ getrandom-0-3 = { package = "getrandom", version = "0.3", default-features = fal
 hmac-0-12 = { package = "hmac", version = "0.12", default-features = false, features = ["reset"] }
 hyper-1 = { package = "hyper", version = "1", default-features = false, features = ["client", "default", "http1", "http2", "server"] }
 hyper-util-0-1 = { package = "hyper-util", version = "0.1", default-features = false, features = ["client", "client-legacy", "client-proxy", "client-proxy-system", "default", "http1", "http2", "server", "server-auto", "service", "tokio"] }
-image-0-25 = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image-0-25 = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 indexmap-2 = { package = "indexmap", version = "2", default-features = false, features = ["default", "serde", "std"] }
 libc-0-2 = { package = "libc", version = "0.2", default-features = false, features = ["default", "extra_traits", "std"] }
 log-0-4 = { package = "log", version = "0.4", default-features = false, features = ["alloc", "std"] }

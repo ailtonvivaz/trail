@@ -3,10 +3,12 @@
 
 use std::path::PathBuf;
 
+use trail_base::TrailError;
 use trail_h264::H264FileDecoder;
 use trail_media_drawing::{CGPoint, CGRect, CGSize, Picture};
 use trail_screen_recording::{RecordedPicture, RecordedVideoFile};
 
+use super::explained;
 use super::movie::NO_MEDIA;
 
 /// The Mac's writer rounds a picture's time to 1/600 s: one this close before its segment's start
@@ -35,7 +37,7 @@ struct Open {
     file: RecordedVideoFile,
     pictures: Vec<RecordedPicture>,
     decoder: H264FileDecoder,
-    /// The next picture to decode.
+    /// The next access unit to decode.
     next: usize,
 }
 
@@ -48,6 +50,10 @@ pub(crate) struct Pictures {
 
 fn unreadable(error: impl std::fmt::Display) -> String {
     format!("A video segment cannot be read: {error}")
+}
+
+fn undecoded(error: TrailError) -> String {
+    unreadable(explained(&error))
 }
 
 impl Pictures {
@@ -96,18 +102,23 @@ impl Pictures {
         let shown = *self.shown.get(index).ok_or(NO_MEDIA)?;
         let visible = self.segments[shown.segment].visible;
         let mut open = match self.open.take() {
-            Some(open) if open.segment == shown.segment && open.next <= shown.index => open,
+            Some(open) if open.segment == shown.segment && open.decoder.pictures() <= shown.index as u64 => open,
             _ => {
                 let mut file = RecordedVideoFile::open(&self.segments[shown.segment].file).map_err(unreadable)?;
-                let decoder = H264FileDecoder::open(&file.configuration).map_err(unreadable)?;
+                let decoder = H264FileDecoder::open(&file.configuration).map_err(undecoded)?;
                 let pictures = std::mem::take(&mut file.pictures);
                 Open { segment: shown.segment, file, pictures, decoder, next: 0 }
             }
         };
+        let wanted = shown.index as u64;
         let mut decoded = None;
-        while open.next <= shown.index {
-            let payload = open.file.payload(&open.pictures[open.next]).map_err(unreadable)?;
-            decoded = open.decoder.decode(&payload, open.next == shown.index).map_err(unreadable)?;
+        while open.decoder.pictures() <= wanted {
+            let Some(unit) = open.pictures.get(open.next) else {
+                decoded = open.decoder.finish(wanted).map_err(undecoded)?;
+                break;
+            };
+            let payload = open.file.payload(unit).map_err(unreadable)?;
+            decoded = open.decoder.decode(&payload, wanted).map_err(undecoded)?;
             open.next += 1;
         }
         self.open = Some(open);
@@ -130,4 +141,34 @@ fn without_padding(picture: Picture, (width, height): (usize, usize)) -> Picture
     }
     let size = CGSize { width: width as f64, height: height as f64 };
     picture.cropped(CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size }).unwrap_or(picture)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::write_movie;
+    use super::*;
+
+    const SECOND: u64 = 1_000_000_000;
+
+    #[test]
+    fn segments_play_one_after_the_other_and_a_gap_holds_the_last_picture() {
+        let folder = tempfile::tempdir().unwrap();
+        let (dark, light) = ([40, 40, 40, 255], [220, 220, 220, 255]);
+        // Each segment runs on the video's clock and opens on a picture before its first real one.
+        write_movie(&folder.path().join("0001.mp4"), (160, 96), dark, &[0.0, 0.002, 0.5, 1.0], None);
+        write_movie(&folder.path().join("0002.mp4"), (160, 96), light, &[0.0, 4.002, 4.5], Some(5.0));
+        let segment = |file: &str, start_nanoseconds| Segment {
+            file: folder.path().join(file),
+            start_nanoseconds,
+            visible: (160, 96),
+        };
+        let mut pictures = Pictures::of(vec![segment("0002.mp4", 4 * SECOND), segment("0001.mp4", 0)]).unwrap();
+
+        assert_eq!(pictures.shown().len(), 6);
+        assert_eq!(pictures.index_at(3 * SECOND), 3);
+        let mut gray = |t: u64| pictures.picture(pictures.index_at(t)).unwrap().pixels()[0];
+        assert!(gray(0) < 60 && gray(3 * SECOND) < 60 && gray(5 * SECOND) > 200);
+        // Going back reads the segment again.
+        assert!(gray(SECOND) < 60);
+    }
 }

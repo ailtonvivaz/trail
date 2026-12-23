@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use openh264::decoder::{Decoder, DecoderConfig};
-use openh264::formats::YUVSource;
 use openh264::OpenH264API;
+use openh264::decoder::{DecodedYUV, Decoder, DecoderConfig, Flush};
+use openh264::formats::YUVSource;
 use trail_android_stream::{AndroidH264AnnexBConverter, H264EncoderConfiguration};
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_screen_recording::{EncodedVideoColors, H264DecoderParameters};
@@ -81,11 +81,14 @@ pub struct DecodedPicture {
     pub rgba: Vec<u8>,
 }
 
+/// Decodes a file's access units, given in order. A picture may come out some units after its own,
+/// so pictures are counted as they come out: the first is 0.
 pub struct H264FileDecoder {
     decoder: Decoder,
     parameters: H264DecoderParameters,
     started: bool,
     unit: Vec<u8>,
+    pictures: u64,
 }
 
 fn undecodable(cause: impl std::fmt::Display) -> TrailError {
@@ -97,14 +100,22 @@ impl H264FileDecoder {
     /// `configuration` is the file's `avcC` record.
     pub fn open(configuration: &[u8]) -> TrailResult<Self> {
         let parameters = H264DecoderParameters::read(configuration)?;
-        let decoder =
-            Decoder::with_api_config(OpenH264API::from_source(), DecoderConfig::new()).map_err(undecodable)?;
-        Ok(Self { decoder, parameters, started: false, unit: Vec::new() })
+        let decoder = Decoder::with_api_config(
+            OpenH264API::from_source(),
+            DecoderConfig::new().flush_after_decode(Flush::NoFlush),
+        )
+        .map_err(undecodable)?;
+        Ok(Self { decoder, parameters, started: false, unit: Vec::new(), pictures: 0 })
     }
 
-    /// Decodes the next access unit. Every one has to be decoded, in order; only one that is
-    /// `wanted` is turned into colors. `None` too when the decoder has no picture for it.
-    pub fn decode(&mut self, payload: &[u8], wanted: bool) -> TrailResult<Option<DecodedPicture>> {
+    /// How many pictures came out.
+    pub fn pictures(&self) -> u64 {
+        self.pictures
+    }
+
+    /// Decodes the next access unit. Only the picture `wanted` is turned into colors and returned,
+    /// when it is the one that comes out.
+    pub fn decode(&mut self, payload: &[u8], wanted: u64) -> TrailResult<Option<DecodedPicture>> {
         self.unit.clear();
         if !std::mem::replace(&mut self.started, true) {
             for set in &self.parameters.parameter_sets {
@@ -124,24 +135,39 @@ impl H264FileDecoder {
             rest = next;
         }
         let Some(picture) = self.decoder.decode(&self.unit).map_err(undecodable)? else { return Ok(None) };
-        if !wanted {
-            return Ok(None);
-        }
-        let (width, height) = picture.dimensions();
-        let weights = Weights::of(self.parameters.colors, width * height);
-        let mut rgba = vec![255; width * height * 4];
-        let strides = picture.strides();
-        let (luma, cb, cr) = (picture.y(), picture.u(), picture.v());
-        for (y, row) in rgba.chunks_exact_mut(width * 4).enumerate() {
-            let luma = &luma[y * strides.0..][..width];
-            let cb = &cb[y / 2 * strides.1..][..width.div_ceil(2)];
-            let cr = &cr[y / 2 * strides.2..][..width.div_ceil(2)];
-            for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
-                pixel[..3].copy_from_slice(&weights.color(luma[x], cb[x / 2], cr[x / 2]));
+        self.pictures += 1;
+        Ok((self.pictures == wanted + 1).then(|| colored(&picture, self.parameters.colors)))
+    }
+
+    /// After the last access unit, brings out the pictures the decoder still holds. Returns the one
+    /// `wanted`, when it is one of them.
+    pub fn finish(&mut self, wanted: u64) -> TrailResult<Option<DecodedPicture>> {
+        let mut found = None;
+        for picture in self.decoder.flush_remaining().map_err(undecodable)? {
+            self.pictures += 1;
+            if self.pictures == wanted + 1 {
+                found = Some(colored(&picture, self.parameters.colors));
             }
         }
-        Ok(Some(DecodedPicture { width, height, rgba }))
+        Ok(found)
     }
+}
+
+fn colored(picture: &DecodedYUV<'_>, colors: EncodedVideoColors) -> DecodedPicture {
+    let (width, height) = picture.dimensions();
+    let weights = Weights::of(colors, width * height);
+    let mut rgba = vec![255; width * height * 4];
+    let strides = picture.strides();
+    let (luma, cb, cr) = (picture.y(), picture.u(), picture.v());
+    for (y, row) in rgba.chunks_exact_mut(width * 4).enumerate() {
+        let luma = &luma[y * strides.0..][..width];
+        let cb = &cb[y / 2 * strides.1..][..width.div_ceil(2)];
+        let cr = &cr[y / 2 * strides.2..][..width.div_ceil(2)];
+        for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+            pixel[..3].copy_from_slice(&weights.color(luma[x], cb[x / 2], cr[x / 2]));
+        }
+    }
+    DecodedPicture { width, height, rgba }
 }
 
 /// How luma and chroma become colors, in 16-bit fixed point.
@@ -166,8 +192,7 @@ impl Weights {
             None => (0.299, 0.114),
         };
         let green = 1.0 - red - blue;
-        let (black, luma, chroma) =
-            if colors.full_range { (0, 1.0, 1.0) } else { (16, 255.0 / 219.0, 255.0 / 224.0) };
+        let (black, luma, chroma) = if colors.full_range { (0, 1.0, 1.0) } else { (16, 255.0 / 219.0, 255.0 / 224.0) };
         let fixed = |weight: f64| (weight * 65_536.0).round() as i32;
         Self {
             black,
@@ -188,5 +213,83 @@ impl Weights {
             byte(luma + self.green_cb * cb + self.green_cr * cr),
             byte(luma + self.blue_cb * cb),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use openh264::encoder::{Encoder, EncoderConfig, Profile, VuiConfig};
+    use openh264::formats::{RgbSliceU8, YUVBuffer};
+
+    use super::*;
+
+    const SIZE: (usize, usize) = (64, 48);
+
+    fn color(index: u64) -> [u8; 3] {
+        [[200, 40, 40], [40, 180, 60], [50, 60, 210], [230, 230, 230], [20, 20, 20]][index as usize % 5]
+    }
+
+    fn assert_color(picture: &DecodedPicture, index: u64) {
+        assert_eq!((picture.width, picture.height), SIZE);
+        let center = (24 * 64 + 32) * 4;
+        for (seen, drawn) in picture.rgba[center..center + 3].iter().zip(color(index)) {
+            assert!(seen.abs_diff(drawn) <= 6, "picture {index}: {seen} for {drawn}");
+        }
+    }
+
+    /// Every picture, each asked for by its place, whenever the decoder lets it out.
+    fn assert_all_decode(configuration: &[u8], units: &[Bytes]) {
+        let mut decoder = H264FileDecoder::open(configuration).unwrap();
+        for unit in units {
+            let next = decoder.pictures();
+            if let Some(picture) = decoder.decode(unit, next).unwrap() {
+                assert_color(&picture, next);
+            }
+        }
+        let last = units.len() as u64 - 1;
+        if decoder.pictures() <= last {
+            assert_color(&decoder.finish(last).unwrap().unwrap(), last);
+        }
+        assert_eq!(decoder.pictures(), units.len() as u64);
+    }
+
+    #[test]
+    fn pictures_written_to_a_file_come_back_in_their_colors() {
+        let mut encoder = H264FileEncoder::open(SIZE, 2_000_000).unwrap();
+        let (mut configuration, mut units) = (None, Vec::new());
+        for index in 0..12 {
+            let [red, green, blue] = color(index);
+            let pixels = [red, green, blue, 255].repeat(SIZE.0 * SIZE.1);
+            let picture = encoder.encode(&pixels, index * 100_000_000).unwrap();
+            assert!(picture.is_keyframe || index > 0);
+            configuration = configuration.or(picture.configuration);
+            units.push(picture.payload);
+        }
+        assert_all_decode(&configuration.unwrap(), &units);
+    }
+
+    #[test]
+    fn a_profile_whose_pictures_come_out_late_decodes_whole() {
+        let settings = EncoderConfig::new().profile(Profile::High).skip_frames(false).vui(VuiConfig::bt709());
+        let mut encoder = Encoder::with_api_config(OpenH264API::from_source(), settings).unwrap();
+        let converter = AndroidH264AnnexBConverter::default();
+        let (mut configuration, mut units) = (None, Vec::new());
+        for index in 0..12 {
+            let pixels = color(index).repeat(SIZE.0 * SIZE.1);
+            // This library's own conversion has other colors: gray is the same in every one.
+            let gray: Vec<u8> = pixels.chunks_exact(3).flat_map(|pixel| [pixel[0]; 3]).collect();
+            let source = YUVBuffer::from_rgb8_source(RgbSliceU8::new(&gray, SIZE));
+            let unit = converter.convert_access_unit(&encoder.encode(&source).unwrap().to_vec()).unwrap();
+            configuration = configuration.or(unit.decoder_configuration);
+            units.push(unit.payload);
+        }
+        let mut decoder = H264FileDecoder::open(&configuration.unwrap()).unwrap();
+        for unit in &units {
+            decoder.decode(unit, u64::MAX - 1).unwrap();
+        }
+        assert!(decoder.pictures() < 12, "this stream does not come out late");
+        let last = decoder.finish(11).unwrap().unwrap();
+        assert!(last.rgba[0].abs_diff(color(11)[0]) <= 6);
+        assert_eq!(decoder.pictures(), 12);
     }
 }

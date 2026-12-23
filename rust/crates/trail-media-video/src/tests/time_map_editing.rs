@@ -1,6 +1,7 @@
 use trail_media_drawing::VideoCaption;
 use trail_runtime::{StillStretchHandling, VideoTimeMap};
 
+#[cfg(target_os = "macos")]
 use crate::native::test_support;
 use crate::{captions, output_nanoseconds, source_nanoseconds};
 
@@ -39,6 +40,7 @@ fn captions_move_with_the_edit_and_one_inside_a_removed_stretch_is_dropped() {
     assert_eq!(mapped, [caption("before", 1.0, 2.0, None), caption("after", 4.0, 5.0, Some(6.0))]);
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn removing_a_stretch_from_a_composition_shortens_every_track_by_it() {
     let folder = tempfile::tempdir().unwrap();

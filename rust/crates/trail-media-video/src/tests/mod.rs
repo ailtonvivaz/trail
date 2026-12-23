@@ -1,15 +1,20 @@
+#[cfg(target_os = "macos")]
 mod camera_video;
+#[cfg(target_os = "macos")]
 mod caption_track;
 mod capture_codec;
+#[cfg(target_os = "macos")]
 mod composition;
 mod export_queue;
 mod plain_export;
 mod time_map_editing;
 mod timeline_reading;
 
+#[cfg(target_os = "macos")]
 use std::path::Path;
 
 /// A 16-bit PCM WAV file of `frames` samples per channel.
+#[cfg(target_os = "macos")]
 fn write_wav(file: &Path, rate: u32, channels: u16, samples: &[i16]) {
     let data = samples.len() as u32 * 2;
     let block = channels * 2;

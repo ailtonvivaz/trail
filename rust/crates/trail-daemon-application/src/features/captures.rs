@@ -21,16 +21,16 @@ use trail_daemon_services::{
     CaptureMediaCodec, DaemonCaptureApplication, DaemonCaptureDevice, DaemonCaptureExport, DaemonCaptureExportJob,
     DaemonCaptureExportOptions, DaemonCaptureExports, DaemonCaptureFold, DaemonCaptureFormat, DaemonCaptureFrameArt,
     DaemonCaptureFrameArtLayer, DaemonCaptureImage, DaemonCaptureKind, DaemonCaptureManifest, DaemonCaptureMedia,
-    DaemonCapturePhase, DaemonCaptureReference, DaemonCaptureStatus, DaemonCaptureStore, DaemonCaptureVideo,
-    DaemonCaptureView, DaemonCaptureWriter, DaemonDeviceFrameStore, DaemonStillStretches, DaemonTimedCaptureView,
-    DaemonVideoCaptureController, DaemonVideoCodec, OpenedSession, PlainVideoExport, ReadScreenReaderSpeech,
-    VideoCaptureSession, VideoCaptureSessions,
+    DaemonCapturePhase, DaemonCaptureReference, DaemonCaptureStatus, DaemonCaptureStore, DaemonCaptureView,
+    DaemonCaptureWriter, DaemonDeviceFrameStore, DaemonStillStretches, DaemonTimedCaptureView,
+    DaemonVideoCaptureController, OpenedSession, PlainVideoExport, ReadScreenReaderSpeech, VideoCaptureSession,
+    VideoCaptureSessions,
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::MicrophoneEvent;
 use trail_runtime::{
-    ScreenGeometry, ScreenVideo, ScreenVideoRequest, ScreenVideoSound, ScreenVideoStretch, SessionClientKind,
-    SessionOwnerRequest, StillStretchHandling,
+    ScreenGeometry, ScreenVideo, ScreenVideoRequest, ScreenVideoStretch, SessionClientKind, SessionOwnerRequest,
+    StillStretchHandling,
 };
 use trail_tools::ScreenReaderUtterance;
 

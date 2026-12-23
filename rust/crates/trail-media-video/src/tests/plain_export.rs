@@ -7,6 +7,7 @@ use trail_runtime::{
     ScreenAudioCodec, ScreenAudioTrack, ScreenPixelSize, ScreenVideoCaption, ScreenVideoSegment, ScreenVideoSound,
 };
 
+#[cfg(target_os = "macos")]
 use super::write_wav;
 use crate::native::test_support;
 use crate::plain_exporter;
@@ -112,10 +113,22 @@ async fn a_video_with_recorded_sound_and_captions_finishes_its_export() {
             ((state as f32 / u32::MAX as f32 - 0.5) * 32_767.0) as i16
         })
         .collect();
-    let sound = folder.path().join("audio.wav");
-    write_wav(&sound, 48_000, 2, &noise);
+    // Off the Mac a recording's sound joins the video as it is, so it is encoded as recordings are.
+    #[cfg(not(target_os = "macos"))]
+    let sound = {
+        let sound = folder.path().join("audio.m4a");
+        let noise: Vec<f32> = noise.iter().map(|sample| f32::from(*sample) / 32_768.0).collect();
+        trail_media_sound::write_sound(&noise, 2, 48_000, &sound).unwrap();
+        sound
+    };
+    #[cfg(target_os = "macos")]
+    let sound = {
+        let sound = folder.path().join("audio.wav");
+        write_wav(&sound, 48_000, 2, &noise);
+        sound
+    };
     video.sound = ScreenVideoSound::Recorded(ScreenAudioTrack {
-        file: "audio.wav".to_owned(),
+        file: sound.file_name().unwrap().to_string_lossy().into_owned(),
         start_nanoseconds: 0,
         codec: ScreenAudioCodec::Aac,
         sample_rate: 48_000,
@@ -134,6 +147,51 @@ async fn a_video_with_recorded_sound_and_captions_finishes_its_export() {
     export(folder.path(), video, captions, "export.mp4").await;
 
     assert_eq!(test_support::track_kinds(&folder.path().join("export.mp4")), ["sbtl", "soun", "vide"]);
+}
+
+/// Skipping a pause cuts the picture and the sound alike, and segments become one file.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn segments_join_into_one_file_without_the_pause() {
+    use trail_runtime::VideoTimeMap;
+    use trail_screen_recording::RecordedVideoFile;
+
+    let folder = tempfile::tempdir().unwrap();
+    let mut video = recorded(folder.path(), &[0.0, 1.0], 2);
+    test_support::write_movie(
+        &folder.path().join("second.mp4"),
+        (320, 160),
+        [0, 0, 0, 255],
+        &[2.0, 7.0, 7.5],
+        Some(8.0),
+    );
+    let mut second = video.segments[0].clone();
+    second.file = "second.mp4".to_owned();
+    second.pixel_size = ScreenPixelSize::new(320, 160).unwrap();
+    second.start_nanoseconds = 2_000_000_000;
+    video.segments.push(second);
+    video.duration_nanoseconds = Some(8_000_000_000);
+    let pause = 3_000_000_000..6_000_000_000;
+    let export = plain_exporter::export(PlainVideoExport {
+        capture_id: "01J0000000000000000000000A".to_owned(),
+        video,
+        directory: folder.path().to_path_buf(),
+        codec: DaemonVideoCodec::H264,
+        rotate_by_held_orientation: false,
+        captions: Vec::new(),
+        time_map: Some(VideoTimeMap::new(8_000_000_000, std::slice::from_ref(&pause), false)),
+        file: folder.path().join("export.mp4"),
+        progress: Arc::new(|_| {}),
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(export.duration_nanoseconds, Some(5_000_000_000));
+    let file = RecordedVideoFile::open(&folder.path().join("export.mp4")).unwrap();
+    let times: Vec<u64> = file.pictures.iter().map(|picture| picture.at_nanoseconds.div_ceil(1_000_000)).collect();
+    assert_eq!(times, [0, 1_000, 2_000, 4_000, 4_500]);
+    // The screen that was on for longest gives the size.
+    assert_eq!(file.size, (320, 160));
 }
 
 #[tokio::test(flavor = "multi_thread")]

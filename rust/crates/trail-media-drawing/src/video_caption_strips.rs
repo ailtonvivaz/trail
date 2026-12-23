@@ -15,9 +15,9 @@ use objc2_core_video::CVPixelBuffer;
 
 #[cfg(target_os = "macos")]
 use crate::LOG;
-use crate::native::{Bitmap, Color, Font, Line, Picture, Typesetter};
 #[cfg(target_os = "macos")]
 use crate::native::with_bgra_bitmap;
+use crate::native::{Bitmap, Color, Font, Line, Picture, Typesetter};
 use crate::video_caption::VideoCaption;
 use crate::video_caption_parts;
 
