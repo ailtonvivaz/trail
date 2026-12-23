@@ -8,8 +8,9 @@ name: Trail Remote TestFlight
 #   unsigned  Release archive without signing; no secrets, any branch.
 #   signed    archive signed for the App Store, .ipa exported and checked. Nothing is sent to Apple.
 #   upload    as signed, then the build goes to App Store Connect: processing, What to Test, the
-#             Alpha group and Beta App Review. Refused while another build is in review, or while
-#             the app carries sample or debug content. Running it again sends nothing twice.
+#             Alpha group and Beta App Review. Refused while another build is in review, while the
+#             app carries sample or debug content, or when its protocol differs from the released Mac
+#             app's. Running it again sends nothing twice.
 #
 # signed and upload run only from the default branch, in the `testflight` environment. Restrict it
 # to that branch and require a reviewer (Settings > Environments) before adding its secrets. A branch

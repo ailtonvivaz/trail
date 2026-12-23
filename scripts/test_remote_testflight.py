@@ -36,6 +36,14 @@ class PreflightTests(unittest.TestCase):
                 remote.check_ref(ref, branch)
 
 
+class ReleasedMacTests(unittest.TestCase):
+    def test_a_remote_of_another_protocol_than_the_released_mac_is_not_sent(self):
+        source = "public static let current = ProtocolVersion(major: 0, minor: {})"
+        remote.check_protocol(source.format(5), source.format(5), "v1.0.0")
+        with self.assertRaisesRegex(remote.Failure, "protocol 0.6 .* v1.0.0 speaks 0.5"):
+            remote.check_protocol(source.format(6), source.format(5), "v1.0.0")
+
+
 class SigningTests(unittest.TestCase):
     def test_only_a_current_app_store_profile_of_the_app_is_accepted(self):
         self.assertEqual(remote.check_profile(profile(), NOW)[0], TEAM)

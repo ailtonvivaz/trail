@@ -50,6 +50,7 @@ SCHEME = "TrailRemote"
 PROJECT = ROOT / "Apps/TrailRemote/TrailRemote.xcodeproj"
 ENTITLEMENTS = ROOT / "Apps/TrailRemote/Entitlements/TrailRemote.entitlements"
 IDENTITY = "Apple Distribution"
+PROTOCOL_SOURCE = "Sources/Core/TrailRuntime/ProtocolVersion.swift"
 PROFILE_SECRET = "TESTFLIGHT_PROVISIONING_PROFILE"
 CERTIFICATE_SECRETS = ("TESTFLIGHT_CERTIFICATE", "TESTFLIGHT_CERTIFICATE_PASSWORD")
 API_SECRETS = ("TESTFLIGHT_API_KEY", "TESTFLIGHT_API_KEY_ID", "TESTFLIGHT_API_ISSUER")
@@ -73,6 +74,21 @@ def missing_secrets(environment, in_actions, upload=False):
 def check_ref(ref, default_branch):
     if not default_branch or ref != f"refs/heads/{default_branch}":
         raise Failure(f"Signing runs only from the default branch ({default_branch or 'unknown'}), not {ref or 'unknown'}.")
+
+
+def protocol_version(source):
+    found = re.search(r"static let current = ProtocolVersion\(major: (\d+), minor: (\d+)\)", source)
+    if not found:
+        raise Failure(f"Cannot read the protocol version from {PROTOCOL_SOURCE}.")
+    return f"{found.group(1)}.{found.group(2)}"
+
+
+def check_protocol(remote_source, released_source, release):
+    """A Remote connects only to a Mac of its own protocol: testers have the released Mac app."""
+    remote, released = protocol_version(remote_source), protocol_version(released_source)
+    if remote != released:
+        raise Failure(f"This Trail Remote speaks protocol {remote} and the Mac app released as {release} speaks "
+                      f"{released}: testers could not connect. Nothing was sent: release the Mac app first.")
 
 
 def check_profile(profile, now):
@@ -290,6 +306,16 @@ class Run:
         build = self.run("Counting commits", ["git", "rev-list", "--count", "HEAD"]).stdout.decode().strip()
         return version, build
 
+    def check_released_mac(self):
+        """The latest release is the highest v* tag: publishing a release is what creates one."""
+        tags = self.run("Listing the releases",
+                        ["git", "tag", "--list", "v*", "--sort=-v:refname"]).stdout.decode().split()
+        if not tags:
+            raise Failure("No v* release tag here: check out the tags (fetch-depth: 0).")
+        released = self.run("Reading the released protocol",
+                            ["git", "show", f"{tags[0]}:{PROTOCOL_SOURCE}"]).stdout.decode()
+        check_protocol((ROOT / PROTOCOL_SOURCE).read_text(), released, tags[0])
+
     def generate_project(self):
         self.run("Generating the project", ["bash", "Apps/TrailRemote/Scripts/generate-project.sh"], capture=False)
         # The project resolves the packages at the revisions this repository pins.
@@ -376,7 +402,8 @@ class Run:
         version, build = self.version_and_build()
         print(f"Trail Remote {version} ({build}), {mode}", flush=True)
         if upload:
-            # Before the long build: what App Store Connect would refuse anyway.
+            # Before the long build: what would refuse the upload anyway.
+            self.check_released_mac()
             store = self.app_store(read_only=True)
             store.find()
             store.refuse_if_another_in_review(version, build)
