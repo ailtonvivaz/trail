@@ -254,13 +254,13 @@ impl AndroidAVDDeviceFrameResolver {
     fn folders_declared_by(ini: &AndroidAVDConfig, avd_directory: &Path) -> Vec<PathBuf> {
         let mut folders = Vec::new();
         if let Some(path) = ini.value("path")
-            && path.starts_with('/')
+            && Path::new(path).has_root()
         {
             folders.push(standardized(Path::new(path)));
         }
         if let Some(relative) = ini.value("path.rel")
             && !relative.is_empty()
-            && !relative.starts_with('/')
+            && !Path::new(relative).has_root()
         {
             folders.push(standardized(&avd_directory.parent().unwrap_or(avd_directory).join(relative)));
         }
@@ -560,7 +560,7 @@ impl AndroidAVDDeviceFrameResolver {
         if unquoted.is_empty() {
             return Err(AndroidDeviceFrameResolutionError::MissingSkinPath);
         }
-        if unquoted.starts_with('/') {
+        if Path::new(unquoted).has_root() {
             return Ok(vec![standardized(Path::new(unquoted))]);
         }
         let mut candidates = Vec::new();

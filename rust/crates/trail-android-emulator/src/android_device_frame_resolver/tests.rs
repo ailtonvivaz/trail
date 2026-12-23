@@ -32,6 +32,7 @@ struct FrameFixtureFileSystem {
 
 impl FrameFixtureFileSystem {
     fn new(files: HashMap<PathBuf, Vec<u8>>) -> Arc<Self> {
+        let files = files.into_iter().map(|(path, data)| (standardized(&path), data)).collect();
         Arc::new(Self { files, read_count: AtomicUsize::new(0) })
     }
 
@@ -551,7 +552,7 @@ async fn foldable_skin_missing_folder_is_unavailable() {
     let without_inner: HashMap<PathBuf, Vec<u8>> = fixture
         .files
         .iter()
-        .filter(|(path, _)| !path.to_string_lossy().contains("/default/"))
+        .filter(|(path, _)| path.components().all(|part| part.as_os_str() != "default"))
         .map(|(path, data)| (path.clone(), data.clone()))
         .collect();
     let resolver = resolver(fixture.avd_directory, FrameFixtureFileSystem::new(without_inner));
