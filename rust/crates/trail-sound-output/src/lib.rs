@@ -12,7 +12,7 @@ mod player;
 use trail_logging::{Area, Logger};
 
 pub use followed::{FollowedSoundDevices, SoundDeviceList, SoundDeviceReading};
-pub use microphone::{OpenSoundInput, SoundInputFailure, SoundInputMicrophone, SoundInputReading};
+pub use microphone::{OpenSoundInput, SoundInputAccess, SoundInputFailure, SoundInputMicrophone, SoundInputReading};
 pub use outputs::{FollowedSoundOutputs, SoundOutputReading};
 pub use player::{
     CHANNELS, FRAME, LEAD, OUTPUT_LAG, OpenSoundOutput, SAMPLE_RATE, SoundOutputRequests, SoundOutputWriter,

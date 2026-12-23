@@ -1,5 +1,5 @@
-//! The computer's inputs as a microphone for the devices, for the systems whose sound lets a user's
-//! own programs record: there is no access to ask for.
+//! The computer's inputs as a microphone for the devices, for the systems that never ask the user
+//! about one program: either they all may record or, where the system has such a setting, none may.
 
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -38,25 +38,63 @@ pub type SoundInputFailure = Arc<dyn Fn() + Send + Sync>;
 pub type OpenSoundInput =
     Box<dyn Fn(&str, SoundInputFailure, PcmSink) -> io::Result<Box<dyn HostMicrophoneRecording>> + Send + Sync>;
 
+/// Whether the system lets the user's programs record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundInputAccess {
+    Allowed,
+    /// The user turned it off.
+    Denied,
+    /// Whoever manages the computer turned it off.
+    Restricted,
+}
+
 pub struct SoundInputMicrophone {
     inputs: FollowedSoundDevices<SoundInputReading>,
     open: OpenSoundInput,
+    access: Box<dyn Fn() -> SoundInputAccess + Send + Sync>,
 }
 
 impl SoundInputMicrophone {
     pub fn new(inputs: FollowedSoundDevices<SoundInputReading>, open: OpenSoundInput) -> Self {
-        Self { inputs, open }
+        Self { inputs, open, access: Box::new(|| SoundInputAccess::Allowed) }
+    }
+
+    /// For a system with a setting that keeps programs from recording. `access` reads it, and never asks
+    /// the user.
+    pub fn with_access(mut self, access: impl Fn() -> SoundInputAccess + Send + Sync + 'static) -> Self {
+        self.access = Box::new(access);
+        self
+    }
+
+    fn check_access(&self) -> TrailResult<()> {
+        match (self.access)() {
+            SoundInputAccess::Allowed => Ok(()),
+            SoundInputAccess::Denied | SoundInputAccess::Restricted => Err(TrailError::new(
+                TrailErrorCode::Forbidden,
+                concat!(
+                    "Let desktop apps use the microphone in the privacy settings of ",
+                    this_host!(),
+                    ", then try again."
+                ),
+            )
+            .detail("reason", "microphone_permission_denied")),
+        }
     }
 }
 
 #[async_trait]
 impl HostMicrophone for SoundInputMicrophone {
     fn permission(&self) -> String {
-        "authorized".to_owned()
+        match (self.access)() {
+            SoundInputAccess::Allowed => "authorized",
+            SoundInputAccess::Denied => "denied",
+            SoundInputAccess::Restricted => "restricted",
+        }
+        .to_owned()
     }
 
     async fn request_access(&self) -> TrailResult<()> {
-        Ok(())
+        self.check_access()
     }
 
     fn inputs(&self) -> Vec<MicrophoneInput> {
@@ -77,6 +115,7 @@ impl HostMicrophone for SoundInputMicrophone {
         on_failure: SoundInputFailure,
         on_pcm: PcmSink,
     ) -> TrailResult<Box<dyn HostMicrophoneRecording>> {
+        self.check_access()?;
         let reading = self.inputs.current();
         let Some(input) = input.map(str::to_owned).or_else(|| reading.default_input.clone()) else {
             return Err(unavailable());
@@ -179,6 +218,20 @@ mod tests {
         let (without_default, opened) = microphone("speakers").await;
         assert_eq!(capture(&without_default, None), Some(TrailErrorCode::CapabilityUnavailable));
         assert_eq!(opened.try_iter().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_microphone_the_system_keeps_from_programs_says_so_and_is_never_opened() {
+        for (access, permission) in [(SoundInputAccess::Denied, "denied"), (SoundInputAccess::Restricted, "restricted")]
+        {
+            let (microphone, opened) = microphone("mic").await;
+            let microphone = microphone.with_access(move || access);
+            let refused = microphone.capture(None, Arc::new(|| {}), Arc::new(|_| {})).err();
+            assert_eq!(microphone.permission(), permission);
+            assert_eq!(microphone.request_access().await.unwrap_err().code, TrailErrorCode::Forbidden);
+            assert_eq!(refused.map(|error| error.code), Some(TrailErrorCode::Forbidden));
+            assert_eq!(opened.try_iter().count(), 0);
+        }
     }
 
     #[test]
