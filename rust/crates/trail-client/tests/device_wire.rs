@@ -3,7 +3,7 @@
 mod support;
 
 use serde_json::{Value, json};
-use support::{FakeDaemon, failure, metadata};
+use support::{FakeDaemon, Raw, failure, metadata};
 use trail_api::{ClientKind, ProtocolVersion};
 use trail_client::{TrailClient, TrailClientError, TrailClientErrorCode as Code, TrailClientResult, mapped};
 use trail_client_models::{
@@ -233,6 +233,20 @@ async fn network_rich_operations_refuse_an_invalid_capture_identity_and_backfill
     assert_refused(client.export_network_har(" capture-one").await, "trafficId");
     assert_refused(client.read_network_event_backfill("capture-one", 0).await, "limit");
     assert_eq!(lifecycle.calls(), Vec::<&str>::new());
+}
+
+#[tokio::test]
+async fn a_har_export_is_the_document_the_daemon_sends_as_a_json_string() {
+    let document = r#"{"log":{"version":"1.2","entries":[]}}"#;
+    let daemon = FakeDaemon::start_raw(move |_, _| {
+        let mut answer = Raw::json(200, &json!(document));
+        answer.headers = vec![("X-Trail-Traffic-ID", "traffic-one".to_owned())];
+        Some(answer)
+    })
+    .await;
+    let (client, _lifecycle) = daemon.client();
+    let export = client.export_network_har("traffic-one").await.unwrap();
+    assert_eq!(String::from_utf8(export.data).unwrap(), document);
 }
 
 #[test]
