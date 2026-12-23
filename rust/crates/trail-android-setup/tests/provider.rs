@@ -121,7 +121,6 @@ fn xml(packages: &[Package], license: (&str, &str)) -> Vec<u8> {
 struct Rig {
     fixture: SdkFixture,
     wire: Arc<Wire>,
-    clock: Arc<FakeRuntimeClock>,
     provider: AndroidPlatformSetupProvider,
     sizes: [i64; 3],
 }
@@ -152,7 +151,6 @@ fn rig(corrupted: Option<&str>, drop_after: Option<usize>) -> Rig {
         system_wall_clock(),
     );
     let sdk = fixture.sdk.clone();
-    let clock = Arc::new(FakeRuntimeClock::new(0));
     let mut parts = AndroidSetupParts::new(
         Arc::new(move || Some(sdk.clone())),
         fixture.sdk.clone(),
@@ -164,8 +162,8 @@ fn rig(corrupted: Option<&str>, drop_after: Option<usize>) -> Rig {
     parts.skin_fetcher = AndroidSkinFetcher::new(Arc::new(Offline));
     parts.free_disk_bytes = Arc::new(|_| Some(100 * GIGABYTE));
     parts.host = HOST;
-    parts.clock = clock.clone();
-    Rig { fixture, wire, clock, provider: AndroidPlatformSetupProvider::new(parts), sizes }
+    parts.clock = Arc::new(FakeRuntimeClock::new(0));
+    Rig { fixture, wire, provider: AndroidPlatformSetupProvider::new(parts), sizes }
 }
 
 const LICENSES: [&str; 2] = ["android-sdk-license", "android-sdk-arm-dbt-license"];
