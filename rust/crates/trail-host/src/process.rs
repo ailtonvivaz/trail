@@ -33,6 +33,18 @@ impl Output {
 
 /// Whether the process was started with `entry` (`NAME=value`) in its environment. False for a
 /// process that is gone or belongs to someone else.
+#[cfg(windows)]
+pub fn environment_contains(process_id: u32, entry: &str) -> bool {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let process_id = Pid::from_u32(process_id);
+    let mut system = System::new();
+    let what = ProcessRefreshKind::nothing().with_environ(UpdateKind::Always);
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[process_id]), true, what);
+    system.process(process_id).is_some_and(|process| process.environ().iter().any(|known| known == entry))
+}
+
+/// Whether the process was started with `entry` (`NAME=value`) in its environment. False for a
+/// process that is gone or belongs to someone else.
 #[cfg(target_os = "linux")]
 pub fn environment_contains(process_id: u32, entry: &str) -> bool {
     match std::fs::read(format!("/proc/{process_id}/environ")) {
@@ -210,5 +222,22 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(out.stdout_text(), "Ada\n");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn a_process_is_known_by_the_environment_it_was_started_with() {
+        let mut command = detached_command(OsStr::new("cmd.exe"));
+        command.args(["/d", "/c", "pause"]).env("TRAIL_EXAMPLE", "Ada").stdin(Stdio::piped()).stdout(Stdio::null());
+        let mut child = command.spawn().unwrap();
+        assert!(environment_contains(child.id(), "TRAIL_EXAMPLE=Ada"));
+        assert!(!environment_contains(child.id(), "TRAIL_EXAMPLE=Bob"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!environment_contains(child.id(), "TRAIL_EXAMPLE=Ada"));
     }
 }

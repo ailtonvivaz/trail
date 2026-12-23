@@ -51,12 +51,12 @@ use trail_tools::HostMicrophone;
 use trail_tools::{MicrophoneProvider, MicrophoneProviders, ToolProvider};
 
 use super::android_fold_model_source::AndroidFoldModelSource;
+#[cfg(any(target_os = "linux", windows))]
+use super::emulator_sound;
 #[cfg(target_os = "macos")]
 use super::ios_device_platform::{IosDevicePlatform, IosDevicePlatformParts};
 #[cfg(target_os = "macos")]
 use super::ios_platform::{self, IosPlatform, MacMicrophoneRenderer};
-#[cfg(target_os = "linux")]
-use super::linux_sound;
 #[cfg(target_os = "macos")]
 use super::xcode_model_source::{HostDeviceModelSource, XcodeDeviceModelSource};
 use super::{DaemonBootResources, TrailDaemonConfiguration};
@@ -260,9 +260,9 @@ impl DaemonComposition {
                 ios_platform::sound_outputs(&sound_owner(data_directory), ios.is_some(), clock.clone());
             application.capture_media_codec = Some(ios_platform::capture_media_codec(data_directory));
         }
-        #[cfg(target_os = "linux")]
-        if linux_sound::plays_emulators() {
-            application.sound_outputs = linux_sound::sound_outputs(&sound_owner(data_directory), clock.clone());
+        #[cfg(any(target_os = "linux", windows))]
+        if emulator_sound::plays_emulators() {
+            application.sound_outputs = emulator_sound::sound_outputs(&sound_owner(data_directory), clock.clone());
         }
         #[cfg(target_os = "macos")]
         if let Some(ios) = &ios {
@@ -526,16 +526,16 @@ fn h264_encoder_factory() -> Arc<dyn H264EncoderFactory> {
 }
 
 /// Trail plays the sound of the Emulators it starts, where the person chose; only this daemon's own.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn sound_owner(data_directory: &Path) -> String {
     data_directory.to_string_lossy().into_owned()
 }
 
 /// `None` leaves each Emulator to play its own sound.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn emulator_launcher(data_directory: &Path) -> Option<Arc<dyn AndroidEmulatorLaunching>> {
-    #[cfg(target_os = "linux")]
-    if !linux_sound::plays_emulators() {
+    #[cfg(any(target_os = "linux", windows))]
+    if !emulator_sound::plays_emulators() {
         return None;
     }
     let launcher = trail_android_emulator::LocalAndroidEmulatorLauncher::default();
@@ -543,7 +543,7 @@ fn emulator_launcher(data_directory: &Path) -> Option<Arc<dyn AndroidEmulatorLau
 }
 
 /// Nothing else plays an Emulator's sound on this host.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn emulator_launcher(_data_directory: &Path) -> Option<Arc<dyn AndroidEmulatorLaunching>> {
     None
 }

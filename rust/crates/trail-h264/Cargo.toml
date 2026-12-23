@@ -31,6 +31,7 @@ libloading = "0.8"
 [target.'cfg(windows)'.dependencies]
 # Loads Media Foundation when it is there: the editions of Windows without it use OpenH264.
 libloading = "0.8"
+trail-windows.workspace = true
 windows = { version = "0.62", features = [
     "Win32_Media_MediaFoundation",
     "Win32_System_Com",

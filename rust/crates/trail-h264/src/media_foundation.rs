@@ -10,6 +10,7 @@ use libloading::os::windows::{LOAD_LIBRARY_SEARCH_SYSTEM32, Library, Symbol};
 use trail_android_stream::H264EncoderConfiguration;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
+use trail_windows::ComApartment;
 use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount,
     CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, ICodecAPI, IMFActivate,
@@ -24,7 +25,7 @@ use windows::Win32::Media::MediaFoundation::{
     MFVideoInterlace_Progressive, MFVideoPrimaries_BT709, MFVideoTransFunc_709, MFVideoTransferMatrix_BT709,
     eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Main,
 };
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{Error, GUID, HRESULT, Interface};
 
@@ -50,24 +51,6 @@ type Enumerate = unsafe extern "system" fn(
 type CreateMediaType = unsafe extern "system" fn(*mut Option<IMFMediaType>) -> HRESULT;
 type CreateSample = unsafe extern "system" fn(*mut Option<IMFSample>) -> HRESULT;
 type CreateMemoryBuffer = unsafe extern "system" fn(u32, *mut Option<IMFMediaBuffer>) -> HRESULT;
-
-/// COM on this thread, from here until it is dropped.
-struct Apartment;
-
-impl Apartment {
-    fn enter() -> TrailResult<Self> {
-        // SAFETY: the thread belongs to the encoder and leaves the apartment when this is dropped.
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(unavailable("CoInitializeEx"))?;
-        Ok(Self)
-    }
-}
-
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        // SAFETY: balances the call that made this value, on the same thread.
-        unsafe { CoUninitialize() };
-    }
-}
 
 /// The platform, started. The library stays until the last call to it.
 struct MediaFoundation {
@@ -174,13 +157,15 @@ pub(crate) struct MediaFoundationEngine {
     /// The parameter sets, for a key frame that comes without them.
     parameter_sets: Vec<u8>,
     platform: MediaFoundation,
-    _apartment: Apartment,
+    _apartment: ComApartment,
 }
 
 impl MediaFoundationEngine {
     /// Both sizes are even.
     pub(crate) fn open(width: usize, height: usize, configuration: &H264EncoderConfiguration) -> TrailResult<Self> {
-        let apartment = Apartment::enter()?;
+        let apartment = ComApartment::enter().map_err(|error| {
+            encoder_failure("COM could not be entered on the encoder's thread.").detail("cause", error.to_string())
+        })?;
         let platform = MediaFoundation::start()?;
         let transform = platform.encoder()?;
         let codec: ICodecAPI = transform.cast().map_err(unavailable("ICodecAPI"))?;

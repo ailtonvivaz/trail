@@ -4579,6 +4579,7 @@ dependencies = [
  "trail-test-features",
  "trail-tools",
  "trail-videotoolbox",
+ "trail-windows-sound",
  "trail-wire",
  "uuid",
  "yaml-rust2",
@@ -4784,6 +4785,7 @@ dependencies = [
  "trail-base",
  "trail-logging",
  "trail-test-features",
+ "trail-windows",
  "windows",
 ]
 
@@ -4799,6 +4801,7 @@ dependencies = [
  "plist",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -5949,7 +5952,6 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation",
  "objc2-image-io",
- "objc2-io-surface",
  "objc2-metal",
  "plist",
  "proc-macro2",
@@ -5986,6 +5988,7 @@ dependencies = [
  "trail-device",
  "uuid",
  "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "zeroize",
 ]
@@ -6054,6 +6057,20 @@ dependencies = [
  "tempfile",
  "trail-test-features",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "trail-windows-sound"
+version = "0.5.0"
+dependencies = [
+ "trail-android-tools",
+ "trail-logging",
+ "trail-sound-output",
+ "trail-test-features",
+ "trail-tools",
+ "trail-windows",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

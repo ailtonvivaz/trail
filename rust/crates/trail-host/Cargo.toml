@@ -30,6 +30,7 @@ libproc = { version = "0.10", default-features = false }
 plist = "1"
 
 [target.'cfg(windows)'.dependencies]
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 trail-windows.workspace = true
 
 [dev-dependencies]
