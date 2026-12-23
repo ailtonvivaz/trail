@@ -48,8 +48,10 @@ final class RemoteStore {
     /// "Open in Separate Window".
     var detachedDeviceIDs: Set<RemoteDevice.ID> = []
 
+    #if DEBUG
     /// Sample data instead of a Mac (DEBUG States picker).
     private(set) var isSample = false
+    #endif
     private let keychain: KeychainHostStore
     private let directory: HostDirectory
     private let catalog: HostedCatalog
@@ -82,10 +84,10 @@ final class RemoteStore {
         }
         directory = HostDirectory(store: keychain)
         catalog = HostedCatalog(directory: directory, clientKind: .remote)
+        #if DEBUG
         // Debug launch argument `-TrailRemoteDevice <host>/<device>` opens on that device, for
         // captures (`HostedDeviceID.stringValue`).
         selectedDeviceID = UserDefaults.standard.string(forKey: "TrailRemoteDevice").flatMap(HostedDeviceID.init(stringValue:))
-        #if DEBUG
         // `-TrailRemoteScenario <name>` picks a state, `-TrailRemotePresent <name>` opens a screen
         // over it (`Presentation`); either alone is enough, for captures.
         let scenario = UserDefaults.standard.string(forKey: "TrailRemoteScenario").flatMap(Scenario.init)
@@ -197,11 +199,17 @@ final class RemoteStore {
             return
         }
         let browser = MacBrowser { [weak self] macs in
-            guard let self, !self.isSample else { return }
+            guard let self else { return }
+            #if DEBUG
+            if self.isSample { return }
+            #endif
             self.discoveredMacs = macs
             self.discoverDisconnectedHosts()
         } onDenied: { [weak self] denied in
-            guard let self, !self.isSample else { return }
+            guard let self else { return }
+            #if DEBUG
+            if self.isSample { return }
+            #endif
             self.nearbySearch = denied ? .denied : .searching
         }
         self.browser = browser
@@ -248,7 +256,10 @@ final class RemoteStore {
     /// Back in the app (maybe from Settings): a refused search tries again, so turning Local
     /// Network on shows the Macs without relaunching.
     func appBecameActive() {
-        guard !isSample, nearbySearch == .denied else { return }
+        #if DEBUG
+        if isSample { return }
+        #endif
+        guard nearbySearch == .denied else { return }
         startNearbySearch()
     }
 
@@ -415,28 +426,29 @@ final class RemoteStore {
     func workspace(for device: RemoteDevice) -> RemoteDeviceWorkspace {
         _ = workspaceRevision
         if let existing = workspaces[device.id] { return existing }
-        let environment = RemoteDeviceWorkspace.Environment(
+        let live = RemoteDeviceWorkspace.Environment(
             frameLibrary: frameLibrary,
             modelLibrary: modelLibrary,
             reportError: { [weak self] message in self?.lastError = message },
-            performSurfaceAction: { [weak self] action, device in self?.perform(action, on: device) },
-            sampleWifiConnectionTurnedOn: { [weak self] id in
-                self?.update(id) { $0.physical?.wirelessSetUp = true }
-            }
+            performSurfaceAction: { [weak self] action, device in self?.perform(action, on: device) }
         )
-        var sample: RemoteDeviceWorkspace.SampleSetup?
         #if DEBUG
+        var environment = live
         if isSample {
             var setup = sampleSetups[device.id] ?? RemoteDeviceWorkspace.SampleSetup()
             setup.frames = sampleFrameLibrary
-            sample = setup
+            setup.wifiConnectionTurnedOn = { [weak self, id = device.id] in
+                self?.update(id) { $0.physical?.wirelessSetUp = true }
+            }
+            environment.sample = setup
         }
+        #else
+        let environment = live
         #endif
         let workspace = RemoteDeviceWorkspace(
             device: device,
             connection: connection(forHost: device.id.hostID),
-            environment: environment,
-            sample: sample
+            environment: environment
         )
         workspace.setPictureInPictureStartsAutomatically(pictureInPictureStartsAutomatically)
         workspace.setSceneIsFullScreen(sceneIsFullScreen)
@@ -1259,8 +1271,76 @@ final class RemoteStore {
 
         var id: String { rawValue }
 
-        var title: LocalizedStringResource {
-            LocalizedStringResource(String.LocalizationValue(stringLiteral: "scenario.\(rawValue)"))
+        var title: String {
+            switch self {
+            case .pairingSearching: "Pairing: searching"
+            case .pairingFound: "Pairing: Macs found"
+            case .pairingLink: "Pairing: Link"
+            case .pairingAwaitingConfirmation: "Pairing: confirm on Mac"
+            case .pairingAwaitingNoCode: "Pairing: sending request"
+            case .pairingCodeConfirmed: "Pairing: code confirmed"
+            case .pairingPaired: "Pairing: Paired"
+            case .pairingFailed: "Pairing failed"
+            case .pairingNearbyFailed: "Pairing failed (nearby)"
+            case .pairingFailedBusy: "Pairing failed: Mac busy"
+            case .pairingFailedRateLimited: "Pairing failed: too many attempts"
+            case .pairingFailedPaused: "Pairing failed: paused"
+            case .pairingFailedRemoteAccessOff: "Pairing failed: remote access off"
+            case .pairingFailedRefused: "Pairing failed: refused"
+            case .pairingFailedExpired: "Pairing failed: expired"
+            case .pairingFailedIdentityChanged: "Pairing failed: identity changed"
+            case .pairingFailedCodesDeclined: "Pairing failed: codes differ"
+            case .localNetworkNotAsked: "Local Network: Not Asked"
+            case .localNetworkDenied: "Local Network: Off"
+            case .nearbyMac: "Mac Nearby"
+            case .live: "Live"
+            case .noSelection: "No device selected"
+            case .macWithoutDevices: "Mac without devices"
+            case .searchNoResults: "Search: no results"
+            case .filterIOS: "Filter: iOS only"
+            case .manyDevices: "Many devices"
+            case .twoMacs: "Two Macs"
+            case .twoMacsOneDown: "Two Macs: one unreachable"
+            case .twoMacsOneReconnecting: "Two Macs: one reconnecting"
+            case .allMacsDown: "All Macs unreachable"
+            case .macUnreachable: "Mac: Trail Not Answering"
+            case .macAwayFromNetwork: "Mac Away From Network"
+            case .macIncompatible: "Mac Needs an Update"
+            case .macRevoked: "Mac Forgot This Device"
+            case .connecting: "Connecting"
+            case .reconnecting: "Reconnecting"
+            case .deviceOff: "Device off"
+            case .deviceStarting: "Device starting"
+            case .deviceStopping: "Device shutting down"
+            case .deviceRestarting: "Device restarting"
+            case .heldByOtherTrail: "Held by another Trail"
+            case .takingOver: "Taking over"
+            case .preparing: "Preparing device"
+            case .preparingInput: "Preparing input"
+            case .workspaceFailed: "Couldn’t open device"
+            case .mirrorLost: "Mirror disconnected"
+            case .inputUnavailable: "Input unavailable"
+            case .physicalFree: "Physical: Connected via USB"
+            case .physicalFreeWifi: "Physical: Connected via Wi-Fi"
+            case .physicalOpening: "Physical: Opening"
+            case .physicalInUse: "Physical: In Use"
+            case .physicalRotationLocked: "Physical: Rotation Locked"
+            case .physicalReconnecting: "Physical: Reconnecting"
+            case .physicalMirrorReconnecting: "Physical: Mirror Reconnecting via USB"
+            case .physicalFailed: "Physical: Couldn’t Open"
+            case .physicalUntrusted: "Physical: Not Trusted"
+            case .physicalLocked: "Physical: Locked"
+            case .physicalOldOS: "Physical: OS Too Old"
+            case .physicalDisconnected: "Physical: Disconnected"
+            case .physicalHeld: "Physical: In Use by Another Trail"
+            case .physicalStopUsingAsk: "Physical: Stop Using Asks"
+            case .mirrorTaken: "Screen in Use by Another App"
+            case .cableConnected: "Cable Connected"
+            case .cableDisconnected: "Cable Disconnected"
+            case .scenarioRunning: "Scenario running"
+            case .scenarioRunningByAgent: "Scenario running, started by an agent"
+            case .scenarioFailed: "The scenario failed"
+            }
         }
 
         /// Whether the sample has the second Mac ("Studio Mac") beside the first.
@@ -1324,7 +1404,7 @@ final class RemoteStore {
     /// failure; the first is the Macs to pair with. Stepping through them changes only the
     /// sheet's content, so its height animates as it does in a real pairing.
     private var debugPairingSteps: [PairingPhase] {
-        let name = String(localized: "sample.macName")
+        let name = "Ada’s MacBook Pro"
         let failures: [PairingFailure] = [
             .generic, .noApprover, .busy, .rateLimited, .paused, .remoteAccessOff,
             .refused, .expired, .identityChanged, .codesDeclined,
@@ -1359,7 +1439,7 @@ final class RemoteStore {
         addingMac = true
         // Connected shows what the Mac brought: its sample devices, gone again on the next step.
         if case .paired = next, hosts.isEmpty {
-            hosts = [RemoteHost(id: Self.sampleHostID, name: String(localized: "sample.macName"), state: .connected(protocolVersion: .current))]
+            hosts = [RemoteHost(id: Self.sampleHostID, name: "Ada’s MacBook Pro", state: .connected(protocolVersion: .current))]
             devices = Self.banded(Self.sampleDevices)
             debugPairedSampleMac = true
         } else if debugPairedSampleMac {
@@ -1417,8 +1497,8 @@ final class RemoteStore {
         debugPresentation = nil
         debugListFilter = DebugListFilter()
         detachedDeviceIDs = []
-        let sampleHost = RemoteHost(id: Self.sampleHostID, name: String(localized: "sample.macName"), state: .connected(protocolVersion: .current))
-        let otherHost = RemoteHost(id: Self.sampleOtherHostID, name: String(localized: "sample.otherMacName"), state: .connected(protocolVersion: .current))
+        let sampleHost = RemoteHost(id: Self.sampleHostID, name: "Ada’s MacBook Pro", state: .connected(protocolVersion: .current))
+        let otherHost = RemoteHost(id: Self.sampleOtherHostID, name: "Studio Mac", state: .connected(protocolVersion: .current))
         hostsLoaded = true
         hosts = [sampleHost]
         devices = Self.banded(Self.sampleDevices)

@@ -1,63 +1,7 @@
+#if DEBUG
 import SwiftUI
-import TrailMedia
+import TrailAppUI
 import TrailMirror
-
-/// The device screen's native size in points (as its framebuffer is, never turned) and its
-/// corner, for the sample screen, Full Screen and its eligibility. Turning the device turns the
-/// whole view instead (`HeldDeviceView`), and the device's interface turns inside the screen.
-/// A foldable mirrored on a flat client shows its lit screen flat: the cover screen closed, the
-/// inner screen half open or open.
-struct ScreenGeometry: Hashable {
-    private(set) var logicalSize: CGSize
-    let cornerRadius: CGFloat
-    let showsHinge: Bool
-
-    /// The interface's size when it is turned `turns` quarter turns inside the native screen.
-    func contentSize(turns: Int) -> CGSize {
-        turns.isMultiple(of: 2) ? logicalSize : CGSize(width: logicalSize.height, height: logicalSize.width)
-    }
-
-    /// The mock's shape, with the screen's aspect taken from the live stream when there is one
-    ///.
-    init(device: RemoteDevice, pose: FoldPoseName, stream: MirrorStreamGeometry?) {
-        self.init(device: device, pose: pose)
-        guard let stream, stream.width > 0, stream.height > 0 else { return }
-        let width = logicalSize.width
-        logicalSize = CGSize(width: width, height: width * CGFloat(stream.height) / CGFloat(stream.width))
-    }
-
-    init(device: RemoteDevice, pose: FoldPoseName) {
-        var size: CGSize
-        var corner: CGFloat
-        var hinge = false
-        switch device.family {
-        case .phone, .watch, .tv, .vision:
-            size = CGSize(width: 402, height: 874)
-            corner = 62
-        case .tablet:
-            size = CGSize(width: 1032, height: 1376)
-            corner = 30
-        case .foldable:
-            switch pose {
-            case .closed, .tent:
-                // The cover screen; the tent stands it on its side.
-                size = CGSize(width: 376, height: 832)
-                corner = 48
-                if pose == .tent { size = CGSize(width: size.height, height: size.width) }
-            case .book, .open, .laptop:
-                // The inner screen; the laptop holds it sideways, book and laptop half folded.
-                size = CGSize(width: 752, height: 832)
-                corner = 36
-                hinge = pose != .open
-                if pose == .laptop { size = CGSize(width: size.height, height: size.width) }
-            }
-        }
-        if device.platform == .android { corner *= 0.6 }
-        logicalSize = size
-        cornerRadius = corner
-        showsHinge = hinge
-    }
-}
 
 /// Sample content standing in for the decoded video frame. Product data, not UI copy: it stays
 /// in English, like any app on the device would show it.
@@ -144,3 +88,56 @@ struct MockDeviceScreen: View {
         Row(title: "Settings", symbol: "gearshape", color: .gray),
     ]
 }
+
+/// The sample screen standing in for the video of a sample device that runs (DEBUG scenarios, no
+/// Mac). Its interface turns inside the screen as the device is held, as the real one does.
+struct SampleScreenOverlay: View {
+    let workspace: RemoteDeviceWorkspace
+    let screen: CanvasScreenContext
+
+    var body: some View {
+        if workspace.sample != nil, workspace.device.isActive, screen.transform == nil {
+            let geometry = ScreenGeometry(device: workspace.device, pose: workspace.flatPose)
+            let rect = RemoteScreenLayout.pictureRect(screen, workspace: workspace)
+            // Only a device drawn turned (in its shell, or a physical Android device) turns the
+            // interface back inside it.
+            let turns = screen.hasShell || workspace.physicalAndroidHeldTurns != nil
+                ? (workspace.heldQuarterTurns ?? 0) : 0
+            let content = geometry.contentSize(turns: turns)
+            let scale = geometry.logicalSize.width > 0 ? rect.width / geometry.logicalSize.width : 1
+            MockDeviceScreen(device: workspace.device, geometry: geometry)
+                .frame(width: content.width, height: content.height)
+                .rotationEffect(.degrees(Double(-turns) * 90))
+                .frame(width: geometry.logicalSize.width, height: geometry.logicalSize.height)
+                .scaleEffect(scale)
+                .frame(width: rect.width, height: rect.height)
+                .overlay {
+                    if geometry.showsHinge { hinge(geometry) }
+                }
+                .clipShape(RoundedRectangle(
+                    cornerRadius: RemoteScreenLayout.cornerRadius(screen, picture: rect, workspace: workspace),
+                    style: .continuous
+                ))
+                .overlay {
+                    // As the live screen without a shell (`CanvasScreen`): a hairline sets it off.
+                    if !screen.hasShell {
+                        RoundedRectangle(
+                            cornerRadius: RemoteScreenLayout.cornerRadius(screen, picture: rect, workspace: workspace),
+                            style: .continuous
+                        )
+                        .strokeBorder(.separator, lineWidth: 1)
+                    }
+                }
+                .position(x: rect.midX, y: rect.midY)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func hinge(_ geometry: ScreenGeometry) -> some View {
+        let wide = geometry.logicalSize.width > geometry.logicalSize.height
+        return Rectangle()
+            .fill(.black.opacity(0.08))
+            .frame(width: wide ? nil : 2, height: wide ? 2 : nil)
+    }
+}
+#endif

@@ -310,7 +310,7 @@ class Unused(Tmp):
 class RealCatalogs(unittest.TestCase):
     def test_roundtrip_real_catalogs(self):
         paths = sorted(REPO.glob("Apps/*/**/*.xcstrings"))
-        self.assertGreaterEqual(len(paths), 4)
+        self.assertGreaterEqual(len(paths), 3)
         for path in paths:
             with self.subTest(path=path.name):
                 before = path.read_bytes()

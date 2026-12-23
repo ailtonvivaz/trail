@@ -2,8 +2,7 @@ import SwiftUI
 import TrailMedia
 import TrailMirror
 
-/// Full Screen's device screen at `size`, in its native orientation: the video (the sample screen
-/// without a Mac), the touch drawn under the finger and the finger and keyboard out to the device
+/// Full Screen's device screen at `size`, in its native orientation: the video, the touch drawn under the finger and the finger and keyboard out to the device
 /// (`RemoteScreenTouchInput`, the same input as the canvas's screen). The mirror itself is the
 /// shared canvas (`DeviceCanvas`).
 struct DeviceScreenView: View {
@@ -48,13 +47,37 @@ struct DeviceScreenView: View {
                     if case .ready = stream.state {} else { ProgressView().tint(.white) }
                 }
         } else if device.isActive {
-            let turns = workspace.heldTurns
-            let content = geometry.contentSize(turns: turns)
-            let scale = size.width / geometry.logicalSize.width
-            MockDeviceScreen(
-                device: device,
-                geometry: geometry,
-            )
+            placeholder
+                .frame(width: size.width, height: size.height)
+        } else {
+            Color(uiColor: .secondarySystemBackground)
+        }
+    }
+
+    /// A running device without a stream yet: as a stream that is starting.
+    @ViewBuilder
+    private var placeholder: some View {
+        #if DEBUG
+        if workspace.sample != nil {
+            sampleScreen
+        } else {
+            startingScreen
+        }
+        #else
+        startingScreen
+        #endif
+    }
+
+    private var startingScreen: some View {
+        Color.black.overlay { ProgressView().tint(.white) }
+    }
+
+    #if DEBUG
+    private var sampleScreen: some View {
+        let turns = workspace.heldTurns
+        let content = geometry.contentSize(turns: turns)
+        let scale = size.width / geometry.logicalSize.width
+        return MockDeviceScreen(device: device, geometry: geometry)
             .frame(width: content.width, height: content.height)
             .rotationEffect(.degrees(Double(-turns) * 90))
             .frame(width: geometry.logicalSize.width, height: geometry.logicalSize.height)
@@ -63,9 +86,6 @@ struct DeviceScreenView: View {
             .overlay {
                 if geometry.showsHinge { hinge }
             }
-        } else {
-            Color(uiColor: .secondarySystemBackground)
-        }
     }
 
     private var hinge: some View {
@@ -75,6 +95,7 @@ struct DeviceScreenView: View {
             .frame(width: wide ? nil : 2, height: wide ? 2 : nil)
             .allowsHitTesting(false)
     }
+    #endif
 
     private static func isInside(_ location: CGPoint, _ size: CGSize) -> Bool {
         location.x >= 0 && location.y >= 0 && location.x <= size.width && location.y <= size.height
