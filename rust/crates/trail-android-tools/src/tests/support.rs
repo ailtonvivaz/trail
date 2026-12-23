@@ -19,10 +19,12 @@ use trail_android_runner::{
     AndroidRunnerClipboardToolsConnection, AndroidRunnerRegionalSupported, AndroidRunnerRegionalToolsConnection,
 };
 use trail_base::{
-    Buffering, Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, ThrowingEventStream, TrailError,
-    TrailErrorCode, TrailResult, throwing_event_stream,
+    Buffering, Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, EventStream, ThrowingEventStream,
+    TrailError, TrailErrorCode, TrailResult, throwing_event_stream,
 };
-use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoveryProvider, DeviceObservedState};
+use trail_device::{
+    DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoveryProvider, DeviceLocationChangeObserving, DeviceObservedState,
+};
 use trail_location::LocationAppliedStateStore;
 use trail_runtime::{
     CleanupFailure, DeviceSessionConnection, GenerationToken, SessionClientKind, SessionOwnerRequest, SessionReadiness,
@@ -207,6 +209,8 @@ pub(super) struct FakeRunner {
     pub locale_writes: Mutex<Vec<Vec<String>>>,
     pub regional_supported: bool,
     pub supported_lists: Option<AndroidRunnerRegionalSupported>,
+    /// The guest's location signals, one stream for each time they are opened.
+    pub location_changes: Mutex<Vec<EventStream<()>>>,
 }
 
 impl Default for FakeRunner {
@@ -218,6 +222,7 @@ impl Default for FakeRunner {
             locale_writes: Mutex::default(),
             regional_supported: true,
             supported_lists: None,
+            location_changes: Mutex::default(),
         }
     }
 }
@@ -264,6 +269,7 @@ impl Capabilities for FakeConnection {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
         request.offer::<dyn AndroidRunnerClipboardToolsConnection>(|| self.0.clone());
         request.offer::<dyn AndroidRunnerRegionalToolsConnection>(|| self.0.clone());
+        request.offer::<dyn DeviceLocationChangeObserving>(|| self.clone());
     }
 }
 
@@ -275,6 +281,18 @@ impl DeviceSessionConnection for FakeConnection {
 
     async fn shutdown(&self) -> SessionTeardownReport {
         SessionTeardownReport::new(true, Vec::new())
+    }
+}
+
+#[async_trait]
+impl DeviceLocationChangeObserving for FakeConnection {
+    async fn device_location_changes(&self) -> TrailResult<EventStream<()>> {
+        self.0
+            .location_changes
+            .lock()
+            .unwrap()
+            .pop()
+            .ok_or_else(|| TrailError::new(TrailErrorCode::CapabilityUnavailable, "No location signal."))
     }
 }
 
