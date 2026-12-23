@@ -611,3 +611,69 @@ async fn a_paging_carousel_that_flings_past_the_targets_page_turns_back_with_hal
     assert!(gestures[1].from.x < gestures[1].to.x);
     assert!((gestures[1].to.x - gestures[1].from.x).abs() < (gestures[0].to.x - gestures[0].from.x).abs());
 }
+
+/// A list whose first reads fail, like a screen on its way to another one.
+struct InterruptedList {
+    list: ScrollingList,
+    failures: AtomicUsize,
+    error: TrailError,
+}
+
+impl InterruptedList {
+    fn new(failures: usize, error: TrailError) -> Self {
+        Self { list: ScrollingList::new(40, Mode::Android), failures: AtomicUsize::new(failures), error }
+    }
+
+    async fn scroll(&self) -> TrailResult<ScrollResult> {
+        let request = scroll_request(
+            Some(actionable("Row 15")),
+            ScrollDirection::Auto,
+            ScrollRequest::DEFAULT_MAX_SWIPES,
+            ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS,
+        )
+        .unwrap();
+        run_on(self, &request, LIST_APP, 5_000_000_000).await
+    }
+}
+
+#[async_trait]
+impl ScrollSurface for InterruptedList {
+    async fn read(&self) -> TrailResult<Arc<PerceptionSnapshot>> {
+        if self.failures.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+            return Err(self.error.clone());
+        }
+        self.list.read().await
+    }
+
+    async fn swipe(&self, gesture: ScrollGesture) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
+        self.list.swipe(gesture).await
+    }
+
+    async fn probe_coverage(&self, grounding: GroundedElement) -> TrailResult<Option<ElementCoverage>> {
+        self.list.probe_coverage(grounding).await
+    }
+}
+
+fn unreadable() -> TrailError {
+    TrailError::new(TrailErrorCode::CapabilityUnavailable, "The window tree could not be read.")
+}
+
+#[tokio::test]
+async fn a_screen_in_transition_is_read_again_until_it_can_be() {
+    let list = InterruptedList::new(3, unreadable().retryable(true));
+    let result = list.scroll().await.unwrap();
+    assert_eq!(result.element.map(|element| element.state), Some(ElementWaitState::Actionable));
+}
+
+#[tokio::test]
+async fn a_screen_never_readable_answers_with_its_own_error_at_the_deadline() {
+    let error = InterruptedList::new(usize::MAX, unreadable().retryable(true)).scroll().await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+}
+
+#[tokio::test]
+async fn a_read_that_cannot_recover_ends_the_scroll_at_once() {
+    let list = InterruptedList::new(2, unreadable());
+    assert_eq!(list.scroll().await.unwrap_err().code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(list.failures.load(Ordering::SeqCst), 1);
+}

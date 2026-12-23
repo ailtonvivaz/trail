@@ -22,7 +22,9 @@ use crate::input::{
 };
 use crate::perception::{PerceptionElement, PerceptionRole, PerceptionSnapshot};
 use crate::screen::ScreenRect;
-use crate::session::{ScrollDirection, ScrollDirectionExt, ScrollOutcome, ScrollRequest, ScrollResult};
+use crate::session::{
+    ScrollDirection, ScrollDirectionExt, ScrollOutcome, ScrollRequest, ScrollResult, SessionComponentFailure,
+};
 
 static LOG: Logger = Logger::new(Area::Runtime, "scroll");
 
@@ -1092,15 +1094,20 @@ impl Run<'_> {
     }
 }
 
-/// Reads until a read is not stale or the deadline passes.
+/// Reads until the screen can be read or the deadline passes: a screen on its way to another one
+/// cannot, and says nothing about the list. A failure that lasts until the deadline is returned.
 async fn read_fresh(
     surface: &dyn ScrollSurface,
     clock: &dyn RuntimeClock,
     deadline: u64,
     state: &ScrollRunState,
 ) -> TrailResult<Arc<PerceptionSnapshot>> {
+    let mut interrupted = None;
     loop {
         if clock.now() >= deadline {
+            if let Some(error) = interrupted {
+                return Err(error);
+            }
             return Err(state.failure(
                 TrailErrorCode::Timeout,
                 "The scroll ran out of time.",
@@ -1113,11 +1120,19 @@ async fn read_fresh(
             // Someone's input ran during the read; it says nothing about the list.
             Err(error) if error.code == TrailErrorCode::ObservationStale => {
                 LOG.debug("scroll_read_stale", &[("swipes", LogValue::public(state.swipes))]);
-                let wake = deadline.min(clock.now().wrapping_add(ScrollEngine::STALE_READ_PAUSE_NANOSECONDS));
-                clock.sleep_until(wake).await;
+                interrupted = None;
+            }
+            Err(error) if error.is_transient_read_failure() => {
+                LOG.debug(
+                    "scroll_read_interrupted",
+                    &[("swipes", LogValue::public(state.swipes)), ("error", LogValue::error(&error))],
+                );
+                interrupted = Some(error);
             }
             Err(error) => return Err(error),
         }
+        let wake = deadline.min(clock.now().wrapping_add(ScrollEngine::STALE_READ_PAUSE_NANOSECONDS));
+        clock.sleep_until(wake).await;
     }
 }
 
