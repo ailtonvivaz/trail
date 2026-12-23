@@ -497,6 +497,18 @@ async fn a_missing_live_avd_mapping_is_device_not_found() {
     assert_eq!(foreign.code, TrailErrorCode::DeviceNotFound);
 }
 
+/// The console answers `emu` commands even when the guest hangs, so a stop can still reach it.
+#[tokio::test]
+async fn a_lifecycle_command_reaches_an_emulator_whose_guest_is_offline() {
+    let list = "List of devices attached\nemulator-5554 offline\n";
+    let hung =
+        resolver(vec![(adb("devices -l"), Some(list)), (adb("-s emulator-5554 emu avd name"), Some("Pixel_API_36\n"))]);
+    assert_eq!(hung.resolve_lifecycle_serial(&device()).await.unwrap(), "emulator-5554");
+
+    let gone = resolver(vec![(adb("devices -l"), Some(list)), (adb("-s emulator-5554 emu avd name"), None)]);
+    assert_eq!(gone.resolve_lifecycle_serial(&device()).await.unwrap_err().code, TrailErrorCode::DeviceNotFound);
+}
+
 #[tokio::test]
 async fn two_live_serials_for_the_same_avd_are_device_ambiguous() {
     let resolver = resolver(vec![
