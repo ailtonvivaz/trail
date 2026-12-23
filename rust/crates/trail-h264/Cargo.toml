@@ -1,6 +1,6 @@
 [package]
 name = "trail-h264"
-description = "H.264 encoding on Linux and Windows: OpenH264 on the processor, or the GPU through VA-API on Linux."
+description = "H.264 encoding on Linux and Windows: OpenH264 on the processor, or what the system brings: VA-API on Linux, Media Foundation on Windows."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -27,3 +27,14 @@ tokio.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 # Loads `libva` when it is there: a computer without it uses the processor.
 libloading = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+# Loads Media Foundation when it is there: the editions of Windows without it use OpenH264.
+libloading = "0.8"
+windows = { version = "0.62", features = [
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+] }

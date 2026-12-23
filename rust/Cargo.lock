@@ -4164,6 +4164,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-test-features",
+ "uuid",
 ]
 
 [[package]]
@@ -4783,6 +4784,7 @@ dependencies = [
  "trail-base",
  "trail-logging",
  "trail-test-features",
+ "windows",
 ]
 
 [[package]]

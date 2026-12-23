@@ -172,7 +172,7 @@ system only says so.
 * kqueue-sys 1.1.2 - MIT - Copyright (c) 2016 William Orr <will@worrbase.com> (macOS only)
 * lazy_static 1.5.1 - MIT - Marvin Löbel (crate authors; no copyright line in the package)
 * libc 0.2.192 - MIT - Copyright (c) The Rust Project Developers
-* libloading 0.8.9 - ISC - Copyright © 2015, Simonas Kazlauskas (Linux only)
+* libloading 0.8.9 - ISC - Copyright © 2015, Simonas Kazlauskas (Linux, Windows only)
 * libm 0.2.16 - MIT - Copyright (c) 2018 Jorge Aparicio; Copyright © 2005-2020 Rich Felker, et al.;
   Copyright © 1993,2004 Sun Microsystems; Copyright © 2003-2011 David Schultz; Copyright © 2003-2009
   Steven G. Kargl; Copyright © 2003-2009 Bruce D. Evans; Copyright © 2008 Stephen L. Moshier;
