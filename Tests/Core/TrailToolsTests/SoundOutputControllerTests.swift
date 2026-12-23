@@ -27,13 +27,14 @@ struct SoundOutputPolicyTests {
         Example(testDescription: "an agent, no driver", agent: true, canSilence: false, destination: .original, control: true),
         Example(testDescription: "an agent, the Mac's output chosen", output: "system", agent: true, destination: .system, control: false),
         Example(testDescription: "an agent, an output chosen", output: "usb", agent: true, destination: .device(id: "usb"), control: false),
-        Example(testDescription: "a chosen output unplugged", output: "usb", connected: false, destination: .silent, silence: .outputMissing, control: true),
+        Example(testDescription: "a chosen output unplugged", output: "usb", connected: false, destination: .original, control: false),
+        Example(testDescription: "a chosen output unplugged, an agent", output: "usb", connected: false, agent: true, destination: .silent, silence: .agent, control: true),
         Example(testDescription: "sound turned off", muted: true, destination: .silent, silence: .person, control: true),
         Example(testDescription: "sound turned off, an agent", muted: true, agent: true, unmuted: true, destination: .silent, silence: .person, control: true),
     ])
     func decides(_ example: Example) {
         var policy = SoundOutputPolicy(preference: .init(output: example.output, muted: example.muted))
-        policy.outputConnected = example.connected
+        policy.outputAvailable = example.connected
         policy.agentUsing = example.agent
         policy.unmutedForAgent = example.unmuted
         policy.canSilence = example.canSilence
@@ -135,6 +136,34 @@ struct SoundOutputControllerTests {
         await controller.agentFinished(deviceID: device)
         #expect(await controller.state(deviceID: device).preference == .init(output: "usb", muted: true))
         #expect(provider.applied.last == .silent)
+    }
+
+    @Test("A chosen output that comes back plays again; Bluetooth waits until the Mac plays on it", arguments: [false, true])
+    func outputReturns(isShared: Bool) async throws {
+        let chosen = SoundOutputDevice(id: "chosen", name: "Chosen", isShared: isShared)
+        let outputs = Mutex([chosen]), current = Mutex("speakers")
+        let controller = SoundOutputController(
+            provider: provider,
+            host: HostSoundOutputs(outputs: { outputs.withLock { $0 } }, defaultOutput: { current.withLock { $0 } }),
+            store: store, clock: clock
+        )
+        await controller.devicesObserved(started: [device])
+        try await controller.setOutput("chosen", deviceID: device)
+        #expect(provider.applied == [.original, .device(id: "chosen")])
+
+        outputs.withLock { $0 = [] }
+        await controller.hostChanged()
+        #expect(await controller.state(deviceID: device).outputAvailable == false)
+        #expect(provider.applied.last == .original)
+
+        outputs.withLock { $0 = [chosen] }
+        await controller.hostChanged()
+        #expect(provider.applied.last == (isShared ? .original : .device(id: "chosen")))
+
+        current.withLock { $0 = "chosen" }
+        await controller.hostChanged()
+        #expect(provider.applied.last == .device(id: "chosen"))
+        #expect(await controller.state(deviceID: device).outputAvailable)
     }
 
     @Test("Without the driver, silence is refused with what to do")

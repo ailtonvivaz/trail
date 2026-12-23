@@ -83,6 +83,9 @@ public actor SoundOutputController {
     private var stored: [String: SavedSoundOutput]
     private var applying: [DeviceID: Task<Void, any Error>] = [:]
     private var closed = false
+    private var connected: Set<String>
+    /// Shared outputs that connected and that the Mac did not play on yet: sound sent there may go nowhere.
+    private var unproven: Set<String> = []
 
     public init(
         provider: any SoundOutputProvider,
@@ -94,6 +97,7 @@ public actor SoundOutputController {
         self.host = host
         self.store = store
         self.clock = clock
+        connected = Set(host.outputs().map(\.id))
         do {
             stored = try store.load()
         } catch {
@@ -156,6 +160,8 @@ public actor SoundOutputController {
                 details: [.init(key: "field", value: "output")]
             )
         }
+        // The person picked it now, so they expect it to play.
+        unproven.remove(output)
         try await change(deviceID) {
             $0.saved.preference = preference
             $0.unmutedForAgent = false
@@ -295,6 +301,11 @@ public actor SoundOutputController {
     /// The driver or the Mac's outputs changed: what each device can do, and where it plays, may have too.
     public func hostChanged() async {
         guard !closed else { return }
+        let outputs = host.outputs()
+        unproven.formUnion(outputs.filter { $0.isShared && !connected.contains($0.id) }.map(\.id))
+        connected = Set(outputs.map(\.id))
+        unproven.formIntersection(connected)
+        if let current = host.defaultOutput() { unproven.remove(current) }
         for deviceID in Array(devices.keys) {
             devices[deviceID]?.applied = nil
             await settle(deviceID)
@@ -324,7 +335,7 @@ public actor SoundOutputController {
         let device = devices[deviceID] ?? Device(saved: stored[deviceID.rawValue] ?? .init())
         var policy = SoundOutputPolicy(preference: device.saved.preference)
         if let fixed = device.saved.preference.fixedOutput {
-            policy.outputConnected = host.outputs().contains { $0.id == fixed }
+            policy.outputAvailable = !unproven.contains(fixed) && host.outputs().contains { $0.id == fixed }
         }
         policy.agentUsing = device.agent != nil
         policy.unmutedForAgent = device.unmutedForAgent
@@ -463,6 +474,7 @@ public actor SoundOutputController {
             deviceID: deviceID,
             support: device.support ?? .init(unsupported: .unavailable),
             preference: device.saved.preference,
+            outputAvailable: policy.outputAvailable,
             silence: policy.silence,
             agentUsing: policy.agentUsing,
             recentAgent: device.linger == nil ? nil : device.agentName,

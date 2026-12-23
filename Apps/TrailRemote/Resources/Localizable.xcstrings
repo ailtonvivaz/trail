@@ -13710,29 +13710,6 @@
         }
       }
     },
-    "sound.output_missing": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The chosen output was disconnected. The device is silent until it’s back or you choose another one."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A saída escolhida foi desconectada. O dispositivo fica sem som até ela voltar ou você escolher outra."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "所选输出已断开连接。在其恢复或你选择其他输出之前，设备将没有声音。"
-          }
-        }
-      }
-    },
     "sound.unmute_help.recent_agent %@": {
       "extractionState": "manual",
       "localizations": {

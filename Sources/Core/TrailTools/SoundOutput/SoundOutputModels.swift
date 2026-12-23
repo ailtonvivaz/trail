@@ -5,10 +5,13 @@ import TrailRuntime
 public struct SoundOutputDevice: Codable, Sendable, Hashable {
     public let id: String
     public let name: String
+    /// It can connect while another device, not this Mac, plays on it (Bluetooth). Nothing says so.
+    public let isShared: Bool
 
-    public init(id: String, name: String) {
+    public init(id: String, name: String, isShared: Bool = false) {
         self.id = id
         self.name = name
+        self.isShared = isShared
     }
 }
 
@@ -97,6 +100,8 @@ public struct SoundOutputState: Sendable, Hashable {
     public let deviceID: DeviceID
     public let support: SoundOutputSupport
     public let preference: SoundOutputPreference
+    /// The chosen output can play. Without it the device follows automatic.
+    public let outputAvailable: Bool
     /// Why nobody hears the device now; nil when it is heard.
     public let silence: SoundOutputPolicy.Silence?
     /// An agent is using the device, or stopped too recently to give the sound back.
@@ -113,12 +118,13 @@ public struct SoundOutputState: Sendable, Hashable {
 
     public init(
         deviceID: DeviceID, support: SoundOutputSupport, preference: SoundOutputPreference,
-        silence: SoundOutputPolicy.Silence?, agentUsing: Bool, recentAgent: String?, played: Bool, showsControl: Bool,
+        outputAvailable: Bool, silence: SoundOutputPolicy.Silence?, agentUsing: Bool, recentAgent: String?, played: Bool, showsControl: Bool,
         level: Double?, outputs: [SoundOutputDevice], defaultOutput: String?
     ) {
         self.deviceID = deviceID
         self.support = support
         self.preference = preference
+        self.outputAvailable = outputAvailable
         self.silence = silence
         self.agentUsing = agentUsing
         self.recentAgent = recentAgent

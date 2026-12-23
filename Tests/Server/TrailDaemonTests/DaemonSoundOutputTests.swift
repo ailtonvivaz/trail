@@ -45,7 +45,7 @@ struct DaemonSoundOutputTests {
             device.rawValue: SavedSoundOutput(preference: .init(output: "system")),
         ])
         #expect(DaemonWireMapper.soundOutput(state) == Components.Schemas.SoundOutputState(
-            deviceId: device.rawValue, needsDriver: false, output: "system", muted: false, agentUsing: false,
+            deviceId: device.rawValue, needsDriver: false, output: "system", outputAvailable: true, muted: false, agentUsing: false,
             played: false, showsControl: false, outputs: []
         ))
         _ = await app.beginShutdown().value

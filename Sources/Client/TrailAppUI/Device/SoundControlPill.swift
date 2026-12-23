@@ -20,13 +20,11 @@ struct SoundControlPill: View {
                 .contentTransition(.symbolEffect(.replace))
             }
             .help(Text(help(silent: silent)))
-            .disabled(sound.isOutputMissing)
             if sound.level != nil { SoundWave(sound: sound) }
         }
     }
 
     private func help(silent: Bool) -> LocalizedStringResource {
-        if sound.isOutputMissing { return "sound.output_missing" }
         guard silent else { return "sound.mute_help" }
         if sound.state?.silence == "agent" {
             if let agentName { return "sound.unmute_help.agent \(agentName)" }

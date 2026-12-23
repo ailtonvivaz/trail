@@ -6,13 +6,11 @@ public struct SoundOutputPolicy: Sendable, Hashable {
         case person
         /// Automatic keeps it silent while an agent uses the device.
         case agent
-        /// The chosen output is not connected: the sound does not move to another one by itself.
-        case outputMissing
     }
 
     public var preference: SoundOutputPreference
-    /// The chosen output is connected. True when the choice names none.
-    public var outputConnected = true
+    /// The chosen output can play. True when the choice names none. Without it the device follows automatic.
+    public var outputAvailable = true
     public var agentUsing = false
     /// Someone turned the sound on for the rest of this agent's use.
     public var unmutedForAgent = false
@@ -23,19 +21,19 @@ public struct SoundOutputPolicy: Sendable, Hashable {
         self.preference = preference
     }
 
-    private var automatic: Bool { preference.output == SoundOutputPreference.automatic }
+    private var automatic: Bool { preference.output == SoundOutputPreference.automatic || !outputAvailable }
 
     public var silence: Silence? {
         guard canSilence else { return nil }
         if preference.muted { return .person }
         if automatic, agentUsing, !unmutedForAgent { return .agent }
-        return outputConnected ? nil : .outputMissing
+        return nil
     }
 
     public var destination: SoundOutputDestination {
         if silence != nil { return .silent }
         if preference.output == SoundOutputPreference.system { return .system }
-        if let output = preference.fixedOutput, outputConnected { return .device(id: output) }
+        if let output = preference.fixedOutput, outputAvailable { return .device(id: output) }
         return .original
     }
 

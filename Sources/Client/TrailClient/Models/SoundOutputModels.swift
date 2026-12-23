@@ -22,11 +22,13 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
     public let unsupportedReason: String?
     /// Silence needs Trail's audio driver, which is missing or out of date.
     public let needsDriver: Bool
-    /// `automatic`, `system` or the ID of one of `outputs`; an ID missing there is not connected.
+    /// `automatic`, `system` or an output's ID, which `outputs` lists while it is connected.
     public let output: String
+    /// The chosen output can play. Without it the device follows automatic.
+    public let outputAvailable: Bool
     /// The person turned the sound off.
     public let muted: Bool
-    /// Why nobody hears the device now: `person`, `agent` or `outputMissing`; nil when it is heard.
+    /// Why nobody hears the device now: `person` or `agent`; nil when it is heard.
     public let silence: String?
     public let agentUsing: Bool
     /// The agent that stopped less than two minutes ago and still counts as using the device.
@@ -40,7 +42,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
 
     public init(
         deviceID: String, unsupportedReason: String? = nil, needsDriver: Bool = false,
-        output: String = Self.automatic, muted: Bool = false, silence: String? = nil, agentUsing: Bool = false,
+        output: String = Self.automatic, outputAvailable: Bool = true, muted: Bool = false, silence: String? = nil, agentUsing: Bool = false,
         recentAgent: String? = nil, played: Bool = false, showsControl: Bool = false, level: Double? = nil, outputs: [Output] = [],
         defaultOutput: String? = nil
     ) {
@@ -48,6 +50,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
         self.unsupportedReason = unsupportedReason
         self.needsDriver = needsDriver
         self.output = output
+        self.outputAvailable = outputAvailable
         self.muted = muted
         self.silence = silence
         self.agentUsing = agentUsing
@@ -61,8 +64,8 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case deviceID = "deviceId"
-        case unsupportedReason, needsDriver, output, muted, silence, agentUsing, recentAgent, played, showsControl, level
-        case outputs, defaultOutput
+        case unsupportedReason, needsDriver, output, outputAvailable, muted, silence, agentUsing, recentAgent, played
+        case showsControl, level, outputs, defaultOutput
     }
 
     /// The Mac output's name, or its ID when it is not connected.

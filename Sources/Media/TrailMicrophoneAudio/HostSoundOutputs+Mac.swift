@@ -10,7 +10,10 @@ public extension HostSoundOutputs {
                     guard CoreAudioDevices.hasStreams(device, kAudioObjectPropertyScopeOutput),
                           let uid = CoreAudioDevices.string(device, kAudioDevicePropertyDeviceUID),
                           !excluded.contains(uid) else { return nil }
-                    return SoundOutputDevice(id: uid, name: CoreAudioDevices.string(device, kAudioObjectPropertyName) ?? uid)
+                    return SoundOutputDevice(
+                        id: uid, name: CoreAudioDevices.string(device, kAudioObjectPropertyName) ?? uid,
+                        isShared: CoreAudioDevices.isBluetooth(device)
+                    )
                 }
             },
             defaultOutput: {

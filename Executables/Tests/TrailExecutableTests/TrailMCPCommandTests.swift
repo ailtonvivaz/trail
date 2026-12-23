@@ -230,6 +230,8 @@ private func assertToolsListResponse(_ response: [String: Any]) throws {
         "confirm_camera_active",
         "get_microphone",
         "set_microphone",
+        "get_sound_output",
+        "set_sound_output",
         "list_microphone_presets",
         "save_microphone_preset",
         "delete_microphone_preset",

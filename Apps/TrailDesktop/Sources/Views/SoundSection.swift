@@ -74,8 +74,8 @@ struct SoundSection: View {
 
     private func footer(_ state: SoundOutputState) -> LocalizedStringResource {
         if state.unsupportedReason == "startedOutsideTrail" { return "sound.footer.outside" }
+        if !state.outputAvailable, !state.muted { return "sound.output_unavailable" }
         return switch state.silence {
-        case "outputMissing": "sound.output_missing"
         case "person": "sound.footer.muted"
         case "agent":
             if let agent = state.recentAgent { "sound.footer.recent_agent \(agent)" } else { "sound.footer" }
@@ -144,7 +144,7 @@ struct SoundMuteMenuItem: View {
     let sound: SoundOutputController?
 
     var body: some View {
-        if let sound, sound.isAvailable, !sound.isOutputMissing {
+        if let sound, sound.isAvailable {
             let silent = sound.isSilent
             Button(
                 silent ? LocalizedStringResource("sound.unmute") : LocalizedStringResource("sound.mute"),

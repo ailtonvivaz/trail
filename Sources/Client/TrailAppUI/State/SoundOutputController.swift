@@ -62,9 +62,6 @@ public final class SoundOutputController {
 
     public var showsControl: Bool { isAvailable && state?.showsControl == true }
 
-    /// The chosen output is unplugged: muting has nothing to turn back on.
-    public var isOutputMissing: Bool { state?.silence == "outputMissing" }
-
     // MARK: Lifecycle
 
     public func start() {
@@ -157,7 +154,7 @@ private extension SoundOutputState {
     var withoutLevel: Self {
         Self(
             deviceID: deviceID, unsupportedReason: unsupportedReason, needsDriver: needsDriver, output: output,
-            muted: muted, silence: silence, agentUsing: agentUsing, recentAgent: recentAgent, played: played,
+            outputAvailable: outputAvailable, muted: muted, silence: silence, agentUsing: agentUsing, recentAgent: recentAgent, played: played,
             showsControl: showsControl, outputs: outputs, defaultOutput: defaultOutput
         )
     }

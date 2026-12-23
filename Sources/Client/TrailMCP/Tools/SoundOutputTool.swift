@@ -94,7 +94,6 @@ enum SoundOutputTool {
         switch state.silence {
         case "person": "The person turned this device's sound off."
         case "agent": "Silent on the Mac while an agent uses the device."
-        case "outputMissing": "Silent: the output the person chose is not connected."
         default: "The person hears this device on the Mac."
         }
     }
@@ -103,7 +102,7 @@ enum SoundOutputTool {
         properties: [
             "deviceId": TrailMCPSchema.string(),
             "heard": TrailMCPSchema.boolean(),
-            "silence": TrailMCPSchema.string(enum: ["person", "agent", "outputMissing"]),
+            "silence": TrailMCPSchema.string(enum: ["person", "agent"]),
             "played": TrailMCPSchema.boolean(),
             "needsDriver": TrailMCPSchema.boolean(),
             "unsupportedReason": TrailMCPSchema.string(),

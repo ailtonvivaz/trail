@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Daemon protocol negotiation")
 struct DaemonProtocolNegotiationTests {
-    @Test("The current protocol is 0.5")
+    @Test("The current protocol is 0.6")
     func currentProtocolIsZeroDotThree() {
         #expect(DaemonWireProtocol.current == ProtocolVersion(major: 0, minor: 6))
         #expect(DaemonWireProtocol.currentText == "0.6")
