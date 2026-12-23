@@ -8,7 +8,8 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 /// The contract's `date-time` fields. No observation payload uses one of these names for a text
-/// that is not a date.
+/// that is not a date. The microphone's events have a `timestamp` that is a number: their topic is not
+/// read through here.
 const DATE_FIELDS: [&str; 23] = [
     "addedAt",
     "capturedAt",

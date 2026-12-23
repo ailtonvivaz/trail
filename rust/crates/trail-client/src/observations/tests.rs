@@ -757,3 +757,15 @@ fn saved_deep_links_of_another_application_are_refused() {
         .unwrap_err();
     assert_eq!(error.detail_value("field"), Some("applicationId"));
 }
+
+#[test]
+fn a_microphone_event_keeps_its_time_a_number() {
+    let topic = TrailObservationTopic::microphone("android-emulator:Pixel");
+    let message = r#"{"type":"value","value":{"deviceId":"android-emulator:Pixel","supportedSources":["file"],
+        "source":"off","injecting":false,"pending":false,"permission":"authorized","inputs":[],
+        "history":[{"source":"file","kind":"selected","timestamp":1766513400.5}]}}"#;
+
+    let state = topic.decode(message, TrailObservationPayloadKey::Value).unwrap();
+
+    assert_eq!(state.history[0].timestamp, 1_766_513_400.5);
+}

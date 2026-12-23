@@ -180,7 +180,8 @@ impl Topic<api::NetworkSharingStatus> {
 
 impl Topic<api::MicrophoneState> {
     pub fn microphone(device_id: &str) -> Self {
-        device("microphone", device_id)
+        // `timestamp` is a number of seconds here, a date in other payloads.
+        Self::undated("microphone", Some(device_id), none())
     }
 }
 

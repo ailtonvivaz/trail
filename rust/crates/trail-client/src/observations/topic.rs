@@ -92,6 +92,20 @@ impl<V: DeserializeOwned + 'static> TrailObservationTopic<V> {
     pub(super) fn plain(name: &'static str, device_id: Option<&str>, parameters: BTreeMap<String, String>) -> Self {
         Self::mapped(name, device_id, parameters, Ok)
     }
+
+    /// A topic with no date in it, whose payload is read number for number: one of its fields has the
+    /// name of a date elsewhere in the contract.
+    pub(super) fn undated(name: &'static str, device_id: Option<&str>, parameters: BTreeMap<String, String>) -> Self {
+        let decode = move |message: &str, key: TrailObservationPayloadKey| {
+            let envelope: Envelope<V> = serde_json::from_str(message).map_err(|_| decoding_error(name))?;
+            match key {
+                TrailObservationPayloadKey::Value => envelope.value,
+                TrailObservationPayloadKey::Event => envelope.event,
+            }
+            .ok_or_else(|| decoding_error(name))
+        };
+        Self { name, device_id: device_id.map(str::to_owned), parameters, decode: Arc::new(decode) }
+    }
 }
 
 impl TrailObservationTopic<Box<serde_json::value::RawValue>> {
