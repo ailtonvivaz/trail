@@ -4,7 +4,7 @@ public struct SoundOutputPolicy: Sendable, Hashable {
     public enum Silence: String, Sendable {
         /// The person turned the sound off.
         case person
-        /// Automatic keeps it silent while an agent uses the device.
+        /// It stays silent while an agent uses the device.
         case agent
     }
 
@@ -21,18 +21,16 @@ public struct SoundOutputPolicy: Sendable, Hashable {
         self.preference = preference
     }
 
-    private var automatic: Bool { preference.output == SoundOutputPreference.automatic }
-
     public var silence: Silence? {
         guard canSilence else { return nil }
         if preference.muted { return .person }
-        if automatic, agentUsing, !unmutedForAgent { return .agent }
+        if preference.muteForAgents, agentUsing, !unmutedForAgent { return .agent }
         return nil
     }
 
     public var destination: SoundOutputDestination {
         if silence != nil { return .silent }
-        if automatic { return .original }
+        if preference.output == nil { return .original }
         guard let output = preference.fixedOutput, outputAvailable else { return .system }
         return .device(id: output)
     }
@@ -41,9 +39,9 @@ public struct SoundOutputPolicy: Sendable, Hashable {
     /// nobody hears it, or an agent's sound is heard and the person may want it off.
     public var showsControl: Bool {
         guard played else { return false }
-        return silence != nil || (automatic && agentUsing)
+        return silence != nil || (preference.muteForAgents && agentUsing)
     }
 
     /// Muting and unmuting apply to the agent's use, not to the person's choice.
-    public var changesOnlyAgentUse: Bool { automatic && agentUsing && !preference.muted }
+    public var changesOnlyAgentUse: Bool { preference.muteForAgents && agentUsing && !preference.muted }
 }

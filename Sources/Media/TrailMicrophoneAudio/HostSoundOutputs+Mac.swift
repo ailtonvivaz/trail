@@ -1,4 +1,5 @@
 import CoreAudio
+import Foundation
 import TrailTools
 
 public extension HostSoundOutputs {
@@ -25,6 +26,12 @@ public extension HostSoundOutputs {
                 let watch = HostAudioDeviceWatch(defaultDevice: kAudioHardwarePropertyDefaultOutputDevice) { sink.yield() }
                 sink.onTermination = { _ in watch.stop() }
                 return stream
+            },
+            claim: { id in
+                // macOS gives this Mac the headphones when one of its own processes plays on them, silence included.
+                let player = HostSoundPlayer(output: id)
+                player.play(Data(count: 48_000 * 4 / 2))
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { player.stop() }
             }
         )
     }

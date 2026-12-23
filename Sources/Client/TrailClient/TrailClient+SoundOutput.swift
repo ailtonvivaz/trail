@@ -71,9 +71,10 @@ extension OpenAPIWireClient {
     func changeSoundOutput(
         _ change: SoundOutputChange, deviceID: String, clientKind: TrailClientKind, clientInstanceID: String
     ) async throws -> SoundOutputState {
-        let (output, muted): (String?, Bool?) = switch change {
-        case let .output(output): (output, nil)
-        case let .muted(muted): (nil, muted)
+        let (output, muted, muteForAgents): (String?, Bool?, Bool?) = switch change {
+        case let .output(output): (output, nil, nil)
+        case let .muted(muted): (nil, muted, nil)
+        case let .muteForAgents(mute): (nil, nil, mute)
         }
         do {
             switch try await api.setSoundOutput(
@@ -83,7 +84,8 @@ extension OpenAPIWireClient {
                     clientKind: .init(rawValue: clientKind.rawValue) ?? .unknown,
                     clientInstanceId: clientInstanceID,
                     output: output,
-                    muted: muted
+                    muted: muted,
+                    muteForAgents: muteForAgents
                 ))
             ) {
             case let .ok(response):
@@ -105,7 +107,7 @@ private extension SoundOutputState {
         }
         self.init(
             deviceID: wire.deviceId, unsupportedReason: wire.unsupportedReason, needsDriver: wire.needsDriver,
-            output: wire.output, outputName: wire.outputName, outputAvailable: wire.outputAvailable, muted: wire.muted, silence: wire.silence, agentUsing: wire.agentUsing,
+            output: wire.output, outputName: wire.outputName, outputAvailable: wire.outputAvailable, muted: wire.muted, muteForAgents: wire.muteForAgents, silence: wire.silence, agentUsing: wire.agentUsing,
             recentAgent: wire.recentAgent, played: wire.played, showsControl: wire.showsControl, level: wire.level,
             outputs: wire.outputs.map { Output(id: $0.id, name: $0.name) }, defaultOutput: wire.defaultOutput
         )

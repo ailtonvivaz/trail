@@ -20,4 +20,4 @@ Each recording by the app plays the audio from the start, after half a second of
 
 ## Sound output
 
-While you use a simulator or an emulator, nobody hears it on the Mac. Videos still record its sound and the screen reader's phrases are still read, so leave it silent. When the person asks to hear it, run `trail sound unmute`: it lasts until you finish. `trail sound mute` undoes it. Only the person chooses the output. If `trail sound` says that silence needs the audio driver, ask them to run `trail microphone driver install`.
+While you use a simulator or an emulator, nobody hears it on the Mac. Videos still record its sound and the screen reader's phrases are still read, so leave it silent. When the person asks to hear it, run `trail sound unmute`: it lasts until you finish. `trail sound mute` undoes it. Only the person chooses the output and whether agents are heard. If `trail sound` says that silence needs the audio driver, ask them to run `trail microphone driver install`.

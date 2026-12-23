@@ -8,7 +8,8 @@ import TrailTools
 struct SoundOutputPolicyTests {
     struct Example: Sendable, CustomTestStringConvertible {
         let testDescription: String
-        var output = SoundOutputPreference.automatic
+        var output: String?
+        var muteForAgents = true
         var muted = false
         var connected = true
         var agent = false
@@ -21,19 +22,23 @@ struct SoundOutputPolicyTests {
     }
 
     @Test("Who uses the device and what the person chose decide where it plays", arguments: [
-        Example(testDescription: "a person, automatic", destination: .original, control: false),
-        Example(testDescription: "an agent, automatic", agent: true, destination: .silent, silence: .agent, control: true),
+        Example(testDescription: "a person", destination: .original, control: false),
+        Example(testDescription: "an agent", agent: true, destination: .silent, silence: .agent, control: true),
         Example(testDescription: "an agent someone wants to hear", agent: true, unmuted: true, destination: .original, control: true),
         Example(testDescription: "an agent, no driver", agent: true, canSilence: false, destination: .original, control: true),
-        Example(testDescription: "an agent, the Mac's output chosen", output: "system", agent: true, destination: .system, control: false),
-        Example(testDescription: "an agent, an output chosen", output: "usb", agent: true, destination: .device(id: "usb"), control: false),
+        Example(testDescription: "an agent the person wants to hear", muteForAgents: false, agent: true, destination: .original, control: false),
+        Example(testDescription: "an agent, an output chosen", output: "usb", agent: true, destination: .silent, silence: .agent, control: true),
+        Example(testDescription: "an output chosen", output: "usb", destination: .device(id: "usb"), control: false),
+        Example(testDescription: "the Mac's output chosen", output: "system", destination: .system, control: false),
         Example(testDescription: "a chosen output unplugged", output: "usb", connected: false, destination: .system, control: false),
-        Example(testDescription: "a chosen output unplugged, an agent", output: "usb", connected: false, agent: true, destination: .system, control: false),
+        Example(testDescription: "a chosen output unplugged, an agent the person wants to hear", output: "usb", muteForAgents: false, connected: false, agent: true, destination: .system, control: false),
         Example(testDescription: "sound turned off", muted: true, destination: .silent, silence: .person, control: true),
         Example(testDescription: "sound turned off, an agent", muted: true, agent: true, unmuted: true, destination: .silent, silence: .person, control: true),
     ])
     func decides(_ example: Example) {
-        var policy = SoundOutputPolicy(preference: .init(output: example.output, muted: example.muted))
+        var policy = SoundOutputPolicy(preference: .init(
+            output: example.output, muted: example.muted, muteForAgents: example.muteForAgents
+        ))
         policy.outputAvailable = example.connected
         policy.agentUsing = example.agent
         policy.unmutedForAgent = example.unmuted
@@ -112,12 +117,12 @@ struct SoundOutputControllerTests {
     }
 
     @Test("An agent never changes what the person chose", arguments: [
-        (SoundOutputPreference(output: "usb", outputName: "USB"), true),
-        (SoundOutputPreference(output: "automatic", muted: true), false),
+        (SoundOutputPreference(muteForAgents: false), true),
+        (SoundOutputPreference(muted: true), false),
     ])
     func agentCannotOverride(preference: SoundOutputPreference, muted: Bool) async throws {
         await controller.devicesObserved(started: [device])
-        try await controller.setOutput(preference.output, deviceID: device)
+        try await controller.setMuteForAgents(preference.muteForAgents, deviceID: device)
         if preference.muted { try await controller.setMuted(true, by: .person, deviceID: device) }
         await controller.agentChanged("a", deviceID: device)
         let error = await #expect(throws: TrailError.self) {
@@ -190,6 +195,40 @@ struct SoundOutputControllerTests {
         )
         await controller.devicesObserved(started: [device])
         #expect(provider.applied == [plays ? .device(id: "chosen") : .system])
+    }
+
+    @Test("Another output keeps an agent silent, and hearing agents keeps the output")
+    func independentChoices() async throws {
+        await controller.devicesObserved(started: [device])
+        await controller.agentChanged("a", deviceID: device)
+        #expect(try await controller.setOutput("usb", deviceID: device).silence == .agent)
+        #expect(try await controller.setMuteForAgents(false, deviceID: device).silence == nil)
+        #expect(provider.applied.last == .device(id: "usb"))
+        #expect(await controller.state(deviceID: device).preference == .init(output: "usb", outputName: "USB", muteForAgents: false))
+    }
+
+    @Test("Asking to hear a device takes Bluetooth headphones for the Mac; nothing else does", arguments: [
+        (true, "chosen", ["chosen"]), (false, "chosen", []), (true, "system", ["chosen"]), (true, "none", []),
+    ])
+    func claims(isShared: Bool, output: String, claimed: [String]) async throws {
+        let claims = Mutex([String]())
+        let controller = SoundOutputController(
+            provider: provider,
+            host: HostSoundOutputs(
+                outputs: { [.init(id: "chosen", name: "Chosen", isShared: isShared)] }, defaultOutput: { "chosen" },
+                claim: { id in claims.withLock { $0.append(id) } }
+            ),
+            store: store, clock: clock
+        )
+        await controller.devicesObserved(started: [device])
+        await controller.agentChanged("a", deviceID: device)
+        try await controller.setMuted(false, by: .agent, deviceID: device)
+        await controller.agentFinished(deviceID: device)
+        await controller.hostChanged()
+        #expect(claims.withLock { $0 } == [])
+
+        try await controller.setOutput(output, deviceID: device)
+        #expect(claims.withLock { $0 } == claimed)
     }
 
     @Test("Without the driver, silence is refused with what to do")

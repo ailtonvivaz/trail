@@ -2020,9 +2020,9 @@ paths:
     post:
       operationId: setSoundOutput
       description: >-
-        Changes a device's sound output: exactly one of `output` and `muted`. `output` is the person's
-        choice and outlives the daemon; an agent's request for it is forbidden. `muted` while an agent uses a device
-        on the automatic output lasts until that agent finishes; otherwise it is the person's choice, and an
+        Changes a device's sound output: exactly one of `output`, `muted` and `muteForAgents`. `output` and
+        `muteForAgents` are the person's choices and outlive the daemon; an agent's request for them is forbidden.
+        `muted` while an agent uses a device that agents mute lasts until that agent finishes; otherwise it is the person's choice, and an
         agent's request to override it is forbidden. Recordings keep the sound in every case.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
@@ -14077,8 +14077,9 @@ components:
           type: string
           minLength: 1
           maxLength: 256
-          description: automatic, system (always the Mac's current output), none (muted, whoever uses the device) or the id of one of outputs. Any but none turns the sound on.
+          description: system (the Mac's current output), none (muted, whoever uses the device) or the id of one of outputs. Any but none turns the sound on.
         muted: { type: boolean }
+        muteForAgents: { type: boolean, description: "Silent while an agent uses the device, whatever the output." }
     SoundOutputDevice:
       type: object
       additionalProperties: false
@@ -14089,17 +14090,18 @@ components:
     SoundOutputState:
       type: object
       additionalProperties: false
-      required: [deviceId, needsDriver, output, outputAvailable, muted, agentUsing, played, showsControl, outputs]
+      required: [deviceId, needsDriver, output, outputAvailable, muted, muteForAgents, agentUsing, played, showsControl, outputs]
       properties:
         deviceId: { type: string, minLength: 1 }
         unsupportedReason:
           type: string
           description: Why the output cannot change (physicalDevice, startedOutsideTrail or unavailable); absent when it can.
         needsDriver: { type: boolean, description: Silencing this device needs Trail's audio driver, which is missing or out of date. }
-        output: { type: string, description: The chosen output (automatic, system or an id of outputs). }
-        outputName: { type: string, description: "The chosen output's name, also while it is not connected; absent for automatic and system." }
+        output: { type: string, description: The chosen output (system or an id of outputs). }
+        outputName: { type: string, description: "The chosen output's name, also while it is not connected; absent for system." }
         outputAvailable: { type: boolean, description: "False while the chosen output is not connected, or is a Bluetooth one that connected again and is not the Mac's current output. The device plays on the Mac's current output until then." }
         muted: { type: boolean, description: The person turned the sound off. }
+        muteForAgents: { type: boolean, description: The person wants it silent while an agent uses the device. On unless they turned it off. }
         silence:
           type: string
           description: Why nobody hears the device now (person or agent); absent when it is heard.

@@ -36,6 +36,8 @@ public final class SoundOutputController {
     public private(set) var pendingMuted: Bool?
     /// The output asked for, while the daemon applies it.
     public private(set) var pendingOutput: String?
+    /// The choice for agents asked for, while the daemon applies it.
+    public private(set) var pendingMuteForAgents: Bool?
     /// Silence needs the audio driver: the app offers to install it.
     @ObservationIgnored public var onNeedsDriver: (@MainActor () -> Void)?
     @ObservationIgnored public var onFailure: (@MainActor (any Error) -> Void)?
@@ -78,6 +80,7 @@ public final class SoundOutputController {
         level = nil
         pendingMuted = nil
         pendingOutput = nil
+        pendingMuteForAgents = nil
     }
 
     // MARK: Actions
@@ -96,6 +99,16 @@ public final class SoundOutputController {
         guard isAvailable else { return }
         pendingOutput = output
         send(.output(output))
+    }
+
+    public func setMuteForAgents(_ mute: Bool) {
+        guard let state, isAvailable else { return }
+        guard !mute || !state.needsDriver else {
+            onNeedsDriver?()
+            return
+        }
+        pendingMuteForAgents = mute
+        send(.muteForAgents(mute))
     }
 
     private func send(_ change: SoundOutputChange) {
@@ -118,6 +131,7 @@ public final class SoundOutputController {
             guard let self, generation == changeGeneration else { return }
             pendingMuted = nil
             pendingOutput = nil
+            pendingMuteForAgents = nil
         }
     }
 
@@ -154,7 +168,7 @@ private extension SoundOutputState {
     var withoutLevel: Self {
         Self(
             deviceID: deviceID, unsupportedReason: unsupportedReason, needsDriver: needsDriver, output: output, outputName: outputName,
-            outputAvailable: outputAvailable, muted: muted, silence: silence, agentUsing: agentUsing, recentAgent: recentAgent, played: played,
+            outputAvailable: outputAvailable, muted: muted, muteForAgents: muteForAgents, silence: silence, agentUsing: agentUsing, recentAgent: recentAgent, played: played,
             showsControl: showsControl, outputs: outputs, defaultOutput: defaultOutput
         )
     }

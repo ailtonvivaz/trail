@@ -8,10 +8,11 @@ extension DaemonWireMapper {
             deviceId: state.deviceID.rawValue,
             unsupportedReason: state.support.unsupported?.rawValue,
             needsDriver: state.support.needsDriver,
-            output: state.preference.output,
+            output: state.preference.output ?? SoundOutputPreference.system,
             outputName: state.preference.outputName,
             outputAvailable: state.outputAvailable,
             muted: state.preference.muted,
+            muteForAgents: state.preference.muteForAgents,
             silence: state.silence?.rawValue,
             agentUsing: state.agentUsing,
             recentAgent: state.recentAgent,
@@ -55,7 +56,7 @@ extension DaemonOpenAPIHandler {
             )
             let state = try await application.changeSoundOutput(
                 deviceID: application.resolveDeviceSelector(wire.deviceId),
-                output: wire.output, muted: wire.muted, requester: requester
+                output: wire.output, muted: wire.muted, muteForAgents: wire.muteForAgents, requester: requester
             )
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),

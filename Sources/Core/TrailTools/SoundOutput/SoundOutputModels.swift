@@ -17,29 +17,31 @@ public struct SoundOutputDevice: Codable, Sendable, Hashable {
 
 /// What the person chose for one device. It outlives the daemon, and an agent never changes it.
 public struct SoundOutputPreference: Codable, Sendable, Hashable {
-    /// Plays on the Mac's output, silent while an agent uses the device.
-    public static let automatic = "automatic"
     /// Asks for silence until an output is chosen or the sound is turned on again.
     public static let none = "none"
-    /// Always plays on the Mac's current output.
+    /// Plays on the Mac's current output.
     public static let system = "system"
 
-    /// `automatic`, `system` or the ID of one of the Mac's outputs.
-    public var output: String
+    /// `system` or the ID of one of the Mac's outputs. nil until the person chooses: Trail leaves the
+    /// device's own route as it is.
+    public var output: String?
     /// What the chosen output is called, to name it while it is away. nil when `output` names none.
     public var outputName: String?
     /// The person turned the sound off. `output` is what turning it back on returns to.
     public var muted: Bool
+    /// Silent while an agent uses the device, whatever the output.
+    public var muteForAgents: Bool
 
-    public init(output: String = Self.automatic, outputName: String? = nil, muted: Bool = false) {
+    public init(output: String? = nil, outputName: String? = nil, muted: Bool = false, muteForAgents: Bool = true) {
         self.output = output
         self.outputName = outputName
         self.muted = muted
+        self.muteForAgents = muteForAgents
     }
 
     /// The Mac output it names, nil when it follows the Mac's own.
     public var fixedOutput: String? {
-        output == Self.automatic || output == Self.system ? nil : output
+        output == Self.system ? nil : output
     }
 }
 

@@ -10,9 +10,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
         }
     }
 
-    /// Plays on the Mac's output, silent while an agent uses the device.
-    public static let automatic = "automatic"
-    /// Always plays on the Mac's current output.
+    /// Plays on the Mac's current output.
     public static let system = "system"
     /// Asks for silence, whoever uses the device. The state says it as `muted`.
     public static let none = "none"
@@ -22,14 +20,16 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
     public let unsupportedReason: String?
     /// Silence needs Trail's audio driver, which is missing or out of date.
     public let needsDriver: Bool
-    /// `automatic`, `system` or an output's ID, which `outputs` lists while it is connected.
+    /// `system` or an output's ID, which `outputs` lists while it is connected.
     public let output: String
-    /// The chosen output's name, also while it is not connected; nil for `automatic` and `system`.
+    /// The chosen output's name, also while it is not connected; nil for `system`.
     public let outputName: String?
     /// The chosen output can play. Without it the device plays on the Mac's current one.
     public let outputAvailable: Bool
     /// The person turned the sound off.
     public let muted: Bool
+    /// The person wants it silent while an agent uses the device, whatever the output.
+    public let muteForAgents: Bool
     /// Why nobody hears the device now: `person` or `agent`; nil when it is heard.
     public let silence: String?
     public let agentUsing: Bool
@@ -44,7 +44,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
 
     public init(
         deviceID: String, unsupportedReason: String? = nil, needsDriver: Bool = false,
-        output: String = Self.automatic, outputName: String? = nil, outputAvailable: Bool = true, muted: Bool = false, silence: String? = nil, agentUsing: Bool = false,
+        output: String = Self.system, outputName: String? = nil, outputAvailable: Bool = true, muted: Bool = false, muteForAgents: Bool = true, silence: String? = nil, agentUsing: Bool = false,
         recentAgent: String? = nil, played: Bool = false, showsControl: Bool = false, level: Double? = nil, outputs: [Output] = [],
         defaultOutput: String? = nil
     ) {
@@ -55,6 +55,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
         self.outputName = outputName
         self.outputAvailable = outputAvailable
         self.muted = muted
+        self.muteForAgents = muteForAgents
         self.silence = silence
         self.agentUsing = agentUsing
         self.recentAgent = recentAgent
@@ -67,7 +68,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case deviceID = "deviceId"
-        case unsupportedReason, needsDriver, output, outputName, outputAvailable, muted, silence, agentUsing, recentAgent, played
+        case unsupportedReason, needsDriver, output, outputName, outputAvailable, muted, muteForAgents, silence, agentUsing, recentAgent, played
         case showsControl, level, outputs, defaultOutput
     }
 
@@ -77,8 +78,10 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
 
 /// One change of a device's sound output.
 public enum SoundOutputChange: Hashable, Sendable {
-    /// `automatic`, `system`, `none` or the ID of one of the Mac's outputs. The person's choice: an agent cannot make it.
+    /// `system`, `none` or the ID of one of the Mac's outputs. The person's choice: an agent cannot make it.
     case output(String)
-    /// While an agent uses the device on the automatic output, lasts until it finishes.
+    /// While an agent uses a device that agents mute, lasts until it finishes.
     case muted(Bool)
+    /// Silent while an agent uses the device. The person's choice too.
+    case muteForAgents(Bool)
 }

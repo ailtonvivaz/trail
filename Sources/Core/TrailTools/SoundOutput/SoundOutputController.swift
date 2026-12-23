@@ -22,15 +22,20 @@ public struct HostSoundOutputs: Sendable {
     public let defaultOutput: @Sendable () -> String?
     /// Signals each change of either.
     public let changes: @Sendable () -> AsyncStream<Void>
+    /// Takes a shared output for this Mac from whatever device plays on it. A simulator that starts to
+    /// play there does not, and nobody hears it.
+    public let claim: @Sendable (String) -> Void
 
     public init(
         outputs: @escaping @Sendable () -> [SoundOutputDevice] = { [] },
         defaultOutput: @escaping @Sendable () -> String? = { nil },
-        changes: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } }
+        changes: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
+        claim: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.outputs = outputs
         self.defaultOutput = defaultOutput
         self.changes = changes
+        self.claim = claim
     }
 }
 
@@ -145,7 +150,7 @@ public actor SoundOutputController {
 
     // MARK: Changing
 
-    /// `automatic`, `system`, `none` or one of the Mac's outputs. Choosing any but `none` turns the sound on.
+    /// `system`, `none` or one of the Mac's outputs. Choosing any but `none` turns the sound on.
     @discardableResult
     public func setOutput(_ output: String, deviceID: DeviceID) async throws -> SoundOutputState {
         let support = try await requireSupport(deviceID)
@@ -156,8 +161,7 @@ public actor SoundOutputController {
             return await state(deviceID: deviceID)
         }
         let name = host.outputs().first { $0.id == output }?.name
-        let preference = SoundOutputPreference(output: output, outputName: name)
-        if preference.fixedOutput != nil, name == nil {
+        if output != SoundOutputPreference.system, name == nil {
             throw TrailError(
                 code: .invalidArgument,
                 message: "The Mac has no such sound output. List them with `trail sound status`.",
@@ -167,9 +171,11 @@ public actor SoundOutputController {
         // The person picked it now, so they expect it to play.
         unproven.remove(output)
         try await change(deviceID) {
-            $0.saved.preference = preference
-            $0.unmutedForAgent = false
+            $0.saved.preference.output = output
+            $0.saved.preference.outputName = name
+            $0.saved.preference.muted = false
         }
+        claimOutput(deviceID)
         return await state(deviceID: deviceID)
     }
 
@@ -201,7 +207,19 @@ public actor SoundOutputController {
             // Turning it on during an agent's use is asking to hear that agent.
             $0.unmutedForAgent = !muted
         }
+        if !muted, requester == .person { claimOutput(deviceID) }
         return await state(deviceID: deviceID)
+    }
+
+    /// Only when the person asks to hear a device: headphones another device plays on are taken from it.
+    private func claimOutput(_ deviceID: DeviceID) {
+        let output: String? = switch policy(deviceID).destination {
+        case .silent: nil
+        case .original, .system: host.defaultOutput()
+        case let .device(id): id
+        }
+        guard let output, host.outputs().contains(where: { $0.id == output && $0.isShared }) else { return }
+        host.claim(output)
     }
 
     private static func turnOff(_ device: inout Device, at now: UInt64) {
@@ -223,9 +241,22 @@ public actor SoundOutputController {
         )
     }
 
+    /// Whether the device is silent while an agent uses it. The person's choice, whatever the output.
+    @discardableResult
+    public func setMuteForAgents(_ mute: Bool, deviceID: DeviceID) async throws -> SoundOutputState {
+        let support = try await requireSupport(deviceID)
+        if mute { try requireDriver(support) }
+        try await change(deviceID) {
+            $0.saved.preference.muteForAgents = mute
+            $0.unmutedForAgent = false
+        }
+        if !mute, policy(deviceID).agentUsing { claimOutput(deviceID) }
+        return await state(deviceID: deviceID)
+    }
+
     private func preferenceIsChosen(_ deviceID: DeviceID) -> Bool {
         let preference = devices[deviceID]?.saved.preference ?? .init()
-        return preference.muted || preference.output != SoundOutputPreference.automatic
+        return preference.muted || !preference.muteForAgents
     }
 
     // MARK: What happens around it

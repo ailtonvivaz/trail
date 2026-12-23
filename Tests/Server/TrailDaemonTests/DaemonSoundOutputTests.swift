@@ -34,6 +34,10 @@ struct DaemonSoundOutputTests {
             try await app.changeSoundOutput(deviceID: device, output: "system", muted: nil, requester: .agent)
         }
         #expect(agent?.code == .forbidden)
+        let agents = await #expect(throws: TrailError.self) {
+            try await app.changeSoundOutput(deviceID: device, output: nil, muted: nil, muteForAgents: false, requester: .agent)
+        }
+        #expect(agents?.code == .forbidden)
         let both = await #expect(throws: TrailError.self) {
             try await app.changeSoundOutput(deviceID: device, output: "system", muted: true, requester: .person)
         }
@@ -45,7 +49,7 @@ struct DaemonSoundOutputTests {
             device.rawValue: SavedSoundOutput(preference: .init(output: "system")),
         ])
         #expect(DaemonWireMapper.soundOutput(state) == Components.Schemas.SoundOutputState(
-            deviceId: device.rawValue, needsDriver: false, output: "system", outputAvailable: true, muted: false, agentUsing: false,
+            deviceId: device.rawValue, needsDriver: false, output: "system", outputAvailable: true, muted: false, muteForAgents: true, agentUsing: false,
             played: false, showsControl: false, outputs: []
         ))
         _ = await app.beginShutdown().value

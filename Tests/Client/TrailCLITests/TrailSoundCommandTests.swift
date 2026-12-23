@@ -17,27 +17,27 @@ struct TrailSoundCommandTests {
                 deviceID: "ios:one", silence: "agent", agentUsing: true,
                 outputs: [.init(id: "a", name: "Speakers"), .init(id: "b", name: "USB")], defaultOutput: "a"
             ),
-            text: "Sound: silent while an agent uses the device\nOutput: automatic\n  a  Speakers (current)\n  b  USB"
+            text: "Sound: silent while an agent uses the device\nOutput: the Mac's current output\nAgents: silent while one uses the device\n  a  Speakers (current)\n  b  USB"
         ),
         Example(
             testDescription: "an agent that just stopped",
             state: .init(deviceID: "ios:one", silence: "agent", agentUsing: true, recentAgent: "Agent"),
-            text: "Sound: silent, Agent just used the device\nOutput: automatic"
+            text: "Sound: silent, Agent just used the device\nOutput: the Mac's current output\nAgents: silent while one uses the device"
         ),
         Example(
             testDescription: "a chosen output",
-            state: .init(deviceID: "ios:one", output: "b", outputs: [.init(id: "b", name: "USB")]),
-            text: "Sound: on\nOutput: USB\n  b  USB"
+            state: .init(deviceID: "ios:one", output: "b", muteForAgents: false, outputs: [.init(id: "b", name: "USB")]),
+            text: "Sound: on\nOutput: USB\nAgents: heard\n  b  USB"
         ),
         Example(
             testDescription: "a chosen output that is away",
             state: .init(deviceID: "ios:one", output: "b", outputName: "USB", outputAvailable: false),
-            text: "Sound: on\nOutput: USB, not available: plays on the Mac's current output"
+            text: "Sound: on\nOutput: USB, not available: plays on the Mac's current output\nAgents: silent while one uses the device"
         ),
         Example(
             testDescription: "no driver",
             state: .init(deviceID: "ios:one", needsDriver: true, output: "system"),
-            text: "Sound: on\nOutput: the Mac's current output\nTrail's audio driver is missing or out of date, so this device cannot be silenced: trail microphone driver install"
+            text: "Sound: on\nOutput: the Mac's current output\nAgents: silent while one uses the device\nTrail's audio driver is missing or out of date, so this device cannot be silenced: trail microphone driver install"
         ),
         Example(
             testDescription: "an emulator of another tool",
@@ -51,7 +51,7 @@ struct TrailSoundCommandTests {
 
     @Test("The commands parse", arguments: [
         ["sound"], ["sound", "status", "--json"], ["sound", "mute"], ["sound", "unmute", "--device", "ios:one"],
-        ["sound", "output", "automatic"],
+        ["sound", "output", "system"], ["sound", "agents", "hear"],
     ])
     func parses(arguments: [String]) throws {
         _ = try TrailCommand.parseAsRoot(arguments)
