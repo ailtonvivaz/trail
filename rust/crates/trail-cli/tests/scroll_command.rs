@@ -8,8 +8,9 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use serde_json::json;
 use support::{Harness, locked, run};
+use trail_base::TrailErrorDetail;
 use trail_cli::environment::DaemonEnvironment;
-use trail_client::TrailClientResult;
+use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{
     ActionReceipt, ActionTiming, ElementMatchKind, ElementWaitOutcome, ElementWaitState, ElementWaitUntil, InputAction,
     InputActionKind, InputActionSummary, InputCompletionPolicy, InputOutcome, InputScope, PerceptionRole,
@@ -23,6 +24,7 @@ struct Fake {
     harness: Harness,
     call: Mutex<Option<(String, ScrollRequest)>>,
     input_scroll_into_view: Mutex<Option<bool>>,
+    scroll_error: Option<TrailClientError>,
 }
 
 impl Fake {
@@ -88,6 +90,9 @@ impl DaemonEnvironment for Fake {
     }
 
     async fn scroll(&self, device_id: &str, request: ScrollRequest) -> TrailClientResult<ScrollResult> {
+        if let Some(error) = &self.scroll_error {
+            return Err(error.clone());
+        }
         let element = request.until.as_ref().map(|condition| ElementWaitOutcome {
             until: condition.until,
             satisfied: true,
@@ -115,6 +120,40 @@ impl DaemonEnvironment for Fake {
         };
         *locked(&self.call) = Some((device_id.to_owned(), request));
         Ok(result)
+    }
+}
+
+/// Regression test for https://github.com/ailtonvivaz/trail/issues/88
+#[tokio::test]
+async fn only_a_missing_bare_direction_word_suggests_direction() {
+    let cases: [(&[&str], bool); 9] = [
+        (&["up"], true),
+        (&["down"], true),
+        (&["left"], true),
+        (&["right"], true),
+        (&["auto"], false),
+        (&["Pagar"], false),
+        (&["down", "--role", "button"], false),
+        (&["left", "--direction", "up"], false),
+        (&["right", "--until", "appears"], false),
+    ];
+    for (arguments, suggests) in cases {
+        let message = "The list ended without the element coming into view.";
+        let mut error = TrailClientError::new(TrailClientErrorCode::TargetNotFound, message);
+        error.details = vec![TrailErrorDetail::new("reason", "end_of_list")];
+        let fake = Fake { scroll_error: Some(error), ..Fake::new() };
+        let arguments = [&["scroll"], arguments, &["--device", DEVICE]].concat();
+        assert_eq!(run(&fake, &arguments).await, 1);
+
+        let errors = fake.harness.errors();
+        let hint = format!(
+            "remediation: The positional argument names an element. To scroll one page, use `trail scroll --direction \
+             {}`.",
+            arguments[1]
+        );
+        assert!(errors.starts_with(&format!("error [target_not_found]: {message}\n")), "{errors}");
+        assert_eq!(errors.lines().any(|line| line == hint), suggests, "{errors}");
+        assert_eq!(errors.lines().any(|line| line.starts_with("next:")), !suggests, "{errors}");
     }
 }
 
