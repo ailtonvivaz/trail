@@ -2,6 +2,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use trail_android_control::AndroidEmulatorControlling;
 use trail_base::{EventStream, TrailResult};
 use trail_location::{LocationCoordinates, LocationSessionAccess, LocationToolProvider};
 use trail_logging::{Area, LogValue, Logger};
@@ -13,6 +14,14 @@ static LOG: Logger = Logger::new(Area::Android, "location");
 
 /// The longest a first location waits for the guest. The location is set either way.
 const FIRST_FIX_LIMIT: Duration = Duration::from_secs(10);
+
+/// How long the guest has to signal before the point moves by [`NUDGE_DEGREES`]. The Emulator
+/// feeds the guest once a second.
+const NUDGE_INTERVAL: Duration = Duration::from_millis(1_500);
+
+/// About 2 m of latitude: over the 0.5 m the guest signals, and close enough for an app that reads
+/// it before the asked point is back.
+const NUDGE_DEGREES: f64 = 0.000_02;
 
 impl AndroidEmulatorToolsProvider {
     /// The guest's "the fix moved" signal, for the first location of this boot; `None` for the
@@ -42,23 +51,53 @@ impl AndroidEmulatorToolsProvider {
         }
     }
 
-    async fn await_first_fix(&self, mut changes: EventStream<()>, context: &ToolSessionContext, boot_identity: &str) {
+    /// Waits until the guest delivers `target`, which the host already has.
+    ///
+    /// The guest signals a move, not its first fix. When that fix already is `target` nothing would
+    /// ever signal, so the point moves a little and comes back; the last point sent is `target`.
+    async fn await_first_fix(
+        &self,
+        mut changes: EventStream<()>,
+        target: LocationCoordinates,
+        control: &dyn AndroidEmulatorControlling,
+        context: &ToolSessionContext,
+        boot_identity: &str,
+    ) -> TrailResult<()> {
         let device = || ("device", LogValue::private(context.device_id().as_str()));
         let clock = context.access.runtime_clock();
-        tokio::select! {
-            change = changes.next() => if change.is_none() {
-                LOG.debug("The guest's location changes ended before the first fix", &[device()]);
-                return;
-            },
-            () = clock.sleep_for(FIRST_FIX_LIMIT) => {
-                LOG.notice("The guest did not confirm the location; an app may read the previous one", &[device()]);
+        let mut limit = clock.sleep_for(FIRST_FIX_LIMIT);
+        let nudged = target.latitude - NUDGE_DEGREES.copysign(target.latitude);
+        let mut at_target = true;
+        let followed = loop {
+            tokio::select! {
+                change = changes.next() => match change {
+                    Some(()) if at_target => break true,
+                    Some(()) => {}
+                    None => {
+                        LOG.debug("The guest's location changes ended before the first fix", &[device()]);
+                        break false;
+                    }
+                },
+                () = &mut limit => {
+                    LOG.notice("The guest did not confirm the location; an app may read the previous one", &[device()]);
+                    break true;
+                }
+                () = clock.sleep_for(NUDGE_INTERVAL) => {}
             }
+            at_target = !at_target;
+            control.set_gps_fix(if at_target { target.latitude } else { nudged }, target.longitude).await?;
+        };
+        if !at_target {
+            control.set_gps_fix(target.latitude, target.longitude).await?;
         }
-        self.platform
-            .located_boots
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(context.device_id().clone(), boot_identity.to_owned());
+        if followed {
+            self.platform
+                .located_boots
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(context.device_id().clone(), boot_identity.to_owned());
+        }
+        Ok(())
     }
 }
 
@@ -80,7 +119,7 @@ impl LocationToolProvider for AndroidEmulatorToolsProvider {
         let first_fix = self.first_fix_signal(&context, &instance.boot_identity).await;
         control.set_gps_fix(coordinates.latitude, coordinates.longitude).await?;
         if let Some(changes) = first_fix {
-            self.await_first_fix(changes, &context, &instance.boot_identity).await;
+            self.await_first_fix(changes, coordinates, control.as_ref(), &context, &instance.boot_identity).await?;
         }
         self.verify_environment_boot_fence(&instance, "location.set", &context).await
     }

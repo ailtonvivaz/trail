@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use trail_base::{Buffering, TrailErrorCode, event_stream};
 use trail_location::{
@@ -159,6 +160,50 @@ async fn the_first_location_of_a_boot_waits_for_the_guest() {
 
     assert_eq!(control.gps_sets.lock().unwrap().len(), 2);
     assert_eq!(session.runner.location_changes.lock().unwrap().len(), 1);
+}
+
+/// The guest's first fix already is the asked point, so it signals nothing: the point moves a
+/// little, comes back, and ends where it was asked.
+#[tokio::test(start_paused = true)]
+async fn a_guest_already_at_the_first_location_is_moved_and_brought_back() {
+    let control = Arc::new(FakeControl::default());
+    let session = Session::open().await;
+    let (moved, changes) = event_stream(Buffering::Unbounded);
+    session.runner.location_changes.lock().unwrap().push(changes);
+    let provider = provider_with(FakeAdb::new(), Some(control.clone()));
+    let access = location_access(&session);
+    let coordinates = LocationCoordinates::new(-23.55, -46.63).unwrap();
+
+    let guest = async {
+        for sets in 2..=3 {
+            while control.gps_sets.lock().unwrap().len() < sets {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            moved.send(());
+        }
+    };
+    let (set, ()) = tokio::join!(provider.set_location(coordinates, &access), guest);
+    set.unwrap();
+
+    let sets = control.gps_sets.lock().unwrap().clone();
+    assert_eq!(sets, [(-23.55, -46.63), (-23.55 + 0.000_02, -46.63), (-23.55, -46.63)]);
+}
+
+/// The guest never answers: the command ends within its limit, at the asked point.
+#[tokio::test(start_paused = true)]
+async fn a_silent_guest_ends_the_wait_at_the_asked_location() {
+    let control = Arc::new(FakeControl::default());
+    let session = Session::open().await;
+    let (_silent, changes) = event_stream(Buffering::Unbounded);
+    session.runner.location_changes.lock().unwrap().push(changes);
+    let provider = provider_with(FakeAdb::new(), Some(control.clone()));
+    let coordinates = LocationCoordinates::new(-23.55, -46.63).unwrap();
+    let started = tokio::time::Instant::now();
+
+    provider.set_location(coordinates, &location_access(&session)).await.unwrap();
+
+    assert!(started.elapsed() < Duration::from_secs(11));
+    assert_eq!(*control.fix.lock().unwrap(), (-23.55, -46.63));
 }
 
 /// The signal ended (the Runner went away): the location is set, and the next one asks again.
