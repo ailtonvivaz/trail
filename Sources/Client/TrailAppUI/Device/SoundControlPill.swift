@@ -12,10 +12,11 @@ struct SoundControlPill: View {
         let silent = sound.isSilent
         ControlPill(glass: glass) {
             Button { sound.setMuted(!silent) } label: {
-                Label(
-                    silent ? LocalizedStringResource("sound.unmute") : LocalizedStringResource("sound.mute"),
-                    systemImage: silent ? "speaker.slash.fill" : "speaker.wave.2"
-                )
+                Label {
+                    Text(silent ? LocalizedStringResource("sound.unmute") : LocalizedStringResource("sound.mute"))
+                } icon: {
+                    silent ? Image(systemName: "speaker.slash.fill") : Image(systemName: "speaker.wave.2")
+                }
                 .contentTransition(.symbolEffect(.replace))
             }
             .help(Text(help(silent: silent)))

@@ -17,3 +17,7 @@ trail microphone set speech --app com.example.app --text "Hello"
 ```
 
 Each recording by the app plays the audio from the start, after half a second of silence. The choice covers the entire device, including a speech recognizer recording for the app. The app still needs its own microphone permission. Check the history for a started and finished recording, then verify what the app did with the audio. Use `trail microphone set off` to restore the previous input.
+
+## Sound output
+
+While you use a simulator or an emulator, nobody hears it on the Mac. Videos still record its sound and the screen reader's phrases are still read, so leave it silent. When the person asks to hear it, run `trail sound unmute`: it lasts until you finish. `trail sound mute` undoes it. Only the person chooses the output. If `trail sound` says that silence needs the audio driver, ask them to run `trail microphone driver install`.
