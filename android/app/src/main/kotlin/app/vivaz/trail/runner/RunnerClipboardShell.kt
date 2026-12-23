@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
+import android.os.Process
+import android.system.Os
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.lang.reflect.InvocationTargetException
@@ -15,12 +17,16 @@ import java.util.Base64
 /**
  * One-shot command launched through app_process by the authenticated Runner.
  *
- * The process inherits the adb shell UID. Android grants that UID background clipboard access for
- * testing, so Trail can read without stealing foreground focus from the application under test.
+ * Android grants the adb shell UID background clipboard access for testing, so Trail can read
+ * without stealing foreground focus from the application under test. The process inherits the UID
+ * of adbd, which is root once the emulator's adbd was restarted as root (Network capture needs it):
+ * root gets an empty clipboard and its writes are dropped without an error, so it becomes shell first.
  */
 object RunnerClipboardShell {
   private const val LOG_TAG = "TrailRunnerClipboardShell"
   private const val SHELL_PACKAGE = "com.android.shell"
+  private const val ROOT_UID = 0
+  private const val SHELL_UID = 2000
   private const val OK_MARKER = "TRAIL_CLIPBOARD_OK:"
   private const val ERROR_MARKER = "TRAIL_CLIPBOARD_ERROR:"
 
@@ -29,6 +35,7 @@ object RunnerClipboardShell {
     try {
       if (Looper.myLooper() == null) Looper.prepareMainLooper()
       require(arguments.isNotEmpty()) { "missing clipboard operation" }
+      becomeShell(Process::myUid, { setIdentity("setgid", it) }, { setIdentity("setuid", it) })
       val shellContext = createShellContext()
       val clipboard = shellContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         ?: error("ClipboardManager is unavailable")
@@ -57,6 +64,23 @@ object RunnerClipboardShell {
       System.out.flush()
       Runtime.getRuntime().halt(1)
     }
+  }
+
+  /** Leaves this process as the shell UID, or fails: any other UID would read nothing and say it worked. */
+  internal fun becomeShell(currentUid: () -> Int, setGid: (Int) -> Unit, setUid: (Int) -> Unit) {
+    if (currentUid() == ROOT_UID) {
+      // The group goes first: without root it could no longer change.
+      setGid(SHELL_UID)
+      setUid(SHELL_UID)
+    }
+    val uid = currentUid()
+    check(uid == SHELL_UID) { "clipboard access needs the shell UID, not $uid" }
+  }
+
+  private fun setIdentity(call: String, id: Int) {
+    Os::class.java.getDeclaredMethod(call, Int::class.javaPrimitiveType)
+      .apply { isAccessible = true }
+      .invoke(null, id)
   }
 
   private fun readText(clipboard: ClipboardManager, context: Context): String {
