@@ -118,11 +118,36 @@ struct TrailMCPHumanInputTests {
         }
     }
 
+    @Test("Sharing the network names the domains that open: the call's own, or the ones saved")
+    func sharingNamesTheDomains() async throws {
+        let saved = "open intranet.example.com, *.dev.example.com through this Mac's network and VPN"
+        let calls: [(tool: String, arguments: [String: Value], opens: String)] = [
+            ("set_network_sharing", ["operation": "enable"], saved),
+            ("invite_network_sharing_device", [:], saved),
+            (
+                "set_network_sharing", ["operation": "add_domain", "domain": "new.example.com"],
+                "open new.example.com through this Mac's network and VPN"
+            ),
+        ]
+        try await withServer(recorder: Recorder(), elicitation: nil) { client in
+            for (tool, arguments, opens) in calls {
+                let refused = try await call(client, tool, arguments)
+                #expect(refused.isError == true)
+                #expect(text(refused).contains(opens), "\(tool) \(arguments)")
+            }
+        }
+    }
+
     @Test("A device's own text is one short line without hidden or reordering characters")
     func deviceTextIsPlain() {
         #expect(TrailMCPHumanInput.toldByDevice("A\u{202E}d\u{061C}a\n\"\u{FEFF}") == "Ada")
         #expect(TrailMCPHumanInput.toldByDevice(String(repeating: "a", count: 80)).count == 64)
     }
+
+    private static let networkWithSavedDomains = TrailNetworkSharingStatus(
+        enabled: false, listening: false, port: 7412, addresses: [],
+        domains: ["intranet.example.com", "*.dev.example.com"], devices: []
+    )
 
     private static let remoteAccessWithAWaitingDevice = TrailRemoteAccessStatus(
         enabled: true,
@@ -602,6 +627,7 @@ struct TrailMCPHumanInputTests {
         var handlers = FakeTrailMCPClient.Handlers()
         let metadata = Self.metadata
         handlers.remoteAccess = { _ in Self.remoteAccessWithAWaitingDevice }
+        handlers.networkSharing = { Self.networkWithSavedDomains }
         handlers.validateScenario = { _, _ in
             try JSONDecoder().decode(TrailScenarioValidation.self, from: Data(#"""
             {"valid":true,"diagnostics":[],"summary":{"name":"Example","app":"com.example.app","steps":1,"variables":[]}}

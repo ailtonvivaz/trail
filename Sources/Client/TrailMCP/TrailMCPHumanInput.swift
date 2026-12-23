@@ -123,7 +123,7 @@ struct TrailMCPHumanInput: Sendable {
         let confirmed = arguments.removeValue(forKey: Self.confirmArgument)
         if confirmed == .bool(true) { return .proceed(arguments) }
 
-        let summary = await waitingDeviceSummary(tool: tool, arguments: arguments)
+        let summary = await currentSummary(tool: tool, arguments: arguments)
             ?? Self.summary(tool: tool, arguments: arguments)
         guard await support.supportsElicitation else {
             return .answer(Self.refusal(
@@ -196,11 +196,35 @@ struct TrailMCPHumanInput: Sendable {
         )
     }
 
+    /// The summary of a call that opens something its arguments do not name: the device that waits, the
+    /// domains that are shared. Nil for any other call, and when the daemon cannot say.
+    private func currentSummary(tool: Tool, arguments: [String: Value]) async -> String? {
+        switch tool.name {
+        case "pair_remote_client": await waitingDeviceSummary(arguments: arguments)
+        case "set_network_sharing", "invite_network_sharing_device":
+            await sharedDomainsSummary(tool: tool, arguments: arguments)
+        default: nil
+        }
+    }
+
+    /// What turning network sharing on, or letting one more device in, opens: the domains saved now.
+    private func sharedDomainsSummary(tool: Tool, arguments: [String: Value]) async -> String? {
+        guard arguments["domain"] == nil, let client else { return nil }
+        do {
+            let domains = try await client.networkSharing().domains
+            guard !domains.isEmpty else { return nil }
+            return Self.summary(tool: tool, arguments: arguments, sharedDomains: domains.joined(separator: ", "))
+        } catch {
+            logger.debug("The shared domains could not be read", ["error": .error(error)])
+            return nil
+        }
+    }
+
     /// What letting a waiting device in does, naming that device, so the person knows which one
     /// they allow. The code is the one the call carries: the daemon's own never reaches the agent.
-    /// Nil for any other call and for a request that is not waiting.
-    private func waitingDeviceSummary(tool: Tool, arguments: [String: Value]) async -> String? {
-        guard tool.name == "pair_remote_client", arguments["operation"]?.stringValue == "allow",
+    /// Nil for any other operation and for a request that is not waiting.
+    private func waitingDeviceSummary(arguments: [String: Value]) async -> String? {
+        guard arguments["operation"]?.stringValue == "allow",
             let requestID = arguments["requestId"]?.stringValue, let client
         else { return nil }
         let status: TrailRemoteAccessStatus
@@ -273,7 +297,11 @@ struct TrailMCPHumanInput: Sendable {
     }
 
     /// What an irreversible call is about to do, in the words the person sees.
-    static func summary(tool: Tool, arguments: [String: Value]) -> String {
+    static func summary(
+        tool: Tool,
+        arguments: [String: Value],
+        sharedDomains: String = "the shared domains"
+    ) -> String {
         switch tool.name {
         case "delete_microphone_preset":
             let preset = arguments["presetId"]?.stringValue ?? "the selected preset"
@@ -306,9 +334,9 @@ struct TrailMCPHumanInput: Sendable {
             }
             return "Let the device of request \(request) use the devices of this Mac"
         case "invite_network_sharing_device":
-            return "Make a one-time link that lets a device open the shared domains through this Mac's network and VPN"
+            return "Make a one-time link that lets a device open \(sharedDomains) through this Mac's network and VPN"
         case "set_network_sharing":
-            let domains = arguments["domain"]?.stringValue ?? "the chosen domains"
+            let domains = arguments["domain"]?.stringValue ?? sharedDomains
             return "Let added devices open \(domains) through this Mac's network and VPN"
         case "restart_adb_server":
             return "Restart the adb server. \(ADBServerRestartNotice.warning)"
