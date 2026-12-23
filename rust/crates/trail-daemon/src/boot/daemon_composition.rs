@@ -555,8 +555,5 @@ fn emulator_launcher(_data_directory: &Path) -> Option<Arc<dyn AndroidEmulatorLa
 
 /// Writes the sound of recordings, with the encoder the system has.
 pub(super) fn recording_sounds() -> Arc<dyn ScreenVideoSoundFiles> {
-    #[cfg(target_os = "macos")]
-    return Arc::new(trail_media_sound::ScreenAudioWriters);
-    #[cfg(not(target_os = "macos"))]
-    return Arc::new(trail_screen_recording::UnavailableScreenVideoSoundFiles);
+    Arc::new(trail_media_sound::ScreenAudioWriters)
 }

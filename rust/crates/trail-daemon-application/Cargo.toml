@@ -19,6 +19,7 @@ trail-logging.workspace = true
 trail-network.workspace = true
 trail-react-native.workspace = true
 trail-runtime.workspace = true
+trail-screen-recording.workspace = true
 trail-session.workspace = true
 trail-stream.workspace = true
 trail-tools.workspace = true

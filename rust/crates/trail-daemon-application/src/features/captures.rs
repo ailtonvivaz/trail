@@ -29,8 +29,8 @@ use trail_daemon_services::{
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::MicrophoneEvent;
 use trail_runtime::{
-    ScreenGeometry, ScreenVideo, ScreenVideoRequest, ScreenVideoStretch, SessionClientKind, SessionOwnerRequest,
-    StillStretchHandling,
+    ScreenGeometry, ScreenVideo, ScreenVideoRequest, ScreenVideoSound, ScreenVideoStretch, SessionClientKind,
+    SessionOwnerRequest, StillStretchHandling,
 };
 use trail_tools::ScreenReaderUtterance;
 
@@ -62,7 +62,17 @@ async fn copy_recorded_video(
         return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, message)
             .detail("captureId", status.manifest.id.clone()));
     };
-    let byte_count = tokio::fs::copy(status.directory.join(&segment.file), file).await.map_err(|error| {
+    let recorded = status.directory.join(&segment.file);
+    let written = match &video.sound {
+        ScreenVideoSound::Recorded(track) => {
+            let (sound, start) = (status.directory.join(&track.file), track.start_nanoseconds);
+            let file = file.to_path_buf();
+            let joined = move || trail_screen_recording::join_sound(&recorded, &sound, start, &file);
+            tokio::task::spawn_blocking(joined).await.unwrap_or_else(|error| Err(io::Error::other(error)))
+        }
+        _ => tokio::fs::copy(recorded, file).await,
+    };
+    let byte_count = written.map_err(|error| {
         TrailError::new(TrailErrorCode::HostTransportUnavailable, "The recorded video could not be copied.")
             .retryable(true)
             .detail("captureId", status.manifest.id.clone())
