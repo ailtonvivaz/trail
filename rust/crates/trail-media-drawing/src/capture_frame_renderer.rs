@@ -67,6 +67,21 @@ pub struct CaptureFrameRenderer {
     timeline: VideoTimeline,
     style: CaptureStyle,
     captions: Option<VideoCaptionStrips>,
+    #[cfg(not(target_os = "macos"))]
+    stage: std::sync::Mutex<Option<Stage>>,
+}
+
+/// What stays the same from one picture to the next while the device is held at `angle`: the
+/// processor draws it once, on the canvas.
+#[cfg(not(target_os = "macos"))]
+#[derive(Clone)]
+struct Stage {
+    angle: f64,
+    placement: CGAffineTransform,
+    /// The backdrop with the shell under the screen.
+    behind: Layer,
+    mask: Option<Layer>,
+    over: Option<Layer>,
 }
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> CGRect {
@@ -114,6 +129,8 @@ impl CaptureFrameRenderer {
                 captions: VideoCaptionStrips::new(captions, canvas),
                 timeline,
                 style,
+                #[cfg(not(target_os = "macos"))]
+                stage: std::sync::Mutex::default(),
             }
         })
     }
@@ -171,10 +188,10 @@ impl CaptureFrameRenderer {
         rect(0.0, 0.0, self.canvas.width, self.canvas.height)
     }
 
-    /// The picture at `t`, cropped to the canvas.
-    fn layer(&self, screen: Option<ScreenSource<'_>>, t: u64) -> Layer {
+    /// The screen in the device's space with the touches over it.
+    fn panel(&self, screen: Option<ScreenSource<'_>>, t: u64) -> (Layer, Option<Layer>) {
         let display = self.display;
-        let mut panel = match screen {
+        let panel = match screen {
             Some(screen) => {
                 let screen = screen.layer();
                 let extent = screen.extent();
@@ -186,15 +203,13 @@ impl CaptureFrameRenderer {
             }
             None => Layer::black().cropped(display),
         };
-        if self.style.shows_touches
-            && let Some(touches) = self.touch_layer(t)
-        {
-            panel = touches.over(&panel);
-        }
-        let masked = panel.masked(&self.mask);
-        let device = self.over.over(&masked.over(&self.under));
+        let touches = if self.style.shows_touches { self.touch_layer(t) } else { None };
+        (panel, touches)
+    }
 
-        let angle = self.timeline.held_angle(t) * PI / 180.0;
+    /// Where the device goes on the canvas, held at `angle` degrees.
+    fn placement(&self, angle: f64) -> CGAffineTransform {
+        let angle = angle * PI / 180.0;
         let room = 1.0 - 2.0 * padding(&self.style);
         let inner = CGSize { width: self.canvas.width * room, height: self.canvas.height * room };
         let size = self.size;
@@ -205,15 +220,68 @@ impl CaptureFrameRenderer {
         // with y up.
         let (sin, cos) = (-angle).sin_cos();
         let (a, b, c, d) = (fit * cos, fit * sin, -fit * sin, fit * cos);
-        let placement = CGAffineTransform {
+        CGAffineTransform {
             a,
             b,
             c,
             d,
             tx: -size.width / 2.0 * a - size.height / 2.0 * c + self.canvas.width / 2.0,
             ty: -size.width / 2.0 * b - size.height / 2.0 * d + self.canvas.height / 2.0,
+        }
+    }
+
+    /// The device with its screen at `t`, on the canvas.
+    #[cfg(target_os = "macos")]
+    fn device(&self, screen: Option<ScreenSource<'_>>, t: u64) -> Layer {
+        let (mut panel, touches) = self.panel(screen, t);
+        if let Some(touches) = touches {
+            panel = touches.over(&panel);
+        }
+        let masked = panel.masked(&self.mask);
+        let device = self.over.over(&masked.over(&self.under));
+        device.downsampled(self.placement(self.timeline.held_angle(t))).over(&self.backdrop)
+    }
+
+    /// The device with its screen at `t`, on the canvas. Each part is taken to the canvas before
+    /// they meet, so a picture costs what changed on it and not the whole device again.
+    #[cfg(not(target_os = "macos"))]
+    fn device(&self, screen: Option<ScreenSource<'_>>, t: u64) -> Layer {
+        let stage = self.stage(self.timeline.held_angle(t));
+        let (panel, touches) = self.panel(screen, t);
+        let mut panel = panel.downsampled(stage.placement);
+        if let Some(touches) = touches {
+            panel = touches.downsampled(stage.placement).over(&panel);
+        }
+        let device = match &stage.mask {
+            Some(mask) => panel.masked(mask).over(&stage.behind),
+            None => stage.behind,
         };
-        let picture = device.downsampled(placement).over(&self.backdrop).cropped(self.bounds());
+        match &stage.over {
+            Some(over) => over.over(&device),
+            None => device,
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn stage(&self, angle: f64) -> Stage {
+        let mut kept = self.stage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(stage) = kept.as_ref().filter(|stage| stage.angle == angle) {
+            return stage.clone();
+        }
+        let placement = self.placement(angle);
+        let stage = Stage {
+            angle,
+            placement,
+            behind: self.under.downsampled(placement).over(&self.backdrop),
+            mask: self.mask.downsampled(placement).flattened(),
+            over: self.over.downsampled(placement).flattened(),
+        };
+        kept.insert(stage).clone()
+    }
+
+    /// The picture at `t`, cropped to the canvas.
+    fn layer(&self, screen: Option<ScreenSource<'_>>, t: u64) -> Layer {
+        let picture = self.device(screen, t).cropped(self.bounds());
         match &self.captions {
             Some(captions) => picture.captioned(captions, t as f64 / 1e9),
             None => picture,

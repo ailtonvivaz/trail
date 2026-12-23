@@ -51,7 +51,9 @@ MARKERS = {
     "Unicode-3.0": r"UNICODE LICENSE V3",
 }
 NAMED = {"apache": "Apache-2.0", "mit": "MIT", "zlib": "Zlib", "bsd": "BSD-3-Clause", "boost": "BSL-1.0", "bsl": "BSL-1.0",
-         "unlicense": "Unlicense", "cc0": "CC0-1.0", "0bsd": "0BSD"}
+         "unlicense": "Unlicense", "cc0": "CC0-1.0", "0bsd": "0BSD",
+         # Never used, only offered beside a license that is.
+         **dict.fromkeys(("gpl", "gplv2", "gplv3", "lgpl", "agpl"), "GPL")}
 LICENSE_FILE = re.compile(r"(licen[sc]e|copying|copyright|notice|unlicense)", re.I)
 NOT_TEXT = (".rs", ".c", ".h", ".yml", ".yaml", ".toml", ".json", ".py", ".sh")
 # Folders of a package that are not compiled into Trail. SQLCipher is an alternative to the SQLite Trail builds.
