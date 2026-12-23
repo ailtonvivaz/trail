@@ -536,8 +536,8 @@ impl AndroidEmulatorAdapter {
     }
 
     /// `adb emu avd snapshot save`. True when the Emulator confirmed it. Best effort: a failure is
-    /// logged, never returned, and a partial snapshot stays (the Emulator refuses it at the next
-    /// boot and that boot saves a new one; removing it here could cut a write still in flight).
+    /// logged, never returned, and what is on disk stays until the Emulator is off, since removing
+    /// it here could cut a write still in flight.
     async fn save_quickboot_snapshot(&self, device_id: &DeviceId) -> bool {
         let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else { return false };
         let avd_name = device_id.native_identifier();
@@ -596,6 +596,21 @@ impl AndroidEmulatorAdapter {
         self.emulator_launcher.process_identifier(avd_name).await.map(|process_id| process_id.to_string())
     }
 
+    /// The Emulator is off. Without a snapshot of this run (the Emulator refuses one while an app
+    /// draws with Vulkan, for example) the one on disk is of an earlier run, and restoring it would
+    /// undo everything done since: it goes, and the next boot is cold, with the disk as it is now.
+    fn stopped(&self, device: DeviceDescriptor, saved: bool) -> DeviceStopResult {
+        if !saved {
+            let avd_name = device.device_id.native_identifier();
+            LOG.notice(
+                "Android Emulator stopped without saving its state; the next boot is cold",
+                &[("avd", LogValue::private(avd_name))],
+            );
+            AndroidEmulatorQuickbootSnapshot::discard(avd_name, &self.avd_directory);
+        }
+        DeviceStopResult { device, already_stopped: false }
+    }
+
     async fn stop(&self, device_id: &DeviceId) -> TrailResult<DeviceStopResult> {
         let initial = self.resolve(device_id).await?;
         if initial.observed_state == DeviceObservedState::Stopped {
@@ -618,11 +633,9 @@ impl AndroidEmulatorAdapter {
         let serial = instance_resolver.resolve_lifecycle_serial(device_id).await?;
         // The next boot restores the snapshot, so it has to hold what the user did. Only a guest
         // that finished booting can be saved.
-        if initial.observed_state == DeviceObservedState::Started
+        let saved = initial.observed_state == DeviceObservedState::Started
             && initial.session_readiness == SessionReadiness::Ready
-        {
-            self.save_quickboot_snapshot(device_id).await;
-        }
+            && self.save_quickboot_snapshot(device_id).await;
         // A refused kill is not a failed stop when the Emulator is already off or on its way down
         // (a second quit, a guest that powered itself off): the wait below confirms it. Any other
         // refusal is retried once, then reported with adb's own status and output.
@@ -654,7 +667,7 @@ impl AndroidEmulatorAdapter {
             );
             let refreshed = self.resolve(device_id).await?;
             if refreshed.observed_state == DeviceObservedState::Stopped {
-                return Ok(DeviceStopResult { device: refreshed, already_stopped: false });
+                return Ok(self.stopped(refreshed, saved));
             }
             // Still refused after a retry while the state is changing: the Emulator is on its way
             // down, and the wait below says whether it got there.
@@ -691,7 +704,7 @@ impl AndroidEmulatorAdapter {
         while self.clock.now() < deadline {
             let observed = self.resolve(device_id).await?;
             if observed.observed_state == DeviceObservedState::Stopped {
-                return Ok(DeviceStopResult { device: observed, already_stopped: false });
+                return Ok(self.stopped(observed, saved));
             }
             self.clock.sleep_for(Duration::from_nanos(self.configuration.stop_poll_interval_nanoseconds)).await;
         }
