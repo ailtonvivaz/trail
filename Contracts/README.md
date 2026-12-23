@@ -459,9 +459,10 @@ Protocol:
 
 ## Compatibility with Trail Remote
 
-The Mac and Trail Remote update on different days, so the Mac keeps speaking to an older app. This covers what the
-remote listener reaches (`RemoteRequestSecurityPolicy`): its operations, WebSocket channels and topics, and the
-schemas they use. Everything else is used on one Mac only and may change freely.
+The Mac and Trail Remote update on different days, so the newer side adapts to the older one: a newer Mac answers in
+the app's version, and a newer app asks again in the version an older Mac refused it with. This covers what the remote
+listener reaches (`RemoteRequestSecurityPolicy`): its operations, WebSocket channels and topics, and the schemas they
+use. Everything else is used on one Mac only and may change freely.
 
 Every contract change raises the minor. A change that **breaks** also raises `ProtocolVersion.minimum`, which
 disconnects older apps: it needs the maintainer's agreement and waits until the version that replaces the old form has

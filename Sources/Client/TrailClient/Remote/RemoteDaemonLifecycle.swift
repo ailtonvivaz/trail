@@ -3,14 +3,26 @@ import Foundation
 
 /// The daemon on another Mac, reached through its remote listener. Nothing is started or
 /// stopped here: the Mac runs it. `ensure` reads the daemon's health once to learn its boot and
-/// protocol, and again after the daemon restarts (an `unauthenticated` answer resets it).
+/// protocol, and `renegotiated` reads it again when the Mac refuses that protocol.
+///
+/// The Mac may be older than this app. This client asks in its own version; a Mac that does not
+/// speak it refuses in its own, and the client goes on in that one if it is not below `minimum`.
 actor RemoteDaemonLifecycle: TrailClientDaemonLifecycle {
     let remote: TrailRemoteEndpoint
     private let transport: DaemonTransport
+    private let health: HealthReader
     private var loaded: LoadedDaemonState?
+    /// The version the Mac answered pairing in, so each poll does not ask twice.
+    private var pairingVersion = TrailProtocolVersion.current
 
-    init(remote: TrailRemoteEndpoint) {
+    typealias HealthReader = @Sendable (DaemonEndpoint) async throws -> DaemonHealth
+
+    init(
+        remote: TrailRemoteEndpoint,
+        health: @escaping HealthReader = { try await CoreOpenAPIWire(endpoint: $0).health() }
+    ) {
         self.remote = remote
+        self.health = health
         transport = DaemonTransport(endpoint: remote)
     }
 
@@ -34,14 +46,14 @@ actor RemoteDaemonLifecycle: TrailClientDaemonLifecycle {
 
     func ensure() async throws -> LoadedDaemonState {
         if let loaded { return loaded }
-        let probe = try endpoint(daemonBootID: "", protocolVersion: .current)
-        // The health answer carries the daemon's protocol; any other than this client's fails here.
-        let health = try await CoreOpenAPIWire(endpoint: probe).health()
-        let endpoint = try endpoint(daemonBootID: health.daemonBootID, protocolVersion: .current)
+        let (health, version) = try await negotiated(from: .current) { version in
+            try await self.health(self.endpoint(daemonBootID: "", protocolVersion: version))
+        }
+        let endpoint = try endpoint(daemonBootID: health.daemonBootID, protocolVersion: version)
         let state = LoadedDaemonState(
             registry: ClientDaemonRegistry(
                 schemaVersion: ClientDaemonRegistry.currentSchemaVersion,
-                protocolVersion: .current,
+                protocolVersion: version,
                 pid: 0,
                 processStartIdentity: "",
                 daemonBootID: health.daemonBootID,
@@ -58,10 +70,39 @@ actor RemoteDaemonLifecycle: TrailClientDaemonLifecycle {
         return state
     }
 
-    /// The endpoint for pairing: an unpaired device may not read the daemon's health, so it
-    /// speaks this client's protocol and learns the boot later.
-    func pairingEndpoint() throws -> DaemonEndpoint {
-        try endpoint(daemonBootID: "", protocolVersion: .current)
+    func renegotiated(from refused: DaemonEndpoint) async throws -> LoadedDaemonState? {
+        // Another caller may have done it already.
+        if loaded?.endpoint.protocolVersion == refused.protocolVersion { loaded = nil }
+        let state = try await ensure()
+        return state.endpoint.protocolVersion == refused.protocolVersion ? nil : state
+    }
+
+    /// Runs one pairing request. An unpaired device may not read the daemon's health, so the
+    /// request itself finds the version; the boot is learned later.
+    func pairing<Result: Sendable>(
+        _ operation: @Sendable (DaemonEndpoint) async throws -> Result
+    ) async throws -> Result {
+        let (result, version) = try await negotiated(from: pairingVersion) { version in
+            try await operation(self.endpoint(daemonBootID: "", protocolVersion: version))
+        }
+        pairingVersion = version
+        return result
+    }
+
+    /// Runs `operation` in `version` and, when the Mac refuses it in another version this client
+    /// speaks, once more in that one. A Mac refuses a version before it runs the request.
+    private func negotiated<Result: Sendable>(
+        from version: TrailProtocolVersion,
+        _ operation: (TrailProtocolVersion) async throws -> Result
+    ) async throws -> (Result, TrailProtocolVersion) {
+        do {
+            return (try await operation(version), version)
+        } catch let error as TrailClientError {
+            guard let answered = error.answeredProtocolVersion, answered != version,
+                  TrailProtocolVersion.minimum ... .current ~= answered
+            else { throw error }
+            return (try await operation(answered), answered)
+        }
     }
 
     private func endpoint(daemonBootID: String, protocolVersion: TrailProtocolVersion) throws -> DaemonEndpoint {
@@ -81,6 +122,14 @@ actor RemoteDaemonLifecycle: TrailClientDaemonLifecycle {
             protocolVersion: protocolVersion,
             transport: transport
         )
+    }
+}
+
+private extension TrailClientError {
+    /// The version the daemon answered in, when it was not the one asked for.
+    var answeredProtocolVersion: TrailProtocolVersion? {
+        guard code == .protocolMismatch else { return nil }
+        return details.first { $0.key == "received" }.flatMap { TrailProtocolVersion(header: $0.value) }
     }
 }
 

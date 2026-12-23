@@ -165,7 +165,12 @@ struct R1ArchitectureContractTests {
             pattern: #"(?m)^\s+remoteMinimumProtocolVersion:\s*"([0-9_]+)\.([0-9_]+)"\s*$"#,
             in: try repository.read("Contracts/websocket.yaml")
         )
+        let clientMinimum = try version(
+            pattern: #"static let minimum = TrailProtocolVersion\s*\(major:\s*([0-9_]+),\s*minor:\s*([0-9_]+)\)"#,
+            in: client
+        )
         #expect(minimum == contractMinimum)
+        #expect(clientMinimum == contractMinimum)
     }
 }
 
