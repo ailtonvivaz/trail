@@ -40,7 +40,8 @@ know which platform answered.
 - **Never trigger a system permission prompt on your own** (listing devices, connecting, starting the daemon). Code
   that needs Local Network, the camera or audio waits on the intent gate in `TrailRuntime/Device/`.
 - A destructive effect on a physical device (erase, uninstall, reset permissions, forget) goes through
-  `confirmationRequired` on `DeviceSessionAccess`, and the CLI/MCP surface asks for `--confirm`.
+  `confirmationRequired` on `DeviceSessionAccess`, and the CLI/MCP surface asks for `--confirm`. When the effect is on
+  one app, the request names it as the `subject`: a yes about one app is not a yes about another.
 - Read state from structure and platform signals, never from localized text on the screen.
 
 ## Tests

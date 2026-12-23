@@ -37,12 +37,47 @@ struct TrailMCPNetworkSharingToolTests {
         #expect(result.structuredContent?.objectValue?["enabled"] == false)
     }
 
+    @Test("An agent makes every change the command makes")
+    func changes() async throws {
+        let changes = Mutex<[TrailNetworkSharingChange]>([])
+        var handlers = FakeTrailMCPClient.Handlers()
+        handlers.changeNetworkSharing = { change in
+            changes.withLock { $0.append(change) }
+            return Self.status(enabled: true)
+        }
+        let calls: [[String: Value]] = [
+            ["operation": "add_domain", "domain": "*.example.com"],
+            ["operation": "enable"],
+            ["operation": "remove_domain", "domain": "*.example.com"],
+            ["operation": "remove_device", "sharingDeviceId": "share-1"],
+        ]
+        for arguments in calls { _ = try await Self.call("set_network_sharing", handlers, arguments) }
+        await #expect(throws: TrailMCPArgumentError.self) {
+            _ = try await Self.call("set_network_sharing", handlers, ["operation": "add_domain"])
+        }
+        #expect(changes.withLock { $0 } == [
+            .addDomain("*.example.com"), .enabled(true), .removeDomain("*.example.com"), .removeDevice(id: "share-1"),
+        ])
+    }
+
+    @Test("Inviting a device answers its link and when it ends")
+    func invites() async throws {
+        var handlers = FakeTrailMCPClient.Handlers()
+        handlers.startNetworkSharingInvitation = {
+            .init(url: "http://192.0.2.1:7412/add/one-time", expiresAt: Date(timeIntervalSince1970: 1_800_000_000))
+        }
+        let result = try await Self.call("invite_network_sharing_device", handlers)
+        #expect(result.structuredContent == [
+            "url": "http://192.0.2.1:7412/add/one-time", "expiresAt": "2027-01-15T08:00:00Z",
+        ])
+    }
+
     private static func call(
-        _ name: String, _ handlers: FakeTrailMCPClient.Handlers
+        _ name: String, _ handlers: FakeTrailMCPClient.Handlers, _ arguments: [String: Value] = [:]
     ) async throws -> CallTool.Result {
         let client = FakeTrailMCPClient(handlers: handlers)
         let definition = try #require(NetworkSharingTool.definitions(client: client).first { $0.tool.name == name })
-        return try await definition.handler([:])
+        return try await definition.handler(arguments)
     }
 
     private static func status(enabled: Bool) -> TrailNetworkSharingStatus {

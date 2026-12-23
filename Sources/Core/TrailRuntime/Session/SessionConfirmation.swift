@@ -37,7 +37,7 @@ public struct ConfirmableEffect: RawRepresentable, Codable, Sendable, Hashable {
 }
 
 public enum ConfirmationScope: String, Codable, Sendable {
-    /// Confirmed once, it holds until the Session ends. A new Session asks again.
+    /// Confirmed once, it holds for that effect and subject until the Session ends. A new Session asks again.
     case session
     /// Asked on every call (restart).
     case everyCall
@@ -46,13 +46,33 @@ public enum ConfirmationScope: String, Codable, Sendable {
 public struct ConfirmationRequest: Sendable, Hashable {
     public let effect: ConfirmableEffect
     public let scope: ConfirmationScope
+    /// What a yes covers when the effect alone does not say it: the application whose data goes. A yes
+    /// about one is not a yes about another. Nil when the effect is on the device itself.
+    public let subject: String?
     /// English, for the agent and the CLI: what happens, in full ("Uninstalls com.x from this iPhone…").
     public let summary: String
 
-    public init(effect: ConfirmableEffect, scope: ConfirmationScope = .session, summary: String) {
+    public init(
+        effect: ConfirmableEffect,
+        scope: ConfirmationScope = .session,
+        subject: String? = nil,
+        summary: String
+    ) {
         self.effect = effect
         self.scope = scope
+        self.subject = subject
         self.summary = summary
+    }
+}
+
+/// What a Session remembers of a yes.
+struct ConfirmedEffect: Hashable, Sendable {
+    let effect: ConfirmableEffect
+    let subject: String?
+
+    init(_ request: ConfirmationRequest) {
+        effect = request.effect
+        subject = request.subject
     }
 }
 

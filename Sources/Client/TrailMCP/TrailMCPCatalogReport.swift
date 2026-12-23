@@ -64,7 +64,10 @@ public struct TrailMCPCatalogReport: Codable, Sendable, Equatable {
             alwaysLoadCount: entries.filter(\.alwaysLoad).count,
             alwaysLoadVisibleBytes: entries.filter(\.alwaysLoad).reduce(0) { $0 + $1.visibleBytes },
             deferredNameBytes: entries.filter { !$0.alwaysLoad }.reduce(0) { $0 + $1.name.utf8.count },
-            instructionsBytes: TrailMCPServer.instructions(enabledToolsets: selection.startingToolsets).utf8.count,
+            instructionsBytes: TrailMCPServer.instructions(
+                enabledToolsets: selection.startingToolsets,
+                pinned: selection.isPinned
+            ).utf8.count,
             largestVisibleTool: largest.map { LargestTool(name: $0.name, visibleBytes: $0.visibleBytes) }
         )
     }

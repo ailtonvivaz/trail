@@ -1,3 +1,4 @@
+import ArgumentParser
 import Foundation
 import Synchronization
 import Testing
@@ -26,6 +27,55 @@ struct TrailScrollCommandTests {
         #expect(call.request.maxSwipes == ScrollLimits.defaultMaxSwipes)
         #expect(call.request.timeoutMilliseconds == ScrollLimits.defaultTimeoutMilliseconds)
         #expect(backend.stdout == "scrolled 3 swipes down · element actionable\n")
+    }
+
+    @Test("a direction word can still select a real element")
+    func directionNamedElement() async throws {
+        let backend = ScrollCommandBackend()
+        try await TrailCommand.execute(
+            arguments: ["scroll", "down", "--device", "ios:explicit"],
+            environment: backend.environment()
+        )
+        #expect(backend.call?.request.until?.query.value == "down")
+        #expect(backend.stdout == "scrolled 3 swipes down · element actionable\n")
+    }
+
+    @Test("only a missing bare direction word suggests --direction", arguments: [
+        (["up"], true), (["down"], true), (["left"], true), (["right"], true),
+        (["auto"], false), (["Pagar"], false),
+        (["down", "--role", "button"], false), (["left", "--direction", "up"], false),
+        (["right", "--until", "appears"], false),
+    ])
+    func positionalDirection(_ arguments: [String], suggestsDirection: Bool) async throws {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/88
+        let backend = ScrollCommandBackend()
+        let failure = TrailClientError(
+            code: .targetNotFound,
+            message: "The list ended without the element coming into view.",
+            correlationID: "corr-cli-scroll",
+            details: [.init(key: "reason", value: "end_of_list")]
+        )
+        await #expect(throws: ExitCode.failure) {
+            try await TrailCommand.execute(
+                arguments: ["scroll"] + arguments + ["--device", "ios:explicit", "--json"],
+                environment: backend.environment(scrollError: failure)
+            )
+        }
+        let data = Data(backend.stdout.utf8)
+        let envelope = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let error = try #require(envelope["error"] as? [String: Any])
+        let hint = "The positional argument names an element. "
+            + "To scroll one page, use `trail scroll --direction \(arguments[0])`."
+        var details = [["key": "reason", "value": "end_of_list"]]
+        if suggestsDirection { details.append(["key": "remediation", "value": hint]) }
+        #expect(error["code"] as? String == "target_not_found")
+        #expect(error["message"] as? String == failure.message)
+        #expect(error["correlationId"] as? String == failure.correlationID)
+        #expect(error["details"] as? [[String: String]] == details)
+        let lines = backend.stderr.components(separatedBy: "\n")
+        #expect(lines.first == "error [target_not_found]: \(failure.message)")
+        #expect(lines.filter { $0.hasPrefix("remediation:") } == (suggestsDirection ? ["remediation: \(hint)"] : []))
+        #expect(lines.contains { $0.hasPrefix("next:") } == !suggestsDirection)
     }
 
     @Test("--detail is not an accepted option")
@@ -154,6 +204,7 @@ private final class ScrollCommandBackend: Sendable {
         var call: ScrollCall?
         var inputScrollIntoView: Bool?
         var stdout = ""
+        var stderr = ""
     }
 
     private let state = Mutex(State())
@@ -161,8 +212,9 @@ private final class ScrollCommandBackend: Sendable {
     var call: ScrollCall? { state.withLock { $0.call } }
     var inputScrollIntoView: Bool? { state.withLock { $0.inputScrollIntoView } }
     var stdout: String { state.withLock { $0.stdout } }
+    var stderr: String { state.withLock { $0.stderr } }
 
-    func environment() -> TrailCommandEnvironment {
+    func environment(scrollError: TrailClientError? = nil) -> TrailCommandEnvironment {
         TrailCommandEnvironment(
             variables: [:],
             daemonStatus: { .stopped },
@@ -197,6 +249,7 @@ private final class ScrollCommandBackend: Sendable {
             },
             scroll: { deviceID, request in
                 self.state.withLock { $0.call = ScrollCall(deviceID: deviceID, request: request) }
+                if let scrollError { throw scrollError }
                 return ScrollResult(
                     deviceID: deviceID,
                     applicationID: request.applicationID ?? "app.selected",
@@ -216,7 +269,7 @@ private final class ScrollCommandBackend: Sendable {
             readStandardInput: { Data() },
             waitForInterrupt: {},
             writeStandardOutput: { value in self.state.withLock { $0.stdout += value } },
-            writeStandardError: { _ in }
+            writeStandardError: { value in self.state.withLock { $0.stderr += value } }
         )
     }
 }

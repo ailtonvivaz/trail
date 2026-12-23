@@ -3,7 +3,7 @@
 Check whether a user received the right information at the right time. An app announcement records a request. A speech entry records reader output. Neither alone proves that a person heard the message.
 
 1. Before acting, use `trail screen-reader read speech --json` and keep `next`. If investigating announcements, also use `trail screen-reader read announcements --json`. Keep that stream’s mark separately.
-2. Perform one approved interaction. Inspect the returned `cursor`, `effect` and `utterances`. Verify the same app and item, especially when two rows have identical labels.
+2. Perform one interaction. Inspect the returned `cursor`, `effect` and `utterances`. Verify the same app and item, especially when two rows have identical labels.
 3. Read again after the saved mark. If speech is delayed, use a bounded follow-up with the new mark. Replace 40 with the actual prior speech mark.
 
 ```sh

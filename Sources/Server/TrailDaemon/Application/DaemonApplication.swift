@@ -3393,21 +3393,15 @@ private let deviceModelStore: DaemonDeviceModelStore
         return await soundOutputs.state(deviceID: deviceID)
     }
 
-    /// Exactly one change. The output and what agents are heard are the person's: an agent only mutes or
-    /// unmutes, for as long as it uses the device.
+    /// Exactly one change, whoever asks. The output and whether agents are heard stay with the device;
+    /// muting during an agent's use lasts as long as that use.
     func changeSoundOutput(
-        deviceID: DeviceID, output: String?, muted: Bool?, muteForAgents: Bool? = nil, requester: SoundOutputRequester
+        deviceID: DeviceID, output: String?, muted: Bool?, muteForAgents: Bool? = nil
     ) async throws -> SoundOutputState {
         try requireAdmission()
         guard runtimeService.foreignHolder(of: deviceID) == nil else {
             throw TrailError(
                 code: .deviceInUse, message: "Another Trail is using this device. Change its sound there.", retryable: false
-            )
-        }
-        if output != nil || muteForAgents != nil, requester != .person {
-            throw TrailError(
-                code: .forbidden, message: "Only the person chooses where and when a device plays.",
-                details: [.init(key: "reason", value: "chosen_by_person")]
             )
         }
         switch (output, muted, muteForAgents) {
@@ -3416,7 +3410,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         case let (nil, nil, mute?):
             return try await soundOutputs.setMuteForAgents(mute, deviceID: deviceID)
         case let (nil, muted?, nil):
-            return try await soundOutputs.setMuted(muted, by: requester, deviceID: deviceID)
+            return try await soundOutputs.setMuted(muted, deviceID: deviceID)
         default:
             throw TrailError(code: .invalidArgument, message: "Change one thing: the output, whether it is muted or whether agents mute it.")
         }

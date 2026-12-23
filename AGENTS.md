@@ -58,7 +58,9 @@ timeout 900 swift test --filter '^TrailRuntimeTests\.<Suite>'  # filter to the n
 - **System permissions only follow a user gesture.** Trail never triggers a macOS/iOS/Android permission prompt on its
   own (opening the app, starting the daemon, listing devices).
 - **Trail never unlocks a device.** The lock belongs to the device's user.
-- **No copyleft dependencies** (GPL, AGPL, LGPL), not even as an optional helper the user installs.
+- **Only permissive licenses inside Trail** (MIT, Apache 2.0, BSD…): nothing copied, linked or bundled may be GPL, AGPL,
+  LGPL or non-commercial. An optional separate program may have any license: the user installs it from its official
+  source after seeing and accepting its license, and Trail only runs it or talks to it.
 - Comments explain the code as it is now. No history, no dates, no links to private documents.
 
 ## Area guides

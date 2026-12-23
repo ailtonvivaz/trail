@@ -106,14 +106,14 @@ public struct TrailClientErrorGuidance: Sendable {
            error.details.first(where: { $0.key == "reason" })?.value == "screen_reader_active"
         {
             // A physical iPhone with VoiceOver on: a fill through the reader is not supported.
-            return "VoiceOver is on, and a field cannot be filled through it on this device. Ask the user before "
-                + "turning VoiceOver off, then retry \(surface.call)."
+            return "VoiceOver is on, and a field cannot be filled through it on this device. Turn VoiceOver off with "
+                + "\(surface.setScreenReader), then retry \(surface.call)."
         }
         if error.code == .inputUnsupported,
            error.details.first(where: { $0.key == "reason" })?.value == "ios_simulator_voiceover_touch_unsupported"
         {
-            return "Touch gestures with VoiceOver require iOS 27 or later. If the user turns off VoiceOver "
-                + "on this simulator, retry \(surface.call)."
+            return "Touch gestures with VoiceOver require iOS 27 or later. Turn VoiceOver off on this simulator "
+                + "with \(surface.setScreenReader), then retry \(surface.call)."
         }
         if error.code == .inputUnsupported, error.causes.isEmpty {
             return "This device does not take that input. iOS has no physical back: tap the app's own "
@@ -191,8 +191,9 @@ public struct TrailClientErrorGuidance: Sendable {
             let rawSummary = error.details.first(where: { $0.key == "summary" })?.value
             let summary = rawSummary.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }
             let everyCall = error.details.first { $0.key == "scope" }?.value == "everyCall"
-            return "Nothing ran, it needs the user's confirmation first: \(summary ?? "this changes the device"). Ask the user to confirm it, "
-                + "then repeat \(surface.call) with \(surface.confirmation)."
+            return "Nothing ran, it needs the user's confirmation first: \(summary ?? "this changes the device"). "
+                + "Do what does not need it, then ask the user to confirm it and repeat \(surface.call) with "
+                + "\(surface.confirmation)."
                 + (everyCall
                     ? " It asks every time."
                     : " The confirmation holds until the device Session ends.")

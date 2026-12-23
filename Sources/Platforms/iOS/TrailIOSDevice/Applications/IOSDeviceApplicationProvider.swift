@@ -281,6 +281,7 @@ public final class IOSDeviceApplicationProvider: Sendable {
         try await requireUnderTest(applicationID, operation: "uninstall")
         try await policy.confirm(ConfirmationRequest(
             effect: .applicationUninstall,
+            subject: applicationID,
             summary: "Uninstalls \(applicationID) from this iPhone, with its data. An App Store or TestFlight "
                 + "app does not come back through Trail."
         ))
@@ -304,6 +305,7 @@ public final class IOSDeviceApplicationProvider: Sendable {
         }
         try await policy.confirm(ConfirmationRequest(
             effect: .applicationReset,
+            subject: applicationID,
             summary: "Resets \(applicationID): uninstalls it with its data and installs the build Trail installed."
         ))
         await policy.willTerminate(applicationID)

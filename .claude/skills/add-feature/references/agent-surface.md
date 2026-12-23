@@ -11,15 +11,16 @@ Defined in `Sources/Client/TrailMCP/TrailMCPToolsets.swift` (`toolNames`, `summa
 | `device` | sessions and ownership, wireless, fold, rotation, permissions, biometrics, region, accessibility settings, erase/export app |
 | `inspector` | accessibility tree, app data, deep links, clipboard |
 | `screen-reader` | reading and driving VoiceOver/TalkBack |
-| `location-camera` | simulated location, place search, trips and saved places, camera source |
-| `network` | proxy, traffic, flows, network conditions, React Native |
+| `location-camera` | simulated location, place search, trips and saved places, camera and microphone sources, sound output |
+| `network` | proxy, traffic, flows, network conditions, network sharing, React Native |
 | `logs` | app logs, crashes, performance, waits for state changes |
 | `capture` | videos, the capture library and its settings, scenarios |
 | `advanced` | Trail itself: daemon, doctor, platform setup, diagnostics, quit settings, stream, remote access, command link, Simulator services |
 
 - Toolsets filter only the MCP server. The CLI always has every command and is the agent's path when a toolset is
-  off. `trail mcp --toolset <id>` pins one run; `trail integrations toolsets get|set` and the
-  `list_toolsets`/`set_toolsets` tools change the saved setting.
+  off. `trail mcp --toolset <id>` pins one run; `trail integrations toolsets set` and Trail Desktop change the
+  saved setting every session starts with. `set_toolsets` changes only the session that calls it, without asking
+  the person, and the saved setting too with `save: true`.
 - Pick the toolset by the object the tool works on. Never put a tool in `basic` for convenience: a new loop tool is
   rare and is agreed in the proposal issue first. `basic` stays at 40 tools or fewer.
 - A new toolset is agreed in the proposal issue first. It needs an id, a one-line English `summary` and its
@@ -59,9 +60,15 @@ A destructive or interrupting tool is a tool of its own (see [naming.md](naming.
 places in the same change:
 
 1. `destructiveTools` or `interruptingTools` in `Tests/Client/TrailMCPTests/TrailMCPToolContractTests.swift`.
-2. `TrailMCPHumanInput` (`Sources/Client/TrailMCP/TrailMCPHumanInput.swift`): `confirmedTools` when every call needs
-   the person's yes (plus `reversibleConfirmedTools` when the effect is disruptive but not irreversible), or
-   `daemonConfirmedTools` when the daemon decides per call (an effect on a physical device).
+2. `TrailMCPHumanInput` (`Sources/Client/TrailMCP/TrailMCPHumanInput.swift`), only when the person has to say yes:
+   `confirmedTools` when every call needs it (plus `reversibleConfirmedTools` when the effect is disruptive but not
+   irreversible), `confirmedCalls` when only some operations do, or `daemonConfirmedTools` when the daemon decides per
+   call (an effect on a physical device).
+
+Ask only when the effect leaves the test device or cannot be undone: permissions, camera, location, sound and
+toolsets never ask, nor does erasing app data on a simulator or an emulator. A question waits two minutes
+(`TrailMCPServer.defaultQuestionLimit`); without an answer nothing runs and the agent reads
+`confirmation_unanswered`, so a test nobody is watching goes on.
 
 The matching CLI command takes `--confirm` (`TrailConfirmationOptions`).
 

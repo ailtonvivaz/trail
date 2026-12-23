@@ -100,6 +100,14 @@ struct TrailMCPSecurityTests {
             {
                 return false
             }
+            // The one-time links an agent asks for to add a device: short-lived secrets, answered only by
+            // the call that makes them.
+            if property.toolName == "invite_network_sharing_device", property.path == "url" {
+                return false
+            }
+            if property.toolName == "pair_remote_client", property.path == "pairingSession.pairingUrl" {
+                return false
+            }
             // Saved deep links are app URLs the device opens.
             if ["list_deep_links", "save_deep_link", "delete_deep_link"].contains(property.toolName),
                property.path == "url" || property.path == "links.url"
