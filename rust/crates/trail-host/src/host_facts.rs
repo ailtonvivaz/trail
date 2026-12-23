@@ -2,6 +2,9 @@
 
 use std::path::Path;
 
+#[cfg(windows)]
+static LOG: trail_logging::Logger = trail_logging::Logger::new(trail_logging::Area::Daemon, "host-facts");
+
 /// Whether this host can run the daemon's loopback transport: this crate has its state files, locks
 /// and signals.
 pub fn daemon_transport_available() -> bool {
@@ -29,6 +32,18 @@ fn other_system_version() -> Option<String> {
 fn other_system_version() -> Option<String> {
     let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").ok()?;
     Some(format!("Linux {}", release.trim()))
+}
+
+/// Whether this computer has a GPU to draw with. True where the host is not asked: only Windows runs
+/// on computers without one and names a stand-in instead.
+pub fn has_gpu() -> bool {
+    #[cfg(windows)]
+    return trail_windows::has_gpu().unwrap_or_else(|error| {
+        LOG.debug("Could not read the graphics adapters", &[("error", trail_logging::LogValue::error(&error))]);
+        true
+    });
+    #[cfg(not(windows))]
+    true
 }
 
 /// The name the person gave this computer, such as `Ada's MacBook Pro`: what the host shows other
