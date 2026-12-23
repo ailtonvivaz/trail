@@ -11,6 +11,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::time::Instant;
 use trail_android::AndroidShell;
 use trail_android_runner::AndroidRunnerAccessibilityToolsConnection;
 use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailResult};
@@ -25,6 +26,10 @@ static LOG: Logger = Logger::new(Area::Android, "environment");
 
 const OPERATION: &str = "set-enrollment";
 const SETTINGS_PACKAGE: &str = "com.android.settings";
+
+/// How long Settings may take to reach each step. On a computer without a GPU it needs more than
+/// 10 s to draw its first screen, and right after the first unlock the Runner takes longer still.
+const STEP_LIMIT: Duration = Duration::from_secs(45);
 
 impl AndroidEmulatorToolsProvider {
     /// The PIN Trail creates when the device has no screen lock (fingerprints need one). A lock
@@ -222,7 +227,8 @@ impl AndroidEmulatorToolsProvider {
     /// `input tap` at the button's centre: the Session's foreground tracking may still be on the
     /// keyguard Trail just dismissed.
     async fn accept_enrollment_intro(&self, serial: &str, context: &ToolSessionContext) -> TrailResult<()> {
-        for _ in 0..12 {
+        let deadline = Instant::now() + STEP_LIMIT;
+        while Instant::now() < deadline {
             let top = self.top_activity(serial, context).await?;
             if top.contains("FindSensor") || top.contains("EnrollEnrolling") {
                 return Ok(());
@@ -240,7 +246,17 @@ impl AndroidEmulatorToolsProvider {
                                 .await
                         },
                     )
-                    .await?;
+                    .await;
+                let tree = match tree {
+                    Ok(tree) => tree,
+                    // The device was just unlocked: its Runner is still on the way.
+                    Err(error) if error.code == TrailErrorCode::DeviceNotReady => {
+                        LOG.debug("android_fingerprint_enroll_intro_unread", &[("error", LogValue::error(&error))]);
+                        tokio::time::sleep(Duration::from_millis(700)).await;
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
                 let frame = Self::enrollment_primary_button_frame(
                     tree.nodes.iter().map(|node| (node.role.as_deref(), node.enabled, node.frame_in_screen_points)),
                 );
@@ -285,7 +301,8 @@ impl AndroidEmulatorToolsProvider {
     }
 
     async fn wait_for_activity(&self, serial: &str, name: &str, context: &ToolSessionContext) -> TrailResult<()> {
-        for _ in 0..20 {
+        let deadline = Instant::now() + STEP_LIMIT;
+        while Instant::now() < deadline {
             if self.top_activity(serial, context).await?.contains(name) {
                 return Ok(());
             }
