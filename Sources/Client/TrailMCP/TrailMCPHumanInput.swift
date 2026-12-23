@@ -113,7 +113,7 @@ struct TrailMCPHumanInput: Sendable {
         guard await support.supportsElicitation else {
             return .answer(Self.refusal(
                 code: Self.confirmationRequiredCode,
-                message: "\(summary)\(Self.irreversibleClause(for: tool)) Ask the user to confirm it, then call "
+                message: "\(summary).\(Self.irreversibleClause(for: tool)) Ask the user to confirm it, then call "
                     + "\(tool.name) again with the same arguments and confirm: true."
             ))
         }
