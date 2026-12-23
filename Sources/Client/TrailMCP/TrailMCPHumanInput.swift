@@ -25,26 +25,35 @@ struct TrailMCPHumanInput: Sendable {
         "take_over_device",
         "release_device_control",
         "enable_remote_access",
+        "invite_network_sharing_device",
     ]
 
     /// Tools in `confirmedTools` whose effect is disruptive but not irreversible: the refusal says
     /// what happens instead of "cannot be undone".
     static let reversibleConfirmedTools: Set<String> = [
         "restart_adb_server", "set_command_link", "release_device", "take_over_device",
-        "release_device_control", "enable_remote_access",
+        "release_device_control", "enable_remote_access", "invite_network_sharing_device",
     ]
 
-    /// Tools that confirm only some of their operations: the operation names that need the person's
-    /// yes. Disruptive, not irreversible.
-    static let confirmedOperations: [String: Set<String>] = ["pair_remote_client": ["open_link", "allow"]]
+    /// A tool that confirms only some of its calls: those whose `argument` has one of `values`.
+    struct ConfirmedCalls: Sendable {
+        let argument: String
+        let values: Set<String>
+    }
+
+    /// Disruptive, not irreversible.
+    static let confirmedCalls: [String: ConfirmedCalls] = [
+        "pair_remote_client": .init(argument: "operation", values: ["open_link", "allow"]),
+        "set_network_sharing": .init(argument: "operation", values: ["enable", "add_domain"]),
+        "set_microphone": .init(argument: "source", values: ["host"]),
+    ]
 
     /// Whether this call needs the person's yes before it runs.
     static func requiresConfirmation(toolName: String, arguments: [String: Value]) -> Bool {
         if confirmedTools.contains(toolName) { return true }
-        guard let operations = confirmedOperations[toolName],
-            let operation = arguments["operation"]?.stringValue
+        guard let calls = confirmedCalls[toolName], let value = arguments[calls.argument]?.stringValue
         else { return false }
-        return operations.contains(operation)
+        return calls.values.contains(value)
     }
 
     /// The daemon decides which calls need confirmation, per call or per Session. `run_scenario` and
@@ -68,7 +77,7 @@ struct TrailMCPHumanInput: Sendable {
 
     /// Every tool whose schema lists `confirm`.
     static let confirmArgumentTools: Set<String> = confirmedTools.union(daemonConfirmedTools)
-        .union(selfConfirmedTools).union(confirmedOperations.keys)
+        .union(selfConfirmedTools).union(confirmedCalls.keys)
 
     static let daemonConfirmationGuidance =
         " On a physical device a change may need the person's yes: ask the person first, and only "
@@ -109,7 +118,8 @@ struct TrailMCPHumanInput: Sendable {
         let confirmed = arguments.removeValue(forKey: Self.confirmArgument)
         if confirmed == .bool(true) { return .proceed(arguments) }
 
-        let summary = Self.summary(tool: tool, arguments: arguments)
+        let summary = await waitingDeviceSummary(tool: tool, arguments: arguments)
+            ?? Self.summary(tool: tool, arguments: arguments)
         guard await support.supportsElicitation else {
             return .answer(Self.refusal(
                 code: Self.confirmationRequiredCode,
@@ -142,6 +152,39 @@ struct TrailMCPHumanInput: Sendable {
             message: "The user did not confirm: \(summary). Nothing was changed; do not retry "
                 + "unless the user asks again."
         ))
+    }
+
+    /// What letting a waiting device in does, naming that device, so the person knows which one
+    /// they allow. The code is the one the call carries: the daemon's own never reaches the agent.
+    /// Nil for any other call and for a request that is not waiting.
+    private func waitingDeviceSummary(tool: Tool, arguments: [String: Value]) async -> String? {
+        guard tool.name == "pair_remote_client", arguments["operation"]?.stringValue == "allow",
+            let requestID = arguments["requestId"]?.stringValue, let client
+        else { return nil }
+        let status: TrailRemoteAccessStatus
+        do {
+            status = try await client.performRemoteAccess(.status)
+        } catch {
+            logger.debug("The waiting device could not be read", ["error": .private("\(error)")])
+            return nil
+        }
+        guard let request = status.pendingRequests.first(where: { $0.requestID == requestID }) else { return nil }
+        let origin = request.origin.map { ", from \(Self.toldByDevice($0))" } ?? ""
+        let code = arguments["code"]?.stringValue.map { ", code \(Self.toldByDevice($0))" } ?? ""
+        return "Let the device that calls itself \"\(Self.toldByDevice(request.deviceName))\" "
+            + "(\(Self.toldByDevice(request.deviceModel))\(origin)\(code)) use the devices of this Mac"
+    }
+
+    /// Text a device chose for itself, as a question can carry it: one short line, without the
+    /// characters that hide or reorder what is around them.
+    static func toldByDevice(_ text: String) -> String {
+        let kept = text.unicodeScalars.filter { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator: false
+            default: scalar != "\""
+            }
+        }
+        return String(String.UnicodeScalarView(kept.prefix(64)))
     }
 
     enum DaemonConfirmation: Sendable {
@@ -199,7 +242,7 @@ struct TrailMCPHumanInput: Sendable {
     }
 
     private static func isReversible(_ tool: Tool) -> Bool {
-        reversibleConfirmedTools.contains(tool.name) || confirmedOperations[tool.name] != nil
+        reversibleConfirmedTools.contains(tool.name) || confirmedCalls[tool.name] != nil
     }
 
     /// What an irreversible call is about to do, in the words the person sees.
@@ -243,6 +286,14 @@ struct TrailMCPHumanInput: Sendable {
                 return "Make a one-time link that pairs an iPhone or iPad with this Mac"
             }
             return "Let the device of request \(request) use the devices of this Mac"
+        case "invite_network_sharing_device":
+            return "Make a one-time link that lets a device open the shared domains through this Mac's network and VPN"
+        case "set_network_sharing":
+            let domains = arguments["domain"]?.stringValue ?? "the chosen domains"
+            return "Let added devices open \(domains) through this Mac's network and VPN"
+        case "set_microphone":
+            let input = arguments["input"]?.stringValue.map { " (input \($0))" } ?? ""
+            return "Play the real sound around this Mac\(input) into the microphone of the device\(device)"
         case "restart_adb_server":
             return "Restart the adb server. \(ADBServerRestartNotice.warning)"
         case "set_command_link":

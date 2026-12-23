@@ -78,6 +78,77 @@ struct TrailMCPHumanInputTests {
         }
     }
 
+    @Test("Opening this Mac to another device or to the sound around it needs the person's yes")
+    func opensThisMac() {
+        let gated: [(String, [String: Value])] = [
+            ("set_network_sharing", ["operation": "enable"]),
+            ("set_network_sharing", ["operation": "add_domain", "domain": "example.com"]),
+            ("invite_network_sharing_device", [:]),
+            ("set_microphone", ["source": "host"]),
+        ]
+        for (tool, arguments) in gated {
+            #expect(TrailMCPHumanInput.requiresConfirmation(toolName: tool, arguments: arguments), "\(tool)")
+        }
+        let free: [(String, [String: Value])] = [
+            ("set_network_sharing", ["operation": "remove_domain", "domain": "example.com"]),
+            ("set_network_sharing", ["operation": "remove_device", "sharingDeviceId": "share-1"]),
+            ("set_microphone", ["source": "file"]),
+            ("set_microphone", ["source": "off"]),
+        ]
+        for (tool, arguments) in free {
+            #expect(!TrailMCPHumanInput.requiresConfirmation(toolName: tool, arguments: arguments), "\(tool)")
+        }
+    }
+
+    @Test("Allowing a waiting device names it, with the call's code and never the daemon's")
+    func allowNamesTheDevice() async throws {
+        try await withServer(recorder: Recorder(), elicitation: nil) { client in
+            let refused = try await call(
+                client, "pair_remote_client", ["operation": "allow", "requestId": "r1", "code": "123456"]
+            )
+            #expect(refused.isError == true)
+            for told in ["calls itself", "AdaPhone", "iPhone18,1", "from 192.0.2.30", "code 123456"] {
+                #expect(text(refused).contains(told), "\(told)")
+            }
+            #expect(!text(refused).contains("654321"))
+
+            let unknown = try await call(
+                client, "pair_remote_client", ["operation": "allow", "requestId": "r9", "code": "123456"]
+            )
+            #expect(text(unknown).contains("Let the device of request r9"))
+        }
+    }
+
+    @Test("A device's own text is one short line without hidden or reordering characters")
+    func deviceTextIsPlain() {
+        #expect(TrailMCPHumanInput.toldByDevice("A\u{202E}d\u{061C}a\n\"\u{FEFF}") == "Ada")
+        #expect(TrailMCPHumanInput.toldByDevice(String(repeating: "a", count: 80)).count == 64)
+    }
+
+    private static let remoteAccessWithAWaitingDevice = TrailRemoteAccessStatus(
+        enabled: true,
+        listening: true,
+        port: 7411,
+        addresses: ["192.0.2.20"],
+        daemonID: "d1",
+        fingerprint: "ab",
+        pairingSession: nil,
+        pendingRequests: [
+            TrailRemotePairingRequest(
+                requestID: "r1",
+                deviceName: "Ada\u{202E}\"\nPhone",
+                deviceModel: "iPhone18,1",
+                confirmationCode: "654321",
+                requestedAt: Date(timeIntervalSince1970: 1_800_000_000),
+                kind: .nearby,
+                origin: "192.0.2.30"
+            ),
+        ],
+        clients: [],
+        recentDirectPairings: [],
+        nearbyPairing: TrailRemoteNearbyPairingState(accepting: true, approverPresent: true)
+    )
+
     @Test("forget_device is destructive and forgets nothing until confirm: true")
     func deviceForgetNeedsConfirmation() async throws {
         let definition = try #require(
@@ -429,6 +500,7 @@ struct TrailMCPHumanInputTests {
     ) async throws {
         var handlers = FakeTrailMCPClient.Handlers()
         let metadata = Self.metadata
+        handlers.remoteAccess = { _ in Self.remoteAccessWithAWaitingDevice }
         handlers.validateScenario = { _, _ in
             try JSONDecoder().decode(TrailScenarioValidation.self, from: Data(#"""
             {"valid":true,"diagnostics":[],"summary":{"name":"Example","app":"com.example.app","steps":1,"variables":[]}}

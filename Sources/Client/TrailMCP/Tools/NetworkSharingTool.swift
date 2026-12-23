@@ -92,7 +92,7 @@ enum NetworkSharingTool {
                 Changes which domains physical devices open through this Mac's network and VPN. enable turns sharing \
                 on; it needs a domain and stays on after a restart. add_domain and remove_domain change the domains; \
                 removing the last one turns sharing off. remove_device takes a device off the list. Returns the \
-                status after.
+                status after. enable and add_domain need the user's yes: pass confirm: true only after they agreed.
                 """,
                 inputSchema: TrailMCPSchema.rootOneOf([
                     branch(.enable),
@@ -119,7 +119,7 @@ enum NetworkSharingTool {
                 description: """
                 Makes the link that adds one physical device to network sharing. Open url on that device, on the same \
                 Wi-Fi as this Mac, and follow the page. It works once, until expiresAt. It holds a secret: use it only \
-                on that device.
+                on that device. Needs the user's yes: pass confirm: true only after they agreed.
                 """,
                 inputSchema: TrailMCPSchema.rootObject(),
                 annotations: TrailMCPToolSupport.mutatingAnnotations(

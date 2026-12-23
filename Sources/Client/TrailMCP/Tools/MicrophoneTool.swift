@@ -35,9 +35,10 @@ enum MicrophoneTool {
                     description: """
                         Chooses what the microphone of the entire simulator or emulator hears: a file, speech, silence, or \
                         host, a real input (input, an id from get_microphone; the default one without it). host carries \
-                        the sound around the person: tell them first. Each recording starts playback from the beginning. \
-                        applicationId names the app under test. It still needs microphone permission. Use off to restore \
-                        the previous input. Retry off if the source is releasing.
+                        the sound around the person and needs their yes: pass confirm: true only after they agreed. Each \
+                        recording starts playback from the beginning. applicationId names the app under test. It still \
+                        needs microphone permission. Use off to restore the previous input. Retry off if the source is \
+                        releasing.
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: selectionProperties, required: ["source"]),
                     annotations: TrailMCPToolSupport.mutatingAnnotations(
