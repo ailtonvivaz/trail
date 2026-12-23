@@ -10,8 +10,12 @@ The daemon's clients in Swift: `TrailClient` (REST + WebSocket client, observati
   `TrailClient` code. No decision (waiting, settle, re-grounding, state detection) is made here: it comes from
   `TrailRuntime`/`TrailCoreAPI` through the daemon.
 - Trail does not limit agents: every choice the apps offer is the CLI's and the MCP server's too, including what
-  opens this Mac to other devices (remote access, network sharing). Over MCP, what opens this Mac or the sound
-  around it needs the person's yes (`TrailMCPHumanInput`), whoever is calling.
+  opens this Mac to other devices (remote access, network sharing).
+- A test never waits for a person who is not there. Over MCP Trail asks only when an effect leaves the test device
+  (opening this Mac to other devices, taking a device from someone else) or cannot be undone, whoever is calling
+  (`TrailMCPHumanInput`). A question without an answer within the limit runs nothing and the agent goes on
+  (`confirmation_unanswered`). Tool descriptions and guides follow the same rule: they never tell an agent to ask
+  before using a toolset, a permission, the camera, the location or the sound of the test device.
 - Names of tools, commands, subcommands and flags are a contract with agents and scripts. Load the `add-feature`
   skill and read `references/naming.md` before adding, renaming or removing one, or changing a parameter;
   `references/agent-surface.md` covers toolsets, hints, always-load, destructive tools and budgets.

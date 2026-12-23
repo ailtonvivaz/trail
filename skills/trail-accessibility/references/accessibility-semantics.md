@@ -5,7 +5,7 @@ Compare what the user needs to know with what the control exposes and what the r
 | Inspect | Test |
 | --- | --- |
 | `label`, `role`, `roleDescription` | Can the user distinguish two similar actions? Does the role match what activation does? An identifier is for automation and may never be spoken. |
-| `value`, `traits` | Change an authorized test control once. Compare visible state, tree and new speech. Check `selected`, `checked`, `checkable`, `disabled` and `adjustable` where present. |
+| `value`, `traits` | Change a test control once. Compare visible state, tree and new speech. Check `selected`, `checked`, `checkable`, `disabled` and `adjustable` where present. |
 | `placeholder`, `hint` | Fill a field with synthetic data. Can a user still identify it after the placeholder disappears? Is an unusual action explained? |
 | `children` and grouping | Verify that a combined row conveys the right context without duplicating every label or hiding a child action. Ignore decorative images only when they carry no information. |
 | Titles, links, lists | Look for the `heading` trait on meaningful titles. Confirm each destination and important shortcut with the reader. |

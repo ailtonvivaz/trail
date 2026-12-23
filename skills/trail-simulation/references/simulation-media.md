@@ -1,16 +1,16 @@
 # Camera and microphone input
 
-Use `trail camera describe` for sources and activation requirements. Prefer a synthetic image. On iOS Simulator target the app that loads the hooks. On Android Emulator a source change or clear can wait for the next Trail boot if another launcher started it. Ask before any restart or webcam use.
+Use `trail camera describe` for sources and activation requirements. Prefer a synthetic image. On iOS Simulator target the app that loads the hooks. On Android Emulator a source change or clear can wait for the next Trail boot if another launcher started it.
 
 ```sh
 trail camera set --app com.example.app --kind image --path /tmp/example.png
 ```
 
-Replace the path with an approved absolute path. Open the app’s camera with permission, then run `trail camera confirm`. Android confirmation checks boot mode and source selection only. Verify what the app sees. Camera injection is for virtual devices. Use `trail camera clear` only to undo your own source when none was set before.
+Replace the path with an absolute path. Open the app’s camera with permission, then run `trail camera confirm`. Android confirmation checks boot mode and source selection only. Verify what the app sees. Camera injection is for virtual devices. Use `trail camera clear` only to undo your own source when none was set before.
 
 ## Microphone
 
-Simulate a file, speech or silence, or play a real input of the Mac with `trail microphone set host` (`--input` picks one). The host source carries the sound around the person: tell them first. Check supported sources with `trail microphone get`. Only iOS Simulator needs Trail Microphone. If Trail reports a missing driver, ask the user to run `trail microphone driver install` with administrator approval. If the simulator lost sound, ask before restarting it with `trail devices restart <device>`.
+Simulate a file, speech or silence, or play the real sound around the Mac with `trail microphone set host` (`--input` picks the input). macOS asks for microphone access the first time. Check supported sources with `trail microphone get`. Only iOS Simulator needs Trail Microphone. If Trail reports a missing driver, ask the user to run `trail microphone driver install` with administrator approval. If the simulator lost sound, restart it with `trail devices restart <device>`.
 
 ```sh
 trail microphone set speech --app com.example.app --text "Hello"
