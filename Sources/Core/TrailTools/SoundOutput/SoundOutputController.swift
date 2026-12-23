@@ -84,9 +84,9 @@ public actor SoundOutputController {
     private var applying: [DeviceID: Task<Void, any Error>] = [:]
     private var closed = false
     private var connected: Set<String>
-    /// Shared outputs that connected since the person chose them: sound sent there may go nowhere, unless
-    /// the Mac itself plays on them.
-    private var unproven: Set<String> = []
+    /// Shared outputs the person has not chosen since they connected or the daemon started: sound sent
+    /// there may go nowhere, unless the Mac itself plays on them.
+    private var unproven: Set<String>
 
     public init(
         provider: any SoundOutputProvider,
@@ -98,7 +98,9 @@ public actor SoundOutputController {
         self.host = host
         self.store = store
         self.clock = clock
-        connected = Set(host.outputs().map(\.id))
+        let outputs = host.outputs()
+        connected = Set(outputs.map(\.id))
+        unproven = Set(outputs.filter(\.isShared).map(\.id))
         do {
             stored = try store.load()
         } catch {

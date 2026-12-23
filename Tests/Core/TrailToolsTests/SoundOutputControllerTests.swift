@@ -176,6 +176,22 @@ struct SoundOutputControllerTests {
         #expect(await controller.state(deviceID: device).outputAvailable)
     }
 
+    @Test("A saved Bluetooth output is not trusted at start unless the Mac plays on it", arguments: [
+        (false, "speakers", true), (true, "speakers", false), (true, "chosen", true),
+    ])
+    func savedOutputAtStart(isShared: Bool, current: String, plays: Bool) async throws {
+        try store.save([device.rawValue: .init(preference: .init(output: "chosen", outputName: "Chosen"))])
+        let controller = SoundOutputController(
+            provider: provider,
+            host: HostSoundOutputs(
+                outputs: { [.init(id: "chosen", name: "Chosen", isShared: isShared)] }, defaultOutput: { current }
+            ),
+            store: store, clock: clock
+        )
+        await controller.devicesObserved(started: [device])
+        #expect(provider.applied == [plays ? .device(id: "chosen") : .system])
+    }
+
     @Test("Without the driver, silence is refused with what to do")
     func needsDriver() async throws {
         provider.support.withLock { $0 = .init(needsDriver: true) }
