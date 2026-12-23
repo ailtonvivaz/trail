@@ -54683,19 +54683,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agents get the change when you apply it, in clients that reload tools (Claude Code); others on their next session. The CLI always has every command."
+            "value" : "Agents start with these toolsets and can turn on others for their own session. Your changes reach open sessions in clients that reload tools (Claude Code), and the next session in others. The CLI always has every command."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os agentes recebem a mudança ao aplicar, nos clientes que recarregam as ferramentas (Claude Code); nos outros, na próxima sessão. A CLI sempre tem todos os comandos."
+            "value" : "Os agentes começam com estes toolsets e podem ativar outros para a própria sessão. Nos clientes que recarregam as ferramentas (Claude Code), a mudança vale nas sessões abertas; nos outros, a partir da próxima sessão. A CLI sempre tem todos os comandos."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "应用更改后，支持重新载入工具的客户端（Claude Code）中的智能体会立即获得更改，其他客户端在下次会话时获得。CLI始终包含所有命令。"
+            "value" : "智能体启动时使用这些Toolset，并可为自己的会话打开其他Toolset。在支持重新载入工具的客户端（Claude Code）中，更改会在已打开的会话中生效；在其他客户端中，更改会在下次会话时生效。CLI始终包含所有命令。"
           }
         }
       }
