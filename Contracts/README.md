@@ -459,7 +459,7 @@ Protocol:
 
 ## Compatibility with Trail Remote
 
-The Mac and Trail Remote update on different days, so the newer side adapts to the older one. This covers what the
+The Mac and Trail Remote update on different days, so the Mac keeps speaking to an older app. This covers what the
 remote listener reaches (`RemoteRequestSecurityPolicy`): its operations, WebSocket channels and topics, and the
 schemas they use. Everything else is used on one Mac only and may change freely.
 
@@ -472,9 +472,10 @@ been available for at least 30 days. Until then the new form lives beside the ol
 | New route, topic or schema | adds |
 | New optional field in a request | adds; a client sends it only to a daemon whose version has it |
 | New field in a response | adds, but it is left out for a connection of an older version: a 0.5 client refuses unknown fields |
+| New field or `enum` value in an observation payload | breaks: one payload serves every subscriber, whatever its version |
 | New value in a response `enum` | adds only if older versions get a value they know; otherwise breaks |
 | Field or value removed or renamed, type changed, request field now required, response field no longer always sent, tighter request limit | breaks |
 | Same shape with another meaning or default | breaks |
 
-Inside an observation payload, `metadata.protocolVersion` is the daemon's own version, because one payload serves every
-subscriber. The connection's version is the one in `observe.welcome`.
+Because an observation payload is shared, its `metadata.protocolVersion` is the daemon's own version. The connection's
+version is the one in `observe.welcome`.
