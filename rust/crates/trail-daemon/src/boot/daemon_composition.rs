@@ -519,9 +519,9 @@ impl PlatformSetupNetworkMonitoring for SystemNetworkMonitor {
 
 /// The encoder of the Emulator's mirror and recordings.
 fn h264_encoder_factory() -> Arc<dyn H264EncoderFactory> {
-    #[cfg(target_os = "linux")]
-    return Arc::new(trail_h264::LinuxH264EncoderFactory::default());
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(target_os = "linux", windows))]
+    return Arc::new(trail_h264::SystemH264EncoderFactory::default());
+    #[cfg(not(any(target_os = "linux", windows)))]
     return Arc::new(trail_videotoolbox::VideoToolboxH264EncoderFactory);
 }
 

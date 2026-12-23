@@ -27,6 +27,7 @@ pub(crate) struct Bgra<'a> {
 /// Where the chroma goes.
 pub(crate) enum Chroma<'a> {
     /// One plane, Cb and Cr interleaved.
+    #[cfg_attr(windows, allow(dead_code))]
     Interleaved { plane: &'a mut [u8], stride: usize },
     /// Two planes with the same stride.
     Planar { cb: &'a mut [u8], cr: &'a mut [u8], stride: usize },

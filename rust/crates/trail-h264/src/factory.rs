@@ -1,6 +1,8 @@
 //! Which encoder this computer uses.
 
+#[cfg(target_os = "linux")]
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use trail_android_stream::{H264Encoder, H264EncoderConfiguration, H264EncoderFactory};
@@ -8,12 +10,14 @@ use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
 
 use crate::open_h264::OpenH264Engine;
+#[cfg(target_os = "linux")]
 use crate::vaapi::VaapiEngine;
 use crate::worker::{LOG, ThreadedEncoder, invalid_configuration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum H264Backend {
     /// The GPU's encoder.
+    #[cfg(target_os = "linux")]
     Vaapi,
     /// Cisco's encoder on the processor.
     OpenH264,
@@ -22,20 +26,22 @@ pub enum H264Backend {
 impl H264Backend {
     pub fn name(self) -> &'static str {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Vaapi => "vaapi",
             Self::OpenH264 => "openh264",
         }
     }
 }
 
-/// The GPU first. Once it could not open or lost a frame, this factory stays on the processor: a
-/// stream that restarts after a failure does not meet the same one again.
+/// The GPU first, where this crate drives one. Once it could not open or lost a frame, this factory
+/// stays on the processor: a stream that restarts after a failure does not meet the same one again.
 #[derive(Debug, Clone, Default)]
-pub struct LinuxH264EncoderFactory {
+pub struct SystemH264EncoderFactory {
+    #[cfg(target_os = "linux")]
     without_gpu: Arc<AtomicBool>,
 }
 
-impl LinuxH264EncoderFactory {
+impl SystemH264EncoderFactory {
     /// An encoder of exactly this kind, without a fallback.
     pub fn make_encoder_with(
         &self,
@@ -61,6 +67,7 @@ impl LinuxH264EncoderFactory {
         };
         let configuration = *configuration;
         let encoder = match backend {
+            #[cfg(target_os = "linux")]
             H264Backend::Vaapi => {
                 let without_gpu = self.without_gpu.clone();
                 ThreadedEncoder::start(
@@ -82,13 +89,14 @@ impl LinuxH264EncoderFactory {
     }
 }
 
-impl H264EncoderFactory for LinuxH264EncoderFactory {
+impl H264EncoderFactory for SystemH264EncoderFactory {
     fn make_encoder(
         &self,
         width: i64,
         height: i64,
         configuration: &H264EncoderConfiguration,
     ) -> TrailResult<Box<dyn H264Encoder>> {
+        #[cfg(target_os = "linux")]
         if !self.without_gpu.load(Ordering::Relaxed) {
             match self.make_encoder_with(H264Backend::Vaapi, width, height, configuration) {
                 Ok(encoder) => return Ok(encoder),
