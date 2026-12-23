@@ -8,6 +8,7 @@ mod pcm;
 mod playback;
 mod signals;
 mod signature;
+mod sound_queue;
 mod speech;
 
 pub(crate) use capture::*;
@@ -18,4 +19,5 @@ pub use pcm::{MicrophonePcmRenderer, PcmBuffer, PcmFile};
 pub(crate) use playback::*;
 pub(crate) use signals::*;
 pub(crate) use signature::*;
+pub(crate) use sound_queue::*;
 pub(crate) use speech::*;

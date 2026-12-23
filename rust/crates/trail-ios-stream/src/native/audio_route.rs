@@ -20,6 +20,7 @@ use super::message;
 use crate::audio_route::{IosSimulatorAudioPort, IosSimulatorAudioState, RouteCompletion, SelectionChanged};
 
 const INPUT_SCOPE: usize = 1;
+const OUTPUT_SCOPE: usize = 2;
 
 fn unavailable() -> TrailError {
     TrailError::new(
@@ -55,6 +56,56 @@ impl CoreSimulatorAudioPort {
                 resolve_simulator_device(udid, &frameworks.toolchain, true, TrailErrorCode::CapabilityUnavailable)?;
             let descriptor = resolve_descriptor(device.as_object())?;
             Ok(Self { descriptor, observers: Mutex::default(), _frameworks: frameworks })
+        })
+    }
+
+    /// Sends one of the guest's scopes to the host device `uid`; `failed` is what a refusal says.
+    fn route(
+        &self,
+        scope: usize,
+        failed: &'static str,
+        uid: &str,
+        queue: &DispatchQueue,
+        completion: RouteCompletion,
+    ) -> TrailResult<()> {
+        pooled(|| {
+            let completion = Mutex::new(Some(completion));
+            let handler = RcBlock::with_encoding::<_, _, _, ObjectBlock<NSError>>(move |error: *mut NSError| {
+                let Some(completion) = completion.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+                    return;
+                };
+                // SAFETY: the service lends the error, or nil, for the call.
+                completion(match unsafe { error.as_ref() } {
+                    Some(error) => Err(TrailError::new(TrailErrorCode::DeviceNotReady, failed)
+                        .retryable(true)
+                        .detail("status", error.code().to_string())),
+                    None => Ok(()),
+                });
+            });
+            let send = message::message_send().ok_or_else(unavailable)?;
+            // SAFETY: the signature was checked against the protocol: an unsigned scope, two
+            // objects and a block.
+            let send: unsafe extern "C-unwind" fn(
+                *const AnyObject,
+                Sel,
+                usize,
+                *const NSString,
+                *const DispatchQueue,
+                *const c_void,
+            ) = unsafe { std::mem::transmute(send) };
+            let uid = NSString::from_str(uid);
+            // SAFETY: every argument is live; the service copies the block and retains the queue.
+            unsafe {
+                send(
+                    &*self.descriptor,
+                    route_selector(),
+                    scope,
+                    &*uid,
+                    queue,
+                    RcBlock::as_ptr(&handler).cast_const().cast(),
+                );
+            }
+            Ok(())
         })
     }
 
@@ -181,48 +232,13 @@ impl IosSimulatorAudioPort for CoreSimulatorAudioPort {
     }
 
     fn route_input(&self, uid: &str, queue: &DispatchQueue, completion: RouteCompletion) -> TrailResult<()> {
-        pooled(|| {
-            let completion = Mutex::new(Some(completion));
-            let handler = RcBlock::with_encoding::<_, _, _, ObjectBlock<NSError>>(move |error: *mut NSError| {
-                let Some(completion) = completion.lock().unwrap_or_else(PoisonError::into_inner).take() else {
-                    return;
-                };
-                // SAFETY: the service lends the error, or nil, for the call.
-                completion(match unsafe { error.as_ref() } {
-                    Some(error) => Err(TrailError::new(
-                        TrailErrorCode::DeviceNotReady,
-                        "The simulator could not switch audio inputs. Check the input on the Mac and try again.",
-                    )
-                    .retryable(true)
-                    .detail("status", error.code().to_string())),
-                    None => Ok(()),
-                });
-            });
-            let send = message::message_send().ok_or_else(unavailable)?;
-            // SAFETY: the signature was checked against the protocol: an unsigned scope, two
-            // objects and a block.
-            let send: unsafe extern "C-unwind" fn(
-                *const AnyObject,
-                Sel,
-                usize,
-                *const NSString,
-                *const DispatchQueue,
-                *const c_void,
-            ) = unsafe { std::mem::transmute(send) };
-            let uid = NSString::from_str(uid);
-            // SAFETY: every argument is live; the service copies the block and retains the queue.
-            unsafe {
-                send(
-                    &*self.descriptor,
-                    route_selector(),
-                    INPUT_SCOPE,
-                    &*uid,
-                    queue,
-                    RcBlock::as_ptr(&handler).cast_const().cast(),
-                );
-            }
-            Ok(())
-        })
+        const FAILED: &str = "The simulator could not switch audio inputs. Check the input on the Mac and try again.";
+        self.route(INPUT_SCOPE, FAILED, uid, queue, completion)
+    }
+
+    fn route_output(&self, uid: &str, queue: &DispatchQueue, completion: RouteCompletion) -> TrailResult<()> {
+        const FAILED: &str = "The simulator could not switch sound outputs. Check the output on the Mac and try again.";
+        self.route(OUTPUT_SCOPE, FAILED, uid, queue, completion)
     }
 }
 

@@ -13,7 +13,8 @@ use trail_android_device::{
     AndroidDeviceAdapter, AndroidDeviceAdapterParts, AndroidDeviceRunnerSetup, AnotherTrailUsesAdb,
 };
 use trail_android_emulator::{
-    AndroidEmulatorAdapter, AndroidEmulatorAdapterHost, AndroidEmulatorConfiguration, AndroidFoldArtSources,
+    AndroidEmulatorAdapter, AndroidEmulatorAdapterHost, AndroidEmulatorConfiguration, AndroidEmulatorLaunching,
+    AndroidFoldArtSources,
 };
 use trail_android_setup::{AndroidPlatformSetupProvider, system_free_disk_bytes};
 use trail_android_stream::H264EncoderFactory;
@@ -253,6 +254,8 @@ impl DaemonComposition {
         #[cfg(target_os = "macos")]
         {
             application.system_audio = ios_platform::system_audio();
+            application.sound_outputs =
+                ios_platform::sound_outputs(&sound_owner(data_directory), ios.is_some(), clock.clone());
             application.capture_media_codec = Some(ios_platform::capture_media_codec(data_directory));
         }
         #[cfg(target_os = "macos")]
@@ -483,6 +486,7 @@ fn platforms(
         clock: clock.clone(),
         encoder_factory: h264_encoder_factory(),
         sounds: recording_sounds(),
+        emulator_launcher: emulator_launcher(&configuration.data_directory),
         ..AndroidEmulatorAdapterHost::default()
     });
     Ok(Platforms {
@@ -513,6 +517,24 @@ fn h264_encoder_factory() -> Arc<dyn H264EncoderFactory> {
     return Arc::new(trail_h264::LinuxH264EncoderFactory::default());
     #[cfg(not(target_os = "linux"))]
     return Arc::new(trail_videotoolbox::VideoToolboxH264EncoderFactory);
+}
+
+/// Trail plays the sound of the Emulators it starts, where the person chose; only this daemon's own.
+#[cfg(target_os = "macos")]
+fn sound_owner(data_directory: &Path) -> String {
+    data_directory.to_string_lossy().into_owned()
+}
+
+#[cfg(target_os = "macos")]
+fn emulator_launcher(data_directory: &Path) -> Option<Arc<dyn AndroidEmulatorLaunching>> {
+    let launcher = trail_android_emulator::LocalAndroidEmulatorLauncher::default();
+    Some(Arc::new(launcher.with_sound_owner(sound_owner(data_directory))))
+}
+
+/// Nothing else plays an Emulator's sound on this host.
+#[cfg(not(target_os = "macos"))]
+fn emulator_launcher(_data_directory: &Path) -> Option<Arc<dyn AndroidEmulatorLaunching>> {
+    None
 }
 
 /// Writes the sound of recordings, with the encoder the system has.

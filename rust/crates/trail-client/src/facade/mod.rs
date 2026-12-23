@@ -28,6 +28,7 @@ mod remote_access;
 mod scenario;
 mod screen_reader;
 mod simulator_profile;
+mod sound_output;
 mod toolsets;
 
 pub use client::InputOptions;

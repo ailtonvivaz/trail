@@ -220,6 +220,7 @@ impl DaemonApplication {
             }
         }
         self.microphone.controller.republish();
+        self.sound_outputs.controller.host_changed().await;
         let report = self.microphone_driver_report(driver, status).await;
         log_phase("report");
         Ok(report)

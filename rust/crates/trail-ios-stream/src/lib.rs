@@ -10,6 +10,7 @@ mod audio_route;
 mod display_probe;
 mod native;
 mod screenshot_provider;
+mod sound_route;
 mod stream;
 #[cfg(test)]
 mod test_support;
@@ -19,5 +20,6 @@ pub use audio::*;
 pub use audio_route::*;
 pub use display_probe::*;
 pub use screenshot_provider::*;
+pub use sound_route::*;
 pub use stream::*;
 pub use video::*;

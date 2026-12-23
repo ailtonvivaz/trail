@@ -1,21 +1,29 @@
 //! Core Audio object properties. Reading them never touches audio, so it never asks for
 //! microphone access.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr::NonNull;
 
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
 use objc2_core_audio::{
-    AudioObjectAddPropertyListenerBlock, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
-    AudioObjectPropertyAddress, AudioObjectRemovePropertyListenerBlock, kAudioDevicePropertyDeviceUID,
-    kAudioDevicePropertyStreams, kAudioHardwareBadDeviceError, kAudioHardwareBadPropertySizeError,
-    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
+    AudioObjectAddPropertyListenerBlock, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize,
+    AudioObjectHasProperty, AudioObjectID, AudioObjectPropertyAddress, AudioObjectRemovePropertyListenerBlock,
+    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType,
+    kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE, kAudioHardwareBadDeviceError,
+    kAudioHardwareBadPropertySizeError, kAudioHardwarePropertyDefaultInputDevice,
+    kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices,
     kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain, kAudioObjectPropertyName,
-    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput, kAudioObjectSystemObject, kAudioObjectUnknown,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput, kAudioObjectPropertyScopeOutput,
+    kAudioObjectSystemObject, kAudioObjectUnknown,
 };
 use objc2_core_foundation::{CFRetained, CFString};
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
+use trail_ios_toolchain::native::pooled;
 use trail_logging::LogValue;
 
 use crate::LOG;
@@ -41,6 +49,14 @@ pub(crate) const fn input_address(selector: u32) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress {
         mSelector: selector,
         mScope: kAudioObjectPropertyScopeInput,
+        mElement: kAudioObjectPropertyElementMain,
+    }
+}
+
+const fn output_address(selector: u32) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeOutput,
         mElement: kAudioObjectPropertyElementMain,
     }
 }
@@ -157,12 +173,73 @@ pub(crate) fn audio_devices() -> Vec<u32> {
 }
 
 pub(crate) fn default_input_device() -> Result<Option<u32>, i32> {
-    let device = property_u32(SYSTEM_OBJECT, address(kAudioHardwarePropertyDefaultInputDevice))?;
+    default_device(kAudioHardwarePropertyDefaultInputDevice)
+}
+
+pub(crate) fn default_output_device() -> Result<Option<u32>, i32> {
+    default_device(kAudioHardwarePropertyDefaultOutputDevice)
+}
+
+fn default_device(selector: u32) -> Result<Option<u32>, i32> {
+    let device = property_u32(SYSTEM_OBJECT, address(selector))?;
     Ok((device != UNKNOWN_OBJECT).then_some(device))
 }
 
 pub(crate) fn has_input(device: u32) -> bool {
     property_size(device, input_address(kAudioDevicePropertyStreams)).is_ok_and(|size| size > 0)
+}
+
+pub(crate) fn has_output(device: u32) -> bool {
+    property_size(device, output_address(kAudioDevicePropertyStreams)).is_ok_and(|size| size > 0)
+}
+
+pub(crate) fn is_bluetooth(device: u32) -> bool {
+    property_u32(device, address(kAudioDevicePropertyTransportType)).is_ok_and(|transport| {
+        transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    })
+}
+
+pub(crate) fn has_property(object: AudioObjectID, selector: u32) -> bool {
+    let mut address = address(selector);
+    // SAFETY: the address lives through the call.
+    unsafe { AudioObjectHasProperty(object, NonNull::from(&mut address)) }
+}
+
+/// A property that is a list of dictionaries of numbers.
+pub(crate) fn property_numbers(object: AudioObjectID, selector: u32) -> Result<Vec<HashMap<String, f64>>, i32> {
+    let mut address = address(selector);
+    let mut value: *mut AnyObject = std::ptr::null_mut();
+    let mut size = size_of::<*mut AnyObject>() as u32;
+    // SAFETY: the property is one Core Foundation reference, written into a pointer of `size` bytes.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&mut address),
+            0,
+            std::ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut value).cast(),
+        )
+    };
+    check(status)?;
+    pooled(|| {
+        // SAFETY: a successful read hands the caller one reference to release, and a property list
+        // is bridged to its Foundation class.
+        let list = unsafe { Retained::from_raw(value) }.ok_or(BAD_SIZE_STATUS)?;
+        let list = list.downcast_ref::<NSArray>().ok_or(BAD_SIZE_STATUS)?;
+        Ok(list.iter().filter_map(|entry| numbers(entry.downcast_ref::<NSDictionary>()?)).collect())
+    })
+}
+
+/// `None` when a key is not a string or a value is not a number.
+fn numbers(entry: &NSDictionary) -> Option<HashMap<String, f64>> {
+    let keys = entry.allKeys();
+    keys.iter()
+        .map(|key| {
+            let value = entry.objectForKey(&key)?;
+            Some((key.downcast_ref::<NSString>()?.to_string(), value.downcast_ref::<NSNumber>()?.as_f64()))
+        })
+        .collect()
 }
 
 pub(crate) fn device_uid(device: u32) -> Option<String> {

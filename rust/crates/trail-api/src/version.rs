@@ -13,7 +13,7 @@ pub struct ProtocolVersion {
 
 impl ProtocolVersion {
     /// The version these types describe: `info.version` of the OpenAPI contract.
-    pub const CURRENT: Self = Self { major: 0, minor: 5 };
+    pub const CURRENT: Self = Self { major: 0, minor: 6 };
 }
 
 impl fmt::Display for ProtocolVersion {

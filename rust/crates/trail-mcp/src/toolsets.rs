@@ -74,7 +74,7 @@ impl TrailToolset {
             Self::Inspector => "accessibility tree, app data, deep links, clipboard",
             Self::ScreenReader => "screen reader: read and drive VoiceOver/TalkBack",
             Self::LocationCamera => {
-                "simulated location, place search, trips, saved places, camera and microphone sources"
+                "simulated location, place search, trips, saved places, camera and microphone sources, sound output"
             }
             Self::Network => "proxy, traffic, flows, network conditions, network sharing, React Native",
             Self::Logs => "app logs, crashes, performance, waits for state changes",
@@ -196,6 +196,8 @@ impl TrailToolset {
                 "confirm_camera_active",
                 "get_microphone",
                 "set_microphone",
+                "get_sound_output",
+                "set_sound_output",
                 "list_microphone_presets",
                 "save_microphone_preset",
                 "delete_microphone_preset",

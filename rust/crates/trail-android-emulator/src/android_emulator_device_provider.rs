@@ -100,6 +100,8 @@ pub struct AndroidEmulatorAdapterHost {
     pub encoder_factory: Arc<dyn H264EncoderFactory>,
     /// Writes the sound of a recording; a host without it says the sound could not be captured.
     pub sounds: Arc<dyn ScreenVideoSoundFiles>,
+    /// Starts the Emulators; by default each one plays its own sound.
+    pub emulator_launcher: Option<Arc<dyn AndroidEmulatorLaunching>>,
     pub clock: SharedClock,
 }
 
@@ -113,6 +115,7 @@ impl Default for AndroidEmulatorAdapterHost {
             device_changes: None,
             encoder_factory: Arc::new(UnavailableH264EncoderFactory),
             sounds: Arc::new(UnavailableScreenVideoSoundFiles),
+            emulator_launcher: None,
             clock: ContinuousRuntimeClock::shared(),
         }
     }
@@ -303,6 +306,7 @@ impl AndroidEmulatorAdapter {
         parts.device_changes = host.device_changes;
         parts.encoder_factory = host.encoder_factory;
         parts.sounds = host.sounds;
+        parts.emulator_launcher = host.emulator_launcher;
         Self::from_parts(parts)
     }
 

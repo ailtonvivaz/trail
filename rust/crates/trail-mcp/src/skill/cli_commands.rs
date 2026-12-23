@@ -143,6 +143,8 @@ pub const CLI_COMMANDS: &[(&str, &str)] = &[
     ("connect_react_native", "trail rn"),
     ("get_microphone", "trail microphone get"),
     ("set_microphone", "trail microphone set <source>"),
+    ("get_sound_output", "trail sound"),
+    ("set_sound_output", "trail sound mute|unmute"),
     ("list_microphone_presets", "trail microphone presets list --app <app>"),
     ("save_microphone_preset", "trail microphone presets save <source> --app <app> --name <name>"),
     ("delete_microphone_preset", "trail microphone presets delete <id> --app <app> --confirm"),

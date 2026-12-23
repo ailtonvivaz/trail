@@ -282,6 +282,11 @@ pub trait TrailMcpClient: Send + Sync {
         unavailable_observation()
     }
 
+    /// Where one device plays on the Mac (`soundOutput` topic).
+    fn observe_sound_output(&self, _device_id: &str) -> Observations<api::SoundOutputState> {
+        unavailable_observation()
+    }
+
     fn observe_location_trip(&self, _device_id: &str) -> Observations<api::LocationTripStatusResponse> {
         unavailable_observation()
     }
@@ -1207,6 +1212,18 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
+    async fn sound_output(&self, _device_id: &str) -> TrailClientResult<SoundOutputState> {
+        Err(unavailable())
+    }
+
+    async fn change_sound_output(
+        &self,
+        _change: &SoundOutputChange,
+        _device_id: &str,
+    ) -> TrailClientResult<SoundOutputState> {
+        Err(unavailable())
+    }
+
     async fn describe_camera(&self, _device_id: &str) -> TrailClientResult<CameraDescriptionResult> {
         Err(unavailable())
     }
@@ -1615,6 +1632,10 @@ impl TrailMcpClient for TrailClient {
 
     fn observe_microphone(&self, device_id: &str) -> Observations<api::MicrophoneState> {
         self.observe(TrailObservationTopic::microphone(device_id)).boxed()
+    }
+
+    fn observe_sound_output(&self, device_id: &str) -> Observations<api::SoundOutputState> {
+        self.observe(TrailObservationTopic::sound_output(device_id)).boxed()
     }
 
     fn observe_location_trip(&self, device_id: &str) -> Observations<api::LocationTripStatusResponse> {
@@ -2571,6 +2592,18 @@ impl TrailMcpClient for TrailClient {
         device_id: &str,
     ) -> TrailClientResult<MicrophoneState> {
         TrailClient::set_microphone(self, selection, device_id).await
+    }
+
+    async fn sound_output(&self, device_id: &str) -> TrailClientResult<SoundOutputState> {
+        TrailClient::sound_output(self, device_id).await
+    }
+
+    async fn change_sound_output(
+        &self,
+        change: &SoundOutputChange,
+        device_id: &str,
+    ) -> TrailClientResult<SoundOutputState> {
+        TrailClient::change_sound_output(self, change, device_id).await
     }
 
     async fn describe_camera(&self, device_id: &str) -> TrailClientResult<CameraDescriptionResult> {

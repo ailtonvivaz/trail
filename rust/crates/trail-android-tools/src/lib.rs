@@ -20,6 +20,7 @@ mod permissions;
 mod react_native;
 mod regional;
 mod screen_reader;
+mod sound_output;
 mod text;
 
 pub use accessibility::*;
@@ -37,6 +38,7 @@ pub use performance::*;
 pub use permissions::*;
 pub use regional::*;
 pub use screen_reader::*;
+pub use sound_output::*;
 
 #[cfg(test)]
 mod tests;

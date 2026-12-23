@@ -1739,7 +1739,7 @@ mod tests {
 
     fn post(probed: &Probed, path: &str) -> String {
         format!(
-            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.5\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}",
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.6\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}",
             probed.port, probed.token
         )
     }
@@ -1783,7 +1783,7 @@ mod tests {
         ] {
             let extra = header.map(|value| format!("Trail-Confirm: {value}\r\n")).unwrap_or_default();
             let request = format!(
-                "GET /v0/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.5\r\n{extra}Connection: close\r\n\r\n",
+                "GET /v0/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.6\r\n{extra}Connection: close\r\n\r\n",
                 probed.port, probed.token
             );
             let mut stream = TcpStream::connect(("127.0.0.1", probed.port)).await.unwrap();

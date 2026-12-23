@@ -26,6 +26,7 @@ mod sessions;
 mod settings;
 mod simulation;
 mod simulator_profile;
+mod sound_output;
 mod tools;
 
 use std::collections::HashMap;
@@ -91,6 +92,7 @@ impl OperationTable {
             settings::OPERATIONS,
             simulation::OPERATIONS,
             simulator_profile::OPERATIONS,
+            sound_output::OPERATIONS,
             tools::OPERATIONS,
         ]
         .into_iter()

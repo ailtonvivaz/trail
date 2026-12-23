@@ -14,3 +14,4 @@ pub(crate) mod platform_setup;
 pub(crate) mod scenario_runs;
 pub(crate) mod session_companions;
 pub(crate) mod simulator_profile;
+pub(crate) mod sound_output;

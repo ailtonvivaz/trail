@@ -204,6 +204,13 @@ impl Topic<api::MicrophoneDriverState> {
     }
 }
 
+impl Topic<api::SoundOutputState> {
+    /// The device's sound output now and each change of it, its level included.
+    pub fn sound_output(device_id: &str) -> Self {
+        device("soundOutput", device_id)
+    }
+}
+
 // Camera and Location trip: pushed by their owner in the daemon at each change it makes.
 
 impl Reading<api::CameraRuntimeHealthResponse> {

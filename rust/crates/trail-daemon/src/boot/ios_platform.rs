@@ -4,10 +4,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use trail_android_tools::{AndroidEmulatorToolsProvider, MicrophoneRenderer};
-use trail_base::{DeviceNamespace, EventStream, TrailResult};
+use trail_android_tools::{
+    AndroidEmulatorSoundOutputProvider, AndroidEmulatorToolsProvider, MicrophoneRenderer, SoundPlaying,
+};
+use trail_base::{DeviceNamespace, EventStream, SharedClock, TrailResult};
 use trail_daemon_application::{
-    DaemonApplicationConfiguration, DaemonMicrophoneDriverControlling, HostCameraDeviceChanges,
+    DaemonApplicationConfiguration, DaemonMicrophoneDriverControlling, DaemonSoundOutputs, HostCameraDeviceChanges,
+    SoundOutputProviders,
 };
 use trail_daemon_services::{CaptureMediaCodec, DaemonSimulatorProfileStore};
 use trail_device::{
@@ -19,7 +22,8 @@ use trail_ios_hooks::{
     CameraHostCatalog, IosHooksLibraryBuilder, IosSimulatorHooksCoordinator, SystemHostCameraInventory,
 };
 use trail_ios_microphone::{
-    IosSimulatorMicrophoneProvider, MacHostMicrophone, MicrophoneAudio, MicrophoneDriverAdapter, TrailMicrophoneDriver,
+    HostSoundPlayer, IosSimulatorMicrophoneProvider, IosSimulatorSoundOutputProvider, MacHostMicrophone,
+    MacHostSoundOutputs, MicrophoneAudio, MicrophoneDriverAdapter, TrailMicrophoneDriver,
 };
 use trail_ios_profile::{SimulatorFeatureGate, SimulatorSlimEnvironment};
 use trail_ios_setup::IosPlatformSetupProvider;
@@ -30,7 +34,7 @@ use trail_ios_toolchain::{
     IosSimulatorConfiguration, IosSimulatorToolchainResolver, SharedCommandExecutor, SubprocessCommandExecutor,
 };
 use trail_logging::{Area, LogValue, Logger};
-use trail_tools::{HostMicrophone, MicrophoneProvider, MicrophoneSelection};
+use trail_tools::{HostMicrophone, MicrophoneProvider, MicrophoneSelection, SoundOutputProvider};
 
 use super::TrailDaemonConfiguration;
 use super::daemon_composition::recording_sounds;
@@ -171,6 +175,42 @@ pub(super) struct MacMicrophoneRenderer;
 impl MicrophoneRenderer for MacMicrophoneRenderer {
     async fn render(&self, selection: &MicrophoneSelection) -> TrailResult<Vec<u8>> {
         MicrophoneAudio::prepare(selection).await
+    }
+}
+
+struct MacSoundPlayer(HostSoundPlayer);
+
+impl SoundPlaying for MacSoundPlayer {
+    fn play(&self, pcm: &[u8]) {
+        self.0.play(pcm);
+    }
+
+    fn stop(&self) {
+        self.0.stop();
+    }
+}
+
+/// Where the simulators and the Emulators this daemon starts, as `owner`, play on the Mac.
+pub(super) fn sound_outputs(owner: &str, has_simulators: bool, clock: SharedClock) -> DaemonSoundOutputs {
+    let emulators: Arc<dyn SoundOutputProvider> = Arc::new(AndroidEmulatorSoundOutputProvider::new(
+        owner,
+        Box::new(|process_id, entry| {
+            i32::try_from(process_id)
+                .is_ok_and(|pid| trail_ios_toolchain::native::process_environment_contains(pid, entry))
+        }),
+        Box::new(|output| Arc::new(MacSoundPlayer(HostSoundPlayer::new(output.map(str::to_owned))))),
+        clock.clone(),
+    ));
+    let simulators = has_simulators.then(|| -> (DeviceNamespace, Arc<dyn SoundOutputProvider>) {
+        (DeviceNamespace::IosSimulator, Arc::new(IosSimulatorSoundOutputProvider::new(clock)))
+    });
+    let excluded =
+        [TrailMicrophoneDriver::DEVICE_UID, TrailMicrophoneDriver::FEED_UID, TrailMicrophoneDriver::SILENT_UID];
+    DaemonSoundOutputs {
+        provider: Arc::new(SoundOutputProviders::new(
+            simulators.into_iter().chain([(DeviceNamespace::AndroidEmulator, emulators)]),
+        )),
+        host: Arc::new(MacHostSoundOutputs::excluding(excluded.map(str::to_owned))),
     }
 }
 

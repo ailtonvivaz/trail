@@ -13,7 +13,7 @@ pub struct TrailProtocolVersion {
 }
 
 impl TrailProtocolVersion {
-    pub const CURRENT: Self = Self { major: 0, minor: 5 };
+    pub const CURRENT: Self = Self { major: 0, minor: 6 };
 }
 
 impl std::fmt::Display for TrailProtocolVersion {

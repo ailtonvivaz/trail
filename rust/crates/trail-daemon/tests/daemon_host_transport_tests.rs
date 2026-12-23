@@ -143,7 +143,7 @@ async fn send(port: u16, request: String) -> HttpResponse {
 
 fn request(daemon: &RunningDaemon, method: &str, path: &str, extra: &[(&str, &str)]) -> String {
     let mut text = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.5\r\nConnection: close\r\n",
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.6\r\nConnection: close\r\n",
         daemon.port, daemon.token
     );
     for (name, value) in extra {
@@ -169,14 +169,14 @@ async fn health_answers_ready_with_the_boot_and_no_adapter() {
     let response = send(daemon.port, request(&daemon, "GET", "/v0/health", &[])).await;
     assert_eq!(response.status_line, "HTTP/1.1 200 OK");
     assert_eq!(response.header("Content-Type"), Some("application/json; charset=utf-8"));
-    assert_eq!(response.header("X-Trail-Protocol-Version"), Some("0.5"));
+    assert_eq!(response.header("X-Trail-Protocol-Version"), Some("0.6"));
     assert_eq!(response.header("Server"), Some("Trail"));
     assert!(response.header("Date").is_some());
     assert!(response.body.starts_with("{\n  \"adapters\" : [\n\n  ],\n  \"daemonBootId\" : \""), "{}", response.body);
     let body = response.json();
     assert_eq!(body["status"], "ready");
     assert_eq!(body["daemonBootId"], BOOT_ID);
-    assert_eq!(body["metadata"]["protocolVersion"], serde_json::json!({"major": 0, "minor": 5}));
+    assert_eq!(body["metadata"]["protocolVersion"], serde_json::json!({"major": 0, "minor": 6}));
     assert!(body["metadata"]["correlationId"].as_str().unwrap().starts_with("corr-"));
     shut_down(daemon).await;
 }
@@ -201,7 +201,7 @@ async fn a_request_outside_the_contract_answers_an_empty_not_found() {
 async fn the_guard_refuses_before_any_handler_runs() {
     let daemon = start().await;
     let unauthenticated = format!(
-        "GET /v0/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Trail-Protocol-Version: 0.5\r\nConnection: close\r\n\r\n",
+        "GET /v0/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Trail-Protocol-Version: 0.6\r\nConnection: close\r\n\r\n",
         daemon.port
     );
     let response = send(daemon.port, unauthenticated).await;
@@ -221,7 +221,7 @@ async fn the_guard_refuses_before_any_handler_runs() {
     let response = send(daemon.port, request(&daemon, "GET", "/v0/health", &[("Origin", "http://example.com")])).await;
     assert_eq!(response.status_line, "HTTP/1.1 403 Forbidden");
 
-    let missing_version = request(&daemon, "GET", "/v0/health", &[]).replace("X-Trail-Protocol-Version: 0.5\r\n", "");
+    let missing_version = request(&daemon, "GET", "/v0/health", &[]).replace("X-Trail-Protocol-Version: 0.6\r\n", "");
     let response = send(daemon.port, missing_version).await;
     assert_eq!(response.status_line, "HTTP/1.1 400 Bad Request");
     assert_eq!(
@@ -230,10 +230,10 @@ async fn the_guard_refuses_before_any_handler_runs() {
     );
 
     let other_version = request(&daemon, "GET", "/v0/health", &[])
-        .replace("X-Trail-Protocol-Version: 0.5", "X-Trail-Protocol-Version: 1.0");
+        .replace("X-Trail-Protocol-Version: 0.6", "X-Trail-Protocol-Version: 1.0");
     let response = send(daemon.port, other_version).await;
     assert_eq!(response.status_line, "HTTP/1.1 426 Upgrade Required");
-    assert_eq!(response.header("X-Trail-Protocol-Version"), Some("0.5"));
+    assert_eq!(response.header("X-Trail-Protocol-Version"), Some("0.6"));
     assert_eq!(response.json()["error"]["code"], "protocol_mismatch");
     shut_down(daemon).await;
 }
@@ -249,7 +249,7 @@ async fn a_major_mismatch_and_a_malformed_protocol_version_use_the_stable_error_
     };
     let mismatch = send(daemon.port, versioned("2.0")).await;
     assert_eq!(mismatch.status_line, "HTTP/1.1 426 Upgrade Required");
-    assert_eq!(mismatch.header("X-Trail-Protocol-Version"), Some("0.5"));
+    assert_eq!(mismatch.header("X-Trail-Protocol-Version"), Some("0.6"));
     let envelope = mismatch.json();
     assert_eq!(envelope["ok"], false);
     assert_eq!(envelope["error"]["code"], "protocol_mismatch");
@@ -308,7 +308,7 @@ fn web_socket_request(
     let mut request = format!("ws://127.0.0.1:{}{path}", daemon.port).into_client_request().unwrap();
     let headers = request.headers_mut();
     headers.insert("Authorization", format!("Bearer {}", daemon.token).parse().unwrap());
-    headers.insert("X-Trail-Protocol-Version", "0.5".parse().unwrap());
+    headers.insert("X-Trail-Protocol-Version", "0.6".parse().unwrap());
     request
 }
 
@@ -319,7 +319,7 @@ async fn the_observation_channel_welcomes_answers_and_ends_on_a_protocol_error()
     let (mut socket, response) =
         tokio_tungstenite::client_async(web_socket_request(&daemon, "/v0/observations"), stream).await.unwrap();
     assert_eq!(response.status(), 101);
-    assert_eq!(response.headers()["X-Trail-Protocol-Version"], "0.5");
+    assert_eq!(response.headers()["X-Trail-Protocol-Version"], "0.6");
     assert!(response.headers().get("Server").is_none());
 
     let welcome = next_json(&mut socket, "welcome").await;
@@ -333,7 +333,7 @@ async fn the_observation_channel_welcomes_answers_and_ends_on_a_protocol_error()
         welcome,
         serde_json::json!({
             "type": "observe.welcome",
-            "version": {"major": 0, "minor": 5},
+            "version": {"major": 0, "minor": 6},
             "daemonBootId": BOOT_ID,
             "topics": topics,
             "limits": {"maximumSubscriptions": 64, "maximumMessageBytes": 1_048_576, "maximumServerMessageBytes": 16_777_216},
@@ -369,7 +369,7 @@ async fn the_observation_channel_welcomes_answers_and_ends_on_a_protocol_error()
 
 fn upgrade_request(daemon: &RunningDaemon, path: &str, extra: &[(&str, &str)]) -> String {
     let mut text = format!(
-        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.5\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {KEY}\r\nSec-WebSocket-Version: 13\r\n",
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.6\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {KEY}\r\nSec-WebSocket-Version: 13\r\n",
         daemon.port, daemon.token
     );
     for (name, value) in extra {
@@ -453,7 +453,7 @@ fn close_payload(code: u16) -> Vec<u8> {
 #[tokio::test]
 async fn a_declined_upgrade_answers_400_and_closes() {
     let daemon = start().await;
-    let other_version = upgrade_request(&daemon, "/v0/observations", &[]).replace("Version: 0.5", "Version: 0.2");
+    let other_version = upgrade_request(&daemon, "/v0/observations", &[]).replace("Version: 0.6", "Version: 0.2");
     let declined = [
         upgrade_request(&daemon, "/v0/observations", &[])
             .replace(&format!("Authorization: Bearer {}\r\n", daemon.token), ""),
@@ -638,7 +638,7 @@ async fn a_session_hold_acquires_over_a_socket_and_its_lease_ends_with_the_conne
     let (mut socket, response) =
         tokio_tungstenite::client_async(web_socket_request(&daemon, "/v0/session-holds"), stream).await.unwrap();
     assert_eq!(response.status(), 101);
-    assert_eq!(response.headers()["X-Trail-Protocol-Version"], "0.5");
+    assert_eq!(response.headers()["X-Trail-Protocol-Version"], "0.6");
     let acquire = serde_json::json!({
         "type": "session.acquire",
         "requestId": "request-acquire",

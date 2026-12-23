@@ -23,6 +23,7 @@ mod screen;
 mod screen_streams;
 mod shutdown;
 mod signals;
+mod sound_output;
 mod tools;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -79,9 +80,11 @@ use crate::features::platform_setup::PlatformSetup;
 use crate::features::scenario_runs::ScenarioRuns;
 use crate::features::session_companions::SessionCompanions;
 use crate::features::simulator_profile::DaemonSimulatorProfileController;
+use crate::features::sound_output::SoundOutputs;
 use crate::{
-    DaemonCameraController, DaemonFeature, DaemonMicrophoneDriverControlling, DeviceDriverDirectory, DeviceOccupants,
-    PlatformSetupDiskSpace, PlatformSetupNetworkMonitoring, PlatformSetupService, PlatformSetupServiceConfiguration,
+    DaemonCameraController, DaemonFeature, DaemonMicrophoneDriverControlling, DaemonSoundOutputs,
+    DeviceDriverDirectory, DeviceOccupants, PlatformSetupDiskSpace, PlatformSetupNetworkMonitoring,
+    PlatformSetupService, PlatformSetupServiceConfiguration,
 };
 pub use camera::HostCameraDeviceChanges;
 use camera::HostCameraGrants;
@@ -210,6 +213,8 @@ pub struct DaemonApplicationConfiguration {
     pub microphone_provider: Option<Arc<dyn MicrophoneProvider>>,
     /// The host's Trail Microphone driver; `None` on a host without it.
     pub microphone_driver: Option<Arc<dyn DaemonMicrophoneDriverControlling>>,
+    /// Routes and measures what the devices play on the host; by default their sound stays as it is.
+    pub sound_outputs: DaemonSoundOutputs,
     /// How Trail runs iOS Simulators; by default a host with no profile store.
     pub simulator_profile_store: Arc<dyn SimulatorProfileConfiguring>,
     /// The platform that applies a profile; `None` on a host without iOS Simulators.
@@ -250,6 +255,7 @@ impl DaemonApplicationConfiguration {
             host_camera_devices: None,
             microphone_provider: None,
             microphone_driver: None,
+            sound_outputs: DaemonSoundOutputs::default(),
             simulator_profile_store: Arc::new(StaticSimulatorProfileConfiguration::default()),
             simulator_profile_operations: None,
             platform_setup_providers: Vec::new(),
@@ -282,6 +288,7 @@ pub struct DaemonApplication {
     captures: Arc<Captures>,
     camera: Arc<DaemonCameraController>,
     microphone: MicrophoneParts,
+    sound_outputs: Arc<SoundOutputs>,
     scenario_runs: Arc<ScenarioRuns>,
     simulator_profile: DaemonSimulatorProfileController,
     platform_setup: PlatformSetupService,
@@ -341,6 +348,7 @@ impl DaemonApplication {
             host_camera_devices,
             microphone_provider,
             microphone_driver,
+            sound_outputs,
             simulator_profile_store,
             simulator_profile_operations,
             platform_setup_providers,
@@ -386,6 +394,9 @@ impl DaemonApplication {
             microphone_driver,
         );
         features.push(Arc::new(Microphone(microphone.sessions.clone())));
+        let sound_outputs =
+            Arc::new(SoundOutputs::new(runtime.clone(), sound_outputs, &product_data_directory, stream_clock.clone()));
+        features.push(sound_outputs.clone());
         let scenario_runs = Arc::new(ScenarioRuns::new(runtime.clone(), stream_clock.clone(), &product_data_directory));
         features.push(scenario_runs.clone());
         let simulator_profile = DaemonSimulatorProfileController::new(
@@ -421,6 +432,7 @@ impl DaemonApplication {
             captures,
             camera,
             microphone,
+            sound_outputs,
             scenario_runs,
             simulator_profile,
             platform_setup,
@@ -610,6 +622,7 @@ impl DaemonApplication {
         // Shutdown, or another caller, may have come first while the observation opened.
         if current.is_none() && self.lifecycle_phase() == DaemonLifecyclePhase::Accepting {
             *current = Some(follow);
+            self.sound_outputs.start_following();
         } else {
             LOG.debug(
                 "Device follow not needed any more",

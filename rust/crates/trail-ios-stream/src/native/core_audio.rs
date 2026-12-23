@@ -18,8 +18,8 @@ use objc2_core_audio::{
     kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceIsStackedKey, kAudioAggregateDeviceNameKey,
     kAudioAggregateDeviceTapAutoStartKey, kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey,
     kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal,
-    kAudioObjectSystemObject, kAudioProcessPropertyPID, kAudioSubTapDriftCompensationKey, kAudioSubTapUIDKey,
-    kAudioTapPropertyDescription, kAudioTapPropertyFormat,
+    kAudioObjectSystemObject, kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyPID,
+    kAudioSubTapDriftCompensationKey, kAudioSubTapUIDKey, kAudioTapPropertyDescription, kAudioTapPropertyFormat,
 };
 use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp};
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFString, CFType};
@@ -93,6 +93,25 @@ pub fn audio_process_pid(object: u32) -> Option<i32> {
         )
     };
     (read == 0).then_some(pid)
+}
+
+/// Whether the process has its output running. It can be running and quiet.
+pub fn audio_process_is_running_output(object: u32) -> bool {
+    let mut address = address(kAudioProcessPropertyIsRunningOutput);
+    let mut running = 0_u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: the out value has the property's size.
+    let read = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&mut address),
+            0,
+            ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut running).cast(),
+        )
+    };
+    read == 0 && running != 0
 }
 
 /// What a private, unmuted stereo mixdown tap takes.

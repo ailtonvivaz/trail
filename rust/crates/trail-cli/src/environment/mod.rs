@@ -45,12 +45,13 @@ use trail_client_models::{
     ReactNativeStatus, RegionalChangeResult, RegionalChanges, RegionalSettingsResult, SavedDeepLinkCollection,
     SavedDeepLinkDeletion, ScreenCapture, ScreenInfo, ScreenReaderCommandResult, ScreenReaderCursorTarget,
     ScreenReaderReadResult, ScreenReaderStateResult, ScrollRequest, ScrollResult, SessionList, SessionProbeResult,
-    SynchronizationWaitResult, ToolCapabilityReport, TrailActionBatchDetail, TrailActionBatchResult,
-    TrailCaptureSettings, TrailElementAssertion, TrailNetworkSharingChange, TrailNetworkSharingInvitation,
-    TrailNetworkSharingStatus, TrailPlatformSetupJob, TrailPlatformSetupLicenseText, TrailPlatformSetupSnapshot,
-    TrailQuitSettings, TrailRemoteAccessStatus, TrailScenarioRunResult, TrailScenarioRunSelector,
-    TrailScenarioRunStart, TrailScenarioValidation, TrailSimulatorMeasurement, TrailSimulatorProfile,
-    TrailSimulatorProfileCatalog, TrailSimulatorProfileChange, TrailToolset, TrailToolsetSettings,
+    SoundOutputChange, SoundOutputState, SynchronizationWaitResult, ToolCapabilityReport, TrailActionBatchDetail,
+    TrailActionBatchResult, TrailCaptureSettings, TrailElementAssertion, TrailNetworkSharingChange,
+    TrailNetworkSharingInvitation, TrailNetworkSharingStatus, TrailPlatformSetupJob, TrailPlatformSetupLicenseText,
+    TrailPlatformSetupSnapshot, TrailQuitSettings, TrailRemoteAccessStatus, TrailScenarioRunResult,
+    TrailScenarioRunSelector, TrailScenarioRunStart, TrailScenarioValidation, TrailSimulatorMeasurement,
+    TrailSimulatorProfile, TrailSimulatorProfileCatalog, TrailSimulatorProfileChange, TrailToolset,
+    TrailToolsetSettings,
 };
 use uuid::Uuid;
 
@@ -662,6 +663,18 @@ pub trait DaemonEnvironment: Send + Sync {
         _selection: MicrophoneSelection,
     ) -> TrailClientResult<MicrophoneState> {
         Err(unconfigured("No set microphone operation was configured."))
+    }
+
+    async fn sound_output(&self, _device_id: &str) -> TrailClientResult<SoundOutputState> {
+        Err(unconfigured("No sound output read operation was configured."))
+    }
+
+    async fn change_sound_output(
+        &self,
+        _device_id: &str,
+        _change: SoundOutputChange,
+    ) -> TrailClientResult<SoundOutputState> {
+        Err(unconfigured("No sound output change operation was configured."))
     }
 
     async fn microphone_driver(&self) -> TrailClientResult<MicrophoneDriverState> {
@@ -1328,6 +1341,10 @@ pub trait ObservationEnvironment: Send + Sync {
     }
 
     fn microphone_input_level(&self, _input: Option<&str>) -> Events<TrailObserved<api::MicrophoneInputLevel>> {
+        unobserved()
+    }
+
+    fn sound_output(&self, _device_id: &str) -> Events<TrailObserved<api::SoundOutputState>> {
         unobserved()
     }
 

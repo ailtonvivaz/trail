@@ -42,6 +42,8 @@ mod microphone_models;
 pub use microphone_models::*;
 mod microphone_presets;
 pub use microphone_presets::*;
+mod sound_output_models;
+pub use sound_output_models::*;
 mod app_data_models;
 pub use app_data_models::*;
 mod permission_models;

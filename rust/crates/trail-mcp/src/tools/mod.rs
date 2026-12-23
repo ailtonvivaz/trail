@@ -49,6 +49,7 @@ pub(crate) mod screen_reader_tool;
 pub(crate) mod scroll_tool;
 pub(crate) mod setup_tool;
 pub(crate) mod simulator_services_tool;
+pub(crate) mod sound_output_tool;
 pub(crate) mod stream_tool;
 pub(crate) mod synchronization_tool;
 pub(crate) mod tool_capabilities_tool;
@@ -200,6 +201,8 @@ pub(crate) fn definitions() -> Vec<Tool> {
         camera_tool::confirm_camera_active(),
         microphone_tool::get_microphone(),
         microphone_tool::set_microphone(),
+        sound_output_tool::get_sound_output(),
+        sound_output_tool::set_sound_output(),
         microphone_tool::list_microphone_presets(),
         microphone_tool::save_microphone_preset(),
         microphone_tool::delete_microphone_preset(),
@@ -210,7 +213,7 @@ pub(crate) fn definitions() -> Vec<Tool> {
 /// The body of every tool, by name.
 pub(crate) fn handlers(context: ToolContext) -> Handlers {
     let mut handlers = Handlers::new(context);
-    let bodies: [fn(&mut Handlers); 54] = [
+    let bodies: [fn(&mut Handlers); 55] = [
         accessibility_tool::bind,
         adb_server_restart_tool::bind,
         app_data_tool::bind,
@@ -260,6 +263,7 @@ pub(crate) fn handlers(context: ToolContext) -> Handlers {
         scroll_tool::bind,
         setup_tool::bind,
         simulator_services_tool::bind,
+        sound_output_tool::bind,
         stream_tool::bind,
         synchronization_tool::bind,
         tool_capabilities_tool::bind,

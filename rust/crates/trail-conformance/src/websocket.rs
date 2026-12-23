@@ -14,7 +14,7 @@ use tokio_tungstenite::tungstenite::{Error, Message};
 const QUIET: Duration = Duration::from_millis(400);
 
 fn hello() -> Value {
-    json!({"type": "observe.hello", "version": {"major": 0, "minor": 5}, "client": {"kind": "test", "instanceId": "conformance"}})
+    json!({"type": "observe.hello", "version": {"major": 0, "minor": 6}, "client": {"kind": "test", "instanceId": "conformance"}})
 }
 
 /// Each script is what one connection sends after the welcome.

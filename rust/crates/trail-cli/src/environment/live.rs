@@ -21,7 +21,8 @@ use trail_client::{LogFollowCloser, NetworkEventStreamCloser, SessionHoldRelease
 use trail_client_models::*;
 use trail_logging::{Area, LogValue, Logger};
 use trail_support_export::{
-    DEFAULT_FEED_TIMEOUT, SystemRelease, TrailUpdateFeedError, TrailUpdateRequestToken, feed_url, fetch_feed, update_status,
+    DEFAULT_FEED_TIMEOUT, SystemRelease, TrailUpdateFeedError, TrailUpdateRequestToken, feed_url, fetch_feed,
+    update_status,
 };
 use uuid::Uuid;
 
@@ -719,6 +720,18 @@ impl DaemonEnvironment for LiveEnvironment {
         selection: MicrophoneSelection,
     ) -> TrailClientResult<MicrophoneState> {
         self.client.set_microphone(&selection, device_id).await
+    }
+
+    async fn sound_output(&self, device_id: &str) -> TrailClientResult<SoundOutputState> {
+        self.client.sound_output(device_id).await
+    }
+
+    async fn change_sound_output(
+        &self,
+        device_id: &str,
+        change: SoundOutputChange,
+    ) -> TrailClientResult<SoundOutputState> {
+        self.client.change_sound_output(&change, device_id).await
     }
 
     async fn microphone_driver(&self) -> TrailClientResult<MicrophoneDriverState> {
@@ -1461,6 +1474,10 @@ impl ObservationEnvironment for LiveEnvironment {
 
     fn microphone_input_level(&self, input: Option<&str>) -> Events<TrailObserved<api::MicrophoneInputLevel>> {
         self.client.observe(TrailObservationTopic::microphone_input_level(input)).boxed()
+    }
+
+    fn sound_output(&self, device_id: &str) -> Events<TrailObserved<api::SoundOutputState>> {
+        self.client.observe(TrailObservationTopic::sound_output(device_id)).boxed()
     }
 
     fn microphone_driver(&self) -> Events<TrailObserved<api::MicrophoneDriverState>> {

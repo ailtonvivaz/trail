@@ -146,9 +146,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_current_protocol_is_zero_dot_five() {
-        assert_eq!(DaemonWireProtocol::CURRENT, ProtocolVersion { major: 0, minor: 5 });
-        assert_eq!(DaemonWireProtocol::current_text(), "0.5");
+    fn the_current_protocol_is_zero_dot_six() {
+        assert_eq!(DaemonWireProtocol::CURRENT, ProtocolVersion { major: 0, minor: 6 });
+        assert_eq!(DaemonWireProtocol::current_text(), "0.6");
     }
 
     #[test]
@@ -156,10 +156,10 @@ mod tests {
         for requested in ["1.105", "0.1", "0.2", "0.4", "0.0", "2.0"] {
             let error = DaemonWireProtocol::negotiate(Some(requested)).unwrap_err();
             assert_eq!(error.code, TrailErrorCode::ProtocolMismatch, "{requested}");
-            assert!(error.details.iter().any(|detail| detail.key == "supported" && detail.value == "0.5"));
+            assert!(error.details.iter().any(|detail| detail.key == "supported" && detail.value == "0.6"));
         }
         assert!(DaemonWireProtocol::negotiate(Some("1.105")).is_err());
-        assert_eq!(DaemonWireProtocol::negotiate(Some("0.5")).unwrap(), DaemonWireProtocol::CURRENT);
+        assert_eq!(DaemonWireProtocol::negotiate(Some("0.6")).unwrap(), DaemonWireProtocol::CURRENT);
     }
 
     #[test]
@@ -171,20 +171,20 @@ mod tests {
 
     #[test]
     fn only_the_current_version_is_accepted() {
-        assert_eq!(DaemonWireProtocol::negotiate(Some("0.5")).unwrap(), ProtocolVersion::CURRENT);
-        assert_eq!(DaemonWireProtocol::negotiate(Some("00.05")).unwrap(), ProtocolVersion::CURRENT);
+        assert_eq!(DaemonWireProtocol::negotiate(Some("0.6")).unwrap(), ProtocolVersion::CURRENT);
+        assert_eq!(DaemonWireProtocol::negotiate(Some("00.06")).unwrap(), ProtocolVersion::CURRENT);
         let missing = DaemonWireProtocol::negotiate(None).unwrap_err();
         assert_eq!(missing.code, TrailErrorCode::InvalidArgument);
         assert_eq!(missing.message, "The protocol version header is required.");
         assert_eq!(missing.detail_value("field"), Some("X-Trail-Protocol-Version"));
-        for invalid in ["", "0", "0.5.1", "a.b", "+0.5", "0.-5", "65536.0", "0.", ".5", "٠.٥"] {
+        for invalid in ["", "0", "0.6.1", "a.b", "+0.6", "0.-5", "65536.0", "0.", ".5", "٠.٥"] {
             let error = DaemonWireProtocol::negotiate(Some(invalid)).unwrap_err();
             assert_eq!(error.message, "The protocol version header is invalid.", "{invalid}");
         }
         let mismatch = DaemonWireProtocol::negotiate(Some("1.0")).unwrap_err();
         assert_eq!(mismatch.code, TrailErrorCode::ProtocolMismatch);
         assert_eq!(mismatch.detail_value("requested"), Some("1.0"));
-        assert_eq!(mismatch.detail_value("supported"), Some("0.5"));
+        assert_eq!(mismatch.detail_value("supported"), Some("0.6"));
     }
 
     #[test]

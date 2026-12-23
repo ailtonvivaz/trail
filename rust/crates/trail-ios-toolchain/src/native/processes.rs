@@ -21,6 +21,18 @@ pub fn all_process_ids() -> io::Result<Vec<i32>> {
 
 /// The arguments `pid` was started with; `None` when they cannot be read.
 pub fn process_arguments(pid: i32) -> Option<Vec<String>> {
+    parse_process_arguments(&arguments_and_environment(pid)?)
+}
+
+/// Whether `pid` was started with `entry` (`NAME=value`) in its environment.
+pub fn process_environment_contains(pid: i32, entry: &str) -> bool {
+    arguments_and_environment(pid)
+        .is_some_and(|buffer| buffer.split(|byte| *byte == 0).any(|string| string == entry.as_bytes()))
+}
+
+/// `KERN_PROCARGS2` of `pid`: its arguments and environment, NUL-terminated strings one after the
+/// other.
+fn arguments_and_environment(pid: i32) -> Option<Vec<u8>> {
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size = 0;
     // SAFETY: the name has three entries and a null buffer asks only for the size.
@@ -37,7 +49,7 @@ pub fn process_arguments(pid: i32) -> Option<Vec<String>> {
         return None;
     }
     buffer.truncate(size);
-    parse_process_arguments(&buffer)
+    Some(buffer)
 }
 
 /// `KERN_PROCARGS2`: the argument count, the executable's path, NUL padding, then the arguments.

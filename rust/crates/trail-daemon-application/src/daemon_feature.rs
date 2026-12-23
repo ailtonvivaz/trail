@@ -21,6 +21,8 @@ pub struct DeviceTransition {
 pub enum ShutdownStage {
     /// The microphone: its last events go on the timelines that close with the connections.
     Microphone,
+    /// A simulator keeps its route after the daemon: one silent for an agent gets its sound back.
+    SoundOutput,
     /// Every connection, recording, observation and companion.
     Connections,
     /// A live setup job stops; the tool's own cancel ladder needs more than one stage's time.
@@ -31,8 +33,9 @@ pub enum ShutdownStage {
 }
 
 impl ShutdownStage {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Microphone,
+        Self::SoundOutput,
         Self::Connections,
         Self::PlatformSetup,
         Self::NetworkTraffic,
@@ -43,6 +46,7 @@ impl ShutdownStage {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Microphone => "microphone",
+            Self::SoundOutput => "sound-output",
             Self::Connections => "connections",
             Self::PlatformSetup => "platform-setup",
             Self::NetworkTraffic => "network-traffic",

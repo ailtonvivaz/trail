@@ -59,6 +59,7 @@ impl DaemonApplication {
         self.shutdown.phase.send_replace(DaemonLifecyclePhase::Draining);
         let occupants = self.occupants.drain();
         drop(self.device_follow().take());
+        self.sound_outputs.stop_following();
         let boot_id = self.daemon_boot_id().to_owned();
         let unfinished = DaemonShutdownResult {
             daemon_boot_id: boot_id,

@@ -29,6 +29,7 @@ pub use features::platform_setup::{
 };
 pub use features::scenario_runs::{ScenarioRunSelector, ScenarioRunStart};
 pub use features::simulator_profile::DaemonSimulatorProfileController;
+pub use features::sound_output::{DaemonSoundOutputs, SoundOutputProviders, sound_output_requester};
 mod platform_signals;
 
 pub use daemon_application::*;

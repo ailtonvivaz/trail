@@ -14,6 +14,7 @@ mod platform_setup;
 mod posture;
 mod remote_access;
 mod scenarios;
+mod sound_output;
 mod support;
 mod tool_routes;
 mod tools;

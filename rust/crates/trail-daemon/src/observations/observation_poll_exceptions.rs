@@ -84,8 +84,15 @@ impl ObservationPollExceptions {
         interval: Duration::from_secs(1),
         reason: "A physical iPhone's accessibility service does not push screen changes.",
     };
+    pub const IOS_SIMULATOR_SOUND_LEVEL: ObservationPollExceptionEntry = ObservationPollExceptionEntry {
+        code: "ios_simulator_sound_level",
+        topics: &["soundOutput"],
+        platforms: &[DevicePlatform::Ios],
+        interval: Duration::from_millis(100),
+        reason: "Core Audio posts no event when what a process plays becomes audible.",
+    };
 
-    pub const ALL: [ObservationPollExceptionEntry; 7] = [
+    pub const ALL: [ObservationPollExceptionEntry; 8] = [
         Self::METRO_START,
         Self::MAC_CAMERA_GRANT,
         Self::ANDROID_LOCKED_RUNNER,
@@ -93,6 +100,7 @@ impl ObservationPollExceptions {
         Self::IOS_DEVICE_ORIENTATION,
         Self::IOS_DEVICE_SETTINGS,
         Self::IOS_DEVICE_SCREEN_TREE,
+        Self::IOS_SIMULATOR_SOUND_LEVEL,
     ];
 }
 
@@ -116,6 +124,7 @@ mod tests {
                 ("ios_device_orientation".to_owned(), 500),
                 ("ios_device_settings".to_owned(), 10_000),
                 ("ios_device_screen_tree".to_owned(), 1_000),
+                ("ios_simulator_sound_level".to_owned(), 100),
             ]
         );
     }

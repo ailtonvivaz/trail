@@ -165,7 +165,7 @@ impl Holder {
 
     async fn say_opened(&mut self) {
         let event = json!({
-            "version": {"major": 0, "minor": 5}, "sequence": 1, "type": "stream.opened",
+            "version": {"major": 0, "minor": 6}, "sequence": 1, "type": "stream.opened",
             "correlationId": self.open["requestId"], "streamId": "stream-of-holder",
             "deviceId": "ios-simulator:renamed", "sessionId": "session-of-holder", "generation": 4,
             "codec": "hevc", "format": "avcc",
@@ -220,7 +220,7 @@ fn binary(chunk: &EncodedScreenChunk, companion: bool) -> Message {
 #[tokio::test]
 async fn the_holder_sees_a_viewer_and_its_frames_keep_the_turn_they_declare() {
     let (stream, mut holder) = relayed().await;
-    assert_eq!((holder.authorization.as_str(), holder.protocol.as_str()), ("Bearer secret-token", "0.5"));
+    assert_eq!((holder.authorization.as_str(), holder.protocol.as_str()), ("Bearer secret-token", "0.6"));
     assert_eq!(holder.open["type"], "stream.open");
     assert_eq!(holder.open["deviceId"], "ios-simulator:example");
     assert_eq!((&holder.open["clientKind"], &holder.open["watch"]), (&json!("desktop"), &json!(true)));
@@ -257,7 +257,7 @@ async fn what_the_holder_answers_instead_of_opening_is_the_error_of_the_watch() 
     let answers = [
         (
             json!({
-                "version": {"major": 0, "minor": 5}, "sequence": 1, "type": "stream.error", "correlationId": "request",
+                "version": {"major": 0, "minor": 6}, "sequence": 1, "type": "stream.error", "correlationId": "request",
                 "errorCode": "device_not_ready", "errorMessage": "The device is starting.", "retryable": true,
                 "errorDetails": [{"key": "phase", "value": "boot"}],
             }),
@@ -318,7 +318,7 @@ async fn a_dropped_link_a_holder_error_and_a_bad_frame_end_the_watch() {
     let (stream, mut holder) = relayed().await;
     holder
         .say(json!({
-            "version": {"major": 0, "minor": 5}, "sequence": 2, "type": "stream.error", "correlationId": "request",
+            "version": {"major": 0, "minor": 6}, "sequence": 2, "type": "stream.error", "correlationId": "request",
             "streamId": "stream-of-holder", "deviceId": "ios-simulator:renamed", "sessionId": "session-of-holder",
             "generation": 4, "reason": "invalidated", "errorCode": "session_stale", "errorMessage": "It moved on.",
             "retryable": true,

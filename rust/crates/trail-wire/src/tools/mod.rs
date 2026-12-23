@@ -33,6 +33,7 @@ mod react_native;
 mod regional;
 mod screen_reader;
 mod settings;
+mod sound_output;
 
 pub use accessibility::*;
 pub use app_data::*;
@@ -53,6 +54,7 @@ pub use react_native::*;
 pub use regional::*;
 pub use screen_reader::*;
 pub use settings::*;
+pub use sound_output::*;
 
 #[cfg(test)]
 mod tests;

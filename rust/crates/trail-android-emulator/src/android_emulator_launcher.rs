@@ -15,6 +15,7 @@ use trail_stream::SpawnLedger;
 use crate::android_emulator_camera_scene::{
     AndroidAVDHome, AndroidEmulatorCameraScene, AndroidEmulatorEnvironmentFile,
 };
+use crate::android_emulator_host_sound::AndroidEmulatorHostSound;
 
 /// How an Emulator boot starts: from the AVD's saved quickboot snapshot, or from a power-on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -56,6 +57,7 @@ pub trait AndroidEmulatorLaunching: Send + Sync {
 pub struct LocalAndroidEmulatorLauncher {
     process_identifiers: Arc<Mutex<HashMap<String, u32>>>,
     avd_home: PathBuf,
+    sound_owner: Option<String>,
 }
 
 impl Default for LocalAndroidEmulatorLauncher {
@@ -66,7 +68,14 @@ impl Default for LocalAndroidEmulatorLauncher {
 
 impl LocalAndroidEmulatorLauncher {
     pub fn new(avd_home: impl Into<PathBuf>) -> Self {
-        Self { process_identifiers: Arc::default(), avd_home: avd_home.into() }
+        Self { process_identifiers: Arc::default(), avd_home: avd_home.into(), sound_owner: None }
+    }
+
+    /// Names the Trail that plays the sound of the Emulators this launcher starts
+    /// ([`AndroidEmulatorHostSound`]); without one each Emulator plays its own.
+    pub fn with_sound_owner(mut self, owner: impl Into<String>) -> Self {
+        self.sound_owner = Some(owner.into());
+        self
     }
 
     fn open_log(path: &Path) -> Option<(std::fs::File, std::fs::File)> {
@@ -125,6 +134,9 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
             tokio::process::Command::from(trail_host::process::detached_command(executable_path.as_os_str()));
         // The Emulator starts an adb server when it finds none.
         command.args(&arguments).envs(mdns_overrides()).stdin(Stdio::null());
+        if let Some(owner) = &self.sound_owner {
+            command.envs(AndroidEmulatorHostSound::environment(owner));
+        }
         // The Emulator says whether it restored the snapshot on its own output; a file beside the
         // AVD keeps that for `restored_snapshot` (no log file: the output is dropped).
         let log = AndroidEmulatorQuickbootSnapshot::log_url(avd_name, &self.avd_home);
@@ -230,9 +242,9 @@ impl AndroidEmulatorLaunchArguments {
     /// `-camera-back virtualscene`: the back camera renders the AVD environment scene, which Trail
     /// switches live over gRPC (`AndroidEmulatorCameraScene`); no source needs a reboot.
     ///
-    /// Audio stays on: the device's sound plays on the Mac, so TalkBack's speech is heard
-    /// (`-no-audio` left only the text). Input stays off: without `-allow-host-audio` the Emulator
-    /// zeroes the Mac's microphone.
+    /// Audio stays on (`-no-audio` would leave `streamAudio` with nothing to send); who plays it on
+    /// the host is decided by [`AndroidEmulatorHostSound`]. Input stays off: without
+    /// `-allow-host-audio` the Emulator zeroes the Mac's microphone.
     ///
     /// `-grpc <port> -grpc-use-token`: the Emulator mints a token and writes it, with the port, to
     /// its own discovery file; Trail reads both from there. Without the flag the endpoint expects an

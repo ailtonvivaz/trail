@@ -56,7 +56,7 @@ async fn send(registry: &DaemonRegistry, token: &str, method: &str, path: &str) 
     let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let body = if method == "POST" { "Content-Length: 0\r\n" } else { "" };
     let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\nX-Trail-Protocol-Version: 0.5\r\n{body}Connection: close\r\n\r\n",
+        "{method} {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\nX-Trail-Protocol-Version: 0.6\r\n{body}Connection: close\r\n\r\n",
         registry.canonical_host
     );
     stream.write_all(request.as_bytes()).await.unwrap();

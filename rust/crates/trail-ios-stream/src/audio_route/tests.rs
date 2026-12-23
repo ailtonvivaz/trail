@@ -130,6 +130,10 @@ impl IosSimulatorAudioPort for FakeAudioPort {
         }
         Ok(())
     }
+
+    fn route_output(&self, _: &str, _: &DispatchQueue, _: RouteCompletion) -> TrailResult<()> {
+        panic!("the input route never routes the output")
+    }
 }
 
 fn fake(input: &str, default_input: Option<&str>) -> Fake {
@@ -288,19 +292,24 @@ async fn an_unresolved_mac_input_fails_before_writing() {
 }
 
 #[tokio::test]
-async fn the_native_reply_cannot_substitute_for_reading_back_both_scopes() {
-    for reply in [Reply::Ignored, Reply::ChangedOutput] {
-        let fake = plain();
-        fake.port.set_next(reply);
-        let route = route(&fake);
-        let error = route.select_host(quiet()).await.unwrap_err();
-        assert_eq!(error.code, TrailErrorCode::DeviceChanged);
-        assert_eq!(fake.port.writes(), [SYSTEM_DEFAULT]);
-        let restored = route.restore().await.unwrap();
-        assert_eq!(restored, reply == Reply::ChangedOutput);
-        let expected: &[&str] = if restored { &[SYSTEM_DEFAULT, "input-a"] } else { &[SYSTEM_DEFAULT] };
-        assert_eq!(fake.port.writes(), expected);
-    }
+async fn the_native_reply_cannot_substitute_for_reading_back_the_input() {
+    let fake = plain();
+    fake.port.set_next(Reply::Ignored);
+    let route = route(&fake);
+    let error = route.select_host(quiet()).await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::DeviceChanged);
+    assert!(!route.restore().await.unwrap());
+    assert_eq!(fake.port.writes(), [SYSTEM_DEFAULT]);
+}
+
+#[tokio::test]
+async fn the_output_may_be_routed_while_the_input_changes() {
+    let fake = plain();
+    fake.port.set_next(Reply::ChangedOutput);
+    let route = route(&fake);
+    route.select_host(quiet()).await.unwrap();
+    assert!(route.restore().await.unwrap());
+    assert_eq!(fake.port.writes(), [SYSTEM_DEFAULT, "input-a"]);
 }
 
 #[tokio::test]

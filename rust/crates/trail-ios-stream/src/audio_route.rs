@@ -15,7 +15,7 @@ use trail_logging::LogValue;
 use crate::native::CoreSimulatorAudioPort;
 use crate::stream::{CallbackQueue, media_queue};
 
-const SYSTEM_DEFAULT: &str = "__sim__hostUseSystemDefaultDeviceUID";
+pub(crate) const SYSTEM_DEFAULT: &str = "__sim__hostUseSystemDefaultDeviceUID";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// The `reason` detail of the error when the simulator does not offer the requested input.
@@ -83,6 +83,8 @@ pub trait IosSimulatorAudioPort: Send + Sync {
     fn observe(&self, on_change: SelectionChanged) -> TrailResult<()>;
     fn stop_observing(&self);
     fn route_input(&self, uid: &str, queue: &DispatchQueue, completion: RouteCompletion) -> TrailResult<()>;
+    /// The guest's sound, which is a choice of its own: the input stays as it is.
+    fn route_output(&self, uid: &str, queue: &DispatchQueue, completion: RouteCompletion) -> TrailResult<()>;
 }
 
 pub type AudioPortOpener = Box<dyn Fn() -> TrailResult<Arc<dyn IosSimulatorAudioPort>> + Send + Sync>;
@@ -636,7 +638,7 @@ impl Connection {
             }
         };
         let Pending { call, port, from, target, restoring, set_original, continuation, .. } = pending;
-        if !restoring && after.input != target && after.input != from.input && after.output == from.output {
+        if !restoring && after.input != target && after.input != from.input {
             // The simulator offers only devices that can be a default input, and routes any other
             // UID to an input of its own choosing, often the Mac's microphone. Put the guest's
             // input back rather than leave it listening to something nobody asked for.
@@ -658,10 +660,12 @@ impl Connection {
             );
         }
         state.changing = false;
-        if after.input != target || after.output != from.output {
+        // The output is another choice, made on its own (`IosSimulatorSoundRoute`): it may change
+        // meanwhile.
+        if after.input != target {
             // Another input in place now belongs to someone else, unless this route selected it
             // before this change.
-            if !restoring && after.input != target && (after.input != from.input || set_original) {
+            if !restoring && (after.input != from.input || set_original) {
                 state.original = None;
             }
             return continuation(self, state, Err(changed()));

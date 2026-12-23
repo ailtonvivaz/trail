@@ -16,7 +16,7 @@ use trail_base::{ContinuousRuntimeClock, SharedClock, TrailError, TrailErrorCode
 use trail_ios_toolchain::{SimulatorCommand, SimulatorCommandExecuting};
 use trail_logging::{Area, LogValue, Logger};
 
-use crate::native;
+use crate::{SilentOutputLevel, native};
 
 static LOG: Logger = Logger::new(Area::Ios, "microphone.driver");
 
@@ -90,6 +90,10 @@ impl TrailMicrophoneDriver {
     pub const DEVICE_UID: &'static str = "app.vivaz.trail.microphone";
     /// The hidden, output-only device Trail plays into; what it gets comes back on Trail Microphone.
     pub const FEED_UID: &'static str = "app.vivaz.trail.microphone.feed";
+    /// The output that discards what it gets: a simulator routed to it is silent on the Mac.
+    pub const SILENT_UID: &'static str = "app.vivaz.trail.no-sound";
+    /// The driver's `tlvl` property (see `TrailMicrophone.c`).
+    const LEVELS: u32 = 0x746C_766C;
     pub const BUNDLE_NAME: &'static str = "TrailMicrophone.driver";
     pub const EXECUTABLE_NAME: &'static str = "TrailMicrophone";
     pub const SOURCE_FILES: [&'static str; 2] = ["TrailMicrophone.c", "Info.plist"];
@@ -128,6 +132,25 @@ impl TrailMicrophoneDriver {
     /// without input never counts as using a microphone.
     pub fn feed_device() -> Option<u32> {
         native::device_for_uid(Self::FEED_UID)
+    }
+
+    /// The output nobody hears, when a driver that also reports what each process plays into it is
+    /// loaded.
+    pub fn silent_device() -> Option<u32> {
+        native::device_for_uid(Self::SILENT_UID).filter(|device| native::has_property(*device, Self::LEVELS))
+    }
+
+    /// What each of the Mac's processes plays into the silent output. Reading it needs no
+    /// permission.
+    pub(crate) fn silent_levels() -> Vec<SilentOutputLevel> {
+        let Some(device) = Self::silent_device() else { return Vec::new() };
+        match native::property_numbers(device, Self::LEVELS) {
+            Ok(clients) => SilentOutputLevel::by_process(&clients),
+            Err(status) => {
+                LOG.debug("Could not read the silent output's levels", &[("status", LogValue::public(status))]);
+                Vec::new()
+            }
+        }
     }
 
     pub fn can_provide(&self) -> bool {

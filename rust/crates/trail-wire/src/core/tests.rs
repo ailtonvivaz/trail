@@ -53,13 +53,13 @@ fn pairs(details: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn only_the_current_protocol_is_accepted() {
-    assert!(negotiate_protocol_version(Some("0.5")).is_ok());
-    for requested in ["1.105", "0.1", "0.2", "0.4", "0.0", "2.0"] {
+    assert!(negotiate_protocol_version(Some("0.6")).is_ok());
+    for requested in ["1.105", "0.1", "0.2", "0.4", "0.5", "0.0", "2.0"] {
         let error = negotiate_protocol_version(Some(requested)).expect_err(requested);
         assert_eq!(error.code, TrailErrorCode::ProtocolMismatch);
-        assert_eq!(error.detail_value("supported"), Some("0.5"));
+        assert_eq!(error.detail_value("supported"), Some("0.6"));
     }
-    assert!(negotiate_protocol_version(Some("0.5")).is_ok());
+    assert!(negotiate_protocol_version(Some("0.6")).is_ok());
     for requested in [None, Some(""), Some("1"), Some("a.b"), Some("1.2.3")] {
         let error = negotiate_protocol_version(requested).expect_err("malformed");
         assert_eq!(error.code, TrailErrorCode::InvalidArgument);

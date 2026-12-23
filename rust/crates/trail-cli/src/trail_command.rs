@@ -53,6 +53,7 @@ impl TrailCommand {
             .subcommand(ReactNativeCommand::command())
             .subcommand(CameraCommand::command())
             .subcommand(MicrophoneCommand::command())
+            .subcommand(SoundCommand::command())
             .subcommand(ScreenCommand::command())
             .subcommand(StreamCommand::command())
             .subcommand(SnapshotCommand::command())

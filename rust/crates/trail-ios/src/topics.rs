@@ -63,6 +63,7 @@ pub const TOPICS: &[ContractTopic] = &[
     global("microphoneInputLevel"),
     global("microphoneDriver"),
     device("microphone"),
+    device("soundOutput"),
     device("camera"),
     device("locationTrip"),
     device("locationTripPath"),

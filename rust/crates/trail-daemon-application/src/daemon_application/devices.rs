@@ -170,6 +170,7 @@ impl DaemonApplication {
         let previous = self.runtime.release_device_control(device_id);
         if let Some(previous) = &previous {
             self.device_drivers.clear_grace(device_id, &previous.client_instance_id);
+            self.sound_outputs.controller.agent_finished(device_id).await;
         }
         Ok(previous)
     }

@@ -339,7 +339,7 @@ mod tests {
         let said = soon(client.next()).await.unwrap().unwrap().into_text().unwrap();
         let said: Value = serde_json::from_str(&said).unwrap();
         let expected = json!({
-            "version": { "major": 0, "minor": 5 }, "sequence": 1, "type": "stream.error", "correlationId": "r1",
+            "version": { "major": 0, "minor": 6 }, "sequence": 1, "type": "stream.error", "correlationId": "r1",
             "errorCode": "host_transport_unavailable", "errorMessage": "Gone.", "retryable": true,
         });
         assert_eq!(said, expected);

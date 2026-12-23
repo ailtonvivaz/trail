@@ -254,7 +254,7 @@ impl DaemonRequestGuard {
 
 /// The protocol header's value for `version`.
 pub fn protocol_header(version: ProtocolVersion) -> HeaderValue {
-    HeaderValue::from_str(&DaemonWireProtocol::text(version)).unwrap_or(HeaderValue::from_static("0.5"))
+    HeaderValue::from_str(&DaemonWireProtocol::text(version)).unwrap_or(HeaderValue::from_static("0.6"))
 }
 
 fn failure_type(failure: &DaemonHandlerFailure) -> &'static str {

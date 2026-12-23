@@ -18,6 +18,7 @@ mod scenarios;
 mod screen;
 mod screen_reader;
 mod settings;
+mod sound_output;
 mod tools;
 
 use std::future::Future;
@@ -76,6 +77,7 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
         microphone::microphone_presets(application),
         microphone::microphone_input_level(application),
         microphone::microphone_driver(application),
+        sound_output::sound_output(application),
         camera::host_cameras(application),
         posture::screen_geometry(application),
         location::location_trip(application),

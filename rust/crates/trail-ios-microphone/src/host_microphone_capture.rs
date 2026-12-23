@@ -106,28 +106,7 @@ impl HostMicrophone for MacHostMicrophone {
 
     /// Signals each input plugged in or out and each change of the default input.
     fn changes(&self) -> Option<EventStream<()>> {
-        let (sender, stream) = event_stream(Buffering::Newest(1));
-        let queue = DispatchQueue::new("trail.microphone.inputs", None);
-        let listeners: Vec<PropertyListener> =
-            [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice]
-                .into_iter()
-                .filter_map(|selector| {
-                    let changed = sender.clone();
-                    let added =
-                        PropertyListener::add(native::SYSTEM_OBJECT, native::address(selector), &queue, move || {
-                            changed.send(());
-                        });
-                    match added {
-                        Ok(listener) => Some(listener),
-                        Err(status) => {
-                            LOG.debug("Could not follow the Mac's inputs", &[("status", LogValue::public(status))]);
-                            None
-                        }
-                    }
-                })
-                .collect();
-        sender.on_termination(move |_| drop(listeners));
-        Some(stream)
+        Some(device_changes(kAudioHardwarePropertyDefaultInputDevice))
     }
 
     fn capture(
@@ -170,4 +149,29 @@ impl HostMicrophone for MacHostMicrophone {
         }
         Ok(Box::new(Capture(session)))
     }
+}
+
+/// Signals each audio device plugged in or out and each change of the default one `default_device`
+/// names.
+pub(crate) fn device_changes(default_device: u32) -> EventStream<()> {
+    let (sender, stream) = event_stream(Buffering::Newest(1));
+    let queue = DispatchQueue::new("trail.microphone.inputs", None);
+    let listeners: Vec<PropertyListener> = [kAudioHardwarePropertyDevices, default_device]
+        .into_iter()
+        .filter_map(|selector| {
+            let changed = sender.clone();
+            let added = PropertyListener::add(native::SYSTEM_OBJECT, native::address(selector), &queue, move || {
+                changed.send(());
+            });
+            match added {
+                Ok(listener) => Some(listener),
+                Err(status) => {
+                    LOG.debug("Could not follow the Mac's audio devices", &[("status", LogValue::public(status))]);
+                    None
+                }
+            }
+        })
+        .collect();
+    sender.on_termination(move |_| drop(listeners));
+    stream
 }

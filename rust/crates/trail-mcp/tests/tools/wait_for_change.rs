@@ -97,6 +97,7 @@ fn the_schema_is_closed_bounded_like_the_synchronization_wait_and_read_only() {
             "permissions",
             "camera",
             "microphone",
+            "soundOutput",
             "locationTrip",
             "locationTripPath",
             "deviceDrivers",

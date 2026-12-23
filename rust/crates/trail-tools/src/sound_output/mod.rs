@@ -1,0 +1,12 @@
+//! Where a device's sound plays on the host: the person's choice, the policy that decides whether
+//! anyone hears the device, and the providers that route and measure it.
+
+mod sound_output_controller;
+mod sound_output_models;
+mod sound_output_policy;
+mod sound_output_provider;
+
+pub use sound_output_controller::*;
+pub use sound_output_models::*;
+pub use sound_output_policy::*;
+pub use sound_output_provider::*;
