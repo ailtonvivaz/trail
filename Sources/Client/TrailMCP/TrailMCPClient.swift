@@ -467,6 +467,8 @@ protocol TrailMCPClient: Sendable {
     func performRemoteAccess(_ action: TrailRemoteAccessAction) async throws -> TrailRemoteAccessStatus
     func networkSharing() async throws -> TrailNetworkSharingStatus
     func changeNetworkSharing(_ change: TrailNetworkSharingChange) async throws -> TrailNetworkSharingStatus
+    func startNetworkSharingInvitation() async throws -> TrailNetworkSharingInvitation
+    func markingPendingRequestsShown(_ status: TrailRemoteAccessStatus) async -> TrailRemoteAccessStatus
     func simulatorProfile(deviceID: String?, bundleID: String?) async throws -> TrailSimulatorProfile
     func changeSimulatorProfile(
         _ change: TrailSimulatorProfileChange,
@@ -1503,6 +1505,10 @@ extension TrailMCPClient {
     func changeNetworkSharing(_: TrailNetworkSharingChange) async throws -> TrailNetworkSharingStatus {
         throw TrailClientError(code: .capabilityUnavailable, message: "Network sharing is unavailable here.")
     }
+
+    func startNetworkSharingInvitation() async throws -> TrailNetworkSharingInvitation {
+        throw TrailClientError(code: .capabilityUnavailable, message: "Network sharing is unavailable here.")
+    }
 }
 
 /// Doubles without remote access answer unavailable.
@@ -1510,6 +1516,8 @@ extension TrailMCPClient {
     func performRemoteAccess(_: TrailRemoteAccessAction) async throws -> TrailRemoteAccessStatus {
         throw TrailClientError(code: .capabilityUnavailable, message: "Remote access is unavailable here.")
     }
+
+    func markingPendingRequestsShown(_ status: TrailRemoteAccessStatus) async -> TrailRemoteAccessStatus { status }
 }
 
 /// Clients without the quit settings surface (test and benchmark doubles) answer unavailable.

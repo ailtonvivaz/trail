@@ -51,12 +51,9 @@ extension DaemonOpenAPIHandler {
             let wire: Components.Schemas.SoundOutputChangeRequest = switch input.body {
             case let .json(request): request
             }
-            let requester = try SoundOutputRequester(
-                clientKind: DaemonWireMapper.sessionClientKind(wire.clientKind), clientInstanceID: wire.clientInstanceId
-            )
             let state = try await application.changeSoundOutput(
                 deviceID: application.resolveDeviceSelector(wire.deviceId),
-                output: wire.output, muted: wire.muted, muteForAgents: wire.muteForAgents, requester: requester
+                output: wire.output, muted: wire.muted, muteForAgents: wire.muteForAgents
             )
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),

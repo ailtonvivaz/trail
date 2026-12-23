@@ -4,13 +4,16 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use trail_daemon_services::{CaptureVideoSegment, CaptureVideoSource, DaemonVideoCodec};
+use trail_logging::LogValue;
 use trail_media_drawing::{CaptureFrameRenderer, Picture, ScreenSource, VideoCaption};
 
 use super::explained;
 use super::output::{Output, Sound};
 use super::pictures::{Pictures, Segment};
+use crate::LOG;
 use crate::bit_rate::average_bit_rate;
 use crate::export_queue::Cancellation;
 
@@ -48,6 +51,8 @@ pub(crate) fn export(
     let text = |error: trail_base::TrailError| explained(&error);
     let mut output = Output::create(file, canvas, average_bit_rate(canvas, false)).map_err(text)?;
     let mut last = None;
+    let (mut decoding, mut drawing, mut encoding) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
+    let mut written = 0u64;
     for frame in 0..=duration * FRAMES_PER_SECOND / 1_000_000_000 {
         if cancellation.is_cancelled() {
             return Err("cancelled".to_owned());
@@ -63,11 +68,28 @@ pub(crate) fn export(
             continue;
         }
         last = Some((index, moment));
+        let started = Instant::now();
         let screen = pictures.picture(index)?;
+        let decoded = Instant::now();
         let drawn = renderer.picture(Some(ScreenSource::Image(&screen)), source).ok_or("a picture was not drawn")?;
+        let ready = Instant::now();
         output.write(&drawn, at).map_err(text)?;
+        decoding += decoded - started;
+        drawing += ready - decoded;
+        encoding += ready.elapsed();
+        written += 1;
         progress(at as f64 / duration.max(1) as f64);
     }
+    let milliseconds = |time: Duration| LogValue::public(u64::try_from(time.as_millis()).unwrap_or(u64::MAX));
+    LOG.debug(
+        "Framed video drawn",
+        &[
+            ("pictures", LogValue::public(written)),
+            ("decodingMilliseconds", milliseconds(decoding)),
+            ("drawingMilliseconds", milliseconds(drawing)),
+            ("encodingMilliseconds", milliseconds(encoding)),
+        ],
+    );
     let sound = video.audio.as_ref().map(|sound| Sound {
         file: video.folder.join(&sound.file),
         start_nanoseconds: sound.start_milliseconds.saturating_mul(1_000_000),

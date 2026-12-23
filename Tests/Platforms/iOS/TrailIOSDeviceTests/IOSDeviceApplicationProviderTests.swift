@@ -9,11 +9,12 @@ private let deviceID = try! DeviceID(namespace: .iOSDevice, nativeIdentifier: ud
 private let bundlePath = "/private/var/containers/Bundle/Application/AAAA/ExampleApp.app"
 
 private final class Notes: Sendable {
-    private let state = Mutex<(terminated: [String], confirmed: [ConfirmableEffect])>(([], []))
+    private let state = Mutex<(terminated: [String], confirmed: [ConfirmationRequest])>(([], []))
     var terminated: [String] { state.withLock { $0.terminated } }
-    var confirmed: [ConfirmableEffect] { state.withLock { $0.confirmed } }
+    var confirmed: [ConfirmableEffect] { state.withLock { $0.confirmed.map(\.effect) } }
+    var confirmedApplications: [String?] { state.withLock { $0.confirmed.map(\.subject) } }
     func terminate(_ id: String) { state.withLock { $0.terminated.append(id) } }
-    func confirm(_ effect: ConfirmableEffect) { state.withLock { $0.confirmed.append(effect) } }
+    func confirm(_ request: ConfirmationRequest) { state.withLock { $0.confirmed.append(request) } }
 }
 
 private struct Harness {
@@ -34,7 +35,7 @@ private struct Harness {
             isUnderTest: { underTest.contains($0) },
             confirm: { request in
                 guard confirms else { throw TrailError.confirmationRequired(request) }
-                notes.confirm(request.effect)
+                notes.confirm(request)
             },
             willTerminate: { notes.terminate($0) }
         )
@@ -226,6 +227,7 @@ struct IOSDeviceApplicationProviderTests {
             code(of: $0) == .actionOutcomeUnknown
         }
         #expect(harness.notes.confirmed == [.applicationUninstall])
+        #expect(harness.notes.confirmedApplications == ["com.example.app"])
 
         script.apps = []
         let removed = Harness(script: script)
@@ -293,6 +295,7 @@ struct IOSDeviceApplicationProviderTests {
             .install(url),
         ])
         #expect(harness.notes.confirmed == [.applicationReset])
+        #expect(harness.notes.confirmedApplications == ["com.example.app"])
     }
 
     @Test("Clear data and export are physical_unsupported")

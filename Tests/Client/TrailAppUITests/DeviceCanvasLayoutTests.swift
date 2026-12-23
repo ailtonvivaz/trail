@@ -15,6 +15,15 @@ struct DeviceCanvasLayoutTests {
         #expect(wide.keepingSides(atLeast: 36).padding.leading == 50)
     }
 
+    @Test("In a window of its own the device is above the controls, unless something of theirs reaches over it")
+    func controlsRiseOverTheDevice() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/118
+        #expect(DeviceCanvasLayout.shellZIndex(inWindow: true, controlsOverDevice: false) == 1)
+        #expect(DeviceCanvasLayout.shellZIndex(inWindow: true, controlsOverDevice: true) == 0)
+        #expect(DeviceCanvasLayout.shellZIndex(inWindow: false, controlsOverDevice: false) == 0)
+        #expect(DeviceCanvasLayout.shellZIndex(inWindow: false, controlsOverDevice: true) == 0)
+    }
+
     @Test("The inset beside the shell is the button room, capped at 6% of the width")
     func insetCapsAtSixPercent() {
         let shell = DeviceDrawnShell(aspect: 0.46, buttonRoom: 18)

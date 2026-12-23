@@ -3,10 +3,10 @@ import TrailClient
 
 /// Reading and changing the system services an iOS Simulator runs.
 ///
-/// The agent may read freely. It must not turn a service on or off on its own judgement: a
-/// service that is off is a decision the person made, and an action blocked by one comes back
-/// as `simulator_feature_disabled` with the feature to offer them. The tool says so in its own
-/// description, because that is the only instruction an agent reliably reads.
+/// Trail runs Simulators lean and never turns a service on by itself: an action blocked by one that is
+/// off comes back as `simulator_feature_disabled` with the feature, and the agent turns on what its test
+/// needs. The tool says so in its own description, because that is the only instruction an agent
+/// reliably reads. The home screen is the exception: the person arranged it, so clearing it is offered.
 enum SimulatorServicesTool {
     fileprivate enum Operation: String, Decodable, Sendable {
         case catalog
@@ -56,8 +56,8 @@ enum SimulatorServicesTool {
                     description: """
                     Reads the system services Trail runs an iOS Simulator with: catalog, get, measure. \
                     A lean Simulator has services off on purpose, which is why an action can come back as \
-                    simulator_feature_disabled naming a feature: report which feature is off and what it \
-                    blocks, and change it with set_simulator_services only after the person says yes.
+                    simulator_feature_disabled naming a feature: turn on the one the test needs with \
+                    set_simulator_services.
 
                     get with bundleId also reads what that installed app declares (application): a \
                     feature it declares is one it uses; a feature whose absenceProves is true and that it \
@@ -70,12 +70,11 @@ enum SimulatorServicesTool {
                     name: "set_simulator_services",
                     title: "Set Simulator system services",
                     description: """
-                    Changes the system services Trail runs an iOS Simulator with. Ask the person before \
-                    turning anything on or off: it changes how their Simulator behaves and is their call, \
-                    not yours. Use enable only after they say yes. A slim Simulator runs with every listed \
-                    feature off except the ones turned on; enable_all and disable_all switch them all, and \
-                    hidden features stay off. cancel_home_layout_change takes back a pending widget clear \
-                    before the next boot.
+                    Changes the system services Trail runs an iOS Simulator with. Turn on what the test needs, \
+                    without asking, leave the rest as it is and report what you changed. A slim Simulator runs \
+                    with every listed feature off except the ones turned on; enable_all and disable_all switch \
+                    them all, and hidden features stay off. cancel_home_layout_change takes back a pending \
+                    widget clear before the next boot.
                     """,
                     operations: ["enable", "disable", "slim_now", "enable_all", "disable_all", "cancel_home_layout_change"],
                     destructive: false,
@@ -114,12 +113,10 @@ enum SimulatorServicesTool {
                     A lean Simulator has services off on purpose, which is why an action can \
                     come back as simulator_feature_disabled naming a feature.
 
-                    Ask the person before turning anything on or off. Turning a service on \
-                    changes how their Simulator behaves and is their call, not yours: report \
-                    which feature is off and what it blocks, and use enable only after they \
-                    say yes. Reading (catalog, get, measure) needs no permission. A slim \
-                    Simulator runs with every listed feature off except the ones turned on; \
-                    enable_all and disable_all switch them all, and hidden features stay off.
+                    Turn on what the test needs, without asking, leave the rest as it is and \
+                    report what you changed. A slim Simulator runs with every listed feature off \
+                    except the ones turned on; enable_all and disable_all switch them all, and \
+                    hidden features stay off.
 
                     get with bundleId also reads what that installed app declares \
                     (application): a feature it declares is one it uses; a feature whose \
@@ -278,7 +275,7 @@ enum SimulatorServicesTool {
         }
         if !profile.notices.isEmpty {
             let features = profile.notices.map(\.feature).joined(separator: ", ")
-            text += " Waiting on the person: \(features)."
+            text += " Needed but off: \(features)."
         }
         if let layout = profile.homeLayout {
             switch layout.pending {

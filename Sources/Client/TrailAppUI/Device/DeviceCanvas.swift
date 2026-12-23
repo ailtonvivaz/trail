@@ -38,6 +38,15 @@ public struct DeviceCanvasLayout: Equatable {
     public static var windowBarHeight: CGFloat { 38 }
     /// Past the device's slot, where its button icons still take the pointer.
     public static var buttonRoom: CGFloat { HardwareButtonControlMetrics.buttonRoom }
+    /// The device's order against the controls under it. In a window of its own the device is drawn
+    /// above them, so its bottom buttons' icons are not cut; while something of the controls reaches
+    /// over the device (an open step list, a toast) they are drawn above it, as in a main window.
+    public static func shellZIndex(inWindow: Bool, controlsOverDevice: Bool) -> Double {
+        inWindow && !controlsOverDevice ? 1 : 0
+    }
+    /// How long the controls stay above the device after the last thing over it leaves, so a list
+    /// closing or a toast leaving does not drop behind the device midway.
+    public static var controlsOverDeviceHold: Duration { .milliseconds(600) }
     /// A foldable's see-through window is shaped for the device open, about this wide over tall
     /// (3D body included), so it never resizes on a fold or an unfold.
     public static var foldWindowAspect: CGFloat { 1.4 }
@@ -165,6 +174,8 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
     /// The mirror is down long enough to say so: blurred, untouchable, with a notice.
     @State private var mirrorPaused = false
     @State private var controlsOverhang: CGFloat = 0
+    /// The controls are drawn above the device: something of theirs is over it, or just was.
+    @State private var controlsRaised = false
     /// The pointer over the canvas and what lies under it, in a window of the device's own.
     @State private var hover = MirrorCanvasHover()
 
@@ -227,8 +238,9 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                 slots.header()
 
                 shell(window: window, bottomGap: gaps.bottom)
-                    // The bottom edge's button icons draw over the controls under the device.
-                    .zIndex(window == nil ? 0 : 1)
+                    // The bottom edge's button icons draw over the controls under the device, until
+                    // the step list or a toast reaches over the device.
+                    .zIndex(DeviceCanvasLayout.shellZIndex(inWindow: window != nil, controlsOverDevice: controlsRaised))
 
                 // Each pill gates itself on input; DeviceControls morphs into AgentControlPill in Watch mode.
                 DeviceControls(
@@ -240,6 +252,15 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                     slots.trailingPills(glass: glass)
                 }
                 .onPreferenceChange(DeviceControlsOverhang.self) { controlsOverhang = $0 }
+                .task(id: controlsOverhang > 0 || model.canvasToast != nil) {
+                    if controlsOverhang > 0 || model.canvasToast != nil {
+                        controlsRaised = true
+                    } else {
+                        // Cancelled by the next change: the controls stay raised.
+                        guard (try? await Task.sleep(for: DeviceCanvasLayout.controlsOverDeviceHold)) != nil else { return }
+                        controlsRaised = false
+                    }
+                }
                 // Follows who controls the device while the canvas is shown.
                 .task(id: ObjectIdentifier(model)) { await model.presence.follow() }
                 .task(id: model.canvasStream?.state.acceptsInput == true ? ObjectIdentifier(model) : nil) {

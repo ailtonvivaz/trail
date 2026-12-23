@@ -63,8 +63,8 @@ private struct MicrophoneSetCommand: AsyncParsableCommand {
         audio from the start, after half a second of silence. Speech takes up to 256 characters. Host plays one \
         of the Mac's inputs (--input, an id from 'trail microphone get'; the Mac's default input without it): \
         Trail asks for microphone access when you choose it and opens the input only while the device records. \
-        It carries real sound from around the Mac: select it only when a person asks, never as an automation step. The app still needs its own microphone permission. Use off to restore the previous \
-        input if it hasn't changed.
+        It carries the real sound around the Mac. The app still needs its own microphone permission. Use off to \
+        restore the previous input if it hasn't changed.
         """
     )
 

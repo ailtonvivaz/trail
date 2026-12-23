@@ -10,6 +10,7 @@ use tiny_skia::{
 
 use super::picture::Picture;
 use super::text::Line;
+use super::upright;
 use crate::geometry::{CGAffineTransform, CGPoint, CGRect};
 
 /// A color.
@@ -143,6 +144,9 @@ pub(super) fn place(
     blend: BlendMode,
     clip: Option<&Mask>,
 ) {
+    if blend == BlendMode::SourceOver && clip.is_none() && upright::draw(target, source, placement) {
+        return;
+    }
     let across = placement.a.hypot(placement.b);
     let along = placement.c.hypot(placement.d);
     let side = |pixels: u32, scale: f64| (f64::from(pixels) * scale).round().max(1.0) as u32;

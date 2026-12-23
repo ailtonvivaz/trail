@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use serde_json::json;
 use support::{Harness, locked, run};
 use trail_cli::environment::DaemonEnvironment;
-use trail_client::TrailClientResult;
+use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{
     ActionReceipt, ActionTiming, ElementMatchKind, ElementWaitOutcome, ElementWaitState, ElementWaitUntil, InputAction,
     InputActionKind, InputActionSummary, InputCompletionPolicy, InputOutcome, InputScope, PerceptionRole,
@@ -23,6 +23,7 @@ struct Fake {
     harness: Harness,
     call: Mutex<Option<(String, ScrollRequest)>>,
     input_scroll_into_view: Mutex<Option<bool>>,
+    scroll_error: Option<TrailClientError>,
 }
 
 impl Fake {
@@ -114,7 +115,7 @@ impl DaemonEnvironment for Fake {
             metadata: metadata(),
         };
         *locked(&self.call) = Some((device_id.to_owned(), request));
-        Ok(result)
+        self.scroll_error.clone().map_or(Ok(result), Err)
     }
 }
 
@@ -135,6 +136,49 @@ async fn a_query_scrolls_until_the_element_is_actionable_in_auto_direction_with_
     assert_eq!(request.max_swipes, ScrollLimits::DEFAULT_MAX_SWIPES);
     assert_eq!(request.timeout_milliseconds, ScrollLimits::DEFAULT_TIMEOUT_MILLISECONDS);
     assert_eq!(fake.harness.output(), "scrolled 3 swipes down · element actionable\n");
+}
+
+#[tokio::test]
+async fn a_direction_word_can_still_name_a_real_element() {
+    let fake = Fake::new();
+    assert_eq!(run(&fake, &["scroll", "down", "--device", DEVICE]).await, 0, "{}", fake.harness.errors());
+    assert_eq!(fake.request().until.unwrap().query.value.as_deref(), Some("down"));
+}
+
+#[tokio::test]
+async fn only_a_missing_lone_direction_word_suggests_the_option() {
+    let cases: [(&[&str], bool); 9] = [
+        (&["up"], true),
+        (&["down"], true),
+        (&["left"], true),
+        (&["right"], true),
+        (&["auto"], false),
+        (&["Pagar"], false),
+        (&["down", "--role", "button"], false),
+        (&["left", "--direction", "up"], false),
+        (&["right", "--until", "appears"], false),
+    ];
+    for (arguments, suggests) in cases {
+        let failure = TrailClientError::new(TrailClientErrorCode::TargetNotFound, "The list ended.")
+            .detail("reason", "end_of_list");
+        let fake = Fake { scroll_error: Some(failure), ..Fake::new() };
+        let all = [&["scroll"], arguments, &["--device", DEVICE, "--json"]].concat();
+        assert_eq!(run(&fake, &all).await, 1);
+        let hint = format!(
+            "The positional argument names an element. To scroll one page, use `trail scroll --direction {}`.",
+            arguments[0]
+        );
+        let mut details = vec![json!({"key": "reason", "value": "end_of_list"})];
+        if suggests {
+            details.push(json!({"key": "remediation", "value": hint}));
+        }
+        let envelope: serde_json::Value = serde_json::from_str(&fake.harness.output()).unwrap();
+        assert_eq!(envelope["error"]["code"], "target_not_found");
+        assert_eq!(envelope["error"]["details"], json!(details));
+        let errors = fake.harness.errors();
+        assert_eq!(errors.contains(&format!("remediation: {hint}\n")), suggests, "{arguments:?}: {errors}");
+        assert_eq!(errors.lines().any(|line| line.starts_with("next:")), !suggests, "{arguments:?}: {errors}");
+    }
 }
 
 #[tokio::test]

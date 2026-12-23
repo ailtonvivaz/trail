@@ -323,14 +323,18 @@ struct TrailCommandOutput: Sendable {
         environment.writeStandardError(
             "error [\(normalized.code)]: \(normalized.message)\n"
         )
-        if let guidance = (error as? TrailClientError)?.guidance(for: .cli) {
+        let remediation = normalized.details.first { $0.key == "remediation" }
+        // A specific scroll repair takes precedence over generic advice to retry the query.
+        let hasScrollHint = command == "scroll" && normalized.code == TrailClientErrorCode.targetNotFound.rawValue
+            && remediation != nil
+        if !hasScrollHint, let guidance = (error as? TrailClientError)?.guidance(for: .cli) {
             environment.writeStandardError("next: \(guidance)\n")
         }
         // A repair the person can run belongs in front of them, not only in `--json`. Someone whose
         // Mac carried only Xcode 26 read "point Trail at an Xcode 27", had none, and never saw the
         // command that would fix the machine, because it crossed the wire as a detail and the CLI
         // printed only the message.
-        if let remediation = normalized.details.first(where: { $0.key == "remediation" }) {
+        if let remediation {
             environment.writeStandardError("remediation: \(remediation.value)\n")
         }
         // The rest of the evidence (cause, reason, swipes, candidateCount…) is for the reader
