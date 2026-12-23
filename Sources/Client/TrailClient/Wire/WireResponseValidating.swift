@@ -19,12 +19,7 @@ extension WireResponseValidating {
                 message: "The daemon response omitted the protocol version header."
             )
         }
-        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 2,
-              let major = UInt16(parts[0]),
-              let minor = UInt16(parts[1]),
-              TrailProtocolVersion(major: major, minor: minor) == requestedProtocol
-        else {
+        guard let version = TrailProtocolVersion(header: value), version == requestedProtocol else {
             throw TrailClientError(
                 code: .protocolMismatch,
                 message: "The daemon selected an incompatible protocol version.",
@@ -34,7 +29,7 @@ extension WireResponseValidating {
                 ]
             )
         }
-        return TrailProtocolVersion(major: major, minor: minor)
+        return version
     }
 
     func validateMetadata(_ metadata: ResponseMetadata) throws {

@@ -55,6 +55,14 @@ struct HostConnectionTests {
         try await waitFor(.incompatible(daemon: other), on: connection)
     }
 
+    @Test("An older Mac this client still speaks to is connected, in the Mac's version")
+    func olderMacConnects() async throws {
+        let connection = makeConnection(ScriptedTransport(ensures: [.version(.minimum)]))
+        await connection.start()
+        try await waitFor(.connected(protocolVersion: .minimum), on: connection)
+        await connection.stop()
+    }
+
     @Test("A protocol mismatch error while connecting is incompatible")
     func incompatibleFromError() async throws {
         let connection = makeConnection(ScriptedTransport(ensures: [

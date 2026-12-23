@@ -42,6 +42,14 @@ protocol TrailClientDaemonLifecycle: Sendable {
     func status() async -> DaemonStatus
     func ensure() async throws -> LoadedDaemonState
     func existingEndpoint() async throws -> LoadedDaemonState?
+    /// The daemon refused the protocol `endpoint` speaks: the state in the version it speaks now,
+    /// or nil when that is no different.
+    func renegotiated(from endpoint: DaemonEndpoint) async throws -> LoadedDaemonState?
+}
+
+extension TrailClientDaemonLifecycle {
+    /// The daemon on this Mac speaks only this client's version.
+    func renegotiated(from _: DaemonEndpoint) async throws -> LoadedDaemonState? { nil }
 }
 
 /// The Mac-only capabilities of a client of the local daemon (the full wire, log follow, Network events),

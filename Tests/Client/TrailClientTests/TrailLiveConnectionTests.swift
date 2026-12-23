@@ -39,6 +39,10 @@ private actor FakeLiveSocket: ObservationSocket {
         deliver(.success(.text(text)))
     }
 
+    func refuseProtocol() {
+        deliver(.failure(TrailClientError(code: .protocolMismatch, message: "refused")))
+    }
+
     func fail() {
         deliver(.failure(TrailClientError(code: .daemonUnavailable, message: "drop", retryable: true)))
     }
@@ -60,11 +64,15 @@ private actor FakeConnector {
     private(set) var connects = 0
     private(set) var paths: [String] = []
     private let clientName: String?
+    private var protocolVersion: TrailProtocolVersion
 
-    init(_ sockets: [FakeLiveSocket], clientName: String? = nil) {
+    init(_ sockets: [FakeLiveSocket], clientName: String? = nil, protocolVersion: TrailProtocolVersion = .current) {
         self.sockets = sockets
         self.clientName = clientName
+        self.protocolVersion = protocolVersion
     }
+
+    func speak(_ version: TrailProtocolVersion) { protocolVersion = version }
 
     func next(path: String) throws -> TrailLiveConnection.Opening {
         connects += 1
@@ -80,29 +88,35 @@ private actor FakeConnector {
                 bearerToken: "live-token",
                 daemonBootID: "daemon-live-test",
                 processID: 60,
-                protocolVersion: .current
+                protocolVersion: protocolVersion
             ).naming(clientName)
         )
     }
 }
 
-private let welcome = """
-{"type":"observe.welcome","version":{"major":\(TrailProtocolVersion.current.major),"minor":\(TrailProtocolVersion.current.minor)},"daemonBootId":"boot","topics":[],\
-"limits":{"maximumSubscriptions":64,"maximumMessageBytes":1048576,"maximumServerMessageBytes":16777216}}
-"""
+private func welcome(_ version: TrailProtocolVersion) -> String {
+    """
+    {"type":"observe.welcome","version":{"major":\(version.major),"minor":\(version.minor)},"daemonBootId":"boot","topics":[],\
+    "limits":{"maximumSubscriptions":64,"maximumMessageBytes":1048576,"maximumServerMessageBytes":16777216}}
+    """
+}
 
-private func makeSocket() async -> FakeLiveSocket {
+private func makeSocket(_ version: TrailProtocolVersion = .current) async -> FakeLiveSocket {
     let socket = FakeLiveSocket()
-    await socket.push(welcome)
+    await socket.push(welcome(version))
     return socket
 }
 
-private func makeConnection(_ connector: FakeConnector) -> TrailLiveConnection {
+private func makeConnection(
+    _ connector: FakeConnector,
+    renegotiate: @escaping TrailLiveConnection.Renegotiator = { _ in false }
+) -> TrailLiveConnection {
     TrailLiveConnection(
         clientKind: "cli",
         clientInstanceID: "cli-live-test",
         sleep: { _ in try await Task.sleep(for: .milliseconds(1)) },
         jitter: { $0 },
+        renegotiate: renegotiate,
         connector: { _, path in try await connector.next(path: path) }
     )
 }
@@ -206,6 +220,81 @@ struct TrailLiveConnectionTests {
         #expect(await anonymous.sent().first?.contains("\"name\"") == false)
         await anonymous.push(subscribed("s1", revision: 1, n: 1))
         _ = try await anonymousIterator.next()
+    }
+
+    @Test("A connection to an older Mac greets and is welcomed in the Mac's version")
+    func olderMacIsGreetedInItsVersion() async throws {
+        let socket = await makeSocket(.minimum)
+        let connection = makeConnection(FakeConnector([socket], protocolVersion: .minimum))
+        var iterator = connection.stream(probeTopic("probe")).makeAsyncIterator()
+        try await waitForSent(socket, containing: "\"observe.subscribe\"")
+        #expect(await socket.sent().first?.contains("\"minor\":\(TrailProtocolVersion.minimum.minor)") == true)
+        await socket.push(subscribed("s1", revision: 1, n: 1))
+        #expect(try await iterator.next() == .value(1, revision: 1))
+    }
+
+    @Test("A Mac updated meanwhile refuses the old version: stale, then the same stream goes on in the new one")
+    func updatedMacIsSpokenToInItsNewVersion() async throws {
+        let refused = FakeLiveSocket()
+        await refused.refuseProtocol()
+        let second = await makeSocket()
+        let connector = FakeConnector([refused, second], protocolVersion: .minimum)
+        let connection = makeConnection(connector) { endpoint in
+            await connector.speak(.current)
+            return endpoint.protocolVersion != .current
+        }
+        var iterator = connection.stream(probeTopic("probe")).makeAsyncIterator()
+        // Retryable: a protocol mismatch here would end the host as incompatible.
+        guard case let .stale(error)? = try await iterator.next() else {
+            Issue.record("Expected .stale after the refusal")
+            return
+        }
+        #expect(error.code == .daemonUnavailable)
+        #expect(error.retryable)
+        try await waitForSent(second, containing: "\"observe.subscribe\"")
+        await second.push(subscribed("s1", revision: 1, n: 2))
+        #expect(try await iterator.next() == .value(2, revision: 1))
+    }
+
+    @Test("A Mac that forgot this device drops the connection, refuses the next, and ends the stream as unauthenticated")
+    func forgottenDeviceEndsTheStream() async throws {
+        let dropped = await makeSocket()
+        let refused = FakeLiveSocket()
+        await refused.refuseProtocol()
+        let connection = makeConnection(FakeConnector([dropped, refused])) { _ in
+            throw TrailClientError(code: .unauthenticated, message: "forgotten")
+        }
+        var iterator = connection.stream(probeTopic("probe")).makeAsyncIterator()
+        try await waitForSent(dropped, containing: "\"observe.subscribe\"")
+        await dropped.push(subscribed("s1", revision: 1, n: 1))
+        #expect(try await iterator.next() == .value(1, revision: 1))
+        await dropped.fail()
+        guard case .stale? = try await iterator.next() else {
+            Issue.record("Expected .stale after the drop")
+            return
+        }
+        await #expect(throws: TrailClientError(code: .unauthenticated, message: "forgotten")) {
+            _ = try await iterator.next()
+        }
+    }
+
+    @Test("A Mac that refuses the version and then cannot be asked is retried, not given up")
+    func refusalThenUnreachableIsRetried() async throws {
+        let refused = FakeLiveSocket()
+        await refused.refuseProtocol()
+        let second = await makeSocket()
+        let connection = makeConnection(FakeConnector([refused, second])) { _ in
+            throw TrailClientError(code: .daemonUnavailable, message: "restarting", retryable: true)
+        }
+        var iterator = connection.stream(probeTopic("probe")).makeAsyncIterator()
+        guard case let .stale(error)? = try await iterator.next() else {
+            Issue.record("Expected .stale after the refusal")
+            return
+        }
+        #expect(error.message == "restarting")
+        try await waitForSent(second, containing: "\"observe.subscribe\"")
+        await second.push(subscribed("s1", revision: 1, n: 2))
+        #expect(try await iterator.next() == .value(2, revision: 1))
     }
 
     @Test("A snapshot arrives first, then each change with its revision")
