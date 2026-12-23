@@ -28,6 +28,7 @@ tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+trail-test-features.workspace = true
 plist = { version = "1", default-features = false }
 trail-base = { workspace = true, features = ["testing"] }
 trail-session = { workspace = true, features = ["testing"] }

@@ -25,6 +25,7 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSObject", "NSString"] }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 plist = { version = "1", default-features = false }
 
 [lints]

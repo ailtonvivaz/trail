@@ -21,6 +21,7 @@ sha2.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+trail-test-features.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 trail-base = { workspace = true, features = ["testing"] }

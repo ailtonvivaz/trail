@@ -32,6 +32,7 @@ uuid.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "macos-system-configuration"] }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 trail-base = { workspace = true, features = ["testing"] }

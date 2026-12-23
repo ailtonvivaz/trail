@@ -18,5 +18,8 @@ trail-logging.workspace = true
 block2 = "0.6"
 dispatch2 = "0.3"
 
+[dev-dependencies]
+trail-test-features.workspace = true
+
 [lints]
 workspace = true

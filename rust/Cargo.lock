@@ -2110,7 +2110,12 @@ checksum = "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
 dependencies = [
  "bitflags 2.13.2",
  "block2",
+ "dispatch2",
+ "libc",
  "objc2",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
  "objc2-foundation",
 ]
 
@@ -4106,6 +4111,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "url",
  "uuid",
  "zip",
@@ -4130,6 +4136,7 @@ dependencies = [
  "trail-base",
  "trail-host",
  "trail-logging",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -4157,6 +4164,7 @@ dependencies = [
  "trail-screen-recording",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -4187,6 +4195,7 @@ dependencies = [
  "trail-screen-recording",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -4214,6 +4223,7 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "uuid",
  "zip",
 ]
@@ -4242,6 +4252,7 @@ dependencies = [
  "trail-device",
  "trail-host",
  "trail-logging",
+ "trail-test-features",
  "uuid",
  "zip",
 ]
@@ -4268,6 +4279,7 @@ dependencies = [
  "trail-runtime",
  "trail-screen-recording",
  "trail-stream",
+ "trail-test-features",
  "unicode-segmentation",
 ]
 
@@ -4304,6 +4316,7 @@ dependencies = [
  "trail-react-native",
  "trail-runtime",
  "trail-session",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -4315,6 +4328,7 @@ dependencies = [
  "serde",
  "serde_json",
  "time",
+ "trail-test-features",
  "yaml-rust2",
 ]
 
@@ -4333,6 +4347,7 @@ dependencies = [
  "trail-base",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -4341,6 +4356,7 @@ version = "0.4.0"
 dependencies = [
  "serde_json",
  "terminal_size",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -4354,6 +4370,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "trail-base",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -4369,6 +4386,7 @@ dependencies = [
  "trail-base",
  "trail-conformance",
  "trail-runtime",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -4394,6 +4412,7 @@ dependencies = [
  "trail-logging",
  "trail-mcp",
  "trail-support-export",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -4428,6 +4447,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-support-export",
+ "trail-test-features",
  "unicode-segmentation",
  "uuid",
  "yaml-rust2",
@@ -4445,6 +4465,7 @@ dependencies = [
  "trail-api",
  "trail-base",
  "trail-logging",
+ "trail-test-features",
  "unicode-segmentation",
  "uuid",
 ]
@@ -4458,6 +4479,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.27.0",
+ "trail-test-features",
  "yaml-rust2",
 ]
 
@@ -4525,6 +4547,7 @@ dependencies = [
  "trail-screen-recording",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "trail-tools",
  "trail-videotoolbox",
  "trail-wire",
@@ -4561,6 +4584,7 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "trail-tools",
  "trail-wire",
  "trail-workspace",
@@ -4593,6 +4617,7 @@ dependencies = [
  "trail-remote",
  "trail-runtime",
  "trail-session",
+ "trail-test-features",
  "trail-tools",
  "trail-wire",
  "trail-workspace",
@@ -4619,6 +4644,7 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "trail-tools",
  "trail-wire",
 ]
@@ -4651,6 +4677,7 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -4672,6 +4699,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "unicode-normalization",
  "uuid",
 ]
@@ -4693,6 +4721,7 @@ dependencies = [
  "trail-device",
  "trail-host",
  "trail-logging",
+ "trail-test-features",
  "unicode-segmentation",
 ]
 
@@ -4710,6 +4739,7 @@ dependencies = [
  "trail-daemon-services",
  "trail-logging",
  "trail-media-video",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -4724,6 +4754,7 @@ dependencies = [
  "trail-android-stream",
  "trail-base",
  "trail-logging",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -4742,6 +4773,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "trail-logging",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -4772,6 +4804,7 @@ dependencies = [
  "trail-device",
  "trail-host",
  "trail-logging",
+ "trail-test-features",
  "yaml-rust2",
 ]
 
@@ -4792,6 +4825,7 @@ dependencies = [
  "trail-ios-toolchain",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "trail-tools",
  "unicode-normalization",
  "uuid",
@@ -4817,6 +4851,7 @@ dependencies = [
  "trail-ios-profile",
  "trail-ios-toolchain",
  "trail-logging",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -4836,6 +4871,7 @@ dependencies = [
  "trail-ios-toolchain",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -4866,6 +4902,7 @@ dependencies = [
  "trail-screen-recording",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -4884,6 +4921,7 @@ dependencies = [
  "trail-ios-shared",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "unicode-segmentation",
  "uuid",
 ]
@@ -4908,6 +4946,7 @@ dependencies = [
  "trail-ios-toolchain",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -4931,6 +4970,7 @@ dependencies = [
  "trail-logging",
  "trail-runtime",
  "trail-stream",
+ "trail-test-features",
  "unicode-normalization",
  "unicode-segmentation",
  "uuid",
@@ -4958,6 +4998,7 @@ dependencies = [
  "trail-logging",
  "trail-runtime",
  "trail-session",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -4976,6 +5017,7 @@ dependencies = [
  "trail-ios-device-contracts",
  "trail-ios-device-link",
  "trail-logging",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -5004,6 +5046,7 @@ dependencies = [
  "trail-ios-frame",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5029,6 +5072,7 @@ dependencies = [
  "trail-runtime",
  "trail-screen-recording",
  "trail-stream",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -5054,6 +5098,7 @@ dependencies = [
  "trail-react-native",
  "trail-runtime",
  "trail-session",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -5083,6 +5128,7 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -5106,6 +5152,7 @@ dependencies = [
  "trail-ios-toolchain",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5132,6 +5179,7 @@ dependencies = [
  "trail-ios-toolchain",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -5168,6 +5216,7 @@ dependencies = [
  "trail-react-native",
  "trail-runtime",
  "trail-session",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -5189,6 +5238,7 @@ dependencies = [
  "trail-ios-toolchain",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "unicode-normalization",
  "unicode-segmentation",
 ]
@@ -5202,6 +5252,7 @@ dependencies = [
  "dispatch2",
  "libc",
  "objc2",
+ "objc2-audio-toolbox",
  "objc2-av-foundation",
  "objc2-avf-audio",
  "objc2-core-audio",
@@ -5220,6 +5271,7 @@ dependencies = [
  "trail-ios-toolchain",
  "trail-logging",
  "trail-session",
+ "trail-test-features",
  "trail-tools",
 ]
 
@@ -5241,6 +5293,7 @@ dependencies = [
  "trail-device",
  "trail-ios-toolchain",
  "trail-logging",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5265,6 +5318,7 @@ dependencies = [
  "trail-host",
  "trail-ios-toolchain",
  "trail-logging",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5282,6 +5336,7 @@ dependencies = [
  "trail-diagnostics",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "trail-tools",
  "unicode-normalization",
 ]
@@ -5314,6 +5369,7 @@ dependencies = [
  "trail-screen-recording",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -5345,6 +5401,7 @@ dependencies = [
  "trail-react-native",
  "trail-runtime",
  "trail-session",
+ "trail-test-features",
  "trail-tools",
 ]
 
@@ -5378,6 +5435,7 @@ dependencies = [
  "trail-runtime",
  "trail-screen-recording",
  "trail-stream",
+ "trail-test-features",
  "trail-videotoolbox",
  "uuid",
 ]
@@ -5404,6 +5462,7 @@ dependencies = [
  "trail-logging",
  "trail-runtime",
  "trail-stream",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5421,6 +5480,7 @@ dependencies = [
  "trail-base",
  "trail-logging",
  "trail-stream",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -5443,6 +5503,7 @@ dependencies = [
  "trail-ios-toolchain",
  "trail-location",
  "trail-logging",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5457,6 +5518,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "trail-base",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -5480,6 +5542,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-support-export",
+ "trail-test-features",
  "unicode-segmentation",
  "uuid",
 ]
@@ -5502,6 +5565,7 @@ dependencies = [
  "trail-ios-toolchain",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "unicode-segmentation",
 ]
 
@@ -5530,6 +5594,7 @@ dependencies = [
  "trail-logging",
  "trail-runtime",
  "trail-screen-recording",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5559,6 +5624,7 @@ dependencies = [
  "trail-media-drawing",
  "trail-media-sound",
  "trail-runtime",
+ "trail-test-features",
  "trail-tools",
 ]
 
@@ -5591,6 +5657,7 @@ dependencies = [
  "trail-logging",
  "trail-react-native",
  "trail-remote",
+ "trail-test-features",
  "uuid",
 ]
 
@@ -5604,6 +5671,7 @@ dependencies = [
  "tokio",
  "trail-base",
  "trail-logging",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5626,6 +5694,7 @@ dependencies = [
  "trail-device",
  "trail-diagnostics",
  "trail-logging",
+ "trail-test-features",
  "unicode-segmentation",
 ]
 
@@ -5662,6 +5731,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-remote",
+ "trail-test-features",
  "unicode-segmentation",
  "uuid",
  "x509-parser",
@@ -5681,6 +5751,7 @@ dependencies = [
  "trail-api",
  "trail-base",
  "trail-logging",
+ "trail-test-features",
  "unicode-normalization",
  "unicode-segmentation",
 ]
@@ -5698,6 +5769,7 @@ dependencies = [
  "trail-logging",
  "trail-runtime",
  "trail-stream",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5716,6 +5788,7 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "unicode-normalization",
  "uuid",
 ]
@@ -5736,6 +5809,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5760,8 +5834,104 @@ dependencies = [
  "trail-client-models",
  "trail-host",
  "trail-logging",
+ "trail-test-features",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "trail-test-features"
+version = "0.4.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2",
+ "bytemuck",
+ "cc",
+ "chrono",
+ "const-oid",
+ "der",
+ "deranged",
+ "digest",
+ "dispatch2",
+ "displaydoc",
+ "errno 0.3.15",
+ "flate2",
+ "flume",
+ "form_urlencoded",
+ "futures-channel",
+ "futures-core",
+ "futures-io",
+ "futures-sink",
+ "futures-task",
+ "futures-util",
+ "generic-array",
+ "getrandom 0.2.17",
+ "getrandom 0.3.4",
+ "getrandom 0.4.4",
+ "hmac",
+ "hyper",
+ "hyper-util",
+ "image",
+ "indexmap",
+ "lazy_static",
+ "libc",
+ "log",
+ "mdns-sd",
+ "memchr",
+ "mio",
+ "nix 0.32.0",
+ "num-traits",
+ "objc2",
+ "objc2-audio-toolbox",
+ "objc2-av-foundation",
+ "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-image",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation",
+ "objc2-image-io",
+ "objc2-io-surface",
+ "objc2-metal",
+ "plist",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "regex-automata",
+ "reqwest",
+ "rusqlite",
+ "rustix",
+ "rustls",
+ "rustls-webpki",
+ "security-framework-sys",
+ "serde_core",
+ "serde_json",
+ "sha2",
+ "simd-adler32",
+ "slab",
+ "smallvec",
+ "spin",
+ "spki",
+ "subtle",
+ "syn 2.0.119",
+ "syn 3.0.10",
+ "sync_wrapper",
+ "sysinfo",
+ "time",
+ "time-macros",
+ "tokio",
+ "tokio-rustls",
+ "tokio-stream",
+ "tokio-util",
+ "tonic",
+ "tower",
+ "trail-base",
+ "trail-device",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -5774,6 +5944,7 @@ dependencies = [
  "trail-api",
  "trail-application",
  "trail-base",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5797,6 +5968,7 @@ dependencies = [
  "trail-react-native",
  "trail-runtime",
  "trail-session",
+ "trail-test-features",
  "unicode-segmentation",
 ]
 
@@ -5816,6 +5988,7 @@ dependencies = [
  "trail-base",
  "trail-logging",
  "trail-stream",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5841,6 +6014,7 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "trail-tool-calls",
  "trail-tools",
  "trail-workspace",
@@ -5865,6 +6039,7 @@ dependencies = [
  "trail-logging",
  "trail-runtime",
  "trail-session",
+ "trail-test-features",
  "trail-tool-calls",
  "uuid",
  "yaml-rust2",

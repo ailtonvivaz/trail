@@ -23,6 +23,7 @@ time.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 futures-util.workspace = true

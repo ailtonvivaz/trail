@@ -18,5 +18,8 @@ trail-api.workspace = true
 trail-base.workspace = true
 trail-logging.workspace = true
 
+[dev-dependencies]
+trail-test-features.workspace = true
+
 [lints]
 workspace = true

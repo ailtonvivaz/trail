@@ -31,4 +31,5 @@ plist = { version = "1", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "macos-system-configuration"] }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile.workspace = true

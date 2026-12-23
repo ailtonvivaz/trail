@@ -89,6 +89,7 @@ trail-videotoolbox.workspace = true
 yaml-rust2 = { version = "0.10", default-features = false }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tokio-util.workspace = true
 base64.workspace = true
 trail-base = { workspace = true, features = ["testing"] }

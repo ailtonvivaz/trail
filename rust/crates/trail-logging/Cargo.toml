@@ -19,6 +19,7 @@ uuid = "1"
 oslog = { version = "0.2", default-features = false }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile = "3"
 
 [lints]

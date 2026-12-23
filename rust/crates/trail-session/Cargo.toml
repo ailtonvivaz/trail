@@ -27,6 +27,7 @@ unicode-normalization.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+trail-test-features.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 trail-session = { path = ".", features = ["testing"] }
 

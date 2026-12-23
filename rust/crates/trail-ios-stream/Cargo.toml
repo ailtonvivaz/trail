@@ -39,6 +39,7 @@ objc2-io-surface = "0.3"
 objc2-video-toolbox = "0.3"
 
 [dev-dependencies]
+trail-test-features.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 
 [lints]

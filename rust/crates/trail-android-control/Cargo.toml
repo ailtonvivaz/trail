@@ -26,6 +26,7 @@ protox = "0.9"
 tonic-prost-build = "0.14"
 
 [dev-dependencies]
+trail-test-features.workspace = true
 futures-util.workspace = true
 tempfile.workspace = true
 tokio-stream = { version = "0.1", features = ["net"] }

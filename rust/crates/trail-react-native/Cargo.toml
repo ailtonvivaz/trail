@@ -29,6 +29,7 @@ trail-logging.workspace = true
 unicode-segmentation = "1"
 
 [dev-dependencies]
+trail-test-features.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 trail-device = { workspace = true, features = ["testing"] }
 

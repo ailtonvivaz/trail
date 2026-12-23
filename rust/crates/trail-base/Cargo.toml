@@ -19,6 +19,7 @@ tokio-util = "0.7"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 serde_json.workspace = true
 trail-base = { path = ".", features = ["testing"] }
 

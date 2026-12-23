@@ -49,6 +49,7 @@ zeroize = "1"
 unicode-segmentation = "1"
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile.workspace = true
 trail-remote = { path = ".", features = ["testing"] }
 trail-base = { workspace = true, features = ["testing"] }

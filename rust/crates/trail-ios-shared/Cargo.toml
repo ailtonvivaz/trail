@@ -22,5 +22,8 @@ thiserror.workspace = true
 tokio.workspace = true
 unicode-normalization.workspace = true
 
+[dev-dependencies]
+trail-test-features.workspace = true
+
 [lints]
 workspace = true

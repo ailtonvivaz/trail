@@ -23,6 +23,7 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 objc2-image-io = { version = "0.3", default-features = false, features = ["std", "CGImageDestination", "CGImageSource", "objc2-core-graphics"] }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -23,5 +23,8 @@ objc2-core-video = { version = "0.3", default-features = false, features = ["std
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDictionary", "NSObject", "NSString", "NSValue"] }
 objc2-image-io = { version = "0.3", default-features = false, features = ["std", "CGImageDestination", "CGImageSource", "objc2-core-graphics"] }
 
+[dev-dependencies]
+trail-test-features.workspace = true
+
 [lints]
 workspace = true

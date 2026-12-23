@@ -22,6 +22,7 @@ uuid.workspace = true
 yaml-rust2 = { version = "0.10", default-features = false }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 async-trait.workspace = true
 tokio = { workspace = true }
 trail-base = { workspace = true, features = ["testing"] }

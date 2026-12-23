@@ -32,6 +32,7 @@ plist = { version = "1", default-features = false }
 rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 trail-runtime.workspace = true

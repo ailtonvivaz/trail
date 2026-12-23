@@ -34,4 +34,5 @@ regex.workspace = true
 workspace = true
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile.workspace = true

@@ -34,5 +34,8 @@ objc2-video-toolbox = "0.3"
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 tempfile.workspace = true
 
+[dev-dependencies]
+trail-test-features.workspace = true
+
 [lints]
 workspace = true

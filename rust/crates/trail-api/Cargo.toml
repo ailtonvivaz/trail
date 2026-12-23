@@ -20,6 +20,7 @@ time.workspace = true
 yaml-rust2 = { version = "0.10", default-features = false }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 yaml-rust2 = { version = "0.10", default-features = false }
 
 [lints]

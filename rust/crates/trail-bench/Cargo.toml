@@ -17,5 +17,8 @@ trail-conformance = { path = "../trail-conformance" }
 trail-runtime.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+trail-test-features.workspace = true
+
 [lints]
 workspace = true

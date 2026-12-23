@@ -30,5 +30,6 @@ tokio.workspace = true
 unicode-segmentation = "1"
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile.workspace = true
 trail-base = { workspace = true, features = ["testing"] }

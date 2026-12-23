@@ -35,5 +35,6 @@ sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile = "3"
 trail-base = { workspace = true, features = ["testing"] }

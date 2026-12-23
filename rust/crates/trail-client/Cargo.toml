@@ -44,6 +44,7 @@ unicode-segmentation = "1"
 yaml-rust2 = { version = "0.10", default-features = false }
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }

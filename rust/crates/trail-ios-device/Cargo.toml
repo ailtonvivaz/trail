@@ -37,5 +37,8 @@ tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test
 trail-base = { workspace = true, features = ["testing"] }
 trail-ios-device-accessibility = { workspace = true, features = ["testing"] }
 
+[dev-dependencies]
+trail-test-features.workspace = true
+
 [lints]
 workspace = true

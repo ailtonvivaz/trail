@@ -43,5 +43,8 @@ tempfile.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 trail-session = { workspace = true, features = ["testing"] }
 
+[dev-dependencies]
+trail-test-features.workspace = true
+
 [lints]
 workspace = true

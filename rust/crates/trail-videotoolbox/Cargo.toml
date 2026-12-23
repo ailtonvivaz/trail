@@ -25,4 +25,5 @@ objc2-video-toolbox = "0.3"
 workspace = true
 
 [dev-dependencies]
+trail-test-features.workspace = true
 trail-android-control.workspace = true

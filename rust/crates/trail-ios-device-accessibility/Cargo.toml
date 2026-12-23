@@ -26,6 +26,7 @@ unicode-segmentation = "1"
 uuid.workspace = true
 
 [dev-dependencies]
+trail-test-features.workspace = true
 serde_json.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 

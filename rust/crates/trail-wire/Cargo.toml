@@ -31,5 +31,8 @@ trail-logging.workspace = true
 trail-runtime.workspace = true
 trail-stream.workspace = true
 
+[dev-dependencies]
+trail-test-features.workspace = true
+
 [lints]
 workspace = true
