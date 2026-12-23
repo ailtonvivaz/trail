@@ -50,6 +50,10 @@ use crate::shared::{
     stall_reason_name,
 };
 
+/// How long a teardown waits for the Emulator to close the frames file, and how often it looks.
+const RELEASE_TIME: Duration = Duration::from_secs(2);
+const RELEASE_INTERVAL: Duration = Duration::from_millis(50);
+
 #[derive(Debug, Clone)]
 pub struct AndroidEmulatorScreenStreamConfiguration {
     /// The frame's long side; the Emulator scales into a square bound so either orientation fits
@@ -138,8 +142,8 @@ impl AndroidEmulatorScreenStreamSource {
     }
 
     /// The mapping file is the only resource this source leaves on disk.
-    fn mapping_absence_report(&self) -> SessionTeardownReport {
-        absence_report(AndroidEmulatorFrameFile::remove_file(&self.dependencies.mapping_path))
+    async fn mapping_absence_report(&self) -> SessionTeardownReport {
+        absence_report(removed(|| AndroidEmulatorFrameFile::remove_file(&self.dependencies.mapping_path)).await)
     }
 }
 
@@ -209,13 +213,28 @@ impl AndroidScreenStreamSourcing for AndroidEmulatorScreenStreamSource {
         };
         match task {
             Some(task) => task.await,
-            None => self.mapping_absence_report(),
+            None => self.mapping_absence_report().await,
         }
     }
 
     async fn recover_absence(&self, _guest_serial: Option<String>) -> SessionTeardownReport {
         self.stop().await;
-        self.mapping_absence_report()
+        self.mapping_absence_report().await
+    }
+}
+
+/// Whether `remove` deleted the frames file. Windows does not delete one that is open, and the Emulator
+/// closes it a moment after its stream ends: there it is tried until [`RELEASE_TIME`] is over.
+async fn removed(remove: impl Fn() -> bool) -> bool {
+    let started = tokio::time::Instant::now();
+    loop {
+        if remove() {
+            return true;
+        }
+        if !cfg!(windows) || started.elapsed() >= RELEASE_TIME {
+            return false;
+        }
+        tokio::time::sleep(RELEASE_INTERVAL).await;
     }
 }
 
@@ -262,7 +281,7 @@ async fn run(
         let _ = cancelled.await;
     }
     callbacks.stop();
-    pipeline.shutdown()
+    pipeline.shutdown().await
 }
 
 /// What the current epoch encodes: the frame's shape and rotations, and the geometry the stream
@@ -792,7 +811,7 @@ impl Pipeline {
         }
     }
 
-    fn shutdown(&mut self) -> SessionTeardownReport {
+    async fn shutdown(&mut self) -> SessionTeardownReport {
         if let Some(encoder) = self.encoder.take() {
             encoder.session.close();
         }
@@ -801,11 +820,12 @@ impl Pipeline {
         self.metrics.set_encode_in_flight(false);
         self.last_picture = None;
         self.last_frame = None;
-        let removed = self.mapping.take().map_or_else(
-            || AndroidEmulatorFrameFile::remove_file(&self.dependencies.mapping_path),
-            |mapping| mapping.remove(),
-        );
-        absence_report(removed)
+        let mapping = self.mapping.take();
+        let remove = || match &mapping {
+            Some(mapping) => mapping.remove(),
+            None => AndroidEmulatorFrameFile::remove_file(&self.dependencies.mapping_path),
+        };
+        absence_report(removed(remove).await)
     }
 }
 
@@ -886,6 +906,7 @@ async fn follow_rotation(
     }
     Ok(())
 }
+
 /// The folder of the frames file. On Linux it is one the Emulator takes, which may be under `/tmp`:
 /// the screen is in that file, so a folder another user could tamper with is refused.
 /// On Windows only this user, the system and the administrators can open it.
@@ -902,5 +923,29 @@ fn prepare_directory(directory: &std::path::Path) -> std::io::Result<()> {
             trail_host::HostError::Io { source, .. } => source,
             other => std::io::Error::other(other),
         })
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_teardown_waits_for_the_emulator_to_close_the_frames_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("emulator.frames");
+        let frames = AndroidEmulatorFrameFile::create(&path, 4).unwrap();
+        // For reading and writing by others, never for deletion, as the Emulator has it.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&path).unwrap();
+        assert!(!frames.remove());
+        let release = async {
+            tokio::time::sleep(RELEASE_INTERVAL * 2).await;
+            drop(held);
+        };
+        let (removed, ()) = tokio::join!(removed(|| frames.remove()), release);
+        assert!(removed);
+        assert!(!path.exists());
     }
 }
