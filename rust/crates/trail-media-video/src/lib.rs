@@ -1,12 +1,14 @@
 //! Recorded video with the Mac's media frameworks: a Capture's preview and exports, the unframed
 //! export, and the video the Android Camera plays.
-#![cfg(target_os = "macos")]
 
 mod bit_rate;
+#[cfg(target_os = "macos")]
 mod camera_video;
+mod caption_timeline;
 mod capture_codec;
 mod export_queue;
 mod fold;
+#[cfg_attr(not(target_os = "macos"), path = "portable/mod.rs")]
 mod native;
 mod plain_exporter;
 mod time_map_editing;
@@ -16,8 +18,9 @@ mod timeline_reading;
 mod tests;
 
 pub use bit_rate::average_bit_rate;
+#[cfg(target_os = "macos")]
 pub use camera_video::AndroidCameraVideoComposer;
-pub use capture_codec::MacCaptureCodec;
+pub use capture_codec::HostCaptureCodec;
 pub use export_queue::{Cancellation, VideoExportSlots, on_own_thread, run, run_in};
 pub use fold::FoldPictureDrawing;
 pub use time_map_editing::{captions, output_nanoseconds, source_nanoseconds};

@@ -38,61 +38,6 @@ use crate::{DaemonApplication, DaemonFeature, DeviceTransition, OBSERVER_CLIENT_
 
 static LOG: Logger = Logger::new(Area::Daemon, "captures");
 
-/// Exports a video on a host that cannot draw or encode one: the file as it was recorded, when the
-/// export asks for nothing else.
-async fn copy_recorded_video(
-    status: &DaemonCaptureStatus,
-    video: &DaemonCaptureVideo,
-    options: &DaemonCaptureExportOptions,
-    removes_pauses: bool,
-    file: &Path,
-) -> TrailResult<DaemonCaptureExport> {
-    let recorded = match video.segments.as_slice() {
-        [segment] if segment.codec == DaemonVideoCodec::H264.as_str() => Some(segment),
-        _ => None,
-    };
-    let draws_captions = options.captions && video.captions.as_ref().is_some_and(|captions| !captions.is_empty());
-    let same = options.codec == DaemonVideoCodec::H264 && !removes_pauses && !draws_captions;
-    let Some(segment) = recorded.filter(|_| same) else {
-        let message = if recorded.is_none() {
-            "This video was recorded in several parts, and joining them needs macOS."
-        } else {
-            "Without macOS a video exports only as it was recorded: not framed, codec h264, pauses kept, no captions."
-        };
-        return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, message)
-            .detail("captureId", status.manifest.id.clone()));
-    };
-    let recorded = status.directory.join(&segment.file);
-    let written = match &video.sound {
-        ScreenVideoSound::Recorded(track) => {
-            let (sound, start) = (status.directory.join(&track.file), track.start_nanoseconds);
-            let file = file.to_path_buf();
-            let joined = move || trail_screen_recording::join_sound(&recorded, &sound, start, &file);
-            tokio::task::spawn_blocking(joined).await.unwrap_or_else(|error| Err(io::Error::other(error)))
-        }
-        _ => tokio::fs::copy(recorded, file).await,
-    };
-    let byte_count = written.map_err(|error| {
-        TrailError::new(TrailErrorCode::HostTransportUnavailable, "The recorded video could not be copied.")
-            .retryable(true)
-            .detail("captureId", status.manifest.id.clone())
-            .detail("cause", error.to_string())
-    })?;
-    Ok(DaemonCaptureExport {
-        capture_id: status.manifest.id.clone(),
-        kind: DaemonCaptureKind::Video,
-        file: file.to_path_buf(),
-        width: segment.pixel_size.width,
-        height: segment.pixel_size.height,
-        byte_count,
-        codec: Some(DaemonVideoCodec::H264),
-        duration_nanoseconds: video.duration_nanoseconds,
-        frames: Some(segment.frames),
-        captions: false,
-        export_id: None,
-    })
-}
-
 /// What a device's screen reader says from now on: the daemon's one reader of each speech journal.
 pub type ScreenReaderSpeechBatches = Arc<dyn Fn(&DeviceId) -> EventStream<Vec<ScreenReaderUtterance>> + Send + Sync>;
 
@@ -721,15 +666,18 @@ impl Captures {
         };
         let extension = if manifest.kind == DaemonCaptureKind::Image { "png" } else { "mp4" };
         let file = job.folder.join(format!("{}.{extension}", manifest.display_name()));
+        let Some(codec) = &self.codec else {
+            return Err(TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "This daemon was started without what draws a Capture.",
+            ));
+        };
         if manifest.kind == DaemonCaptureKind::Video && !options.framed {
             let Some(video) = &manifest.video else {
                 return Err(TrailError::new(
                     TrailErrorCode::InvalidArgument,
                     "The video has no recorded frames to export.",
                 ));
-            };
-            let Some(codec) = &self.codec else {
-                return copy_recorded_video(status, video, options, time_map.is_some(), &file).await;
             };
             let reported = job.clone();
             return codec
@@ -747,12 +695,6 @@ impl Captures {
                 })
                 .await;
         }
-        let Some(codec) = &self.codec else {
-            return Err(TrailError::new(
-                TrailErrorCode::CapabilityUnavailable,
-                "Drawing a Capture for an export needs macOS.",
-            ));
-        };
         let reported = job.clone();
         DaemonCaptureMedia::new(codec.clone())
             .export(

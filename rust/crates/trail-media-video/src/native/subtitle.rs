@@ -32,6 +32,7 @@ use trail_media_drawing::VideoCaption;
 
 use super::{time, writer};
 use crate::LOG;
+use crate::caption_timeline::timeline;
 use crate::export_queue::Cancellation;
 
 pub(crate) struct CaptionTrack {
@@ -141,34 +142,6 @@ impl CaptionTrack {
     pub(crate) fn cancel(&mut self) {
         self.finished = true;
     }
-}
-
-fn milliseconds(seconds: f64) -> i64 {
-    (seconds * 1_000.0).round() as i64
-}
-
-/// The texts of the track in milliseconds, without gaps, so captions in a row share the instant
-/// between them.
-pub(crate) fn timeline(captions: &[VideoCaption], duration: f64) -> Vec<(String, i64, i64)> {
-    let mut samples = Vec::new();
-    let mut cursor = 0;
-    for caption in captions {
-        let start = milliseconds(caption.start).max(cursor);
-        let end = milliseconds(caption.end);
-        if end <= start {
-            continue;
-        }
-        if start > cursor {
-            samples.push((String::new(), cursor, start));
-        }
-        samples.push((caption.text.clone(), start, end));
-        cursor = end;
-    }
-    let last = milliseconds(duration);
-    if last > cursor {
-        samples.push((String::new(), cursor, last));
-    }
-    samples
 }
 
 /// A `tx3g` sample's bytes: a big-endian 16-bit length, then the UTF-8 text, at most what the

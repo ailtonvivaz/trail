@@ -3,7 +3,7 @@
 
 use std::f64::consts::PI;
 
-use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use crate::geometry::{CGPoint, CGRect, CGSize};
 use trail_daemon_services::{CaptureImageScene, CaptureShell, CaptureStyle};
 
 use crate::capture_frame_renderer::{CaptureFrameRenderer, MAXIMUM_LONG_SIDE, ScreenSource};

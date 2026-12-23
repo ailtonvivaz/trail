@@ -28,7 +28,7 @@ impl EncodedVideoFormat {
             ScreenStreamCodec::Hevc => parse_hvcc(configuration)?,
         };
         let dimensions = match codec {
-            ScreenStreamCodec::H264 => h264_dimensions(sps),
+            ScreenStreamCodec::H264 => sps.get(1..).and_then(|sps| h264_dimensions(&mut Bits::new(sps))),
             ScreenStreamCodec::Hevc => hevc_dimensions(sps),
         };
         let coded_size = dimensions
@@ -63,6 +63,68 @@ impl EncodedVideoFormat {
         }
         true
     }
+}
+
+/// How an H.264 stream says its colors were turned into luma and chroma.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncodedVideoColors {
+    pub full_range: bool,
+    /// The standard's `matrix_coefficients`; `None` when the stream does not say.
+    pub matrix: Option<u8>,
+}
+
+/// An H.264 decoder configuration (`avcC`) as a decoder of plain NAL units takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct H264DecoderParameters {
+    pub nal_unit_header_length: usize,
+    /// The sequence and picture parameter sets, each a NAL unit without its length.
+    pub parameter_sets: Vec<Vec<u8>>,
+    pub colors: EncodedVideoColors,
+}
+
+impl H264DecoderParameters {
+    pub fn read(configuration: &[u8]) -> TrailResult<Self> {
+        let (nal_unit_header_length, sps) = parse_avcc(configuration)?;
+        let colors = h264_colors(sps).unwrap_or(EncodedVideoColors { full_range: false, matrix: None });
+        let mut parameter_sets = Vec::new();
+        let mut cursor = 6;
+        for _ in 0..configuration[5] & 0b0001_1111 {
+            parameter_sets.push(read_length_prefixed(configuration, &mut cursor)?.to_vec());
+        }
+        let count = configuration.get(cursor).copied().unwrap_or(0);
+        cursor += 1;
+        for _ in 0..count {
+            parameter_sets.push(read_length_prefixed(configuration, &mut cursor)?.to_vec());
+        }
+        Ok(Self { nal_unit_header_length, parameter_sets, colors })
+    }
+}
+
+/// `None` when the parameter set says nothing of its colors.
+fn h264_colors(sps: &[u8]) -> Option<EncodedVideoColors> {
+    let mut bits = Bits::new(sps.get(1..)?);
+    h264_dimensions(&mut bits)?;
+    if bits.bit()? == 0 {
+        return None; // no video usability information
+    }
+    if bits.bit()? == 1 && bits.take(8)? == 255 {
+        bits.skip(32)?; // sar_width, sar_height
+    }
+    if bits.bit()? == 1 {
+        bits.skip(1)?; // overscan_appropriate_flag
+    }
+    if bits.bit()? == 0 {
+        return None; // no video signal type
+    }
+    bits.skip(3)?; // video_format
+    let full_range = bits.bit()? == 1;
+    let matrix = if bits.bit()? == 1 {
+        bits.skip(16)?; // color_primaries, transfer_characteristics
+        u8::try_from(bits.take(8)?).ok().filter(|matrix| *matrix != 2) // 2: unspecified
+    } else {
+        None
+    };
+    Some(EncodedVideoColors { full_range, matrix })
 }
 
 fn invalid_configuration(message: &'static str) -> TrailError {
@@ -224,8 +286,8 @@ impl Bits {
     }
 }
 
-fn h264_dimensions(sps: &[u8]) -> Option<(u64, u64)> {
-    let mut bits = Bits::new(sps.get(1..)?);
+/// Leaves `bits` just past the picture's size.
+fn h264_dimensions(bits: &mut Bits) -> Option<(u64, u64)> {
     let profile = bits.take(8)?;
     bits.skip(16)?; // constraint flags, level_idc
     bits.ue()?; // seq_parameter_set_id
@@ -242,7 +304,7 @@ fn h264_dimensions(sps: &[u8]) -> Option<(u64, u64)> {
         if bits.bit()? == 1 {
             for list in 0..if chroma_format == 3 { 12 } else { 8 } {
                 if bits.bit()? == 1 {
-                    skip_scaling_list(&mut bits, if list < 6 { 16 } else { 64 })?;
+                    skip_scaling_list(bits, if list < 6 { 16 } else { 64 })?;
                 }
             }
         }

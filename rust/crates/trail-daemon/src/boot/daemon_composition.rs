@@ -260,6 +260,10 @@ impl DaemonComposition {
                 ios_platform::sound_outputs(&sound_owner(data_directory), ios.is_some(), clock.clone());
             application.capture_media_codec = Some(ios_platform::capture_media_codec(data_directory));
         }
+        #[cfg(not(target_os = "macos"))]
+        {
+            application.capture_media_codec = Some(Arc::new(trail_media_video::HostCaptureCodec::default()));
+        }
         #[cfg(any(target_os = "linux", windows))]
         if emulator_sound::plays_emulators() {
             application.sound_outputs = emulator_sound::sound_outputs(&sound_owner(data_directory), clock.clone());

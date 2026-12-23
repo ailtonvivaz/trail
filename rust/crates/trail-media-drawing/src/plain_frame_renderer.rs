@@ -1,7 +1,8 @@
 //! The raw screen at its own size with the captions over it: the picture of a video that leaves
 //! without a frame.
 
-use objc2_core_foundation::{CGAffineTransform, CGPoint, CGRect, CGSize};
+use crate::geometry::{CGAffineTransform, CGPoint, CGRect, CGSize};
+#[cfg(target_os = "macos")]
 use objc2_core_video::CVPixelBuffer;
 
 use crate::capture_frame_renderer::ScreenSource;
@@ -46,6 +47,7 @@ impl PlainFrameRenderer {
     }
 
     /// Draws the picture at `t` into a 32BGRA buffer of the canvas's size.
+    #[cfg(target_os = "macos")]
     pub fn render_to_buffer(&self, screen: Option<ScreenSource<'_>>, t: u64, output: &CVPixelBuffer) {
         pooled(|| self.layer(screen, t).render(output, self.bounds()));
     }

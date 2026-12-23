@@ -413,7 +413,8 @@ impl Default for DaemonCaptureExportOptions {
             aspect: DaemonCaptureAspect::Square,
             touches: true,
             touch_color: DaemonCaptureColor { red: 0.0, green: 0.48, blue: 1.0 },
-            codec: DaemonVideoCodec::Hevc,
+            // Only a Mac encodes HEVC.
+            codec: if cfg!(target_os = "macos") { DaemonVideoCodec::Hevc } else { DaemonVideoCodec::H264 },
             captions: true,
             pauses: StillStretchHandling::Skip,
         }

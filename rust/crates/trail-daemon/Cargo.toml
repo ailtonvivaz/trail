@@ -41,6 +41,7 @@ trail-network.workspace = true
 trail-network-path.workspace = true
 trail-remote.workspace = true
 trail-runtime.workspace = true
+trail-media-video.workspace = true
 trail-screen-recording.workspace = true
 trail-session.workspace = true
 trail-stream.workspace = true
@@ -77,7 +78,6 @@ trail-ios-simulator.workspace = true
 trail-ios-simulator-tools.workspace = true
 trail-ios-stream.workspace = true
 trail-ios-toolchain.workspace = true
-trail-media-video.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 trail-linux-sound.workspace = true

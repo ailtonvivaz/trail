@@ -4,6 +4,8 @@
 //! Every Apple framework stays inside `native`, and `portable` stands in for it elsewhere; the rest
 //! of the crate deals in samples, frames and nanoseconds.
 
+#[cfg(not(target_os = "macos"))]
+mod edited_sound;
 mod encoded_sound_meter;
 #[cfg(target_os = "macos")]
 mod native;
@@ -19,6 +21,8 @@ mod screen_audio_writer;
 mod video_file_stillness;
 mod video_picture_comparison;
 
+#[cfg(not(target_os = "macos"))]
+pub use edited_sound::*;
 pub use encoded_sound_meter::*;
 #[cfg(target_os = "macos")]
 pub use native::same_pictures;

@@ -5,7 +5,8 @@
 
 use std::f64::consts::PI;
 
-use objc2_core_foundation::{CGAffineTransform, CGPoint, CGRect, CGSize};
+use crate::geometry::{CGAffineTransform, CGPoint, CGRect, CGSize};
+#[cfg(target_os = "macos")]
 use objc2_core_video::CVPixelBuffer;
 use trail_daemon_services::CaptureStyle;
 
@@ -27,6 +28,7 @@ pub enum ScreenSource<'a> {
     Image(&'a Picture),
     /// A decoded 32BGRA picture. Its clean rect is what shows; without one, `visible` (the
     /// segment's width and height) cuts the encoder's padding off the right and the bottom.
+    #[cfg(target_os = "macos")]
     Buffer {
         buffer: &'a CVPixelBuffer,
         visible: Option<(f64, f64)>,
@@ -37,9 +39,20 @@ impl ScreenSource<'_> {
     pub(crate) fn layer(&self) -> Layer {
         match *self {
             Self::Image(picture) => Layer::of(picture),
+            #[cfg(target_os = "macos")]
             Self::Buffer { buffer, visible } => Layer::buffer(buffer, visible),
         }
     }
+}
+
+/// What is drawn over and around the screen at one instant. While it and the screen stay the same,
+/// so does the picture, unless a touch moves on it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg(not(target_os = "macos"))]
+pub struct FrameMoment {
+    held_angle: f64,
+    caption: Option<usize>,
+    pub shows_touches: bool,
 }
 
 pub struct CaptureFrameRenderer {
@@ -118,6 +131,15 @@ impl CaptureFrameRenderer {
     /// The times (seconds) at which the drawn caption appears, changes or goes.
     pub fn caption_changes(&self) -> Vec<f64> {
         self.captions.as_ref().map(VideoCaptionStrips::changes).unwrap_or_default()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn moment(&self, t: u64) -> FrameMoment {
+        FrameMoment {
+            held_angle: self.timeline.held_angle(t),
+            caption: self.captions.as_ref().and_then(|captions| captions.caption_at(t as f64 / 1e9)),
+            shows_touches: self.style.shows_touches && !self.timeline.touch_trails(t).is_empty(),
+        }
     }
 
     /// The device's box in the hold it was in for longest, plus the padding, stretched to the
@@ -204,6 +226,7 @@ impl CaptureFrameRenderer {
     }
 
     /// Draws the picture at `t` into a 32BGRA buffer of the canvas's size.
+    #[cfg(target_os = "macos")]
     pub fn render_to_buffer(&self, screen: Option<ScreenSource<'_>>, t: u64, output: &CVPixelBuffer) {
         pooled(|| self.layer(screen, t).render(output, self.bounds()));
     }

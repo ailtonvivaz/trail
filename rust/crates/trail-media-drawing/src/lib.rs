@@ -15,15 +15,17 @@
 //!   [`CaptureFrameRenderer::caption_parts`] is what a subtitle track says.
 //!
 //! Every renderer is `Send + Sync`. Times are nanoseconds from the video's start unless a name
-//! says seconds. Pictures, bitmaps and layouts are Core Graphics': y up.
-#![cfg(target_os = "macos")]
+//! says seconds. Pictures, bitmaps and layouts are y up. The Mac draws them with its own frameworks
+//! (`native`), the other systems on the processor (`portable`); the rules above are the same.
 
 mod capture_frame_renderer;
 mod capture_image_renderer;
 mod capture_style;
 mod daemon_drawing;
 mod device_shell_art;
+mod geometry;
 mod media_vocabulary;
+#[cfg_attr(not(target_os = "macos"), path = "portable/mod.rs")]
 mod native;
 mod plain_frame_renderer;
 mod touch_trail;
@@ -41,10 +43,14 @@ pub use capture_frame_renderer::{CaptureFrameRenderer, MAXIMUM_LONG_SIDE, Screen
 pub use capture_image_renderer::{framed_still, place, rotated};
 pub use daemon_drawing::video_badge;
 pub use device_shell_art::DeviceShellArt;
+pub use geometry::{CGPoint, CGRect, CGSize};
 pub use media_vocabulary::{FoldPanel, FoldPoseName, ScreenContentRotation, ScreenVisionEffect};
 pub use native::{Bitmap, Color, Picture};
-pub use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+#[cfg(target_os = "macos")]
+pub use objc2_core_foundation::CFRetained;
+#[cfg(target_os = "macos")]
 pub use objc2_core_graphics::{CGContext, CGImage};
+#[cfg(target_os = "macos")]
 pub use objc2_core_video::CVPixelBuffer;
 pub use plain_frame_renderer::PlainFrameRenderer;
 pub use touch_trail::{TouchPathPoint, TouchSample, TouchTrail};

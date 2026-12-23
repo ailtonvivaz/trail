@@ -130,6 +130,22 @@ opt-level = 3
 # Converting a frame's colors, and the C++ encoder, cannot keep up without optimization.
 opt-level = 3
 
+[profile.dev.package.trail-media-drawing]
+# An export draws thousands of pictures on the processor.
+opt-level = 3
+
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.syom]
+opt-level = 3
+
 [profile.dev.package.openh264-sys2]
 opt-level = 3
 
