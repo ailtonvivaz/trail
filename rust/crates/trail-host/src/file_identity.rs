@@ -1,6 +1,7 @@
 //! What tells one file from another on this host without opening it: its volume and inode, its
 //! kind, size and times, read without following a link.
 
+use std::fs::File;
 use std::io;
 use std::path::Path;
 use std::time::SystemTime;
@@ -22,13 +23,26 @@ pub struct FileIdentity {
     pub modified: Option<SystemTime>,
 }
 
+impl FileIdentity {
+    /// Whether both describe one file, whatever was written to it in between.
+    pub fn is_same_file(&self, other: &Self) -> bool {
+        (self.volume, self.inode) == (other.volume, other.inode)
+    }
+}
+
 /// The identity of the entry at `path`; a link is described, not followed.
 pub fn file_identity(path: &Path) -> io::Result<FileIdentity> {
     platform::read(path)
 }
 
+/// The identity of an open file, which stays its own when another takes its path.
+pub fn open_file_identity(file: &File) -> io::Result<FileIdentity> {
+    platform::read_open(file)
+}
+
 #[cfg(unix)]
 mod platform {
+    use std::fs::{File, Metadata};
     use std::io;
     use std::os::unix::fs::MetadataExt;
     use std::path::Path;
@@ -36,8 +50,15 @@ mod platform {
     use super::FileIdentity;
 
     pub(super) fn read(path: &Path) -> io::Result<FileIdentity> {
-        let metadata = std::fs::symlink_metadata(path)?;
-        Ok(FileIdentity {
+        std::fs::symlink_metadata(path).map(|metadata| identity(&metadata))
+    }
+
+    pub(super) fn read_open(file: &File) -> io::Result<FileIdentity> {
+        file.metadata().map(|metadata| identity(&metadata))
+    }
+
+    fn identity(metadata: &Metadata) -> FileIdentity {
+        FileIdentity {
             volume: metadata.dev(),
             inode: metadata.ino(),
             is_directory: metadata.file_type().is_dir(),
@@ -47,14 +68,17 @@ mod platform {
             changed_seconds: metadata.ctime(),
             changed_nanoseconds: metadata.ctime_nsec(),
             modified: metadata.modified().ok(),
-        })
+        }
     }
 }
 
 #[cfg(windows)]
 mod platform {
+    use std::fs::{File, Metadata};
     use std::io;
     use std::path::Path;
+
+    use trail_windows::EntryIdentity;
 
     use super::FileIdentity;
 
@@ -64,9 +88,16 @@ mod platform {
 
     pub(super) fn read(path: &Path) -> io::Result<FileIdentity> {
         let metadata = std::fs::symlink_metadata(path)?;
-        let entry = trail_windows::entry_identity(path)?;
+        Ok(identity(&metadata, trail_windows::entry_identity(path)?))
+    }
+
+    pub(super) fn read_open(file: &File) -> io::Result<FileIdentity> {
+        Ok(identity(&file.metadata()?, trail_windows::open_entry_identity(file)?))
+    }
+
+    fn identity(metadata: &Metadata, entry: EntryIdentity) -> FileIdentity {
         let changed = entry.changed - UNIX_EPOCH;
-        Ok(FileIdentity {
+        FileIdentity {
             volume: entry.volume,
             inode: entry.index,
             is_directory: metadata.file_type().is_dir(),
@@ -76,7 +107,7 @@ mod platform {
             changed_seconds: changed.div_euclid(INTERVALS_PER_SECOND),
             changed_nanoseconds: changed.rem_euclid(INTERVALS_PER_SECOND) * 100,
             modified: metadata.modified().ok(),
-        })
+        }
     }
 }
 

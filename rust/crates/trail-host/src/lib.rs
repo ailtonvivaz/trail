@@ -34,7 +34,7 @@ pub use daemon_process_detachment::*;
 pub use daemon_process_identity::*;
 pub use daemon_secure_file::*;
 pub use directory_watch::{DirectoryWatch, DirectoryWatchEvent};
-pub use file_identity::{FileIdentity, file_identity};
+pub use file_identity::{FileIdentity, file_identity, open_file_identity};
 pub use host_facts::{computer_name, daemon_transport_available, local_host_name, operating_system_version_string};
 pub use network_interfaces::{InterfaceIpv4Address, interface_index, interface_ipv4_addresses};
 pub use shutdown::{TerminationSignal, TerminationSignals};

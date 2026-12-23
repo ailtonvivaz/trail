@@ -20,6 +20,7 @@ prost = "0.14"
 tokio.workspace = true
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen"] }
 tonic-prost = "0.14"
+uuid.workspace = true
 
 [build-dependencies]
 protox = "0.9"

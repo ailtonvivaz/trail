@@ -9,7 +9,7 @@ mod process;
 mod protection;
 mod version;
 
-pub use file::{EntryIdentity, entry_identity};
+pub use file::{EntryIdentity, entry_identity, open_entry_identity};
 pub use folder_watch::{FolderChange, FolderWatch};
 pub use network::{InterfaceAddress, interface_addresses, listening_process};
 pub use process::{has_console_window, keep_standard_handles_from_children, process_exists, process_start_time};

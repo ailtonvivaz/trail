@@ -28,6 +28,11 @@ pub fn entry_identity(path: &Path) -> io::Result<EntryIdentity> {
         .access_mode(FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
+    open_entry_identity(&entry)
+}
+
+/// Reads the identity of an open entry.
+pub fn open_entry_identity(entry: &File) -> io::Result<EntryIdentity> {
     // SAFETY: both structures are plain integers, for which zero is a value.
     let (mut identity, mut basic): (BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO) = unsafe { (zeroed(), zeroed()) };
     // SAFETY: the handle is open through the call and the structure is written in place.

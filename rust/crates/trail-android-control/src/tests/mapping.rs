@@ -94,13 +94,23 @@ fn a_frame_file_is_read_as_the_emulator_last_wrote_it() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("Application Support.frame");
     let buffer = AndroidEmulatorFrameFile::create(&path, 4).unwrap();
-    assert_eq!(buffer.handle(), format!("file://{}", path.display()));
+    if cfg!(windows) {
+        assert!(buffer.handle().starts_with("file:///") && buffer.handle().ends_with("/Application%20Support.frame"));
+    } else {
+        assert_eq!(buffer.handle(), format!("file://{}", path.display()));
+    }
     let mut pixels = Vec::new();
     for written in [[1u8, 2, 3, 4], [5, 6, 7, 8]] {
         std::fs::write(&path, written).unwrap();
         buffer.read(4, &mut pixels).unwrap();
         assert_eq!(pixels, written);
     }
+    // The Emulator may put a file of its own in place of the one it was handed.
+    std::fs::remove_file(&path).unwrap();
+    buffer.read(4, &mut pixels).unwrap();
+    std::fs::write(&path, [9, 9, 9, 9]).unwrap();
+    buffer.read(4, &mut pixels).unwrap();
+    assert_eq!(pixels, [9, 9, 9, 9]);
     assert!(buffer.read(5, &mut pixels).is_err());
     assert!(buffer.remove());
     assert!(!path.exists());
