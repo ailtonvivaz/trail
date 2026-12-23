@@ -126,8 +126,8 @@ impl DaemonComposition {
         let wireless_on_plug = Arc::new(WirelessOnPlugPolicy::default());
         // Local Network is asked only after the user's Wi-Fi gesture (or the remote access they
         // turn on): the Bonjour browses and the adb server's mDNS wait for this intent, which a past
-        // gesture restores.
-        let local_network = Arc::new(LocalNetworkIntent::default());
+        // gesture restores. Linux has no such permission, so there is nothing to wait for.
+        let local_network = Arc::new(LocalNetworkIntent::new(cfg!(target_os = "linux")));
         let asked_for_wireless = local_network.clone();
         bind_mdns_intent(move || asked_for_wireless.is_granted());
         let physical_device_preferences = Arc::new(PhysicalDevicePreferencesController::new(

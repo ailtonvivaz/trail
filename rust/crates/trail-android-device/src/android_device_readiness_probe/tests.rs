@@ -627,7 +627,7 @@ async fn a_recorded_no_route_to_host_blocks_adb_local_network_with_when_it_was_s
     assert_eq!(status("adb_local_network", &checks), Some(ReadinessCheckStatus::Blocked));
     assert_eq!(diagnostic_code("adb_local_network", &checks), Some("adb_local_network_denied"));
     let denied = check("adb_local_network", &checks);
-    assert!(message(denied).is_some_and(|message| message.contains("Local Network")));
+    assert_eq!(message(denied), Some(AndroidWirelessPairing::LOCAL_NETWORK_MESSAGE));
     assert_eq!(field_map(denied).get("observedAt").map(String::as_str), Some("2027-01-15T08:00:00Z"));
 }
 

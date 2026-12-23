@@ -118,11 +118,19 @@ impl AndroidHostReadinessChecks {
     const ADB_VERSION_TIMEOUT: Duration = Duration::from_secs(5);
     const START_SERVER_TIMEOUT: Duration = Duration::from_secs(15);
 
+    #[cfg(target_os = "macos")]
     const OTHER_PROGRAM_SERVER_MESSAGE: &'static str = "The adb server was started by another program without Local \
          Network access. Restart it from Trail (other programs that use adb reconnect in about a second).";
+    #[cfg(not(target_os = "macos"))]
+    const OTHER_PROGRAM_SERVER_MESSAGE: &'static str = "The adb server was started by another program and does not reach the \
+         network. Restart it from Trail (other programs that use adb reconnect in about a second).";
+    #[cfg(target_os = "macos")]
     const TRAIL_LOST_ACCESS_MESSAGE: &'static str = "The adb server Trail started has no Local Network access: Trail \
          lost the permission (a new build), or Trail runs from a terminal without the app. Allow Local Network for \
          Trail, or for that terminal app, in System Settings.";
+    #[cfg(not(target_os = "macos"))]
+    const TRAIL_LOST_ACCESS_MESSAGE: &'static str = "The adb server Trail started does not reach the phone over the \
+         network. Check that both are on the same network.";
 
     pub async fn run(&self) -> TrailResult<AndroidHostReadinessOutcome> {
         let mut server_version = self.read_server_version().await;

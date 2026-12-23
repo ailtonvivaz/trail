@@ -236,7 +236,7 @@ fn start_time_from_identity(
     let unix_seconds = match host {
         "darwin" => first + parts.next()?.parse::<f64>().ok()? / 1_000_000.0,
         "linux" => {
-            let boot: f64 = linux_system_stat()?.lines().find_map(|line| line.strip_prefix("btime "))?.parse().ok()?;
+            let boot = crate::android_adb_server_starter::linux_boot_seconds(&linux_system_stat()?)?;
             // The kernel reports process times to user space in ticks of 1/100 s.
             boot + first / 100.0
         }
