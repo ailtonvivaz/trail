@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailAppUI
 import TrailClient
 import TrailMirror
 
@@ -106,6 +107,7 @@ struct DeviceSidebarView: View {
         } else {
             Button("window.detach", systemImage: "pip.enter") { state.detachDevice(id) }
         }
+        SoundMuteMenuItem(sound: state.soundOutputs[id])
         if device.canPowerOn {
             Button("device.start.action", systemImage: "power") { state.startDevice(id) }
         }
@@ -230,7 +232,8 @@ struct DeviceSidebarView: View {
             DesktopDeviceRow(
                 device: device,
                 isDetached: state.isDetached(device.id),
-                isDeleting: state.deletingDeviceIDs.contains(device.id)
+                isDeleting: state.deletingDeviceIDs.contains(device.id),
+                sound: state.soundOutputs[device.id]
             )
                 .tag(SidebarDestination.device(device.id))
                 // The row's menu as named actions: the context menu has no AXShowMenu on a List row,
@@ -320,9 +323,17 @@ private struct DesktopDeviceRow: View {
     var isDetached = false
     /// Delete is running: the row shows progress and reads "Deleting…".
     var isDeleting = false
+    var sound: SoundOutputController?
 
     var body: some View {
         DeviceRow(presentation) {
+            // The same rule as the speaker under the device: it plays and nobody hears it.
+            if let sound, sound.showsControl, sound.isSilent {
+                Image(systemName: "speaker.slash.fill")
+                    .foregroundStyle(.secondary)
+                    .help(Text("sound.muted_badge"))
+                    .accessibilityLabel(Text("sound.muted_badge"))
+            }
             if isDetached {
                 Image(systemName: "pip")
                     .foregroundStyle(.secondary)

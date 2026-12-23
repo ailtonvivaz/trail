@@ -40,6 +40,8 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
         )
     }
 
+    var soundOutput: SoundOutputController? { soundOutputs?[device.id] }
+
     // MARK: - Mirror
 
     /// Watching another Trail's screen takes the mirror over; otherwise this daemon's stream.

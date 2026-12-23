@@ -114,6 +114,8 @@ final class DeviceWorkspaceController {
     let protectedScreen: ProtectedScreenController
     /// "Girar automaticamente" of a physical device; followed only there.
     let rotationLock: RotationLockController
+    /// Every device's sound on the Mac; this one's is `soundOutput`.
+    var soundOutputs: SoundOutputDirectory?
 
     private let service: any DesktopServicing
     private let requiresVisibleMirror: Bool

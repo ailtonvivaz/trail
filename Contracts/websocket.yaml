@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Trail Local WebSocket API
-  version: 0.4.0
+  version: 0.6.0
   description: >-
     Public local WebSocket contracts for connection-scoped Session ownership, the
     low-latency screen stream with interactive mirror pointer control and its commands
@@ -745,6 +745,7 @@ components:
         - $ref: "#/components/schemas/ObserveMicrophonePresetsValue"
         - $ref: "#/components/schemas/ObserveMicrophoneInputLevelValue"
         - $ref: "#/components/schemas/ObserveMicrophoneDriverValue"
+        - $ref: "#/components/schemas/ObserveSoundOutputValue"
         - $ref: "#/components/schemas/ObserveLocationTripValue"
         - $ref: "#/components/schemas/ObserveLocationTripPathValue"
         - $ref: "#/components/schemas/ObserveDeviceDriversValue"
@@ -770,6 +771,9 @@ components:
     ObserveMicrophoneDriverValue:
       description: Topic `microphoneDriver`. Trail Microphone on this Mac and the open simulators without sound.
       $ref: "./openapi.yaml#/components/schemas/MicrophoneDriverState"
+    ObserveSoundOutputValue:
+      description: Topic `soundOutput`. Where one device plays on the Mac, why it is silent and its level.
+      $ref: "./openapi.yaml#/components/schemas/SoundOutputState"
     ObserveCameraValue:
       description: >-
         Topic `camera`; a reading (see x-trail-topic-reading) of the device's Camera runtime health, the
@@ -1052,7 +1056,7 @@ x-trail-upgrade-policy:
       value: requested major.minor
   responseHeaders:
     X-Trail-Protocol-Version: selected major.minor
-  protocolVersion: "0.5"
+  protocolVersion: "0.6"
   screenStreamUpgradeFailure: >-
     Authentication, Host, Origin, or version failure rejects the HTTP upgrade. Because no
     WebSocket exists yet, no terminal text event or WebSocket close code is emitted.
@@ -1383,6 +1387,16 @@ x-trail-topics:
     source: >-
       The daemon sends the current state on subscription and pushes changes to the selected
       source, injection state, audio level and history. Subscribing never requests microphone access.
+  - name: soundOutput
+    class: state
+    scope: device
+    params: none
+    payload: openapi.yaml#/components/schemas/SoundOutputState
+    source: >-
+      The daemon sends the current state on subscription and pushes each change: the choice, an agent that
+      starts or finishes using the device, the Mac's outputs, the audio driver and the sound's level. macOS has no
+      notification for a level, so it is read while someone subscribes: every 100 ms while there is sound and
+      every 300 ms while there is none; an unchanged state is not re-sent. Subscribing never asks for a permission.
   - name: camera
     class: state
     scope: device

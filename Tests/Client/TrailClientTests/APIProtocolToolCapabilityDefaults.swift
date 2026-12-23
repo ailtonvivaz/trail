@@ -602,6 +602,14 @@ extension APIProtocol {
         throw TrailClientError(code: .internal, message: "Unexpected microphone preset deletion.")
     }
 
+    func getSoundOutput(_ input: Operations.GetSoundOutput.Input) async throws -> Operations.GetSoundOutput.Output {
+        throw TrailClientError(code: .internal, message: "Unexpected sound output read.")
+    }
+
+    func setSoundOutput(_ input: Operations.SetSoundOutput.Input) async throws -> Operations.SetSoundOutput.Output {
+        throw TrailClientError(code: .internal, message: "Unexpected sound output change.")
+    }
+
     func getMicrophone(_ input: Operations.GetMicrophone.Input) async throws -> Operations.GetMicrophone.Output {
         throw TrailClientError(code: .internal, message: "Unexpected microphone read.")
     }

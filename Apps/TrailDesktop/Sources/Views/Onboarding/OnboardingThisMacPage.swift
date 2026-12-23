@@ -43,6 +43,9 @@ struct OnboardingThisMacList: View {
                 }
             }
             GroupBox { OnboardingPhoneCardView(card: phone, setup: setup).padding(4) }
+            if !skipped.contains(.ios), setup.entry(for: .ios) != nil {
+                GroupBox { OnboardingSoundCard(setup: setup, driver: state.microphoneDriver).padding(4) }
+            }
             // Why Continue is off: it waits for a start, never for a download to finish.
             if !hasStarted {
                 Label("onboarding.mac.start_hint", systemImage: "arrow.down.circle")
@@ -112,6 +115,7 @@ struct OnboardingThisMacList: View {
         }
         parts.append("\(phone.identity)-\(phone.facts.count)")
         parts.append("\(hasStarted)")
+        parts.append("\(String(describing: state.microphoneDriver.state?.status))-\(state.microphoneDriver.isWorking)")
         return parts.joined(separator: "|")
     }
 }

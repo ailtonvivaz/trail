@@ -346,7 +346,7 @@ public final class IOSSimulatorAudioRoute: Sendable {
             acknowledge(token)
             try reply.get()
             let after = try port.read()
-            if !restoring, after.input != target, after.input != before.input, after.output == before.output {
+            if !restoring, after.input != target, after.input != before.input {
                 // The simulator offers only devices that can be a default input, and routes any other
                 // UID to an input of its own choosing, often the Mac's microphone. Put the guest's
                 // input back rather than leave it listening to something nobody asked for.
@@ -358,7 +358,8 @@ public final class IOSSimulatorAudioRoute: Sendable {
                 }
                 throw Self.rejected
             }
-            guard after.input == target, after.output == before.output else {
+            // The output is another choice, made on its own (`IOSSimulatorSoundRoute`): it may change meanwhile.
+            guard after.input == target else {
                 // Another input in place now belongs to someone else, unless this route
                 // selected it before this change.
                 if !restoring, after.input != target, after.input != before.input || setOriginal {
@@ -461,8 +462,9 @@ protocol IOSSimulatorAudioPort: AnyObject {
     func removeAudioObserver(_ id: NSUUID)
 }
 
-private final class CoreSimulatorAudioPort: IOSSimulatorAudioPort {
+final class CoreSimulatorAudioPort: IOSSimulatorAudioPort {
     private static let inputScope: UInt = 1
+    private static let outputScope: UInt = 2
     private static let route = #selector(SimulatorAudioMessages.routeGuestDeviceScope)
     private static let unavailable = TrailError(
         code: .capabilityUnavailable,
@@ -570,14 +572,33 @@ private final class CoreSimulatorAudioPort: IOSSimulatorAudioPort {
         queue: DispatchQueue,
         completion: @escaping @Sendable (Result<Void, TrailError>) -> Void
     ) throws {
+        try route(Self.inputScope, to: uid, queue: queue, completion: completion)
+    }
+
+    func routeOutput(
+        to uid: String,
+        queue: DispatchQueue,
+        completion: @escaping @Sendable (Result<Void, TrailError>) -> Void
+    ) throws {
+        try route(Self.outputScope, to: uid, queue: queue, completion: completion)
+    }
+
+    private func route(
+        _ scope: UInt,
+        to uid: String,
+        queue: DispatchQueue,
+        completion: @escaping @Sendable (Result<Void, TrailError>) -> Void
+    ) throws {
         let receiver: AnyObject = descriptor
         guard let send = receiver.routeGuestDeviceScope(_:toHostDeviceUID:completionQueue:completionHandler:)
         else { throw Self.unavailable }
-        send(Self.inputScope, uid as NSString, queue) { error in
+        send(scope, uid as NSString, queue) { error in
             if let error {
                 completion(.failure(TrailError(
                     code: .deviceNotReady,
-                    message: "The simulator could not switch audio inputs. Check the input on the Mac and try again.",
+                    message: scope == Self.inputScope
+                        ? "The simulator could not switch audio inputs. Check the input on the Mac and try again."
+                        : "The simulator could not switch sound outputs. Check the output on the Mac and try again.",
                     retryable: true,
                     details: [.init(key: "status", value: String(error.code))]
                 )))

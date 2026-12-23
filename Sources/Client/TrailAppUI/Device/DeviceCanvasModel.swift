@@ -86,6 +86,8 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
     var canvasDevice: CanvasDevice { get }
     var rotationLock: RotationLockController { get }
     var controls: DeviceControlsState { get }
+    /// The device's sound on the Mac; nil where the app has none to change (a phone is not at the Mac).
+    var soundOutput: SoundOutputController? { get }
     /// The cable of a physical device connecting or disconnecting, and a refused turn (a toast).
     var cableNotices: DeviceCableNoticeController { get }
     /// The toast the canvas shows now (`CanvasToast`), in its one place above the device controls. The default is the
@@ -144,6 +146,7 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
 
 extension DeviceCanvasModel {
     public var shakeCount: Int { 0 }
+    public var soundOutput: SoundOutputController? { nil }
     public var watchedTrailName: String? { nil }
     public var refusesInput: Bool { watchedTrailName != nil || presence.isLocked }
 

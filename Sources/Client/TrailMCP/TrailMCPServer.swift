@@ -265,6 +265,10 @@ enum TrailMCPToolCatalog {
                 client: client,
                 environmentDeviceID: environmentDeviceID
             )
+            + SoundOutputTool.definitions(
+                client: client,
+                environmentDeviceID: environmentDeviceID
+            )
             + MicrophonePresetTools.definitions(client: client)
             + WaitForChangeTool.definitions(
                 client: client,

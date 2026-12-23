@@ -31,6 +31,8 @@ public actor TrailMicrophoneDriver {
     public static let deviceUID = "app.vivaz.trail.microphone"
     /// The hidden, output-only device Trail plays into; what it gets comes back on Trail Microphone.
     public static let feedUID = "app.vivaz.trail.microphone.feed"
+    /// The output that discards what it gets: a simulator routed to it is silent on the Mac.
+    public static let silentUID = "app.vivaz.trail.no-sound"
     static let bundleName = "TrailMicrophone.driver"
     static let executableName = "TrailMicrophone"
     static let sourceFiles = ["TrailMicrophone.c", "Info.plist"]
@@ -99,6 +101,32 @@ public actor TrailMicrophoneDriver {
     /// The feed Trail plays into, when a driver that has it is loaded. Playing into a device without
     /// input never counts as using a microphone.
     public static func feedDevice() -> AudioDeviceID? { device(uid: feedUID) }
+
+    /// The output nobody hears, when a driver that also reports what each process plays into it is loaded.
+    static func silentDevice() -> AudioDeviceID? {
+        guard let device = device(uid: silentUID) else { return nil }
+        var address = levelsAddress
+        return AudioObjectHasProperty(device, &address) ? device : nil
+    }
+
+    /// The driver's `tlvl` property (see `TrailMicrophone.c`).
+    private static let levelsAddress = AudioObjectPropertyAddress(
+        mSelector: 0x746C_766C, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
+    )
+
+    /// What each of the Mac's processes plays into the silent output. Reading it needs no permission.
+    static func silentLevels() -> [SilentOutputLevel] {
+        guard let device = silentDevice() else { return [] }
+        var address = levelsAddress
+        var list: Unmanaged<CFPropertyList>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFPropertyList>?>.size)
+        let status = AudioObjectGetPropertyData(device, &address, 0, nil, &size, &list)
+        guard status == noErr, let clients = list?.takeRetainedValue() as? [[String: Double]] else {
+            logger.debug("Could not read the silent output's levels", ["status": .public(Int(status))])
+            return []
+        }
+        return SilentOutputLevel.byProcess(clients)
+    }
 
     private static func device(uid deviceUID: String) -> AudioDeviceID? {
         var uid = deviceUID as CFString

@@ -57,7 +57,7 @@ struct TrailMCPServerTests {
         }
 
         let first = tools()
-        #expect(first.count == 143)
+        #expect(first.count == 145)
         #expect(first == tools())
     }
 
@@ -170,7 +170,7 @@ struct TrailMCPServerTests {
         }
 
         #expect(Set(try names(.default)) == Set(TrailToolset.basic.toolNames))
-        #expect(try names(.init(includesAll: true)).count == 143)
+        #expect(try names(.init(includesAll: true)).count == 145)
     }
 
     @Test("toolsets and exact tools compose as a stable union")
@@ -259,7 +259,7 @@ struct TrailMCPServerTests {
         #expect(drive.visibleBytes * 2 < all.visibleBytes)
     }
 
-    @Test("maps exactly 129 finite tool operations to the approved domain schemas")
+    @Test("maps exactly 131 finite tool operations to the approved domain schemas")
     func trailToolsOperationMatrix() throws {
         let definitions = TrailMCPToolCatalog.trailTools(
             client: FakeTrailMCPClient(),
@@ -344,6 +344,8 @@ struct TrailMCPServerTests {
             ("confirm_camera_active", nil),
             ("get_microphone", nil),
             ("set_microphone", nil),
+            ("get_sound_output", nil),
+            ("set_sound_output", nil),
             ("list_microphone_presets", nil),
             ("save_microphone_preset", nil),
             ("delete_microphone_preset", nil),
@@ -381,7 +383,7 @@ struct TrailMCPServerTests {
         // trip, search and place operations (get/set/save/delete/control split); 122 with get/set_capture_settings;
         // 124 with network sharing (status, disable); 125 with the reader's caption panel; 130 with the microphone
         // and its presets.
-        #expect(variantCount == 130)
+        #expect(variantCount == 132)
     }
 
     @Test("the daemon notice rides _meta once, on success and on failure, never in the structure")

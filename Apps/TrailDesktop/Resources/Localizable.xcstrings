@@ -36065,6 +36065,167 @@
         }
       }
     },
+    "onboarding.sound.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silences simulators while agents use them, and simulates the microphone. macOS asks for an administrator password."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deixa os simuladores sem som enquanto agentes os usam e simula o microfone. O macOS pede uma senha de administrador."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在代理使用模拟器时将其静音，并可模拟麦克风。macOS 会要求输入管理员密码。"
+          }
+        }
+      }
+    },
+    "onboarding.sound.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS couldn’t install the audio driver."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O macOS não conseguiu instalar o driver de áudio."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 无法安装音频驱动程序。"
+          }
+        }
+      }
+    },
+    "onboarding.sound.installed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed. Simulators are silent while agents use them."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalado. Os simuladores ficam sem som enquanto agentes os usam."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装。代理使用模拟器时，模拟器没有声音。"
+          }
+        }
+      }
+    },
+    "onboarding.sound.installing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installing…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalando…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安装…"
+          }
+        }
+      }
+    },
+    "onboarding.sound.outdated" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update it to silence simulators while agents use them. macOS asks for an administrator password."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize para deixar os simuladores sem som enquanto agentes os usam. O macOS pede uma senha de administrador."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新后即可在代理使用模拟器时将其静音。macOS 会要求输入管理员密码。"
+          }
+        }
+      }
+    },
+    "onboarding.sound.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulator Sound"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Som dos simuladores"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模拟器声音"
+          }
+        }
+      }
+    },
+    "onboarding.sound.try_again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tentar Novamente"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试"
+          }
+        }
+      }
+    },
     "onboarding.window_title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -55702,19 +55863,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The virtual input simulators hear when simulating a microphone."
+            "value" : "Silences simulators, and is the input they hear when simulating a microphone."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entrada virtual que os simuladores ouvem para simular o microfone."
+            "value" : "Deixa os simuladores sem som e é a entrada que eles ouvem ao simular o microfone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "模拟器在模拟麦克风时收听的虚拟输入。"
+            "value" : "用于将模拟器静音，也是模拟器在模拟麦克风时收听的输入。"
           }
         }
       }
@@ -55771,19 +55932,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needed to simulate a microphone in simulators."
+            "value" : "Needed to silence simulators and to simulate a microphone in them."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Necessário para simular o microfone nos simuladores."
+            "value" : "Necessário para deixar os simuladores sem som e simular o microfone neles."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在模拟器中模拟麦克风时需要。"
+            "value" : "将模拟器静音以及在其中模拟麦克风时需要。"
           }
         }
       }
@@ -55863,19 +56024,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A newer version is available. Update it to keep simulating a microphone."
+            "value" : "A newer version is available. Update it to silence simulators and keep simulating a microphone."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Há uma versão mais nova. Atualize para continuar simulando o microfone."
+            "value" : "Há uma versão mais nova. Atualize para deixar os simuladores sem som e continuar simulando o microfone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有较新的版本。请更新以继续模拟麦克风。"
+            "value" : "有较新的版本。请更新以将模拟器静音并继续模拟麦克风。"
           }
         }
       }
@@ -57389,6 +57550,305 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不可用"
+          }
+        }
+      }
+    },
+    "sound.footer.muted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doesn’t affect the sound in recorded videos."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não afeta o som dos vídeos gravados."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不影响所录视频中的声音。"
+          }
+        }
+      }
+    },
+    "sound.footer.outside" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This emulator was started outside Trail. Restart it with Trail to choose the output."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este emulador foi iniciado fora do Trail. Reinicie pelo Trail para escolher a saída."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此模拟器在 Trail 之外启动，直接播放自己的声音。通过 Trail 重新启动后即可选择输出。"
+          }
+        }
+      }
+    },
+    "sound.footer.recent_agent %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ just used this device. The sound comes back within two minutes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ usou este dispositivo há pouco. O som volta em até dois minutos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@刚使用过此设备，因此没有声音。声音会在两分钟内恢复。"
+          }
+        }
+      }
+    },
+    "sound.mute" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mute"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silenciar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "静音"
+          }
+        }
+      }
+    },
+    "sound.mute_help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mute this device on the Mac. Videos are recorded as usual."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silenciar este dispositivo no Mac. A gravação de vídeos não muda."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Mac 上将此设备静音。视频录制不受影响。"
+          }
+        }
+      }
+    },
+    "sound.muted_badge" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muted on this Mac"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem som neste Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在此 Mac 上静音"
+          }
+        }
+      }
+    },
+    "sound.output" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saída"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出"
+          }
+        }
+      }
+    },
+    "sound.output.none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Sound"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem som"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无声音"
+          }
+        }
+      }
+    },
+    "sound.section" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sound"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Som"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声音"
+          }
+        }
+      }
+    },
+    "sound.unmute" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unmute"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reativar Som"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消静音"
+          }
+        }
+      }
+    },
+    "sound.unmute_help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muted on this Mac. Click to unmute."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem som neste Mac. Clique para reativar o som."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在此 Mac 上静音。点按以取消静音。"
+          }
+        }
+      }
+    },
+    "sound.unmute_help.agent %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muted while %@ uses this device. Click to unmute until it’s done."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem som enquanto %@ usa este dispositivo. Clique para reativar o som até ele terminar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@使用此设备期间已静音。点按以在其完成前取消静音。"
+          }
+        }
+      }
+    },
+    "sound.unmute_help.recent_agent %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muted because %@ just used this device. Click to unmute."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem som porque %@ usou este dispositivo há pouco. Clique para reativar o som."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@刚使用过此设备，因此已静音。点按以取消静音。"
           }
         }
       }
@@ -60304,6 +60764,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭设备"
+          }
+        }
+      }
+    },
+    "sound.footer.output_unavailable %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn’t available. The sound goes back to it when it is."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não está disponível. O som volta para essa saída quando ela estiver."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@目前不可用，恢复后声音会切回该输出。"
+          }
+        }
+      }
+    },
+    "sound.mute_for_agents" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mute While an Agent Uses It"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silenciar enquanto um agente usa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理使用时静音"
           }
         }
       }

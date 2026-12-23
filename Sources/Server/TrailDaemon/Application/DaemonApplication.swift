@@ -439,6 +439,9 @@ private let deviceModelStore: DaemonDeviceModelStore
     nonisolated let observationHub: ObservationHub
     /// Who uses each device (`deviceDrivers` topic and its REST twin).
     nonisolated let deviceDrivers: DeviceDriverDirectory
+    /// Where each device's sound plays on the Mac (`soundOutput` topic).
+    nonisolated let soundOutputs: SoundOutputController
+    private var soundOutputFollow: Task<Void, Never>?
     private static let crashLogger = TrailLogger(.daemon, "crashes")
     private static let companionLogger = TrailLogger(.daemon, "session-companions")
 
@@ -457,6 +460,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         systemAudio: SystemAudioRecordingIntent = SystemAudioRecordingIntent(probe: { .notDetermined }),
         microphoneProvider: (any MicrophoneProvider)? = nil,
         microphoneDriver: (any DaemonMicrophoneDriverControlling)? = nil,
+        soundOutputs: DaemonSoundOutputs = DaemonSoundOutputs(),
         commandLink: TrailCommandLink = TrailCommandLink(),
         simulatorProfileStore: (any SimulatorProfileConfiguring)? = nil,
         simulatorProfileOperations: (any SimulatorProfileOperating)? = nil,
@@ -529,6 +533,12 @@ private let deviceModelStore: DaemonDeviceModelStore
         let controller = self.microphoneController
         // The Mac's inputs reach every client as they are plugged in or out.
         Task { await controller.followHostInputs() }
+        self.soundOutputs = SoundOutputController(
+            provider: soundOutputs.provider,
+            host: soundOutputs.host,
+            store: DaemonSoundOutputStore(dataDirectory: self.productDataDirectory),
+            clock: screenStreamClock
+        )
         self.microphoneSessions = DaemonMicrophoneSessions(service: runtimeService, controller: microphoneController)
         self.captureSettings = DaemonCaptureSettingsStore(
             dataDirectory: self.productDataDirectory,
@@ -819,6 +829,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         let previous = await runtimeService.releaseDeviceControl(for: deviceID)
         if let previous {
             await deviceDrivers.clearGrace(for: deviceID, instanceID: previous.clientInstanceID)
+            await soundOutputs.agentFinished(deviceID: deviceID)
         }
         return previous
     }
@@ -1199,6 +1210,12 @@ private let deviceModelStore: DaemonDeviceModelStore
             return
         }
         crashDeviceObservation = observation
+        soundOutputFollow = Task { [weak self] in await self?.followSoundOutputs() }
+        let soundOutputs = soundOutputs
+        // A device another Trail drives plays where that Trail says.
+        let audible = { @Sendable [runtimeService] (started: Set<DeviceID>) in
+            started.filter { runtimeService.foreignHolder(of: $0) == nil }
+        }
         let owned = runtimeService.ownedDevices()
         let runtimeService = runtimeService
         let crashMonitor = crashMonitor
@@ -1227,6 +1244,7 @@ private let deviceModelStore: DaemonDeviceModelStore
             // Camera: a device that stops or boots again takes its live source with it.
             await cameraController.devicesObserved(latest)
             var started = DaemonApplication.startedDevices(latest)
+            await soundOutputs.devicesObserved(started: audible(started))
             var ownedNow: Set<DeviceID> = []
             for await change in changes {
                 guard !Task.isCancelled else { return }
@@ -1236,6 +1254,7 @@ private let deviceModelStore: DaemonDeviceModelStore
                     started = DaemonApplication.startedDevices(snapshot)
                     await cameraController.devicesObserved(snapshot)
                     await microphoneSessions.devicesObserved(snapshot)
+                    await soundOutputs.devicesObserved(started: audible(started))
                     await self?.syncSessionCompanions(only: started)
                 case let .owned(devices):
                     ownedNow = devices
@@ -3329,6 +3348,7 @@ private let deviceModelStore: DaemonDeviceModelStore
             }
         }
         await microphoneController.republish()
+        await soundOutputs.hostChanged()
         let report = await microphoneDriverReport(driver, status: status)
         logPhase("report")
         return report
@@ -3366,6 +3386,55 @@ private let deviceModelStore: DaemonDeviceModelStore
             )
         }
         return microphoneDriver
+    }
+
+    func soundOutput(deviceID: DeviceID) async throws -> SoundOutputState {
+        try requireAdmission()
+        return await soundOutputs.state(deviceID: deviceID)
+    }
+
+    /// Exactly one change. The output and what agents are heard are the person's: an agent only mutes or
+    /// unmutes, for as long as it uses the device.
+    func changeSoundOutput(
+        deviceID: DeviceID, output: String?, muted: Bool?, muteForAgents: Bool? = nil, requester: SoundOutputRequester
+    ) async throws -> SoundOutputState {
+        try requireAdmission()
+        guard runtimeService.foreignHolder(of: deviceID) == nil else {
+            throw TrailError(
+                code: .deviceInUse, message: "Another Trail is using this device. Change its sound there.", retryable: false
+            )
+        }
+        if output != nil || muteForAgents != nil, requester != .person {
+            throw TrailError(
+                code: .forbidden, message: "Only the person chooses where and when a device plays.",
+                details: [.init(key: "reason", value: "chosen_by_person")]
+            )
+        }
+        switch (output, muted, muteForAgents) {
+        case let (output?, nil, nil):
+            return try await soundOutputs.setOutput(output, deviceID: deviceID)
+        case let (nil, nil, mute?):
+            return try await soundOutputs.setMuteForAgents(mute, deviceID: deviceID)
+        case let (nil, muted?, nil):
+            return try await soundOutputs.setMuted(muted, by: requester, deviceID: deviceID)
+        default:
+            throw TrailError(code: .invalidArgument, message: "Change one thing: the output, whether it is muted or whether agents mute it.")
+        }
+    }
+
+    /// Follows which devices agents use, the Mac's outputs and the audio driver, until cancelled.
+    private func followSoundOutputs() async {
+        await withTaskGroup(of: Void.self) { [soundOutputs, runtimeService] group in
+            group.addTask {
+                for await devices in await runtimeService.deviceControlChanges() {
+                    for deviceID in devices {
+                        let holder = await runtimeService.deviceControlHolder(for: deviceID)
+                        await soundOutputs.agentChanged(holder?.soundAgent, name: holder?.displayLabel, deviceID: deviceID)
+                    }
+                }
+            }
+            group.addTask { await soundOutputs.followHost() }
+        }
     }
 
     func microphone(deviceID: DeviceID, owner: SessionOwnerRequest) async throws -> MicrophoneState {
@@ -4466,6 +4535,9 @@ private let deviceModelStore: DaemonDeviceModelStore
         self.crashDeviceObservation = nil
         deviceFollow?.cancel()
         deviceFollow = nil
+        soundOutputFollow?.cancel()
+        soundOutputFollow = nil
+        let soundOutputs = self.soundOutputs
         let activeSessionCompanions = Array(sessionCompanionTasks.values)
         sessionCompanionTasks.removeAll()
         for companionTask in activeSessionCompanions {
@@ -4491,6 +4563,10 @@ private let deviceModelStore: DaemonDeviceModelStore
                 "microphone", timeout: stageTimeout, logger: logger
             ) { await microphoneSessions.shutdown() }
             microphoneTimelines.replace(with: [:])
+            // A simulator keeps its route after the daemon: one silent for an agent gets its sound back.
+            _ = await DaemonShutdownStage.run(
+                "sound-output", timeout: stageTimeout, logger: logger
+            ) { await soundOutputs.shutdown() }
             _ = await DaemonShutdownStage.run(
                 "connections", timeout: stageTimeout, logger: logger
             ) {
