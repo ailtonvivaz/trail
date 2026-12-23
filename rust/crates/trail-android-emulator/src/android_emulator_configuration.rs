@@ -100,14 +100,10 @@ impl AndroidEmulatorConfiguration {
 
     /// On Linux the Emulator takes shared memory only inside directories of its own list. Of those,
     /// `$XDG_RUNTIME_DIR/avd/running` is private to the user and in memory, so frames never reach
-    /// the disk; without a runtime directory, the Emulator's own `/tmp/android-$USER`. The name
-    /// carries a digest of the data folder: two daemons never share a file.
+    /// the disk; without a runtime directory, the Emulator's own `/tmp/android-$USER`.
     #[cfg(unix)]
     fn linux_frames_directory(&self, environment: &dyn Fn(&str) -> Option<String>) -> PathBuf {
         let value = |key: &str| environment(key).filter(|value| !value.is_empty());
-        use sha2::{Digest as _, Sha256};
-        let digest = Sha256::digest(standardized(&self.data_directory).as_os_str().as_encoded_bytes());
-        let digest: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
         let place = match value("XDG_RUNTIME_DIR") {
             Some(runtime) => Path::new(&runtime).join("avd").join("running"),
             None => {
@@ -116,7 +112,17 @@ impl AndroidEmulatorConfiguration {
                 PathBuf::from(format!("/tmp/android-{user}"))
             }
         };
-        place.join(format!("trail-frames-{digest}"))
+        place.join(self.shared_frames_directory_name())
+    }
+
+    /// The folder for frames in a place every daemon of the user shares. The name carries a digest of
+    /// the data folder: two daemons never share a file.
+    #[cfg(unix)]
+    fn shared_frames_directory_name(&self) -> String {
+        use sha2::{Digest as _, Sha256};
+        let digest = Sha256::digest(standardized(&self.data_directory).as_os_str().as_encoded_bytes());
+        let digest: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("trail-frames-{digest}")
     }
 
     /// The Gradle project behind the development artifact, when it sits where
