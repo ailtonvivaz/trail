@@ -46,7 +46,7 @@ public struct DeviceCanvasLayout: Equatable {
     }
     /// How long the controls stay above the device after the last thing over it leaves, so a list
     /// closing or a toast leaving does not drop behind the device midway.
-    public static var controlsOverDeviceHold: Duration { .milliseconds(400) }
+    public static var controlsOverDeviceHold: Duration { .milliseconds(600) }
     /// A foldable's see-through window is shaped for the device open, about this wide over tall
     /// (3D body included), so it never resizes on a fold or an unfold.
     public static var foldWindowAspect: CGFloat { 1.4 }
