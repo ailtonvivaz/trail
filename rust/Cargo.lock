@@ -5777,6 +5777,7 @@ dependencies = [
  "trail-base",
  "trail-logging",
  "trail-test-features",
+ "trail-windows",
 ]
 
 [[package]]

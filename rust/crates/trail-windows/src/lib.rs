@@ -3,6 +3,7 @@
 #![cfg(windows)]
 
 mod com;
+mod connectivity;
 mod file;
 mod folder_watch;
 mod graphics;
@@ -12,6 +13,7 @@ mod protection;
 mod version;
 
 pub use com::ComApartment;
+pub use connectivity::ConnectivityWatch;
 pub use file::{EntryIdentity, entry_identity, open_entry_identity};
 pub use folder_watch::{FolderChange, FolderWatch};
 pub use graphics::has_gpu;

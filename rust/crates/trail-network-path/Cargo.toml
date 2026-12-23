@@ -18,6 +18,13 @@ trail-logging.workspace = true
 block2 = "0.6"
 dispatch2 = "0.3"
 
+[target.'cfg(windows)'.dependencies]
+trail-logging.workspace = true
+trail-windows.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+tokio.workspace = true
+
 [dev-dependencies]
 trail-test-features.workspace = true
 
