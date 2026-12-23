@@ -136,6 +136,11 @@ fn current_protocol_version_is_the_contract_version() {
     let (major_minor, _patch) = version.rsplit_once('.').unwrap();
     assert_eq!(major_minor.parse(), Ok(ProtocolVersion::CURRENT));
     assert_eq!(ProtocolVersion::CURRENT.to_string(), major_minor);
+
+    let text = std::fs::read_to_string(contracts().join("websocket.yaml")).unwrap();
+    let document = yaml_rust2::YamlLoader::load_from_str(&text).unwrap();
+    let minimum = document[0]["x-trail-upgrade-policy"]["remoteMinimumProtocolVersion"].as_str().unwrap();
+    assert_eq!(minimum.parse(), Ok(ProtocolVersion::MINIMUM));
 }
 
 #[test]

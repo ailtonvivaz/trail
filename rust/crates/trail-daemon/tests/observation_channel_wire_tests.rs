@@ -129,6 +129,15 @@ impl Harness {
         maximum_server_message_bytes: usize,
         extra_topics: Vec<ObservationTopicDescriptor>,
     ) -> Self {
+        Self::speaking(ProtocolVersion::CURRENT, resolve_device, maximum_server_message_bytes, extra_topics)
+    }
+
+    fn speaking(
+        selected_version: ProtocolVersion,
+        resolve_device: DaemonObservationDeviceResolver,
+        maximum_server_message_bytes: usize,
+        extra_topics: Vec<ObservationTopicDescriptor>,
+    ) -> Self {
         let hub = ObservationHub::new(BOOT_ID, ContinuousRuntimeClock::shared());
         let alpha = Arc::new(ScriptedStateSource::default());
         let beta = Arc::new(ScriptedStateSource::default());
@@ -145,7 +154,7 @@ impl Harness {
         };
         let mut options = DaemonObservationChannelWireSessionOptions::new(
             context,
-            ProtocolVersion::CURRENT,
+            selected_version,
             MAXIMUM_MESSAGE_BYTES,
             "test-connection".to_owned(),
             resolve_device,
@@ -214,6 +223,30 @@ async fn the_welcome_goes_first_and_lists_every_topic_with_its_class_scope_and_l
         DaemonObservationChannelProtocol::MAXIMUM_SERVER_MESSAGE_BYTES
     );
     harness.close().await;
+}
+
+#[tokio::test]
+async fn an_older_remote_connection_is_welcomed_in_its_own_version_and_its_hello_must_repeat_it() {
+    let started = || async {
+        let limit = DaemonObservationChannelProtocol::MAXIMUM_SERVER_MESSAGE_BYTES;
+        let harness = Harness::speaking(ProtocolVersion::MINIMUM, canonical_resolver(), limit, Vec::new());
+        harness.session.start();
+        assert_eq!(harness.next().await["version"], serde_json::json!({"major": 0, "minor": 5}));
+        harness
+    };
+    let harness = started().await;
+    harness.send(r#"{"type":"observe.hello","version":{"major":0,"minor":5}}"#);
+    harness.send(r#"{"type":"observe.ping","id":"p1"}"#);
+    assert_eq!(harness.next().await["type"], "observe.pong");
+    harness.close().await;
+
+    let other = started().await;
+    other.send(r#"{"type":"observe.hello","version":{"major":0,"minor":6}}"#);
+    let failure = other.next_outbound().await.unwrap();
+    assert!(failure.terminal);
+    let failure: Value = serde_json::from_str(&failure.text).unwrap();
+    assert_eq!(failure["error"]["code"], "protocol_mismatch");
+    other.close().await;
 }
 
 #[tokio::test]

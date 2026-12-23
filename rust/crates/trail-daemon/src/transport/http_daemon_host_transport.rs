@@ -983,7 +983,10 @@ async fn answer(
 fn request_context(shared: &ServerShared, headers: &HeaderMap) -> TrailResult<RequestContext> {
     let protocol_version = match DaemonWireRequestContext::selected_protocol_version() {
         Some(negotiated) => negotiated,
-        None => DaemonWireProtocol::negotiate(header_value(headers, DaemonWireHeaders::PROTOCOL_VERSION).as_deref())?,
+        None => DaemonWireProtocol::negotiate(
+            header_value(headers, DaemonWireHeaders::PROTOCOL_VERSION).as_deref(),
+            &DaemonWireProtocol::LOCAL_VERSIONS,
+        )?,
     };
     let correlation_id = DaemonWireRequestContext::correlation_id()
         .unwrap_or_else(|| shared.correlation_generator.make_correlation_id());

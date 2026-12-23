@@ -445,6 +445,22 @@ async fn stream_opened_announces_the_codec_the_subscription_carries() {
 }
 
 #[tokio::test]
+async fn a_stream_opened_by_an_older_remote_app_speaks_that_apps_version() {
+    let fixture = fixture(TestSubscription::new(Vec::new()));
+    let options = DaemonScreenStreamWireSessionOptions::new(
+        fixture.application.clone(),
+        "stream-connection",
+        ProtocolVersion::MINIMUM,
+    );
+    let wire = DaemonScreenStreamWireSession::new(options).unwrap();
+    let opened = answer(&wire, &open_text(fixture.device_id(), false)).await;
+    assert_eq!(opened["type"], "stream.opened");
+    assert_eq!(opened["version"], json!({"major": 0, "minor": 5}));
+    wire.disconnect().await;
+    fixture.shut_down().await;
+}
+
+#[tokio::test]
 async fn open_media_keyframe_ping_and_close_share_one_owned_session() {
     let media = chunk(ScreenStreamChunkKind::Keyframe, 1, &[1, 2, 3]);
     let subscription = TestSubscription::new(vec![ScreenStreamEvent::Chunk(media.clone())]);

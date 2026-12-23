@@ -45,8 +45,28 @@ async fn off_by_default_and_on_it_needs_a_paired_certificate_and_refuses_origins
     let small = fixture.send(None, "POST", "/v0/remote-pairings", None, Some("{}")).await.unwrap();
     assert_ne!(small.status, 413);
 
+    // Trail Remote may be older than this Trail: it is answered in the version it asked for.
+    let health = async |version: &str| {
+        let answer = fixture.send_speaking(version, Some(&paired), "GET", "/v0/health", None, None).await.unwrap();
+        (answer.status, answer.version.clone(), answer.json())
+    };
+    for (version, minor) in [("0.5", 5), ("0.6", 6)] {
+        let (status, answered, body) = health(version).await;
+        assert_eq!((status, answered.as_deref()), (200, Some(version)));
+        assert_eq!(body["metadata"]["protocolVersion"], json!({"major": 0, "minor": minor}));
+    }
+    for outside in ["0.4", "0.7"] {
+        let (_, answered, body) = health(outside).await;
+        assert_eq!(answered, Some(version()));
+        assert_eq!(body["error"]["code"], "protocol_mismatch");
+    }
+
     fixture.service.revoke("client-tls").await.unwrap();
     assert_eq!(fixture.status(Some(&paired), "GET", "/v0/health").await, 401);
+    // It reads the version before the error: in any other it would say "update" instead of
+    // "forgotten".
+    let (status, answered, _) = health("0.5").await;
+    assert_eq!((status, answered.as_deref()), (401, Some("0.5")));
 
     fixture.service.set_enabled(false).await.unwrap();
     assert!(!fixture.listener.is_listening().await);

@@ -25,7 +25,9 @@ use trail_stream::{
 };
 
 use super::inbound_json::decode_inbound;
-use super::{ScreenStreamWireCodec, ScreenStreamWireCodecError, ScreenStreamWireSegments, wire_json};
+use super::{
+    DaemonWireProtocol, ScreenStreamWireCodec, ScreenStreamWireCodecError, ScreenStreamWireSegments, wire_json,
+};
 use crate::locking::locked;
 use crate::transport::{DaemonScreenStreamDurationHistogramSnapshot, DaemonScreenStreamTransportStatisticsSnapshot};
 
@@ -66,13 +68,7 @@ pub struct DaemonScreenStreamWireProtocol;
 
 impl DaemonScreenStreamWireProtocol {
     pub fn validate(selected: ProtocolVersion) -> TrailResult<()> {
-        if selected != ProtocolVersion::CURRENT {
-            return Err(TrailError::new(
-                TrailErrorCode::ProtocolMismatch,
-                "Screen streaming speaks another Trail protocol.",
-            ));
-        }
-        Ok(())
+        DaemonWireProtocol::require_spoken(selected, "Screen streaming")
     }
 }
 

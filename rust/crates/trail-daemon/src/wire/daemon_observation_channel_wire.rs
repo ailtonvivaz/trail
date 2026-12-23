@@ -16,8 +16,8 @@ use trail_wire::error_model;
 
 use super::inbound_json::{InboundObject, InboundShapeError};
 use super::{
-    DaemonObservationVersion, ObservationFailure, observation_protocol_failure, observation_public_error,
-    validate_observation_identity, wire_json,
+    DaemonObservationVersion, DaemonWireProtocol, ObservationFailure, observation_protocol_failure,
+    observation_public_error, validate_observation_identity, wire_json,
 };
 use crate::locking::locked;
 use crate::observations::{
@@ -37,13 +37,7 @@ impl DaemonObservationChannelProtocol {
     pub const MAXIMUM_PARAMETER_BYTES: usize = 256;
 
     pub fn validate(version: ProtocolVersion) -> Result<(), TrailError> {
-        if version != ProtocolVersion::CURRENT {
-            return Err(TrailError::new(
-                TrailErrorCode::ProtocolMismatch,
-                "The observation channel speaks another Trail protocol.",
-            ));
-        }
-        Ok(())
+        DaemonWireProtocol::require_spoken(version, "The observation channel")
     }
 }
 
@@ -670,8 +664,10 @@ impl SessionInner {
                 inner.fail(observation_protocol_failure("version").into());
                 return;
             };
-            if let Err(error) = DaemonObservationChannelProtocol::validate(ProtocolVersion { major, minor }) {
-                inner.fail(error.into());
+            // The upgrade already chose the connection's version; the hello only repeats it.
+            if (ProtocolVersion { major, minor }) != inner.selected_version {
+                let message = "The observation channel speaks another Trail protocol.";
+                inner.fail(TrailError::new(TrailErrorCode::ProtocolMismatch, message).into());
                 return;
             }
         }

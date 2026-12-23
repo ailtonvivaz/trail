@@ -1,6 +1,8 @@
 //! The headers every request carries, the values a request handler reads about its request, and
 //! protocol negotiation.
 
+use std::ops::RangeInclusive;
+
 use hyper::header::HeaderMap;
 use percent_encoding::percent_decode_str;
 use trail_api::ProtocolVersion;
@@ -101,19 +103,27 @@ impl DaemonCorrelationIdGenerating for UuidDaemonCorrelationIdGenerator {
     }
 }
 
-/// The one protocol version this daemon speaks, and the check of the version a request asks for.
+/// The protocol versions this daemon speaks, and the check of the version a request asks for.
 pub struct DaemonWireProtocol;
 
 impl DaemonWireProtocol {
     pub const CURRENT: ProtocolVersion = ProtocolVersion::CURRENT;
+    /// The loopback listener: app, command line and daemon ship together.
+    pub const LOCAL_VERSIONS: RangeInclusive<ProtocolVersion> = ProtocolVersion::CURRENT..=ProtocolVersion::CURRENT;
+    /// The remote listener: Trail Remote may be older than this computer's Trail.
+    pub const REMOTE_VERSIONS: RangeInclusive<ProtocolVersion> = ProtocolVersion::MINIMUM..=ProtocolVersion::CURRENT;
 
     pub fn current_text() -> String {
         Self::text(Self::CURRENT)
     }
 
-    /// The version `requested_text` names when it is this daemon's; `invalid_argument` when the
-    /// header is missing or malformed, `protocol_mismatch` for another version.
-    pub fn negotiate(requested_text: Option<&str>) -> TrailResult<ProtocolVersion> {
+    /// The version a connection speaks: the one `requested_text` names, when `accepted` has it.
+    /// `invalid_argument` when the header is missing or malformed, `protocol_mismatch` for a version
+    /// outside the range.
+    pub fn negotiate(
+        requested_text: Option<&str>,
+        accepted: &RangeInclusive<ProtocolVersion>,
+    ) -> TrailResult<ProtocolVersion> {
         let field = || ("field", DaemonWireHeaders::PROTOCOL_VERSION);
         let Some(requested_text) = requested_text else {
             let (key, value) = field();
@@ -125,15 +135,24 @@ impl DaemonWireProtocol {
             TrailError::new(TrailErrorCode::InvalidArgument, "The protocol version header is invalid.")
                 .detail(key, value)
         })?;
-        if requested != Self::CURRENT {
+        if !accepted.contains(&requested) {
             return Err(TrailError::new(
                 TrailErrorCode::ProtocolMismatch,
                 "The requested protocol version is not supported.",
             )
             .detail("requested", requested_text)
-            .detail("supported", Self::current_text()));
+            .detail("supported", Self::text(*accepted.end()))
+            .detail("minimum", Self::text(*accepted.start())));
         }
-        Ok(Self::CURRENT)
+        Ok(requested)
+    }
+
+    /// A channel's own check of the version its upgrade negotiated.
+    pub fn require_spoken(version: ProtocolVersion, channel: &str) -> TrailResult<()> {
+        if Self::REMOTE_VERSIONS.contains(&version) {
+            return Ok(());
+        }
+        Err(TrailError::new(TrailErrorCode::ProtocolMismatch, format!("{channel} speaks another Trail protocol.")))
     }
 
     pub fn text(version: ProtocolVersion) -> String {
@@ -145,6 +164,10 @@ impl DaemonWireProtocol {
 mod tests {
     use super::*;
 
+    fn negotiate_locally(requested: Option<&str>) -> TrailResult<ProtocolVersion> {
+        DaemonWireProtocol::negotiate(requested, &DaemonWireProtocol::LOCAL_VERSIONS)
+    }
+
     #[test]
     fn the_current_protocol_is_zero_dot_six() {
         assert_eq!(DaemonWireProtocol::CURRENT, ProtocolVersion { major: 0, minor: 6 });
@@ -153,35 +176,51 @@ mod tests {
 
     #[test]
     fn a_peer_on_any_other_version_is_refused_with_protocol_mismatch() {
-        for requested in ["1.105", "0.1", "0.2", "0.4", "0.0", "2.0"] {
-            let error = DaemonWireProtocol::negotiate(Some(requested)).unwrap_err();
+        for requested in ["1.105", "0.1", "0.2", "0.4", "0.5", "0.0", "2.0"] {
+            let error = negotiate_locally(Some(requested)).unwrap_err();
             assert_eq!(error.code, TrailErrorCode::ProtocolMismatch, "{requested}");
             assert!(error.details.iter().any(|detail| detail.key == "supported" && detail.value == "0.6"));
         }
-        assert!(DaemonWireProtocol::negotiate(Some("1.105")).is_err());
-        assert_eq!(DaemonWireProtocol::negotiate(Some("0.6")).unwrap(), DaemonWireProtocol::CURRENT);
+        assert!(negotiate_locally(Some("1.105")).is_err());
+        assert_eq!(negotiate_locally(Some("0.6")).unwrap(), DaemonWireProtocol::CURRENT);
+    }
+
+    #[test]
+    fn the_remote_listener_speaks_its_range_as_asked_and_refuses_the_versions_around_it() {
+        let negotiate =
+            |requested| DaemonWireProtocol::negotiate(Some(requested), &DaemonWireProtocol::REMOTE_VERSIONS);
+        for requested in ["0.5", "0.6"] {
+            assert_eq!(DaemonWireProtocol::text(negotiate(requested).unwrap()), requested);
+        }
+        for requested in ["0.4", "0.7", "1.5"] {
+            let error = negotiate(requested).unwrap_err();
+            assert_eq!(error.code, TrailErrorCode::ProtocolMismatch, "{requested}");
+            let details: Vec<_> =
+                error.details.iter().map(|detail| (detail.key.as_str(), detail.value.as_str())).collect();
+            assert_eq!(details, [("requested", requested), ("supported", "0.6"), ("minimum", "0.5")]);
+        }
     }
 
     #[test]
     fn a_missing_or_malformed_header_is_an_invalid_argument() {
         for requested in [None, Some(""), Some("1"), Some("a.b"), Some("1.2.3")] {
-            assert_eq!(DaemonWireProtocol::negotiate(requested).unwrap_err().code, TrailErrorCode::InvalidArgument);
+            assert_eq!(negotiate_locally(requested).unwrap_err().code, TrailErrorCode::InvalidArgument);
         }
     }
 
     #[test]
     fn only_the_current_version_is_accepted() {
-        assert_eq!(DaemonWireProtocol::negotiate(Some("0.6")).unwrap(), ProtocolVersion::CURRENT);
-        assert_eq!(DaemonWireProtocol::negotiate(Some("00.06")).unwrap(), ProtocolVersion::CURRENT);
-        let missing = DaemonWireProtocol::negotiate(None).unwrap_err();
+        assert_eq!(negotiate_locally(Some("0.6")).unwrap(), ProtocolVersion::CURRENT);
+        assert_eq!(negotiate_locally(Some("00.06")).unwrap(), ProtocolVersion::CURRENT);
+        let missing = negotiate_locally(None).unwrap_err();
         assert_eq!(missing.code, TrailErrorCode::InvalidArgument);
         assert_eq!(missing.message, "The protocol version header is required.");
         assert_eq!(missing.detail_value("field"), Some("X-Trail-Protocol-Version"));
         for invalid in ["", "0", "0.6.1", "a.b", "+0.6", "0.-5", "65536.0", "0.", ".5", "٠.٥"] {
-            let error = DaemonWireProtocol::negotiate(Some(invalid)).unwrap_err();
+            let error = negotiate_locally(Some(invalid)).unwrap_err();
             assert_eq!(error.message, "The protocol version header is invalid.", "{invalid}");
         }
-        let mismatch = DaemonWireProtocol::negotiate(Some("1.0")).unwrap_err();
+        let mismatch = negotiate_locally(Some("1.0")).unwrap_err();
         assert_eq!(mismatch.code, TrailErrorCode::ProtocolMismatch);
         assert_eq!(mismatch.detail_value("requested"), Some("1.0"));
         assert_eq!(mismatch.detail_value("supported"), Some("0.6"));

@@ -2,6 +2,7 @@
 //! the protocol version, checked before any handler runs. It names the request with a correlation
 //! id and hands the handler its context.
 
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hyper::header::{self, HeaderMap, HeaderValue};
@@ -97,6 +98,29 @@ impl DaemonRequestGuard {
         }
     }
 
+    /// The protocol versions this guard's listener speaks.
+    fn accepted_versions(&self) -> RangeInclusive<ProtocolVersion> {
+        match &self.policy {
+            GuardPolicy::Loopback(_) => DaemonWireProtocol::LOCAL_VERSIONS,
+            GuardPolicy::Remote(_) => DaemonWireProtocol::REMOTE_VERSIONS,
+        }
+    }
+
+    /// The version a refusal answers in. A client checks the version before it reads the error, so
+    /// an older Trail Remote that was forgotten must hear `unauthenticated` in the version it asked
+    /// for.
+    fn refusal_version(&self, headers: &HeaderMap) -> ProtocolVersion {
+        let requested = header_value(headers, DaemonWireHeaders::PROTOCOL_VERSION);
+        DaemonWireProtocol::negotiate(requested.as_deref(), &self.accepted_versions()).unwrap_or_else(|error| {
+            // The refusal itself is already logged with its code; this one only picks the header.
+            self.logger.debug(
+                "Refusing in the daemon's own protocol version",
+                &[("error.code", LogValue::public(error.code))],
+            );
+            ProtocolVersion::CURRENT
+        })
+    }
+
     /// Accepts requests for `127.0.0.1:<listening_port>` from now on.
     pub fn configure(&self, listening_port: i64) -> TrailResult<()> {
         if !(1..=65_535).contains(&listening_port) {
@@ -150,7 +174,7 @@ impl DaemonRequestGuard {
         requested_protocol_version: Option<&str>,
     ) -> TrailResult<ProtocolVersion> {
         self.validate(host, origin, authorization)?;
-        DaemonWireProtocol::negotiate(requested_protocol_version)
+        DaemonWireProtocol::negotiate(requested_protocol_version, &self.accepted_versions())
     }
 
     /// [`Self::authorize`] for either listener. `operation_id` names a REST operation; `None` for a
@@ -168,7 +192,10 @@ impl DaemonRequestGuard {
             path,
             DaemonRemoteRequest::caller().as_ref(),
         )?;
-        DaemonWireProtocol::negotiate(header_value(headers, DaemonWireHeaders::PROTOCOL_VERSION).as_deref())
+        DaemonWireProtocol::negotiate(
+            header_value(headers, DaemonWireHeaders::PROTOCOL_VERSION).as_deref(),
+            &self.accepted_versions(),
+        )
     }
 
     /// Checks a request's host, origin, token and protocol version. The host is the first `Host`
@@ -202,7 +229,7 @@ impl DaemonRequestGuard {
                         ("error.code", LogValue::public(normalized.code)),
                     ],
                 );
-                return self.encoded_error_response(&normalized, &correlation_id, ProtocolVersion::CURRENT);
+                return self.encoded_error_response(&normalized, &correlation_id, self.refusal_version(headers));
             }
         };
         let client_name = DaemonWireHeaders::client_name_of(headers);

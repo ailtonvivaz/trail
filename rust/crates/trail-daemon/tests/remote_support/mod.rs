@@ -159,11 +159,23 @@ impl Fixture {
         origin: Option<&str>,
         body: Option<&str>,
     ) -> std::io::Result<Response> {
+        self.send_speaking(&version(), device, method, path, origin, body).await
+    }
+
+    /// [`Self::send`] asking for protocol `version`.
+    pub async fn send_speaking(
+        &self,
+        version: &str,
+        device: Option<&Device>,
+        method: &str,
+        path: &str,
+        origin: Option<&str>,
+        body: Option<&str>,
+    ) -> std::io::Result<Response> {
         let mut stream = self.connect(device).await?;
         let mut head = format!(
             "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Trail-Protocol-Version: {}\r\nConnection: close\r\n",
-            self.port,
-            version()
+            self.port, version
         );
         if let Some(origin) = origin {
             head.push_str(&format!("Origin: {origin}\r\n"));
@@ -201,6 +213,8 @@ pub struct Device {
 #[derive(Debug)]
 pub struct Response {
     pub status: u16,
+    /// `X-Trail-Protocol-Version`, absent when the listener answered before the daemon did.
+    pub version: Option<String>,
     pub body: String,
 }
 
@@ -232,7 +246,12 @@ async fn read_response(stream: &mut TlsStream<TcpStream>) -> Option<Response> {
     let text = String::from_utf8_lossy(&data).into_owned();
     let (head, body) = text.split_once("\r\n\r\n")?;
     let status = head.split(' ').nth(1)?.parse().ok()?;
-    Some(Response { status, body: body.to_owned() })
+    let version = head
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("X-Trail-Protocol-Version"))
+        .map(|(_, value)| value.trim().to_owned());
+    Some(Response { status, version, body: body.to_owned() })
 }
 
 /// Whether the other end closed the connection, after whatever it still had to send.
