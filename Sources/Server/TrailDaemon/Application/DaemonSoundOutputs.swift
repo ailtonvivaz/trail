@@ -62,21 +62,16 @@ struct DaemonSoundOutputs: Sendable {
 extension HostSoundPlayer: SoundPlaying {}
 #endif
 
-extension SoundOutputRequester {
-    /// Who is behind a client. A person uses the apps, or types commands in a terminal, whose session the
-    /// CLI then gives as its instance; under an agent it gives the agent's.
-    init(clientKind: SessionClientKind, clientInstanceID: String) {
-        self = switch clientKind {
-        case .mcp: .agent
-        case .cli: clientInstanceID.hasPrefix("cli-term-") ? .person : .agent
-        case .desktop, .remote, .test, .unknown, .daemon: .person
-        }
-    }
-}
-
 extension DeviceControlHolder {
-    /// The agent whose use silences the device; nil for a person, who wants to hear it.
+    /// The agent whose use silences the device; nil for a person, who wants to hear it. A person uses the
+    /// apps, or types commands in a terminal, whose session the CLI then gives as its instance; under an
+    /// agent it gives the agent's.
     var soundAgent: String? {
-        SoundOutputRequester(clientKind: clientKind, clientInstanceID: clientInstanceID) == .agent ? clientInstanceID : nil
+        let isAgent = switch clientKind {
+        case .mcp: true
+        case .cli: !clientInstanceID.hasPrefix("cli-term-")
+        case .desktop, .remote, .test, .unknown, .daemon: false
+        }
+        return isAgent ? clientInstanceID : nil
     }
 }

@@ -110,26 +110,25 @@ struct SoundOutputControllerTests {
     func unmuteIsPerAgent() async throws {
         await controller.devicesObserved(started: [device])
         await controller.agentChanged("a", deviceID: device)
-        #expect(try await controller.setMuted(false, by: .person, deviceID: device).silence == nil)
+        #expect(try await controller.setMuted(false, deviceID: device).silence == nil)
         await controller.agentChanged("b", deviceID: device)
         #expect(await controller.state(deviceID: device).silence == .agent)
         #expect(store.saved.withLock { $0 }.values.allSatisfy { $0.preference == .init() })
     }
 
-    @Test("An agent never changes what the person chose", arguments: [
-        (SoundOutputPreference(muteForAgents: false), true),
-        (SoundOutputPreference(muted: true), false),
-    ])
-    func agentCannotOverride(preference: SoundOutputPreference, muted: Bool) async throws {
+    @Test("During an agent's use the sound turns on and off whatever was chosen before")
+    func agentChangesChoice() async throws {
         await controller.devicesObserved(started: [device])
-        try await controller.setMuteForAgents(preference.muteForAgents, deviceID: device)
-        if preference.muted { try await controller.setMuted(true, by: .person, deviceID: device) }
+        try await controller.setMuted(true, deviceID: device)
         await controller.agentChanged("a", deviceID: device)
-        let error = await #expect(throws: TrailError.self) {
-            try await controller.setMuted(muted, by: .agent, deviceID: device)
-        }
-        #expect(error?.code == .forbidden)
-        #expect(await controller.state(deviceID: device).preference == preference)
+        let heard = try await controller.setMuted(false, deviceID: device)
+        #expect(heard.silence == nil)
+        #expect(!heard.preference.muted)
+
+        try await controller.setMuteForAgents(false, deviceID: device)
+        let silent = try await controller.setMuted(true, deviceID: device)
+        #expect(silent.silence == .person)
+        #expect(silent.preference.muted)
     }
 
     @Test("No sound chosen during an agent's use outlasts it and keeps the output")
@@ -222,7 +221,6 @@ struct SoundOutputControllerTests {
         )
         await controller.devicesObserved(started: [device])
         await controller.agentChanged("a", deviceID: device)
-        try await controller.setMuted(false, by: .agent, deviceID: device)
         await controller.agentFinished(deviceID: device)
         await controller.hostChanged()
         #expect(claims.withLock { $0 } == [])
@@ -236,7 +234,7 @@ struct SoundOutputControllerTests {
         provider.support.withLock { $0 = .init(needsDriver: true) }
         await controller.devicesObserved(started: [device])
         let error = await #expect(throws: TrailError.self) {
-            try await controller.setMuted(true, by: .person, deviceID: device)
+            try await controller.setMuted(true, deviceID: device)
         }
         #expect(error?.code == .capabilityUnavailable)
         #expect(error?.details.first == .init(key: "reason", value: "audio_driver_required"))

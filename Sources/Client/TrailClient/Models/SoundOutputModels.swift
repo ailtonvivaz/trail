@@ -26,9 +26,9 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
     public let outputName: String?
     /// The chosen output can play. Without it the device plays on the Mac's current one.
     public let outputAvailable: Bool
-    /// The person turned the sound off.
+    /// The sound is turned off.
     public let muted: Bool
-    /// The person wants it silent while an agent uses the device, whatever the output.
+    /// Silent while an agent uses the device, whatever the output.
     public let muteForAgents: Bool
     /// Why nobody hears the device now: `person` or `agent`; nil when it is heard.
     public let silence: String?
@@ -78,10 +78,10 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
 
 /// One change of a device's sound output.
 public enum SoundOutputChange: Hashable, Sendable {
-    /// `system`, `none` or the ID of one of the Mac's outputs. The person's choice: an agent cannot make it.
+    /// `system`, `none` or the ID of one of the Mac's outputs. It stays with the device.
     case output(String)
     /// While an agent uses a device that agents mute, lasts until it finishes.
     case muted(Bool)
-    /// Silent while an agent uses the device. The person's choice too.
+    /// Silent while an agent uses the device. It stays with the device too.
     case muteForAgents(Bool)
 }

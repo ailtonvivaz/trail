@@ -12,9 +12,9 @@ enum SoundOutputTool {
                     name: "get_sound_output",
                     title: "Read sound output",
                     description: """
-                        Reads whether the person hears this simulator or emulator on the Mac. A device you use is silent \
-                        there by default; videos still record its sound. played says it made a sound since you started \
-                        using it.
+                        Reads whether this simulator or emulator is heard on the Mac, where it plays (output) and the \
+                        Mac's outputs. A device you use is silent there by default (muteForAgents); videos still record \
+                        its sound. played says it made a sound since you started using it.
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: TrailMCPToolSupport.inputProperties()),
                     annotations: TrailMCPToolSupport.readOnlyAnnotations(title: "Read sound output"),
@@ -31,14 +31,12 @@ enum SoundOutputTool {
                     name: "set_sound_output",
                     title: "Set sound output",
                     description: """
-                        Lets the person hear this device on the Mac (muted false) or silences it again, until you finish \
-                        using it. Turn it on only when they ask. It never changes what the person chose: that fails with \
-                        forbidden.
+                        Changes one thing. muted false makes this device heard on the Mac and true silences it, until you \
+                        finish using it when agents are muted. output stays with the device: system (the Mac's current \
+                        output), none (no sound) or an id from get_sound_output. muteForAgents false lets it be heard \
+                        whenever an agent uses it.
                         """,
-                    inputSchema: TrailMCPSchema.rootObject(
-                        properties: TrailMCPToolSupport.inputProperties(["muted": TrailMCPSchema.boolean()]),
-                        required: ["muted"]
-                    ),
+                    inputSchema: TrailMCPSchema.rootObject(properties: changeProperties),
                     annotations: TrailMCPToolSupport.mutatingAnnotations(
                         title: "Set sound output", destructive: false, idempotent: true
                     ),
@@ -46,10 +44,10 @@ enum SoundOutputTool {
                 ),
                 handler: { arguments in
                     let request = try TrailMCPArgumentDecoder.decode(
-                        Change.self, from: arguments, allowedKeys: ["deviceId", "muted"]
+                        Change.self, from: arguments, allowedKeys: Set(changeProperties.keys)
                     )
                     let deviceID = try selectedDevice(request.deviceId, environmentDeviceID, client)
-                    return try result(try await client.changeSoundOutput(.muted(request.muted), deviceID: deviceID))
+                    return try result(try await client.changeSoundOutput(try request.change(), deviceID: deviceID))
                 }
             ),
         ]
@@ -61,18 +59,41 @@ enum SoundOutputTool {
 
     private struct Change: Decodable {
         let deviceId: String?
-        let muted: Bool
+        let muted: Bool?
+        let output: String?
+        let muteForAgents: Bool?
+
+        func change() throws -> SoundOutputChange {
+            switch (muted, output, muteForAgents) {
+            case let (muted?, nil, nil): .muted(muted)
+            case let (nil, output?, nil): .output(output)
+            case let (nil, nil, mute?): .muteForAgents(mute)
+            default:
+                throw TrailMCPArgumentError(message: "Give exactly one of muted, output and muteForAgents.")
+            }
+        }
     }
 
-    /// What an agent can act on: the Mac's outputs are the person's to choose.
+    /// The state without what only a screen shows.
     private struct Output: Codable {
         let deviceId: String
         let heard: Bool
         let silence: String?
         let played: Bool
         let needsDriver: Bool
+        let output: String
+        let outputAvailable: Bool
+        let muteForAgents: Bool
+        let outputs: [SoundOutputState.Output]
+        let defaultOutput: String?
         let unsupportedReason: String?
     }
+
+    private static let changeProperties = TrailMCPToolSupport.inputProperties([
+        "muted": TrailMCPSchema.boolean(),
+        "output": TrailMCPSchema.string(),
+        "muteForAgents": TrailMCPSchema.boolean(),
+    ])
 
     private static func selectedDevice(
         _ explicit: String?, _ environmentDeviceID: String?, _ client: any TrailMCPClient
@@ -85,16 +106,18 @@ enum SoundOutputTool {
     private static func result(_ state: SoundOutputState) throws -> CallTool.Result {
         let output = Output(
             deviceId: state.deviceID, heard: state.silence == nil, silence: state.silence, played: state.played,
-            needsDriver: state.needsDriver, unsupportedReason: state.unsupportedReason
+            needsDriver: state.needsDriver, output: state.output, outputAvailable: state.outputAvailable,
+            muteForAgents: state.muteForAgents, outputs: state.outputs, defaultOutput: state.defaultOutput,
+            unsupportedReason: state.unsupportedReason
         )
         return try TrailMCPResult.success(text: soundOutputLine(state), output: output)
     }
 
     private static func soundOutputLine(_ state: SoundOutputState) -> String {
         switch state.silence {
-        case "person": "The person turned this device's sound off."
+        case "person": "This device's sound is turned off."
         case "agent": "Silent on the Mac while an agent uses the device."
-        default: "The person hears this device on the Mac."
+        default: "This device is heard on the Mac."
         }
     }
 
@@ -105,8 +128,16 @@ enum SoundOutputTool {
             "silence": TrailMCPSchema.string(enum: ["person", "agent"]),
             "played": TrailMCPSchema.boolean(),
             "needsDriver": TrailMCPSchema.boolean(),
+            "output": TrailMCPSchema.string(),
+            "outputAvailable": TrailMCPSchema.boolean(),
+            "muteForAgents": TrailMCPSchema.boolean(),
+            "outputs": TrailMCPSchema.array(items: TrailMCPSchema.object(
+                properties: ["id": TrailMCPSchema.string(), "name": TrailMCPSchema.string()],
+                required: ["id", "name"]
+            )),
+            "defaultOutput": TrailMCPSchema.string(),
             "unsupportedReason": TrailMCPSchema.string(),
         ],
-        required: ["deviceId", "heard", "played", "needsDriver"]
+        required: ["deviceId", "heard", "played", "needsDriver", "output", "outputAvailable", "muteForAgents", "outputs"]
     )
 }
