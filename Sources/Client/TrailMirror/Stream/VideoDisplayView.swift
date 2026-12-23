@@ -15,7 +15,7 @@ public typealias VideoDisplayPlatformView = UIView
 #endif
 
 /// The device's decoded video, in the `AVSampleBufferDisplayLayer` the stream feeds
-/// (`VideoDisplayBridge`). Trail Desktop hosts it in an NSView, Trail Remote in a UIView; only that
+/// (`VideoDisplayBridge`). Trail Desktop hosts it in an NSView, Trail Mobile in a UIView; only that
 /// host differs.
 ///
 /// Each stream has ONE layer, moved to whichever view shows it last (`DisplayTargets`): a view

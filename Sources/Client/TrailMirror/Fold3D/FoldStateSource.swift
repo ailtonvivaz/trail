@@ -6,7 +6,7 @@ import Foundation
 /// share it). The driver owns the reading and its gates; a source only says when one is due.
 ///
 /// `ObservedFoldStateSource` follows the daemon's `fold` topic (`/v0/observations`), for Trail
-/// Desktop and Trail Remote alike. `PollingFoldStateSource` remains only for a service without
+/// Desktop and Trail Mobile alike. `PollingFoldStateSource` remains only for a service without
 /// the channel (tests).
 @MainActor
 public protocol FoldStateSource: AnyObject {

@@ -223,7 +223,7 @@ extension PairingPhase {
     }
 }
 
-/// The phone or tablet running Remote, named as the person knows it ("iPhone", "iPad"): a brand name, so
+/// The phone or tablet running Trail Mobile, named as the person knows it ("iPhone", "iPad"): a brand name, so
 /// it goes into the text unlocalized.
 enum ThisDevice {
     @MainActor static var model: String { UIDevice.current.model }

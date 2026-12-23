@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a person gets Trail for the Mac: the one page Trail Remote shares (and hands off to a Mac
+/// Where a person gets Trail for the Mac: the one page Trail Mobile shares (and hands off to a Mac
 /// on the same Apple ID) when no Mac is paired. The page decides what to download.
 ///
 /// Trail for iPhone and iPad has no install link here: the pairing link (`gettrail.dev/pair`)

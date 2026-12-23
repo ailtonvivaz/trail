@@ -89,7 +89,7 @@ final class MobileDeviceWorkspace {
     private var ownHeldTurns = 0
     /// This client's turn is on its way: the mirror shows it instead of the reported one. Without a
     /// turn of its own the mirror follows the device's reported orientation, which another client
-    /// (Trail Desktop, another Remote) may have set (the iPad held sideways
+    /// (Trail Desktop, another Trail Mobile) may have set (the iPad held sideways
     /// showed its frame upright on the iPhone).
     private var askedTurnsPending = false
     /// The turns the device last accepted, which a refused turn goes back to.

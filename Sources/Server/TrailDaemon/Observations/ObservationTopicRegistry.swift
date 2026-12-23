@@ -40,7 +40,7 @@ struct ObservationTopicRegistry: Sendable {
 
     var all: [ObservationTopicDescriptor] { descriptors }
 
-    /// Only the named topics: what a connection with a narrower policy (Trail Remote) may see.
+    /// Only the named topics: what a connection with a narrower policy (Trail Mobile) may see.
     func restricted(to names: Set<String>) -> ObservationTopicRegistry {
         ObservationTopicRegistry(descriptors.filter { names.contains($0.name) })
     }

@@ -7,7 +7,7 @@ import OpenAPIURLSession
 import TrailCoreAPI
 import TrailRemotePairing
 
-/// The REST wire of the shared client code (Trail Remote and the Mac alike): the 23 operations of the
+/// The REST wire of the shared client code (Trail Mobile and the Mac alike): the 23 operations of the
 /// `TrailCoreAPI` slice over its generated client, with the transport, the authorization and the
 /// client identity of the endpoint it was made for. The full Mac wire holds one and forwards to it.
 struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {

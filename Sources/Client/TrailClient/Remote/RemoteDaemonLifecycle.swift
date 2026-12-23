@@ -134,7 +134,7 @@ private extension TrailClientError {
 }
 
 public extension TrailClient {
-    /// A client of the Trail daemon on another Mac, through its remote listener (Trail Remote).
+    /// A client of the Trail daemon on another Mac, through its remote listener (Trail Mobile).
     /// Without `clientIdentity` only pairing answers.
     init(
         remote: TrailRemoteEndpoint,

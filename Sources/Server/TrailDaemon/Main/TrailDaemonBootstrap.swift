@@ -228,7 +228,7 @@ public enum TrailDaemonBootstrap {
         let exitWatchdog = watchListenerTeardown(of: application, resources: resources)
         defer { exitWatchdog.cancel() }
 
-        // Trail Remote (iPhone and iPad): off by default; a separate TLS listener with its own
+        // Trail Mobile (iPhone and iPad): off by default; a separate TLS listener with its own
         // policy when the user turns it on. The loopback listener above is unaffected.
         let remoteListener = RemoteHostTransport(
             application: application,

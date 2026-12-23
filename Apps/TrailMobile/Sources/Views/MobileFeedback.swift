@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The haptics of Trail Remote, one vocabulary: the
+/// The haptics of Trail Mobile, one vocabulary: the
 /// outcome of something the person waited for, a key pressed, a gesture that crossed its
 /// threshold, a model that snapped in place. Never the touch on the mirror (the picture and the
 /// touch trail already answer it). iPad has no Taptic Engine and plays nothing; the meaning is

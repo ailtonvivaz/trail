@@ -2,7 +2,7 @@ import Foundation
 import MCP
 import TrailClient
 
-/// Trail Remote's access to this Mac: the same actions as `trail remote`.
+/// Remote access to this Mac: the same actions as `trail remote`.
 ///
 /// Turning access on, making a pairing link and allowing a device need the person's yes
 /// (`TrailMCPHumanInput`). Allowing also needs the six-digit code the waiting device shows, which
@@ -44,7 +44,7 @@ enum RemoteAccessTool {
 
         let enabled: Bool
         let listening: Bool
-        /// macOS denies Trail the Local Network: Trail Remote cannot find this Mac until the person
+        /// macOS denies Trail the Local Network: Trail Mobile cannot find this Mac until the person
         /// allows Trail in System Settings › Privacy & Security › Local Network (only they can).
         let localNetworkDenied: Bool
         let port: Int
@@ -171,7 +171,7 @@ enum RemoteAccessTool {
                     name: "enable_remote_access",
                     title: "Enable Remote Access",
                     description: """
-                    Turns on Trail Remote: paired iPhones and iPads can use this Mac's devices over the local network. \
+                    Turns on remote access: paired iPhones and iPads can use this Mac's devices over the local network. \
                     It stays on after a restart. Returns the status after. Needs the user's yes: pass confirm: true only \
                     after they agreed.
                     """,
@@ -183,7 +183,7 @@ enum RemoteAccessTool {
                     name: "pair_remote_client",
                     title: "Pair Remote Client",
                     description: """
-                    Pairs an iPhone or iPad with Trail Remote. open_link makes a one-time link \
+                    Pairs an iPhone or iPad with Trail Mobile. open_link makes a one-time link \
                     (pairingSession.pairingUrl) to open on that device only; it holds a secret. allow lets a waiting \
                     device in: requestId from get_remote_access and the six-digit code that device shows, read from its \
                     screen or told by the person. resume_nearby accepts nearby requests again after refused ones paused \
@@ -198,7 +198,7 @@ enum RemoteAccessTool {
                 .mutating(
                     name: "disable_remote_access",
                     title: "Disable Remote Access",
-                    description: "Turns off Trail Remote: paired iPhones and iPads stop using this Mac's devices. Returns the status after. Ask the person first.",
+                    description: "Turns off remote access: paired iPhones and iPads stop using this Mac's devices. Returns the status after. Ask the person first.",
                     operations: ["disable"],
                     destructive: true,
                     idempotent: true
@@ -221,7 +221,7 @@ enum RemoteAccessTool {
                 tool: Tool(
                     name: "remote_access",
                     title: "Remote access",
-                    description: "Reads and changes Trail Remote's access to this Mac.",
+                    description: "Reads and changes remote access to this Mac.",
                     inputSchema: input,
                     annotations: nil,
                     outputSchema: outputSchema(pairingURL: false)
@@ -250,7 +250,7 @@ enum RemoteAccessTool {
         if !status.addresses.isEmpty { parts.append("addresses \(status.addresses.joined(separator: ", "))") }
         if status.localNetworkDenied {
             parts.append(
-                "macOS denies Trail the Local Network, so Trail Remote cannot find this Mac; "
+                "macOS denies Trail the Local Network, so Trail Mobile cannot find this Mac; "
                     + "the person must allow Trail in System Settings › Privacy & Security › Local Network"
             )
         }

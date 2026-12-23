@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// The IP addresses of this iPhone or iPad's own network interfaces. The Remote uses them to leave its own
+/// The IP addresses of this iPhone or iPad's own network interfaces. Trail Mobile uses them to leave its own
 /// device out of the list: an iOS app cannot read its UDID, and its name and model are shared with other
 /// devices of the same user, but the address a Mac reaches it on is one of these.
 enum LocalAddresses {

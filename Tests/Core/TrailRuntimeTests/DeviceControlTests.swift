@@ -88,7 +88,7 @@ struct DeviceControlStateTests {
             #expect(state.holder(for: device, now: second) == nil)
         }
 
-        // Even while an agent holds control, Desktop and Remote open sessions without conflict.
+        // Even while an agent holds control, Desktop and Mobile open sessions without conflict.
         let acquired = try state.beginOpening(deviceID: device, owner: claude, token: "tok-c", now: 2 * second)
         #expect(acquired.createdNewReservation)
         for human in [desktop, remote] {
@@ -367,7 +367,7 @@ struct RuntimeCoordinatorDeviceControlTests {
         #expect(holderAfterCall?.clientInstanceID == "mcp-claude")
         #expect(holderAfterCall?.active == false)
 
-        // Desktop and Remote open concurrent sessions while Claude controls the device.
+        // Desktop and Mobile open concurrent sessions while Claude controls the device.
         let desktopHandle = try await coordinator.openSession(deviceID: deviceID, owner: desktop)
         let remoteHandle = try await coordinator.openSession(deviceID: deviceID, owner: remote)
         defer {

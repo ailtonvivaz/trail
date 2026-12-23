@@ -9,7 +9,7 @@
 //   - trail.agent.cursor: @lobehub/icons-static-svg@1.106.0 icons/cursor.svg (MIT, https://github.com/lobehub/lobe-icons)
 //
 // Writes the Regular-M template into Apps/TrailDesktop/Resources/Symbols.xcassets and
-// Sources/Client/TrailMirror/Resources/Symbols.xcassets (shared by Trail Desktop and Trail Remote,
+// Sources/Client/TrailMirror/Resources/Symbols.xcassets (shared by Trail Desktop and Trail Mobile,
 // plus any catalog in TRAIL_EXTRA_SYMBOL_CATALOGS). Paths are converted to
 // CoreGraphics and normalized with `.evenOdd` so cutouts render with
 // clean non-zero winding and zero seams.

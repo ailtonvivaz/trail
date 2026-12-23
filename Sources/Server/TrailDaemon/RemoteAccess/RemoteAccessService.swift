@@ -17,7 +17,7 @@ protocol RemoteListenerControlling: Sendable {
     /// Whether nearby pairing is accepted now; the listener announces it (Bonjour `np`).
     func setNearbyPairingAvailable(_ available: Bool) async
     /// Whether macOS refuses the listener's Bonjour announcement for lack of Local Network
-    /// permission: Trail Remote cannot find this Mac until the person allows it again.
+    /// permission: Trail Mobile cannot find this Mac until the person allows it again.
     var localNetworkDenied: Bool { get async }
 }
 
@@ -40,7 +40,7 @@ struct RemoteAccessSnapshot: Sendable {
     let clients: [RemoteClientRecord]
 }
 
-/// Trail Remote's access to this daemon: off by default; when on, a TLS listener on the local
+/// Remote access to this daemon: off by default; when on, a TLS listener on the local
 /// network that paired iPhones and iPads reach with their client certificate. The loopback
 /// listener and its policy never change.
 actor RemoteAccessService {

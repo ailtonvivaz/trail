@@ -9,8 +9,8 @@ enum DesktopWorktree {
     /// This build's worktree; nil in Release.
     static let current: String? = name(in: .main)
 
-    /// How this Desktop names itself to the daemon, so another mirror (Trail Remote on the user's
-    /// iPhone, another Desktop) shows who it is: the Mac's name, the one Trail Remote lists the Mac
+    /// How this Desktop names itself to the daemon, so another mirror (Trail Mobile on the user's
+    /// iPhone, another Desktop) shows who it is: the Mac's name, the one Trail Mobile lists the Mac
     /// by; a development build adds its worktree slug. Data, never localized.
     /// Read once: `Host` lookups are slow, and the client is built with a fixed name anyway.
     static let clientName: String = clientName(macName: Host.current().localizedName, worktree: current)

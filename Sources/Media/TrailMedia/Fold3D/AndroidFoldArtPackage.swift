@@ -4,7 +4,7 @@ import TrailLogging
 /// The art an Android fold's 3D model is built from (`AndroidFoldModel`), packed in one file so the
 /// daemon serves it as it serves the iPhone Duo's model (`resolveDeviceModel`, format
 /// `androidFoldArt`): content-addressed, in chunks, to any client. Only the Mac has the skin (the
-/// Android SDK or the art Trail downloaded); a client without it (Trail Remote) builds the same
+/// Android SDK or the art Trail downloaded); a client without it (Trail Mobile) builds the same
 /// model from this package.
 ///
 /// Layout, all integers big-endian: the magic `TRAILFA1`, an entry count (UInt16), then per entry

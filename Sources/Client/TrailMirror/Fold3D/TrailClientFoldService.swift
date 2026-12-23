@@ -3,7 +3,7 @@ import TrailClient
 import TrailMedia
 
 /// The fold driver's device calls over a `TrailClient`: the local daemon for Trail Desktop, the
-/// paired Mac's for Trail Remote. A pose sweeps the hinge as Device Hub does
+/// paired Mac's for Trail Mobile. A pose sweeps the hinge as Device Hub does
 /// (`FoldMirrorController.poseSweepMilliseconds`), so the 3D model and the device move together.
 public struct TrailClientFoldService: FoldDeviceServicing {
     private let client: TrailClient

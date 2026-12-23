@@ -389,9 +389,9 @@ final class DesktopAppState {
     }
 
     func openDeviceLink(_ url: URL) {
-        // `trail://pair` is Trail Remote's pairing link (same scheme, other app): not an invalid device link.
+        // `trail://pair` is Trail Mobile's pairing link (same scheme, other app): not an invalid device link.
         if url.scheme == DesktopDeviceLink.scheme, url.host == "pair" {
-            DesktopLog.runtime.debug("Ignored a Trail Remote pairing link: it belongs to the iPhone and iPad app")
+            DesktopLog.runtime.debug("Ignored a Trail Mobile pairing link: it belongs to the iPhone and iPad app")
             return
         }
         do {

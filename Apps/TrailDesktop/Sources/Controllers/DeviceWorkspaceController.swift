@@ -79,7 +79,7 @@ final class DeviceWorkspaceController {
     let stream: ScreenStreamController
     /// Watch-only mirror of the Session another Trail on this Mac holds on this device.
     private(set) var watchStream: MirrorStreamSession?
-    /// The fold, its drives and the device's turns, as Trail Remote drives them too.
+    /// The fold, its drives and the device's turns, as Trail Mobile drives them too.
     let foldDriver: FoldDeviceDriver
     /// Who else uses the device (another Trail Desktop, the CLI, MCP): the ring and the pill.
     let presence: DevicePresenceController
@@ -262,7 +262,7 @@ final class DeviceWorkspaceController {
         let foldMirror = FoldMirrorController(
             stream: stream,
             // The daemon resolves and serves every fold's model (the Duo's from Xcode, an Android
-            // fold's skin art), so the app reads neither: the same path as Trail Remote.
+            // fold's skin art), so the app reads neither: the same path as Trail Mobile.
             modelSource: { [service] model, deviceID, shell in
                 guard let url = try await service.deviceModel(deviceID: deviceID) else { return nil }
                 return try await model.loadServed(from: url, shell: shell)

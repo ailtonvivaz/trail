@@ -35,7 +35,7 @@ public enum SessionClientKind: String, Codable, Sendable, CaseIterable {
     case cli
     case desktop
     case mcp
-    /// Trail Remote on iPhone or iPad, through the remote listener.
+    /// Trail Mobile on iPhone or iPad, through the remote listener.
     case remote
     case test
     case unknown
@@ -53,7 +53,7 @@ public enum SessionClientKind: String, Codable, Sendable, CaseIterable {
     }
 
     /// Whether an owner of this kind participates in single-agent exclusive device control.
-    /// Desktop and Remote represent the same human and never reserve exclusive agent control.
+    /// Desktop and Mobile represent the same human and never reserve exclusive agent control.
     public var isAgentControlClient: Bool {
         switch self {
         case .cli, .mcp: true
