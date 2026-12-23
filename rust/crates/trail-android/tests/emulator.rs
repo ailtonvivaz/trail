@@ -218,8 +218,13 @@ fn a_lock_held_by_a_process_that_is_not_qemu_is_not_a_running_emulator() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(directory.path().join("Pixel.avd")).unwrap();
     assert!(!is_running("Pixel", directory.path()));
-    let lock = directory.path().join("Pixel.avd/hardware-qemu.ini.lock");
+    let mut lock = directory.path().join("Pixel.avd/hardware-qemu.ini.lock");
+    if cfg!(windows) {
+        std::fs::create_dir(&lock).unwrap();
+        lock.push("pid");
+    }
     std::fs::write(lock, std::process::id().to_string()).unwrap();
+    assert_eq!(lock_holder("Pixel", directory.path()), Some(std::process::id()));
     assert!(!is_running("Pixel", directory.path()));
 }
 
