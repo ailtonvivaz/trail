@@ -41,3 +41,6 @@ macro_rules! the_host {
 
 /// The same words, for a format string.
 pub const THE_HOST: &str = the_host!();
+
+/// `Mac` or `Computer`, to begin a label.
+pub const HOST_LABEL: &str = if cfg!(target_os = "macos") { "Mac" } else { "Computer" };

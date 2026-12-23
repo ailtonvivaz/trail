@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use trail_args::{Arg, arguments};
 use trail_base::TrailErrorDetail;
-use trail_base::this_host;
+use trail_base::{HOST_LABEL, the_host, this_host};
 use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_client_models::{
     MicrophoneDriverState, MicrophoneDriverStatus, MicrophonePreset, MicrophonePresetCollection, MicrophoneSelection,
@@ -56,7 +56,7 @@ impl MicrophoneSetCommand {
     pub fn command() -> Command {
         Command::new("set")
             .about("Choose the device's microphone input.")
-            .discussion("Check supported sources with 'trail microphone get'. --app names the app to follow; the choice covers the entire device, so a speech recognizer recording for the app hears it too. On iOS Simulator, every source needs Trail Microphone ('trail microphone driver install'). Each recording by the app plays the audio from the start, after half a second of silence. Speech takes up to 256 characters. Host plays one of the Mac's inputs (--input, an id from 'trail microphone get'; the Mac's default input without it): Trail asks for microphone access when you choose it and opens the input only while the device records. It carries real sound from around the Mac: select it only when a person asks, never as an automation step. The app still needs its own microphone permission. Use off to restore the previous input if it hasn't changed.")
+            .discussion(concat!("Check supported sources with 'trail microphone get'. --app names the app to follow; the choice covers the entire device, so a speech recognizer recording for the app hears it too. On iOS Simulator, every source needs Trail Microphone ('trail microphone driver install'). Each recording by the app plays the audio from the start, after half a second of silence. Speech takes up to 256 characters. Host plays one of ", the_host!(), "'s inputs (--input, an id from 'trail microphone get'; ", the_host!(), "'s default input without it): Trail asks for microphone access when you choose it and opens the input only while the device records. It carries real sound from around ", the_host!(), ": select it only when a person asks, never as an automation step. The app still needs its own microphone permission. Use off to restore the previous input if it hasn't changed."))
             .parses::<Self>()
     }
 }
@@ -69,7 +69,7 @@ arguments! {
         text: Option<String> = Arg::option().help("Text to speak."),
         voice: Option<String> = Arg::option().help("Name or identifier of an installed voice."),
         language: Option<String> = Arg::option().help("Speech language code, such as en-US."),
-        input: Option<String> = Arg::option().help("For host, the id of the Mac's input to play, from 'trail microphone get'."),
+        input: Option<String> = Arg::option().help(concat!("For host, the id of ", the_host!(), "'s input to play, from 'trail microphone get'.")),
     }
 }
 
@@ -247,7 +247,7 @@ pub(crate) fn microphone_description(state: &MicrophoneState) -> String {
         format!("Microphone for {device}"),
         format!("Source: {}", state.source),
         format!("Supported sources: {}", state.supported_sources.join(", ")),
-        format!("Mac microphone access: {}", state.permission),
+        format!("{HOST_LABEL} microphone access: {}", state.permission),
     ];
     if let Some(application) = &state.application_id {
         lines.push(format!("App: {application}"));
@@ -277,7 +277,7 @@ pub(crate) fn microphone_description(state: &MicrophoneState) -> String {
         lines.push("Waiting for a source".to_owned());
     }
     if !state.inputs.is_empty() {
-        lines.push("Mac inputs (--input):".to_owned());
+        lines.push(format!("{HOST_LABEL} inputs (--input):"));
         for input in &state.inputs {
             let default = if state.default_input.as_ref() == Some(&input.id) { " (default)" } else { "" };
             lines.push(format!("  {}\t{}{default}", input.id, input.name));

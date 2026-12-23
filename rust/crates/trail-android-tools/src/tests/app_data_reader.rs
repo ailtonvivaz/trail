@@ -305,6 +305,8 @@ fn descriptor_fences_resolve_the_descriptor_of_the_run_as_shell() {
     }
 }
 
+/// In bash, which goes on after a file it could not open as a device's shell does; not every
+/// computer's `sh` does.
 #[cfg(unix)]
 #[test]
 fn a_missing_optional_sidecar_is_a_successful_negative_probe() {
@@ -312,7 +314,7 @@ fn a_missing_optional_sidecar_is_a_successful_negative_probe() {
     let container = fixture.path().join("container");
     std::fs::create_dir_all(container.join("databases")).unwrap();
 
-    let output = Command::new("/bin/sh")
+    let output = Command::new("bash")
         .args(["-c", &shell::file_exists_script(), "trail-app-data-exists", "databases/events-wal"])
         .current_dir(&container)
         .output()
