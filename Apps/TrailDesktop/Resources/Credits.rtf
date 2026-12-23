@@ -10,6 +10,7 @@
 \pard\li280\fi-180 \u8226? Baguette (iOS Simulator HID recipe and foldable hinge control, derived) - Apache-2.0 - Copyright 2026 tddworks - https://github.com/tddworks/baguette\par
 \pard\li280\fi-180 \u8226? TalkBack (accessibility focus and reading-order algorithm, subset vendored in the Android Runner) - Apache-2.0 - Copyright (C) The Android Open Source Project / Google - https://github.com/google/talkback (the repository has no NOTICE file)\par
 \pard\li280\fi-180 \u8226? scrcpy server 5.0.1 (downloaded at run time, not bundled) - Apache-2.0 - Copyright (C) 2018 Genymobile; Copyright (C) 2018-2026 Romain Vimont - https://github.com/Genymobile/scrcpy\par
+\pard\li280\fi-180 \u8226? libva interface - MIT - Copyright (c) 2007-2011 Intel Corporation. All Rights Reserved. - https://github.com/intel/libva (declarations written from its headers; the library is the system's, loaded at run time on Linux and not bundled)\par
 \pard\li280\fi-180 \u8226? Apple DeviceKit device frames are rendered from the user's own Xcode installation and are not distributed with Trail.\par
 \pard\sb200\b\fs22 Swift packages\b0\fs18\par
 \pard\li280\fi-180 \u8226? async-http-client 1.37.1 - Apache-2.0 - Copyright 2017-2021 The AsyncHTTPClient Project (NOTICE); Copyright (c) 2018-2026 Apple Inc. and the AsyncHTTPClient project authors - https://github.com/swift-server/async-http-client\par
@@ -183,6 +184,13 @@
 \pard\li280\fi-180 \u8226? zerocopy 0.8.64 - MIT - Copyright 2019 The Fuchsia Authors.; Copyright 2023 The Fuchsia Authors\par
 \pard\li280\fi-180 \u8226? zeroize 1.9.2 - MIT - Copyright (c) 2018-2026 The RustCrypto Project Developers\par
 \pard\li280\fi-180 \u8226? zmij 1.0.23 - MIT - David Tolnay <dtolnay@gmail.com> (crate authors; no copyright line in the package)\par
+\pard\sb200\b\fs22 Rust crates of the video encoder (5)\b0\fs18\par
+\pard They encode H.264 in the Linux build of traild only; the apps and the macOS builds do not contain them.\par
+\pard\li280\fi-180 \u8226? bytemuck 1.25.2 - MIT - Copyright (c) 2019 Daniel "Lokathor" Gee.\par
+\pard\li280\fi-180 \u8226? libloading 0.8.9 - ISC - Copyright \u169? 2015, Simonas Kazlauskas\par
+\pard\li280\fi-180 \u8226? openh264 0.9.10 - BSD-2-Clause - Ralf Biedert (crate author; no copyright line in the package) - https://github.com/ralfbiedert/openh264-rs\par
+\pard\li280\fi-180 \u8226? openh264-sys2 0.9.10 - BSD-2-Clause - Copyright (c) 2013, Cisco Systems (OpenH264, compiled from source and statically linked); Ralf Biedert (the crate's own code) - https://github.com/cisco/openh264\par
+\pard\li280\fi-180 \u8226? wide 1.8.0 - MIT - Copyright (c) 2020 Daniel "Lokathor" Gee\par
 \pard\sb200\b\fs22 Apache-2.0 NOTICE files (reproduced verbatim)\b0\fs18\par
 \pard\sb160\b async-http-client 1.37.1 - NOTICE.txt\b0\par
 \pard\f1\fs14                             The AsyncHTTPClient Project\line
@@ -2184,6 +2192,43 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.\line
 \line
 The files under third-party/chromium are licensed as described in\line
 third-party/chromium/LICENSE.\f0\fs18\par
+\pard\sb160\b ISC License (libloading)\b0\par
+\pard\f1\fs14 Copyright \u169? 2015, Simonas Kazlauskas\line
+\line
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without\line
+fee is hereby granted, provided that the above copyright notice and this permission notice appear\line
+in all copies.\line
+\line
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS\line
+SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE\line
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\line
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,\line
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF\line
+THIS SOFTWARE.\f0\fs18\par
+\pard\sb160\b BSD 2-Clause License (OpenH264 by Cisco Systems; openh264 and openh264-sys2 by Ralf Biedert)\b0\par
+\pard\f1\fs14 Copyright (c) 2013, Cisco Systems\line
+All rights reserved.\line
+\line
+Redistribution and use in source and binary forms, with or without modification,\line
+are permitted provided that the following conditions are met:\line
+\line
+* Redistributions of source code must retain the above copyright notice, this\line
+  list of conditions and the following disclaimer.\line
+\line
+* Redistributions in binary form must reproduce the above copyright notice, this\line
+  list of conditions and the following disclaimer in the documentation and/or\line
+  other materials provided with the distribution.\line
+\line
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND\line
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\line
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\line
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\line
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\line
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\line
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\line
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\line
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\line
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\f0\fs18\par
 \pard\sb160\b BSD 3-Clause License (subtle; jitterentropy in AWS-LC; sha1.c in swift-nio)\b0\par
 \pard\f1\fs14 Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.\line
 Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.\line

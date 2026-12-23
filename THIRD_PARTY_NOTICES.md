@@ -64,6 +64,23 @@ its former OpenSSL-derived code under Apache-2.0, so no OpenSSL/SSLeay notice is
 OpenSSL/SSLeay license text is reproduced for `swift-nio-ssl` (BoringSSL sources), the only component that
 needs it.
 
+## H.264 encoding on Linux
+
+The Linux build of `traild` encodes H.264 on the GPU through VA-API, or with OpenH264 on the processor.
+Neither is part of the apps or of the macOS builds.
+
+- OpenH264 (<https://github.com/cisco/openh264>), Copyright (c) 2013, Cisco Systems, licensed under the BSD
+  2-Clause License. It is compiled from the source in the `openh264-sys2` crate and statically linked; it is not
+  the binary Cisco distributes.
+- `openh264` and `openh264-sys2` by Ralf Biedert, BSD 2-Clause License.
+- `libloading` by Simonas Kazlauskas, ISC License.
+- `wide` and `bytemuck` by Daniel "Lokathor" Gee, used under the MIT License.
+- libva (<https://github.com/intel/libva>), Copyright (c) 2007-2011 Intel Corporation, licensed under the MIT
+  License. `rust/crates/trail-h264/src/vaapi/sys.rs` declares the part of its C interface Trail uses; the library
+  is the system's, loaded at run time and not shipped.
+
+The license texts are in `THIRD_PARTY_LICENSES.txt`.
+
 ## lochness
 
 `.claude/skills/localize-ui-text/scripts/lochness` is lochness 0.2.0 by Rony Fadel
