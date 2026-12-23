@@ -21,6 +21,7 @@ struct TrailConfirmCommandTests {
             ["screen-reader", "off"],
             ["app", "uninstall", "com.example.app"],
             ["app", "reset", "com.example.app"],
+            ["app", "clear-data", "com.example.app"],
         ]
         for arguments in commands {
             let without = try await TrailCommand.asyncParseAsRoot(arguments)
@@ -89,6 +90,7 @@ private func confirmed(_ command: any ParsableCommand) -> Bool? {
     case let value as ScreenReaderCommandGroup.Off: value.confirmation.confirm
     case let value as ApplicationUninstallCommand: value.confirmation.confirm
     case let value as ApplicationResetCommand: value.confirmation.confirm
+    case let value as ApplicationClearDataCommand: value.confirmation.confirm
     default: nil
     }
 }

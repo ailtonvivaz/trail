@@ -473,11 +473,15 @@ struct ApplicationClearDataCommand: AsyncParsableCommand {
     )
     @Argument(help: "Application identifier. Omit to use the selected application.") var applicationID: String?
     @OptionGroup var options: ApplicationDeviceOptions
+    @OptionGroup var confirmation: TrailConfirmationOptions
 
     mutating func run() async throws {
         let applicationID = self.applicationID
+        let confirm = confirmation.confirm
         try await applicationReceiptCommand("app.clear-data", options: options) { environment, deviceID in
-            try await environment.applications.clearData(deviceID, applicationID)
+            try await TrailCallConfirmation.$isConfirmed.withValue(confirm) {
+                try await environment.applications.clearData(deviceID, applicationID)
+            }
         }
     }
 }

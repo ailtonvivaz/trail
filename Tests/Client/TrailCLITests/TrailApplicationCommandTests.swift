@@ -45,6 +45,21 @@ struct TrailApplicationCommandTests {
         #expect(capture.output == "launch completed com.example.Sample\n")
     }
 
+    @Test("app clear-data carries --confirm to the daemon as the person's yes, and defaults to none")
+    func clearDataConfirmation() async throws {
+        for confirm in [false, true] {
+            let calls = ApplicationCallRecorder()
+
+            try await TrailCommand.execute(
+                arguments: ["app", "clear-data", "com.example.Sample", "--device", "ios-simulator:explicit"]
+                    + (confirm ? ["--confirm"] : []),
+                environment: makeApplicationEnvironment(capture: ApplicationOutputCapture(), calls: calls)
+            )
+
+            #expect(calls.values == ["clear-data:com.example.Sample:\(confirm)"])
+        }
+    }
+
     @Test("app install --launch installs, then launches the installed application and prints both")
     func installLaunch() async throws {
         let capture = ApplicationOutputCapture()
@@ -277,7 +292,11 @@ private func makeApplicationEnvironment(
             activate: { _, id in receipt(.activate, id) },
             terminate: { _, id in receipt(.terminate, id) },
             reset: { _, id in receipt(.reset, id) },
-            openURL: { _, _ in receipt(.openURL, nil) }
+            openURL: { _, _ in receipt(.openURL, nil) },
+            clearData: { _, id in
+                calls.append("clear-data:\(id ?? "<selected>"):\(TrailCallConfirmation.isConfirmed)")
+                return receipt(.clearData, id)
+            }
         ),
         openSessionHold: { _ in throw applicationTestError },
         waitForInterrupt: {},
