@@ -133,7 +133,7 @@ async fn taking_over_makes_the_holder_let_go_and_keeps_the_device_for_who_asked(
 
     // The holder's clients reconnect before the asker opens its Session: still in use.
     let refused = refusal(&holder, &device);
-    assert_eq!(refused.message, "Another Trail on this Mac is taking this device over.");
+    assert_eq!(refused.message, concat!("Another Trail on ", trail_base::this_host!(), " is taking this device over."));
     assert_eq!(holder_home(&holder, &device).as_deref(), Some("/homes/asker"));
 
     let mine = asker.acquire(&device).unwrap();

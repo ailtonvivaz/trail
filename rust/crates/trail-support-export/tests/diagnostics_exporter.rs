@@ -201,7 +201,8 @@ fn with_the_daemon_stopped_the_archive_is_still_complete_and_says_what_it_left_o
     assert_eq!(status.get("logs"), Some(&Status::Collected));
     assert_eq!(status.get("errors"), Some(&Status::Collected));
     assert_eq!(status.get("host"), Some(&Status::Collected));
-    assert_eq!(status.get("oslog"), Some(&Status::Collected), "A cut-short unified log keeps what it printed.");
+    let unified_log = if cfg!(target_os = "linux") { Status::Skipped } else { Status::Collected };
+    assert_eq!(status.get("oslog"), Some(&unified_log), "A cut-short unified log keeps what it printed.");
     assert_eq!(status.get("daemon-status"), Some(&Status::Collected));
     assert_eq!(status.get("doctor"), Some(&Status::Skipped));
     assert_eq!(status.get("devices"), Some(&Status::Skipped));
@@ -321,6 +322,11 @@ fn the_host_summary_reads_the_toolchain_files_that_decide_what_trail_can_do() {
     let export = run_as(true, exporter.export(Some(&fixture.output), None)).unwrap();
 
     let files = fixture.unzip(&export.path);
+    if cfg!(target_os = "linux") {
+        assert!(find(&files, "/host/summary.txt").is_none(), "The summary is about Apple's toolchain.");
+        assert!(find(&files, "/host/os-release.txt").is_some());
+        return;
+    }
     let lines: Vec<&str> = find(&files, "/host/summary.txt").unwrap().lines().collect();
     assert!(
         lines.contains(&"CoreSimulator: 1051.17 (1051.17.7) DTXcode=2720 DTXcodeBuild=27C50 DTPlatformVersion=27.2")

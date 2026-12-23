@@ -113,7 +113,7 @@ async fn status_lists_the_domains_and_each_device_with_its_use_without_control_c
     let fake = fake();
     assert_eq!(run(&fake, &["network-sharing", "status"]).await, 0, "{}", fake.harness.errors());
     assert_eq!(
-        fake.harness.output(),
+        fake.harness.output().replace(trail_base::THIS_HOST, "this Mac"),
         "Network sharing: on, at 192.0.2.1 port 7412\n\
          Domains: example.com\n\
          Devices:\n  \

@@ -5,7 +5,7 @@ use std::ffi::{CStr, c_int, c_uint, c_void};
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 
@@ -233,7 +233,7 @@ impl Display {
         self.check("vaMapBuffer", unsafe { (self.api.map_buffer)(self.raw, buffer, &mut memory) })?;
         let mut flags = 0;
         let mut next: *const CodedBufferSegment = memory.cast_const().cast();
-        while next != null() {
+        while !next.is_null() {
             // SAFETY: a mapped coded buffer is a list of segments that ends with null.
             let segment = unsafe { &*next };
             flags |= segment.status;

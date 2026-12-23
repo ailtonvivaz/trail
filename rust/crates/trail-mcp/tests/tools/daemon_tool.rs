@@ -129,7 +129,11 @@ async fn the_doctor_answers_the_readiness_report_at_the_root_read_only() {
     assert_eq!(output["probes"].as_array().map(Vec::len), Some(2));
     assert_eq!(
         result.text(),
-        "Trail cannot run on this Mac; platforms: ios blocked [host_platform_has_no_devices], android notConfigured [android_sdk_not_found]. Setup state unavailable: Platform setup is unavailable here."
+        concat!(
+            "Trail cannot run on ",
+            trail_base::this_host!(),
+            "; platforms: ios blocked [host_platform_has_no_devices], android notConfigured [android_sdk_not_found]. Setup state unavailable: Platform setup is unavailable here."
+        )
     );
     assert_eq!(client.log.entries(), [Invocation::HostReadiness]);
     session.call("run_doctor", json!({ "fix": true })).await.refusal();
@@ -163,6 +167,10 @@ async fn a_physical_adapters_host_checks_conform_and_show_in_the_summary() {
     result.output();
     assert_eq!(
         result.text(),
-        "Trail cannot run on this Mac; platforms: android device unavailable [adb_server_unavailable], 1 check(s) need attention. Setup state unavailable: Platform setup is unavailable here."
+        concat!(
+            "Trail cannot run on ",
+            trail_base::this_host!(),
+            "; platforms: android device unavailable [adb_server_unavailable], 1 check(s) need attention. Setup state unavailable: Platform setup is unavailable here."
+        )
     );
 }

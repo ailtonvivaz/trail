@@ -192,7 +192,8 @@ async fn doctor_exits_non_zero_after_printing_the_report_when_no_platform_can_ru
     let human = fake(Some(doctor_report(false)));
     assert_eq!(run(&human, &["doctor"]).await, 1);
     let output = human.harness.output();
-    assert!(output.contains("Not ready: no platform can run Trail on this Mac.\n"), "{output}");
+    let verdict = format!("Not ready: no platform can run Trail on {}.\n", trail_base::THIS_HOST);
+    assert!(output.contains(&verdict), "{output}");
 }
 
 #[tokio::test]
