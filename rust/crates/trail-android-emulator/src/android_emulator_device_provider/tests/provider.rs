@@ -370,6 +370,24 @@ async fn stop_saves_snapshot_first() {
     assert!(booting.contains(&kill()));
 }
 
+/// The next boot restores what this stop saved, or nothing: never the state of an earlier run.
+#[tokio::test]
+async fn a_stop_that_saves_nothing_drops_the_older_snapshot() {
+    async fn snapshot_stays(boot_complete: bool, save_answer: &'static str) -> bool {
+        let fixture = stop_fixture(StopProviderCommandExecutor::answering(boot_complete, &[Kill::Works], save_answer));
+        let snapshot =
+            fixture.root.path().join("avd/Pixel_API_36.avd/snapshots").join(AndroidEmulatorQuickbootSnapshot::NAME);
+        std::fs::create_dir_all(&snapshot).unwrap();
+        std::fs::write(snapshot.join("snapshot.pb"), b"older").unwrap();
+        fixture.adapter.stop_device(&pixel()).await.unwrap();
+        snapshot.exists()
+    }
+
+    assert!(snapshot_stays(true, "OK\n").await);
+    assert!(!snapshot_stays(true, "KO: Snapshot save is skipped. Reason: UNSUPPORTED_VK_APP\r\n").await);
+    assert!(!snapshot_stays(false, "OK\n").await);
+}
+
 /// Device stop resolves a transitioning AVD serial, kills it, and confirms shutdown.
 #[tokio::test]
 async fn device_stop_kills_transitioning_avd() {
@@ -835,13 +853,20 @@ struct StopState {
 
 struct StopProviderCommandExecutor {
     boot_complete: bool,
+    save_answer: &'static str,
     state: Mutex<StopState>,
 }
 
 impl StopProviderCommandExecutor {
     fn new(boot_complete: bool, kills: &[Kill]) -> Arc<Self> {
+        Self::answering(boot_complete, kills, "OK\n")
+    }
+
+    /// `save_answer` is what the Emulator's console says to a snapshot save.
+    fn answering(boot_complete: bool, kills: &[Kill], save_answer: &'static str) -> Arc<Self> {
         Arc::new(Self {
             boot_complete,
+            save_answer,
             state: Mutex::new(StopState { stopped: false, observed_arguments: Vec::new(), kills: kills.to_vec() }),
         })
     }
@@ -856,7 +881,7 @@ impl CommandRunner for StopProviderCommandExecutor {
         let mut state = self.state.lock().unwrap();
         state.observed_arguments.push(command.arguments.clone());
         if command.arguments == snapshot_save() {
-            return output("OK\n");
+            return output(self.save_answer);
         }
         match words(&command).as_slice() {
             ["-list-avds"] => output("Pixel_API_36\n"),

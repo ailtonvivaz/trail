@@ -158,15 +158,22 @@ impl<R: CommandRunner> EmulatorInstanceResolver<R> {
     }
 
     /// Only the ephemeral adb serial a lifecycle command needs. Unlike [`Self::resolve`], it
-    /// accepts an emulator that is still booting.
+    /// accepts an emulator that is still booting, or whose guest adb cannot reach (`offline`): the
+    /// emulator's own console answers `emu` commands without the guest, so a guest that hangs can
+    /// still be stopped.
     pub async fn resolve_lifecycle_serial(&self, device_id: &DeviceId) -> Result<String, TrailError> {
         let avd_name = avd_name_of(device_id)?;
         let mut matches = Vec::new();
         for record in self.emulators().await? {
-            if record.sole_state() != Some("device") {
-                continue;
-            }
-            let output = self.avd_name_output(&record.serial).await?;
+            let output = match self.avd_name_output(&record.serial).await {
+                Ok(output) => output,
+                Err(error) if record.sole_state() != Some("device") => {
+                    // adb keeps listing an emulator for a moment after its process ends.
+                    LOG.debug("an unavailable emulator did not say its AVD", &[error_field(&error)]);
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             if parse_avd_name(&output).as_deref() == Some(avd_name) {
                 matches.push(record);
             }
@@ -174,7 +181,7 @@ impl<R: CommandRunner> EmulatorInstanceResolver<R> {
         match matches.as_slice() {
             [] => Err(TrailError::new(
                 TrailErrorCode::DeviceNotFound,
-                "No command-ready Android Emulator instance matches the requested AVD.",
+                "No running Android Emulator instance answers for the requested AVD.",
             )
             .retryable(true)
             .detail("deviceId", device_id.as_str())),

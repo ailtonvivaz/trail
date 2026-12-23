@@ -167,15 +167,22 @@ pub fn api_level(config: &str) -> Option<u32> {
 }
 
 /// Whether an AVD's emulator is running, from the lock the emulator holds in the AVD folder while
-/// it runs (`hardware-qemu.ini.lock`, the qemu process id as text). No process is spawned: a lock
-/// a crashed emulator left behind names a dead process (or a process that is not qemu).
+/// it runs. No process is spawned: a lock a crashed emulator left behind names a dead process (or a
+/// process that is not qemu).
 pub fn is_running(name: &str, directory: &Path) -> bool {
+    lock_holder(name, directory).is_some_and(is_qemu)
+}
+
+/// The process id `hardware-qemu.ini.lock` names, as text: the lock is a file, and on Windows a
+/// folder with the file `pid` in it.
+pub fn lock_holder(name: &str, directory: &Path) -> Option<u32> {
     let lock = avd_folder(name, directory).join("hardware-qemu.ini.lock");
-    match std::fs::read(lock) {
-        Ok(data) => lock_process_id(&data).is_some_and(is_qemu),
+    let file = if cfg!(windows) { lock.join("pid") } else { lock };
+    match std::fs::read(file) {
+        Ok(data) => lock_process_id(&data),
         Err(error) => {
             LOG.debug("no readable emulator lock", &[error_field(&error)]);
-            false
+            None
         }
     }
 }

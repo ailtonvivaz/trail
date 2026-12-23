@@ -218,8 +218,13 @@ fn a_lock_held_by_a_process_that_is_not_qemu_is_not_a_running_emulator() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(directory.path().join("Pixel.avd")).unwrap();
     assert!(!is_running("Pixel", directory.path()));
-    let lock = directory.path().join("Pixel.avd/hardware-qemu.ini.lock");
+    let mut lock = directory.path().join("Pixel.avd/hardware-qemu.ini.lock");
+    if cfg!(windows) {
+        std::fs::create_dir(&lock).unwrap();
+        lock.push("pid");
+    }
     std::fs::write(lock, std::process::id().to_string()).unwrap();
+    assert_eq!(lock_holder("Pixel", directory.path()), Some(std::process::id()));
     assert!(!is_running("Pixel", directory.path()));
 }
 
@@ -490,6 +495,18 @@ async fn a_missing_live_avd_mapping_is_device_not_found() {
     assert_eq!(resolver.resolve_lifecycle_serial(&device()).await.unwrap_err().code, TrailErrorCode::DeviceNotFound);
     let foreign = resolver.resolve(&DeviceId::parse("android-device:abc").unwrap(), None).await.unwrap_err();
     assert_eq!(foreign.code, TrailErrorCode::DeviceNotFound);
+}
+
+/// The console answers `emu` commands even when the guest hangs, so a stop can still reach it.
+#[tokio::test]
+async fn a_lifecycle_command_reaches_an_emulator_whose_guest_is_offline() {
+    let list = "List of devices attached\nemulator-5554 offline\n";
+    let hung =
+        resolver(vec![(adb("devices -l"), Some(list)), (adb("-s emulator-5554 emu avd name"), Some("Pixel_API_36\n"))]);
+    assert_eq!(hung.resolve_lifecycle_serial(&device()).await.unwrap(), "emulator-5554");
+
+    let gone = resolver(vec![(adb("devices -l"), Some(list)), (adb("-s emulator-5554 emu avd name"), None)]);
+    assert_eq!(gone.resolve_lifecycle_serial(&device()).await.unwrap_err().code, TrailErrorCode::DeviceNotFound);
 }
 
 #[tokio::test]
