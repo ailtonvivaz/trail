@@ -88,14 +88,23 @@ async fn an_agent_makes_every_change_the_command_makes() {
     let client = Arc::new(Client::default());
     let mut session = Session::start(client.clone(), None).await;
     for arguments in [
-        json!({ "operation": "add_domain", "domain": "*.example.com" }),
-        json!({ "operation": "enable" }),
+        json!({ "operation": "add_domain", "domain": "*.example.com", "confirm": true }),
+        json!({ "operation": "enable", "confirm": true }),
         json!({ "operation": "remove_domain", "domain": "*.example.com" }),
         json!({ "operation": "remove_device", "sharingDeviceId": "share-1" }),
     ] {
         session.call("set_network_sharing", arguments).await.output();
     }
-    session.call("set_network_sharing", json!({ "operation": "add_domain" })).await.refusal();
+    session.call("set_network_sharing", json!({ "operation": "add_domain", "confirm": true })).await.refusal();
+    let without_a_yes = [
+        ("set_network_sharing", json!({ "operation": "enable" })),
+        ("set_network_sharing", json!({ "operation": "add_domain", "domain": "example.com" })),
+        ("invite_network_sharing_device", json!({})),
+    ];
+    for (name, arguments) in without_a_yes {
+        let refused = session.call(name, arguments).await;
+        assert!(refused.result.to_string().contains("confirmation_required"), "{name}");
+    }
     assert_eq!(
         client.changes.entries(),
         [
@@ -110,7 +119,7 @@ async fn an_agent_makes_every_change_the_command_makes() {
 #[tokio::test]
 async fn inviting_a_device_answers_its_link_and_when_it_ends() {
     let mut session = Session::start(Arc::new(Client::default()), None).await;
-    let result = session.call("invite_network_sharing_device", json!({})).await;
+    let result = session.call("invite_network_sharing_device", json!({ "confirm": true })).await;
     assert_eq!(
         result.output(),
         &json!({ "url": "http://192.0.2.1:7412/add/one-time", "expiresAt": "2027-01-15T08:00:00Z" })

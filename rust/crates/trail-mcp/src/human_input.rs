@@ -12,7 +12,7 @@ use trail_base::THIS_HOST;
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
-use trail_client::TrailClientError;
+use trail_client::{TrailClientError, TrailRemoteAccessAction};
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::client::TrailMcpClient;
@@ -103,15 +103,18 @@ pub fn requires_confirmation(tool_name: &str, arguments: &Map<String, Value>) ->
     if CONFIRMED_TOOLS.contains(&tool_name) {
         return true;
     }
-    let Some((_, operations)) = CONFIRMED_OPERATIONS.iter().find(|(name, _)| *name == tool_name) else {
-        return false;
-    };
-    arguments.get("operation").and_then(Value::as_str).is_some_and(|operation| operations.contains(&operation))
+    CONFIRMED_OPERATIONS.iter().any(|confirmed| {
+        confirmed.tool == tool_name
+            && arguments
+                .get(confirmed.argument)
+                .and_then(Value::as_str)
+                .is_some_and(|value| confirmed.values.contains(&value))
+    })
 }
 
 fn is_reversible(tool: &Tool) -> bool {
     REVERSIBLE_CONFIRMED_TOOLS.contains(&tool.name.as_str())
-        || CONFIRMED_OPERATIONS.iter().any(|(name, _)| *name == tool.name)
+        || CONFIRMED_OPERATIONS.iter().any(|confirmed| confirmed.tool == tool.name)
 }
 
 fn irreversible_clause(tool: &Tool) -> &'static str {
@@ -172,6 +175,19 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>) -> String {
             Some(request) => format!("Let the device of request {request} use the devices of {THIS_HOST}"),
             None => format!("Make a one-time link that pairs an iPhone or iPad with {THIS_HOST}"),
         },
+        "invite_network_sharing_device" => {
+            format!(
+                "Make a one-time link that lets a device open the shared domains through {THIS_HOST}'s network and VPN"
+            )
+        }
+        "set_network_sharing" => match text("domain") {
+            Some(domain) => format!("Let added devices open {domain} through {THIS_HOST}'s network and VPN"),
+            None => format!("Let added devices open the chosen domains through {THIS_HOST}'s network and VPN"),
+        },
+        "set_microphone" => {
+            let input = text("input").map_or_else(String::new, |input| format!(" (input {input})"));
+            format!("Play the real sound around {THIS_HOST}{input} into the microphone of the device{device}")
+        }
         "restart_adb_server" => format!("Restart the adb server. {ADB_SERVER_RESTART_WARNING}"),
         "set_command_link" => match text("operation") {
             Some("remove") => "Remove the `trail` command link from the terminal folder",
@@ -181,6 +197,41 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>) -> String {
         .to_owned(),
         _ => tool.display_title().to_owned(),
     }
+}
+
+/// Text a device chose for itself, as a question can carry it: one short line, without the
+/// characters that hide or reorder what is around them.
+fn told_by_device(text: &str) -> String {
+    // Control characters, then Unicode's format characters and line and paragraph separators.
+    let hides = |character: char| {
+        character.is_control()
+            || character == '"'
+            || matches!(
+                character,
+                '\u{AD}'
+                | '\u{600}'..='\u{605}'
+                | '\u{61C}'
+                | '\u{6DD}'
+                | '\u{70F}'
+                | '\u{890}'..='\u{891}'
+                | '\u{8E2}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{110BD}'
+                | '\u{110CD}'
+                | '\u{13430}'..='\u{1343F}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0001}'
+                | '\u{E0020}'..='\u{E007F}'
+            )
+    };
+    text.chars().filter(|character| !hides(*character)).take(64).collect()
 }
 
 fn refusal(code: &str, message: String) -> CallToolResult {
@@ -255,6 +306,33 @@ pub struct TrailMcpHumanInput {
 }
 
 impl TrailMcpHumanInput {
+    /// What letting a waiting device in does, naming that device, for the person to know which one
+    /// they allow. The code is the one the call carries: the daemon's own never reaches the agent.
+    /// `None` for any other call and for a request that is not waiting.
+    async fn waiting_device_summary(&self, tool: &Tool, arguments: &Map<String, Value>) -> Option<String> {
+        let text = |key: &str| arguments.get(key).and_then(Value::as_str);
+        if tool.name != "pair_remote_client" || text("operation") != Some("allow") {
+            return None;
+        }
+        let request_id = text("requestId")?;
+        let status = match self.client.as_ref()?.perform_remote_access(TrailRemoteAccessAction::Status).await {
+            Ok(status) => status,
+            Err(error) => {
+                LOG.debug("The waiting device could not be read", &[("error.type", LogValue::error_type(&error))]);
+                return None;
+            }
+        };
+        let request = status.pending_requests.iter().find(|request| request.request_id == request_id)?;
+        let origin =
+            request.origin.as_deref().map_or_else(String::new, |origin| format!(", from {}", told_by_device(origin)));
+        let code = text("code").map_or_else(String::new, |code| format!(", code {}", told_by_device(code)));
+        Some(format!(
+            "Let the device that calls itself \"{}\" ({}{origin}{code}) use the devices of {THIS_HOST}",
+            told_by_device(&request.device_name),
+            told_by_device(&request.device_model),
+        ))
+    }
+
     /// Lets an irreversible call through only once the person confirmed it; strips `confirm`.
     pub async fn confirm(&self, tool: &Tool, mut arguments: Map<String, Value>) -> Result<Gate, ToolFailure> {
         if !requires_confirmation(&tool.name, &arguments) {
@@ -264,12 +342,15 @@ impl TrailMcpHumanInput {
             return Ok(Gate::Proceed { arguments, note: None });
         }
 
-        let summary = summary(tool, &arguments);
+        let summary = match self.waiting_device_summary(tool, &arguments).await {
+            Some(summary) => summary,
+            None => summary(tool, &arguments),
+        };
         if !self.support.supports_elicitation() {
             return Ok(Gate::Answer(refusal(
                 CONFIRMATION_REQUIRED_CODE,
                 format!(
-                    "{summary}{} Ask the user to confirm it, then call {} again with the same arguments and confirm: true.",
+                    "{summary}.{} Ask the user to confirm it, then call {} again with the same arguments and confirm: true.",
                     irreversible_clause(tool),
                     tool.name
                 ),
@@ -384,5 +465,16 @@ impl TrailMcpHumanInput {
         let mut arguments = arguments.clone();
         arguments.insert("deviceId".into(), device_id.into());
         Ok(Some(DeviceChoice { arguments, device_id: device_id.to_owned(), label: device_label(device) }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::told_by_device;
+
+    #[test]
+    fn a_devices_own_text_loses_what_hides_or_reorders_it_and_stays_short() {
+        assert_eq!(told_by_device("Ada\u{61C}\u{FEFF}\u{202E}\u{2028}\n\"'s iPhone"), "Ada's iPhone");
+        assert_eq!(told_by_device(&"a".repeat(100)).len(), 64);
     }
 }

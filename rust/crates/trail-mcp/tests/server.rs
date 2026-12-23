@@ -216,7 +216,7 @@ async fn an_irreversible_call_needs_the_persons_yes() {
     assert_eq!(
         refused["result"],
         json!({
-            "content": [{ "type": "text", "text": "{\"code\":\"confirmation_required\",\"message\":\"Forget Ada: Trail stops listing it until it is connected again This cannot be undone. Ask the user to confirm it, then call forget_device again with the same arguments and confirm: true.\",\"retryable\":false}" }],
+            "content": [{ "type": "text", "text": "{\"code\":\"confirmation_required\",\"message\":\"Forget Ada: Trail stops listing it until it is connected again. This cannot be undone. Ask the user to confirm it, then call forget_device again with the same arguments and confirm: true.\",\"retryable\":false}" }],
             "isError": true,
         })
     );

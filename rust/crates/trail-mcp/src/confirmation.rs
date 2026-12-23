@@ -15,6 +15,7 @@ pub const CONFIRMED_TOOLS: &[&str] = &[
     "take_over_device",
     "release_device_control",
     "enable_remote_access",
+    "invite_network_sharing_device",
 ];
 
 /// Tools in [`CONFIRMED_TOOLS`] whose effect is disruptive but not irreversible: the refusal says
@@ -26,11 +27,22 @@ pub const REVERSIBLE_CONFIRMED_TOOLS: &[&str] = &[
     "take_over_device",
     "release_device_control",
     "enable_remote_access",
+    "invite_network_sharing_device",
 ];
 
-/// Tools that confirm only some of their operations: the operation names that need the person's yes.
+/// A tool that confirms only some of its calls: those whose `argument` has one of `values`.
 /// Disruptive, not irreversible.
-pub const CONFIRMED_OPERATIONS: &[(&str, &[&str])] = &[("pair_remote_client", &["open_link", "allow"])];
+pub struct ConfirmedOperations {
+    pub tool: &'static str,
+    pub argument: &'static str,
+    pub values: &'static [&'static str],
+}
+
+pub const CONFIRMED_OPERATIONS: &[ConfirmedOperations] = &[
+    ConfirmedOperations { tool: "pair_remote_client", argument: "operation", values: &["open_link", "allow"] },
+    ConfirmedOperations { tool: "set_network_sharing", argument: "operation", values: &["enable", "add_domain"] },
+    ConfirmedOperations { tool: "set_microphone", argument: "source", values: &["host"] },
+];
 
 /// The daemon decides which calls need confirmation, per call or per Session. `run_scenario` and
 /// `run_batch` need it only to erase app data on a physical device.
@@ -67,7 +79,7 @@ pub fn takes_confirm_argument(tool_name: &str) -> bool {
     CONFIRMED_TOOLS.contains(&tool_name)
         || DAEMON_CONFIRMED_TOOLS.contains(&tool_name)
         || SELF_CONFIRMED_TOOLS.contains(&tool_name)
-        || CONFIRMED_OPERATIONS.iter().any(|(name, _)| *name == tool_name)
+        || CONFIRMED_OPERATIONS.iter().any(|confirmed| confirmed.tool == tool_name)
 }
 
 /// The schema with `property` added wherever it lists properties, at the root and in each branch.

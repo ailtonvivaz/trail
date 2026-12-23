@@ -169,10 +169,13 @@ async fn get_and_set_select_the_device_and_share_one_result_schema() {
 }
 
 #[tokio::test]
-async fn an_agent_can_select_a_real_input() {
+async fn an_agent_selects_a_real_input_once_the_user_agreed() {
     let client = Arc::new(Client::default());
     let mut session = Session::start(client.clone(), Some("ios:default")).await;
-    let arguments = json!({ "source": "host", "applicationId": APPLICATION, "input": "built-in" });
+    let mut arguments = json!({ "source": "host", "applicationId": APPLICATION, "input": "built-in" });
+    let refused = session.call("set_microphone", arguments.clone()).await;
+    assert!(refused.result.to_string().contains("confirmation_required"));
+    arguments["confirm"] = json!(true);
     session.call("set_microphone", arguments).await.output();
     assert_eq!(
         client.log.entries(),
