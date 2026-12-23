@@ -1677,6 +1677,8 @@ impl SessionSlot {
                 },
             );
             if destination == Phase::Vacant {
+                // Everything up to here is proven gone: no later shutdown answers for it.
+                state.cleanup_failures.clear();
                 Self::resume_transition_waiters(&mut state);
             } else {
                 let error = state.shutdown_error.clone().unwrap_or_else(daemon_shut_down);
@@ -1871,6 +1873,8 @@ impl SessionSlot {
                 },
             );
             if destination == Phase::Vacant {
+                // Everything up to here is proven gone: no later shutdown answers for it.
+                state.cleanup_failures.clear();
                 Self::resume_transition_waiters(&mut state);
             } else {
                 Self::fail_transition_waiters(&mut state, &context.failure);

@@ -267,6 +267,46 @@ async fn an_unplugged_device_in_use_keeps_its_ownership_through_the_stopped_devi
 }
 
 #[tokio::test]
+async fn a_device_in_use_restarts_without_waiting_for_the_use_and_comes_back_in_use() {
+    let fixture = Fixture::new();
+    fixture.use_it().await;
+
+    // The clock stands still: a wait for the use to let go by itself would never end.
+    let restart = fixture.runtime.restart_device(&fixture.device_id);
+    tokio::time::timeout(Duration::from_secs(5), restart).await.expect("restarted").unwrap();
+
+    assert_eq!(fixture.requested(), Some(true));
+    fixture.clock.advance_by(6 * SECOND);
+    eventually(async || fixture.state() == Some(DeviceUsageState::InUse)).await;
+    assert_eq!(fixture.adapter.create_count(), 2);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_teardown_failure_the_recovery_settled_does_not_refuse_a_later_restart() {
+    let fixture = Fixture::new();
+    fixture.use_it().await;
+    fixture.adapter.set_fault(
+        Some(FakeStageFault::unproven(TrailError::new(TrailErrorCode::HostTransportUnavailable, "Out of reach."))),
+        FakeSessionStage::Shutdown,
+    );
+    fixture.lose_session("The network route was dropped.");
+    eventually(async || fixture.state() == Some(DeviceUsageState::Reconnecting)).await;
+    settle().await;
+    fixture.adapter.set_fault(None, FakeSessionStage::Shutdown);
+    eventually(async || {
+        fixture.clock.advance_by(6 * SECOND);
+        fixture.state() == Some(DeviceUsageState::InUse)
+    })
+    .await;
+    assert_eq!(fixture.adapter.create_count(), 2);
+
+    let restart = fixture.runtime.restart_device(&fixture.device_id);
+    tokio::time::timeout(Duration::from_secs(5), restart).await.expect("restarted").unwrap();
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
 async fn without_a_request_nothing_reopens_a_lost_session() {
     let fixture = Fixture::new();
     let handle = fixture.runtime.open_session(&fixture.device_id, &cli_owner("cli")).await.unwrap();

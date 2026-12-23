@@ -10,7 +10,9 @@ use async_trait::async_trait;
 use futures_util::FutureExt as _;
 use tokio::sync::Notify;
 use trail_android::adb::{AdbServerError, parse_device_list};
-use trail_android::command::{AndroidCommand, CommandError, CommandResult, CommandRunner, CommandTermination};
+use trail_android::command::{
+    AndroidCommand, CommandError, CommandErrorKind, CommandResult, CommandRunner, CommandTermination,
+};
 use trail_android::{AndroidApplicationContextProvider, AndroidApplicationProvider, AndroidTalkBackObservation};
 use trail_android_runner::{
     AndroidRunnerClipboardToolsConnection, AndroidRunnerFusedMockLocationConnection, AndroidRunnerFusedMockResult,
@@ -112,6 +114,8 @@ struct ShellState {
     user_storage: String,
     socket_commands: Vec<String>,
     reboot_serials: Vec<String>,
+    /// The reboot takes the connection down before adb hears back.
+    reboot_goes_unanswered: bool,
     boot_completed: String,
     command_log: Vec<Vec<String>>,
     /// adb serials that no longer exist: a command addressed to one fails like `adb -s` would.
@@ -137,6 +141,7 @@ impl DeviceShell {
                 user_storage: "true".to_owned(),
                 socket_commands: Vec::new(),
                 reboot_serials: Vec::new(),
+                reboot_goes_unanswered: false,
                 boot_completed: "1".to_owned(),
                 command_log: Vec::new(),
                 gone_serials: HashSet::new(),
@@ -183,6 +188,10 @@ impl DeviceShell {
 
     pub(crate) fn reboot_serials(&self) -> Vec<String> {
         lock(&self.state).reboot_serials.clone()
+    }
+
+    pub(crate) fn leave_reboot_unanswered(&self) {
+        lock(&self.state).reboot_goes_unanswered = true;
     }
 
     pub(crate) fn command_log(&self) -> Vec<Vec<String>> {
@@ -235,6 +244,9 @@ impl CommandRunner for DeviceShell {
                 let serial = arguments.iter().position(|argument| argument == "-s").map(|index| index + 1);
                 if let Some(serial) = serial.and_then(|index| arguments.get(index)) {
                     state.reboot_serials.push(serial.clone());
+                }
+                if state.reboot_goes_unanswered {
+                    return Err(CommandError::new(CommandErrorKind::TimedOut, &command, None));
                 }
                 String::new()
             } else if has("pidof") {

@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use trail_android::command::{AndroidCommand, CommandRunner};
+use trail_android::command::{AndroidCommand, CommandErrorKind, CommandRunner};
 use trail_android::command_failure;
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult, monotonic_deadline};
 use trail_device::{DeviceRestartResult, DeviceTransport};
@@ -50,12 +50,24 @@ impl AndroidDeviceAdapter {
         let updates = self.presence.updates();
         let mut command = AndroidCommand::new(&setup.adb_path, ["-s", route.adb_serial.as_str(), "reboot"]);
         command.output_limit_bytes = 16 * 1_024;
-        let rebooted = self
-            .command_runner
-            .run(command, setup.reboot_timeout.min(Duration::from_secs(15)))
-            .await
-            .map_err(|error| command_failure(&error, "android-device-reboot"))?;
-        if !rebooted.termination.succeeded() {
+        let rebooted = self.command_runner.run(command, setup.reboot_timeout.min(Duration::from_secs(15))).await;
+        let rebooted = match rebooted {
+            Ok(rebooted) => Some(rebooted),
+            // Over Wi-Fi the device can go down without closing the connection, and adb then waits
+            // for an answer that never comes. Whether it rebooted is what the wait below proves.
+            Err(error) if error.kind == CommandErrorKind::TimedOut => {
+                LOG.debug(
+                    "physical device reboot command got no answer; waiting for a new boot",
+                    &[
+                        ("device", LogValue::id(device_id.as_str())),
+                        ("transport", LogValue::public(route.transport.as_str())),
+                    ],
+                );
+                None
+            }
+            Err(error) => return Err(command_failure(&error, "android-device-reboot")),
+        };
+        if let Some(rebooted) = rebooted.filter(|rebooted| !rebooted.termination.succeeded()) {
             LOG.debug(
                 "physical device reboot command failed",
                 &[

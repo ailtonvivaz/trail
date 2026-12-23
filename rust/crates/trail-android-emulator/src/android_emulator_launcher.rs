@@ -181,7 +181,7 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
         let text = std::fs::read_to_string(&log)
             .inspect_err(|error| LOG.debug("Emulator output log unreadable", &[("error", LogValue::private(error))]))
             .ok()?;
-        Some(AndroidEmulatorQuickbootSnapshot::restored(&text))
+        AndroidEmulatorQuickbootSnapshot::restored(&text)
     }
 
     async fn process_identifier(&self, avd_name: &str) -> Option<u32> {
@@ -336,9 +336,13 @@ impl AndroidEmulatorQuickbootSnapshot {
     }
 
     /// Reads the Emulator's own account of the boot: it prints this line once the snapshot is
-    /// loaded (and `Failed to load snapshot` when it refuses it).
-    pub(crate) fn restored(emulator_output: &str) -> bool {
-        emulator_output.contains("Successfully loaded snapshot")
+    /// loaded (and `Failed to load snapshot` when it refuses it). On Windows the Emulator keeps the end of
+    /// its output to itself until it exits: there, neither line says nothing.
+    pub(crate) fn restored(emulator_output: &str) -> Option<bool> {
+        if emulator_output.contains("Successfully loaded snapshot") {
+            return Some(true);
+        }
+        (!cfg!(windows) || emulator_output.contains("Failed to load snapshot")).then_some(false)
     }
 }
 
@@ -496,7 +500,12 @@ mod tests {
 
     #[test]
     fn the_emulator_output_says_whether_the_snapshot_was_restored() {
-        assert!(AndroidEmulatorQuickbootSnapshot::restored("INFO | Successfully loaded snapshot 'trail-quickboot'"));
-        assert!(!AndroidEmulatorQuickbootSnapshot::restored("WARNING | Failed to load snapshot 'trail-quickboot'"));
+        let restored = AndroidEmulatorQuickbootSnapshot::restored;
+        assert_eq!(restored("INFO | Successfully loaded snapshot 'trail-quickboot'"), Some(true));
+        assert_eq!(restored("WARNING | Failed to load snapshot 'trail-quickboot'"), Some(false));
+        assert_eq!(
+            restored("INFO | Loading snapshot 'trail-quickboot'..."),
+            if cfg!(windows) { None } else { Some(false) }
+        );
     }
 }
