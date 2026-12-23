@@ -6,9 +6,9 @@ use std::time::Duration;
 use trail_android::command::{AndroidCommand, CommandError, CommandResult, CommandRunner, CommandTermination};
 use trail_android::tooling::HostToolResolution;
 use trail_base::TrailErrorCode;
-use trail_diagnostics::{
-    AppDataContent, AppDataListSourcesRequest, AppDataReadContentRequest, AppDataReadTableRequest, AppDataToolProvider,
-};
+#[cfg(unix)]
+use trail_diagnostics::AppDataReadTableRequest;
+use trail_diagnostics::{AppDataContent, AppDataListSourcesRequest, AppDataReadContentRequest, AppDataToolProvider};
 use trail_tools::{ToolCapabilityId, ToolCapabilityStatus};
 
 use super::support::{BOOT, FakeAdb, FakeLocator, OTHER_BOOT, Session, configuration, host_tools, on_device, provider};
