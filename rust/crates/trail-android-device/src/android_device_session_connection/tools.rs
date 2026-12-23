@@ -352,6 +352,11 @@ impl AndroidScreenReaderConnection for AndroidDeviceSessionConnection {
         self.observe_talkback().await
     }
 
+    async fn talkback_observation_for_command(&self) -> TrailResult<AndroidTalkBackObservation> {
+        let recent = self.observe_talkback().await?;
+        if recent.enabled() { Ok(recent) } else { self.talkback_observation_now().await }
+    }
+
     async fn talkback_settings(&self) -> TrailResult<AndroidTalkBackSettings> {
         Ok(AndroidTalkBackSettings::from_shell_output(
             &self.screen_reader_shell(AndroidTalkBackSettings::READ_SCRIPT, "android-talkback-settings").await?,

@@ -546,17 +546,73 @@ private func pointerFrame(
 
 @Suite("Emulator TalkBack keyboard")
 struct AndroidEmulatorTalkBackKeyboardTests {
-    @Test("Enhanced navigation holds Meta through the arrow and releases all keys")
-    func enhancedNavigation() throws {
-        let script = try AndroidEmulatorSessionConnection.talkBackKeyboardScript(.enhancedFirst)
-        let events = try script.split(separator: "'").filter { $0.hasPrefix("{") }.map {
-            try #require(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])
-        }
+    @Test("Shortcuts share one keyboard, and each releases all its keys")
+    func oneKeyboard() async throws {
+        let opener = FakePipeOpener()
+        let keyboard = Self.keyboard(opener)
+        try await keyboard.send(.enhancedFirst)
+        try await keyboard.send(.enhancedFirst)
+
+        let pipes = opener.pipes
+        #expect(pipes.count == 1)
+        let events = try #require(pipes.first).events
         #expect(events.first?["command"] as? String == "register")
         #expect(events.first?["descriptor"] as? [UInt8] == Array(AndroidUHIDKeyboard.reportDescriptor))
-        #expect(events.compactMap { $0["report"] as? [Int] } == [
+        let chord = [
             [9, 0, 0, 0, 0, 0, 0, 0], [9, 0, 80, 0, 0, 0, 0, 0],
             [9, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0],
-        ])
+        ]
+        #expect(events.compactMap { $0["report"] as? [Int] } == chord + chord)
     }
+
+    @Test("A keyboard that went away is plugged again on the next shortcut")
+    func pluggedAgain() async throws {
+        let opener = FakePipeOpener()
+        let keyboard = Self.keyboard(opener)
+        try await keyboard.send(.enhancedNext)
+        await keyboard.unplug()
+        try await keyboard.send(.enhancedNext)
+        #expect(opener.pipes.map(\.ending) == ["closed", nil])
+    }
+
+    @Test("A keyboard still being plugged is closed when the Session ends")
+    func unplugWhilePlugging() async throws {
+        let opener = FakePipeOpener()
+        let keyboard = Self.keyboard(opener)
+        await keyboard.prepare()
+        await keyboard.unplug()
+        #expect(opener.pipes.map(\.ending) == ["closed"])
+    }
+
+    private static func keyboard(_ opener: FakePipeOpener) -> AndroidEmulatorTalkBackKeyboard {
+        AndroidEmulatorTalkBackKeyboard(
+            open: { opener.open(AndroidCommand(executable: "adb", arguments: [])) },
+            isListed: { true },
+            sleep: { _ in }
+        )
+    }
+}
+
+private final class FakePipeOpener: AndroidCommandPipeOpening {
+    private let opened = Mutex<[FakeCommandPipe]>([])
+    var pipes: [FakeCommandPipe] { opened.withLock { $0 } }
+
+    func open(_: AndroidCommand) -> any AndroidCommandPipe {
+        let pipe = FakeCommandPipe()
+        opened.withLock { $0.append(pipe) }
+        return pipe
+    }
+}
+
+private final class FakeCommandPipe: AndroidCommandPipe {
+    private let state = Mutex<(text: String, ending: String?)>(("", nil))
+    var ending: String? { state.withLock { $0.ending } }
+    var events: [[String: Any]] {
+        state.withLock { $0.text }.split(separator: "\n").compactMap {
+            (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
+        }
+    }
+
+    func write(_ text: String) throws { state.withLock { $0.text += text } }
+    func close() async { state.withLock { $0.ending = "closed" } }
 }

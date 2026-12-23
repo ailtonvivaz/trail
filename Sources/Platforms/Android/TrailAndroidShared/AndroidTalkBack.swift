@@ -126,28 +126,62 @@ package enum AndroidSpeechRateSetting {
     }
 }
 
+/// The volume TalkBack speaks at on the device's speaker: `Settings.System.volume_a11y_speaker`, an index
+/// from 0 to 15. With nothing stored, Android copies the media volume when TalkBack turns on; a new
+/// Emulator has that at 5 of 15, about 31 dB below the voice, and its recorded sound comes after the volume
+/// (measured on API 36 and 37). Android reads the setting when TalkBack turns on, so it is written before.
+package enum AndroidTalkBackSpeechVolume: Codable, Sendable, Hashable {
+    /// What Trail writes to turn TalkBack on: the voice as loud as its engine makes it.
+    case full
+    /// What the device had before Trail; `nil` = nothing stored.
+    case original(String?)
+
+    package static let settingName = "volume_a11y_speaker"
+    static let fullIndex = "15"
+
+    /// Putting the original back leaves alone a volume the person chose while TalkBack was on.
+    var writeScript: String {
+        switch self {
+        case .full:
+            return "settings put system \(Self.settingName) \(Self.fullIndex)"
+        case let .original(value):
+            let write = value.map { "settings put system \(Self.settingName) \(AndroidShell.quote($0))" }
+                ?? "settings delete system \(Self.settingName) >/dev/null"
+            return "if [ \"$(settings get system \(Self.settingName))\" = \(Self.fullIndex) ]; then \(write); fi"
+        }
+    }
+}
+
 /// The guest settings Trail changes to turn TalkBack on, captured before the change so they can
 /// be restored exactly. `nil` = the setting did not exist (`null`).
 package struct AndroidTalkBackSettings: Codable, Sendable, Hashable {
     package var enabledAccessibilityServices: String?
     package var accessibilityEnabled: String?
     package var defaultSpeechEngine: String?
+    /// `nil` = Trail leaves this device's volume alone (a phone, whose volume is its person's).
+    package var speechVolume: AndroidTalkBackSpeechVolume?
 
     package init(
         enabledAccessibilityServices: String?,
         accessibilityEnabled: String?,
-        defaultSpeechEngine: String?
+        defaultSpeechEngine: String?,
+        speechVolume: AndroidTalkBackSpeechVolume? = nil
     ) {
         self.enabledAccessibilityServices = enabledAccessibilityServices
         self.accessibilityEnabled = accessibilityEnabled
         self.defaultSpeechEngine = defaultSpeechEngine
+        self.speechVolume = speechVolume
     }
 
     package static let readScript = "settings get secure enabled_accessibility_services; "
         + "settings get secure accessibility_enabled; "
         + "settings get secure tts_default_synth"
+    /// `readScript`, then the speech volume, for a device whose volume Trail manages (an Emulator).
+    package static let readScriptWithSpeechVolume = readScript
+        + "; settings get system \(AndroidTalkBackSpeechVolume.settingName)"
 
-    package init(shellOutput: String) {
+    /// `includesSpeechVolume`: the output is `readScriptWithSpeechVolume`'s.
+    package init(shellOutput: String, includesSpeechVolume: Bool = false) {
         let lines = shellOutput.split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         func value(_ index: Int) -> String? {
@@ -157,6 +191,7 @@ package struct AndroidTalkBackSettings: Codable, Sendable, Hashable {
         enabledAccessibilityServices = value(0)
         accessibilityEnabled = value(1)
         defaultSpeechEngine = value(2)
+        speechVolume = includesSpeechVolume ? .original(value(3)) : nil
     }
 
     package static let trailSpeechEngine = "app.vivaz.trail.runner"
@@ -179,6 +214,11 @@ package struct AndroidTalkBackSettings: Codable, Sendable, Hashable {
         return copy
     }
 
+    /// Whether these settings leave a TalkBack running.
+    package var enablesTalkBack: Bool {
+        accessibilityEnabled == "1" && Self.services(enabledAccessibilityServices).contains(where: Self.isTalkBack)
+    }
+
     /// Any known TalkBack build's service: only one TalkBack runs at a time.
     static func isTalkBack(_ component: String) -> Bool {
         AndroidTalkBackVariant.owning(component: component) != nil
@@ -195,6 +235,7 @@ package struct AndroidTalkBackSettings: Codable, Sendable, Hashable {
         // TalkBack hands Trail's engine every phrase whole; the Runner forwards it to the
         // device's own voice so it is still heard.
         copy.defaultSpeechEngine = Self.trailSpeechEngine
+        if speechVolume != nil { copy.speechVolume = .full }
         return copy
     }
 
@@ -204,16 +245,24 @@ package struct AndroidTalkBackSettings: Codable, Sendable, Hashable {
         var copy = self
         copy.enabledAccessibilityServices = services.isEmpty ? nil : services.joined(separator: ":")
         if services.isEmpty { copy.accessibilityEnabled = "0" }
+        copy.speechVolume = nil
         return copy
     }
 
-    /// One shell script that writes every setting (`delete` for a nil one).
+    /// One shell script that writes every setting (`delete` for a nil one). The full volume goes before
+    /// TalkBack turns on, which is when Android reads it; the original goes back after TalkBack is off.
     package var writeScript: String {
-        [
+        let settings = [
             Self.write("enabled_accessibility_services", enabledAccessibilityServices),
             Self.write("accessibility_enabled", accessibilityEnabled),
             Self.write("tts_default_synth", defaultSpeechEngine),
-        ].joined(separator: "; ")
+        ]
+        let scripts: [String] = switch speechVolume {
+        case nil: settings
+        case .full?: [AndroidTalkBackSpeechVolume.full.writeScript] + settings
+        case let .original(value)?: settings + [AndroidTalkBackSpeechVolume.original(value).writeScript]
+        }
+        return scripts.joined(separator: "; ")
     }
 
     private static func write(_ key: String, _ value: String?) -> String {
@@ -306,6 +355,8 @@ package enum AndroidTalkBackCursorMove: Sendable, Hashable {
 package protocol AndroidScreenReaderConnection: DeviceSessionConnection {
     /// A fresh read (the cache is dropped first).
     func talkBackObservationNow() async throws -> AndroidTalkBackObservation
+    /// On as read moments ago, so quick commands do not each wait for a read; off is always read again.
+    func talkBackObservationForCommand() async throws -> AndroidTalkBackObservation
     func talkBackSettings() async throws -> AndroidTalkBackSettings
     /// Grants `variant` its notification permission before it starts: granting it while TalkBack
     /// runs turns TalkBack off (measured on API 36).
@@ -325,4 +376,10 @@ package protocol AndroidScreenReaderConnection: DeviceSessionConnection {
     /// The system's Back key, for the reader's escape where its keymap has no chord for it (the
     /// Enhanced keymap); Back is the system's, TalkBack does not need to see it.
     func sendSystemBack() async throws
+}
+
+package extension AndroidScreenReaderConnection {
+    func talkBackObservationForCommand() async throws -> AndroidTalkBackObservation {
+        try await talkBackObservationNow()
+    }
 }

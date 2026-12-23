@@ -87,6 +87,8 @@ final class DesktopAppState {
     /// Set by the app delegate: a Scenario file's window (with the device it was dropped on) and a Run's.
     @ObservationIgnored var openScenarioFile: (URL, String?) -> Void = { _, _ in }
     @ObservationIgnored var openScenarioRun: (TrailScenarioRun) -> Void = { _ in }
+    /// Set by the app delegate: selects the screen reader's tool in the main window's inspector.
+    @ObservationIgnored var selectScreenReaderTool: () -> Void = {}
 
     let service: any DesktopServicing
     private let frameLibrary: DeviceFrameLibrary
@@ -1076,6 +1078,15 @@ final class DesktopAppState {
         next.start()
     }
 
+    /// The reader was turned on with the inspector closed: it opens on the reader's tool, for what the
+    /// reader says. An open inspector stays on the tool the person chose, and a device in its own window
+    /// has no inspector.
+    private func revealScreenReaderTool(for deviceID: String) {
+        guard !isInspectorShown, !showsGallery, selectedDeviceID == deviceID, !isDetached(deviceID) else { return }
+        selectScreenReaderTool()
+        isInspectorShown = true
+    }
+
     /// A device's workspace. `revision` ties its callbacks to the selection that made it; nil is a
     /// detached device's own, which follows the device whatever is selected.
     private func makeWorkspace(for device: DesktopDevice, revision: UInt64?) -> DeviceWorkspaceController {
@@ -1102,6 +1113,7 @@ final class DesktopAppState {
         next.onRequestStopUsing = { [weak self] deviceID in
             self?.requestStopUsing(deviceID, from: .canvas)
         }
+        next.onScreenReaderShortcutTurnsOn = { [weak self] in self?.revealScreenReaderTool(for: id) }
         next.wifiConnection.turnsOnWirelessWhenPlugged = { [weak self] in
             self?.settings.turnsOnWirelessWhenPlugged
         }

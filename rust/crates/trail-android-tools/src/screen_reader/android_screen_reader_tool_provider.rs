@@ -131,7 +131,7 @@ fn require_installed(observation: &AndroidTalkBackObservation) -> TrailResult<Sc
 async fn require_talkback_on(
     connection: &dyn AndroidScreenReaderConnection,
 ) -> TrailResult<AndroidTalkBackObservation> {
-    let observation = connection.talkback_observation_now().await?;
+    let observation = connection.talkback_observation_for_command().await?;
     ScreenReaderExpectation::On.check(Some(&require_installed(&observation)?))?;
     Ok(observation)
 }
@@ -253,7 +253,6 @@ impl<P: AndroidToolsPlatform> ScreenReaderToolProvider for AndroidToolsBacking<P
     ) -> TrailResult<ScreenReaderCommandDispatch> {
         self.validate(context)?;
         let before = journal(None, context).await?;
-        let clock = self.clock.clone();
         let path = context
             .access
             .with_platform_connection(|connection: Arc<dyn AndroidScreenReaderConnection>| async move {
@@ -266,7 +265,6 @@ impl<P: AndroidToolsPlatform> ScreenReaderToolProvider for AndroidToolsBacking<P
                     }
                     TalkBackCommandPath::SystemBack => connection.send_system_back().await?,
                 }
-                clock.sleep_for(SETTLE).await;
                 Ok(path)
             })
             .await?;
@@ -276,6 +274,8 @@ impl<P: AndroidToolsPlatform> ScreenReaderToolProvider for AndroidToolsBacking<P
         };
         let (tools, session) = (self.clone(), context.clone());
         Ok(ScreenReaderCommandDispatch::new(async move {
+            // Part of the receipt, not of sending: the next command does not wait for it.
+            tools.clock.sleep_for(SETTLE).await;
             let receipt = tools.receipt(reported, &before, speech_wait(command), &session).await;
             let mut payload = after_dispatch(receipt)?;
             if path == TalkBackCommandPath::SystemBack {
@@ -300,16 +300,13 @@ impl<P: AndroidToolsPlatform> ScreenReaderToolProvider for AndroidToolsBacking<P
             }
         };
         let before = journal(None, context).await?;
-        let clock = self.clock.clone();
         let moved = context
             .access
             .with_platform_connection(|connection: Arc<dyn AndroidScreenReaderConnection>| async move {
                 require_talkback_on(&*connection).await?;
                 // A finger on the element is what a person does: TalkBack focuses what is under it
                 // (or, on a phone, the Runner puts the accessibility focus there).
-                let moved = connection.talkback_move_cursor(point).await?;
-                clock.sleep_for(SETTLE).await;
-                Ok(moved)
+                connection.talkback_move_cursor(point).await
             })
             .await?;
         let path = match moved {
@@ -328,6 +325,7 @@ impl<P: AndroidToolsPlatform> ScreenReaderToolProvider for AndroidToolsBacking<P
         };
         let (tools, session) = (self.clone(), context.clone());
         Ok(ScreenReaderCommandDispatch::new(async move {
+            tools.clock.sleep_for(SETTLE).await;
             after_dispatch(tools.receipt(path, &before, SPEECH_WAIT, &session).await)
         }))
     }

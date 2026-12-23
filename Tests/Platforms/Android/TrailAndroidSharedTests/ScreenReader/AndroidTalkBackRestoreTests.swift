@@ -61,7 +61,8 @@ struct AndroidTalkBackRestoreTests {
         let settings = AndroidTalkBackSettings(
             enabledAccessibilityServices: nil,
             accessibilityEnabled: "0",
-            defaultSpeechEngine: nil
+            defaultSpeechEngine: nil,
+            speechVolume: .original(nil)
         )
         try files.save(AndroidTalkBackRestoreRecord(settings: settings), for: Self.deviceID)
         let record = try #require(try files.load(Self.deviceID))

@@ -52,9 +52,7 @@ final class TrailMenuBar {
     private func syncIcon() {
         withObservationTracking {
             let icon = presentation.icon
-            let image = NSImage(named: icon.symbolName)
-            image?.isTemplate = true
-            item.button?.image = image
+            item.button?.image = icon.barImage()
             item.button?.appearsDisabled = icon == .dimmed || icon == .quitting
             setPulsing(icon == .quitting)
         } onChange: { [weak self] in
@@ -63,14 +61,18 @@ final class TrailMenuBar {
     }
 
     /// Quit Trail in progress: the symbol pulses (an image view over the button: a status item's
-    /// own image takes no symbol effect).
+    /// own image takes no symbol effect, and the bar-height image is drawn, not a symbol).
     private var pulse: NSImageView?
 
     private func setPulsing(_ pulsing: Bool) {
         guard let button = item.button else { return }
         if pulsing {
             if pulse == nil {
-                let view = NSImageView(image: button.image ?? NSImage())
+                let symbol = presentation.icon.symbolImage ?? NSImage()
+                symbol.isTemplate = true
+                let view = NSImageView(image: symbol)
+                view.imageScaling = .scaleNone
+                view.imageAlignment = .alignCenter
                 view.frame = button.bounds
                 view.autoresizingMask = [.width, .height]
                 view.contentTintColor = .secondaryLabelColor

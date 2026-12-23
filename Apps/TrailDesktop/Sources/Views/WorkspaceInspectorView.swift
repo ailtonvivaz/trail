@@ -28,6 +28,25 @@ struct WorkspaceInspectorView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The column stays mounted with the inspector closed and while its device is in its own window: the
+        // reader's tool is open only when it is seen.
+        .task(id: ScreenReaderTarget(
+            workspaceID: workspace.map { ObjectIdentifier($0) },
+            isSeen: ready.map { seesScreenReader(of: $0) } ?? false,
+            inspectionEpoch: workspace?.inspectionEpoch
+        )) {
+            guard let workspace else { return }
+            if let ready, seesScreenReader(of: ready) {
+                await ready.screenReader.activate()
+            } else {
+                await workspace.screenReader.deactivate()
+            }
+        }
+        // Captures replaces the column.
+        .onDisappear {
+            guard let reader = workspace?.screenReader else { return }
+            Task { await reader.deactivate() }
+        }
         .forgetDeviceConfirmation(state: state, origin: .inspector)
         .stopUsingConfirmation(state: state, origin: .inspector)
         // The crash pill's "View" over the device opens the crash here.
@@ -41,6 +60,10 @@ struct WorkspaceInspectorView: View {
     /// A tool mounts only for the device it was resolved for, and only when the device offers it.
     private func mountsSelection(for workspace: DeviceWorkspaceController) -> Bool {
         navigation.deviceID == workspace.device.id && selection.isOffered(by: workspace)
+    }
+
+    private func seesScreenReader(of workspace: DeviceWorkspaceController) -> Bool {
+        selection == .screenReader && state.isInspectorShown && mountsSelection(for: workspace)
     }
 
     private func readyContent(for workspace: DeviceWorkspaceController) -> some View {
@@ -287,11 +310,6 @@ struct WorkspaceInspectorView: View {
                 ? workspace.applications.selectedApplicationID
                 : nil
         )
-        if selection == .screenReader {
-            await workspace.screenReader.activate()
-        } else {
-            await workspace.screenReader.stop()
-        }
         if selection == .deepLinks {
             workspace.deepLinks.setTarget(
                 deviceID: workspace.device.id,
@@ -341,6 +359,12 @@ struct WorkspaceInspectorView: View {
     private struct BiometricsTarget: Hashable {
         let workspaceID: ObjectIdentifier
         let active: Bool
+    }
+
+    private struct ScreenReaderTarget: Hashable {
+        let workspaceID: ObjectIdentifier?
+        let isSeen: Bool
+        let inspectionEpoch: UInt64?
     }
 
     private struct ToolTarget: Hashable {

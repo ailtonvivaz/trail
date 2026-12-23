@@ -184,7 +184,6 @@ package extension AndroidToolsBacking {
             case .systemBack:
                 try await connection.sendSystemBack()
             }
-            try await Task.sleep(nanoseconds: Self.talkBackSettleNanoseconds)
             return path
         }
         let reported: ScreenReaderCommandPath = switch path {
@@ -192,6 +191,8 @@ package extension AndroidToolsBacking {
         case .twoFingerSwipe: .gesture
         }
         return ScreenReaderCommandDispatch { [self] in
+            // Part of the receipt, not of sending: the next command does not wait for it.
+            try await Task.sleep(nanoseconds: Self.talkBackSettleNanoseconds)
             let payload = try await Self.afterTalkBackDispatch {
                 try await receipt(path: reported, since: before, silence: Self.speechWait(for: command), for: context)
             }
@@ -219,9 +220,7 @@ package extension AndroidToolsBacking {
             try await Self.requireTalkBackOn(connection)
             // A finger on the element is what a person does: TalkBack focuses what is under it
             // (or, on a phone, the Runner puts the accessibility focus there).
-            let move = try await connection.talkBackMoveCursor(to: point)
-            try await Task.sleep(nanoseconds: Self.talkBackSettleNanoseconds)
-            return move
+            return try await connection.talkBackMoveCursor(to: point)
         }
         let path: ScreenReaderCommandPath
         switch move {
@@ -237,7 +236,8 @@ package extension AndroidToolsBacking {
             )
         }
         return ScreenReaderCommandDispatch { [self] in
-            try await Self.afterTalkBackDispatch {
+            try await Task.sleep(nanoseconds: Self.talkBackSettleNanoseconds)
+            return try await Self.afterTalkBackDispatch {
                 try await receipt(path: path, since: before, for: context)
             }
         }
@@ -514,7 +514,7 @@ package extension AndroidToolsBacking {
     private static func requireTalkBackOn(
         _ connection: any AndroidScreenReaderConnection
     ) async throws -> AndroidTalkBackObservation {
-        let observation = try await connection.talkBackObservationNow()
+        let observation = try await connection.talkBackObservationForCommand()
         let state = try requireInstalled(observation)
         try ScreenReaderExpectation.on.check(state)
         return observation
@@ -565,9 +565,11 @@ package actor AndroidScreenReaderRestoreStore {
     }
 
     func preserveIfAbsent(_ settings: AndroidTalkBackSettings, for deviceID: DeviceID) async throws {
-        if originals[deviceID] == nil, let persisted = try await persistence?.load(deviceID) {
+        if originals[deviceID] == nil, var persisted = try await persistence?.load(deviceID) {
             // A record an earlier daemon left (its restore failed): still the state before Trail,
-            // now this daemon's to put back.
+            // now this daemon's to put back. One saved without a volume takes the one read now,
+            // which that daemon never changed.
+            if persisted.speechVolume == nil { persisted.speechVolume = settings.speechVolume }
             originals[deviceID] = persisted
             try await persistence?.save(persisted, for: deviceID)
         }

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import TrailRuntime
 @testable import TrailAndroidShared
@@ -157,5 +158,48 @@ struct AndroidTalkBackOriginalTests {
             enabledAccessibilityServices: "com.example/.Service", accessibilityEnabled: "1", defaultSpeechEngine: nil
         )
         #expect(read.withoutTrailClientFlag() == read)
+    }
+}
+
+// Regression tests for https://github.com/ailtonvivaz/trail/issues/87
+@Suite("Android TalkBack speech volume")
+struct AndroidTalkBackSpeechVolumeTests {
+    private static func read(volume: String) -> AndroidTalkBackSettings {
+        AndroidTalkBackSettings(
+            shellOutput: "null\n0\ncom.google.android.tts\n\(volume)\n", includesSpeechVolume: true
+        )
+    }
+
+    @Test("Turning TalkBack on writes the full volume before the service that reads it")
+    func fullVolumeComesFirst() throws {
+        let script = Self.read(volume: "null").enablingTalkBack(.google).writeScript
+        let volume = try #require(script.range(of: "settings put system volume_a11y_speaker 15"))
+        let service = try #require(script.range(of: "settings put secure enabled_accessibility_services"))
+        #expect(volume.upperBound < service.lowerBound)
+    }
+
+    @Test("Putting settings back restores the volume last, and only over the one Trail wrote", arguments: [
+        ("null", "settings delete system volume_a11y_speaker >/dev/null"),
+        ("7", "settings put system volume_a11y_speaker \(AndroidShell.quote("7"))"),
+    ])
+    func originalVolumeComesBack(stored: String, write: String) {
+        #expect(Self.read(volume: stored).writeScript.hasSuffix(
+            "; if [ \"$(settings get system volume_a11y_speaker)\" = 15 ]; then \(write); fi"
+        ))
+    }
+
+    @Test("A device whose volume Trail does not manage never has it written")
+    func unmanagedVolumeIsLeftAlone() {
+        let phone = AndroidTalkBackSettings(shellOutput: "null\n0\ncom.google.android.tts\n")
+        #expect(!phone.writeScript.contains("volume"))
+        #expect(!phone.enablingTalkBack(.google).writeScript.contains("volume"))
+        // TalkBack the person turned on: the volume is theirs on an Emulator too.
+        #expect(!Self.read(volume: "7").disablingTalkBack().writeScript.contains("volume"))
+    }
+
+    @Test("A record saved without a volume still loads, and leaves the volume alone")
+    func recordWithoutVolume() throws {
+        let saved = Data(#"{"accessibilityEnabled":"0","defaultSpeechEngine":"com.google.android.tts"}"#.utf8)
+        #expect(try JSONDecoder().decode(AndroidTalkBackSettings.self, from: saved).speechVolume == nil)
     }
 }
