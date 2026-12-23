@@ -14097,6 +14097,7 @@ components:
           description: Why the output cannot change (physicalDevice, startedOutsideTrail or unavailable); absent when it can.
         needsDriver: { type: boolean, description: Silencing this device needs Trail's audio driver, which is missing or out of date. }
         output: { type: string, description: The chosen output (automatic, system or an id of outputs). }
+        outputName: { type: string, description: "The chosen output's name, also while it is not connected; absent for automatic and system." }
         outputAvailable: { type: boolean, description: "False while the chosen output is not connected, or is a Bluetooth one that connected again and is not the Mac's current output. The device plays on the Mac's current output until then." }
         muted: { type: boolean, description: The person turned the sound off. }
         silence:

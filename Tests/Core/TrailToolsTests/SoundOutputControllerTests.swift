@@ -112,7 +112,7 @@ struct SoundOutputControllerTests {
     }
 
     @Test("An agent never changes what the person chose", arguments: [
-        (SoundOutputPreference(output: "usb"), true),
+        (SoundOutputPreference(output: "usb", outputName: "USB"), true),
         (SoundOutputPreference(output: "automatic", muted: true), false),
     ])
     func agentCannotOverride(preference: SoundOutputPreference, muted: Bool) async throws {
@@ -134,7 +134,7 @@ struct SoundOutputControllerTests {
         await controller.agentChanged("a", deviceID: device)
         #expect(try await controller.setOutput("none", deviceID: device).silence == .person)
         await controller.agentFinished(deviceID: device)
-        #expect(await controller.state(deviceID: device).preference == .init(output: "usb", muted: true))
+        #expect(await controller.state(deviceID: device).preference == .init(output: "usb", outputName: "USB", muted: true))
         #expect(provider.applied.last == .silent)
     }
 
@@ -154,6 +154,7 @@ struct SoundOutputControllerTests {
         outputs.withLock { $0 = [] }
         await controller.hostChanged()
         #expect(await controller.state(deviceID: device).outputAvailable == false)
+        #expect(await controller.state(deviceID: device).preference.outputName == "Chosen")
         #expect(provider.applied.last == .system)
 
         outputs.withLock { $0 = [chosen] }

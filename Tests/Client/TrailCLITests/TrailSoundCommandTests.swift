@@ -30,6 +30,11 @@ struct TrailSoundCommandTests {
             text: "Sound: on\nOutput: USB\n  b  USB"
         ),
         Example(
+            testDescription: "a chosen output that is away",
+            state: .init(deviceID: "ios:one", output: "b", outputName: "USB", outputAvailable: false),
+            text: "Sound: on\nOutput: USB, not available: plays on the Mac's current output"
+        ),
+        Example(
             testDescription: "no driver",
             state: .init(deviceID: "ios:one", needsDriver: true, output: "system"),
             text: "Sound: on\nOutput: the Mac's current output\nTrail's audio driver is missing or out of date, so this device cannot be silenced: trail microphone driver install"

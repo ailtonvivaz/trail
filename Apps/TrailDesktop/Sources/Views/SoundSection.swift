@@ -29,19 +29,19 @@ struct SoundSection: View {
 
     private func output(_ state: SoundOutputState) -> some View {
         Picker(selection: Binding(
-            get: { sound.pendingOutput ?? (state.muted ? SoundOutputState.none : state.output) },
+            get: { sound.pendingOutput ?? checkedOutput(state) },
             set: { choose($0, state) }
         )) {
             Text(automaticTitle(state)).tag(SoundOutputState.automatic)
             Text(systemTitle(state)).tag(SoundOutputState.system)
             ForEach(state.outputs) { Text(verbatim: $0.name).tag($0.id) }
-            if isDisconnected(state) {
-                Text("sound.output.disconnected").tag(state.output)
-            }
+            if isDisconnected(state) { Text(verbatim: state.chosenName).tag(state.output) }
             Divider()
             Text("sound.output.none").tag(SoundOutputState.none)
         } label: {
             Text("sound.output")
+        } currentValueLabel: {
+            Text(currentTitle(state))
         }
         .disabled(sound.pendingOutput != nil || sound.pendingMuted != nil)
     }
@@ -50,6 +50,23 @@ struct SoundSection: View {
         guard value == SoundOutputState.none else { return sound.setOutput(value) }
         guard !state.needsDriver else { return needsDriver() }
         sound.setOutput(SoundOutputState.none)
+    }
+
+    /// A chosen output that is connected but not playing yet stays unchecked, so choosing it again counts.
+    private func checkedOutput(_ state: SoundOutputState) -> String {
+        if state.muted { return SoundOutputState.none }
+        return state.outputAvailable || isDisconnected(state) ? state.output : SoundOutputState.system
+    }
+
+    /// Where it plays now: while the chosen output is away that is the Mac's own, and the footer names the choice.
+    private func currentTitle(_ state: SoundOutputState) -> LocalizedStringResource {
+        switch sound.pendingOutput ?? checkedOutput(state) {
+        case SoundOutputState.none: "sound.output.none"
+        case SoundOutputState.automatic: automaticTitle(state)
+        case SoundOutputState.system: systemTitle(state)
+        case let id where id == state.output && !state.outputAvailable: systemTitle(state)
+        case let id: "\(state.outputs.first { $0.id == id }?.name ?? state.chosenName)"
+        }
     }
 
     private func isDisconnected(_ state: SoundOutputState) -> Bool {
@@ -74,13 +91,13 @@ struct SoundSection: View {
 
     private func footer(_ state: SoundOutputState) -> LocalizedStringResource {
         if state.unsupportedReason == "startedOutsideTrail" { return "sound.footer.outside" }
-        if !state.outputAvailable, !state.muted { return "sound.output_unavailable" }
-        return switch state.silence {
-        case "person": "sound.footer.muted"
-        case "agent":
-            if let agent = state.recentAgent { "sound.footer.recent_agent \(agent)" } else { "sound.footer" }
-        default: "sound.footer"
-        }
+        if state.muted { return "sound.footer.muted" }
+        if !state.outputAvailable { return "sound.footer.output_unavailable \(state.chosenName)" }
+        if state.output != SoundOutputState.automatic { return "sound.footer.chosen" }
+        if state.needsDriver { return "sound.footer.driver_required" }
+        if state.agentUsing, state.silence == nil { return "sound.footer.unmuted_for_agent" }
+        if let agent = state.recentAgent { return "sound.footer.recent_agent \(agent)" }
+        return "sound.footer.automatic"
     }
 
     // MARK: Input

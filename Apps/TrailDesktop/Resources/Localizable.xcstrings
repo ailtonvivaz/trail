@@ -57554,48 +57554,25 @@
         }
       }
     },
-    "sound.footer" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only for this device. The Mac’s output doesn’t change. On Automatic, it’s silent while an agent uses it."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Só para este dispositivo. A saída do Mac não muda. Em Automática, ele fica sem som enquanto um agente o usa."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅适用于此设备。Mac 的输出不会改变。选择“自动”时，代理使用设备期间设备没有声音。"
-          }
-        }
-      }
-    },
     "sound.footer.muted" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You don’t hear this device on the Mac. Videos are recorded as usual."
+            "value" : "Doesn’t affect the sound in recorded videos."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você não ouve este dispositivo no Mac. A gravação de vídeos não muda."
+            "value" : "Não afeta o som dos vídeos gravados."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你在 Mac 上听不到此设备的声音。视频录制不受影响。"
+            "value" : "不影响所录视频中的声音。"
           }
         }
       }
@@ -57606,13 +57583,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This emulator was started outside Trail and plays its own sound. Restart it with Trail to choose the output."
+            "value" : "This emulator was started outside Trail. Restart it with Trail to choose the output."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este emulador foi iniciado fora do Trail e toca o próprio som. Reinicie pelo Trail para escolher a saída."
+            "value" : "Este emulador foi iniciado fora do Trail. Reinicie pelo Trail para escolher a saída."
           }
         },
         "zh-Hans" : {
@@ -57629,13 +57606,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Silent because %@ just used this device. The sound comes back within two minutes."
+            "value" : "%@ just used this device. The sound comes back within two minutes."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem som porque %@ usou este dispositivo há pouco. O som volta em até dois minutos."
+            "value" : "%@ usou este dispositivo há pouco. O som volta em até dois minutos."
           }
         },
         "zh-Hans" : {
@@ -57899,29 +57876,6 @@
         }
       }
     },
-    "sound.output.disconnected" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Disconnected Output"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saída desconectada"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已断开连接的输出"
-          }
-        }
-      }
-    },
     "sound.output.none" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -57941,29 +57895,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无声音"
-          }
-        }
-      }
-    },
-    "sound.output_unavailable" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The chosen output isn’t available now. Until it is, the sound plays on the Mac’s output."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A saída escolhida não está disponível agora. Enquanto isso, o som sai pela saída do Mac."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所选输出目前不可用。在此期间，声音通过 Mac 的输出播放。"
           }
         }
       }
@@ -60994,6 +60925,121 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭设备"
+          }
+        }
+      }
+    },
+    "sound.footer.automatic" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silent while an agent uses this device."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fica sem som enquanto um agente usa este dispositivo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理使用此设备时静音。"
+          }
+        }
+      }
+    },
+    "sound.footer.chosen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays even while an agent uses this device."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca mesmo quando um agente usa este dispositivo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即使代理正在使用此设备，也会播放声音。"
+          }
+        }
+      }
+    },
+    "sound.footer.output_unavailable %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn’t available. The sound goes back to it when it is."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não está disponível. O som volta para essa saída quando ela estiver."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@目前不可用，恢复后声音会切回该输出。"
+          }
+        }
+      }
+    },
+    "sound.footer.unmuted_for_agent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You hear this device until the agent is done."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você ouve este dispositivo até o agente terminar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在代理完成之前，你会听到此设备的声音。"
+          }
+        }
+      }
+    },
+    "sound.footer.driver_required" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays even while an agent uses it. Choose No Sound to install what silences it."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca mesmo quando um agente o usa. Escolha Sem som para instalar o que o silencia."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理使用时仍会播放声音。选取“无声音”以安装静音所需的组件。"
           }
         }
       }

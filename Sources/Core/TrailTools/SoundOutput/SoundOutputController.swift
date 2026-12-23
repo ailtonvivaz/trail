@@ -153,8 +153,9 @@ public actor SoundOutputController {
             try await change(deviceID) { Self.turnOff(&$0, at: clock.now()) }
             return await state(deviceID: deviceID)
         }
-        let preference = SoundOutputPreference(output: output)
-        if let fixed = preference.fixedOutput, !host.outputs().contains(where: { $0.id == fixed }) {
+        let name = host.outputs().first { $0.id == output }?.name
+        let preference = SoundOutputPreference(output: output, outputName: name)
+        if preference.fixedOutput != nil, name == nil {
             throw TrailError(
                 code: .invalidArgument,
                 message: "The Mac has no such sound output. List them with `trail sound status`.",

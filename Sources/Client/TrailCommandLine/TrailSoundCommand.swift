@@ -101,7 +101,7 @@ func soundOutputText(_ state: SoundOutputState) -> String {
     let output = switch state.output {
     case SoundOutputState.automatic: "automatic"
     case SoundOutputState.system: "the Mac's current output"
-    default: state.name(ofOutput: state.output)
+    default: state.chosenName
     }
     let now = switch state.silence {
     case "person": "off"

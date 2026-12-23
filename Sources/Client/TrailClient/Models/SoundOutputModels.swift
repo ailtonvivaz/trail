@@ -24,6 +24,8 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
     public let needsDriver: Bool
     /// `automatic`, `system` or an output's ID, which `outputs` lists while it is connected.
     public let output: String
+    /// The chosen output's name, also while it is not connected; nil for `automatic` and `system`.
+    public let outputName: String?
     /// The chosen output can play. Without it the device plays on the Mac's current one.
     public let outputAvailable: Bool
     /// The person turned the sound off.
@@ -42,7 +44,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
 
     public init(
         deviceID: String, unsupportedReason: String? = nil, needsDriver: Bool = false,
-        output: String = Self.automatic, outputAvailable: Bool = true, muted: Bool = false, silence: String? = nil, agentUsing: Bool = false,
+        output: String = Self.automatic, outputName: String? = nil, outputAvailable: Bool = true, muted: Bool = false, silence: String? = nil, agentUsing: Bool = false,
         recentAgent: String? = nil, played: Bool = false, showsControl: Bool = false, level: Double? = nil, outputs: [Output] = [],
         defaultOutput: String? = nil
     ) {
@@ -50,6 +52,7 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
         self.unsupportedReason = unsupportedReason
         self.needsDriver = needsDriver
         self.output = output
+        self.outputName = outputName
         self.outputAvailable = outputAvailable
         self.muted = muted
         self.silence = silence
@@ -64,12 +67,12 @@ public struct SoundOutputState: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case deviceID = "deviceId"
-        case unsupportedReason, needsDriver, output, outputAvailable, muted, silence, agentUsing, recentAgent, played
+        case unsupportedReason, needsDriver, output, outputName, outputAvailable, muted, silence, agentUsing, recentAgent, played
         case showsControl, level, outputs, defaultOutput
     }
 
-    /// The Mac output's name, or its ID when it is not connected.
-    public func name(ofOutput id: String) -> String { outputs.first { $0.id == id }?.name ?? id }
+    /// What the chosen output is called, connected or not.
+    public var chosenName: String { outputs.first { $0.id == output }?.name ?? outputName ?? output }
 }
 
 /// One change of a device's sound output.

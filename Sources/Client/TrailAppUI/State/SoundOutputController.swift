@@ -153,7 +153,7 @@ public final class SoundOutputController {
 private extension SoundOutputState {
     var withoutLevel: Self {
         Self(
-            deviceID: deviceID, unsupportedReason: unsupportedReason, needsDriver: needsDriver, output: output,
+            deviceID: deviceID, unsupportedReason: unsupportedReason, needsDriver: needsDriver, output: output, outputName: outputName,
             outputAvailable: outputAvailable, muted: muted, silence: silence, agentUsing: agentUsing, recentAgent: recentAgent, played: played,
             showsControl: showsControl, outputs: outputs, defaultOutput: defaultOutput
         )

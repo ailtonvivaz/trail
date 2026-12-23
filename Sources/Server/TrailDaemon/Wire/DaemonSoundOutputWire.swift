@@ -9,6 +9,7 @@ extension DaemonWireMapper {
             unsupportedReason: state.support.unsupported?.rawValue,
             needsDriver: state.support.needsDriver,
             output: state.preference.output,
+            outputName: state.preference.outputName,
             outputAvailable: state.outputAvailable,
             muted: state.preference.muted,
             silence: state.silence?.rawValue,

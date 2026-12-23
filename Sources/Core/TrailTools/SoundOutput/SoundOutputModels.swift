@@ -26,11 +26,14 @@ public struct SoundOutputPreference: Codable, Sendable, Hashable {
 
     /// `automatic`, `system` or the ID of one of the Mac's outputs.
     public var output: String
+    /// What the chosen output is called, to name it while it is away. nil when `output` names none.
+    public var outputName: String?
     /// The person turned the sound off. `output` is what turning it back on returns to.
     public var muted: Bool
 
-    public init(output: String = Self.automatic, muted: Bool = false) {
+    public init(output: String = Self.automatic, outputName: String? = nil, muted: Bool = false) {
         self.output = output
+        self.outputName = outputName
         self.muted = muted
     }
 
