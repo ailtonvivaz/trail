@@ -29,12 +29,7 @@ enum DaemonScreenStreamCloseDisposition: Sendable, Hashable {
 
 enum DaemonScreenStreamWireProtocol {
     static func validate(_ selected: ProtocolVersion) throws {
-        guard selected == ProtocolVersion.current else {
-            throw TrailError(
-                code: .protocolMismatch,
-                message: "Screen streaming speaks another Trail protocol."
-            )
-        }
+        try DaemonWireProtocol.requireSpoken(selected, by: "Screen streaming")
     }
 }
 

@@ -68,6 +68,9 @@ struct DaemonRequestGuard: ServerMiddleware {
     private let state: DaemonRequestGuardState
     /// Set for Trail Remote's listener: the remote policy replaces the loopback token check.
     private let remotePolicy: RemoteRequestSecurityPolicy?
+    private var acceptedVersions: ClosedRange<ProtocolVersion> {
+        remotePolicy == nil ? DaemonWireProtocol.localVersions : DaemonWireProtocol.remoteVersions
+    }
     private let correlationGenerator: any DaemonCorrelationIDGenerating
     private let logger: TrailLogger
 
@@ -131,7 +134,7 @@ struct DaemonRequestGuard: ServerMiddleware {
             origin: origin,
             authorization: authorization
         )
-        return try DaemonWireProtocol.negotiate(requestedProtocolVersion)
+        return try DaemonWireProtocol.negotiate(requestedProtocolVersion, accepting: acceptedVersions)
     }
 
     func authorize(request: HTTPRequest) async throws -> ProtocolVersion {
@@ -147,7 +150,10 @@ struct DaemonRequestGuard: ServerMiddleware {
                 path: request.path,
                 caller: DaemonRemoteRequest.caller
             )
-            return try DaemonWireProtocol.negotiate(request.headerFields[DaemonWireHeaders.protocolVersion])
+            return try DaemonWireProtocol.negotiate(
+                request.headerFields[DaemonWireHeaders.protocolVersion],
+                accepting: acceptedVersions
+            )
         }
         return try await authorize(
             host: request.authority,
@@ -210,8 +216,23 @@ let selectedVersion = try await authorize(request: request, operationID: operati
             return encodedErrorResponse(
                 normalized,
                 correlationID: correlationID,
-                protocolVersion: .current
+                protocolVersion: refusalVersion(for: request)
             )
+        }
+    }
+
+    /// The version a refusal answers in. A client checks the version before it reads the error, so an
+    /// older Trail Remote that was forgotten must hear "unauthenticated" in the version it asked for.
+    private func refusalVersion(for request: HTTPRequest) -> ProtocolVersion {
+        do {
+            return try DaemonWireProtocol.negotiate(
+                request.headerFields[DaemonWireHeaders.protocolVersion],
+                accepting: acceptedVersions
+            )
+        } catch {
+            // The refusal itself is already logged with its code; this one only picks the header.
+            logger.debug("Refusing in the daemon's own protocol version", ["error.type": .type(of: error)])
+            return .current
         }
     }
 

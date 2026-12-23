@@ -156,6 +156,16 @@ struct R1ArchitectureContractTests {
 
         #expect(runtimeVersion == openAPIVersion)
         #expect(clientVersion == openAPIVersion)
+
+        let minimum = try version(
+            pattern: #"static let minimum = ProtocolVersion\s*\(major:\s*([0-9_]+),\s*minor:\s*([0-9_]+)\)"#,
+            in: runtime
+        )
+        let contractMinimum = try version(
+            pattern: #"(?m)^\s+remoteMinimumProtocolVersion:\s*"([0-9_]+)\.([0-9_]+)"\s*$"#,
+            in: try repository.read("Contracts/websocket.yaml")
+        )
+        #expect(minimum == contractMinimum)
     }
 }
 

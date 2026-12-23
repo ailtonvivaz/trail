@@ -185,6 +185,29 @@ struct DaemonObservationChannelWireTests {
         await harness.close()
     }
 
+    @Test("An older remote connection is welcomed in its own version, and its hello must repeat it")
+    func olderVersionIsWelcomedAsItself() async throws {
+        let harness = try Harness(selectedVersion: .minimum)
+        await harness.session.start()
+        let welcome = try await harness.next()
+        #expect(welcome["version"] as? [String: Int] == ["major": 0, "minor": 5])
+
+        await harness.send(#"{"type":"observe.hello","version":{"major":0,"minor":5}}"#)
+        await harness.send(#"{"type":"observe.ping","id":"p1"}"#)
+        #expect(try await harness.next()["type"] as? String == "observe.pong")
+        await harness.close()
+
+        let other = try Harness(selectedVersion: .minimum)
+        await other.session.start()
+        _ = try await other.next()
+        await other.send(#"{"type":"observe.hello","version":{"major":0,"minor":6}}"#)
+        let failure = try #require(try await other.nextOutbound())
+        #expect(failure.terminal)
+        let error = try Harness.object(failure.text)["error"] as? [String: Any]
+        #expect(error?["code"] as? String == "protocol_mismatch")
+        await other.close()
+    }
+
     @Test("Resuming at the current epoch and revision answers unchanged, without the value")
     func resumeUnchanged() async throws {
         let harness = try await Harness.started()
@@ -369,6 +392,7 @@ private struct Harness {
     let session: DaemonObservationChannelWireSession
 
     init(
+        selectedVersion: ProtocolVersion = .current,
         resolveDevice: @escaping DaemonObservationChannelWireSession.DeviceResolver = {
             try DeviceID(validating: $0)
         },
@@ -395,7 +419,7 @@ private struct Harness {
         self.hub = hub
         session = try DaemonObservationChannelWireSession(
             context: DaemonObservationChannelContext(hub: hub, registry: registry, daemonBootID: Self.bootID),
-            selectedVersion: ProtocolVersion.current,
+            selectedVersion: selectedVersion,
             maximumMessageBytes: Self.maximumMessageBytes,
             maximumServerMessageBytes: maximumServerMessageBytes,
             connectionID: "test-connection",
