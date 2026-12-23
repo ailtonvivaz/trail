@@ -66,6 +66,8 @@ use crate::android_emulator_input_driver::{
     AndroidEmulatorInputDriver, AndroidEmulatorInputFactory, AndroidEmulatorInputLayout,
     AndroidEmulatorInputLayoutReader,
 };
+use crate::android_emulator_talkback_keyboard::AndroidEmulatorTalkBackKeyboard;
+use crate::command_pipe::{AndroidCommandPipeOpening, AndroidSubprocessPipeOpener};
 use crate::fold::AndroidHostFoldController;
 use trail_android::{command_failure, display_read_error};
 
@@ -126,6 +128,7 @@ pub struct AndroidEmulatorSessionConnectionParts {
     pub application_provider: Arc<AndroidApplicationProvider>,
     pub application_context_provider: AndroidApplicationContextProvider,
     pub command_runner: SharedCommandRunner,
+    pub pipe_opener: Arc<dyn AndroidCommandPipeOpening>,
     /// The fold authority of a real two-panel foldable (Pixel Fold family); `None` for every
     /// other device, whose fold calls fail `capability_unavailable`. Owned by this generation: its
     /// Emulator connection closes with the Session.
@@ -182,6 +185,7 @@ impl AndroidEmulatorSessionConnectionParts {
             stream_hub: None,
             synchronization_gate: AndroidSynchronizationObservationGate::new(),
             command_runner,
+            pipe_opener: Arc::new(AndroidSubprocessPipeOpener),
             fold: None,
             emulator_input: None,
             emulator_control: None,
@@ -263,9 +267,33 @@ pub struct AndroidEmulatorSessionConnection {
     emulator_control: Option<AndroidEmulatorControlFactory>,
     sounds: Arc<dyn ScreenVideoSoundFiles>,
     host_frame: Option<Arc<dyn AndroidHostFrameCapturing>>,
+    talkback_keyboard: AndroidEmulatorTalkBackKeyboard,
     state: Mutex<State>,
     /// Woken when the last admitted operation finishes.
     operations_drained: Notify,
+}
+
+/// The keyboard for TalkBack's Meta shortcuts, plugged over ADB.
+fn talkback_keyboard(parts: &AndroidEmulatorSessionConnectionParts) -> AndroidEmulatorTalkBackKeyboard {
+    const NAME: &str = AndroidEmulatorTalkBackKeyboard::NAME;
+    let (opener, adb_path, serial) = (parts.pipe_opener.clone(), parts.adb_path.clone(), parts.serial.clone());
+    let open = move || opener.open(AndroidCommand::new(&adb_path, ["-s", serial.as_str(), "shell", "hid - 2>&1"]));
+    let (runner, adb_path, serial) = (parts.command_runner.clone(), parts.adb_path.clone(), parts.serial.clone());
+    let is_listed = move || {
+        let script = format!("dumpsys input | grep -m1 -F '{NAME}'; true");
+        let mut command = AndroidCommand::new(&adb_path, ["-s", serial.as_str(), "shell", script.as_str()]);
+        command.output_limit_bytes = 8 * 1_024;
+        let runner = runner.clone();
+        async move {
+            let result = runner
+                .run(command, Duration::from_secs(3))
+                .await
+                .map_err(|error| command_failure(&error, "android-talkback-keyboard"))?;
+            Ok(result.standard_output.contains(NAME))
+        }
+        .boxed()
+    };
+    AndroidEmulatorTalkBackKeyboard::new(Arc::new(open), Arc::new(is_listed), parts.clock.clone())
 }
 
 /// One admitted operation: part of the Session's lifetime until it is dropped.
@@ -296,6 +324,7 @@ impl AndroidEmulatorSessionConnection {
     const SCREEN_READER_STATE_LIFETIME_NANOSECONDS: u64 = 1_000_000_000;
 
     pub fn new(parts: AndroidEmulatorSessionConnectionParts) -> Arc<Self> {
+        let talkback_keyboard = talkback_keyboard(&parts);
         let runner_phase = parts.connection.map_or(AndroidSessionRunnerPhase::Locked, AndroidSessionRunnerPhase::Ready);
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
@@ -317,6 +346,7 @@ impl AndroidEmulatorSessionConnection {
             emulator_control: parts.emulator_control,
             sounds: parts.sounds,
             host_frame: parts.host_frame,
+            talkback_keyboard,
             state: Mutex::new(State {
                 runner_phase,
                 runner_ready_waiters: Vec::new(),
@@ -1339,6 +1369,7 @@ impl AndroidEmulatorSessionConnection {
                         this.application_context_provider.stop().await;
                         this.wait_for_operations_to_drain().await;
                         this.lift_pointer_gesture().await;
+                        this.talkback_keyboard.unplug().await;
                         if let Some(fold) = &this.fold {
                             fold.close().await;
                         }

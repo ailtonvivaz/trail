@@ -4,12 +4,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use trail_android::AndroidMicrophoneConnection;
+use trail_android::log::DEVICE as LOG;
 use trail_android::{
     AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackCursorMove, AndroidTalkBackKeymap,
     AndroidTalkBackObservation, AndroidTalkBackRestoreMoment, AndroidTalkBackSettings, AndroidTalkBackShortcut,
-    AndroidTalkBackVariant, restore_talkback, uhid_keyboard,
+    AndroidTalkBackVariant, restore_talkback,
 };
 use trail_base::{CapabilityRequest, OnDrop, TrailError, TrailErrorCode, TrailResult};
+use trail_logging::LogValue;
 use trail_runtime::{
     NormalizedPoint, PerceptionTreeElementInput, PhysicalInputAction, RuntimeShutdownPreparingConnection,
     ScreenReaderState, ScreenReaderStateConnection,
@@ -28,24 +30,19 @@ impl AndroidEmulatorSessionConnection {
             .offer::<dyn PerceptionTreeElementInput>(|| self.clone());
     }
 
-    /// Android's hid tool reads a sequence of events. EOF removes the keyboard, including when the
-    /// session goes away. Only numeric data from the HID encoder enters the script.
-    pub fn talkback_keyboard_script(shortcut: &AndroidTalkBackShortcut) -> TrailResult<String> {
-        let descriptor = uhid_keyboard::REPORT_DESCRIPTOR.iter().map(u8::to_string).collect::<Vec<_>>().join(",");
-        let mut events = vec![
-            format!(
-                r#"{{"id":1,"command":"register","name":"Trail keyboard","vid":0,"pid":0,"bus":"USB","descriptor":[{descriptor}]}}"#
-            ),
-            // Let InputReader discover the keyboard before sending the first report.
-            r#"{"id":1,"command":"delay","duration":350}"#.to_owned(),
-        ];
-        for report in uhid_keyboard::reports(shortcut)? {
-            let bytes = report.iter().map(u8::to_string).collect::<Vec<_>>().join(",");
-            events.push(format!(r#"{{"id":1,"command":"report","report":[{bytes}]}}"#));
-            events.push(r#"{"id":1,"command":"delay","duration":30}"#.to_owned());
+    /// An Emulator without a hardware keyboard gets none plugged: TalkBack would ignore it.
+    fn takes_keyboard_commands(&self) -> bool {
+        let Some(input) = &self.emulator_input else { return true };
+        match input() {
+            Ok(input) => input.has_hardware_keyboard(),
+            Err(error) => {
+                LOG.debug(
+                    "Emulator input unread before plugging the TalkBack keyboard",
+                    &[("error", LogValue::error(&error))],
+                );
+                false
+            }
         }
-        let quoted: Vec<String> = events.iter().map(|event| format!("'{event}'")).collect();
-        Ok(format!("printf '%s\\n' {} | hid - 2>&1", quoted.join(" ")))
     }
 
     pub fn hardware_keyboard_off() -> TrailError {
@@ -80,6 +77,11 @@ impl AndroidScreenReaderConnection for AndroidEmulatorSessionConnection {
         self.observe_talkback().await
     }
 
+    async fn talkback_observation_for_command(&self) -> TrailResult<AndroidTalkBackObservation> {
+        let recent = self.observe_talkback().await?;
+        if recent.enabled() { Ok(recent) } else { self.talkback_observation_now().await }
+    }
+
     async fn talkback_settings(&self) -> TrailResult<AndroidTalkBackSettings> {
         let output =
             self.shell(AndroidTalkBackSettings::READ_SCRIPT_WITH_SPEECH_VOLUME, "android-talkback-settings").await?;
@@ -101,7 +103,13 @@ impl AndroidScreenReaderConnection for AndroidEmulatorSessionConnection {
             // Turning TalkBack on or off is when another build or an update shows up.
             self.state().talkback_versions.clear();
         });
-        self.shell(&settings.write_script(), "android-talkback-apply").await.map(|_| ())
+        self.shell(&settings.write_script(), "android-talkback-apply").await?;
+        self.talkback_keyboard.unplug().await;
+        // Ready for the first shortcut, which would otherwise wait for it.
+        if settings.enables_talkback() && !self.state().is_closing && self.takes_keyboard_commands() {
+            self.talkback_keyboard.prepare();
+        }
+        Ok(())
     }
 
     async fn talkback_version_name(&self, variant: AndroidTalkBackVariant) -> TrailResult<Option<String>> {
@@ -135,16 +143,9 @@ impl AndroidScreenReaderConnection for AndroidEmulatorSessionConnection {
             return self.run_input_to_completion(async move { driver.chord(modifiers, key).await }).await;
         }
         // The emulator's qwerty2 layout omits Meta. Sending that chord through its keyboard can
-        // deliver a bare arrow or space to the app. Never retry a failed HID report.
-        let script = Self::talkback_keyboard_script(&shortcut)?;
-        let output = self.shell(&script, "android-talkback-keyboard").await?;
-        if !output.trim().is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::InputUnsupported,
-                "The emulator could not send the TalkBack shortcut.",
-            ));
-        }
-        Ok(())
+        // deliver a bare arrow or space to the app.
+        let _admission = self.admit_operation()?;
+        self.talkback_keyboard.send(&shortcut).await
     }
 
     async fn speech_rate_setting(&self) -> TrailResult<i64> {

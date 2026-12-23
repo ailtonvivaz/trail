@@ -657,37 +657,3 @@ async fn talkback_shortcut_with_hardware_keyboard() {
     let shortcut = AndroidTalkBackShortcut::NEXT;
     assert!(fixture.input.events().contains(&Event::Key(AndroidEmulatorKey::Press(shortcut.key.to_owned()))));
 }
-
-/// Enhanced navigation holds Meta through the arrow and releases all keys.
-#[test]
-fn enhanced_navigation() {
-    let script =
-        AndroidEmulatorSessionConnection::talkback_keyboard_script(&AndroidTalkBackShortcut::ENHANCED_FIRST).unwrap();
-    let events: Vec<serde_json::Value> = script
-        .split('\'')
-        .filter(|piece| piece.starts_with('{'))
-        .map(|piece| serde_json::from_str(piece).unwrap())
-        .collect();
-    assert_eq!(events.first().and_then(|event| event["command"].as_str()), Some("register"));
-    let descriptor: Vec<u8> = events[0]["descriptor"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|byte| u8::try_from(byte.as_u64().unwrap()).unwrap())
-        .collect();
-    assert_eq!(descriptor, trail_android::uhid_keyboard::REPORT_DESCRIPTOR.to_vec());
-    let reports: Vec<Vec<u64>> = events
-        .iter()
-        .filter_map(|event| event["report"].as_array())
-        .map(|report| report.iter().map(|byte| byte.as_u64().unwrap()).collect())
-        .collect();
-    assert_eq!(
-        reports,
-        vec![
-            vec![9, 0, 0, 0, 0, 0, 0, 0],
-            vec![9, 0, 80, 0, 0, 0, 0, 0],
-            vec![9, 0, 0, 0, 0, 0, 0, 0],
-            vec![0, 0, 0, 0, 0, 0, 0, 0],
-        ]
-    );
-}

@@ -284,6 +284,14 @@ impl AndroidTalkBackSettings {
         AndroidTalkBackVariant::owning(component).is_some()
     }
 
+    /// Whether these settings leave a TalkBack running.
+    pub fn enables_talkback(&self) -> bool {
+        self.accessibility_enabled.as_deref() == Some("1")
+            && Self::services(self.enabled_accessibility_services.as_deref())
+                .iter()
+                .any(|service| Self::is_talkback(service))
+    }
+
     fn other_services(&self) -> Vec<String> {
         let mut services = Self::services(self.enabled_accessibility_services.as_deref());
         services.retain(|service| !Self::is_talkback(service));
@@ -440,6 +448,11 @@ pub enum AndroidTalkBackCursorMove {
 pub trait AndroidScreenReaderConnection: DeviceSessionConnection {
     /// A fresh read (the cache is dropped first).
     async fn talkback_observation_now(&self) -> TrailResult<AndroidTalkBackObservation>;
+    /// On as read moments ago, so quick commands do not each wait for a read; off is always read
+    /// again.
+    async fn talkback_observation_for_command(&self) -> TrailResult<AndroidTalkBackObservation> {
+        self.talkback_observation_now().await
+    }
     async fn talkback_settings(&self) -> TrailResult<AndroidTalkBackSettings>;
     /// Grants `variant` its notification permission before it starts: granting it while TalkBack
     /// runs turns TalkBack off.
