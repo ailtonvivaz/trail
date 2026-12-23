@@ -5935,6 +5935,7 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation",
  "objc2-image-io",
+ "objc2-io-surface",
  "objc2-metal",
  "plist",
  "proc-macro2",
@@ -6034,7 +6035,7 @@ dependencies = [
 
 [[package]]
 name = "trail-windows"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "tempfile",
  "trail-test-features",
