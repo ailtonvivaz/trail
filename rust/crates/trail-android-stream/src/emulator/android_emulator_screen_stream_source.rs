@@ -888,12 +888,19 @@ async fn follow_rotation(
 }
 /// The folder of the frames file. On Linux it is one the Emulator takes, which may be under `/tmp`:
 /// the screen is in that file, so a folder another user could tamper with is refused.
+/// On Windows only this user, the system and the administrators can open it.
 fn prepare_directory(directory: &std::path::Path) -> std::io::Result<()> {
-    #[cfg(target_os = "linux")]
-    return trail_host::secure_fs::create_directory_in_shared_place(directory).map_err(|error| match error {
-        trail_host::HostError::Io { source, .. } => source,
-        other => std::io::Error::other(other),
-    });
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     return std::fs::create_dir_all(directory);
+    #[cfg(not(target_os = "macos"))]
+    {
+        #[cfg(target_os = "linux")]
+        let prepared = trail_host::secure_fs::create_directory_in_shared_place(directory);
+        #[cfg(not(target_os = "linux"))]
+        let prepared = trail_host::secure_fs::create_private_directory(directory);
+        prepared.map_err(|error| match error {
+            trail_host::HostError::Io { source, .. } => source,
+            other => std::io::Error::other(other),
+        })
+    }
 }
