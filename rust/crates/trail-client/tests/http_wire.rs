@@ -8,11 +8,11 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
-use trail_api::{CaptureExportRequest, ProtocolVersion};
-use trail_base::SharedClock;
+use trail_api::{CaptureExportRequest, ProtocolVersion, ScrollRequest, SynchronizationWaitRequest};
 use trail_base::testing::FakeRuntimeClock;
+use trail_base::{RuntimeClock as _, SharedClock};
 use trail_client::lifecycle::{LoadedDaemonState, TrailClientDaemonLifecycle};
-use trail_client::wire::LONG_REQUEST_TIMEOUT;
+use trail_client::wire::{LONG_REQUEST_TIMEOUT, REQUEST_TIMEOUT};
 use trail_client::{
     DaemonEndpoint, DaemonStatus, DaemonWire, TrailCallConfirmation, TrailClient, TrailClientConfiguration,
     TrailClientErrorCode as Code, TrailClientResult,
@@ -325,6 +325,42 @@ async fn a_silent_daemon_times_out_on_the_injected_clock() {
     assert_eq!(error.detail_value("reason"), Some("capture_export_timeout"));
     assert_eq!(error.detail_value("exportId"), Some("export-1"));
     assert!(daemon.received()[1].body.contains("export-1"));
+}
+
+/// A wait may last the whole ordinary budget: its request outlives that, so the daemon's own
+/// "timed out" answer arrives.
+#[tokio::test]
+async fn a_wait_outlives_the_ordinary_budget() {
+    let daemon = FakeDaemon::start([Reply::Silent, Reply::Silent]).await;
+    let clock = Arc::new(FakeRuntimeClock::new(0));
+    let shared: SharedClock = clock.clone();
+    let wire = daemon.wire().with_clock(shared);
+    let ordinary = u64::try_from(REQUEST_TIMEOUT.as_nanos()).unwrap();
+    let long = u64::try_from(LONG_REQUEST_TIMEOUT.as_nanos()).unwrap();
+    let owner = json!({ "deviceId": "device", "clientKind": "cli", "clientInstanceId": "client" });
+    let scroll: ScrollRequest = serde_json::from_value(owner.clone()).unwrap();
+    let mut wait = owner;
+    wait["policy"] = json!({
+        "mode": "settled", "timeoutMilliseconds": 60_000, "pollIntervalMilliseconds": 100, "quietWindowMilliseconds": 300,
+    });
+    let wait: SynchronizationWaitRequest = serde_json::from_value(wait).unwrap();
+
+    let waits = async {
+        assert_eq!(wire.scroll_until(&scroll).await.unwrap_err().code, Code::DaemonUnavailable);
+        assert_eq!(clock.now(), long);
+        assert_eq!(wire.wait_for_synchronization(&wait).await.unwrap_err().code, Code::DaemonUnavailable);
+        assert_eq!(clock.now(), 2 * long);
+    };
+    let elapse = async {
+        for request in 1..=2 {
+            daemon.wait_for_requests(request).await;
+            clock.wait_for_pending_sleeps(1).await;
+            clock.advance_by(ordinary);
+            clock.wait_for_pending_sleeps(1).await;
+            clock.advance_by(long - ordinary);
+        }
+    };
+    tokio::join!(waits, elapse);
 }
 
 /// Hands out the next token each time the daemon is ensured.
