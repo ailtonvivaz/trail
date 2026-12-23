@@ -416,8 +416,8 @@ public struct TrailClient: Sendable {
                 try await operation(refreshed.endpoint.naming(clientName))
             }
         } catch let error as TrailClientError where error.code == .protocolMismatch {
-            // The other Mac was updated since. It refuses a version before it runs anything, so
-            // asking again in its own cannot repeat an action.
+            // The other Mac changed version since and no longer speaks the old one. It refuses a
+            // version before it runs anything, so asking again in its own cannot repeat an action.
             guard let refreshed = try await lifecycle.renegotiated(from: initial.endpoint) else { throw error }
             return try await operation(refreshed.endpoint.naming(clientName))
         }

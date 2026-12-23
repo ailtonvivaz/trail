@@ -244,10 +244,32 @@ struct TrailLiveConnectionTests {
             return endpoint.protocolVersion != .current
         }
         var iterator = connection.stream(probeTopic("probe")).makeAsyncIterator()
-        guard case .stale? = try await iterator.next() else {
+        // Retryable: a protocol mismatch here would end the host as incompatible.
+        guard case let .stale(error)? = try await iterator.next() else {
             Issue.record("Expected .stale after the refusal")
             return
         }
+        #expect(error.code == .daemonUnavailable)
+        #expect(error.retryable)
+        try await waitForSent(second, containing: "\"observe.subscribe\"")
+        await second.push(subscribed("s1", revision: 1, n: 2))
+        #expect(try await iterator.next() == .value(2, revision: 1))
+    }
+
+    @Test("A Mac that refuses the version and then cannot be asked is retried, not given up")
+    func refusalThenUnreachableIsRetried() async throws {
+        let refused = FakeLiveSocket()
+        await refused.refuseProtocol()
+        let second = await makeSocket()
+        let connection = makeConnection(FakeConnector([refused, second])) { _ in
+            throw TrailClientError(code: .daemonUnavailable, message: "restarting", retryable: true)
+        }
+        var iterator = connection.stream(probeTopic("probe")).makeAsyncIterator()
+        guard case let .stale(error)? = try await iterator.next() else {
+            Issue.record("Expected .stale after the refusal")
+            return
+        }
+        #expect(error.message == "restarting")
         try await waitForSent(second, containing: "\"observe.subscribe\"")
         await second.push(subscribed("s1", revision: 1, n: 2))
         #expect(try await iterator.next() == .value(2, revision: 1))

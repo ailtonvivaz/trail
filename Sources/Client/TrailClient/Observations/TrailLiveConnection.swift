@@ -269,7 +269,8 @@ actor TrailLiveConnection {
                 try await serve(opening, run: run)
             } catch {
                 guard run == runCounter, !Task.isCancelled else { return }
-                let mapped = Self.normalize(error)
+                let mapped = await afterRefusal(Self.normalize(error), on: endpoint)
+                guard run == runCounter, !Task.isCancelled else { return }
                 Self.logger.debug(
                     "Observation connection lost.",
                     [
@@ -278,9 +279,7 @@ actor TrailLiveConnection {
                         "subscriptions": .public(subscriptions.count),
                     ]
                 )
-                let speaksAnother = await speaksAnotherProtocol(after: mapped, on: endpoint)
-                guard run == runCounter, !Task.isCancelled else { return }
-                if Self.isFatal(mapped), !speaksAnother {
+                if Self.isFatal(mapped) {
                     await failAll(mapped)
                     return
                 }
@@ -307,14 +306,21 @@ actor TrailLiveConnection {
         }
     }
 
-    /// The other Mac was updated while this connection was down: the next attempt speaks its version.
-    private func speaksAnotherProtocol(after error: TrailClientError, on endpoint: DaemonEndpoint?) async -> Bool {
-        guard error.code == .protocolMismatch, let endpoint else { return false }
+    /// What a refused protocol means. The other Mac may have changed version while this connection
+    /// was up: then the refusal is one more lost connection, and the next attempt speaks the new
+    /// version. A Mac that cannot be asked right now fails with the reason it could not.
+    private func afterRefusal(_ error: TrailClientError, on endpoint: DaemonEndpoint?) async -> TrailClientError {
+        guard error.code == .protocolMismatch, let endpoint else { return error }
         do {
-            return try await renegotiate(endpoint)
+            guard try await renegotiate(endpoint) else { return error }
+            return TrailClientError(
+                code: .daemonUnavailable,
+                message: "The Mac changed its Trail version; reconnecting.",
+                retryable: true
+            )
         } catch {
             Self.logger.debug("The daemon's protocol could not be read again.", ["errorType": .type(of: error)])
-            return false
+            return Self.normalize(error)
         }
     }
 
