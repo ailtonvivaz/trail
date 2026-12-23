@@ -1,28 +1,41 @@
-name: Trail Remote TestFlight rehearsal
+name: Trail Remote TestFlight
 
-# Builds Trail Remote (the iPhone and iPad app) for TestFlight and stops there: nothing is uploaded
-# or sent to Apple, and no .ipa, archive, dSYM or profile leaves the runner. The work is in
-# scripts/remote_testflight.py, which also runs on a Mac.
+# Builds Trail Remote (the iPhone and iPad app) and, when asked, sends it to the TestFlight testers.
+# The work is in scripts/remote_testflight.py, which also runs on a Mac. No .ipa, archive, dSYM or
+# profile is uploaded as an artifact.
 #
-# Runs by hand only:
-#   signed = false   unsigned Release archive; no secrets, any branch.
-#   signed = true    archive signed for the App Store, .ipa exported and checked; default branch only.
+# Runs by hand only, in one of three modes:
+#   unsigned  Release archive without signing; no secrets, any branch.
+#   signed    archive signed for the App Store, .ipa exported and checked. Nothing is sent to Apple.
+#   upload    as signed, then the build goes to App Store Connect: processing, What to Test, the
+#             Alpha group and Beta App Review. Refused while another build is in review, or while
+#             the app carries sample or debug content. Running it again sends nothing twice.
 #
-# The signed job uses the `testflight` environment. Restrict it to the default branch and require a
-# reviewer (Settings > Environments) before adding its secrets. A branch can edit this file, so that
-# restriction, not the checks below, is what protects the secrets.
+# signed and upload run only from the default branch, in the `testflight` environment. Restrict it
+# to that branch and require a reviewer (Settings > Environments) before adding its secrets. A branch
+# can edit this file, so that restriction, not the checks below, is what protects the secrets.
 #   TESTFLIGHT_CERTIFICATE            Apple Distribution certificate with its key, .p12 in base64
 #   TESTFLIGHT_CERTIFICATE_PASSWORD   its password
 #   TESTFLIGHT_PROVISIONING_PROFILE   App Store provisioning profile of app.vivaz.Trail, in base64
+#   TESTFLIGHT_API_KEY                upload only: App Store Connect API key (.p8) in base64, with the
+#                                     App Manager role (adding external testers' builds and submitting
+#                                     for review need it)
+#   TESTFLIGHT_API_KEY_ID             its key id
+#   TESTFLIGHT_API_ISSUER             the issuer id
 
 on:
   workflow_dispatch:
     inputs:
-      signed:
-        description: "Sign and export the .ipa (default branch only). Off = unsigned archive."
+      mode:
+        description: "unsigned: archive only. signed: .ipa, not sent. upload: send to TestFlight Alpha."
+        required: true
+        default: unsigned
+        type: choice
+        options: [unsigned, signed, upload]
+      what_to_test:
+        description: "What to Test, shown to testers (upload only; this text is public)."
         required: false
-        default: false
-        type: boolean
+        type: string
 
 concurrency:
   group: remote-testflight-${{ github.ref }}
@@ -35,7 +48,7 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
-  # Refuses a wrong ref before anyone is asked to approve the signed job.
+  # Refuses a wrong ref or a missing note before anyone is asked to approve the signed job.
   preflight:
     name: Preflight
     runs-on: ubuntu-24.04
@@ -46,15 +59,22 @@ jobs:
           persist-credentials: false
 
       - name: Signing runs only from the default branch
-        if: inputs.signed
+        if: inputs.mode != 'unsigned'
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: python3 scripts/remote_testflight.py check-ref
 
+      - name: An upload needs What to Test
+        if: inputs.mode == 'upload'
+        env:
+          WHAT_TO_TEST: ${{ inputs.what_to_test }}
+        run: |
+          [[ -n "${WHAT_TO_TEST//[[:space:]]/}" ]] || { echo "Fill in what_to_test." >&2; exit 1; }
+
   unsigned:
     name: Unsigned archive
     needs: preflight
-    if: ${{ !inputs.signed }}
+    if: inputs.mode == 'unsigned'
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -64,18 +84,19 @@ jobs:
           persist-credentials: false
 
       - name: Install XcodeGen
-        run: python3 scripts/remote_testflight.py xcodegen --dest "$RUNNER_TEMP/xcodegen"
+        run: python3 scripts/remote_testflight.py tool xcodegen --dest "$RUNNER_TEMP/xcodegen"
 
       - name: Archive
-        run: python3 scripts/remote_testflight.py rehearse --work "$RUNNER_TEMP/remote"
+        run: python3 scripts/remote_testflight.py run --work "$RUNNER_TEMP/remote"
 
   signed:
-    name: Signed .ipa
+    name: ${{ inputs.mode == 'upload' && 'Send to TestFlight' || 'Signed .ipa' }}
     needs: preflight
-    if: ${{ inputs.signed && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: ${{ inputs.mode != 'unsigned' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: testflight
     runs-on: xcode-27
-    timeout-minutes: 60
+    # The build, then up to 40 minutes of App Store Connect processing.
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -83,14 +104,23 @@ jobs:
           persist-credentials: false
 
       - name: Install XcodeGen
-        run: python3 scripts/remote_testflight.py xcodegen --dest "$RUNNER_TEMP/xcodegen"
+        run: python3 scripts/remote_testflight.py tool xcodegen --dest "$RUNNER_TEMP/xcodegen"
 
-      - name: Archive, export and check
+      - name: Install asc
+        if: inputs.mode == 'upload'
+        run: python3 scripts/remote_testflight.py tool asc --dest "$RUNNER_TEMP/asc"
+
+      - name: Build, check and, in upload mode, send
         env:
+          MODE: ${{ inputs.mode }}
+          WHAT_TO_TEST: ${{ inputs.what_to_test }}
           TESTFLIGHT_CERTIFICATE: ${{ secrets.TESTFLIGHT_CERTIFICATE }}
           TESTFLIGHT_CERTIFICATE_PASSWORD: ${{ secrets.TESTFLIGHT_CERTIFICATE_PASSWORD }}
           TESTFLIGHT_PROVISIONING_PROFILE: ${{ secrets.TESTFLIGHT_PROVISIONING_PROFILE }}
-        run: python3 scripts/remote_testflight.py rehearse --signed --work "$RUNNER_TEMP/remote"
+          TESTFLIGHT_API_KEY: ${{ inputs.mode == 'upload' && secrets.TESTFLIGHT_API_KEY || '' }}
+          TESTFLIGHT_API_KEY_ID: ${{ inputs.mode == 'upload' && secrets.TESTFLIGHT_API_KEY_ID || '' }}
+          TESTFLIGHT_API_ISSUER: ${{ inputs.mode == 'upload' && secrets.TESTFLIGHT_API_ISSUER || '' }}
+        run: python3 scripts/remote_testflight.py run --mode "$MODE" --work "$RUNNER_TEMP/remote"
 
       - name: Clean up the credentials
         if: always()

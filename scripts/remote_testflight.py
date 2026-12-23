@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Archive Trail Remote for TestFlight and, when signed, export and check the .ipa.
+"""Build Trail Remote for TestFlight and, when asked, send it to the testers.
 
-Nothing here talks to App Store Connect: the .ipa stays on the machine that built it.
+  remote_testflight.py run [--mode unsigned|signed|upload] [--work DIR] [--jobs N]
+  remote_testflight.py cleanup --work DIR              remove the keychain and profile a run added
+  remote_testflight.py check-ref                       signing runs only from the default branch
+  remote_testflight.py tool xcodegen|asc --dest DIR    download a pinned tool
 
-  remote_testflight.py rehearse [--signed] [--work DIR] [--jobs N]   build (and, signed, export and check)
-  remote_testflight.py cleanup --work DIR                  remove the keychain and profile it added
-  remote_testflight.py check-ref                           signing runs only from the default branch
-  remote_testflight.py xcodegen --dest DIR                 download the pinned XcodeGen
+  unsigned  Release archive without signing.
+  signed    archive signed for the App Store, .ipa exported and checked. Nothing is sent.
+  upload    as signed, then the .ipa goes to App Store Connect: processing, What to Test, the
+            external group and Beta App Review (remote_testflight_store.py).
 
 The version comes from /VERSION. The build number is the number of commits in HEAD: it needs no
 Apple access, is the same on a Mac and on a runner, and grows with every merge into the default
 branch.
 
-A signed run reads the App Store provisioning profile from TESTFLIGHT_PROVISIONING_PROFILE (base64)
-and takes the team from it. In GitHub Actions it also reads TESTFLIGHT_CERTIFICATE (an Apple
-Distribution .p12, base64) and TESTFLIGHT_CERTIFICATE_PASSWORD; on a Mac without them the
-distribution identity already in the keychain signs. No certificate or profile is created,
+signed and upload read the App Store provisioning profile from TESTFLIGHT_PROVISIONING_PROFILE
+(base64) and take the team from it. In GitHub Actions they also read TESTFLIGHT_CERTIFICATE (an
+Apple Distribution .p12, base64) and TESTFLIGHT_CERTIFICATE_PASSWORD; on a Mac without them the
+distribution identity already in the keychain signs. upload also needs an App Store Connect API
+key with the App Manager role (TESTFLIGHT_API_KEY, the .p8 in base64, TESTFLIGHT_API_KEY_ID and
+TESTFLIGHT_API_ISSUER) and the tester notes in WHAT_TO_TEST. No certificate or profile is created,
 downloaded or deleted at Apple.
 """
 
@@ -36,6 +41,8 @@ import tempfile
 import urllib.request
 import zipfile
 
+from remote_testflight_store import AppStore, Failure, release_leftovers
+
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE_ID = "app.vivaz.Trail"
 SCHEME = "TrailRemote"
@@ -44,17 +51,21 @@ ENTITLEMENTS = ROOT / "Apps/TrailRemote/Entitlements/TrailRemote.entitlements"
 IDENTITY = "Apple Distribution"
 PROFILE_SECRET = "TESTFLIGHT_PROVISIONING_PROFILE"
 CERTIFICATE_SECRETS = ("TESTFLIGHT_CERTIFICATE", "TESTFLIGHT_CERTIFICATE_PASSWORD")
+API_SECRETS = ("TESTFLIGHT_API_KEY", "TESTFLIGHT_API_KEY_ID", "TESTFLIGHT_API_ISSUER")
 SECRET_PREFIX = "TESTFLIGHT_"
-XCODEGEN_URL = "https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip"
-XCODEGEN_SHA256 = "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef"
+MODES = ("unsigned", "signed", "upload")
+# Pinned tools: (download, SHA-256).
+TOOLS = {
+    "xcodegen": ("https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip",
+                 "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef"),
+    "asc": ("https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.17.0/asc_7.17.0_macOS_arm64",
+            "d4b1339903739da1c4142de8306e9c70b078b94e406124ae454eb5cdae5ffcf3"),
+}
 
 
-class Failure(Exception):
-    """A message that is safe to print in a public log."""
-
-
-def missing_secrets(environment, in_actions):
-    required = (PROFILE_SECRET, *(CERTIFICATE_SECRETS if in_actions else ()))
+def missing_secrets(environment, in_actions, upload=False):
+    required = (PROFILE_SECRET, *(CERTIFICATE_SECRETS if in_actions else ()),
+                *((*API_SECRETS, "WHAT_TO_TEST") if upload else ()))
     return [name for name in required if not environment.get(name, "").strip()]
 
 
@@ -109,11 +120,12 @@ def redact(text, values):
         text = text.replace(value, "***")
     text = re.sub(r"(Apple|iPhone) (Distribution|Development):[^\"'\n]*", r"\1 \2: ***", text)
     text = re.sub(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|\b[0-9A-F]{40}\b", "***", text)
+    text = re.sub(r"\b[0-9]{9,12}\b", "***", text)
     # A team id: ten capitals and digits, with at least one of each.
     return re.sub(r"\b(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{10}\b", "***", text)
 
 
-class Rehearsal:
+class Run:
     def __init__(self, work, environment, jobs=None):
         self.work = work
         self.jobs = jobs
@@ -156,6 +168,29 @@ class Rehearsal:
             print(redact("\n".join((errors or lines)[-40:]), self.private), file=sys.stderr)
             where = "" if self.in_actions else f" Full log: {log}"
             raise Failure(f"{what} failed with status {status}.{where}")
+
+    def app_store(self, read_only):
+        key, key_id, issuer = (self.environment[name].strip() for name in API_SECRETS)
+        environment = {**self.child_environment, "ASC_PRIVATE_KEY_B64": key, "ASC_KEY_ID": key_id,
+                       "ASC_ISSUER_ID": issuer, "ASC_BYPASS_KEYCHAIN": "1", "ASC_TELEMETRY_DISABLED": "1",
+                       "ASC_CONFIG_PATH": str(self.work / "asc-config.json")}
+        self.private.extend((key, key_id, issuer))
+        if read_only:
+            environment["ASC_READ_ONLY"] = "1"
+
+        def call(arguments):
+            what = "asc " + " ".join(part for part in arguments[:3] if not str(part).startswith("-"))
+            result = subprocess.run(["asc", *(str(part) for part in arguments), "--output", "json"],
+                                    cwd=self.work, env=environment, capture_output=True)
+            if result.returncode != 0:
+                detail = redact(result.stderr.decode(errors="replace"), self.private).strip()[-2000:]
+                raise Failure(f"{what} failed with status {result.returncode}.\n{detail}")
+            try:
+                return json.loads(result.stdout or b"null")
+            except ValueError:
+                raise Failure(f"{what} did not answer with JSON.") from None
+
+        return AppStore(call, self.mask, BUNDLE_ID)
 
     def remember(self, **entries):
         state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
@@ -318,17 +353,25 @@ class Rehearsal:
                             ["security", "cms", "-D", "-i", app / "embedded.mobileprovision"]).stdout
         now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         check_profile(plistlib.loads(embedded), now)
+        return release_leftovers(app)
 
-    def rehearse(self, signed):
+    def run_mode(self, mode):
+        signed, upload = mode != "unsigned", mode == "upload"
         if signed:
-            missing = missing_secrets(self.environment, self.in_actions)
+            missing = missing_secrets(self.environment, self.in_actions, upload)
             if missing:
-                raise Failure("Missing secrets: " + ", ".join(missing) + ".")
+                raise Failure("Missing secrets or notes: " + ", ".join(missing) + ".")
         version, build = self.version_and_build()
-        print(f"Trail Remote {version} ({build}), {'signed' if signed else 'unsigned'}", flush=True)
+        print(f"Trail Remote {version} ({build}), {mode}", flush=True)
+        if upload:
+            # Before the long build: what App Store Connect would refuse anyway.
+            store = self.app_store(read_only=True)
+            store.find()
+            store.refuse_if_another_in_review(version, build)
         self.generate_project()
         if not signed:
-            self.archive(version, build, None)
+            archive = self.archive(version, build, None)
+            report_leftovers(release_leftovers(next((archive / "Products/Applications").glob("*.app"))))
             print("Unsigned Release archive: bundle id, version and build are as expected.")
             return
         if not self.cleanup():
@@ -338,25 +381,45 @@ class Rehearsal:
             team, profile = self.install_profile()
             archive = self.archive(version, build, (team, profile))
             ipa = self.export(archive, team, profile)
-            self.verify(ipa, version, build, team)
-            print("Signed .ipa: bundle id, version, build, distribution signature and entitlements are as expected.")
+            leftovers = self.verify(ipa, version, build, team)
+        finally:
+            # The signing material is not needed to send the .ipa.
+            self.cleanup()
+        print("Signed .ipa: bundle id, version, build, distribution signature and entitlements are as expected.")
+        report_leftovers(leftovers)
+        if not upload:
             if not self.in_actions:
                 print(f".ipa: {ipa}")
-        finally:
-            self.cleanup()
+            return
+        if leftovers:
+            raise Failure("The app still carries sample or debug content. Nothing was sent.")
+        store = self.app_store(read_only=False)
+        store.find()
+        store.send(ipa, version, build, self.environment["WHAT_TO_TEST"].strip())
 
 
-def install_xcodegen(destination):
+def report_leftovers(leftovers):
+    if leftovers:
+        print("Sample or debug content in the app, which `upload` refuses:\n  " + "\n  ".join(leftovers[:20]))
+
+
+def install_tool(name, destination):
+    """Downloads a pinned tool and returns the folder that holds its binary."""
+    url, sha256 = TOOLS[name]
     destination.mkdir(parents=True, exist_ok=True)
-    package = destination / "xcodegen.zip"
-    with urllib.request.urlopen(XCODEGEN_URL, timeout=120) as response:
+    with urllib.request.urlopen(url, timeout=120) as response:
         data = response.read()
-    if hashlib.sha256(data).hexdigest() != XCODEGEN_SHA256:
-        raise Failure("The XcodeGen download does not match its pinned SHA-256.")
-    package.write_bytes(data)
-    with zipfile.ZipFile(package) as archive:
-        archive.extractall(destination)
-    binary = destination / "xcodegen/bin/xcodegen"
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise Failure(f"The {name} download does not match its pinned SHA-256.")
+    if url.endswith(".zip"):
+        package = destination / f"{name}.zip"
+        package.write_bytes(data)
+        with zipfile.ZipFile(package) as archive:
+            archive.extractall(destination)
+        binary = destination / "xcodegen/bin/xcodegen"
+    else:
+        binary = destination / name
+        binary.write_bytes(data)
     binary.chmod(0o755)
     return binary.parent
 
@@ -364,21 +427,22 @@ def install_xcodegen(destination):
 def main(arguments):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    rehearse = commands.add_parser("rehearse")
-    rehearse.add_argument("--signed", action="store_true")
-    rehearse.add_argument("--work", type=Path)
-    rehearse.add_argument("--jobs", type=int, help="limit parallel build tasks")
+    run = commands.add_parser("run")
+    run.add_argument("--mode", choices=MODES, default="unsigned")
+    run.add_argument("--work", type=Path)
+    run.add_argument("--jobs", type=int, help="limit parallel build tasks")
     cleanup = commands.add_parser("cleanup")
     cleanup.add_argument("--work", type=Path, required=True)
     commands.add_parser("check-ref")
-    xcodegen = commands.add_parser("xcodegen")
-    xcodegen.add_argument("--dest", type=Path, required=True)
+    tool = commands.add_parser("tool")
+    tool.add_argument("name", choices=sorted(TOOLS))
+    tool.add_argument("--dest", type=Path, required=True)
     options = parser.parse_args(arguments)
 
     if options.command == "check-ref":
         check_ref(os.environ.get("GITHUB_REF", ""), os.environ.get("DEFAULT_BRANCH", ""))
-    elif options.command == "xcodegen":
-        folder = install_xcodegen(options.dest.resolve())
+    elif options.command == "tool":
+        folder = install_tool(options.name, options.dest.resolve())
         if "GITHUB_PATH" in os.environ:
             with open(os.environ["GITHUB_PATH"], "a") as path_file:
                 path_file.write(f"{folder}\n")
@@ -387,13 +451,13 @@ def main(arguments):
     else:
         work = (options.work or Path(tempfile.mkdtemp(prefix="trail-remote-"))).resolve()
         work.mkdir(parents=True, exist_ok=True)
-        rehearsal = Rehearsal(work, os.environ, getattr(options, "jobs", None))
+        runner = Run(work, os.environ, getattr(options, "jobs", None))
         if options.command == "cleanup":
-            if not rehearsal.cleanup():
+            if not runner.cleanup():
                 raise Failure("Cleanup is incomplete.")
         else:
             print(f"Work folder: {work}", flush=True)
-            rehearsal.rehearse(options.signed)
+            runner.run_mode(options.mode)
 
 
 if __name__ == "__main__":
