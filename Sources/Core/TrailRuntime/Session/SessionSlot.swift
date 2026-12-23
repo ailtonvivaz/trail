@@ -74,8 +74,8 @@ actor SessionSlot {
         var longOperations: [String: LongOperationRecord]
         var idleSince: UInt64?
         var health: SessionHealth
-        /// Effects the person confirmed in this Session; gone with the Session, never persisted.
-        var confirmedEffects: Set<ConfirmableEffect> = []
+        /// What the person confirmed in this Session; gone with the Session, never persisted.
+        var confirmedEffects: Set<ConfirmedEffect> = []
     }
 
     private struct RetirementContext: Sendable {
@@ -359,15 +359,7 @@ actor SessionSlot {
         lease: LeaseIdentity
     ) throws {
         try validate(lease: lease)
-        if request.scope == .session, ready?.confirmedEffects.contains(request.effect) == true {
-            return
-        }
-        guard confirmed else {
-            throw TrailError.confirmationRequired(request)
-        }
-        if request.scope == .session {
-            ready?.confirmedEffects.insert(request.effect)
-        }
+        try requireConfirmation(request, confirmed: confirmed)
     }
 
     /// The view of this Session a connection of generation `token` gets (`SessionContextBindingConnection`).
@@ -402,14 +394,20 @@ actor SessionSlot {
         token: GenerationToken
     ) throws {
         guard phase == .ready, ready?.token == token else { throw staleSessionError() }
-        if request.scope == .session, ready?.confirmedEffects.contains(request.effect) == true { return }
+        try requireConfirmation(request, confirmed: confirmed)
+    }
+
+    /// The memory both variants share; each checked its own caller first.
+    private func requireConfirmation(_ request: ConfirmationRequest, confirmed: Bool) throws {
+        let effect = ConfirmedEffect(request)
+        if request.scope == .session, ready?.confirmedEffects.contains(effect) == true { return }
         guard confirmed else { throw TrailError.confirmationRequired(request) }
-        if request.scope == .session { ready?.confirmedEffects.insert(request.effect) }
+        if request.scope == .session { ready?.confirmedEffects.insert(effect) }
     }
 
     func confirmedEffects(lease: LeaseIdentity) -> Set<ConfirmableEffect> {
         guard (try? validate(lease: lease)) != nil else { return [] }
-        return ready?.confirmedEffects ?? []
+        return Set((ready?.confirmedEffects ?? []).map(\.effect))
     }
 
     /// Writes the original BEFORE the change; the write error aborts the change.

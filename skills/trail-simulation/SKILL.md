@@ -5,9 +5,9 @@ description: Simulate location, trips, biometrics, permissions, network conditio
 
 # Test one condition at a time
 
-Pin the device from `trail devices list` and check app focus. Read `trail tools --json` or `list_capabilities` for that device and operation. Check diagnostics even when available. MCP publication is separate. Ask before enabling `device`, `location-camera` or `network` and before sensitive changes.
+Pin the device from `trail devices list` and check app focus. Read `trail tools --json` or `list_capabilities` for that device and operation. Check diagnostics even when available. The MCP tools are in the `device`, `location-camera` and `network` toolsets. Turn on the one you need with `set_toolsets`, without asking.
 
-Record the prior state, who owns it and how to undo the change. If restoration is uncertain, explain the risk and get approval for a disposable target or stop. Verify both provider state and an app-visible result. On success, failure or interruption restore only your own change if the prior state is known, the current state is still yours and the provider supports it. Verify again and report any residue.
+Record the prior state, who owns it and how to undo the change. If restoration is uncertain, prefer a simulator or an emulator and report what stayed changed. Verify both provider state and an app-visible result. On success, failure or interruption restore only your own change if the prior state is known, the current state is still yours and the provider supports it. Verify again and report any residue.
 
 Read only the relevant setup and cleanup instructions.
 

@@ -15,19 +15,19 @@ public struct SoundOutputDevice: Codable, Sendable, Hashable {
     }
 }
 
-/// What the person chose for one device. It outlives the daemon, and an agent never changes it.
+/// What was chosen for one device, by a person or an agent. It outlives the daemon.
 public struct SoundOutputPreference: Codable, Sendable, Hashable {
     /// Asks for silence until an output is chosen or the sound is turned on again.
     public static let none = "none"
     /// Plays on the Mac's current output.
     public static let system = "system"
 
-    /// `system` or the ID of one of the Mac's outputs. nil until the person chooses: Trail leaves the
+    /// `system` or the ID of one of the Mac's outputs. nil until one is chosen: Trail leaves the
     /// device's own route as it is.
     public var output: String?
     /// What the chosen output is called, to name it while it is away. nil when `output` names none.
     public var outputName: String?
-    /// The person turned the sound off. `output` is what turning it back on returns to.
+    /// The sound is turned off. `output` is what turning it back on returns to.
     public var muted: Bool
     /// Silent while an agent uses the device, whatever the output.
     public var muteForAgents: Bool
@@ -139,10 +139,4 @@ public struct SoundOutputState: Sendable, Hashable {
         self.outputs = outputs
         self.defaultOutput = defaultOutput
     }
-}
-
-/// Who asks for a change. An agent's lasts while it uses the device and never touches the person's choice.
-public enum SoundOutputRequester: Sendable, Hashable {
-    case person
-    case agent
 }

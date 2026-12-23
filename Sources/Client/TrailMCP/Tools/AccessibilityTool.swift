@@ -31,7 +31,7 @@ enum AccessibilityTool {
                 .mutating(
                     name: "set_accessibility_settings",
                     title: "Set Accessibility Settings",
-                    description: "Changes accessibility settings on one device. operation apply_setting sets key to a value from the steps get_accessibility_settings lists; restore_settings writes back settings read earlier. Ask the person first: the device's setting changes.",
+                    description: "Changes accessibility settings on one device. operation apply_setting sets key to a value from the steps get_accessibility_settings lists; restore_settings writes back settings read earlier.",
                     operations: ["apply_setting", "restore_settings"],
                     destructive: true,
                     idempotent: false,

@@ -55,7 +55,7 @@ Protocol:
 - platform without a toolchain: `notConfigured` in `AdapterHealth`/`HostReadinessStatus`,
   `HostReadinessResponse.configurationRequired` and `DeviceListResponse.notConfigured`;
 - `/v0/device-sound-outputs` (read) and `/v0/device-sound-output-changes`: where a simulator or emulator plays on
-  the Mac. The output is the person's choice; an agent only mutes or unmutes, for as long as it uses the device;
+  the Mac. Any client chooses the output and whether agents are heard; muting during an agent's use lasts as long as that use;
 - `/v0/device-folds` (fold read) and `/v0/device-fold-changes` (explicit change of
   posture, pose or angle, never implicit): the state carries `pose` and `orientation`, the request
   accepts `pose`, `unfolded` = 180°, and a wait that does not arrive fails with `timeout`;
@@ -361,9 +361,10 @@ Protocol:
   `platformSetup` of `/v0/observations` (value = `PlatformSetupResponse`), with no polling.
 - the MCP toolsets: `GET /v0/toolsets` (`getToolsets`) and `PUT /v0/toolsets` (`setToolsets`, whole set
   in `enabled`; `basic` is always included; unknown id = 400). A single document in the daemon (`toolsets.json` in the data
-  folder) for Desktop (Settings › Agents), CLI (`trail integrations toolsets`) and MCP (`list_toolsets`/
-  `set_toolsets`); each change goes out on the global `toolsets` topic of `/v0/observations`, which the MCP server follows
-  to send `notifications/tools/list_changed`.
+  folder) for Desktop (Settings › Agents), CLI (`trail integrations toolsets`) and MCP (`list_toolsets`, and
+  `set_toolsets` with `save`); each change goes out on the global `toolsets` topic of `/v0/observations`, which the MCP
+  server follows to send `notifications/tools/list_changed`. An MCP session starts with this document and can turn
+  toolsets on or off for itself, which never reaches the daemon.
 - `RegionalCapabilities.readOnlyFields` (`RegionalField[]`): fields the device shows and Trail does not
   change. A physical iPhone declares `[timeZone]` (iOS 27 accepts the `TimeZone` write over lockdown and ignores it in
   every case) and `supported.timeZones` no longer exists on it. `regional set --time-zone` and `regional auto

@@ -1,4 +1,5 @@
 import Foundation
+import Logging
 import MCP
 import Testing
 import TrailLogging
@@ -77,6 +78,100 @@ struct TrailMCPHumanInputTests {
             #expect(await recorder.deleted == [["cap-1"]])
         }
     }
+
+    @Test("Opening this Mac to another device needs the person's yes; what a test hears does not")
+    func opensThisMac() {
+        let gated: [(String, [String: Value])] = [
+            ("set_network_sharing", ["operation": "enable"]),
+            ("set_network_sharing", ["operation": "add_domain", "domain": "example.com"]),
+            ("invite_network_sharing_device", [:]),
+        ]
+        for (tool, arguments) in gated {
+            #expect(TrailMCPHumanInput.requiresConfirmation(toolName: tool, arguments: arguments), "\(tool)")
+        }
+        let free: [(String, [String: Value])] = [
+            ("set_network_sharing", ["operation": "remove_domain", "domain": "example.com"]),
+            ("set_network_sharing", ["operation": "remove_device", "sharingDeviceId": "share-1"]),
+            ("set_microphone", ["source": "host"]),
+        ]
+        for (tool, arguments) in free {
+            #expect(!TrailMCPHumanInput.requiresConfirmation(toolName: tool, arguments: arguments), "\(tool)")
+        }
+    }
+
+    @Test("Allowing a waiting device names it, with the call's code and never the daemon's")
+    func allowNamesTheDevice() async throws {
+        try await withServer(recorder: Recorder(), elicitation: nil) { client in
+            let refused = try await call(
+                client, "pair_remote_client", ["operation": "allow", "requestId": "r1", "code": "123456"]
+            )
+            #expect(refused.isError == true)
+            for told in ["calls itself", "AdaPhone", "iPhone18,1", "from 192.0.2.30", "code 123456"] {
+                #expect(text(refused).contains(told), "\(told)")
+            }
+            #expect(!text(refused).contains("654321"))
+
+            let unknown = try await call(
+                client, "pair_remote_client", ["operation": "allow", "requestId": "r9", "code": "123456"]
+            )
+            #expect(text(unknown).contains("Let the device of request r9"))
+        }
+    }
+
+    @Test("Sharing the network names the domains that open: the call's own, or the ones saved")
+    func sharingNamesTheDomains() async throws {
+        let saved = "open intranet.example.com, *.dev.example.com through this Mac's network and VPN"
+        let calls: [(tool: String, arguments: [String: Value], opens: String)] = [
+            ("set_network_sharing", ["operation": "enable"], saved),
+            ("invite_network_sharing_device", [:], saved),
+            (
+                "set_network_sharing", ["operation": "add_domain", "domain": "new.example.com"],
+                "open new.example.com through this Mac's network and VPN"
+            ),
+        ]
+        try await withServer(recorder: Recorder(), elicitation: nil) { client in
+            for (tool, arguments, opens) in calls {
+                let refused = try await call(client, tool, arguments)
+                #expect(refused.isError == true)
+                #expect(text(refused).contains(opens), "\(tool) \(arguments)")
+            }
+        }
+    }
+
+    @Test("A device's own text is one short line without hidden or reordering characters")
+    func deviceTextIsPlain() {
+        #expect(TrailMCPHumanInput.toldByDevice("A\u{202E}d\u{061C}a\n\"\u{FEFF}") == "Ada")
+        #expect(TrailMCPHumanInput.toldByDevice(String(repeating: "a", count: 80)).count == 64)
+    }
+
+    private static let networkWithSavedDomains = TrailNetworkSharingStatus(
+        enabled: false, listening: false, port: 7412, addresses: [],
+        domains: ["intranet.example.com", "*.dev.example.com"], devices: []
+    )
+
+    private static let remoteAccessWithAWaitingDevice = TrailRemoteAccessStatus(
+        enabled: true,
+        listening: true,
+        port: 7411,
+        addresses: ["192.0.2.20"],
+        daemonID: "d1",
+        fingerprint: "ab",
+        pairingSession: nil,
+        pendingRequests: [
+            TrailRemotePairingRequest(
+                requestID: "r1",
+                deviceName: "Ada\u{202E}\"\nPhone",
+                deviceModel: "iPhone18,1",
+                confirmationCode: "654321",
+                requestedAt: Date(timeIntervalSince1970: 1_800_000_000),
+                kind: .nearby,
+                origin: "192.0.2.30"
+            ),
+        ],
+        clients: [],
+        recentDirectPairings: [],
+        nearbyPairing: TrailRemoteNearbyPairingState(accepting: true, approverPresent: true)
+    )
 
     @Test("forget_device is destructive and forgets nothing until confirm: true")
     func deviceForgetNeedsConfirmation() async throws {
@@ -295,9 +390,110 @@ struct TrailMCPHumanInputTests {
         }
     }
 
+    // MARK: Nobody there to answer
+
+    @Test("a question nobody answers runs nothing and sends the agent on; confirm: true still runs it later")
+    func unansweredConfirmation() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, nobodyAnswers: true, elicitation: nil) { client in
+            let unanswered = try await errorPayload(
+                call(client, "delete_capture", ["captureIds": .array(["cap-1"])])
+            )
+            #expect(unanswered.code == "confirmation_unanswered")
+            #expect(unanswered.message.contains("Go on with what does not need it"))
+            #expect(await recorder.deleted.isEmpty)
+
+            let done = try await call(
+                client,
+                "delete_capture",
+                ["captureIds": .array(["cap-1"]), "confirm": true]
+            )
+            #expect(done.isError != true)
+            #expect(await recorder.deleted == [["cap-1"]])
+        }
+    }
+
+    @Test(
+        "closing the question without choosing is no answer; declining it is a no",
+        arguments: [(.cancel, "confirmation_unanswered"), (.decline, "confirmation_declined")]
+            as [(CreateElicitation.Result.Action, String)]
+    )
+    func closedQuestion(action: CreateElicitation.Result.Action, code: String) async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, elicitation: { _ in .init(action: action) }) { client in
+            let refused = try await errorPayload(
+                call(client, "delete_capture", ["captureIds": .array(["cap-1"])])
+            )
+            #expect(refused.code == code)
+            #expect(await recorder.deleted.isEmpty)
+        }
+    }
+
+    @Test("the daemon's question, when nobody answers, runs nothing either")
+    func unansweredDaemonConfirmation() async throws {
+        let recorder = Recorder()
+        try await withServer(
+            recorder: recorder, daemonAsksConfirmation: true, nobodyAnswers: true, elicitation: nil
+        ) { client in
+            let refused = try await errorPayload(call(client, "set_clipboard", Self.clipboardWrite))
+            #expect(refused.code == "confirmation_unanswered")
+            // The daemon's sentence keeps a single period inside the text around it.
+            #expect(refused.message.hasPrefix(
+                "The user did not answer: Writes the device clipboard. Nothing was changed."
+            ))
+            #expect(await recorder.writes == [false])
+        }
+    }
+
+    @Test("when nobody chooses the device, the agent reads how to name one")
+    func unansweredDeviceChoice() async throws {
+        let recorder = Recorder()
+        try await withServer(
+            recorder: recorder, devices: ["ios:one", "ios:two"], nobodyAnswers: true, elicitation: nil
+        ) { client in
+            let result = try await call(
+                client,
+                "wait_for_settled",
+                ["applicationId": .string("com.example")]
+            )
+            #expect(result.isError == true)
+            #expect(text(result).contains("list_devices"))
+            #expect(await recorder.waitedOn == ["@started"])
+        }
+    }
+
+    @Test("every question says how long it waits")
+    func limitNote() {
+        #expect(TrailMCPHumanInput.limitNote == "Without an answer in 2 minutes, nothing runs.")
+    }
+
+    // MARK: What the daemon asks
+
     private static let daemonSummary = "Writes the device clipboard."
 
     private static let locationSummary = "Simulates the device location."
+
+    private static let erasureSummary = "Erases the data of com.example.app on this device."
+
+    @Test("erasing app data asks nothing on a simulator and once, in the daemon's words, on a physical device")
+    func eraseAppConfirmation() async throws {
+        for physical in [false, true] {
+            let recorder = Recorder()
+            try await withServer(recorder: recorder, daemonAsksConfirmation: physical, elicitation: { parameters in
+                if case let .form(form) = parameters { await recorder.ask(form.message) }
+                return .init(action: .accept, content: ["confirm": .bool(true)])
+            }) { client in
+                let result = try await call(
+                    client,
+                    "erase_app",
+                    ["operation": "clear_data", "applicationId": "com.example.app"]
+                )
+                #expect(result.isError != true)
+                #expect(await recorder.questions == (physical ? [Self.erasureSummary] : []))
+                #expect(await recorder.writes == (physical ? [false, true] : [false]))
+            }
+        }
+    }
 
     private static let clipboardWrite: [String: Value] = [
         "operation": .string("write"),
@@ -424,11 +620,14 @@ struct TrailMCPHumanInputTests {
         recorder: Recorder,
         devices: [String] = ["ios:one"],
         daemonAsksConfirmation: Bool = false,
+        nobodyAnswers: Bool = false,
         elicitation: (@Sendable (CreateElicitation.Parameters) async throws -> CreateElicitation.Result)?,
         operation: (Client) async throws -> Void
     ) async throws {
         var handlers = FakeTrailMCPClient.Handlers()
         let metadata = Self.metadata
+        handlers.remoteAccess = { _ in Self.remoteAccessWithAWaitingDevice }
+        handlers.networkSharing = { Self.networkWithSavedDomains }
         handlers.validateScenario = { _, _ in
             try JSONDecoder().decode(TrailScenarioValidation.self, from: Data(#"""
             {"valid":true,"diagnostics":[],"summary":{"name":"Example","app":"com.example.app","steps":1,"variables":[]}}
@@ -500,17 +699,7 @@ struct TrailMCPHumanInputTests {
                 confirmed: TrailCallConfirmation.isConfirmed,
                 asks: daemonAsksConfirmation
             )
-            if refused {
-                throw TrailClientError(
-                    code: .confirmationRequired,
-                    message: "Confirmation is required.",
-                    details: [
-                        .init(key: "effect", value: "clipboard.write"),
-                        .init(key: "scope", value: "session"),
-                        .init(key: "summary", value: Self.daemonSummary),
-                    ]
-                )
-            }
+            if refused { throw Self.refusal(effect: "clipboard.write", summary: Self.daemonSummary) }
             return ClipboardWriteResult(
                 deviceID: "@started",
                 sessionID: "session-human",
@@ -524,23 +713,30 @@ struct TrailMCPHumanInputTests {
                 confirmed: TrailCallConfirmation.isConfirmed,
                 asks: daemonAsksConfirmation
             )
-            if refused {
-                throw TrailClientError(
-                    code: .confirmationRequired,
-                    message: "Confirmation is required.",
-                    details: [
-                        .init(key: "effect", value: "location.simulate"),
-                        .init(key: "scope", value: "session"),
-                        .init(key: "summary", value: Self.locationSummary),
-                    ]
-                )
-            }
+            if refused { throw Self.refusal(effect: "location.simulate", summary: Self.locationSummary) }
             return LocationMutationResult(
                 deviceID: deviceID,
                 sessionID: "session-human",
                 generation: 1,
                 mutation: .set,
                 coordinates: try LocationCoordinates(latitude: latitude, longitude: longitude),
+                metadata: metadata
+            )
+        }
+        handlers.applicationOperation = { deviceID, operation in
+            let refused = await recorder.write(
+                confirmed: TrailCallConfirmation.isConfirmed,
+                asks: daemonAsksConfirmation
+            )
+            if refused { throw Self.refusal(effect: "app.reset", summary: Self.erasureSummary) }
+            return ApplicationOperationReceipt(
+                operation: operation,
+                deviceID: deviceID,
+                applicationID: "com.example.app",
+                selectedApplicationID: nil,
+                sessionID: "session-human",
+                generation: 1,
+                sequence: 1,
                 metadata: metadata
             )
         }
@@ -553,19 +749,26 @@ struct TrailMCPHumanInputTests {
         }
 
         let transports = await InMemoryTransport.createConnectedPair()
-        let server = TrailMCPServer(client: FakeTrailMCPClient(handlers: handlers), environmentDeviceID: nil)
+        let server = TrailMCPServer(
+            client: FakeTrailMCPClient(handlers: handlers),
+            environmentDeviceID: nil,
+            questionLimit: nobodyAnswers ? .zero : TrailMCPServer.defaultQuestionLimit
+        )
         let client = Client(
             name: "trail-human-tests",
             version: "test",
-            capabilities: .init(elicitation: elicitation == nil ? nil : .init()),
+            capabilities: .init(elicitation: elicitation != nil || nobodyAnswers ? .init() : nil),
             configuration: .strict
         )
+        let transport: any Transport = nobodyAnswers
+            ? UnseenQuestionsTransport(transports.client)
+            : transports.client
         if let elicitation {
             await client.withMethodHandler(CreateElicitation.self, handler: elicitation)
         }
         try await server.start(transport: transports.server)
         do {
-            _ = try await client.connect(transport: transports.client)
+            _ = try await client.connect(transport: transport)
             try await operation(client)
         } catch {
             await client.disconnect()
@@ -574,6 +777,19 @@ struct TrailMCPHumanInputTests {
         }
         await client.disconnect()
         await server.stop()
+    }
+
+    /// The daemon's answer to an effect it asks the person for, once per Session.
+    private static func refusal(effect: String, summary: String) -> TrailClientError {
+        TrailClientError(
+            code: .confirmationRequired,
+            message: "Confirmation is required.",
+            details: [
+                .init(key: "effect", value: effect),
+                .init(key: "scope", value: "session"),
+                .init(key: "summary", value: summary),
+            ]
+        )
     }
 
     private func call(_ client: Client, _ name: String, _ arguments: [String: Value]) async throws -> CallTool.Result {
@@ -588,5 +804,40 @@ struct TrailMCPHumanInputTests {
             if case let .text(text, _, _) = content { return text }
             return nil
         }.joined(separator: "\n")
+    }
+}
+
+/// The transport of a client whose person is away: questions arrive and nobody sees them. The SDK's client
+/// answers a question inside its reading loop, so a handler that waited would hold the call's reply too.
+private actor UnseenQuestionsTransport: Transport {
+    nonisolated let logger: Logging.Logger
+    private let base: InMemoryTransport
+
+    init(_ base: InMemoryTransport) {
+        self.base = base
+        logger = base.logger
+    }
+
+    func connect() async throws { try await base.connect() }
+
+    func disconnect() async { await base.disconnect() }
+
+    func send(_ data: Data) async throws { try await base.send(data) }
+
+    func receive() -> AsyncThrowingStream<Data, any Error> {
+        let (messages, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let question = Data(CreateElicitation.name.utf8)
+        let base = self.base
+        Task {
+            do {
+                for try await data in await base.receive() where data.range(of: question) == nil {
+                    continuation.yield(data)
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        return messages
     }
 }

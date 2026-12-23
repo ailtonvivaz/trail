@@ -2020,10 +2020,10 @@ paths:
     post:
       operationId: setSoundOutput
       description: >-
-        Changes a device's sound output: exactly one of `output`, `muted` and `muteForAgents`. `output` and
-        `muteForAgents` are the person's choices and outlive the daemon; an agent's request for them is forbidden.
-        `muted` while an agent uses a device that agents mute lasts until that agent finishes; otherwise it is the person's choice, and an
-        agent's request to override it is forbidden. Recordings keep the sound in every case.
+        Changes a device's sound output: exactly one of `output`, `muted` and `muteForAgents`, from any client.
+        `output` and `muteForAgents` stay with the device and outlive the daemon. `muted` while an agent uses a
+        device that agents mute lasts until that agent finishes; otherwise it stays with the device. Recordings
+        keep the sound in every case.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -4398,7 +4398,7 @@ paths:
     post:
       operationId: decideRemotePairing
       description: >-
-        Local listener only. The person at the Mac allows or refuses a device that asked to pair. Allowing issues the device its client certificate; nothing is paired without this answer. `code` (the six digits the device shows) is checked when sent; a wrong code leaves the request waiting.
+        Local listener only. Allows or refuses a device that asked to pair. Allowing issues the device its client certificate; nothing is paired without this answer. `code` (the six digits the device shows) is checked when sent; a wrong code leaves the request waiting.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -14102,8 +14102,8 @@ components:
         output: { type: string, description: The chosen output (system or an id of outputs). }
         outputName: { type: string, description: "The chosen output's name, also while it is not connected; absent for system." }
         outputAvailable: { type: boolean, description: "False while the chosen output is not connected, or is a Bluetooth one that connected again and is not the Mac's current output. The device plays on the Mac's current output until then." }
-        muted: { type: boolean, description: The person turned the sound off. }
-        muteForAgents: { type: boolean, description: The person wants it silent while an agent uses the device. On unless they turned it off. }
+        muted: { type: boolean, description: The sound is turned off. }
+        muteForAgents: { type: boolean, description: Silent while an agent uses the device. On unless turned off. }
         silence:
           type: string
           description: Why nobody hears the device now (person or agent); absent when it is heard.

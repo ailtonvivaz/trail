@@ -15,6 +15,14 @@ struct SessionConfirmationTests {
         summary: "Restarts this device."
     )
 
+    private static func uninstalling(_ applicationID: String) -> ConfirmationRequest {
+        ConfirmationRequest(
+            effect: .applicationUninstall,
+            subject: applicationID,
+            summary: "Uninstalls \(applicationID) from this device."
+        )
+    }
+
     @Test("The refusal is confirmation_required with the effect, scope and summary")
     func refusalCarriesTheRequest() {
         let error = TrailError.confirmationRequired(Self.uninstall)
@@ -70,6 +78,26 @@ struct SessionConfirmationTests {
                 (error as? TrailError)?.code == .confirmationRequired
             }
         }
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("A yes about one app holds for that app and asks again for another")
+    func subjectsAreIndependent() async throws {
+        let fixture = try ConfirmationFixture()
+        let confirmed = try await fixture.runtime.withSession(
+            deviceID: fixture.device.deviceID,
+            owner: try fixture.owner("subjects")
+        ) { access in
+            try await access.requireConfirmation(Self.uninstalling("com.example.app"), confirmed: true)
+            try await access.requireConfirmation(Self.uninstalling("com.example.app"), confirmed: false)
+            await #expect {
+                try await access.requireConfirmation(Self.uninstalling("com.example.other"), confirmed: false)
+            } throws: { error in
+                (error as? TrailError)?.code == .confirmationRequired
+            }
+            return await access.confirmedEffects()
+        }
+        #expect(confirmed == [.applicationUninstall])
         _ = await fixture.runtime.shutdown()
     }
 

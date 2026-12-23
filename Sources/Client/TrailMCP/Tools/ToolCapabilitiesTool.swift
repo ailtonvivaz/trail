@@ -91,7 +91,7 @@ enum ToolCapabilitiesTool {
                 "summary": .string(toolset.summary),
             ])
         })
-        fields["howToEnable"] = .string(toolsets.pinned ? TrailMCPToolsets.pinnedNote : TrailMCPToolsets.howToEnable)
+        fields["howToEnable"] = .string(TrailMCPToolsets.guidance(pinned: toolsets.pinned))
         return .object(fields)
     }
 }
