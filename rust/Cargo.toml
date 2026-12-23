@@ -119,6 +119,14 @@ debug = false
 # Turning and converting an Emulator frame takes longer than the frame lasts without optimization.
 opt-level = 3
 
+[profile.dev.package.trail-idevice]
+# The futures that open a phone's services overflow their 2 MB thread without optimization. The
+# Swift app always links this library optimized too.
+opt-level = 3
+
+[profile.dev.package.idevice]
+opt-level = 3
+
 [profile.release]
 # Default optimization, no LTO or allocator tuning: the benchmark compares the shipping
 # candidate configuration, not a tuned one.

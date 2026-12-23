@@ -75,11 +75,8 @@ impl Layer {
         let clean = CVImageBufferGetCleanRect(buffer);
         let (width, height) = (clean.size.width, clean.size.height);
         if width > 0.0 && height > 0.0 && (width < extent.size.width || height < extent.size.height) {
-            // The clean rect is top-left (y down); a `CIImage` is bottom-left (y up).
-            return image.cropped(CGRect {
-                origin: CGPoint { x: clean.origin.x, y: extent.size.height - (clean.origin.y + height) },
-                size: CGSize { width, height },
-            });
+            // Both measure from the bottom left.
+            return image.cropped(clean);
         }
         if let Some((width, height)) = visible
             && width > 0.0

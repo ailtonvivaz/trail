@@ -40,7 +40,9 @@ pub(crate) fn visible_rect(buffer: &CVPixelBuffer, visible: Option<(usize, usize
         && clean.size.height > 0.0
         && (rounded(clean.size.width) < width || rounded(clean.size.height) < height)
     {
-        let (x, y) = (rounded(clean.origin.x), rounded(clean.origin.y));
+        // CoreVideo measures the origin of the clean rect from the bottom left.
+        let x = rounded(clean.origin.x);
+        let y = rounded(height as f64 - clean.origin.y - clean.size.height);
         return VisibleRect {
             x,
             y,
@@ -277,5 +279,59 @@ impl Drop for Upright {
                 session.invalidate();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2_core_video::{
+        CVAttachmentMode, CVPixelBufferCreate, kCVImageBufferCleanApertureHeightKey,
+        kCVImageBufferCleanApertureHorizontalOffsetKey, kCVImageBufferCleanApertureKey,
+        kCVImageBufferCleanApertureVerticalOffsetKey, kCVImageBufferCleanApertureWidthKey, kCVReturnSuccess,
+    };
+
+    use super::*;
+
+    /// A 1184x2576 picture whose 1179x2556 aperture sits at these offsets from its center.
+    fn padded(horizontal: f64, vertical: f64) -> CFRetained<CVPixelBuffer> {
+        let mut buffer: *mut CVPixelBuffer = ptr::null_mut();
+        // SAFETY: the out pointer is a live local and the format is a constant CoreVideo knows.
+        let status = unsafe {
+            CVPixelBufferCreate(None, 1184, 2576, kCVPixelFormatType_32BGRA, None, NonNull::from(&mut buffer))
+        };
+        assert_eq!(status, kCVReturnSuccess);
+        // SAFETY: a successful creation hands over one reference.
+        let buffer = unsafe { CFRetained::from_raw(NonNull::new(buffer).unwrap()) };
+        let numbers = [1179.0, 2556.0, horizontal, vertical].map(CFNumber::new_f64);
+        // SAFETY: constant strings the framework exports, and an aperture made of the numbers it asks for.
+        unsafe {
+            let aperture = CFDictionary::<CFString, CFNumber>::from_slices(
+                &[
+                    kCVImageBufferCleanApertureWidthKey,
+                    kCVImageBufferCleanApertureHeightKey,
+                    kCVImageBufferCleanApertureHorizontalOffsetKey,
+                    kCVImageBufferCleanApertureVerticalOffsetKey,
+                ],
+                &numbers.each_ref().map(|number| &**number),
+            );
+            buffer.set_attachment(
+                kCVImageBufferCleanApertureKey,
+                aperture.as_opaque(),
+                CVAttachmentMode::ShouldPropagate,
+            );
+        }
+        buffer
+    }
+
+    #[test]
+    fn padding_below_and_to_the_right_leaves_the_visible_part_at_the_top_left() {
+        let rect = visible_rect(&padded(-2.5, -10.0), None);
+        assert_eq!(rect, VisibleRect { x: 0, y: 0, width: 1179, height: 2556 });
+    }
+
+    #[test]
+    fn padding_above_moves_the_visible_part_down() {
+        let rect = visible_rect(&padded(-2.5, 10.0), None);
+        assert_eq!(rect, VisibleRect { x: 0, y: 20, width: 1179, height: 2556 });
     }
 }
