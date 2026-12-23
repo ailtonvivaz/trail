@@ -473,7 +473,7 @@ impl DiagnosticsExporter {
     }
 
     async fn collect_unified_log(&self, staging: &Path) -> DiagnosticsSection {
-        if cfg!(target_os = "linux") {
+        if !cfg!(target_os = "macos") {
             return DiagnosticsSection::skipped("oslog", "Only macOS has a unified log.");
         }
         let file = staging.join("oslog.txt");
@@ -536,8 +536,22 @@ impl DiagnosticsExporter {
             ("simctl-devices.json", "/usr/bin/xcrun", &["simctl", "list", "devices", "available", "-j"]),
         ];
         let linux_commands = [kernel, ("os-release.txt", "/usr/bin/cat", &["/etc/os-release"])];
-        let commands: &[_] = if cfg!(target_os = "linux") { &linux_commands } else { &mac_commands };
+        let commands: &[_] = if cfg!(target_os = "macos") {
+            &mac_commands
+        } else if cfg!(windows) {
+            &[]
+        } else {
+            &linux_commands
+        };
         let mut failures = Vec::new();
+        if cfg!(windows) {
+            // Windows answers this itself, with no tool to run.
+            let version = trail_host::operating_system_version_string().unwrap_or_else(|| "unknown".to_owned());
+            if let Err(error) = fs::write(folder.join("windows-version.txt"), format!("{version}\n")) {
+                LOG.debug("Host fact file not written", &[("error.type", LogValue::error(&error))]);
+                failures.push("windows-version.txt");
+            }
+        }
         for (file, executable, arguments) in commands.iter().copied() {
             let outcome = self.environment.commands.run(executable, arguments, Duration::from_secs(20)).await;
             let mut text = outcome.text;
@@ -553,7 +567,7 @@ impl DiagnosticsExporter {
                 failures.push(file);
             }
         }
-        if cfg!(target_os = "linux") {
+        if !cfg!(target_os = "macos") {
             // The rest is about Xcode.
             let detail = (!failures.is_empty()).then(|| format!("Without: {}.", failures.join(", ")));
             return DiagnosticsSection::collected("host", detail);

@@ -201,7 +201,7 @@ fn with_the_daemon_stopped_the_archive_is_still_complete_and_says_what_it_left_o
     assert_eq!(status.get("logs"), Some(&Status::Collected));
     assert_eq!(status.get("errors"), Some(&Status::Collected));
     assert_eq!(status.get("host"), Some(&Status::Collected));
-    let unified_log = if cfg!(target_os = "linux") { Status::Skipped } else { Status::Collected };
+    let unified_log = if cfg!(target_os = "macos") { Status::Collected } else { Status::Skipped };
     assert_eq!(status.get("oslog"), Some(&unified_log), "A cut-short unified log keeps what it printed.");
     assert_eq!(status.get("daemon-status"), Some(&Status::Collected));
     assert_eq!(status.get("doctor"), Some(&Status::Skipped));
@@ -322,9 +322,14 @@ fn the_host_summary_reads_the_toolchain_files_that_decide_what_trail_can_do() {
     let export = run_as(true, exporter.export(Some(&fixture.output), None)).unwrap();
 
     let files = fixture.unzip(&export.path);
-    if cfg!(target_os = "linux") {
+    if !cfg!(target_os = "macos") {
         assert!(find(&files, "/host/summary.txt").is_none(), "The summary is about Apple's toolchain.");
-        assert!(find(&files, "/host/os-release.txt").is_some());
+        if cfg!(windows) {
+            assert!(find(&files, "/host/windows-version.txt").unwrap().starts_with("Windows "));
+            assert!(find(&files, "/host/uname.txt").is_none(), "No tool of another system is asked for.");
+        } else {
+            assert!(find(&files, "/host/os-release.txt").is_some());
+        }
         return;
     }
     let lines: Vec<&str> = find(&files, "/host/summary.txt").unwrap().lines().collect();
