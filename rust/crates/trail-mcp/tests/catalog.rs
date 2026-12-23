@@ -15,6 +15,11 @@ fn reply(golden: &Value, id: u64) -> &Value {
         .expect("the golden holds this reply")
 }
 
+/// The golden texts are the Mac's; another host has its own name in them.
+fn as_recorded(actual: &Value) -> Value {
+    serde_json::from_str(&actual.to_string().replace(trail_base::THIS_HOST, "this Mac")).unwrap()
+}
+
 /// Where two documents first differ, short enough to read.
 fn first_difference(actual: &Value, expected: &Value, path: &str) -> String {
     match (actual, expected) {
@@ -45,7 +50,7 @@ fn assert_tools_match(selection: &TrailMcpToolSelection, golden: &Value) {
     let expected_names: Vec<&str> = expected.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
     assert_eq!(names, expected_names);
     for (tool, expected) in tools.iter().zip(expected) {
-        let actual = serde_json::to_value(tool).unwrap();
+        let actual = as_recorded(&serde_json::to_value(tool).unwrap());
         assert!(&actual == expected, "{}: {}", tool.name, first_difference(&actual, expected, ""));
     }
     assert_eq!(

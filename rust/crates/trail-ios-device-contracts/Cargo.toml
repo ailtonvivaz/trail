@@ -17,8 +17,6 @@ trail-stream.workspace = true
 async-trait.workspace = true
 bytes = "1"
 futures-util.workspace = true
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 plist = { version = "1", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
@@ -27,6 +25,10 @@ unicode-normalization.workspace = true
 # Text is typed one user-perceived character at a time.
 unicode-segmentation = "1"
 uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 
 [dev-dependencies]
 trail-test-features.workspace = true

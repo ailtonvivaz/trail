@@ -111,6 +111,11 @@ fn all() -> (Connection, Calls) {
     following(&["all"], FakeClient::default(), succeeding())
 }
 
+/// The golden texts are the Mac's; another host has its own name in them.
+fn as_recorded(actual: &Value) -> Value {
+    serde_json::from_str(&actual.to_string().replace(trail_base::THIS_HOST, "this Mac")).unwrap()
+}
+
 #[tokio::test]
 async fn answers_the_handshake_and_listings_as_recorded() {
     let golden: Value = serde_json::from_str(include_str!("golden/mcp-all.json")).unwrap();
@@ -121,7 +126,7 @@ async fn answers_the_handshake_and_listings_as_recorded() {
         [(1, "tools/list"), (2, "resources/list"), (3, "resources/templates/list"), (4, "prompts/list")]
     {
         let id = golden[index]["id"].as_u64().unwrap();
-        assert_eq!(connection.call(id, method, json!({})).await, golden[index], "{method}");
+        assert_eq!(as_recorded(&connection.call(id, method, json!({})).await), golden[index], "{method}");
     }
 }
 
@@ -130,7 +135,7 @@ async fn lists_the_default_toolsets_as_recorded() {
     let golden: Value = serde_json::from_str(include_str!("golden/mcp-default.json")).unwrap();
     let (mut connection, _) = following(&[], FakeClient::default(), succeeding());
     assert_eq!(connection.initialize(json!({})).await, golden[0]);
-    assert_eq!(connection.call(2, "tools/list", json!({})).await, golden[1]);
+    assert_eq!(as_recorded(&connection.call(2, "tools/list", json!({})).await), golden[1]);
 }
 
 #[tokio::test]
