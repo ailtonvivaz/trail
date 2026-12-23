@@ -40,10 +40,14 @@ platform contracts that are not materialized yet.
 Protocol:
 
 - `/v0` pins the public major;
-- `X-Trail-Protocol-Version` carries `major.minor` on every connection, and daemon and client only speak the
-  same version: any other fails closed with `protocol_mismatch` (no compatibility range). A Trail that
-  finds a daemon on another protocol replaces it or stops with an update instruction
+- `X-Trail-Protocol-Version` carries `major.minor` on every connection, and the daemon answers in the version
+  the connection asked for: response header, `metadata`, channel events and errors;
+- on one Mac, client and daemon only speak the same version: any other fails closed with `protocol_mismatch`.
+  A Trail that finds a daemon on another protocol replaces it or stops with an update instruction
   (`DaemonCoexistence`);
+- Trail Remote may be older than the Mac. The remote listener speaks every version from
+  `ProtocolVersion.minimum` (**0.5**) to the current one; outside it, `protocol_mismatch` carries `requested`,
+  `supported` (the newest) and `minimum`. See [Compatibility with Trail Remote](#compatibility-with-trail-remote);
 - product and protocol versions only go up;
 - `/v0/device-presentations` opens Xcode 26's `Simulator.app`, never implicitly. Trail does not open
   Device Hub, because attaching it disconnects the device's HID surface and Trail's own mirror
@@ -452,3 +456,26 @@ Protocol:
   frame when the provider offers no physical artwork.
 - `/v0/host-readiness` runs only bounded/read-only probes of the
   configured adapters; activity keeps coming exclusively from `/v0/sessions`.
+
+## Compatibility with Trail Remote
+
+The Mac and Trail Remote update on different days, so the Mac keeps speaking to an older app. This covers what the
+remote listener reaches (`RemoteRequestSecurityPolicy`): its operations, WebSocket channels and topics, and the
+schemas they use. Everything else is used on one Mac only and may change freely.
+
+Every contract change raises the minor. A change that **breaks** also raises `ProtocolVersion.minimum`, which
+disconnects older apps: it needs the maintainer's agreement and waits until the version that replaces the old form has
+been available for at least 30 days. Until then the new form lives beside the old one.
+
+| Change | Effect |
+| --- | --- |
+| New route, topic or schema | adds |
+| New optional field in a request | adds; a client sends it only to a daemon whose version has it |
+| New field in a response | adds, but it is left out for a connection of an older version: a 0.5 client refuses unknown fields |
+| New field or `enum` value in an observation payload | breaks: one payload serves every subscriber, whatever its version |
+| New value in a response `enum` | adds only if older versions get a value they know; otherwise breaks |
+| Field or value removed or renamed, type changed, request field now required, response field no longer always sent, tighter request limit | breaks |
+| Same shape with another meaning or default | breaks |
+
+Because an observation payload is shared, its `metadata.protocolVersion` is the daemon's own version. The connection's
+version is the one in `observe.welcome`.

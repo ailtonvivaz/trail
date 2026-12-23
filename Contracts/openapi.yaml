@@ -4637,7 +4637,9 @@ components:
         type: boolean
   headers:
     ProtocolVersionHeader:
-      description: Version selected by the daemon.
+      description: >-
+        Version the connection speaks: the requested one, errors included. A request in a version the daemon does
+        not speak is refused in the daemon's own version.
       schema:
         type: string
         pattern: "^[0-9]+\\.[0-9]+$"

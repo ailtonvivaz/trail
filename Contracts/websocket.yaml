@@ -1057,6 +1057,7 @@ x-trail-upgrade-policy:
   responseHeaders:
     X-Trail-Protocol-Version: selected major.minor
   protocolVersion: "0.6"
+  remoteMinimumProtocolVersion: "0.5"
   screenStreamUpgradeFailure: >-
     Authentication, Host, Origin, or version failure rejects the HTTP upgrade. Because no
     WebSocket exists yet, no terminal text event or WebSocket close code is emitted.

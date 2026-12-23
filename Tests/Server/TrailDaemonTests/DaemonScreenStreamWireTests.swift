@@ -82,6 +82,27 @@ struct DaemonScreenStreamWireTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
+    @Test("A stream opened by an older remote app speaks that app's version")
+    func olderVersionIsSpokenBack() async throws {
+        let fixture = try Self.makeFixture(subscription: TestDaemonScreenStreamSubscription(codec: .h264))
+        let wire = try DaemonScreenStreamWireSession(
+            application: fixture.application,
+            connectionID: "stream-connection",
+            selectedProtocolVersion: .minimum
+        )
+        let outbound = try await wire.receiveText(Self.openText(deviceID: fixture.device.deviceID.rawValue))
+        guard case let .text(text, terminal: false) = try #require(outbound) else {
+            Issue.record("Expected stream.opened")
+            return
+        }
+        let opened = try JSONDecoder().decode(
+            Components.Schemas.ScreenStreamOpenedEvent.self, from: Data(text.utf8)
+        )
+        #expect(opened.version.minor == 5)
+        _ = await wire.disconnect()
+        _ = await (await fixture.application.beginShutdown()).value
+    }
+
     @Test("open, binary media, keyframe, ping, and close share one owned Runtime Session")
     func lifecycleAndMedia() async throws {
         let chunk = try Self.chunk(sequence: 1, payload: Data([0x01, 0x02, 0x03]))

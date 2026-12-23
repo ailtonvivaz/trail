@@ -16,12 +16,7 @@ enum DaemonObservationChannelProtocol {
     static let maximumParameterBytes = 256
 
     static func validate(_ version: ProtocolVersion) throws {
-        guard version == ProtocolVersion.current else {
-            throw TrailError(
-                code: .protocolMismatch,
-                message: "The observation channel speaks another Trail protocol."
-            )
-        }
+        try DaemonWireProtocol.requireSpoken(version, by: "The observation channel")
     }
 }
 
@@ -463,10 +458,12 @@ actor DaemonObservationChannelWireSession {
                 await fail(observationProtocolFailure("version"))
                 return
             }
-            do {
-                try DaemonObservationChannelProtocol.validate(ProtocolVersion(major: major, minor: minor))
-            } catch {
-                await fail(error)
+            // The upgrade already chose the connection's version; the hello only repeats it.
+            guard ProtocolVersion(major: major, minor: minor) == selectedVersion else {
+                await fail(TrailError(
+                    code: .protocolMismatch,
+                    message: "The observation channel speaks another Trail protocol."
+                ))
                 return
             }
         }
