@@ -19,6 +19,10 @@ impl Picture {
         &self.0
     }
 
+    pub(super) fn sharing(pixels: Arc<Pixmap>) -> Self {
+        Self(pixels)
+    }
+
     pub(super) fn shared(&self) -> Arc<Pixmap> {
         self.0.clone()
     }

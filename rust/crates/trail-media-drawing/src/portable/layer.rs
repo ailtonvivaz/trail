@@ -186,7 +186,15 @@ impl Layer {
     }
 
     pub(crate) fn picture(&self, area: CGRect) -> Option<Picture> {
-        self.drawn(outward(area)).map(Picture::from_pixmap)
+        let area = outward(area);
+        if let Content::Pixels { pixels, placement } = &self.content {
+            let whole = Self::placed(pixels.clone(), area.origin.x, area.origin.y);
+            let same = matches!(&whole.content, Content::Pixels { placement: other, .. } if other == placement);
+            if same && self.area == Some(area) && whole.area == Some(area) {
+                return Some(Picture::sharing(pixels.clone()));
+            }
+        }
+        self.drawn(area).map(Picture::from_pixmap)
     }
 
     /// This image over `below`.

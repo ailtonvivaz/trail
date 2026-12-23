@@ -6,6 +6,7 @@ mod bitmap;
 mod layer;
 mod picture;
 mod text;
+mod upright;
 
 pub use bitmap::{Bitmap, Color};
 pub(crate) use bitmap::{Blend, Path};
