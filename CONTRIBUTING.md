@@ -67,7 +67,9 @@ A feature usually touches more than one layer. Keep in mind:
 - **CLI, MCP and the apps stay in step.** Anything the UI reads or changes, the CLI and the MCP server can too, in the
   same change, with the same logic underneath.
 - **Use the existing UI components.** No new visual styles; if a component lacks a variant, extend it.
-- **No new copyleft dependencies** (GPL, AGPL, LGPL), not even optional ones.
+- **Only permissive licenses inside Trail** (MIT, Apache 2.0, BSD…): nothing copied, linked or bundled may be GPL, AGPL,
+  LGPL or non-commercial. An optional separate program may have any license: the user installs it from its official
+  source after seeing and accepting its license, and Trail only runs it or talks to it.
 
 ## Translations
 
