@@ -13,7 +13,7 @@ import TrailMirror
 /// live video grows out of the mirror's screen and shrinks back into it, with no snapshot of the
 /// video (which renders black) and the video layer changing view only while both are on screen.
 struct FullScreenMirrorView: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     let device: RemoteDevice
     let presenter: FullScreenPresenter
     let presentation: FullScreenPresenter.Presentation
@@ -23,7 +23,7 @@ struct FullScreenMirrorView: View {
     /// Five fingers held recognized: the haptic's trigger.
     @State private var holdCount = 0
 
-    private var workspace: RemoteDeviceWorkspace { store.workspace(for: device) }
+    private var workspace: MobileDeviceWorkspace { store.workspace(for: device) }
 
     var body: some View {
         GeometryReader { proxy in
@@ -122,11 +122,11 @@ struct FullScreenMirrorView: View {
             holdCount += 1
             presenter.dismiss()
         }
-        .remoteHaptic(trigger: holdCount) { _, _ in RemoteFeedback.gesture }
-        .remoteHaptic(trigger: workspace.presence.touchWarningCount) { _, _ in RemoteFeedback.blocked }
-        .remoteHaptic(trigger: workspace.presence.nudgeCount) { _, new in new > 0 ? RemoteFeedback.blocked : nil }
+        .mobileHaptic(trigger: holdCount) { _, _ in MobileFeedback.gesture }
+        .mobileHaptic(trigger: workspace.presence.touchWarningCount) { _, _ in MobileFeedback.blocked }
+        .mobileHaptic(trigger: workspace.presence.nudgeCount) { _, new in new > 0 ? MobileFeedback.blocked : nil }
         .background { PhysicalOrientationReader { turns in workspace.hold(turns: turns) } }
-        .background { RemoteMirrorVisibility(workspace: workspace) }
+        .background { MobileMirrorVisibility(workspace: workspace) }
         .onAppear {
             InterfaceOrientationLock.lock(.portrait)
             // Inserted on the mirror's screen (progress 0); grows from there.
@@ -243,7 +243,7 @@ extension EnvironmentValues {
 
 /// Hosts Full Screen over a window's whole content (navigation bars included), per window.
 struct FullScreenHost: ViewModifier {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     @State private var presenter = FullScreenPresenter()
 
     func body(content: Content) -> some View {
@@ -268,7 +268,7 @@ struct FullScreenStatusBar: ViewModifier {
     /// Whether any window is in Full Screen, for a UIKit window above the app's (the debug button's)
     /// that iOS asks about the status bar too.
     @MainActor static private(set) var isHidden = false
-    static let didChange = Notification.Name("TrailRemoteFullScreenStatusBarDidChange")
+    static let didChange = Notification.Name("TrailMobileFullScreenStatusBarDidChange")
 
     @Environment(\.fullScreenPresenter) private var presenter
 
@@ -300,13 +300,13 @@ enum InterfaceOrientationLock {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             scene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
-                print("TrailRemote: interface orientation update failed: \(error)")
+                print("TrailMobile: interface orientation update failed: \(error)")
             }
         }
     }
 }
 
-final class TrailRemoteAppDelegate: NSObject, UIApplicationDelegate {
+final class TrailMobileAppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil

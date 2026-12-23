@@ -9,7 +9,7 @@ import TrailMirror
 /// seam, as it does Trail Desktop's: the same shell, mirror, notices, pills and words on both.
 /// Without a stream the link says where the mirror stands (DEBUG sample data adds the scenario's
 /// surface).
-extension RemoteDeviceWorkspace: DeviceCanvasModel {
+extension MobileDeviceWorkspace: DeviceCanvasModel {
     var canvasDevice: CanvasDevice {
         CanvasDevice(
             id: device.id.stringValue,

@@ -2,7 +2,7 @@ import SwiftUI
 import TrailAppUI
 
 struct SettingsView: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var forgetting: RemoteHost?
 

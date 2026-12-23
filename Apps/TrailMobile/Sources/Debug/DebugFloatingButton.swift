@@ -4,16 +4,16 @@ import TrailMirror
 
 /// Debug-only: the mock's States from anywhere in the app, in a button that floats over every
 /// screen and can be dragged out of the way. Its place is kept between launches. The capture
-/// script hides it (`-TrailRemoteHideDebugButton YES`).
+/// script hides it (`-TrailMobileHideDebugButton YES`).
 struct DebugFloatingButton: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     @AppStorage("debugButtonX") private var x = 0.92
     @AppStorage("debugButtonY") private var y = 0.82
-    @AppStorage(RemoteFoldTouchRouter.showsEdgeBandKey) private var showsFoldEdgeBand = false
+    @AppStorage(MobileFoldTouchRouter.showsEdgeBandKey) private var showsFoldEdgeBand = false
     @GestureState private var drag: CGSize = .zero
 
     var body: some View {
-        if !UserDefaults.standard.bool(forKey: "TrailRemoteHideDebugButton") {
+        if !UserDefaults.standard.bool(forKey: "TrailMobileHideDebugButton") {
             GeometryReader { proxy in
                 HStack(spacing: 8) {
                     if showsPairingStepper { pairingStepper }
@@ -79,12 +79,12 @@ struct DebugFloatingButton: View {
                     Label { Text(verbatim: "Pairing Steps") } icon: { Image(systemName: "rectangle.portrait.on.rectangle.portrait") }
                 }
                 // Draws, over a foldable's 3D mirror, where a finger touches the device and where it
-                // turns the model (`RemoteFoldTouchRouter.edgeBand`).
+                // turns the model (`MobileFoldTouchRouter.edgeBand`).
                 Toggle(isOn: $showsFoldEdgeBand) {
                     Label { Text(verbatim: "Show Fold Touch Area") } icon: { Image(systemName: "hand.draw") }
                 }
                 Divider()
-                ForEach(RemoteStore.Scenario.allCases) { scenario in
+                ForEach(MobileStore.Scenario.allCases) { scenario in
                     Button {
                         store.apply(scenario)
                     } label: {
@@ -114,22 +114,22 @@ import UIKit
 extension View {
     /// Debug-only: the floating States button in a window of its own above every sheet of the
     /// scene, so it stays reachable over pairing and Settings too.
-    func debugFloatingButtonWindow(store: RemoteStore) -> some View {
+    func debugFloatingButtonWindow(store: MobileStore) -> some View {
         background(DebugWindowInstaller(store: store))
     }
 }
 
 private struct DebugWindowInstaller: UIViewRepresentable {
-    let store: RemoteStore
+    let store: MobileStore
 
     func makeUIView(context: Context) -> InstallerView { InstallerView(store: store) }
     func updateUIView(_ view: InstallerView, context: Context) {}
 
     final class InstallerView: UIView {
-        let store: RemoteStore
+        let store: MobileStore
         private var window_: PassthroughWindow?
 
-        init(store: RemoteStore) {
+        init(store: MobileStore) {
             self.store = store
             super.init(frame: .zero)
         }

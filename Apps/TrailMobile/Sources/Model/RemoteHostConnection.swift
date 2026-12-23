@@ -7,7 +7,7 @@ import TrailLogging
 /// its mirrors' link. The link belongs to the connection, not to the app: two Macs never share it (canvas-plan §5.8).
 ///
 /// A Mac paired again under a new identity gets a new connection (the catalog replaces its
-/// client), and the workspaces of its devices are rebuilt over it (`RemoteStore`).
+/// client), and the workspaces of its devices are rebuilt over it (`MobileStore`).
 @MainActor
 @Observable
 final class RemoteHostConnection {

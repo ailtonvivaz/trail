@@ -6,7 +6,7 @@ import TrailMirror
 /// into text or a device key. Command and Control chords stay with the system. Only the client
 /// that controls the device sends; the others leave the keys alone. No software keyboard yet.
 private struct DeviceKeyboardInput: ViewModifier {
-    let workspace: RemoteDeviceWorkspace
+    let workspace: MobileDeviceWorkspace
     let acceptsInput: Bool
     /// Changes each time a finger lands on the mirror: the keyboard focus follows the touch.
     let focusRequest: Int
@@ -47,7 +47,7 @@ private struct DeviceKeyboardInput: ViewModifier {
 extension View {
     /// Forwards a hardware keyboard to the workspace's device while `acceptsInput`.
     func deviceKeyboardInput(
-        for workspace: RemoteDeviceWorkspace,
+        for workspace: MobileDeviceWorkspace,
         acceptsInput: Bool,
         focusRequest: Int = 0,
         onEscape: (() -> Void)? = nil

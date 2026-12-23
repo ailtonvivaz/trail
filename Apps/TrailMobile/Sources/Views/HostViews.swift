@@ -73,7 +73,7 @@ private extension View {
 
 /// What can be done with a paired Mac, in its row in Settings.
 struct HostActions: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     let host: RemoteHost
     @Binding var forgetting: RemoteHost?
 
@@ -149,7 +149,7 @@ struct HostProblem {
     }
 
     @MainActor
-    func act(on host: RemoteHost, in store: RemoteStore) {
+    func act(on host: RemoteHost, in store: MobileStore) {
         if pairsAgain { store.pairAgain(host) } else { store.reconnect(host) }
     }
 }
@@ -162,7 +162,7 @@ private extension HostConnectionState {
 
 /// Why a Mac's devices cannot be used now and what helps, in place of a bare "unreachable".
 struct HostNotice: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     let host: RemoteHost
     /// Called once an action of the notice was taken, for what presents it to close.
     var acted: () -> Void = {}
@@ -210,7 +210,7 @@ extension View {
 /// An alert, centered: a confirmation dialog attached to the Settings sheet popped over from the
 /// middle of the sheet on iPad, far from the row.
 private struct ForgetMacConfirmation: ViewModifier {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     @Binding var forgetting: RemoteHost?
 
     func body(content: Content) -> some View {

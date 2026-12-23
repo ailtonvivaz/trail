@@ -5,7 +5,7 @@ import SwiftUI
 /// threshold, a model that snapped in place. Never the touch on the mirror (the picture and the
 /// touch trail already answer it). iPad has no Taptic Engine and plays nothing; the meaning is
 /// always in the picture too.
-enum RemoteFeedback {
+enum MobileFeedback {
     /// A hardware key of the device (Home, Back, Apps).
     static let key = SensoryFeedback.impact(weight: .light)
     /// A gesture recognized by a threshold, before its animation (Full Screen by five fingers held).
@@ -22,8 +22,8 @@ enum RemoteFeedback {
     static let blocked = SensoryFeedback.warning
 }
 
-private struct RemoteHaptic<Trigger: Equatable>: ViewModifier {
-    @Environment(RemoteStore.self) private var store
+private struct MobileHaptic<Trigger: Equatable>: ViewModifier {
+    @Environment(MobileStore.self) private var store
     let trigger: Trigger
     let feedback: (Trigger, Trigger) -> SensoryFeedback?
 
@@ -38,10 +38,10 @@ private struct RemoteHaptic<Trigger: Equatable>: ViewModifier {
 extension View {
     /// Plays the feedback `feedback` returns for a change of `trigger` (nil plays nothing), unless
     /// the person turned Haptics off in Settings.
-    func remoteHaptic<Trigger: Equatable>(
+    func mobileHaptic<Trigger: Equatable>(
         trigger: Trigger,
         _ feedback: @escaping (Trigger, Trigger) -> SensoryFeedback?
     ) -> some View {
-        modifier(RemoteHaptic(trigger: trigger, feedback: feedback))
+        modifier(MobileHaptic(trigger: trigger, feedback: feedback))
     }
 }

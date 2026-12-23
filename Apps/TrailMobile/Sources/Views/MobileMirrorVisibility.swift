@@ -4,9 +4,9 @@ import UIKit
 
 /// Reads the actual mirror's UIKit hierarchy. In a compact split view the selected device
 /// can stay selected behind the list, and SwiftUI can call onDisappear during a detail swap.
-struct RemoteMirrorVisibility: UIViewControllerRepresentable {
+struct MobileMirrorVisibility: UIViewControllerRepresentable {
     @Environment(\.scenePhase) private var scenePhase
-    let workspace: RemoteDeviceWorkspace
+    let workspace: MobileDeviceWorkspace
 
     func makeUIViewController(context: Context) -> Probe { Probe() }
 
@@ -20,7 +20,7 @@ struct RemoteMirrorVisibility: UIViewControllerRepresentable {
 
     final class Probe: UIViewController {
         private let surface = UUID()
-        private weak var workspace: RemoteDeviceWorkspace?
+        private weak var workspace: MobileDeviceWorkspace?
         private var sceneActive = false
         private var appeared = false
         private var refreshTask: Task<Void, Never>?
@@ -32,7 +32,7 @@ struct RemoteMirrorVisibility: UIViewControllerRepresentable {
             self.view = view
         }
 
-        func observe(_ workspace: RemoteDeviceWorkspace?, sceneActive: Bool) {
+        func observe(_ workspace: MobileDeviceWorkspace?, sceneActive: Bool) {
             if self.workspace !== workspace {
                 self.workspace?.updateMirrorVisibility(surface, hidden: .surfaceRemoved)
                 self.workspace = workspace

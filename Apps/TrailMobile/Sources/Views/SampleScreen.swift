@@ -92,13 +92,13 @@ struct MockDeviceScreen: View {
 /// The sample screen standing in for the video of a sample device that runs (DEBUG scenarios, no
 /// Mac). Its interface turns inside the screen as the device is held, as the real one does.
 struct SampleScreenOverlay: View {
-    let workspace: RemoteDeviceWorkspace
+    let workspace: MobileDeviceWorkspace
     let screen: CanvasScreenContext
 
     var body: some View {
         if workspace.sample != nil, workspace.device.isActive, screen.transform == nil {
             let geometry = ScreenGeometry(device: workspace.device, pose: workspace.flatPose)
-            let rect = RemoteScreenLayout.pictureRect(screen, workspace: workspace)
+            let rect = MobileScreenLayout.pictureRect(screen, workspace: workspace)
             // Only a device drawn turned (in its shell, or a physical Android device) turns the
             // interface back inside it.
             let turns = screen.hasShell || workspace.physicalAndroidHeldTurns != nil
@@ -115,14 +115,14 @@ struct SampleScreenOverlay: View {
                     if geometry.showsHinge { hinge(geometry) }
                 }
                 .clipShape(RoundedRectangle(
-                    cornerRadius: RemoteScreenLayout.cornerRadius(screen, picture: rect, workspace: workspace),
+                    cornerRadius: MobileScreenLayout.cornerRadius(screen, picture: rect, workspace: workspace),
                     style: .continuous
                 ))
                 .overlay {
                     // As the live screen without a shell (`CanvasScreen`): a hairline sets it off.
                     if !screen.hasShell {
                         RoundedRectangle(
-                            cornerRadius: RemoteScreenLayout.cornerRadius(screen, picture: rect, workspace: workspace),
+                            cornerRadius: MobileScreenLayout.cornerRadius(screen, picture: rect, workspace: workspace),
                             style: .continuous
                         )
                         .strokeBorder(.separator, lineWidth: 1)

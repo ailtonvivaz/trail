@@ -8,7 +8,7 @@ import TrailMirror
 /// Full Screen (five fingers held, or ⋯ › Full Screen) when the device's screen has this display's
 /// shape (study.md §4.2).
 struct MirrorView: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     let device: RemoteDevice
 
     @Environment(\.fullScreenPresenter) private var fullScreenPresenter
@@ -23,8 +23,8 @@ struct MirrorView: View {
     @State private var holdCount = 0
     private static let log = TrailLogger(.app, "mirror")
 
-    /// The device's stream, fold, controllers and input (`RemoteDeviceWorkspace`).
-    private var workspace: RemoteDeviceWorkspace { store.workspace(for: device) }
+    /// The device's stream, fold, controllers and input (`MobileDeviceWorkspace`).
+    private var workspace: MobileDeviceWorkspace { store.workspace(for: device) }
 
     var body: some View {
         GeometryReader { window in
@@ -38,7 +38,7 @@ struct MirrorView: View {
                     if !eligibility.canStay, isFullScreen { fullScreenPresenter?.dismiss() }
                 }
         }
-        .background { RemoteMirrorVisibility(workspace: workspace) }
+        .background { MobileMirrorVisibility(workspace: workspace) }
         .onAppear {
             Self.log.debug("Mirror appeared device=\(device.id.stringValue, privacy: .id) view=\(viewID, privacy: .id)")
         }
@@ -58,19 +58,19 @@ struct MirrorView: View {
             holdCount += 1
             enterFullScreen()
         }
-        .remoteHaptic(trigger: holdCount) { _, _ in RemoteFeedback.gesture }
-        .remoteHaptic(trigger: workspace.presence.touchWarningCount) { _, _ in
-            isFullScreen ? nil : RemoteFeedback.blocked
+        .mobileHaptic(trigger: holdCount) { _, _ in MobileFeedback.gesture }
+        .mobileHaptic(trigger: workspace.presence.touchWarningCount) { _, _ in
+            isFullScreen ? nil : MobileFeedback.blocked
         }
-        .remoteHaptic(trigger: workspace.keyCount) { _, _ in RemoteFeedback.key }
-        .remoteHaptic(trigger: workspace.presence.nudgeCount) { _, new in new > 0 ? RemoteFeedback.blocked : nil }
+        .mobileHaptic(trigger: workspace.keyCount) { _, _ in MobileFeedback.key }
+        .mobileHaptic(trigger: workspace.presence.nudgeCount) { _, new in new > 0 ? MobileFeedback.blocked : nil }
         #if DEBUG
-        // Debug launch argument `-TrailRemoteFullScreenDemo YES`: enters Full Screen after 1.5 s
+        // Debug launch argument `-TrailMobileFullScreenDemo YES`: enters Full Screen after 1.5 s
         // and leaves 3 s later, so the transition can be recorded without touching the device.
-        // `-TrailRemotePresent fullScreen` enters the same way and stays.
+        // `-TrailMobilePresent fullScreen` enters the same way and stays.
         .task {
             let stays = store.debugPresentation == .fullScreen
-            guard stays || UserDefaults.standard.bool(forKey: "TrailRemoteFullScreenDemo") else { return }
+            guard stays || UserDefaults.standard.bool(forKey: "TrailMobileFullScreenDemo") else { return }
             try? await Task.sleep(for: .seconds(1.5))
             fullScreenPresenter?.present(device.id, from: screenFrame, cornerRadius: screenCornerRadius)
             guard !stays else { return }
@@ -82,11 +82,11 @@ struct MirrorView: View {
 
     /// The shared canvas (`DeviceCanvas`), the same as Trail Desktop's: shell, mirror, notices,
     /// status pill, cable notice and pills. This client adds who else controls the device, a finger
-    /// as input and the sample screen (`RemoteCanvasSlots`).
+    /// as input and the sample screen (`MobileCanvasSlots`).
     private var mirror: some View {
         DeviceCanvas(
             model: workspace,
-            slots: RemoteCanvasSlots(workspace: workspace) { frame, cornerRadius in
+            slots: MobileCanvasSlots(workspace: workspace) { frame, cornerRadius in
                 screenFrame = frame
                 screenCornerRadius = cornerRadius
                 fullScreenPresenter?.updateSource(device.id, to: frame, cornerRadius: cornerRadius)
@@ -160,7 +160,7 @@ struct FullScreenEligibility: Equatable {
 
 
     @MainActor
-    init(workspace: RemoteDeviceWorkspace, window: CGSize) {
+    init(workspace: MobileDeviceWorkspace, window: CGSize) {
         let canStay = Self.canEnter(workspace: workspace)
         self.canStay = canStay
         available = canStay
@@ -175,7 +175,7 @@ struct FullScreenEligibility: Equatable {
     /// display cannot show 1:1 (only a foldable client could, following its own
     /// hinge).
     @MainActor
-    static func canEnter(workspace: RemoteDeviceWorkspace) -> Bool {
+    static func canEnter(workspace: MobileDeviceWorkspace) -> Bool {
         let device = workspace.device
         return device.isHostUp && workspace.link == .live
             && ((device.isActive && device.heldByOtherTrail == nil) || workspace.watchedTrailName != nil)

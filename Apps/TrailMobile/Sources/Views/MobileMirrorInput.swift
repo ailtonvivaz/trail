@@ -3,16 +3,16 @@ import TrailMedia
 import TrailMirror
 
 /// The fingers on the device's flat screen: one pointer frame per touch event with every finger down
-/// (`RemoteFingerRouter` → `RemoteDeviceWorkspace.pointerFrame`), so the device recognizes taps,
+/// (`MobileFingerRouter` → `MobileDeviceWorkspace.pointerFrame`), so the device recognizes taps,
 /// long presses, swipes and pinches itself, and one finger can lift while another keeps dragging
-/// (up to five; a sixth is ignored). Each finger's touch is drawn under it (`RemoteTouchTrails`,
+/// (up to five; a sixth is ignored). Each finger's touch is drawn under it (`MobileTouchTrails`,
 /// TrailMedia's `TouchTrail`, as the Desktop and the exports draw it). A hardware keyboard types
 /// into the device (`deviceKeyboardInput`). The canvas and Full Screen both lay it over the screen;
 /// `devicePoint` maps a point of this view to the device's upright normalized point, nil off the
 /// picture, and `place` maps a normalized point back to this view. The software keyboard is left
 /// out until it is solved (study.md §4.1).
-struct RemoteScreenTouchInput: View {
-    let workspace: RemoteDeviceWorkspace
+struct MobileScreenTouchInput: View {
+    let workspace: MobileDeviceWorkspace
     let acceptsInput: Bool
     let devicePoint: (CGPoint) -> CGPoint?
     let place: (CGPoint) -> CGPoint
@@ -22,8 +22,8 @@ struct RemoteScreenTouchInput: View {
     /// whole window (Full Screen).
     var reachArea: () -> CGRect? = { nil }
 
-    @State private var router = RemoteFingerRouter(edge: .crossesEdge)
-    @State private var trails = RemoteTouchTrails()
+    @State private var router = MobileFingerRouter(edge: .crossesEdge)
+    @State private var trails = MobileTouchTrails()
     /// A finger landed: the keyboard focus follows.
     @State private var focusRequest = 0
 
@@ -44,7 +44,7 @@ struct RemoteScreenTouchInput: View {
                     trails.apply($0)
                 }
             }
-            RemoteTouchTrailsView(trails: $trails, place: place)
+            MobileTouchTrailsView(trails: $trails, place: place)
         }
         .deviceKeyboardInput(for: workspace, acceptsInput: effectiveAcceptsInput, focusRequest: focusRequest, onEscape: onEscape)
         .onChange(of: acceptsInput && workspace.touchBlock == nil) { _, accepts in
@@ -66,21 +66,21 @@ struct RemoteScreenTouchInput: View {
 /// let go and turns the device with it. Two fingers off the screen twisting roll the model. The
 /// hinge grip and the drawing are the canvas's (`FoldMirrorCanvas`), which draws one touch: the
 /// first finger on the screen.
-struct RemoteFoldInput: View {
-    let workspace: RemoteDeviceWorkspace
+struct MobileFoldInput: View {
+    let workspace: MobileDeviceWorkspace
     let driver: FoldDeviceDriver
     @Binding var touch: TouchTrail
     let acceptsInput: Bool
 
-    @State private var router = RemoteFoldTouchRouter()
+    @State private var router = MobileFoldTouchRouter()
     #if DEBUG
-    @AppStorage(RemoteFoldTouchRouter.showsEdgeBandKey) private var showsEdgeBand = false
+    @AppStorage(MobileFoldTouchRouter.showsEdgeBandKey) private var showsEdgeBand = false
     #endif
     /// The model settled in an official placement after a turn: the haptic's trigger.
     @State private var settleCount = 0
     @State private var focusRequest = 0
 
-    init(workspace: RemoteDeviceWorkspace, driver: FoldDeviceDriver, touch: Binding<TouchTrail>, acceptsInput: Bool) {
+    init(workspace: MobileDeviceWorkspace, driver: FoldDeviceDriver, touch: Binding<TouchTrail>, acceptsInput: Bool) {
         self.workspace = workspace
         self.driver = driver
         _touch = touch
@@ -98,7 +98,7 @@ struct RemoteFoldInput: View {
                 if let block = workspace.touchBlock {
                     if contacts.contains(where: {
                         $0.phase == .began && (driver.mirror.normalizedDevicePoint(atViewPoint: $0.location) != nil
-                            || RemoteFoldTouchRouter.isNearScreen($0.location, mirror: driver.mirror))
+                            || MobileFoldTouchRouter.isNearScreen($0.location, mirror: driver.mirror))
                     }) {
                         workspace.presence.notifyBlockedTouch(block)
                     }
@@ -120,7 +120,7 @@ struct RemoteFoldInput: View {
             #endif
         }
         .deviceKeyboardInput(for: workspace, acceptsInput: effectiveAcceptsInput, focusRequest: focusRequest)
-        .remoteHaptic(trigger: settleCount) { _, _ in RemoteFeedback.settle }
+        .mobileHaptic(trigger: settleCount) { _, _ in MobileFeedback.settle }
         .onChange(of: acceptsInput && workspace.touchBlock == nil) { _, accepts in
             if !accepts { endGestures() }
         }
@@ -128,7 +128,7 @@ struct RemoteFoldInput: View {
     }
 
     /// The canvas's one touch follows the first finger on the screen.
-    private func drawn(by change: RemoteFingerRouter.Trail) {
+    private func drawn(by change: MobileFingerRouter.Trail) {
         let time = MirrorTouchClock.now
         switch change {
         case let .began(id, point):
@@ -161,7 +161,7 @@ struct RemoteFoldInput: View {
 /// Where each finger on a foldable's mirror goes: to the device (landed on the lit screen or in the
 /// band around it), to turning the model (landed farther out: the first pans, two roll) or nowhere.
 @MainActor
-final class RemoteFoldTouchRouter {
+final class MobileFoldTouchRouter {
     private enum Route {
         case device
         case turn
@@ -186,7 +186,7 @@ final class RemoteFoldTouchRouter {
     static let showsEdgeBandKey = "debug.fold3d.showEdgeBand"
     #endif
 
-    private let fingers = RemoteFingerRouter(edge: .crossesEdge)
+    private let fingers = MobileFingerRouter(edge: .crossesEdge)
     private var routes: [UInt8: Route] = [:]
     /// The finger panning the model, and where it landed.
     private var panID: UInt8?
@@ -202,10 +202,10 @@ final class RemoteFoldTouchRouter {
     /// Routes a frame; true when a turn let go and the model settled.
     func handle(
         _ contacts: [SurfaceContact],
-        workspace: RemoteDeviceWorkspace,
+        workspace: MobileDeviceWorkspace,
         driver: FoldDeviceDriver,
         acceptsInput: Bool,
-        drawing: (RemoteFingerRouter.Trail) -> Void
+        drawing: (MobileFingerRouter.Trail) -> Void
     ) -> Bool {
         var settled = false
         for contact in contacts where routes[contact.id] == nil {
@@ -280,9 +280,9 @@ final class RemoteFoldTouchRouter {
 
     /// The view went away mid-gesture: the device's touch is cancelled and a turn lets go.
     func cancelAll(
-        workspace: RemoteDeviceWorkspace,
+        workspace: MobileDeviceWorkspace,
         driver: FoldDeviceDriver,
-        drawing: (RemoteFingerRouter.Trail) -> Void
+        drawing: (MobileFingerRouter.Trail) -> Void
     ) {
         fingers.cancelAll(workspace: workspace, trail: drawing)
         if panID != nil {
@@ -357,7 +357,7 @@ final class RemoteFoldTouchRouter {
 
 #if DEBUG
 /// Debug only: the lit screen's outline (green) and the band around it whose fingers go to the
-/// device (orange), the same outline `RemoteFoldTouchRouter` measures, redrawn twice a second as
+/// device (orange), the same outline `MobileFoldTouchRouter` measures, redrawn twice a second as
 /// the model turns and folds.
 private struct FoldEdgeBandDebugView: View {
     let mirror: FoldMirrorController
@@ -367,7 +367,7 @@ private struct FoldEdgeBandDebugView: View {
             Canvas { context, _ in
                 // Read so each tick draws again: the model turns and folds without this view knowing.
                 _ = timeline.date
-                let outline = RemoteFoldTouchRouter.screenOutline(mirror)
+                let outline = MobileFoldTouchRouter.screenOutline(mirror)
                 guard outline.count > 2 else { return }
                 var path = Path()
                 path.addLines(outline)
@@ -375,7 +375,7 @@ private struct FoldEdgeBandDebugView: View {
                 context.stroke(
                     path,
                     with: .color(.orange.opacity(0.35)),
-                    style: StrokeStyle(lineWidth: RemoteFoldTouchRouter.edgeBand * 2, lineJoin: .round)
+                    style: StrokeStyle(lineWidth: MobileFoldTouchRouter.edgeBand * 2, lineJoin: .round)
                 )
                 context.fill(path, with: .color(.green.opacity(0.18)))
             }

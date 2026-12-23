@@ -4,12 +4,12 @@ import TrailLogging
 import TrailMirror
 
 /// Which fingers of a surface are touching the device, and what each does there: one pointer
-/// frame per touch event with every finger down (`RemoteDeviceWorkspace.pointerFrame`), each
+/// frame per touch event with every finger down (`MobileDeviceWorkspace.pointerFrame`), each
 /// finger with its own phase, so one can lift while another keeps dragging. The surface's
 /// fingers come as `SurfaceContact`s in view space; `point` maps one to the device's upright
 /// normalized point, nil off the picture.
 @MainActor
-final class RemoteFingerRouter {
+final class MobileFingerRouter {
     /// What a finger does at the picture's edge.
     enum EdgePolicy {
         /// The touch follows the finger across the edge both ways: a finger that comes down off the
@@ -20,7 +20,7 @@ final class RemoteFingerRouter {
         case holdsLastPoint
     }
 
-    /// What the drawing under the fingers should do (`RemoteTouchTrails`).
+    /// What the drawing under the fingers should do (`MobileTouchTrails`).
     enum Trail {
         case began(UInt8, CGPoint)
         case moved(UInt8, CGPoint)
@@ -53,7 +53,7 @@ final class RemoteFingerRouter {
 
     func handle(
         _ contacts: [SurfaceContact],
-        workspace: RemoteDeviceWorkspace,
+        workspace: MobileDeviceWorkspace,
         acceptsInput: Bool,
         point: (CGPoint) -> CGPoint?,
         trail: (Trail) -> Void
@@ -157,7 +157,7 @@ final class RemoteFingerRouter {
     }
 
     /// The surface went away mid-touch: the device's touch is cancelled.
-    func cancelAll(workspace: RemoteDeviceWorkspace, trail: (Trail) -> Void) {
+    func cancelAll(workspace: MobileDeviceWorkspace, trail: (Trail) -> Void) {
         guard !active.isEmpty else { return }
         active.removeAll()
         lastInside.removeAll()
@@ -166,8 +166,8 @@ final class RemoteFingerRouter {
     }
 }
 
-extension RemoteTouchTrails {
-    mutating func apply(_ change: RemoteFingerRouter.Trail) {
+extension MobileTouchTrails {
+    mutating func apply(_ change: MobileFingerRouter.Trail) {
         let time = MirrorTouchClock.now
         switch change {
         case let .began(id, point): began(id, at: point, time: time)

@@ -4,9 +4,9 @@ import TrailMirror
 import UIKit
 
 @main
-struct TrailRemoteApp: App {
-    @UIApplicationDelegateAdaptor(TrailRemoteAppDelegate.self) private var appDelegate
-    @State private var store: RemoteStore
+struct TrailMobileApp: App {
+    @UIApplicationDelegateAdaptor(TrailMobileAppDelegate.self) private var appDelegate
+    @State private var store: MobileStore
 
     init() {
         // Trail's log lines reach the unified log before anything logs (the store connects at
@@ -17,7 +17,7 @@ struct TrailRemoteApp: App {
         let minimum = TrailLog.platformMinimumLevel
         #endif
         TrailLog.install([TrailLogDestination(TrailOSLogSink(), from: minimum)])
-        _store = State(initialValue: RemoteStore())
+        _store = State(initialValue: MobileStore())
     }
 
     var body: some Scene {

@@ -3,10 +3,10 @@ import TrailMedia
 import TrailMirror
 
 /// Full Screen's device screen at `size`, in its native orientation: the video, the touch drawn under the finger and the finger and keyboard out to the device
-/// (`RemoteScreenTouchInput`, the same input as the canvas's screen). The mirror itself is the
+/// (`MobileScreenTouchInput`, the same input as the canvas's screen). The mirror itself is the
 /// shared canvas (`DeviceCanvas`).
 struct DeviceScreenView: View {
-    let workspace: RemoteDeviceWorkspace
+    let workspace: MobileDeviceWorkspace
     let geometry: ScreenGeometry
     /// The screen's size on this display.
     let size: CGSize
@@ -24,7 +24,7 @@ struct DeviceScreenView: View {
             .frame(width: size.width, height: size.height)
             .clipShape(shape)
             .overlay {
-                RemoteScreenTouchInput(
+                MobileScreenTouchInput(
                     workspace: workspace,
                     acceptsInput: acceptsInput,
                     devicePoint: { location in Self.isInside(location, size) ? normalized(location) : nil },

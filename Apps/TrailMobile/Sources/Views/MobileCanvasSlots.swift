@@ -7,19 +7,19 @@ import TrailMirror
 /// device in the status pill and a finger (and an iPad's keyboard) as the screen's and the 3D mirror's
 /// input (DEBUG scenarios add the sample screen). Everything else (shell, mirror, notices,
 /// pills, cable notice) is the canvas's, as on Trail Desktop.
-struct RemoteCanvasSlots: DeviceCanvasSlots {
-    let workspace: RemoteDeviceWorkspace
+struct MobileCanvasSlots: DeviceCanvasSlots {
+    let workspace: MobileDeviceWorkspace
     /// Where the device's picture is on screen (global) and its corner, which Full Screen grows
     /// out of and returns to.
     let onScreenFrame: @MainActor (CGRect, CGFloat) -> Void
 
     func screenInput(_ screen: CanvasScreenContext) -> some View {
         // Read here, on the main actor; the geometry reader only places them on screen.
-        let picture = RemoteScreenLayout.pictureRect(screen, workspace: workspace)
-        let cornerRadius = RemoteScreenLayout.cornerRadius(screen, picture: picture, workspace: workspace)
+        let picture = MobileScreenLayout.pictureRect(screen, workspace: workspace)
+        let cornerRadius = MobileScreenLayout.cornerRadius(screen, picture: picture, workspace: workspace)
         // The fingers are drawn by the input itself, one touch each (the canvas's own touch draws
         // one).
-        return RemoteScreenTouchInput(
+        return MobileScreenTouchInput(
             workspace: workspace,
             acceptsInput: workspace.controls.acceptsInput,
             devicePoint: { screen.devicePoint(at: $0) },
@@ -56,7 +56,7 @@ struct RemoteCanvasSlots: DeviceCanvasSlots {
     }
 
     func foldInput(_ fold: CanvasFoldContext) -> some View {
-        RemoteFoldInput(
+        MobileFoldInput(
             workspace: workspace,
             driver: fold.driver,
             touch: fold.touch,
@@ -75,8 +75,8 @@ struct RemoteCanvasSlots: DeviceCanvasSlots {
 /// where the stream's geometry fits it, else the whole display opening of a shell, else the shape
 /// of the device's family fitted in the viewport.
 @MainActor
-enum RemoteScreenLayout {
-    static func pictureRect(_ screen: CanvasScreenContext, workspace: RemoteDeviceWorkspace) -> CGRect {
+enum MobileScreenLayout {
+    static func pictureRect(_ screen: CanvasScreenContext, workspace: MobileDeviceWorkspace) -> CGRect {
         if let transform = screen.transform { return transform.fittedRect }
         let bounds = CGRect(origin: .zero, size: screen.viewport)
         guard !screen.hasShell else { return bounds }
@@ -89,7 +89,7 @@ enum RemoteScreenLayout {
 
     /// The display's corner at the picture's size: the shell's opening; a picture without a shell
     /// is square.
-    static func cornerRadius(_ screen: CanvasScreenContext, picture: CGRect, workspace: RemoteDeviceWorkspace) -> CGFloat {
+    static func cornerRadius(_ screen: CanvasScreenContext, picture: CGRect, workspace: MobileDeviceWorkspace) -> CGFloat {
         if screen.hasShell, let frame = workspace.deviceFrame.frame, frame.displayRect.width > 0 {
             return frame.cornerRadii.topLeft * screen.viewport.width / frame.displayRect.width
         }

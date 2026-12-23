@@ -5,7 +5,7 @@ import SwiftUI
 
 // Disposable check: an identity whose key lives in the Secure Enclave, a client certificate
 // issued for it by a test CA, and URLSession presenting it on REST and WebSocket.
-// Launch with `-TrailRemoteSpikeMTLS <host>:<port>:<server fingerprint>[,<other host>]`.
+// Launch with `-TrailMobileSpikeMTLS <host>:<port>:<server fingerprint>[,<other host>]`.
 
 struct MTLSSpikeView: View {
     let configuration: String

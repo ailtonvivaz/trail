@@ -5,7 +5,7 @@ import TrailClient
 import TrailMedia
 import TrailMirror
 
-extension RemoteDeviceWorkspace {
+extension MobileDeviceWorkspace {
     /// A sample device's state that the scenario sets and no Mac feeds (DEBUG States). A workspace
     /// that has one has no Mac: nothing goes out.
     struct SampleSetup {
@@ -16,7 +16,7 @@ extension RemoteDeviceWorkspace {
         var scenarioRuns: [TrailScenarioRunResult] = []
         /// A cable notice held on screen for the capture (the real one leaves by itself).
         var cable: DeviceCableEvent.Kind?
-        /// The sample shells of `-TrailRemoteSampleFrames`, one file per sample device id.
+        /// The sample shells of `-TrailMobileSampleFrames`, one file per sample device id.
         var frames: DeviceFrameLibrary?
         /// The pose a sample foldable shows.
         var pose: FoldPoseName = .open
@@ -87,7 +87,7 @@ extension RemoteDeviceWorkspace {
 
 /// The controllers' services for a sample device: the rotation lock the scenario gives is read once
 /// and changed in memory, no shell is resolved (the sample shells come from
-/// `-TrailRemoteSampleFrames` through the frame library), nobody else uses the device.
+/// `-TrailMobileSampleFrames` through the frame library), nobody else uses the device.
 struct SampleDeviceService: DeviceServicing {
     /// nil: the device has no rotation setting (a simulator, an emulator, an iPhone).
     let rotationLock: DeviceRotationLockState?
@@ -95,7 +95,7 @@ struct SampleDeviceService: DeviceServicing {
     let scenarioRuns: [TrailScenarioRunResult]
     let wifiConnectionTurnedOn: @MainActor () -> Void
 
-    init(_ setup: RemoteDeviceWorkspace.SampleSetup) {
+    init(_ setup: MobileDeviceWorkspace.SampleSetup) {
         rotationLock = setup.rotationLock
         scenarioRuns = setup.scenarioRuns
         wifiConnectionTurnedOn = setup.wifiConnectionTurnedOn

@@ -6,7 +6,7 @@ import TrailMirror
 /// there is nothing to do with an unavailable device here, so the list leaves those out; a Mac that does not answer counts in the badge of Settings, which says why. Search, the platform scope and a
 /// Mac scope (with two Macs or more) are the Desktop's.
 struct DeviceListView: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     @Binding var showsSettings: Bool
     @State private var filter = DeviceSidebarFilter()
     /// The Mac whose devices the list shows; nil shows every Mac's.
@@ -58,7 +58,7 @@ struct DeviceListView: View {
     private var shown: [RemoteDevice] {
         let available = store.devices.filter(\.isAvailable)
         let scoped = macID.map { id in available.filter { $0.id.hostID == id } } ?? available
-        return RemoteStore.banded(filter.filter.apply(to: scoped))
+        return MobileStore.banded(filter.filter.apply(to: scoped))
     }
 
     private var isFiltering: Bool { filter.isFiltering || macID != nil }
@@ -199,7 +199,7 @@ private extension DeviceFilter.Platform {
 
 /// The Desktop device menu's actions for a device, shared by the row and the mirror's ⋯ menu.
 struct DeviceActions: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     let device: RemoteDevice
 
     var body: some View {
@@ -242,7 +242,7 @@ extension View {
 }
 
 private struct StopUsingConfirmation: ViewModifier {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -263,7 +263,7 @@ private struct StopUsingConfirmation: ViewModifier {
 /// No Mac paired (pairing was closed): the way back to it. The list's empty state on iPhone, the
 /// detail's with two columns, never a blank screen.
 struct NoMacView: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
 
     var body: some View {
         ContentUnavailableView {

@@ -7,7 +7,7 @@ import UIKit
 /// The Macs announcing Trail nearby are listed live; the QR the Mac shows carries the one-time
 /// secret, and the Mac confirms every new device by its code.
 struct PairingView: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var scanning = false
     /// The height what is shown needs (`PairingSheetHeight`): the Macs, or a step.
@@ -50,10 +50,10 @@ struct PairingView: View {
             .animation(.smooth, value: store.nearbySearch)
             // The end of the pairing, said once: paired, or it failed (a refusal, a mismatch, an
             // unreachable Mac). The QR read before has its own, lighter one (the scanner).
-            .remoteHaptic(trigger: store.pairing) { _, new in
+            .mobileHaptic(trigger: store.pairing) { _, new in
                 switch new {
-                case .paired: RemoteFeedback.success
-                case .failed: RemoteFeedback.failure
+                case .paired: MobileFeedback.success
+                case .failed: MobileFeedback.failure
                 default: nil
                 }
             }
@@ -63,7 +63,7 @@ struct PairingView: View {
                 if store.nearbySearch == .notStarted { store.startNearbySearch() }
             }
             #if DEBUG
-            // `-TrailRemotePresent scanner`: the scanner opens once, as the app presents it.
+            // `-TrailMobilePresent scanner`: the scanner opens once, as the app presents it.
             .task {
                 guard store.debugOpensScanner else { return }
                 store.debugOpensScanner = false
@@ -94,7 +94,7 @@ struct PairingView: View {
 
 /// The bar of a pairing step: the X that ends the pairing, or the check once paired.
 private struct PairingStepToolbar: ToolbarContent {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
 
     var body: some ToolbarContent {
         if case .paired = store.pairing {
@@ -113,7 +113,7 @@ private struct PairingStepToolbar: ToolbarContent {
 /// The step a pairing in flight is at: the yes to a link from outside, the wait for the Mac, the
 /// codes to compare, the result.
 private struct PairingStep: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
 
     var body: some View {
         switch store.pairing {
@@ -214,9 +214,9 @@ private struct PairingStep: View {
 
 /// Local Network is off for the app: nothing finds or reaches a Mac, by any way of pairing, so the
 /// screen says only that and where to turn it on. Back in the app, the search tries again by
-/// itself (`RemoteStore.appBecameActive`).
+/// itself (`MobileStore.appBecameActive`).
 private struct LocalNetworkOff: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
 
     var body: some View {
         ContentUnavailableView {
@@ -236,7 +236,7 @@ private struct LocalNetworkOff: View {
 /// the link sit together below the nearby list for when the Mac is not found; below them, a card
 /// sends the Mac download page for anyone who has not installed Trail on the Mac yet.
 private struct PairingWelcome: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     let scan: () -> Void
     @State private var contentHeight: CGFloat = 0
     @State private var topInset: CGFloat = 0
@@ -275,7 +275,7 @@ private struct PairingWelcome: View {
 
                 // No Mac showing up may simply mean Trail is not on it yet. Share sheet: AirDrop to
                 // a Mac nearby, Messages, Mail, copy.
-                ShareLink(item: TrailRemoteDistribution.macDownloadURL) {
+                ShareLink(item: TrailMobileDistribution.macDownloadURL) {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("pairing.get_mac")
@@ -308,7 +308,7 @@ private struct PairingWelcome: View {
         // Handoff: a Mac on the same Apple ID offers the download page in Safari while this shows.
         .userActivity(NSUserActivityTypeBrowsingWeb) { activity in
             activity.isEligibleForHandoff = true
-            activity.webpageURL = TrailRemoteDistribution.macDownloadURL
+            activity.webpageURL = TrailMobileDistribution.macDownloadURL
         }
         // iOS 27 defaults the edge under the toolbar to hard; soft reads better.
         .scrollEdgeEffectStyle(.soft, for: .vertical)
@@ -322,7 +322,7 @@ private struct PairingWelcome: View {
 /// nearby requests pairs with it (the code on both screens ties them); one that does not says what
 /// to do on it first. Under them, the one thing to check on the Mac.
 private struct NearbyMacs: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// A Mac coming or going: slides in from the top, or only fades with Reduce Motion.
@@ -709,7 +709,7 @@ struct PairingLinkHeader: View {
 /// What the Mac just paired brought to the list, by kind of device. Empty until its first list
 /// arrives; a kind the Mac has none of is left out.
 private struct PairedDevicesSummary: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     let hostID: RemoteHost.ID
 
     var body: some View {
@@ -771,7 +771,7 @@ private struct PairingCode: View {
 /// Local Network is off for the app, in a row of the Macs' list: where to turn it on (it is easy
 /// to miss the alert and never see it again).
 struct LocalNetworkNotice: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

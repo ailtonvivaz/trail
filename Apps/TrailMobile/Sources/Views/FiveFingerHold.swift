@@ -6,7 +6,7 @@ import TrailLogging
 /// Five fingers held still for about a second anywhere on the window: Full Screen's way in (on the
 /// mirror) and out. "Still" is each finger within `slop` of where it came down. It watches the
 /// window's touches without taking or delaying them, so the fingers keep going to the device until
-/// it fires; the caller then cancels the device's touch (`RemoteDeviceWorkspace
+/// it fires; the caller then cancels the device's touch (`MobileDeviceWorkspace
 /// .cancelPointerForGesture`). Not a system gesture: three and four fingers moving are
 /// VoiceOver's and TalkBack's, five pinching is the iPad's Home.
 struct FiveFingerHold: UIViewRepresentable {

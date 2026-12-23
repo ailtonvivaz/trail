@@ -46,7 +46,7 @@ struct PairingScannerView: View {
                 }
             }
             // Found, not done: the pairing's own success comes when the Mac is paired.
-            .remoteHaptic(trigger: succeeded) { _, new in new ? RemoteFeedback.found : nil }
+            .mobileHaptic(trigger: succeeded) { _, new in new ? MobileFeedback.found : nil }
             .onDisappear { torch.turnOff() }
         }
     }

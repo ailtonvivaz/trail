@@ -3,13 +3,13 @@ import SwiftUI
 /// The Macs' devices beside the selected device's mirror (a sidebar on iPad, a stack on iPhone),
 /// with pairing in a sheet over them: the first Mac and any other alike.
 struct RootView: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
             #if DEBUG
-            if let spike = UserDefaults.standard.string(forKey: "TrailRemoteSpikeMTLS") {
+            if let spike = UserDefaults.standard.string(forKey: "TrailMobileSpikeMTLS") {
                 NavigationStack { MTLSSpikeView(configuration: spike) }
             } else {
                 content
@@ -31,8 +31,8 @@ struct RootView: View {
         }
         .stopUsingConfirmation()
         // A device this iPhone asked for is ready (the boot takes a while); something asked failed.
-        .remoteHaptic(trigger: store.deviceReadyCount) { _, _ in RemoteFeedback.success }
-        .remoteHaptic(trigger: store.lastError) { _, new in new == nil ? nil : RemoteFeedback.failure }
+        .mobileHaptic(trigger: store.deviceReadyCount) { _, _ in MobileFeedback.success }
+        .mobileHaptic(trigger: store.lastError) { _, new in new == nil ? nil : MobileFeedback.failure }
         // The system Camera opens the Mac's pairing QR here too.
         .onOpenURL { store.open($0) }
         .onChange(of: scenePhase) { _, phase in

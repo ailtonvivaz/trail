@@ -244,7 +244,7 @@ private final class FrameReachObserver: UIGestureRecognizer, UIGestureRecognizer
 
 /// The touch drawn under each finger on the mirror: one `TouchTrail` per finger id, the drawing the
 /// Desktop and the exports use (a finger's look is the same with one or five down).
-struct RemoteTouchTrails: Equatable {
+struct MobileTouchTrails: Equatable {
     private var trails: [UInt8: TouchTrail] = [:]
 
     var isEmpty: Bool { trails.isEmpty }
@@ -282,11 +282,11 @@ struct RemoteTouchTrails: Equatable {
     }
 }
 
-/// Draws `RemoteTouchTrails` over a screen; `place` maps an upright normalized device point to this
+/// Draws `MobileTouchTrails` over a screen; `place` maps an upright normalized device point to this
 /// view's space. It redraws only while something shows; once the lifts have faded the trails are
 /// cleared, which stops the timeline.
-struct RemoteTouchTrailsView: View {
-    @Binding var trails: RemoteTouchTrails
+struct MobileTouchTrailsView: View {
+    @Binding var trails: MobileTouchTrails
     let place: (CGPoint) -> CGPoint
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

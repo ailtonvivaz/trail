@@ -14,7 +14,7 @@ import UIKit
 /// every layout can be checked without a Mac.
 @MainActor
 @Observable
-final class RemoteStore {
+final class MobileStore {
     /// The paired Macs in the order the sidebar shows them, with where each connection stands.
     private(set) var hosts: [RemoteHost] = [] {
         // The last Mac went away (forgotten): pairing opens again.
@@ -85,13 +85,13 @@ final class RemoteStore {
         directory = HostDirectory(store: keychain)
         catalog = HostedCatalog(directory: directory, clientKind: .remote)
         #if DEBUG
-        // Debug launch argument `-TrailRemoteDevice <host>/<device>` opens on that device, for
+        // Debug launch argument `-TrailMobileDevice <host>/<device>` opens on that device, for
         // captures (`HostedDeviceID.stringValue`).
-        selectedDeviceID = UserDefaults.standard.string(forKey: "TrailRemoteDevice").flatMap(HostedDeviceID.init(stringValue:))
-        // `-TrailRemoteScenario <name>` picks a state, `-TrailRemotePresent <name>` opens a screen
+        selectedDeviceID = UserDefaults.standard.string(forKey: "TrailMobileDevice").flatMap(HostedDeviceID.init(stringValue:))
+        // `-TrailMobileScenario <name>` picks a state, `-TrailMobilePresent <name>` opens a screen
         // over it (`Presentation`); either alone is enough, for captures.
-        let scenario = UserDefaults.standard.string(forKey: "TrailRemoteScenario").flatMap(Scenario.init)
-        let presentation = UserDefaults.standard.string(forKey: "TrailRemotePresent").flatMap(Presentation.init)
+        let scenario = UserDefaults.standard.string(forKey: "TrailMobileScenario").flatMap(Scenario.init)
+        let presentation = UserDefaults.standard.string(forKey: "TrailMobilePresent").flatMap(Presentation.init)
         if scenario != nil || presentation != nil {
             apply(scenario ?? .live)
             if let presentation { present(presentation) }
@@ -411,10 +411,10 @@ final class RemoteStore {
 
     // MARK: - Device workspaces
 
-    /// One workspace per device a view has shown (`RemoteDeviceWorkspace`), kept while the device
+    /// One workspace per device a view has shown (`MobileDeviceWorkspace`), kept while the device
     /// is listed. Made on first read from a view body, so not observed; `workspaceRevision` tells
     /// the views when one was replaced or dropped.
-    @ObservationIgnored private var workspaces: [RemoteDevice.ID: RemoteDeviceWorkspace] = [:]
+    @ObservationIgnored private var workspaces: [RemoteDevice.ID: MobileDeviceWorkspace] = [:]
     private(set) var workspaceRevision = 0
     @ObservationIgnored private var streamPauseBackgroundTask = UIBackgroundTaskIdentifier.invalid
     /// Each device's real shell, kept so a known device shows it at once.
@@ -423,10 +423,10 @@ final class RemoteStore {
     @ObservationIgnored private let modelLibrary = DeviceModelLibrary.persistent(appFolder: "TrailRemote")
 
     /// The device's workspace, made the first time a view asks for it.
-    func workspace(for device: RemoteDevice) -> RemoteDeviceWorkspace {
+    func workspace(for device: RemoteDevice) -> MobileDeviceWorkspace {
         _ = workspaceRevision
         if let existing = workspaces[device.id] { return existing }
-        let live = RemoteDeviceWorkspace.Environment(
+        let live = MobileDeviceWorkspace.Environment(
             frameLibrary: frameLibrary,
             modelLibrary: modelLibrary,
             reportError: { [weak self] message in self?.lastError = message },
@@ -435,7 +435,7 @@ final class RemoteStore {
         #if DEBUG
         var environment = live
         if isSample {
-            var setup = sampleSetups[device.id] ?? RemoteDeviceWorkspace.SampleSetup()
+            var setup = sampleSetups[device.id] ?? MobileDeviceWorkspace.SampleSetup()
             setup.frames = sampleFrameLibrary
             setup.wifiConnectionTurnedOn = { [weak self, id = device.id] in
                 self?.update(id) { $0.physical?.wirelessSetUp = true }
@@ -445,7 +445,7 @@ final class RemoteStore {
         #else
         let environment = live
         #endif
-        let workspace = RemoteDeviceWorkspace(
+        let workspace = MobileDeviceWorkspace(
             device: device,
             connection: connection(forHost: device.id.hostID),
             environment: environment
@@ -487,9 +487,9 @@ final class RemoteStore {
     fileprivate static let hapticsKey = "TrailRemoteHaptics"
 
     /// Settings › Haptics: the feedback the app plays for outcomes, keys and gestures
-    /// (`RemoteFeedback`). On unless the person turned it off (no key = on); the system's own
+    /// (`MobileFeedback`). On unless the person turned it off (no key = on); the system's own
     /// switch (Sounds & Haptics › System Haptics) turns every haptic off regardless.
-    var hapticsEnabled: Bool = UserDefaults.standard.object(forKey: RemoteStore.hapticsKey) as? Bool ?? true {
+    var hapticsEnabled: Bool = UserDefaults.standard.object(forKey: MobileStore.hapticsKey) as? Bool ?? true {
         didSet {
             guard hapticsEnabled != oldValue else { return }
             UserDefaults.standard.set(hapticsEnabled, forKey: Self.hapticsKey)
@@ -1194,7 +1194,7 @@ final class RemoteStore {
 
     #if DEBUG
     /// A state of the whole app the layout must handle, picked from the debug States picker or
-    /// `-TrailRemoteScenario <rawValue>`. Grouped: pairing, Macs and the list, the device's surface.
+    /// `-TrailMobileScenario <rawValue>`. Grouped: pairing, Macs and the list, the device's surface.
     enum Scenario: String, CaseIterable, Identifiable {
         // Pairing
         case pairingSearching
@@ -1380,12 +1380,12 @@ final class RemoteStore {
         }
     }
 
-    /// `-TrailRemotePresent <rawValue>`: a screen opened over the scenario at launch.
+    /// `-TrailMobilePresent <rawValue>`: a screen opened over the scenario at launch.
     enum Presentation: String, CaseIterable {
         case settings
         case addMac
         case scanner
-        /// Full Screen on the selected device, and it stays (`-TrailRemoteFullScreenDemo` leaves).
+        /// Full Screen on the selected device, and it stays (`-TrailMobileFullScreenDemo` leaves).
         case fullScreen
         /// The selected device is in its own window: the main window shows its notice.
         case detached
@@ -1455,21 +1455,21 @@ final class RemoteStore {
         pairing = next
     }
 
-    /// The Full Screen request of `-TrailRemotePresent fullScreen`, read by the mirror.
+    /// The Full Screen request of `-TrailMobilePresent fullScreen`, read by the mirror.
     private(set) var debugPresentation: Presentation?
-    /// What each sample device's workspace starts with (`RemoteDeviceWorkspace.SampleSetup`): the
+    /// What each sample device's workspace starts with (`MobileDeviceWorkspace.SampleSetup`): the
     /// state no Mac feeds, read when the workspace is made.
-    @ObservationIgnored private var sampleSetups: [RemoteDevice.ID: RemoteDeviceWorkspace.SampleSetup] = [:]
+    @ObservationIgnored private var sampleSetups: [RemoteDevice.ID: MobileDeviceWorkspace.SampleSetup] = [:]
 
-    /// `-TrailRemoteSampleFrames <folder>`: real shells for the sample devices, one
+    /// `-TrailMobileSampleFrames <folder>`: real shells for the sample devices, one
     /// `DeviceFrameLibrary` file per sample device id. The capture script fills the folder from the
     /// shells Trail Desktop keeps on this Mac, so no device artwork lives in the repository.
     @ObservationIgnored private lazy var sampleFrameLibrary: DeviceFrameLibrary? =
-        UserDefaults.standard.string(forKey: "TrailRemoteSampleFrames").map {
+        UserDefaults.standard.string(forKey: "TrailMobileSampleFrames").map {
             DeviceFrameLibrary(directory: URL(fileURLWithPath: $0, isDirectory: true))
         }
     private(set) var debugListFilter = DebugListFilter()
-    /// The pairing screen opens its QR scanner once (`-TrailRemotePresent scanner`).
+    /// The pairing screen opens its QR scanner once (`-TrailMobilePresent scanner`).
     var debugOpensScanner = false
 
     /// Swaps in sample data for `scenario`; the Mac connections (if any) stop.
@@ -1705,7 +1705,7 @@ final class RemoteStore {
         if hosts.isEmpty { selectedDeviceID = nil }
     }
 
-    /// Opens `presentation` over the scenario just applied (launch argument `-TrailRemotePresent`).
+    /// Opens `presentation` over the scenario just applied (launch argument `-TrailMobilePresent`).
     private func present(_ presentation: Presentation) {
         switch presentation {
         case .settings:

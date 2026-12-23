@@ -9,7 +9,7 @@ enum PlatformHaptics {
     /// Fires a double pulse on macOS Force Touch trackpads synchronized with the two shake beats
     /// when the person accidentally clicks or drags a mirror controlled by an agent.
     ///
-    /// On iOS, Trail Remote drives UIKit haptics via `.remoteHaptic(trigger:)` on `nudgeCount`.
+    /// On iOS, Trail Remote drives UIKit haptics via `.mobileHaptic(trigger:)` on `nudgeCount`.
     @MainActor
     static func playBlockedControlNudge() -> Task<Void, Never>? {
         #if os(macOS)

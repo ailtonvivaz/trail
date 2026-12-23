@@ -7,7 +7,7 @@ import UIKit
 struct DetachedDeviceWindow: View {
     static let sceneID = "device"
 
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     let deviceID: RemoteDevice.ID
 
     var body: some View {
@@ -44,7 +44,7 @@ struct DetachDeviceButton: View {
 
 /// "Back to Main Window", in a device's own window: selects it there and closes this one.
 struct AttachDeviceButton: View {
-    @Environment(RemoteStore.self) private var store
+    @Environment(MobileStore.self) private var store
     @Environment(\.dismissWindow) private var dismissWindow
     let device: RemoteDevice
 

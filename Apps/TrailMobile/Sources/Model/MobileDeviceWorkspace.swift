@@ -12,13 +12,13 @@ import UIKit
 /// the shared controllers of `TrailAppUI` over the device's Mac (rotation lock, shell, cable
 /// notices, who else uses it), and the input this client sends it (touches, keys, turns).
 ///
-/// `RemoteStore` keeps one per device a view has shown, for as long as the device is listed, and
+/// `MobileStore` keeps one per device a view has shown, for as long as the device is listed, and
 /// hands it the device's every change (`update`). The stream runs only while a view shows the
 /// device and the app is in the foreground. With sample data (DEBUG, no Mac) nothing is sent: the
 /// controllers read local services and the scenario's surface stands in for the resolved one.
 @MainActor
 @Observable
-final class RemoteDeviceWorkspace {
+final class MobileDeviceWorkspace {
     /// What every workspace shares with the app.
     struct Environment {
         /// The shells kept on this iPhone or iPad, so a known device shows its shell at once.
@@ -913,7 +913,7 @@ final class RemoteDeviceWorkspace {
 
 /// The device takes fold input only while this client controls it live, and a pose change runs one
 /// at a time, as on the Desktop.
-extension RemoteDeviceWorkspace: FoldDeviceHost {
+extension MobileDeviceWorkspace: FoldDeviceHost {
     var acceptsFoldInput: Bool {
         guard link == .live,
               device.isHostUp, device.isActive, device.heldByOtherTrail == nil,
