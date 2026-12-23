@@ -256,6 +256,28 @@ struct TrailLiveConnectionTests {
         #expect(try await iterator.next() == .value(2, revision: 1))
     }
 
+    @Test("A Mac that forgot this device drops the connection, refuses the next, and ends the stream as unauthenticated")
+    func forgottenDeviceEndsTheStream() async throws {
+        let dropped = await makeSocket()
+        let refused = FakeLiveSocket()
+        await refused.refuseProtocol()
+        let connection = makeConnection(FakeConnector([dropped, refused])) { _ in
+            throw TrailClientError(code: .unauthenticated, message: "forgotten")
+        }
+        var iterator = connection.stream(probeTopic("probe")).makeAsyncIterator()
+        try await waitForSent(dropped, containing: "\"observe.subscribe\"")
+        await dropped.push(subscribed("s1", revision: 1, n: 1))
+        #expect(try await iterator.next() == .value(1, revision: 1))
+        await dropped.fail()
+        guard case .stale? = try await iterator.next() else {
+            Issue.record("Expected .stale after the drop")
+            return
+        }
+        await #expect(throws: TrailClientError(code: .unauthenticated, message: "forgotten")) {
+            _ = try await iterator.next()
+        }
+    }
+
     @Test("A Mac that refuses the version and then cannot be asked is retried, not given up")
     func refusalThenUnreachableIsRetried() async throws {
         let refused = FakeLiveSocket()
