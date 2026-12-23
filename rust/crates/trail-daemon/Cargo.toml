@@ -36,6 +36,7 @@ trail-host.workspace = true
 trail-ios.workspace = true
 trail-location-maps.workspace = true
 trail-logging.workspace = true
+trail-media-sound.workspace = true
 trail-network.workspace = true
 trail-network-path.workspace = true
 trail-remote.workspace = true
@@ -76,7 +77,6 @@ trail-ios-simulator.workspace = true
 trail-ios-simulator-tools.workspace = true
 trail-ios-stream.workspace = true
 trail-ios-toolchain.workspace = true
-trail-media-sound.workspace = true
 trail-media-video.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

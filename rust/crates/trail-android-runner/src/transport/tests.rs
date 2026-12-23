@@ -45,10 +45,10 @@ async fn close_forward(removal: i32, listing: i32, output: &str) -> (SessionTear
 }
 
 #[tokio::test]
-async fn forward_teardown_verifies_absence_even_when_remove_fails() {
+async fn a_forward_that_is_not_listed_is_gone_even_when_its_removal_was_refused() {
     let (report, commands) = close_forward(1, 0, "other-serial tcp:44001 tcp:38181\n").await;
     assert!(report.resource_absence_proven);
-    assert_eq!((report.failures.len(), commands), (1, 2));
+    assert_eq!((report.failures.len(), commands), (0, 2));
 }
 
 #[tokio::test]

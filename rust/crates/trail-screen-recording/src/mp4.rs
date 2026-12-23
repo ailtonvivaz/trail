@@ -29,7 +29,7 @@ pub(crate) struct Track<'a> {
     pub start_ticks: u64,
 }
 
-fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+pub(crate) fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut result = Vec::with_capacity(body.len() + 8);
     result.extend_from_slice(&((body.len() + 8) as u32).to_be_bytes());
     result.extend_from_slice(kind);
@@ -37,42 +37,42 @@ fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     result
 }
 
-fn full(kind: &[u8; 4], version: u8, flags: u32, body: &[u8]) -> Vec<u8> {
+pub(crate) fn full(kind: &[u8; 4], version: u8, flags: u32, body: &[u8]) -> Vec<u8> {
     let mut content = ((u32::from(version) << 24) | flags).to_be_bytes().to_vec();
     content.extend_from_slice(body);
     boxed(kind, &content)
 }
 
 #[derive(Default)]
-struct Body(Vec<u8>);
+pub(crate) struct Body(pub Vec<u8>);
 
 impl Body {
-    fn u16(mut self, value: u16) -> Self {
+    pub fn u16(mut self, value: u16) -> Self {
         self.0.extend_from_slice(&value.to_be_bytes());
         self
     }
 
-    fn u32(mut self, value: u32) -> Self {
+    pub fn u32(mut self, value: u32) -> Self {
         self.0.extend_from_slice(&value.to_be_bytes());
         self
     }
 
-    fn u64(mut self, value: u64) -> Self {
+    pub fn u64(mut self, value: u64) -> Self {
         self.0.extend_from_slice(&value.to_be_bytes());
         self
     }
 
-    fn zeros(mut self, count: usize) -> Self {
+    pub fn zeros(mut self, count: usize) -> Self {
         self.0.resize(self.0.len() + count, 0);
         self
     }
 
-    fn bytes(mut self, value: &[u8]) -> Self {
+    pub fn bytes(mut self, value: &[u8]) -> Self {
         self.0.extend_from_slice(value);
         self
     }
 
-    fn matrix(self) -> Self {
+    pub fn matrix(self) -> Self {
         IDENTITY_MATRIX.into_iter().fold(self, Self::u32)
     }
 }

@@ -15,6 +15,8 @@ use crate::native::{duration_seconds, read_sound};
 use crate::screen_audio_block::{ScreenAudioPcmBlock, ScreenAudioSampleFormat};
 
 const RATE: u32 = 48_000;
+/// The Mac also converts the rate.
+const TONE_RATE: u32 = if cfg!(target_os = "macos") { 44_100 } else { RATE };
 const ZERO: u64 = 5_000_000_000;
 const SECOND: u64 = 1_000_000_000;
 
@@ -47,7 +49,7 @@ fn make_writer(directory: &Path, now: u64) -> (ScreenAudioWriter, Arc<AudioClock
 }
 
 fn tone(seconds: f64, host_nanoseconds: u64) -> ScreenAudioPcmBlock {
-    let rate = 44_100_u32;
+    let rate = TONE_RATE;
     let frames = (f64::from(rate) * seconds) as usize;
     let samples: Vec<u8> = (0..frames)
         .flat_map(|index| {

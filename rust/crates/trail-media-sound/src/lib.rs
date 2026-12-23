@@ -1,11 +1,14 @@
-//! The sound of a video on a Mac: the AAC file a screen recording writes next to its pictures, and
+//! The sound of a video: the AAC file a screen recording writes next to its pictures, and
 //! where a recorded video stood still and silent.
 //!
-//! Every Apple framework stays inside `native`; the rest of the crate deals in samples, frames and
-//! nanoseconds.
-#![cfg(target_os = "macos")]
+//! Every Apple framework stays inside `native`, and `portable` stands in for it elsewhere; the rest
+//! of the crate deals in samples, frames and nanoseconds.
 
 mod encoded_sound_meter;
+#[cfg(target_os = "macos")]
+mod native;
+#[cfg(not(target_os = "macos"))]
+#[path = "portable/mod.rs"]
 mod native;
 mod screen_audio_block;
 mod screen_audio_losses;
@@ -17,6 +20,7 @@ mod video_file_stillness;
 mod video_picture_comparison;
 
 pub use encoded_sound_meter::*;
+#[cfg(target_os = "macos")]
 pub use native::same_pictures;
 pub use screen_audio_block::*;
 pub use screen_audio_losses::*;

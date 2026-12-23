@@ -14,6 +14,7 @@ impl ScreenAudioHostTime {
     }
 
     /// Mach ticks (a CoreMedia host time, an `AudioTimeStamp`) as nanoseconds.
+    #[cfg(target_os = "macos")]
     pub fn nanoseconds(mach_ticks: u64) -> u64 {
         native::mach_nanoseconds(mach_ticks)
     }

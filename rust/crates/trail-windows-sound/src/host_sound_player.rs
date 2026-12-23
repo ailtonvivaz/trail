@@ -4,26 +4,20 @@
 
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use trail_logging::{Area, LogValue, Logger};
 use trail_sound_output::{
-    CHANNELS, FRAME, LEAD, OUTPUT_LAG, OpenSoundOutput, SAMPLE_RATE, SoundOutputRequests, SoundOutputWriter,
-    SoundPlayer,
+    CHANNELS, FRAME, LEAD, OUTPUT_LAG, OpenSoundOutput, SoundOutputRequests, SoundOutputWriter, SoundPlayer,
 };
 use trail_windows::ComApartment;
-use windows::Win32::Foundation::{HANDLE, WAIT_FAILED};
-use windows::Win32::Media::Audio::{
-    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient, IAudioRenderClient, WAVE_FORMAT_PCM, WAVEFORMATEX,
-};
-use windows::Win32::System::Com::CLSCTX_ALL;
-use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
+use windows::Win32::Media::Audio::{IAudioClient, IAudioRenderClient};
 
-use crate::endpoints::{Change, EndpointWatch, Endpoints};
+use crate::endpoints::{Change, EndpointWatch, Endpoints, Flow};
+use crate::event::Event;
+use crate::stream;
 
 static LOG: Logger = Logger::new(Area::Media, "sound-output");
 
@@ -39,7 +33,7 @@ pub fn sound_player(output: Option<&str>) -> SoundPlayer {
 
 fn open(output: Option<String>) -> io::Result<OpenSoundOutput> {
     let apartment = ComApartment::enter()?;
-    let endpoints = Endpoints::open()?;
+    let endpoints = Endpoints::open(Flow::Output)?;
     let shared = Arc::new(Shared {
         wake: Event::new()?,
         moved: AtomicBool::new(false),
@@ -63,33 +57,6 @@ fn open(output: Option<String>) -> io::Result<OpenSoundOutput> {
     let writer = Box::new(Writer { shared: shared.clone() });
     let requests = Requests { stream, _watch: watch, endpoints, output, shared, _apartment: apartment };
     Ok(OpenSoundOutput { writer, requests: Box::new(requests), requested })
-}
-
-/// Wakes the thread that has the stream: when the device took sound, and when there is more.
-struct Event(OwnedHandle);
-
-impl Event {
-    fn new() -> io::Result<Self> {
-        // SAFETY: a new event of this process, owned from here on.
-        unsafe { Ok(Self(OwnedHandle::from_raw_handle(CreateEventW(None, false, false, None)?.0))) }
-    }
-
-    fn handle(&self) -> HANDLE {
-        HANDLE(self.0.as_raw_handle())
-    }
-
-    fn set(&self) {
-        // SAFETY: the event is open as long as this value.
-        if let Err(error) = unsafe { SetEvent(self.handle()) } {
-            LOG.debug("Could not wake a device's sound", &[("error", LogValue::error(&error))]);
-        }
-    }
-
-    fn wait(&self, time: Duration) -> io::Result<()> {
-        // SAFETY: as above.
-        let answer = unsafe { WaitForSingleObject(self.handle(), time.as_millis() as u32) };
-        if answer == WAIT_FAILED { Err(io::Error::last_os_error()) } else { Ok(()) }
-    }
 }
 
 struct Shared {
@@ -185,30 +152,11 @@ struct Stream {
 }
 
 impl Stream {
-    /// In shared mode, where Windows converts the sound to what the output plays.
     fn open(endpoints: &Endpoints, output: Option<&str>, wake: &Event) -> windows::core::Result<Self> {
-        let format = WAVEFORMATEX {
-            wFormatTag: WAVE_FORMAT_PCM as u16,
-            nChannels: u16::from(CHANNELS),
-            nSamplesPerSec: SAMPLE_RATE,
-            nAvgBytesPerSec: SAMPLE_RATE * FRAME as u32,
-            nBlockAlign: FRAME as u16,
-            wBitsPerSample: 16,
-            cbSize: 0,
-        };
-        let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK
-            | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
-            | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
         let frames = OUTPUT_LAG / FRAME;
-        // In 100 ns.
-        let lag = frames as i64 * 10_000_000 / i64::from(SAMPLE_RATE);
-        let device = endpoints.device(output)?;
-        // SAFETY: live objects; the format lives through the call, and the event as long as the stream,
-        // which the same owner drops first.
+        let client = stream::open(&endpoints.device(output)?, u16::from(CHANNELS), frames, wake)?;
+        // SAFETY: a stream that was just opened.
         unsafe {
-            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-            client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, lag, 0, &format, None)?;
-            client.SetEventHandle(wake.handle())?;
             let size = (client.GetBufferSize()? as usize).min(frames) * FRAME;
             let render = client.GetService()?;
             Ok(Self { client, render, size, is_playing: false })

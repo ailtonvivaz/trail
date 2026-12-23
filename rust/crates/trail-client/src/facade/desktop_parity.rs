@@ -254,7 +254,10 @@ impl TrailClient {
         if answer.header("X-Trail-Traffic-ID").as_deref() != Some(traffic_id) {
             return Err(invalid_parity_data("trafficId").into_client());
         }
-        NetworkHARExportResult::new(traffic_id, answer.body, TrailProtocolVersion::CURRENT)
+        // The document travels as a JSON string.
+        let document: String =
+            serde_json::from_slice(&answer.body).map_err(|_| invalid_parity_data("data").into_client())?;
+        NetworkHARExportResult::new(traffic_id, document.into_bytes(), TrailProtocolVersion::CURRENT)
             .map_err(Refusal::into_client)
     }
 

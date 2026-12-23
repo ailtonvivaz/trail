@@ -8,8 +8,10 @@ mod encoded_screen_video_recorder;
 mod encoded_screen_video_track;
 mod mp4;
 mod screen_video_sound_track;
+mod sound_file;
 
 pub use decoder_configuration::*;
 pub use encoded_screen_video_recorder::*;
 pub use encoded_screen_video_track::*;
 pub use screen_video_sound_track::*;
+pub use sound_file::{AacFile, join_sound};

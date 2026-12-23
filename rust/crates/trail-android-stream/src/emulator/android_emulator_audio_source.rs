@@ -16,6 +16,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use bytes::Bytes;
 use trail_android::log::STREAM;
 use trail_android_control::AndroidEmulatorAudioPacket;
 use trail_base::{OwnedTask, ThrowingEventStream, TrailError, TrailResult};
@@ -108,6 +109,7 @@ impl Inner {
         };
         let mut anchor = ScreenAudioDeviceClockAnchor::default();
         let mut stamps = AndroidEmulatorAudioStamps::default();
+        let mut stretch = FrameStretch::default();
         loop {
             let packet = match packets.next().await {
                 Ok(Some(packet)) => packet,
@@ -119,7 +121,16 @@ impl Inner {
             if usable == 0 {
                 continue;
             }
-            let frames = (usable / BYTES_PER_FRAME) as u64;
+            let samples = packet.pcm.slice(..usable);
+            // Measured over a minute on Linux, the Emulator's sound runs 0.1% short of its own
+            // stamps, which would open a silence of the tolerance every half minute.
+            let samples = if cfg!(target_os = "macos") {
+                samples
+            } else {
+                let frames = (usable / BYTES_PER_FRAME) as u64;
+                stretch.apply(samples, stamps.drift(packet.timestamp_microseconds, frames))
+            };
+            let frames = (samples.len() / BYTES_PER_FRAME) as u64;
             let block_nanoseconds = frames * 1_000_000_000 / u64::from(SAMPLE_RATE);
             let stamp = stamps.steady(packet.timestamp_microseconds, frames);
             let host = anchor.host_nanoseconds(stamp, arrived, block_nanoseconds);
@@ -129,7 +140,7 @@ impl Inner {
             };
             if let Some(sink) = sink {
                 sink.append_pcm(ScreenAudioPcmBlock {
-                    samples: packet.pcm.slice(..usable),
+                    samples,
                     format: ScreenAudioSampleFormat::Int16,
                     sample_rate: SAMPLE_RATE,
                     channels: CHANNELS,
@@ -181,6 +192,25 @@ struct AndroidEmulatorAudioStamps {
 impl AndroidEmulatorAudioStamps {
     const TOLERANCE_MICROSECONDS: u64 = 30_000;
 
+    /// More than the swing of one packet, less than the tolerance.
+    const DRIFT_MICROSECONDS: u64 = 15_000;
+
+    /// The frame that a packet of `frames` gains or gives up to come back to its stamp: one is not
+    /// heard, and is more than the clocks move apart in a packet.
+    fn drift(&self, stamp: u64, frames: u64) -> i64 {
+        let Some((start, so_far)) = self.stretch else { return 0 };
+        let expected = start + so_far * 1_000_000 / u64::from(SAMPLE_RATE);
+        if stamp > expected + Self::TOLERANCE_MICROSECONDS || frames < 2 {
+            0
+        } else if stamp > expected + Self::DRIFT_MICROSECONDS {
+            1
+        } else if stamp + Self::DRIFT_MICROSECONDS < expected {
+            -1
+        } else {
+            0
+        }
+    }
+
     fn steady(&mut self, stamp: u64, frames: u64) -> u64 {
         if let Some((start, so_far)) = self.stretch {
             let expected = start + so_far * 1_000_000 / u64::from(SAMPLE_RATE);
@@ -194,9 +224,70 @@ impl AndroidEmulatorAudioStamps {
     }
 }
 
+/// Plays a packet in one frame more or less than it has, each frame between the two nearest ones.
+#[derive(Default)]
+struct FrameStretch {
+    /// The last frame before the packet.
+    last: [i16; CHANNELS as usize],
+}
+
+impl FrameStretch {
+    fn apply(&mut self, packet: Bytes, extra: i64) -> Bytes {
+        let frame = |bytes: &[u8]| [i16::from_le_bytes([bytes[0], bytes[1]]), i16::from_le_bytes([bytes[2], bytes[3]])];
+        let last = self.last;
+        self.last = frame(&packet[packet.len() - BYTES_PER_FRAME..]);
+        if extra == 0 {
+            return packet;
+        }
+        let frames: Vec<_> = std::iter::once(last).chain(packet.chunks_exact(BYTES_PER_FRAME).map(frame)).collect();
+        let length = frames.len() - 1;
+        let stretched = length.saturating_add_signed(extra as isize);
+        let mut result = Vec::with_capacity(stretched * BYTES_PER_FRAME);
+        // The last frame stays the last one, so packets still meet.
+        for index in 1..=stretched {
+            let (whole, part) = (index * length / stretched, index * length % stretched);
+            for (here, next) in frames[whole].into_iter().zip(frames[(whole + 1).min(length)]) {
+                let (here, next) = (i64::from(here), i64::from(next));
+                let value = here + (next - here) * part as i64 / stretched as i64;
+                result.extend_from_slice(&(value as i16).to_le_bytes());
+            }
+        }
+        result.into()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_that_runs_short_of_its_stamps_is_stretched_and_never_opens_a_silence() {
+        let mut stamps = AndroidEmulatorAudioStamps::default();
+        let (mut frames, mut previous_end) = (0, 1_000_000);
+        // Ten minutes of 10 ms packets, each stamped 0.012 ms further than its sound reaches.
+        for index in 0..60_000 {
+            let stamp = 1_000_000 + index * 10_012;
+            let length = 480_u64.saturating_add_signed(stamps.drift(stamp, 480));
+            assert!(stamps.steady(stamp, length).abs_diff(previous_end) <= 1);
+            frames += length;
+            previous_end = 1_000_000 + frames * 1_000_000 / u64::from(SAMPLE_RATE);
+        }
+        assert!(previous_end.abs_diff(1_000_000 + 60_000 * 10_012) < 30_000);
+    }
+
+    #[test]
+    fn a_stretched_packet_keeps_its_line_and_meets_the_next_one() {
+        let packet = |values: std::ops::RangeInclusive<i16>| -> Bytes {
+            values.flat_map(|value| [value * 100, value * -100]).flat_map(i16::to_le_bytes).collect::<Vec<_>>().into()
+        };
+        let left = |bytes: &Bytes| -> Vec<i16> {
+            bytes.chunks_exact(4).map(|frame| i16::from_le_bytes([frame[0], frame[1]])).collect()
+        };
+        let mut stretch = FrameStretch::default();
+        assert_eq!(stretch.apply(packet(1..=4), 0), packet(1..=4));
+        assert_eq!(left(&stretch.apply(packet(5..=8), 1)), [480, 560, 640, 720, 800]);
+        assert_eq!(left(&stretch.apply(packet(9..=12), -1)), [933, 1066, 1200]);
+    }
 
     #[test]
     fn packets_that_swing_around_their_time_continue_the_sound_and_only_a_real_pause_moves_it() {

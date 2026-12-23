@@ -8,21 +8,27 @@ publish.workspace = true
 
 [dev-dependencies]
 trail-test-features.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[dependencies]
 trail-android-stream.workspace = true
 trail-base.workspace = true
 trail-daemon-services.workspace = true
-trail-ios-toolchain.workspace = true
 trail-logging.workspace = true
 trail-runtime.workspace = true
 trail-screen-recording.workspace = true
 async-trait.workspace = true
 bytes = "1"
 tokio.workspace = true
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+syom = "0.10.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+trail-ios-toolchain.workspace = true
 block2 = "0.6"
 libc = "0.2"
 objc2 = "0.6"
@@ -33,6 +39,3 @@ objc2-core-foundation = "0.3"
 objc2-core-media = "0.3"
 objc2-core-video = "0.3"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSArray", "NSData", "NSDictionary", "NSError", "NSObject", "NSString", "NSURL", "NSValue"] }
-
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-tempfile.workspace = true

@@ -194,32 +194,43 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
 pub enum AndroidEmulatorGpuMode {
     /// On the computer's GPU.
     Host,
-    /// What the Emulator picks without a window: a software renderer.
-    Automatic,
+    /// What the Emulator picks without a window, a software renderer: the GPU is out of reach without
+    /// a display.
+    WithoutDisplay,
+    /// The same, on a computer that has no GPU.
+    WithoutGpu,
 }
 
 impl AndroidEmulatorGpuMode {
     pub fn current() -> Self {
-        Self::on(cfg!(target_os = "linux"), std::env::var_os("DISPLAY").as_deref())
+        Self::on(cfg!(target_os = "linux"), std::env::var_os("DISPLAY").as_deref(), trail_host::has_gpu())
     }
 
-    /// On Linux the Emulator reaches the GPU through X11, even with `-no-window`: with `host` and no
-    /// `DISPLAY` its renderer never starts and the boot hangs. Elsewhere the GPU needs no display.
-    fn on(linux: bool, display: Option<&std::ffi::OsStr>) -> Self {
-        if linux && display.is_none_or(std::ffi::OsStr::is_empty) { Self::Automatic } else { Self::Host }
+    /// With `host` and no GPU to reach, the Emulator's renderer never starts and the boot hangs. On
+    /// Linux it reaches the GPU through X11, even with `-no-window`; elsewhere the GPU needs no
+    /// display.
+    fn on(linux: bool, display: Option<&std::ffi::OsStr>, has_gpu: bool) -> Self {
+        if linux && display.is_none_or(std::ffi::OsStr::is_empty) {
+            Self::WithoutDisplay
+        } else if has_gpu {
+            Self::Host
+        } else {
+            Self::WithoutGpu
+        }
     }
 
     fn argument(self) -> &'static str {
         match self {
             Self::Host => "host",
-            Self::Automatic => "auto",
+            Self::WithoutDisplay | Self::WithoutGpu => "auto",
         }
     }
 
     fn reason(self) -> &'static str {
         match self {
             Self::Host => "available",
-            Self::Automatic => "noDisplay",
+            Self::WithoutDisplay => "noDisplay",
+            Self::WithoutGpu => "noGpu",
         }
     }
 }
@@ -360,18 +371,19 @@ mod tests {
     }
 
     #[test]
-    fn the_gpu_is_left_out_only_on_linux_without_a_display() {
+    fn the_gpu_is_left_out_without_one_and_on_linux_without_a_display() {
         use std::ffi::OsStr;
         let on = AndroidEmulatorGpuMode::on;
-        assert_eq!(on(false, None), AndroidEmulatorGpuMode::Host);
-        assert_eq!(on(true, Some(OsStr::new(":0"))), AndroidEmulatorGpuMode::Host);
-        assert_eq!(on(true, Some(OsStr::new(""))), AndroidEmulatorGpuMode::Automatic);
-        assert_eq!(on(true, None), AndroidEmulatorGpuMode::Automatic);
+        assert_eq!(on(false, None, true), AndroidEmulatorGpuMode::Host);
+        assert_eq!(on(false, None, false), AndroidEmulatorGpuMode::WithoutGpu);
+        assert_eq!(on(true, Some(OsStr::new(":0")), true), AndroidEmulatorGpuMode::Host);
+        assert_eq!(on(true, Some(OsStr::new("")), true), AndroidEmulatorGpuMode::WithoutDisplay);
+        assert_eq!(on(true, None, true), AndroidEmulatorGpuMode::WithoutDisplay);
         let arguments = AndroidEmulatorLaunchArguments::make(
             "Pixel_9",
             8600,
             AndroidEmulatorBootMode::Cold,
-            AndroidEmulatorGpuMode::Automatic,
+            AndroidEmulatorGpuMode::WithoutGpu,
         );
         assert!(arguments.windows(2).any(|pair| pair == ["-gpu", "auto"]));
     }

@@ -89,25 +89,25 @@ impl AndroidEmulatorConfiguration {
     }
 
     /// Where the screen stream keeps the file the Emulator writes frames into (one per Session
-    /// generation, removed at teardown).
+    /// generation, removed at teardown). On Windows, as on Linux, the Emulator takes shared memory only
+    /// inside directories of its own list; the user's temporary folder is one of them.
     pub fn emulator_frames_directory(&self) -> PathBuf {
         #[cfg(unix)]
         if cfg!(target_os = "linux") {
             return self.linux_frames_directory(&|key| std::env::var(key).ok());
+        }
+        if cfg!(windows) {
+            return std::env::temp_dir().join(self.shared_frames_directory_name());
         }
         TrailPaths::new(&self.data_directory).cache().join("emulator-frames")
     }
 
     /// On Linux the Emulator takes shared memory only inside directories of its own list. Of those,
     /// `$XDG_RUNTIME_DIR/avd/running` is private to the user and in memory, so frames never reach
-    /// the disk; without a runtime directory, the Emulator's own `/tmp/android-$USER`. The name
-    /// carries a digest of the data folder: two daemons never share a file.
+    /// the disk; without a runtime directory, the Emulator's own `/tmp/android-$USER`.
     #[cfg(unix)]
     fn linux_frames_directory(&self, environment: &dyn Fn(&str) -> Option<String>) -> PathBuf {
         let value = |key: &str| environment(key).filter(|value| !value.is_empty());
-        use sha2::{Digest as _, Sha256};
-        let digest = Sha256::digest(standardized(&self.data_directory).as_os_str().as_encoded_bytes());
-        let digest: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
         let place = match value("XDG_RUNTIME_DIR") {
             Some(runtime) => Path::new(&runtime).join("avd").join("running"),
             None => {
@@ -116,7 +116,16 @@ impl AndroidEmulatorConfiguration {
                 PathBuf::from(format!("/tmp/android-{user}"))
             }
         };
-        place.join(format!("trail-frames-{digest}"))
+        place.join(self.shared_frames_directory_name())
+    }
+
+    /// The folder for frames in a place every daemon of the user shares. The name carries a digest of
+    /// the data folder: two daemons never share a file.
+    fn shared_frames_directory_name(&self) -> String {
+        use sha2::{Digest as _, Sha256};
+        let digest = Sha256::digest(standardized(&self.data_directory).as_os_str().as_encoded_bytes());
+        let digest: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("trail-frames-{digest}")
     }
 
     /// The Gradle project behind the development artifact, when it sits where
@@ -158,10 +167,15 @@ impl AndroidEmulatorConfiguration {
 mod tests {
     use super::*;
 
+    /// An absolute path as this system writes it.
+    fn absolute(path: &str) -> PathBuf {
+        standardized(Path::new(path))
+    }
+
     #[test]
     fn the_source_project_is_known_only_where_the_packaging_task_writes() {
         let packaged = AndroidEmulatorConfiguration::new("/data", "/repo/android/app/build/trail-artifacts", "/x");
-        assert_eq!(packaged.development_source_project(), Some(PathBuf::from("/repo/android")));
+        assert_eq!(packaged.development_source_project(), Some(absolute("/repo/android")));
         let elsewhere = AndroidEmulatorConfiguration::new("/data", "/tmp/runner", "/x");
         assert_eq!(elsewhere.development_source_project(), None);
     }
@@ -181,24 +195,33 @@ mod tests {
         assert_eq!(without_runtime, Path::new("/tmp/android-dev").join(folder.file_name().unwrap()));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_frames_live_in_the_temporary_folder_apart_for_each_data_folder() {
+        let of = |data: &str| AndroidEmulatorConfiguration::new(data, "C:/dev", "C:/packaged");
+        let folder = of("C:/data").emulator_frames_directory();
+        assert_eq!(folder.parent(), Some(std::env::temp_dir().as_path()));
+        assert_ne!(folder, of("C:/other").emulator_frames_directory());
+    }
+
     #[test]
     fn caches_live_under_the_data_folder() {
         let configuration = AndroidEmulatorConfiguration::new("/data", "/dev", "/packaged");
-        assert_eq!(configuration.artifact_cache_directory(), PathBuf::from("/data/cache/android-runner"));
-        #[cfg(not(target_os = "linux"))]
-        assert_eq!(configuration.emulator_frames_directory(), PathBuf::from("/data/cache/emulator-frames"));
+        assert_eq!(configuration.artifact_cache_directory(), absolute("/data/cache/android-runner"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(configuration.emulator_frames_directory(), absolute("/data/cache/emulator-frames"));
         let inputs = configuration.artifact_inputs();
-        assert_eq!(inputs.cache_directory, PathBuf::from("/data/cache/android-runner"));
+        assert_eq!(inputs.cache_directory, absolute("/data/cache/android-runner"));
         assert_eq!(inputs.sources.len(), 2);
         assert_eq!(inputs.sources[0].kind, AndroidRunnerArtifactSourceKind::ExplicitDevelopment);
-        assert_eq!(inputs.sources[1].root_directory, PathBuf::from("/packaged"));
+        assert_eq!(inputs.sources[1].root_directory, absolute("/packaged"));
     }
 
     #[test]
     fn the_artifact_override_wins_in_the_development_layout() {
         let environment = |key: &str| (key == "TRAIL_RUNNER_ANDROID_ARTIFACTS").then(|| "/custom/runner".to_owned());
         let configuration = AndroidEmulatorConfiguration::development_default_in(&environment, Path::new("/Users/dev"));
-        assert_eq!(configuration.development_artifact_directory, PathBuf::from("/custom/runner"));
+        assert_eq!(configuration.development_artifact_directory, absolute("/custom/runner"));
         assert!(configuration.packaged_artifact_directory.ends_with("android/Artifacts"));
     }
 }

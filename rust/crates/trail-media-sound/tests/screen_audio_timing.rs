@@ -1,4 +1,3 @@
-#![cfg(target_os = "macos")]
 
 use bytes::Bytes;
 use trail_media_sound::{

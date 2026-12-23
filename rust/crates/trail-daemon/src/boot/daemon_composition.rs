@@ -126,8 +126,8 @@ impl DaemonComposition {
         let wireless_on_plug = Arc::new(WirelessOnPlugPolicy::default());
         // Local Network is asked only after the user's Wi-Fi gesture (or the remote access they
         // turn on): the Bonjour browses and the adb server's mDNS wait for this intent, which a past
-        // gesture restores.
-        let local_network = Arc::new(LocalNetworkIntent::default());
+        // gesture restores. Linux has no such permission, so there is nothing to wait for.
+        let local_network = Arc::new(LocalNetworkIntent::new(cfg!(target_os = "linux")));
         let asked_for_wireless = local_network.clone();
         bind_mdns_intent(move || asked_for_wireless.is_granted());
         let physical_device_preferences = Arc::new(PhysicalDevicePreferencesController::new(
@@ -555,8 +555,5 @@ fn emulator_launcher(_data_directory: &Path) -> Option<Arc<dyn AndroidEmulatorLa
 
 /// Writes the sound of recordings, with the encoder the system has.
 pub(super) fn recording_sounds() -> Arc<dyn ScreenVideoSoundFiles> {
-    #[cfg(target_os = "macos")]
-    return Arc::new(trail_media_sound::ScreenAudioWriters);
-    #[cfg(not(target_os = "macos"))]
-    return Arc::new(trail_screen_recording::UnavailableScreenVideoSoundFiles);
+    Arc::new(trail_media_sound::ScreenAudioWriters)
 }
