@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// The device's real screen reader:
 /// turn it on, see the element under its cursor, send the commands and read what it says.
@@ -153,6 +154,7 @@ struct ScreenReaderInspectorView: View {
         }
         .menuStyle(.button)
         .fixedSize()
+        .help(ScreenReaderShortcut.activate.help(Text(ScreenReaderCommandRows.title(.activate))))
     }
 
     private func commandButton(_ command: ScreenReaderCommand) -> some View {
@@ -201,7 +203,7 @@ struct ScreenReaderInspectorView: View {
 /// Two titled rows under the focus row. Navigation: first/previous/next/last as icons, and a
 /// pull-down with Back (escape) and the four page scrolls. Rotor (Reading Control on Android): the
 /// option it is on, right against ‹ › that change it and ↑ ↓ that move by it.
-private struct ScreenReaderCommandRows: View {
+struct ScreenReaderCommandRows: View {
     let controller: ScreenReaderController
     let platform: DesktopDevicePlatform
 
@@ -278,15 +280,11 @@ private struct ScreenReaderCommandRows: View {
 
     /// Item buttons name the option they move by.
     private func help(_ command: ScreenReaderCommand) -> Text {
-        switch command {
-        case .rotorUp, .rotorDown:
-            if let option = controller.rotorOption {
-                return Text("screen_reader.rotor_item_help \(Text(Self.title(command))) \(option)")
-            }
-            return Text(Self.title(command))
-        default:
-            return Text(Self.title(command))
+        var title = Text(Self.title(command))
+        if [.rotorUp, .rotorDown].contains(command), let option = controller.rotorOption {
+            title = Text("screen_reader.rotor_item_help \(title) \(option)")
         }
+        return ScreenReaderShortcut.allCases.first { $0.command == command }?.help(title) ?? title
     }
 
     static func title(_ command: ScreenReaderCommand) -> LocalizedStringResource {

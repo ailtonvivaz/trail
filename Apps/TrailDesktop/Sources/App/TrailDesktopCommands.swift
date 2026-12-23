@@ -129,6 +129,8 @@ struct TrailDesktopCommands: Commands {
 
             DeviceButtonsMenu(workspace: state.commandWorkspace)
 
+            ScreenReaderMenu(workspace: state.commandWorkspace)
+
             Divider()
 
             // One button whose title and shortcut follow the target: an `if`/`else` of two buttons

@@ -124,6 +124,9 @@ final class DaemonTransport: @unchecked Sendable, Hashable {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.waitsForConnectivity = false
         configuration.timeoutIntervalForRequest = 15
+        // More than the system's six, for requests that wait on the device (see `DaemonEndpoint`), and
+        // well under what the daemon admits from one source.
+        configuration.httpMaximumConnectionsPerHost = 12
         standard = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         // Starting a cold device is a finite request with a long provider deadline.
         let lifecycleConfiguration = URLSessionConfiguration.ephemeral

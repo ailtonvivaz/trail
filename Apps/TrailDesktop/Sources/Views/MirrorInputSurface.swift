@@ -87,6 +87,10 @@ struct MirrorInputSurface: ViewModifier {
                 mirrorFocused = false
                 textPump.cancel()
             }
+            .onChange(of: workspace.mirrorKeyboardRequests) { _, _ in
+                guard takesInput, interactionPolicy.route(.type) == .device, !workspace.refusesInput else { return }
+                mirrorFocused = true
+            }
             .onChange(of: textInputOwnership) { _, _ in
                 mirrorFocused = false
                 textPump.cancel()

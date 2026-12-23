@@ -45,10 +45,10 @@ func parse(_ d: String, dx: CGFloat, dy: CGFloat) -> CGPath {
     return path
 }
 
-/// Stroke in icon units; also the pole's width. Thicker than the SF Regular stroke so it still
-/// reads on a 1x display, where a ~1pt stroke falls between pixels and greys out.
-let line: CGFloat = 64
-/// Extra room between the plates (icon units): the icon's 64 shrinks to ~1pt in the menu bar and
+/// Stroke in icon units; also the pole's width. 40 draws a 1 pt stroke at the menu bar's 16 pt
+/// size, a chosen thin look: on a 1x display it falls between pixels and reads lighter there.
+let line: CGFloat = 40
+/// Extra room between the plates (icon units): the icon's stroke shrinks to ~1pt in the menu bar and
 /// the plates merge on a 1x display.
 let plateGap: CGFloat = 48
 /// The pole past the plates, shorter than the icon's (128 above, 192 below): at menu bar size the

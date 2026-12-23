@@ -167,37 +167,62 @@ struct DesktopSurfaceNotice: View {
 struct DeviceStatusPill: View {
     @Bindable var workspace: DeviceWorkspaceController
 
+    private enum Status: Hashable {
+        case openingLink
+        case enrollmentTouch
+        case crash(String)
+        case quickNav
+    }
+
+    private var status: Status? {
+        guard workspace.watchStream == nil else { return nil }
+        switch workspace.state {
+        case .probing, .inputUnavailable:
+            // Covered by the device's notice (`DeviceSurfaceOverlay`), as touch waits for input.
+            return nil
+        default:
+            // A link may open in any app, so it reports here rather than in the app pill.
+            if workspace.applications.activeOperation?.operation == .openURL { return .openingLink }
+            if workspace.biometrics.prompt?.waitsForEnrollmentTouch == true,
+               !workspace.biometrics.isEnrollingOnDevice { return .enrollmentTouch }
+            if let crash = workspace.crashes.alert { return .crash(String(describing: crash.id)) }
+            return workspace.screenReader.isQuickNavOn ? .quickNav : nil
+        }
+    }
+
+    /// As the canvas's toast (`CanvasToastHost`), from the edge it sits at.
     var body: some View {
-        Group {
-            if workspace.watchStream != nil {
-                EmptyView()
-            } else {
-                switch workspace.state {
-                case .probing, .inputUnavailable:
-                    // Covered by the device's notice (`DeviceSurfaceOverlay`), as touch waits for input.
-                    EmptyView()
-                default:
-                    // A link may open in any app, so it reports here rather than in the app pill.
-                    if workspace.applications.activeOperation?.operation == .openURL {
-                        CanvasStatusPill {
-                            ProgressView().controlSize(.small)
-                            Text("app_pill.busy.open_url")
-                        }
-                    } else if workspace.biometrics.prompt?.waitsForEnrollmentTouch == true,
-                              !workspace.biometrics.isEnrollingOnDevice {
-                        EnrollmentSensorPill(biometrics: workspace.biometrics)
-                    } else if let crash = workspace.crashes.alert {
-                        AppCrashPill(
-                            crash: crash,
-                            applicationName: workspace.applications.selectedApplication?.name ?? crash.processName,
-                            crashes: workspace.crashes
-                        )
-                    }
-                }
+        ZStack {
+            if let status {
+                pill(status)
+                    .id(status)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .transition(.move(edge: .top).combined(with: .opacity))
-        .animation(.snappy(duration: 0.2), value: workspace.crashes.alert?.id)
+        .animation(.smooth(duration: 0.35), value: status)
+    }
+
+    @ViewBuilder
+    private func pill(_ status: Status) -> some View {
+        switch status {
+        case .openingLink:
+            CanvasStatusPill {
+                ProgressView().controlSize(.small)
+                Text("app_pill.busy.open_url")
+            }
+        case .enrollmentTouch:
+            EnrollmentSensorPill(biometrics: workspace.biometrics)
+        case .crash:
+            if let crash = workspace.crashes.alert {
+                AppCrashPill(
+                    crash: crash,
+                    applicationName: workspace.applications.selectedApplication?.name ?? crash.processName,
+                    crashes: workspace.crashes
+                )
+            }
+        case .quickNav:
+            ScreenReaderQuickNavPill(workspace: workspace)
+        }
     }
 }
 

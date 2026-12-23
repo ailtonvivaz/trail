@@ -32,6 +32,49 @@ struct CoreRuntimeControllerTests {
     }
 
     @MainActor
+    @Test("The reader's shortcut opens its tool only while the inspector is closed")
+    func readerShortcutOpensToolWithInspectorClosed() async throws {
+        let service = CoreRuntimeServiceSpy()
+        let state = DesktopAppState(
+            service: service,
+            bootstrapRetryPolicy: DesktopBootstrapRetryPolicy(delays: [.zero])
+        )
+        let wasShown = state.isInspectorShown
+        defer { state.isInspectorShown = wasShown }
+        var selections = 0
+        state.selectScreenReaderTool = { selections += 1 }
+        state.start()
+        #expect(await eventually { state.workspace != nil })
+        let workspace = try #require(state.workspace)
+
+        state.isInspectorShown = true
+        workspace.onScreenReaderShortcutTurnsOn()
+        #expect(selections == 0)
+
+        state.isInspectorShown = false
+        workspace.onScreenReaderShortcutTurnsOn()
+        #expect(selections == 1)
+        #expect(state.isInspectorShown)
+        state.stop()
+    }
+
+    @MainActor
+    @Test("A reader shortcut that fails shows an alert, except when its device went away")
+    func readerShortcutFailureAlert() {
+        let workspace = DeviceWorkspaceController(
+            device: CoreRuntimeServiceSpy.device(id: "ios:first"),
+            service: CoreRuntimeServiceSpy()
+        )
+
+        workspace.screenReader.onHiddenError?(.map(TrailClientError(code: .deviceNotReady, message: "Not started")))
+        #expect(workspace.presentedError == nil)
+
+        let timeout = PresentationError.map(TrailClientError(code: .timeout, message: "Timed out"))
+        workspace.screenReader.onHiddenError?(timeout)
+        #expect(workspace.presentedError == timeout)
+    }
+
+    @MainActor
     @Test("Quit Trail releases the workspaces, shuts the daemon down and nothing reconnects")
     func quitTrailShutsDownWithoutReconnecting() async throws {
         let service = CoreRuntimeServiceSpy()

@@ -329,6 +329,105 @@ struct ScreenReaderControllerTests {
 
         await controller.stop()
     }
+
+    @MainActor
+    @Test("With the tool closed only the state is followed, commands go out and a failure goes to the window")
+    func shortcutsWithToolClosed() async {
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: true, reader: .talkBack),
+            commandError: TrailClientError(code: .timeout, message: "Timed out")
+        )
+        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service)
+        var hidden: [String] = []
+        controller.onHiddenError = { hidden.append($0.technicalCode) }
+
+        await controller.followState()
+        #expect(await eventually { controller.isEnabled })
+        controller.perform(.next)
+        #expect(await eventually { controller.runningCommand == nil })
+
+        #expect(hidden == ["timeout"])
+        #expect(controller.lastError == nil)
+        let snapshot = await service.snapshot()
+        #expect(snapshot.commands == [.next])
+        #expect(snapshot.speechSubscriptions == 0)
+        #expect(snapshot.cursorSubscriptions == 0)
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("Speak Item moves the cursor to the element it is on")
+    func speakItemMovesToCurrentElement() async {
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: true, reader: .talkBack),
+            cursorElementID: "e7"
+        )
+        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service)
+        await controller.followState()
+        #expect(await eventually { controller.isEnabled })
+
+        controller.speakItem()
+
+        #expect(await eventually { await service.cursorMoves == [.element(id: "e7")] })
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("Each rate shortcut moves a tenth of the range, on from the rate still being written")
+    func speechRateSteps() async {
+        let rate = ScreenReaderSpeechRate(value: 50, scale: .percent, minimum: 0, maximum: 100, step: 5, defaultValue: 50)
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .voiceOver), speechRate: rate)
+        let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service)
+        await controller.followState()
+        #expect(await eventually { controller.speechRate == rate })
+
+        controller.stepSpeechRate(up: true)
+        controller.stepSpeechRate(up: true)
+        #expect(controller.pendingSpeechRate == 70)
+        #expect(await eventually { controller.pendingSpeechRate == nil && controller.speechRate?.value == 70 })
+        controller.stepSpeechRate(up: false)
+        #expect(await eventually { controller.pendingSpeechRate == nil && controller.speechRate?.value == 60 })
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("Quick Nav needs the reader on and goes off with it")
+    func quickNavFollowsReader() async {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: false, reader: .talkBack))
+        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service)
+        await controller.followState()
+        #expect(await eventually { controller.availability == .ready })
+        controller.setQuickNav(true)
+        #expect(!controller.isQuickNavOn)
+
+        controller.setEnabled(true)
+        #expect(controller.pendingEnabled == true)
+        #expect(await eventually { controller.isEnabled && controller.pendingEnabled == nil })
+        controller.setQuickNav(true)
+        #expect(controller.isQuickNavOn)
+
+        controller.setEnabled(false)
+        #expect(await eventually { !controller.isEnabled && controller.pendingEnabled == nil })
+        #expect(!controller.isQuickNavOn)
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("A device that goes away with its reader on takes no more commands")
+    func stoppedDeviceTakesNoCommands() async {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .talkBack))
+        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service)
+        await controller.followState()
+        #expect(await eventually { controller.isEnabled })
+
+        await controller.stop()
+        controller.setQuickNav(true)
+        controller.perform(.next)
+
+        #expect(!controller.isEnabled)
+        #expect(!controller.isQuickNavOn)
+        #expect(controller.runningCommand == nil)
+    }
 }
 
 private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAccessibilityServicing {
@@ -341,7 +440,9 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
         let captionPanelWrites: [Bool]
     }
 
-    private let state: ScreenReaderState
+    private var state: ScreenReaderState
+    private let cursorElementID: String?
+    private(set) var cursorMoves: [ScreenReaderCursorTarget] = []
     private var speechRate: ScreenReaderSpeechRate?
     private var speechRateWrites: [Double] = []
     private var captionPanel: Bool?
@@ -362,10 +463,12 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
         speechRate: ScreenReaderSpeechRate? = nil,
         speechRateError: (any Error)? = nil,
         captionPanel: Bool? = nil,
+        cursorElementID: String? = nil,
         commandResult: ScreenReaderCommandResult? = nil,
         commandError: (any Error)? = nil
     ) {
         self.state = state
+        self.cursorElementID = cursorElementID
         self.speechRate = speechRate
         self.speechRateError = speechRateError
         self.captionPanel = captionPanel
@@ -374,7 +477,8 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
     }
 
     func screenReaderState(deviceID: String, enabled: Bool?) async throws -> DesktopScreenReaderReading {
-        DesktopScreenReaderReading(state: state, speechRate: speechRate, captionPanel: captionPanel)
+        if let enabled { state = ScreenReaderState(enabled: enabled, reader: state.reader) }
+        return DesktopScreenReaderReading(state: state, speechRate: speechRate, captionPanel: captionPanel)
     }
 
     func setScreenReaderSpeechRate(deviceID: String, value: Double) async throws -> DesktopScreenReaderReading {
@@ -402,6 +506,14 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
             return commandResult
         }
         return try decodeCommandResult(command: command)
+    }
+
+    func moveScreenReaderCursor(
+        deviceID: String,
+        to target: ScreenReaderCursorTarget
+    ) async throws -> ScreenReaderCommandResult {
+        cursorMoves.append(target)
+        return try decodeCommandResult(command: .next)
     }
 
     func observeScreenReader(
@@ -454,11 +566,15 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
             let sessionId = "session-1"
             let generation = 1
             let read: ScreenReaderReadKind
+            let cursor: [String: String]?
             let utterances: [UtterancePayload]
             let metadata = ResponseMetadata(protocolVersion: TrailProtocolVersion(major: 0, minor: 1), correlationID: "c1")
         }
-        speechReads.append(since)
-        let response = Response(deviceId: deviceID, read: read, utterances: journal.filter { $0.mark > (since ?? 0) })
+        if read == .speech { speechReads.append(since) }
+        let response = Response(
+            deviceId: deviceID, read: read, cursor: cursorElementID.map { ["elementId": $0] },
+            utterances: journal.filter { $0.mark > (since ?? 0) }
+        )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let decoder = JSONDecoder()
