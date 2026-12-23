@@ -23,10 +23,32 @@ impl AndroidProcessStartTime {
         Self(seconds - Self::REFERENCE_UNIX_SECONDS)
     }
 
+    /// The instant on the clock process start times are read from, so the two compare.
     pub fn now() -> Self {
+        #[cfg(target_os = "linux")]
+        if let Some(now) = linux_now(
+            std::fs::read_to_string("/proc/stat").ok().as_deref(),
+            std::fs::read_to_string("/proc/uptime").ok().as_deref(),
+        ) {
+            return now;
+        }
         let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_secs_f64());
         Self::from_unix_seconds(seconds)
     }
+}
+
+/// Linux gives the boot time in whole seconds and a process's start in ticks after it. The wall
+/// clock is up to a second ahead of that sum, so a server started right after it would look older:
+/// this adds the time since boot to the same boot time.
+#[cfg(any(target_os = "linux", test))]
+fn linux_now(system_stat: Option<&str>, uptime: Option<&str>) -> Option<AndroidProcessStartTime> {
+    let since_boot: f64 = uptime?.split_whitespace().next()?.parse().ok()?;
+    Some(AndroidProcessStartTime::from_unix_seconds(linux_boot_seconds(system_stat?)? + since_boot))
+}
+
+/// The boot time in `/proc/stat`, in Unix seconds.
+pub(crate) fn linux_boot_seconds(system_stat: &str) -> Option<f64> {
+    system_stat.lines().find_map(|line| line.strip_prefix("btime "))?.trim().parse().ok()
 }
 
 /// A process as the system knows it: a PID alone is reused, PID plus start time is not.
@@ -133,5 +155,21 @@ impl AndroidADBServerRecordStore {
         let staged = self.file.with_extension(format!("json.{}.tmp", std::process::id()));
         std::fs::write(&staged, serde_json::to_vec(record)?)?;
         std::fs::rename(&staged, &self.file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn now_on_linux_counts_from_the_boot_time_that_process_starts_count_from() {
+        let stat = "cpu  1 2 3\nbtime 1700000000\nprocesses 42\n";
+        assert_eq!(
+            linux_now(Some(stat), Some("1234.56 4000.10\n")),
+            Some(AndroidProcessStartTime::from_unix_seconds(1_700_000_000.0 + 1234.56))
+        );
+        assert_eq!(linux_now(Some("cpu 1\n"), Some("1234.56 1\n")), None);
+        assert_eq!(linux_now(Some(stat), None), None);
     }
 }

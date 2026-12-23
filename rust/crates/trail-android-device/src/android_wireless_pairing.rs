@@ -244,11 +244,23 @@ impl AndroidWirelessPairing {
     /// Attempts that may be waiting at once; a client that loops cannot pile up polling tasks.
     pub(crate) const MAXIMUM_ACTIVE_ATTEMPTS: usize = 8;
 
+    #[cfg(target_os = "macos")]
     pub(crate) const LOCAL_NETWORK_MESSAGE: &'static str = "macOS refused the connection (No route to host): the running adb server has no Local Network access, \
          because another program started it without that permission or because the app that started it quit \
          (relaunched or updated). Allow Local Network for Trail in System Settings, then run \
          `adb kill-server` and Trail starts it again (Trail never stops it itself; other tools use it too). \
          It also happens when the phone is not on this network.";
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) const LOCAL_NETWORK_MESSAGE: &'static str = "The adb server does not reach the phone over the network: another program may have started it without \
+         network discovery, or the phone is not on this network. Check the network, then run `adb kill-server` \
+         and Trail starts it again (Trail never stops it itself; other tools use it too).";
+
+    #[cfg(target_os = "macos")]
+    const ROUTE_TIMEOUT_MESSAGE: &'static str = "Wireless debugging is on, but the device did not show up over Wi‑Fi. \
+         The phone and this Mac must be on the same network, and Trail needs Local Network access.";
+    #[cfg(not(target_os = "macos"))]
+    const ROUTE_TIMEOUT_MESSAGE: &'static str = "Wireless debugging is on, but the device did not show up over Wi‑Fi. \
+         The phone and this computer must be on the same network.";
 
     pub fn new(dependencies: AndroidWirelessPairingDependencies) -> Self {
         Self { inner: Arc::new(Inner { dependencies, state: Mutex::default() }) }
@@ -957,12 +969,7 @@ impl Inner {
         Err(failure(
             TrailErrorCode::DeviceNotReady,
             PhysicalDevicePairingDiagnostic::WirelessRouteTimeout,
-            concat!(
-                "Wireless debugging is on, but the device did not show up over Wi‑Fi. The phone and ",
-                this_host!(),
-                " \
-             must be on the same network, and Trail needs Local Network access."
-            ),
+            AndroidWirelessPairing::ROUTE_TIMEOUT_MESSAGE,
         )
         .retryable(true))
     }
