@@ -158,14 +158,24 @@ async fn execute(command: &AndroidCommand) -> Result<CommandResult, CommandError
     let stdout = child.stdout.take().ok_or_else(|| failed("no standard output pipe".to_owned()))?;
     let stderr = child.stderr.take().ok_or_else(|| failed("no standard error pipe".to_owned()))?;
     let limit = command.output_limit_bytes;
-    let (standard_output, standard_error) =
+    let (mut standard_output, mut standard_error) =
         tokio::try_join!(read_bounded(stdout, limit), read_bounded(stderr, limit)).map_err(&failed)?;
+    if cfg!(windows) && !command.arguments.iter().any(|argument| argument == "exec-out") {
+        standard_output = device_lines(standard_output);
+        standard_error = device_lines(standard_error);
+    }
     let status = child.wait().await.map_err(|error| failed(error.to_string()))?;
     let termination = match status.code() {
         Some(code) => CommandTermination::Exited(code),
         None => CommandTermination::Signaled(signal(status)),
     };
     Ok(CommandResult { termination, standard_output, standard_error })
+}
+
+/// The lines as the device wrote them. On Windows adb puts a carriage return before every line feed it
+/// passes on, except for `exec-out`.
+fn device_lines(output: String) -> String {
+    if output.contains("\r\n") { output.replace("\r\n", "\n") } else { output }
 }
 
 async fn read_bounded(pipe: impl AsyncRead + Unpin, limit: usize) -> Result<String, String> {
@@ -213,5 +223,17 @@ pub type SharedCommandRunner = Arc<dyn DynCommandRunner>;
 impl CommandRunner for Arc<dyn DynCommandRunner + '_> {
     async fn run(&self, command: AndroidCommand, timeout: Duration) -> Result<CommandResult, CommandError> {
         (**self).run_boxed(command, timeout).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_adb_ended_for_windows_read_as_the_device_wrote_them() {
+        assert_eq!(device_lines("one\r\ntwo\r\n".to_owned()), "one\ntwo\n");
+        // What the device ended with a carriage return of its own keeps it.
+        assert_eq!(device_lines("one\r\r\ntwo".to_owned()), "one\r\ntwo");
     }
 }
