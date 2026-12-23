@@ -20,7 +20,8 @@ signed and upload read the App Store provisioning profile from TESTFLIGHT_PROVIS
 Apple Distribution .p12, base64) and TESTFLIGHT_CERTIFICATE_PASSWORD; on a Mac without them the
 distribution identity already in the keychain signs. upload also needs an App Store Connect API
 key with the App Manager role (TESTFLIGHT_API_KEY, the .p8 in base64, TESTFLIGHT_API_KEY_ID and
-TESTFLIGHT_API_ISSUER) and the tester notes in WHAT_TO_TEST. No certificate or profile is created,
+TESTFLIGHT_API_ISSUER) and the tester notes in WHAT_TO_TEST. ACCEPT_ANOTHER_IN_REVIEW=true sends
+even while another build waits for review. Testers are never notified automatically. No certificate or profile is created,
 downloaded or deleted at Apple.
 """
 
@@ -206,13 +207,14 @@ class Run:
                                     cwd=self.work, env=environment, capture_output=True)
             if result.returncode != 0:
                 detail = redact(result.stderr.decode(errors="replace"), self.private).strip()[-2000:]
-                raise Failure(f"{what} failed with status {result.returncode}.\n{detail}")
+                raise Failure(f"{redact(what, self.private)} failed with status {result.returncode}.\n{detail}")
             try:
                 return json.loads(result.stdout or b"null")
             except ValueError:
-                raise Failure(f"{what} did not answer with JSON.") from None
+                raise Failure(f"{redact(what, self.private)} did not answer with JSON.") from None
 
-        return AppStore(call, self.mask, BUNDLE_ID)
+        return AppStore(call, self.mask, BUNDLE_ID,
+                        accept_another_in_review=self.environment.get("ACCEPT_ANOTHER_IN_REVIEW") == "true")
 
     def remember(self, **entries):
         state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
