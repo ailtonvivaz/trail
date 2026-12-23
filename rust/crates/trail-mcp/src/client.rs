@@ -986,6 +986,10 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
+    async fn start_network_sharing_invitation(&self) -> TrailClientResult<TrailNetworkSharingInvitation> {
+        Err(unavailable())
+    }
+
     async fn simulator_profile(
         &self,
         _device_id: Option<&str>,
@@ -2378,6 +2382,10 @@ impl TrailMcpClient for TrailClient {
         change: TrailNetworkSharingChange,
     ) -> TrailClientResult<TrailNetworkSharingStatus> {
         TrailClient::change_network_sharing(self, change).await
+    }
+
+    async fn start_network_sharing_invitation(&self) -> TrailClientResult<TrailNetworkSharingInvitation> {
+        TrailClient::start_network_sharing_invitation(self).await
     }
 
     async fn simulator_profile(

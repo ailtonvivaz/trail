@@ -14,10 +14,10 @@ pub(crate) fn get_microphone() -> Tool {
     Tool {
         name: "get_microphone".into(),
         title: "Read microphone".into(),
-        description: "Lists simulated sources (file, speech, silence) and recent recordings. Only iOS Simulator needs Trail Microphone. If unsupportedReason is driverRequired, ask the user to run trail microphone driver install. For restartRequired, restore sound with stop_device (operation restart) after the user agrees. Never use the Mac's microphone.".into(),
+        description: "Lists the sources (file, speech, silence, and host for a real input), the inputs host can play and recent recordings. Only iOS Simulator needs Trail Microphone. If unsupportedReason is driverRequired, ask the user to run trail microphone driver install. For restartRequired, restore sound with stop_device (operation restart) after the user agrees.".into(),
         input_schema: schema::root_object(&[("deviceId", support::device_id_schema())], &[]),
         annotations: support::read_only_annotations("Read microphone"),
-        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("audioDuration", schema::number()),("deviceId", schema::string()),("history", history_schema()),("injecting", schema::boolean()),("level", schema::number_range(Some(0.0), Some(1.0))),("pending", schema::boolean()),("permission", schema::string()),("source", schema::string()),("supportedSources", schema::array(schema::string())),("unsupportedReason", schema::string())], &["deviceId","supportedSources","source","injecting","pending","permission","history"])),
+        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("audioDuration", schema::number()),("defaultInput", schema::string()),("deviceId", schema::string()),("history", history_schema()),("injecting", schema::boolean()),("input", schema::string()),("inputs", inputs_schema()),("level", schema::number_range(Some(0.0), Some(1.0))),("pending", schema::boolean()),("permission", schema::string()),("source", schema::string()),("supportedSources", schema::array(schema::string())),("unsupportedReason", schema::string())], &["deviceId","supportedSources","source","injecting","pending","permission","history","inputs"])),
         meta: None,
     }
 }
@@ -26,10 +26,10 @@ pub(crate) fn set_microphone() -> Tool {
     Tool {
         name: "set_microphone".into(),
         title: "Set microphone".into(),
-        description: "Simulates the microphone with a file, speech or silence for the entire simulator or emulator. Each recording starts playback from the beginning. applicationId names the app under test. It still needs microphone permission. Use off to restore the previous input. Retry off if the source is releasing.".into(),
-        input_schema: schema::root_object(&[("applicationId", schema::string()),("deviceId", support::device_id_schema()),("language", schema::described_string("Speech language code, such as en-US.")),("loop", schema::boolean()),("path", schema::described_string("Absolute path to the audio file on the host.")),("source", schema::enumeration(&["file","speech","silence","off"])),("text", schema::described_string("Up to 256 characters.")),("voice", schema::described_string("Name or identifier of an installed voice."))], &["source"]),
+        description: "Chooses what the microphone of the entire simulator or emulator hears: a file, speech, silence, or host, a real input (input, an id from get_microphone; the default one without it). host carries the sound around the person: tell them first. Each recording starts playback from the beginning. applicationId names the app under test. It still needs microphone permission. Use off to restore the previous input. Retry off if the source is releasing.".into(),
+        input_schema: schema::root_object(&[("applicationId", schema::string()),("deviceId", support::device_id_schema()),("input", schema::described_string("For host, the id of the input to play.")),("language", schema::described_string("Speech language code, such as en-US.")),("loop", schema::boolean()),("path", schema::described_string("Absolute path to the audio file on the host.")),("source", schema::enumeration(&["file","speech","silence","host","off"])),("text", schema::described_string("Up to 256 characters.")),("voice", schema::described_string("Name or identifier of an installed voice."))], &["source"]),
         annotations: support::mutating_annotations("Set microphone", false, false),
-        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("audioDuration", schema::number()),("deviceId", schema::string()),("history", history_schema()),("injecting", schema::boolean()),("level", schema::number_range(Some(0.0), Some(1.0))),("pending", schema::boolean()),("permission", schema::string()),("source", schema::string()),("supportedSources", schema::array(schema::string())),("unsupportedReason", schema::string())], &["deviceId","supportedSources","source","injecting","pending","permission","history"])),
+        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("audioDuration", schema::number()),("defaultInput", schema::string()),("deviceId", schema::string()),("history", history_schema()),("injecting", schema::boolean()),("input", schema::string()),("inputs", inputs_schema()),("level", schema::number_range(Some(0.0), Some(1.0))),("pending", schema::boolean()),("permission", schema::string()),("source", schema::string()),("supportedSources", schema::array(schema::string())),("unsupportedReason", schema::string())], &["deviceId","supportedSources","source","injecting","pending","permission","history","inputs"])),
         meta: None,
     }
 }
@@ -74,6 +74,10 @@ pub(crate) fn delete_microphone_preset() -> Tool {
         )),
         meta: None,
     }
+}
+
+fn inputs_schema() -> Value {
+    schema::array(schema::object(&[("id", schema::string()), ("name", schema::string())], &["id", "name"]))
 }
 
 fn history_schema() -> Value {
@@ -125,8 +129,7 @@ pub(super) fn bind(handlers: &mut Handlers) {
     handlers.tool("delete_microphone_preset", delete_preset);
 }
 
-/// The sources an agent chooses; the computer's own microphone is not one of them.
-const SOURCES: &[&str] = &["file", "speech", "silence", "off"];
+const SOURCES: &[&str] = &["file", "speech", "silence", "host", "off"];
 
 fn selected_device(context: &ToolContext, arguments: &ToolArguments) -> Result<String, ToolFailure> {
     match arguments.get("deviceId") {
@@ -144,23 +147,24 @@ async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
 
 async fn set(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
     let device = selected_device(&context, &arguments)?;
-    let selection: MicrophoneSelection =
-        decode(arguments, &["deviceId", "source", "applicationId", "path", "loop", "text", "voice", "language"])?;
+    let selection: MicrophoneSelection = decode(
+        arguments,
+        &["deviceId", "source", "applicationId", "path", "loop", "text", "voice", "language", "input"],
+    )?;
     if !SOURCES.contains(&selection.source.as_str()) {
         return refuse(format!("source must be one of {}.", SOURCES.join(", ")));
     }
     told(&context.client.set_microphone(&selection, &device).await?)
 }
 
-/// The state without what only a person at the computer uses: its inputs and the host source.
+/// The state, with the input the host source plays in place of the whole selection.
 fn told(state: &MicrophoneState) -> ToolAnswer {
     let mut output = structured(state)?;
     if let Some(fields) = output.as_object_mut() {
-        for host_only in ["selection", "inputs", "defaultInput"] {
-            fields.remove(host_only);
+        fields.remove("selection");
+        if let Some(input) = state.selection.as_ref().and_then(|selection| selection.input.as_ref()) {
+            fields.insert("input".to_owned(), json!(input));
         }
-        let sources: Vec<&String> = state.supported_sources.iter().filter(|source| *source != "host").collect();
-        fields.insert("supportedSources".to_owned(), json!(sources));
     }
     answer(&format!("Microphone on {}: {}.", state.device_id, state.source), &output)
 }

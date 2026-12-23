@@ -59,6 +59,15 @@ fn is_domain_property(tool: &str, path: &str) -> bool {
     }
 }
 
+/// The one-time links an agent asks for to add a device. Each is a short-lived secret, answered only
+/// by the call that makes it.
+fn is_one_time_link(tool: &str, path: &str) -> bool {
+    matches!(
+        (tool, path),
+        ("invite_network_sharing_device", "url") | ("pair_remote_client", "pairingSession.pairingUrl")
+    )
+}
+
 /// The only file paths an agent may pass.
 fn is_allowed_path(tool: &str, path: &str) -> bool {
     matches!(
@@ -85,7 +94,8 @@ fn schemas_expose_no_infrastructure_secret_and_only_domain_paths() {
         found += all.len();
         for path in &all {
             let lower = path.to_lowercase();
-            if !is_domain_property(&tool.name, path) && TERMS.iter().any(|term| lower.contains(term)) {
+            let expected = is_domain_property(&tool.name, path) || is_one_time_link(&tool.name, path);
+            if !expected && TERMS.iter().any(|term| lower.contains(term)) {
                 violations.push(format!("{}:{path}", tool.name));
             }
         }

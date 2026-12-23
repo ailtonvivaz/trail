@@ -1,11 +1,11 @@
-//! `get_network_sharing` and `disable_network_sharing`.
+//! Network sharing: reading, changing and inviting a device.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::json;
 use trail_client::TrailClientResult;
-use trail_client_models::{TrailNetworkSharingChange, TrailNetworkSharingStatus};
+use trail_client_models::{TrailNetworkSharingChange, TrailNetworkSharingInvitation, TrailNetworkSharingStatus};
 use trail_mcp::client::TrailMcpClient;
 
 use crate::daemon::model;
@@ -50,6 +50,10 @@ impl TrailMcpClient for Client {
         self.changes.push(change);
         Ok(status(false))
     }
+
+    async fn start_network_sharing_invitation(&self) -> TrailClientResult<TrailNetworkSharingInvitation> {
+        Ok(model(json!({ "url": "http://192.0.2.1:7412/add/one-time", "expiresAt": "2027-01-15T08:00:00Z" })))
+    }
 }
 
 #[tokio::test]
@@ -77,4 +81,38 @@ async fn disabling_turns_it_off_and_changes_nothing_else() {
     let result = session.call("disable_network_sharing", json!({})).await;
     assert_eq!(client.changes.entries(), [TrailNetworkSharingChange::Enabled(false)]);
     assert_eq!(result.output()["enabled"], false);
+}
+
+#[tokio::test]
+async fn an_agent_makes_every_change_the_command_makes() {
+    let client = Arc::new(Client::default());
+    let mut session = Session::start(client.clone(), None).await;
+    for arguments in [
+        json!({ "operation": "add_domain", "domain": "*.example.com" }),
+        json!({ "operation": "enable" }),
+        json!({ "operation": "remove_domain", "domain": "*.example.com" }),
+        json!({ "operation": "remove_device", "sharingDeviceId": "share-1" }),
+    ] {
+        session.call("set_network_sharing", arguments).await.output();
+    }
+    session.call("set_network_sharing", json!({ "operation": "add_domain" })).await.refusal();
+    assert_eq!(
+        client.changes.entries(),
+        [
+            TrailNetworkSharingChange::AddDomain("*.example.com".into()),
+            TrailNetworkSharingChange::Enabled(true),
+            TrailNetworkSharingChange::RemoveDomain("*.example.com".into()),
+            TrailNetworkSharingChange::RemoveDevice { id: "share-1".into() },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn inviting_a_device_answers_its_link_and_when_it_ends() {
+    let mut session = Session::start(Arc::new(Client::default()), None).await;
+    let result = session.call("invite_network_sharing_device", json!({})).await;
+    assert_eq!(
+        result.output(),
+        &json!({ "url": "http://192.0.2.1:7412/add/one-time", "expiresAt": "2027-01-15T08:00:00Z" })
+    );
 }

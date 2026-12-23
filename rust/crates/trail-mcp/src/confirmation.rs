@@ -14,17 +14,23 @@ pub const CONFIRMED_TOOLS: &[&str] = &[
     "release_device",
     "take_over_device",
     "release_device_control",
+    "enable_remote_access",
 ];
 
 /// Tools in [`CONFIRMED_TOOLS`] whose effect is disruptive but not irreversible: the refusal says
 /// what happens instead of "cannot be undone".
-pub const REVERSIBLE_CONFIRMED_TOOLS: &[&str] =
-    &["restart_adb_server", "set_command_link", "release_device", "take_over_device", "release_device_control"];
+pub const REVERSIBLE_CONFIRMED_TOOLS: &[&str] = &[
+    "restart_adb_server",
+    "set_command_link",
+    "release_device",
+    "take_over_device",
+    "release_device_control",
+    "enable_remote_access",
+];
 
 /// Tools that confirm only some of their operations: the operation names that need the person's yes.
-/// Disruptive, not irreversible. None today: `release_device` and `take_over_device` are tools of
-/// their own and confirm as a whole.
-pub const CONFIRMED_OPERATIONS: &[(&str, &[&str])] = &[];
+/// Disruptive, not irreversible.
+pub const CONFIRMED_OPERATIONS: &[(&str, &[&str])] = &[("pair_remote_client", &["open_link", "allow"])];
 
 /// The daemon decides which calls need confirmation, per call or per Session. `run_scenario` and
 /// `run_batch` need it only to erase app data on a physical device.

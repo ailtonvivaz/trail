@@ -1,4 +1,4 @@
-//! `get_remote_access`, `disable_remote_access` and `remove_remote_client`.
+//! The remote access tools.
 
 use std::sync::Arc;
 
@@ -8,7 +8,7 @@ use trail_client::{TrailClientResult, TrailRemoteAccessAction};
 use trail_client_models::TrailRemoteAccessStatus;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::{model, tool};
+use crate::daemon::model;
 use crate::more_support::{Log, Session};
 
 const TOOLS: [&str; 3] = ["get_remote_access", "disable_remote_access", "remove_remote_client"];
@@ -78,16 +78,50 @@ async fn read(pairing: bool) -> (Value, String) {
 }
 
 #[tokio::test]
-async fn the_tool_only_takes_access_away_and_pairing_stays_with_the_person() {
-    let description = tool("get_remote_access").description.to_string();
-    assert!(description.contains("only for the person at the Mac"));
+async fn an_agent_turns_access_on_and_pairs_once_the_user_agreed() {
+    let client = Arc::new(Client { pairing: true, ..Client::default() });
+    let mut session = Session::start(client.clone(), None).await;
+    let allow = json!({ "operation": "allow", "requestId": "r1", "code": "123456" });
+    for (name, arguments) in [
+        ("enable_remote_access", json!({})),
+        ("pair_remote_client", json!({ "operation": "open_link" })),
+        ("pair_remote_client", allow),
+    ] {
+        let refused = session.call(name, arguments.clone()).await;
+        assert!(refused.result.to_string().contains("confirmation_required"), "{name}");
+        let mut confirmed = arguments;
+        confirmed["confirm"] = json!(true);
+        session.call(name, confirmed).await.output();
+    }
+    session.call("pair_remote_client", json!({ "operation": "resume_nearby" })).await.output();
+    assert_eq!(
+        client.log.entries(),
+        [
+            TrailRemoteAccessAction::Enable,
+            TrailRemoteAccessAction::Pair,
+            TrailRemoteAccessAction::Allow { request_id: "r1".into(), code: Some("123456".into()) },
+            TrailRemoteAccessAction::ResumeNearby,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn allowing_a_device_needs_the_code_it_shows() {
     let client = Arc::new(Client::default());
     let mut session = Session::start(client.clone(), None).await;
-    for operation in ["enable", "pair", "allow"] {
-        let arguments = json!({ "operation": operation, "requestId": "r1" });
-        session.call("remove_remote_client", arguments).await.refusal();
-    }
+    let arguments = json!({ "operation": "allow", "requestId": "r1", "confirm": true });
+    session.call("pair_remote_client", arguments).await.refusal();
     assert_eq!(client.log.entries(), []);
+}
+
+#[tokio::test]
+async fn only_opening_a_link_answers_its_secret() {
+    let client = Arc::new(Client { pairing: true, ..Client::default() });
+    let mut session = Session::start(client, None).await;
+    let opened = session.call("pair_remote_client", json!({ "operation": "open_link", "confirm": true })).await;
+    assert_eq!(opened.output()["pairingSession"]["pairingUrl"], "trail://pair?s=s1&k=one-time-secret");
+    assert!(!opened.text().contains("one-time-secret"));
+    assert!(!opened.result.to_string().contains("654321"));
 }
 
 #[tokio::test]
@@ -135,7 +169,7 @@ async fn status_carries_kind_origin_qr_pairings_and_the_nearby_state_without_the
 }
 
 #[tokio::test]
-async fn the_pairing_secret_and_code_never_reach_the_agent_and_names_are_marked_data() {
+async fn reading_carries_neither_the_pairing_secret_nor_the_code_and_names_are_marked_data() {
     let (result, text) = read(true).await;
     let encoded = result.to_string();
     assert!(!encoded.contains("one-time-secret"));

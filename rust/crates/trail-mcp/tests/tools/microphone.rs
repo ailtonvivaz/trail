@@ -48,7 +48,8 @@ fn state() -> MicrophoneState {
         "pending": false,
         "permission": "managedBySimulator",
         "history": [{ "source": "speech", "kind": "started", "timestamp": 42 }],
-        "inputs": [],
+        "inputs": [{ "id": "built-in", "name": "Built-in Microphone" }],
+        "defaultInput": "built-in",
     }))
 }
 
@@ -148,7 +149,8 @@ async fn get_and_set_select_the_device_and_share_one_result_schema() {
     // The session holds each answer to its tool's output schema.
     assert_eq!(read.output(), change.output());
     assert_eq!(tool("get_microphone").output_schema, tool("set_microphone").output_schema);
-    assert_eq!(change.output()["supportedSources"], json!(["speech"]), "the Mac microphone is never offered");
+    assert_eq!(change.output()["supportedSources"], json!(["host", "speech"]));
+    assert_eq!(change.output()["inputs"], json!([{ "id": "built-in", "name": "Built-in Microphone" }]));
     assert_eq!(
         client.log.entries(),
         [
@@ -167,13 +169,23 @@ async fn get_and_set_select_the_device_and_share_one_result_schema() {
 }
 
 #[tokio::test]
-async fn an_agent_cannot_select_the_macs_microphone() {
-    assert!(!tool("set_microphone").description.contains("host"));
+async fn an_agent_can_select_a_real_input() {
     let client = Arc::new(Client::default());
     let mut session = Session::start(client.clone(), Some("ios:default")).await;
-    let arguments = json!({ "source": "host", "applicationId": APPLICATION });
-    session.call("set_microphone", arguments).await.refusal();
-    assert_eq!(client.log.entries(), []);
+    let arguments = json!({ "source": "host", "applicationId": APPLICATION, "input": "built-in" });
+    session.call("set_microphone", arguments).await.output();
+    assert_eq!(
+        client.log.entries(),
+        [Invocation::Set(
+            "ios:default".into(),
+            MicrophoneSelection {
+                source: "host".into(),
+                application_id: Some(APPLICATION.into()),
+                input: Some("built-in".into()),
+                ..MicrophoneSelection::default()
+            },
+        )]
+    );
 }
 
 #[tokio::test]
@@ -216,7 +228,7 @@ async fn preset_changes_are_scoped_to_the_app_and_need_no_device() {
 }
 
 #[tokio::test]
-async fn a_read_cannot_select_host_and_a_write_needs_an_explicit_source() {
+async fn a_read_selects_nothing_and_a_write_needs_an_explicit_source() {
     let client = Arc::new(Client::default());
     let mut session = Session::start(client.clone(), Some("ios:one")).await;
     session.call("get_microphone", json!({ "source": "host" })).await.refusal();

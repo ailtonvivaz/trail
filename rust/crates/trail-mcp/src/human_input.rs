@@ -165,6 +165,13 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>) -> String {
             "Delete {}: it is turned off if it is on and removed with its apps and data",
             text("deviceId").unwrap_or("the device")
         ),
+        "enable_remote_access" => {
+            format!("Let paired iPhones and iPads use the devices of {THIS_HOST} over the local network")
+        }
+        "pair_remote_client" => match text("requestId") {
+            Some(request) => format!("Let the device of request {request} use the devices of {THIS_HOST}"),
+            None => format!("Make a one-time link that pairs an iPhone or iPad with {THIS_HOST}"),
+        },
         "restart_adb_server" => format!("Restart the adb server. {ADB_SERVER_RESTART_WARNING}"),
         "set_command_link" => match text("operation") {
             Some("remove") => "Remove the `trail` command link from the terminal folder",
