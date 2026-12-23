@@ -31,9 +31,9 @@ enum SoundOutputTool {
                     name: "set_sound_output",
                     title: "Set sound output",
                     description: """
-                        Changes one thing. muted false makes this device heard on the Mac and true silences it. That ends \
-                        when you finish only if you already act on a device that agents mute; otherwise it stays with the \
-                        device. output stays with the device: system (the Mac's current output), none (no sound) or an id \
+                        Changes one thing. muted false makes this device heard on the Mac and true silences it. Act on the \
+                        device first: then it ends when you finish. Before your first action it stays with the device, and a \
+                        device that agents mute goes silent again as you start. output stays with the device: system (the Mac's current output), none (no sound) or an id \
                         from get_sound_output. muteForAgents false lets it be heard whenever an agent uses it.
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: changeProperties),

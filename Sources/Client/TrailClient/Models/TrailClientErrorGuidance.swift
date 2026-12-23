@@ -106,8 +106,8 @@ public struct TrailClientErrorGuidance: Sendable {
            error.details.first(where: { $0.key == "reason" })?.value == "screen_reader_active"
         {
             // A physical iPhone with VoiceOver on: a fill through the reader is not supported.
-            return "VoiceOver is on, and a field cannot be filled through it on this device. Ask the user before "
-                + "turning VoiceOver off, then retry \(surface.call)."
+            return "VoiceOver is on, and a field cannot be filled through it on this device. Turn VoiceOver off with "
+                + "\(surface.setScreenReader), then retry \(surface.call)."
         }
         if error.code == .inputUnsupported,
            error.details.first(where: { $0.key == "reason" })?.value == "ios_simulator_voiceover_touch_unsupported"
