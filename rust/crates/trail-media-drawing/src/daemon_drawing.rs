@@ -1,7 +1,7 @@
 //! A video's card, as Finder and Quick Look show it.
 
-use image::RgbaImage;
 use crate::geometry::{CGPoint, CGRect, CGSize};
+use image::RgbaImage;
 use trail_logging::LogValue;
 
 use crate::LOG;

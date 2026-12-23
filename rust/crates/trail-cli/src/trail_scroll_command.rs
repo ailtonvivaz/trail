@@ -1,7 +1,6 @@
 use async_trait::async_trait;
 use trail_args::{Arg, arguments};
-use trail_base::TrailErrorDetail;
-use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
+use trail_client::{TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{
     ElementQuery, ElementQuerySource, ElementWaitCondition, ElementWaitUntil, PerceptionFormat, PerceptionRole,
     ScreenReaderExpectation, ScrollBrief, ScrollDirection, ScrollOptions, ScrollRequest,
@@ -76,28 +75,6 @@ impl ScrollCommand {
         })?)
     }
 
-    /// A direction word can be a real element, so `--direction` is suggested only when a bare one was
-    /// looked up and not found.
-    fn suggesting_direction(&self, mut error: TrailClientError) -> TrailClientError {
-        let page = self.value.as_deref().filter(|value| {
-            ScrollDirection::from_raw(value).is_some_and(|direction| direction != ScrollDirection::Auto)
-        });
-        let Some(page) = page else { return error };
-        if error.code == TrailClientErrorCode::TargetNotFound
-            && self.direction == ScrollDirection::Auto.as_str()
-            && self.selector.is_empty()
-            && self.until.is_none()
-            && self.text.is_none()
-            && error.detail_value("remediation").is_none()
-        {
-            let hint = format!(
-                "The positional argument names an element. To scroll one page, use `trail scroll --direction {page}`."
-            );
-            error.details.push(TrailErrorDetail::new("remediation", hint));
-        }
-        error
-    }
-
     /// The target, or `None` for one page. `--until` and `--text` need a target to talk about.
     fn condition(&self) -> TrailClientResult<Option<ElementWaitCondition>> {
         if self.value.is_none() && self.selector.is_empty() {
@@ -126,6 +103,17 @@ impl ScrollCommand {
         };
         let query = self.selector.query(self.value.as_deref())?;
         Ok(Some(ElementWaitCondition::new(query, until, self.text.clone())?))
+    }
+
+    /// The direction a lone VALUE spells. It can still name a real element, so it only matters once
+    /// the lookup failed.
+    fn page_direction(&self, request: &ScrollRequest) -> Option<ScrollDirection> {
+        let alone = request.direction == ScrollDirection::Auto
+            && self.selector.is_empty()
+            && self.until.is_none()
+            && self.text.is_none();
+        let named = self.value.as_deref().and_then(ScrollDirection::from_raw);
+        named.filter(|direction| alone && *direction != ScrollDirection::Auto)
     }
 
     fn within(&self) -> TrailClientResult<Option<ElementQuery>> {
@@ -160,9 +148,25 @@ impl TrailRun for ScrollCommand {
         let outcome: Operation = async {
             let request = self.request()?;
             let selected = select_device(self.device.as_deref(), environment)?;
-            let result = with_progress(environment, self.json, "Scrolling…", environment.scroll(&selected, request))
-                .await
-                .map_err(|error| self.suggesting_direction(error))?;
+            let page = self.page_direction(&request);
+            let result =
+                with_progress(environment, self.json, "Scrolling…", environment.scroll(&selected, request)).await;
+            let result = result.map_err(|error| match page {
+                Some(direction)
+                    if error.code == TrailClientErrorCode::TargetNotFound
+                        && error.detail_value("remediation").is_none() =>
+                {
+                    error.detail(
+                        "remediation",
+                        format!(
+                            "The positional argument names an element. To scroll one page, use `trail scroll \
+                             --direction {}`.",
+                            direction.as_str()
+                        ),
+                    )
+                }
+                _ => error,
+            })?;
             let brief = ScrollBrief::new(&result, PerceptionFormat::Compact);
             output.success("scroll", &brief, self.json, &scroll_brief_description(&result))
         }

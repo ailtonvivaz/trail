@@ -181,8 +181,7 @@ pub fn join_tracks(video: &Path, companions: &[Companion<'_>], file: &Path) -> i
         end = end.max(start + scale(movie.duration, movie.timescale, video_movie.timescale));
         let mut track = track.to_vec();
         shift(&mut track, data)?;
-        let track =
-            placed(&track, number, start, |ticks| scale(ticks, movie.timescale, video_movie.timescale))?;
+        let track = placed(&track, number, start, |ticks| scale(ticks, movie.timescale, video_movie.timescale))?;
         tracks.extend(boxed(b"trak", &track));
         number += 1;
     }

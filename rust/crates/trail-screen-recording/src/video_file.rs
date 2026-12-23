@@ -157,11 +157,8 @@ fn places(chunks: &[u8], sizes: &[u8], long: Option<&[u8]>, short: Option<&[u8]>
         while run + 1 < runs && u32_at(chunks, 8 + (run + 1) * 12)? as usize <= chunk + 1 {
             run += 1;
         }
-        let mut at = if long.is_some() {
-            u64_at(offsets, 8 + chunk * 8)?
-        } else {
-            u64::from(u32_at(offsets, 8 + chunk * 4)?)
-        };
+        let mut at =
+            if long.is_some() { u64_at(offsets, 8 + chunk * 8)? } else { u64::from(u32_at(offsets, 8 + chunk * 4)?) };
         for _ in 0..u32_at(chunks, 12 + run * 12)? {
             if places.len() == count {
                 break;

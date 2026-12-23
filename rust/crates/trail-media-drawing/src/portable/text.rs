@@ -3,7 +3,8 @@
 
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap};
+use cosmic_text::fontdb::{Database, Query};
+use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight, Wrap};
 use tiny_skia::{Pixmap, PremultipliedColorU8};
 use trail_logging::LogValue;
 
@@ -14,6 +15,17 @@ use crate::geometry::CGPoint;
 struct Engine {
     fonts: FontSystem,
     glyphs: SwashCache,
+    /// The weights the family is installed in.
+    weights: Vec<u16>,
+}
+
+impl Engine {
+    /// The family's weight nearest to `wanted`, the heavier of two: one it does not have would send
+    /// every word to another family.
+    fn weight(&self, wanted: Weight) -> Weight {
+        let nearest = self.weights.iter().copied().min_by_key(|&weight| (weight.abs_diff(wanted.0), u16::MAX - weight));
+        nearest.map_or(wanted, Weight)
+    }
 }
 
 /// `None` when the computer has no fonts: nothing is written on the picture then.
@@ -21,12 +33,51 @@ fn engine() -> Option<&'static Mutex<Engine>> {
     static ENGINE: OnceLock<Option<Mutex<Engine>>> = OnceLock::new();
     ENGINE
         .get_or_init(|| {
-            let fonts = FontSystem::new();
+            let mut fonts = FontSystem::new();
             let count = fonts.db().len();
-            LOG.debug("Fonts read", &[("fonts", LogValue::public(count))]);
-            (count > 0).then(|| Mutex::new(Engine { fonts, glyphs: SwashCache::new() }))
+            let family = installed_sans_serif(fonts.db());
+            LOG.debug(
+                "Fonts read",
+                &[("fonts", LogValue::public(count)), ("family", LogValue::private(family.as_deref().unwrap_or("-")))],
+            );
+            if let Some(family) = family {
+                fonts.db_mut().set_sans_serif_family(family);
+            }
+            let name = fonts.db().family_name(&Family::SansSerif).to_owned();
+            let upright = fonts
+                .db()
+                .faces()
+                .filter(|face| face.style == Style::Normal && face.families.iter().any(|(family, _)| *family == name));
+            let weights = upright.map(|face| face.weight.0).collect();
+            (count > 0).then(|| Mutex::new(Engine { fonts, glyphs: SwashCache::new(), weights }))
         })
         .as_ref()
+}
+
+/// The family text is written in. One that is not installed would send every word through all the
+/// others in search of its letters.
+fn installed_sans_serif(fonts: &Database) -> Option<String> {
+    /// What the systems and their desktops write in, the most complete first.
+    const KNOWN: [&str; 9] = [
+        "Segoe UI",
+        "Noto Sans",
+        "Open Sans",
+        "Ubuntu",
+        "Cantarell",
+        "DejaVu Sans",
+        "Liberation Sans",
+        "Roboto",
+        "Arial",
+    ];
+    let has = |family: &str| fonts.query(&Query { families: &[Family::Name(family)], ..Query::default() }).is_some();
+    let default = fonts.family_name(&Family::SansSerif).to_owned();
+    if has(&default) {
+        return Some(default);
+    }
+    if let Some(known) = KNOWN.into_iter().find(|family| has(family)) {
+        return Some(known.to_owned());
+    }
+    fonts.faces().find_map(|face| face.families.first()).map(|(name, _)| name.clone())
 }
 
 pub(crate) struct Font {
@@ -41,10 +92,6 @@ impl Font {
 
     pub(crate) fn semibold_system(size: f64) -> Self {
         Self { size, weight: Weight::SEMIBOLD }
-    }
-
-    fn attributes(&self) -> Attrs<'static> {
-        Attrs::new().family(Family::SansSerif).weight(self.weight)
     }
 
     /// Ascent, descent and leading.
@@ -70,7 +117,8 @@ fn shaped(engine: &mut Engine, text: &str, font: &Font) -> Option<Buffer> {
     let mut buffer = Buffer::new(&mut engine.fonts, Metrics::new(size, size * 1.25));
     buffer.set_wrap(&mut engine.fonts, Wrap::None);
     buffer.set_size(&mut engine.fonts, None, None);
-    buffer.set_text(&mut engine.fonts, text, &font.attributes(), Shaping::Advanced);
+    let attributes = Attrs::new().family(Family::SansSerif).weight(engine.weight(font.weight));
+    buffer.set_text(&mut engine.fonts, text, &attributes, Shaping::Advanced);
     buffer.shape_until_scroll(&mut engine.fonts, false);
     Some(buffer)
 }
@@ -84,13 +132,18 @@ pub(crate) struct Typesetter {
     bytes: Vec<usize>,
     /// The width of the text before each unit.
     before: Vec<f64>,
+    /// For each unit, where the text before it ends without its last spaces.
+    shown: Vec<usize>,
     /// Where a line may end.
     breaks: Vec<usize>,
+    /// Where a line always ends.
+    ends: Vec<usize>,
 }
 
 impl Typesetter {
     pub(crate) fn new(text: &str, font: &Font, color: &Color) -> Option<Self> {
         let mut engine = engine()?.lock().unwrap_or_else(PoisonError::into_inner);
+        let (breaks, ends) = line_breaks(text);
         // A break inside the text is a space to the one line it is measured on.
         let text = text.replace(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'], " ");
         let mut bytes = Vec::with_capacity(text.len() + 1);
@@ -109,9 +162,15 @@ impl Typesetter {
             *width = total;
         }
         let before = bytes.iter().map(|&at| widths[at]).collect();
-        let breaks = line_break_ends(&text);
+        let mut shown = vec![0];
+        for character in text.chars() {
+            let (last, trimmed) = (shown.len(), shown[shown.len() - 1]);
+            for unit in last..last + character.len_utf16() {
+                shown.push(if character.is_whitespace() { trimmed } else { unit });
+            }
+        }
         let font = Font { size: font.size, weight: font.weight };
-        Some(Self { text, font, color: *color, bytes, before, breaks })
+        Some(Self { text, font, color: *color, bytes, before, shown, breaks, ends })
     }
 
     fn length(&self) -> usize {
@@ -123,11 +182,10 @@ impl Typesetter {
         if start >= self.length() {
             return 0;
         }
-        let fits = |end: usize| {
-            let shown = self.text[self.bytes[start]..self.bytes[end]].trim_end().encode_utf16().count();
-            self.before[start + shown] - self.before[start] <= width
-        };
-        let words = self.breaks.iter().copied().filter(|&end| end > start).take_while(|&end| fits(end)).last();
+        let fits = |end: usize| self.before[self.shown[end].max(start)] - self.before[start] <= width;
+        let last = self.ends[self.ends.partition_point(|&end| end <= start)];
+        let next = self.breaks.partition_point(|&end| end <= start);
+        let words = self.breaks[next..].iter().take_while(|&&end| end <= last && fits(end)).last();
         if let Some(end) = words {
             return end - start;
         }
@@ -185,7 +243,7 @@ impl Line {
     pub(super) fn draw(&self, target: &mut Pixmap, start: CGPoint) {
         let Some(engine) = engine() else { return };
         let mut engine = engine.lock().unwrap_or_else(PoisonError::into_inner);
-        let Engine { fonts, glyphs } = &mut *engine;
+        let Engine { fonts, glyphs, .. } = &mut *engine;
         let color = self.color.skia().to_color_u8();
         let color = cosmic_text::Color::rgba(color.red(), color.green(), color.blue(), color.alpha());
         for glyph in self.buffer.layout_runs().flat_map(|run| run.glyphs) {
@@ -222,16 +280,26 @@ fn blend(target: &mut Pixmap, x: i32, y: i32, ink: cosmic_text::Color) {
 /// The end of each stretch that stays on one line, by the Unicode rules (Chinese has no spaces),
 /// up to the text's end, in UTF-16 units.
 pub(crate) fn line_break_ends(text: &str) -> Vec<usize> {
-    let mut ends = Vec::new();
+    line_breaks(text).0
+}
+
+/// Where a line may end and where it always does, in UTF-16 units. Both hold the text's end.
+fn line_breaks(text: &str) -> (Vec<usize>, Vec<usize>) {
+    let (mut allowed, mut always) = (Vec::new(), Vec::new());
     let (mut byte, mut unit) = (0, 0);
-    for (at, _) in unicode_linebreak::linebreaks(text) {
+    for (at, kind) in unicode_linebreak::linebreaks(text) {
         unit += text[byte..at].encode_utf16().count();
         byte = at;
-        ends.push(unit);
+        allowed.push(unit);
+        if kind == unicode_linebreak::BreakOpportunity::Mandatory {
+            always.push(unit);
+        }
     }
-    let length = text.encode_utf16().count();
-    if ends.last() != Some(&length) {
-        ends.push(length);
+    let length = unit + text[byte..].encode_utf16().count();
+    for ends in [&mut allowed, &mut always] {
+        if ends.last() != Some(&length) {
+            ends.push(length);
+        }
     }
-    ends
+    (allowed, always)
 }

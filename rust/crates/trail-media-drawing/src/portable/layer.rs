@@ -176,8 +176,25 @@ impl Layer {
         Some(target)
     }
 
+    /// This image drawn once over whole pixels, so drawing it again costs no more than copying it.
+    /// `None` when nothing of it shows.
+    pub(crate) fn flattened(&self) -> Option<Self> {
+        let area = outward(self.extent());
+        let pixels = self.drawn(area)?;
+        let shows = pixels.pixels().iter().any(|pixel| pixel.alpha() > 0);
+        shows.then(|| Self::placed(Arc::new(pixels), area.origin.x, area.origin.y))
+    }
+
     pub(crate) fn picture(&self, area: CGRect) -> Option<Picture> {
-        self.drawn(outward(area)).map(Picture::from_pixmap)
+        let area = outward(area);
+        if let Content::Pixels { pixels, placement } = &self.content {
+            let whole = Self::placed(pixels.clone(), area.origin.x, area.origin.y);
+            let same = matches!(&whole.content, Content::Pixels { placement: other, .. } if other == placement);
+            if same && self.area == Some(area) && whole.area == Some(area) {
+                return Some(Picture::sharing(pixels.clone()));
+            }
+        }
+        self.drawn(area).map(Picture::from_pixmap)
     }
 
     /// This image over `below`.
