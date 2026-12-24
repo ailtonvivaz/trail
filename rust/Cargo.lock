@@ -5960,6 +5960,7 @@ dependencies = [
  "objc2-core-media",
  "objc2-core-video",
  "objc2-foundation",
+ "rustix",
  "syom",
  "tempfile",
  "tokio",

@@ -12,6 +12,8 @@ use trail_runtime::{
 
 use super::ScreenAudioWriter;
 use crate::native::{duration_seconds, read_sound};
+#[cfg(not(target_os = "macos"))]
+use crate::screen_audio_block::ScreenAudioEncodedUnit;
 use crate::screen_audio_block::{ScreenAudioPcmBlock, ScreenAudioSampleFormat};
 
 const RATE: u32 = 48_000;
@@ -150,6 +152,30 @@ async fn sound_that_starts_after_a_long_silent_stretch_is_in_the_file_at_its_tim
     let file = directory.path().join("audio.m4a");
     assert!(rms(&file, 10.0, 59.0) < 0.001);
     assert!(rms(&file, 60.2, 60.8) > 0.05);
+}
+
+/// On a Mac the system writes the file.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn the_packets_of_an_iphone_are_in_the_file_as_they_came() {
+    let directory = tempfile::tempdir().expect("a directory");
+    let (writer, _) = make_writer(directory.path(), ZERO + 10 * SECOND);
+    let configuration = Bytes::from_static(&[0xF8, 0xE6, 0x50, 0x00]);
+    let packets: Vec<Bytes> = (0..50_u8).map(|index| Bytes::from(vec![index; 20 + usize::from(index)])).collect();
+    for (index, packet) in packets.iter().enumerate() {
+        let at = ZERO + SECOND / 4 + index as u64 * 10_000_000;
+        writer.append_encoded(ScreenAudioEncodedUnit::new(packet.clone(), configuration.clone(), at));
+    }
+    let track = recorded(writer.finish(SECOND).await);
+
+    assert_eq!(track.codec, ScreenAudioCodec::AacEld);
+    assert_eq!((track.start_nanoseconds, track.duration_nanoseconds), (SECOND / 4, SECOND / 2));
+    let file = std::fs::read(directory.path().join(&track.file)).expect("the file is read");
+    let has = |bytes: &[u8]| file.windows(bytes.len()).any(|window| window == bytes);
+    assert!(has(&packets.concat()));
+    assert!(has(&configuration));
+    // 50 packets of 480 frames.
+    assert!(has(b"stts\0\0\0\0\0\0\0\x01\0\0\0\x32\0\0\x01\xe0"));
 }
 
 #[tokio::test]

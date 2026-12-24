@@ -7,29 +7,29 @@ use std::path::Path;
 
 use crate::mp4::{Body, TIMESCALE, boxed, full, large_data_header};
 
-/// The frames of an AAC-LC packet.
-const PACKET_FRAMES: u32 = 1_024;
 /// The longest `moov` read: hours of video stay far below it.
 const MAXIMUM_MOVIE: u64 = 256 << 20;
 
-/// An AAC-LC sound file being written, packet by packet.
+/// An AAC sound file being written, packet by packet.
 pub struct AacFile<W> {
     file: W,
     sample_rate: u32,
     channels: u32,
+    packet_frames: u32,
     sizes: Vec<u32>,
     data_start: u64,
     data_length: u64,
 }
 
 impl<W: Write + Seek> AacFile<W> {
-    pub fn start(mut file: W, sample_rate: u32, channels: u32) -> io::Result<Self> {
+    /// Each packet holds `packet_frames`: 1024 in AAC-LC, 480 in the AAC-ELD an iPhone sends.
+    pub fn start(mut file: W, sample_rate: u32, channels: u32, packet_frames: u32) -> io::Result<Self> {
         let kind = boxed(b"ftyp", &Body::default().bytes(b"M4A ").u32(0).bytes(b"M4A mp42isom").0);
         file.write_all(&kind)?;
         let header = large_data_header(0);
         file.write_all(&header)?;
         let data_start = (kind.len() + header.len()) as u64;
-        Ok(Self { file, sample_rate, channels, sizes: Vec::new(), data_start, data_length: 0 })
+        Ok(Self { file, sample_rate, channels, packet_frames, sizes: Vec::new(), data_start, data_length: 0 })
     }
 
     pub fn append(&mut self, packet: &[u8]) -> io::Result<()> {
@@ -37,6 +37,11 @@ impl<W: Write + Seek> AacFile<W> {
         self.sizes.push(packet.len() as u32);
         self.data_length += packet.len() as u64;
         Ok(())
+    }
+
+    /// The frames of the packets written so far.
+    pub fn frames(&self) -> u64 {
+        self.sizes.len() as u64 * u64::from(self.packet_frames)
     }
 
     /// Closes a file of `frames` that play after the first `priming`, which the encoder added.
@@ -61,7 +66,7 @@ impl<W: Write + Seek> AacFile<W> {
             .u64(0)
             .u64(0)
             .u32(self.sample_rate)
-            .u64(u64::from(packets) * u64::from(PACKET_FRAMES))
+            .u64(self.frames())
             .u16(0x55c4) // "und"
             .u16(0);
         let handler = Body::default().u32(0).bytes(b"soun").zeros(12).bytes(b"SoundHandler\0");
@@ -77,7 +82,7 @@ impl<W: Write + Seek> AacFile<W> {
             .u32(self.sample_rate << 16)
             .bytes(&full(b"esds", 0, 0, &descriptor(configuration)));
         let mut table = full(b"stsd", 0, 0, &Body::default().u32(1).bytes(&boxed(b"mp4a", &entry.0)).0);
-        table.extend(full(b"stts", 0, 0, &Body::default().u32(1).u32(packets).u32(PACKET_FRAMES).0));
+        table.extend(full(b"stts", 0, 0, &Body::default().u32(1).u32(packets).u32(self.packet_frames).0));
         // Every packet lies in one chunk, back to back.
         table.extend(full(b"stsc", 0, 0, &Body::default().u32(1).u32(1).u32(packets).u32(1).0));
         let sizes = self.sizes.iter().fold(Body::default().u32(0).u32(packets), |body, &size| body.u32(size));
@@ -402,7 +407,7 @@ mod tests {
     const TABLE: [&[u8; 4]; 3] = [b"mdia", b"minf", b"stbl"];
 
     fn write(path: &Path, packets: &[&[u8]], frames: u64) {
-        let mut file = AacFile::start(File::create(path).unwrap(), 48_000, 2).unwrap();
+        let mut file = AacFile::start(File::create(path).unwrap(), 48_000, 2, 1_024).unwrap();
         packets.iter().for_each(|packet| file.append(packet).unwrap());
         file.finish(&[0x11, 0x90], 1_024, frames).unwrap();
     }

@@ -9,8 +9,7 @@ use trail_runtime::{ScreenAudioCodec, ScreenAudioTrack, ScreenVideoSound, Screen
 use crate::LOG;
 use crate::native::{AudioFile, AudioFileCloser, AudioFormat, AudioSample, CloseOutcome, PcmConverter, SoundError};
 use crate::screen_audio_block::{
-    ScreenAudioEncodedUnit, ScreenAudioMagicCookie, ScreenAudioPcmBlock, ScreenAudioSampleFormat,
-    direct_stereo_samples, frame_count,
+    ScreenAudioEncodedUnit, ScreenAudioPcmBlock, ScreenAudioSampleFormat, direct_stereo_samples, frame_count,
 };
 use crate::screen_audio_losses::{ScreenAudioLosses, ScreenAudioPcmSource};
 use crate::screen_audio_queue::OutputQueue;
@@ -230,8 +229,8 @@ impl Pipeline {
     }
 
     fn open_encoded(&self, unit: &ScreenAudioEncodedUnit, start_nanoseconds: u64) -> Result<EncodedTrack, SoundError> {
-        let cookie = ScreenAudioMagicCookie::esds(&unit.audio_specific_config);
-        let format = AudioFormat::aac_eld(unit.sample_rate, unit.channels, unit.frames_per_packet, &cookie)?;
+        let configuration = &unit.audio_specific_config;
+        let format = AudioFormat::aac_eld(unit.sample_rate, unit.channels, unit.frames_per_packet, configuration)?;
         self.remove_file("open");
         let file = AudioFile::passthrough(&self.path, &format)?;
         let frames_per_packet = u64::from(unit.frames_per_packet);

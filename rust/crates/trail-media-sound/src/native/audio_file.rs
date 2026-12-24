@@ -25,6 +25,7 @@ use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use trail_ios_toolchain::native::pooled;
 
 use super::support::{SoundError, compressed_description, file_url};
+use crate::screen_audio_block::ScreenAudioMagicCookie;
 
 #[derive(Clone)]
 pub(crate) struct AudioFormat(CFRetained<CMAudioFormatDescription>);
@@ -54,10 +55,10 @@ impl AudioFormat {
         sample_rate: u32,
         channels: u32,
         frames_per_packet: u32,
-        magic_cookie: &[u8],
+        audio_specific_config: &[u8],
     ) -> Result<Self, SoundError> {
         let description = compressed_description(kAudioFormatMPEG4AAC_ELD, sample_rate, channels, frames_per_packet);
-        Self::create(description, magic_cookie, "AAC-ELD")
+        Self::create(description, &ScreenAudioMagicCookie::esds(audio_specific_config), "AAC-ELD")
     }
 
     fn create(

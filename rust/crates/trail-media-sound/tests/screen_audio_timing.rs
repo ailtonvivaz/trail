@@ -1,4 +1,3 @@
-
 use bytes::Bytes;
 use trail_media_sound::{
     ScreenAudioClockMap, ScreenAudioGapPlanner, ScreenAudioLosses, ScreenAudioMagicCookie, ScreenAudioPcmBlock,
@@ -11,6 +10,19 @@ const ZERO: u64 = 5_000_000_000;
 
 fn gap(start_nanoseconds: u64, duration_nanoseconds: u64) -> ScreenAudioGap {
     ScreenAudioGap { start_nanoseconds, duration_nanoseconds }
+}
+
+/// The library that talks to an iPhone stamps its sound with the computer's clock.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_host_clock_is_the_computers_and_not_the_processs() {
+    let computer = || {
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        now.tv_sec as u64 * 1_000_000_000 + now.tv_nsec as u64
+    };
+    let before = computer();
+    let now = trail_media_sound::ScreenAudioHostTime::now();
+    assert!(before <= now && now <= computer());
 }
 
 #[test]
@@ -81,10 +93,7 @@ fn silence_before_a_failure_and_a_quiet_start_after_recovery_are_not_lost_sound(
     losses.resume(400_000_000);
     losses.accepted(500..600);
     losses.interrupt(600_000_000);
-    assert_eq!(
-        losses.finish(1_000_000_000),
-        Some(vec![gap(200_000_000, 200_000_000), gap(600_000_000, 400_000_000)])
-    );
+    assert_eq!(losses.finish(1_000_000_000), Some(vec![gap(200_000_000, 200_000_000), gap(600_000_000, 400_000_000)]));
 }
 
 #[test]

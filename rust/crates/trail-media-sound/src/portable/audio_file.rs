@@ -10,31 +10,43 @@ use trail_screen_recording::AacFile;
 
 use super::SoundError;
 
-/// Interleaved Float32: the only format written here.
+/// The frames of a packet the encoder makes.
+const ENCODED_PACKET_FRAMES: u32 = 1_024;
+
+/// What a file takes.
 #[derive(Clone)]
-pub(crate) struct AudioFormat;
+pub(crate) enum AudioFormat {
+    /// Interleaved Float32, which the file encodes.
+    Pcm,
+    /// AAC that comes encoded.
+    Packets { sample_rate: u32, channels: u32, frames_per_packet: u32, audio_specific_config: Vec<u8> },
+}
 
 impl AudioFormat {
     pub fn linear_pcm(_sample_rate: u32, _channels: u32) -> Result<Self, SoundError> {
-        Ok(Self)
+        Ok(Self::Pcm)
     }
 
     pub fn aac_eld(
-        _sample_rate: u32,
-        _channels: u32,
-        _frames_per_packet: u32,
-        _magic_cookie: &[u8],
+        sample_rate: u32,
+        channels: u32,
+        frames_per_packet: u32,
+        audio_specific_config: &[u8],
     ) -> Result<Self, SoundError> {
-        Err(encoded_source())
+        if sample_rate == 0 || channels == 0 || frames_per_packet == 0 || audio_specific_config.is_empty() {
+            return Err(SoundError::new("the encoded sound does not say its format"));
+        }
+        let audio_specific_config = audio_specific_config.to_vec();
+        Ok(Self::Packets { sample_rate, channels, frames_per_packet, audio_specific_config })
     }
 }
 
-fn encoded_source() -> SoundError {
-    SoundError::new("sound that arrives encoded is not written on this system")
+/// One buffer for the file.
+pub(crate) enum AudioSample {
+    /// A plane for each channel.
+    Pcm(Vec<Vec<f32>>),
+    Packet(Vec<u8>),
 }
-
-/// One buffer for the file: a plane for each channel.
-pub(crate) struct AudioSample(Vec<Vec<f32>>);
 
 impl AudioSample {
     /// Interleaved Float32 frames; buffers follow each other with no gap, so none needs its place.
@@ -51,37 +63,61 @@ impl AudioSample {
         // The encoder takes nothing outside the range.
         let sample = |value: &f32| if value.is_finite() { value.clamp(-1.0, 1.0) } else { 0.0 };
         let plane = |channel| samples.iter().skip(channel).step_by(channels).map(sample).collect();
-        Ok(Self((0..channels).map(plane).collect()))
+        Ok(Self::Pcm((0..channels).map(plane).collect()))
     }
 
+    /// One compressed packet. Packets follow each other, so none needs its place.
     pub fn packet(
         _format: &AudioFormat,
-        _payload: &[u8],
+        payload: &[u8],
         _start_frame: u64,
         _sample_rate: u32,
     ) -> Result<Self, SoundError> {
-        Err(encoded_source())
+        if payload.is_empty() {
+            return Err(SoundError::new("empty audio payload"));
+        }
+        Ok(Self::Packet(payload.to_vec()))
     }
 }
 
+/// Where the packets of a file come from.
+enum Source {
+    Encoder(Box<Encoder>),
+    /// Encoded by who sends them, with this AudioSpecificConfig.
+    Packets(Vec<u8>),
+}
+
 struct Writer {
-    encoder: Encoder,
+    source: Source,
     file: AacFile<BufWriter<File>>,
 }
 
 impl Writer {
     fn feed(&mut self, sample: &AudioSample) -> Result<(), SoundError> {
-        let planes: Vec<&[f32]> = sample.0.iter().map(Vec::as_slice).collect();
         let file = &mut self.file;
-        self.encoder.feed(&planes, |frame| append(file, frame.payload)).map_err(SoundError::of)?;
-        Ok(())
+        match (&mut self.source, sample) {
+            (Source::Encoder(encoder), AudioSample::Pcm(planes)) => {
+                let planes: Vec<&[f32]> = planes.iter().map(Vec::as_slice).collect();
+                encoder.feed(&planes, |frame| append(file, frame.payload)).map(|_| ()).map_err(SoundError::of)
+            }
+            (Source::Packets(_), AudioSample::Packet(packet)) => file.append(packet).map_err(SoundError::of),
+            _ => Err(SoundError::new("the sound is not of the file's kind")),
+        }
     }
 
-    fn close(mut self) -> Result<(), SoundError> {
-        let file = &mut self.file;
-        let info = self.encoder.finish(|frame| append(file, frame.payload)).map_err(SoundError::of)?;
-        let priming = u32::try_from(info.priming).map_err(SoundError::of)?;
-        self.file.finish(self.encoder.asc(), priming, info.samples).map_err(SoundError::of)
+    fn close(self) -> Result<(), SoundError> {
+        let Self { source, mut file } = self;
+        match source {
+            Source::Encoder(mut encoder) => {
+                let info = encoder.finish(|frame| append(&mut file, frame.payload)).map_err(SoundError::of)?;
+                let priming = u32::try_from(info.priming).map_err(SoundError::of)?;
+                file.finish(encoder.asc(), priming, info.samples).map_err(SoundError::of)
+            }
+            Source::Packets(audio_specific_config) => {
+                let frames = file.frames();
+                file.finish(&audio_specific_config, 0, frames).map_err(SoundError::of)
+            }
+        }
     }
 }
 
@@ -107,13 +143,28 @@ impl AudioFile {
     ) -> Result<Self, SoundError> {
         let options = EncodeOptions::raw().with_bitrate_bps(bit_rate);
         let encoder = Encoder::new(sample_rate, channels as usize, &options).map_err(SoundError::of)?;
-        let file = BufWriter::new(File::create(path).map_err(SoundError::of)?);
-        let file = AacFile::start(file, sample_rate, channels).map_err(SoundError::of)?;
-        Ok(Self(Arc::new(Mutex::new(Some(Writer { encoder, file })))))
+        Self::start(path, sample_rate, channels, ENCODED_PACKET_FRAMES, Source::Encoder(Box::new(encoder)))
     }
 
-    pub fn passthrough(_path: &Path, _format: &AudioFormat) -> Result<Self, SoundError> {
-        Err(encoded_source())
+    /// A file that keeps the packets of `format` as they come.
+    pub fn passthrough(path: &Path, format: &AudioFormat) -> Result<Self, SoundError> {
+        let AudioFormat::Packets { sample_rate, channels, frames_per_packet, audio_specific_config } = format else {
+            return Err(SoundError::new("PCM is not written without encoding"));
+        };
+        let source = Source::Packets(audio_specific_config.clone());
+        Self::start(path, *sample_rate, *channels, *frames_per_packet, source)
+    }
+
+    fn start(
+        path: &Path,
+        sample_rate: u32,
+        channels: u32,
+        packet_frames: u32,
+        source: Source,
+    ) -> Result<Self, SoundError> {
+        let file = BufWriter::new(File::create(path).map_err(SoundError::of)?);
+        let file = AacFile::start(file, sample_rate, channels, packet_frames).map_err(SoundError::of)?;
+        Ok(Self(Arc::new(Mutex::new(Some(Writer { source, file })))))
     }
 
     /// Encoding happens in `append`, far faster than sound arrives.
