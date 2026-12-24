@@ -4,6 +4,7 @@ Every request goes through the `asc` CLI. Nothing here prints an app, group or b
 a public repository shows build numbers and states only.
 """
 
+import json
 import plistlib
 import time
 
@@ -37,8 +38,10 @@ def release_leftovers(app):
 
 
 class AppStore:
-    def __init__(self, call, mask, bundle_id, sleep=time.sleep):
+    def __init__(self, call, mask, bundle_id, sleep=time.sleep, accept_another_in_review=False):
         """`call` runs `asc` with the given arguments and returns its JSON; `mask` hides values."""
+        self.accept_another_in_review = accept_another_in_review
+        self.accepted = None
         self.call = call
         self.mask = mask
         self.bundle_id = bundle_id
@@ -69,13 +72,23 @@ class AppStore:
         return [each["id"] for each in builds]
 
     def refuse_if_another_in_review(self, version, build):
-        """App Store Connect reviews one build of the app at a time."""
+        """Refuses to send while another build waits for Apple, unless the run accepts that.
+
+        App Store Connect takes one submission per version at a time, and a rejection can follow a
+        second one, so sending past it is the caller's choice.
+        """
         own = self.builds_numbered(version, build)
         waiting = self.call(["builds", "list", "--app", self.app, "--beta-review-state",
                              "WAITING_FOR_REVIEW,IN_REVIEW", "--paginate"])["data"]
         others = [each for each in waiting if each["id"] not in own]
         if others:
             numbers = ", ".join(each["attributes"]["version"] for each in others)
+            if self.accept_another_in_review:
+                if self.accepted != numbers:
+                    self.accepted = numbers
+                    print(f"Build {numbers} is still waiting for or in Beta App Review. "
+                          "Accepted for this run (accept_another_in_review): sending anyway.")
+                return own
             raise Failure(f"Build {numbers} is still waiting for or in Beta App Review. "
                           "Nothing was sent: run again after Apple answers.")
         return own
@@ -87,6 +100,19 @@ class AppStore:
     def in_group(self, build_id):
         listed = self.call(["testflight", "groups", "list", "--build-id", build_id])
         return any(group["id"] == self.group["id"] for group in listed["groups"])
+
+    def disable_auto_notify(self, build_id):
+        """Testers are not told on approval: announcing a build is done by hand in App Store Connect."""
+        detail = self.call(["builds", "build-beta-detail", "view", "--build-id", build_id])["data"]
+        if detail["attributes"].get("autoNotifyEnabled") is False:
+            return
+        self.mask(detail["id"])
+        body = {"data": {"type": "buildBetaDetails", "id": detail["id"],
+                         "attributes": {"autoNotifyEnabled": False}}}
+        answer = self.call(["api", "PATCH", f"/v1/buildBetaDetails/{detail['id']}", "--confirm",
+                            "--body", json.dumps(body)])
+        if answer["data"]["attributes"].get("autoNotifyEnabled") is not False:
+            raise Failure("Automatic tester notification is still on. The build was not submitted.")
 
     def set_notes(self, build_id, notes):
         """Writes What to Test in every language the build has. `asc` reads the text from the environment."""
@@ -133,6 +159,8 @@ class AppStore:
         if state != NEEDS_SUBMISSION and state not in TESTABLE:
             raise Failure(f"The build cannot go to {GROUP} from the state {state}.")
         self.set_notes(build_id, notes)
+        # Before the group and the submission: either one can be what notifies.
+        self.disable_auto_notify(build_id)
         submit = state == NEEDS_SUBMISSION and not self.group["attributes"]["isInternalGroup"]
         if submit:
             self.refuse_if_another_in_review(version, build)

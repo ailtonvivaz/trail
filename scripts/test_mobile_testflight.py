@@ -1,6 +1,7 @@
 import contextlib
 import datetime
 import io
+import json
 from pathlib import Path
 import plistlib
 import tempfile
@@ -73,9 +74,10 @@ class SigningTests(unittest.TestCase):
 class FakeAppStoreConnect:
     """Answers the `asc` commands from a few facts, and records the ones that change something."""
 
-    def __init__(self, state="READY_FOR_BETA_SUBMISSION", uploaded=False, in_group=False, waiting=()):
+    def __init__(self, state="READY_FOR_BETA_SUBMISSION", uploaded=False, in_group=False, waiting=(), notify=True):
         self.state, self.uploaded, self.in_group, self.waiting = state, uploaded, in_group, list(waiting)
         self.changes = []
+        self.notify = notify
 
     def __call__(self, arguments):
         line = " ".join(str(part) for part in arguments)
@@ -90,7 +92,12 @@ class FakeAppStoreConnect:
         if line.startswith("builds list"):
             return {"data": [{"id": "own"}] if self.uploaded else []}
         if line.startswith("builds build-beta-detail"):
-            return {"data": {"attributes": {"externalBuildState": self.state}}}
+            return {"data": {"id": "detail", "attributes": {"externalBuildState": self.state,
+                                                            "autoNotifyEnabled": self.notify}}}
+        if line.startswith("api PATCH /v1/buildBetaDetails/detail --confirm"):
+            self.notify = json.loads(arguments[-1])["data"]["attributes"]["autoNotifyEnabled"]
+            self.changes.append("notify off" if self.notify is False else "notify on")
+            return {"data": {"attributes": {"autoNotifyEnabled": self.notify}}}
         if line.startswith("builds test-notes list"):
             return {"data": []}
         if line.startswith("builds wait"):
@@ -101,8 +108,8 @@ class FakeAppStoreConnect:
         return {}
 
 
-def send(connect):
-    app_store = store.AppStore(connect, lambda *values: None, "app.example", sleep=lambda seconds: None)
+def send(connect, **options):
+    app_store = store.AppStore(connect, lambda *values: None, "app.example", sleep=lambda seconds: None, **options)
     with contextlib.redirect_stdout(io.StringIO()):
         app_store.find()
         app_store.send("app.ipa", "1.0.0", "7", "Try it.")
@@ -112,20 +119,29 @@ def send(connect):
 class SendTests(unittest.TestCase):
     def test_a_new_build_is_uploaded_noted_added_and_submitted(self):
         connect = FakeAppStoreConnect()
-        self.assertEqual(send(connect), ["builds upload", "builds test-notes create", "builds add-groups"])
+        self.assertEqual(send(connect), ["builds upload", "builds test-notes create", "notify off", "builds add-groups"])
 
     def test_running_again_sends_nothing_twice(self):
         connect = FakeAppStoreConnect("WAITING_FOR_BETA_REVIEW", uploaded=True, in_group=True, waiting=["own"])
         self.assertEqual(send(connect), [])
         # Added but never submitted: only the missing step runs.
         connect = FakeAppStoreConnect(uploaded=True, in_group=True)
-        self.assertEqual(send(connect), ["builds test-notes create", "testflight review submit"])
+        self.assertEqual(send(connect), ["builds test-notes create", "notify off", "testflight review submit"])
 
     def test_nothing_is_sent_while_another_build_is_in_review(self):
         connect = FakeAppStoreConnect(waiting=["other"])
         with self.assertRaisesRegex(store.Failure, "Build 2 is still waiting"):
             send(connect)
         self.assertEqual(connect.changes, [])
+
+    def test_a_run_can_accept_another_build_in_review(self):
+        connect = FakeAppStoreConnect(waiting=["other"])
+        self.assertEqual(send(connect, accept_another_in_review=True),
+                         ["builds upload", "builds test-notes create", "notify off", "builds add-groups"])
+
+    def test_notification_already_off_is_left_alone(self):
+        connect = FakeAppStoreConnect(notify=False)
+        self.assertNotIn("notify off", send(connect))
 
     def test_sample_types_and_debug_text_are_found_in_a_built_app(self):
         with tempfile.TemporaryDirectory() as folder:
