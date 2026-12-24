@@ -31,6 +31,25 @@ const SETTINGS_PACKAGE: &str = "com.android.settings";
 /// 10 s to draw its first screen, and right after the first unlock the Runner takes longer still.
 const STEP_LIMIT: Duration = Duration::from_secs(45);
 
+/// In the name of the screen on which Settings asks for the PIN again.
+const CONFIRM_LOCK: &str = "ConfirmLock";
+
+/// What asks for the PIN on the way to the sensor.
+#[derive(Clone, Copy, PartialEq)]
+enum PinScreen {
+    Keyguard,
+    Settings,
+}
+
+impl PinScreen {
+    fn step(self) -> &'static str {
+        match self {
+            Self::Keyguard => "unlock",
+            Self::Settings => "screen-lock",
+        }
+    }
+}
+
 impl AndroidEmulatorToolsProvider {
     /// The PIN Trail creates when the device has no screen lock (fingerprints need one). A lock
     /// that verifies as this PIN is used as is; a lock with any other credential stops enrollment
@@ -50,9 +69,8 @@ impl AndroidEmulatorToolsProvider {
         // ("Activity not started, its current task has been brought to the front").
         self.shell(&serial, "am start --activity-clear-task -a android.settings.FINGERPRINT_ENROLL", context).await?;
 
-        self.wait_for_activity(&serial, "ConfirmLock", context).await?;
-        self.shell(&serial, &Self::input_text(pin), context).await?;
-        self.shell(&serial, "input keyevent KEYCODE_ENTER", context).await?;
+        self.wait_for_activity(&serial, CONFIRM_LOCK, context).await?;
+        self.enter_pin(pin, PinScreen::Settings, &serial, context).await?;
 
         // However the flow ends, the Settings task goes away and the task below it (the app the
         // user had open) comes back to the front as it was, not the launcher.
@@ -177,20 +195,49 @@ impl AndroidEmulatorToolsProvider {
 
     async fn unlock(&self, pin: &str, serial: &str, context: &ToolSessionContext) -> TrailResult<()> {
         self.shell(serial, "input keyevent KEYCODE_WAKEUP", context).await?;
-        if !self.keyguard_showing(serial, context).await? {
-            return Ok(());
-        }
-        self.shell(serial, "wm dismiss-keyguard", context).await?;
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        self.shell(serial, &Self::input_text(pin), context).await?;
-        self.shell(serial, "input keyevent KEYCODE_ENTER", context).await?;
-        for _ in 0..20 {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            if !self.keyguard_showing(serial, context).await? {
-                return Ok(());
+        self.enter_pin(pin, PinScreen::Keyguard, serial, context).await
+    }
+
+    /// Types `pin`, already verified, into `screen` until it goes away. Right after a slow computer
+    /// starts the device, a screen is in front before it listens and loses what is typed. Android
+    /// does not lock out a PIN that arrives in part a time or two.
+    async fn enter_pin(
+        &self,
+        pin: &str,
+        screen: PinScreen,
+        serial: &str,
+        context: &ToolSessionContext,
+    ) -> TrailResult<()> {
+        let deadline = Instant::now() + STEP_LIMIT;
+        while self.asks_for_pin(screen, serial, context).await? {
+            if Instant::now() >= deadline {
+                return Err(enrollment_stuck(screen.step(), context));
+            }
+            if screen == PinScreen::Keyguard {
+                self.shell(serial, "wm dismiss-keyguard", context).await?;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                // It may have just gone: the PIN is never typed into what was behind it.
+                if !self.asks_for_pin(screen, serial, context).await? {
+                    return Ok(());
+                }
+            }
+            self.shell(serial, &Self::input_text(pin), context).await?;
+            self.shell(serial, "input keyevent KEYCODE_ENTER", context).await?;
+            for _ in 0..20 {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                if !self.asks_for_pin(screen, serial, context).await? {
+                    return Ok(());
+                }
             }
         }
-        Err(enrollment_stuck("unlock", context))
+        Ok(())
+    }
+
+    async fn asks_for_pin(&self, screen: PinScreen, serial: &str, context: &ToolSessionContext) -> TrailResult<bool> {
+        match screen {
+            PinScreen::Keyguard => self.keyguard_showing(serial, context).await,
+            PinScreen::Settings => Ok(self.top_activity(serial, context).await?.contains(CONFIRM_LOCK)),
+        }
     }
 
     /// `input text` for any credential: shell-quoted, spaces as `%s` (how `input` reads them).

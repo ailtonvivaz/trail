@@ -166,24 +166,80 @@ async fn enrolling_an_enrolled_emulator_does_not_open_settings() {
     assert!(!shell_commands(&adb).iter().any(|command| command.contains("am start")));
 }
 
+/// An emulator with no fingerprint and Trail's PIN. Looking at what is in front sees the launcher
+/// `launcher` times, then Settings asking for the PIN `asking` times, then the sensor's screen.
+fn enrolling_adb(launcher: usize, asking: usize) -> Arc<FakeAdb> {
+    let adb = scripted([dump(0, 0, 0, false), dump(1, 0, 0, false)]);
+    script_shell(&adb, "locksettings verify --old 1111 2>&1; true", "Lock credential verified successfully");
+    let top = "dumpsys activity activities | grep -m1 -E \"topResumedActivity|ResumedActivity:\"; true";
+    let screens = std::iter::repeat_n("com.android.launcher3/.Launcher", launcher)
+        .chain(std::iter::repeat_n("com.android.settings/.password.ConfirmLockPassword", asking))
+        .chain(["com.android.settings/.FingerprintEnrollFindSensor"])
+        .map(output);
+    adb.script(on_device(&["shell", top]), screens);
+    adb
+}
+
+fn typed_pins(adb: &FakeAdb) -> usize {
+    adb.count(&on_device(&["shell", "input text 1111"]))
+}
+
+/// Each look at the keyguard sees it, `looks` times; then it is gone, unless it `stays`.
+fn script_keyguard(adb: &FakeAdb, looks: usize, stays: bool) {
+    let shown = std::iter::repeat_n("isKeyguardShowing=true", looks);
+    let looks = shown.chain((!stays).then_some("isKeyguardShowing=false")).map(output);
+    adb.script(on_device(&["shell", "dumpsys activity activities | grep -m1 isKeyguardShowing; true"]), looks);
+}
+
 /// A computer without a GPU: Settings takes longer than 10 s to show its first screen.
 #[tokio::test(start_paused = true)]
 async fn enrolling_waits_for_a_slow_settings_app() {
-    let adb = scripted([dump(0, 0, 0, false), dump(1, 0, 0, false)]);
-    script_shell(&adb, "locksettings verify 2>&1; true", "Lock credential verified successfully");
-    let top = "dumpsys activity activities | grep -m1 -E \"topResumedActivity|ResumedActivity:\"; true";
-    let screens = std::iter::repeat_n("com.android.launcher3/.Launcher", 80)
-        .chain([
-            "com.android.settings/.password.ConfirmLockPassword",
-            "com.android.settings/.FingerprintEnrollFindSensor",
-        ])
-        .map(output);
-    adb.script(on_device(&["shell", top]), screens);
+    let adb = enrolling_adb(80, 2);
     let session = Session::open().await;
 
-    let enrolled = provider(adb).set_biometric_enrollment(true, &session.context()).await.unwrap();
+    let enrolled = provider(adb.clone()).set_biometric_enrollment(true, &session.context()).await.unwrap();
 
     assert!(enrolled);
+    assert_eq!(typed_pins(&adb), 1);
+}
+
+/// Right after a slow computer starts the emulator, the first PIN each screen gets is lost.
+#[tokio::test(start_paused = true)]
+async fn enrolling_types_the_pin_again_on_a_screen_that_was_not_ready() {
+    // Two looks before the PIN is typed and twenty after it; then those before the second try.
+    let adb = enrolling_adb(0, 23);
+    script_keyguard(&adb, 24, false);
+    let session = Session::open().await;
+
+    let enrolled = provider(adb.clone()).set_biometric_enrollment(true, &session.context()).await.unwrap();
+
+    assert!(enrolled);
+    assert_eq!(typed_pins(&adb), 4, "twice on the keyguard and twice in Settings");
+}
+
+#[tokio::test(start_paused = true)]
+async fn enrolling_types_nothing_once_the_keyguard_is_gone() {
+    let adb = enrolling_adb(0, 2);
+    script_keyguard(&adb, 1, false);
+    let session = Session::open().await;
+
+    assert!(provider(adb.clone()).set_biometric_enrollment(true, &session.context()).await.unwrap());
+
+    assert_eq!(typed_pins(&adb), 1, "only Settings asked for the PIN");
+}
+
+#[tokio::test(start_paused = true)]
+async fn enrolling_gives_up_on_a_screen_that_keeps_asking() {
+    let session = Session::open().await;
+    let locked = enrolling_adb(0, 2);
+    script_keyguard(&locked, 1, true);
+    for (adb, step, opened_settings) in [(locked, "unlock", false), (enrolling_adb(0, 1_000), "screen-lock", true)] {
+        let error = provider(adb.clone()).set_biometric_enrollment(true, &session.context()).await.unwrap_err();
+
+        assert_eq!(error.detail_value("reason"), Some("fingerprint_enrollment_stuck"));
+        assert_eq!(error.detail_value("step"), Some(step));
+        assert_eq!(shell_commands(&adb).iter().any(|command| command.contains("am start")), opened_settings);
+    }
 }
 
 #[tokio::test]
