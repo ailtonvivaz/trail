@@ -13,6 +13,7 @@ use trail_base::{
     Buffering, ContinuousRuntimeClock, DeviceId, EventSender, EventStream, OwnedTask, SharedClock, ThrowingEventSender,
     ThrowingEventStream, TrailError, TrailErrorCode, event_stream, monotonic_deadline, throwing_event_stream,
 };
+use trail_daemon_application::read_past_mutations;
 use trail_logging::{Area, LogValue, Logger};
 use trail_stream::ObservationTopicClass;
 
@@ -540,7 +541,7 @@ impl<Value: ObservedValue> SignaledDeviceTopic<Value> {
                     let (read, device_id, key) = (read.clone(), read_device.clone(), read_key.clone());
                     Box::pin(async move {
                         let read = || read(device_id.clone(), key.clone());
-                        match read_past_mutations(20, Duration::from_millis(100), read).await {
+                        match read_past_mutations(is_stale, read).await {
                             Ok(data) => Ok(ObservationReading::Available { data }),
                             Err(ObservationFailure::Cancelled) => Err(ObservationFailure::Cancelled),
                             Err(error) => Ok(ObservationReading::unavailable(error)),
@@ -552,37 +553,16 @@ impl<Value: ObservedValue> SignaledDeviceTopic<Value> {
     }
 }
 
+fn is_stale(failure: &ObservationFailure) -> bool {
+    matches!(failure, ObservationFailure::Trail(error) if error.code == TrailErrorCode::ObservationStale)
+}
+
 /// The device a per-device topic was asked for.
 pub(super) fn device_of(topic: &str, key: &ObservationKey) -> Result<DeviceId, TrailError> {
     key.device_id.clone().ok_or_else(|| {
         TrailError::new(TrailErrorCode::InvalidArgument, format!("The {topic} topic needs a device."))
             .detail("field", "deviceId")
     })
-}
-
-/// A read that met one of the device's own mutations in flight (`observation_stale`: an input the
-/// screen is still answering) is not a reading to publish: the same read again a moment later is.
-/// Only after `attempts` stale reads does the staleness go out, as an unavailable reading.
-async fn read_past_mutations<Value, Reading>(
-    attempts: usize,
-    pause: Duration,
-    read: impl Fn() -> Reading,
-) -> Result<Value, ObservationFailure>
-where
-    Reading: Future<Output = Result<Value, ObservationFailure>>,
-{
-    let mut attempt = 1;
-    loop {
-        match read().await {
-            Err(ObservationFailure::Trail(error))
-                if error.code == TrailErrorCode::ObservationStale && attempt < attempts =>
-            {
-                attempt += 1;
-                tokio::time::sleep(pause).await;
-            }
-            finished => return finished,
-        }
-    }
 }
 
 #[cfg(test)]

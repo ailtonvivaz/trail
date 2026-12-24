@@ -431,21 +431,6 @@ async fn a_source_that_signals_every_frame_is_read_no_faster_than_the_minimum_sp
 }
 
 #[tokio::test]
-async fn a_read_that_meets_a_mutation_in_flight_is_read_again_and_not_published() {
-    let stale =
-        || ObservationFailure::from(TrailError::new(TrailErrorCode::ObservationStale, "A mutation is in flight."));
-    let calls = AtomicUsize::new(0);
-    let read = || {
-        let call = calls.fetch_add(1, Ordering::Relaxed) + 1;
-        async move { if call < 3 { Err(stale()) } else { Ok(7) } }
-    };
-    assert_eq!(read_past_mutations(20, Duration::ZERO, read).await, Ok(7));
-    assert_eq!(calls.load(Ordering::Relaxed), 3);
-    let always_stale = || async { Err::<i64, _>(stale()) };
-    assert_eq!(read_past_mutations(2, Duration::ZERO, always_stale).await, Err(stale()));
-}
-
-#[tokio::test]
 async fn a_failed_read_is_an_unavailable_reading_and_a_key_without_a_device_is_refused() {
     let topic: SignaledDeviceTopic<String> = SignaledDeviceTopic::new(
         "probe",

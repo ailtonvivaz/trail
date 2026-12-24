@@ -145,6 +145,7 @@ struct Prefix {
     _root: tempfile::TempDir,
     libexec: PathBuf,
     command: PathBuf,
+    #[cfg_attr(not(unix), expect(dead_code, reason = "only Unix links the command"))]
     link: PathBuf,
 }
 

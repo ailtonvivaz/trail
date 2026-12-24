@@ -31,9 +31,11 @@ pub use features::scenario_runs::{ScenarioRunSelector, ScenarioRunStart};
 pub use features::simulator_profile::DaemonSimulatorProfileController;
 pub use features::sound_output::{DaemonSoundOutputs, SoundOutputProviders};
 mod platform_signals;
+mod read_past_mutations;
 
 pub use daemon_application::*;
 pub use daemon_feature::*;
 pub use device_driver_directory::*;
 pub use device_driver_presence::*;
 pub use device_occupants::*;
+pub use read_past_mutations::read_past_mutations;

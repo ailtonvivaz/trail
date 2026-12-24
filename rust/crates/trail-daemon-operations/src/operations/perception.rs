@@ -3,6 +3,8 @@
 use std::time::Instant;
 
 use trail_api as api;
+use trail_base::{TrailError, TrailErrorCode};
+use trail_daemon_application::read_past_mutations;
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     AgentPerceptionBudget, AgentPerceptionProjector, PerceptionLayer, PerceptionRequest, PerceptionSnapshot,
@@ -35,7 +37,11 @@ async fn snapshot(call: Call) -> OperationResult {
     let reader = call.reader(&device_id, request.client_kind, &request.client_instance_id)?;
     let owner = call.reader_owner(&reader, "perception.snapshot")?;
     let target = request.application_id.map(PerceptionRequest::new).transpose()?;
-    let canonical = call.application().capture_perception_snapshot(&device_id, &owner, target).await?;
+    let canonical = read_past_mutations(
+        |error: &TrailError| error.code == TrailErrorCode::ObservationStale,
+        || call.application().capture_perception_snapshot(&device_id, &owner, target.clone()),
+    )
+    .await?;
     let captured = Instant::now();
     let projection = request.projection.unwrap_or(api::PerceptionProjection::Canonical);
     let result = match projection {
