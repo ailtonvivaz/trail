@@ -6,6 +6,15 @@ on:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
+    inputs:
+      probe:
+        description: "Only exercise the Simulator (boot, idle, reboot, delete); no build, no tests"
+        type: boolean
+        default: false
+      runner:
+        description: "Runner label for a probe run"
+        type: string
+        default: xcode-27
 
 concurrency:
   group: ios-simulator-${{ github.ref }}
@@ -17,7 +26,7 @@ permissions:
 jobs:
   simulator:
     name: iOS Simulator integration
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 90
@@ -28,49 +37,69 @@ jobs:
           persist-credentials: false
 
       - name: Restore the test build from main
+        if: ${{ !inputs.probe }}
         uses: ./.github/actions/swift-cache
         with:
           kind: tests
 
       - name: Build the tests
+        if: ${{ !inputs.probe }}
         run: python3 scripts/ci_build.py all
 
-      - name: Boot an ephemeral iPhone Simulator for real conformance
-        id: ios_simulator
-        shell: bash
-        run: |
-          udid="$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          candidates = [
-              device["udid"]
-              for runtime in sorted(devices)
-              if "SimRuntime.iOS-27-" in runtime
-              for device in devices[runtime]
-              if device.get("isAvailable")
-              and device.get("state") == "Shutdown"
-              and device.get("name", "").startswith("iPhone")
-          ]
-          if not candidates:
-              raise SystemExit("No available shutdown iPhone Simulator on an iOS 27 runtime")
-          print(candidates[0])
-          ')"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Check that CoreSimulator answers
+        run: scripts/ci-ios-simulator.sh preflight
 
+      - name: Delete Simulators left by earlier runs of this workflow
+        run: scripts/ci-ios-simulator.sh cleanup
+
+      - name: Create and boot an iPhone Simulator for this run
+        id: ios_simulator
+        run: scripts/ci-ios-simulator.sh create
+
+      # A pseudo-terminal keeps swift test from block-buffering, so the log shows where time goes.
+      # The step deadline leaves the cleanup step room inside the job budget.
       - name: Run the iOS Simulator integration tests
+        if: ${{ !inputs.probe }}
+        timeout-minutes: 20
         env:
           TRAIL_RUN_IOS_INTEGRATION: "1"
           TRAIL_IOS_INTEGRATION_DEVICE: ios-simulator:${{ steps.ios_simulator.outputs.udid }}
           TRAIL_IOS_INTEGRATION_DEVICE_OWNED: "1"
-        run: swift test --skip-build --filter IOSSimulatorIntegrationTests
-
-      - name: Shut down the CI-owned iPhone Simulator
-        if: always() && steps.ios_simulator.outputs.udid != ''
-        shell: bash
+          # The reboot test wedges CoreSimulator on the hosted runner; it still runs locally.
+          TRAIL_IOS_INTEGRATION_SKIP_REBOOT: "1"
         run: |
-          if ! xcrun simctl shutdown "${{ steps.ios_simulator.outputs.udid }}"; then
-            echo "Simulator cleanup could not confirm shutdown" >&2
-            exit 1
-          fi
+          # Every minute, a bounded snapshot of the processes and of whether simctl answers, so the
+          # log shows what was running when the step hangs or is killed at its deadline.
+          (
+            while sleep 60; do
+              echo "--- monitor $(date -u +%H:%M:%S) ---"
+              perl -e 'alarm 20; exec @ARGV' ps -axo pid,ppid,stat,etime,command 2>&1 \
+                | grep -Ei 'swift|xctest|trail|simctl|CoreSimulator' | grep -v grep || true
+              perl -e 'alarm 20; exec @ARGV' xcrun simctl list devices booted >/dev/null 2>&1 \
+                && echo "simctl answers" || echo "simctl did not answer"
+            done
+          ) &
+          script -q /dev/null swift test --skip-build --filter IOSSimulatorIntegrationTests
+
+      - name: Probe the Simulator without Trail
+        if: ${{ inputs.probe }}
+        timeout-minutes: 10
+        run: |
+          udid="${{ steps.ios_simulator.outputs.udid }}"
+          for _ in 1 2 3 4 5 6 7 8 9; do
+            sleep 20
+            if perl -e 'alarm 20; exec @ARGV' xcrun simctl list devices booted >/dev/null 2>&1; then
+              echo "$(date -u +%H:%M:%S) simctl answers"
+            else
+              echo "$(date -u +%H:%M:%S) simctl did not answer"
+            fi
+          done
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl shutdown "$udid"
+          echo "$(date -u +%H:%M:%S) shut down"
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl boot "$udid"
+          perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$udid" -b
+          echo "$(date -u +%H:%M:%S) booted again"
+
+      - name: Delete the CI-owned iPhone Simulator
+        if: always()
+        run: scripts/ci-ios-simulator.sh cleanup "${{ steps.ios_simulator.outputs.udid }}"
