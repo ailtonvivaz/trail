@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use trail_base::Capabilities;
@@ -13,6 +13,8 @@ pub struct FakeDeviceScript {
     pub installed: Vec<IosDeviceInstalledApp>,
     pub processes: Vec<IosDeviceProcess>,
     pub foreground: Vec<IosDeviceForegroundProcess>,
+    /// Answers a launch; without it, launching is not supported.
+    pub launch: Option<Arc<dyn Fn() -> IosDeviceLaunchedProcess + Send + Sync>>,
     /// Thrown by every call when set.
     pub failure: Option<IosDeviceServiceFailure>,
 }
@@ -62,7 +64,11 @@ impl IosDeviceServices for FakeDeviceServices {
         _: &HashMap<String, String>,
         _: bool,
     ) -> Result<IosDeviceLaunchedProcess, IosDeviceServiceFailure> {
-        self.unsupported()
+        let launch = self.script.lock().unwrap().launch.clone();
+        match launch {
+            Some(launch) => self.record().map(|()| launch()),
+            None => self.unsupported(),
+        }
     }
 
     async fn running_processes(&self) -> Result<Vec<IosDeviceProcess>, IosDeviceServiceFailure> {

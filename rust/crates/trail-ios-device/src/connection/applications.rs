@@ -37,6 +37,19 @@ impl IosDeviceSessionConnection {
         Ok(applications)
     }
 
+    /// What starting an application waits for: the device unlocked, the way Home finished and an accessibility
+    /// connection the application finds as it starts (`IosDeviceRemoteAxSession::renew`).
+    async fn ready_to_start(&self, capability: &str) -> TrailResult<&Arc<IosDeviceApplicationProvider>> {
+        let applications = self.admitted(Some(capability))?;
+        let accessibility = async {
+            if let Some(remote_ax) = &self.remote_ax {
+                remote_ax.renew().await;
+            }
+        };
+        tokio::join!(self.home_press.settle(self.clock.as_ref()), accessibility);
+        Ok(applications)
+    }
+
     fn context_provider(&self) -> TrailResult<&Arc<IosDeviceApplicationContextProvider>> {
         self.require_open()?;
         self.application_context.as_ref().ok_or_else(tools_unavailable)
@@ -64,15 +77,9 @@ impl IosDeviceSessionConnection {
         let launched = async {
             match options {
                 Some(options) => {
-                    let applications = self.admitted(Some("launchApplication"))?;
-                    self.home_press.settle(self.clock.as_ref()).await;
-                    applications.launch_application(application_id, options).await
+                    self.ready_to_start("launchApplication").await?.launch_application(application_id, options).await
                 }
-                None => {
-                    let applications = self.admitted(Some("activateApplication"))?;
-                    self.home_press.settle(self.clock.as_ref()).await;
-                    applications.activate_application(application_id).await
-                }
+                None => self.ready_to_start("activateApplication").await?.activate_application(application_id).await,
             }
         }
         .await;
@@ -145,9 +152,7 @@ impl ApplicationConnection for IosDeviceSessionConnection {
     /// `invalid_argument`.
     async fn open_application_url(&self, url: &str) -> TrailResult<()> {
         let _cue = OnDrop::new(|| self.fire_process_start(None, None));
-        let applications = self.admitted(Some("openURL"))?;
-        self.home_press.settle(self.clock.as_ref()).await;
-        applications.open_url(url, None).await
+        self.ready_to_start("openURL").await?.open_url(url, None).await
     }
 }
 

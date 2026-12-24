@@ -1,6 +1,7 @@
-//! The one remote-AX connection of a Session's generation: opened lazily on first use, kept while
-//! the Session lives, closed with `clientNeedsAccessibility: NO` at the end. A dropped generation
-//! takes the connection with it; the next lease opens a new one.
+//! The one remote-AX connection of a Session's generation: opened lazily on first use, opened again
+//! for each application Trail starts, kept while the Session lives, closed with
+//! `clientNeedsAccessibility: NO` at the end. A dropped generation takes the connection with it; the
+//! next lease opens a new one.
 //!
 //! A request that times out poisons the client (answers have no id). The session then opens a fresh
 //! connection: if it answers `deviceAPIVersion` within `probe_timeout` the first one was a one-off
@@ -99,6 +100,17 @@ impl IosDeviceRemoteAxSession {
                 Err(self.translate(error))
             }
         }
+    }
+
+    /// Opens a new connection for an application about to start.
+    ///
+    /// SwiftUI gives its tabs their identifiers only if a client needs accessibility when it builds
+    /// them: without that, the application never has them. The phone tells the applications it starts
+    /// of a client that connected in the last seconds, not always of an older one (iOS 27.3).
+    pub async fn renew(&self) {
+        self.discard_client().await;
+        // Silent or not, the application starts: a reading is what says the service does not answer.
+        self.service_responds(None).await;
     }
 
     /// Whether the service answers a handshake now: the probe of `accessibility_service_unresponsive`.
