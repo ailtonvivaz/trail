@@ -149,6 +149,19 @@ opt-level = 3
 [profile.dev.package.image]
 opt-level = 3
 
+[profile.dev.package.png]
+# Without optimization a framed image takes ten seconds to read and write.
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.image-webp]
+opt-level = 3
+
 [profile.dev.package.cosmic-text]
 opt-level = 3
 
