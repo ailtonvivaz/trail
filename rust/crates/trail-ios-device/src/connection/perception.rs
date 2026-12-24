@@ -24,8 +24,9 @@ use trail_runtime::{PerceptionOutputConnection, PerceptionRequest, PlatformPerce
 use super::{IosDeviceSessionConnection, LOG};
 
 const SCREEN_TREE_POLL_INTERVAL: Duration = Duration::from_secs(1);
-const WEB_CONTENT_ROWS: u32 = 24;
-const WEB_CONTENT_TIME_BUDGET: Duration = Duration::from_secs(1);
+/// How far apart, in points, a web page is read: less than a line of small text.
+const WEB_CONTENT_STEP: f64 = 12.0;
+const WEB_CONTENT_TIME_BUDGET: Duration = Duration::from_millis(1_500);
 
 #[async_trait]
 impl PerceptionOutputConnection for IosDeviceSessionConnection {
@@ -299,19 +300,20 @@ async fn sample_web_content(
         result = result.including_visible_hit(&hit.node);
     }
     let deadline = Instant::now() + WEB_CONTENT_TIME_BUDGET;
-    for row in 0..WEB_CONTENT_ROWS {
-        if Instant::now() >= deadline {
-            break;
-        }
-        let y = region.y + region.height * (f64::from(row) + 0.5) / f64::from(WEB_CONTENT_ROWS);
-        let Some(object) = reader.hit_object(x, y).await?.filter(|object| object.pid == initial_hit.pid) else {
-            continue;
-        };
-        if seen.insert(object)
+    let mut y = region.y + WEB_CONTENT_STEP / 2.0;
+    while y < region.y + region.height && Instant::now() < deadline {
+        let mut next = y + WEB_CONTENT_STEP;
+        if let Some(object) = reader.hit_object(x, y).await?.filter(|object| object.pid == initial_hit.pid)
+            && seen.insert(object)
             && let Some(hit) = reader.node(object, None, 0).await?
         {
+            // Nothing else is in this column until the element ends.
+            if let Some(frame) = hit.node.frame.filter(|frame| hit.node.child_count == 0 && contains(frame, x, y)) {
+                next = next.max(frame.y + frame.height);
+            }
             result = result.including_visible_hit(&hit.node);
         }
+        y = next;
     }
     Ok(result)
 }
