@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 @testable import TrailIOSDevice
 import TrailRuntime
+import TrailRuntimeTestSupport
 
 // MARK: Fakes
 
@@ -243,7 +244,19 @@ struct IOSNetworkDiscoveryTests {
         let changes = Changes()
         let discovery: IOSNetworkDiscovery
 
-        init(known: [String] = [IOSNetworkDiscoveryTests.phone], retryDelay: Duration = .seconds(3600)) {
+        init(
+            known: [String] = [IOSNetworkDiscoveryTests.phone],
+            retryDelay: Duration = .seconds(3600),
+            clock: any RuntimeClock = ContinuousRuntimeClock()
+        ) {
+            self.init(known: known, retryDelay: { _ in retryDelay }, clock: clock)
+        }
+
+        init(
+            known: [String] = [IOSNetworkDiscoveryTests.phone],
+            retryDelay: @escaping @Sendable (Int) -> Duration,
+            clock: any RuntimeClock
+        ) {
             discovery = IOSNetworkDiscovery(
                 transport: transport,
                 pairRecords: pairRecords,
@@ -251,9 +264,10 @@ struct IOSNetworkDiscoveryTests {
                 browser: browser,
                 resolver: resolver,
                 heartbeatLease: heartbeatLease,
-                retryDelay: { _ in retryDelay },
+                retryDelay: retryDelay,
                 browserRestartDelay: { _ in .milliseconds(10) },
-                pathWatcher: pathWatch
+                pathWatcher: pathWatch,
+                clock: clock
             )
             pairRecords.set(IOSNetworkDiscoveryTests.phone, hostID: IOSNetworkDiscoveryTests.hostID)
             resolver.addresses.withLock { $0["iPhone"] = "192.168.0.7" }
@@ -334,6 +348,53 @@ struct IOSNetworkDiscoveryTests {
         try? await Task.sleep(for: .milliseconds(200))
         #expect(rig.transport.opened == 2)
         await rig.discovery.stop()
+    }
+
+    private static let second: UInt64 = 1_000_000_000
+
+    @Test("Connections that die young wait longer each time, whatever the phone advertises; a stable one starts over")
+    func shortConnectionsBackOff() async {
+        let clock = FakeRuntimeClock()
+        let rig = Rig(retryDelay: IOSNetworkDiscovery.defaultRetryDelay, clock: clock)
+        await rig.start()
+        rig.browser.emit(.added(rig.advertisement()))
+        #expect(await eventually { rig.transport.opened == 1 })
+
+        for (index, wait) in [5, 10, 20, 40, 60, 60].enumerated() {
+            rig.transport.handle(index)?.onEvent(.alive(intervalSeconds: 10))
+            rig.transport.handle(index)?.onEvent(.lost(reason: "connection", message: ""))
+            let due = clock.now() + UInt64(wait) * Self.second
+            await clock.waitForSleep(untilMonotonicNanoseconds: due)
+            if index > 0 {
+                // It comes back on Bonjour at once: the wait stands. The stranger behind it shows the
+                // discovery took both in.
+                let reads = rig.pairRecords.reads.withLock { $0 }
+                rig.browser.emit(.changed(rig.advertisement()))
+                rig.browser.emit(.added(rig.advertisement(
+                    name: "Other \(index)", identifier: "stranger-\(index)", hostID: "ffffffff-ffff-ffff-ffff-ffffffffffff"
+                )))
+                #expect(await eventually { rig.pairRecords.reads.withLock { $0 } > reads })
+            }
+            #expect(rig.transport.opened == index + 1)
+            clock.advance(to: due)
+            #expect(await eventually { rig.transport.opened == index + 2 })
+        }
+
+        rig.transport.handle(6)?.onEvent(.alive(intervalSeconds: 10))
+        #expect(await eventually { rig.changes.all.count == 13 })
+        clock.advance(by: 30 * Self.second)
+        rig.transport.handle(6)?.onEvent(.lost(reason: "timeout", message: ""))
+        await clock.advance(toSleepUntil: clock.now() + 5 * Self.second)
+        #expect(await eventually { rig.transport.opened == 8 })
+        await rig.discovery.stop()
+    }
+
+    @Test("Every reason the library gives is one the log can name; an unknown one is not passed on")
+    func lossReasonsAreClosed() {
+        for reason in ["timeout", "sleepy", "connection", "refused", "unreachable"] {
+            #expect(IOSNetworkLossReason(library: reason).rawValue == reason)
+        }
+        #expect(IOSNetworkLossReason(library: "Ada's iPhone") == .other)
     }
 
     @Test("A heartbeat that cannot open backs off and retries; a service that does not resolve is not opened")
