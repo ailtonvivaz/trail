@@ -216,7 +216,8 @@ async fn the_device_services_path_says_that_xcode_makes_trail_install_through_co
     ] {
         let script = Script { failure: Some(failure), ..Script::default() };
         let harness = harness_with(Ok(IosDeviceHostInstallResult::Unavailable), script, true, "iPhoneOS");
-        assert!(harness.install_error().await.message.contains("Xcode"));
+        // Only a Mac has it.
+        assert_eq!(harness.install_error().await.message.contains("Xcode"), cfg!(target_os = "macos"));
     }
 }
 

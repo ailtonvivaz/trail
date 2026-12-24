@@ -13,13 +13,14 @@ pub(crate) fn not_installed(application_id: &str) -> TrailError {
 }
 
 /// A failure of the device-services install says that Xcode on the Mac makes Trail install through
-/// CoreDevice. Only the generic failures get it: a signature or profile diagnostic has its own fix.
+/// CoreDevice; no other host has it. Only the generic failures get it: a signature or profile
+/// diagnostic has its own fix.
 pub(crate) fn suggesting_xcode(mut error: TrailError) -> TrailError {
     let generic = error.detail_value("reason").is_some_and(|reason| {
         reason == IosDeviceFailureContainment::SERVICE_LINK_LOST_REASON
             || reason == IosDeviceFailureContainment::DEVICE_REFUSED_REASON
     });
-    if generic {
+    if generic && cfg!(target_os = "macos") {
         error.message.push_str(
             " Installing through the device's own services can fail where Xcode's installer works: with Xcode \
              installed on this Mac, Trail installs through it. Install Xcode and retry.",

@@ -273,8 +273,10 @@ async fn a_slow_device_times_out_without_holding_back_the_other() {
 
 #[test]
 fn each_loss_reason_maps_to_its_sentence_under_device_disconnected() {
+    let refused = if cfg!(target_os = "macos") { "refused this Mac's" } else { "refused this computer's" };
     let expected = [
-        ("refused", "refused this Mac's heartbeat; reconnect it by cable once"),
+        ("refused", refused),
+        ("refused", "heartbeat; reconnect it by cable once"),
         ("timeout", "stopped answering on Wi-Fi"),
         ("sleepy", "is asleep"),
         ("unresolved", "address did not resolve"),

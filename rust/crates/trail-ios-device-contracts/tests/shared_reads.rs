@@ -1,7 +1,6 @@
-#![cfg(target_os = "macos")]
-
 mod support;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -75,6 +74,29 @@ async fn a_reading_that_began_before_a_change_is_not_shared_after_it() {
     open.send(true).unwrap();
     assert_eq!(before.await.unwrap(), (1, false));
     assert_eq!(after.await.unwrap(), (2, false));
+}
+
+#[tokio::test]
+async fn a_reading_that_trail_changed_the_device_under_is_made_again() {
+    let base = Arc::new(FakeServices::default());
+    let reads = Arc::new(IosDeviceSharedReads::new(base.clone(), "TESTSERIAL01"));
+    let (open, gate) = watch::channel(false);
+    let (closed_app, opened_app) = (IosDeviceForegroundProcess::new(10), IosDeviceForegroundProcess::new(12));
+    {
+        let mut device = base.0.lock().unwrap();
+        device.foreground_processes = vec![closed_app];
+        device.foreground_gate = Some(gate);
+    }
+    let reader = reads.clone();
+    let reading = tokio::spawn(async move { reader.foreground_processes().await.unwrap() });
+    wait_until(|| base.0.lock().unwrap().foreground_readings_started == 1).await;
+
+    base.0.lock().unwrap().foreground_processes = vec![opened_app.clone()];
+    reads.launch_app("com.example.app", &[], &HashMap::new(), true).await.unwrap();
+    open.send(true).unwrap();
+
+    assert_eq!(reading.await.unwrap(), vec![opened_app]);
+    assert_eq!(reads.read_count(IosDeviceReadKind::ForegroundProcesses), 2);
 }
 
 #[tokio::test]

@@ -489,6 +489,11 @@ impl DeviceSessionAccess {
         self.slot.perform_ordered_mutation(&self.lease, label, changes_device, operation).await
     }
 
+    /// Whether the platform connection of this generation offers the trait `C`.
+    pub(crate) fn offers_platform_connection<C: ?Sized + 'static>(&self) -> TrailResult<bool> {
+        self.slot.offers_platform_connection::<C>(&self.lease)
+    }
+
     /// Runs `body` on the platform connection of this generation as the trait `C` (written
     /// `dyn Trait`): `capability_unavailable` when the connection does not offer it. A failure
     /// that means the generation is lost retires it.

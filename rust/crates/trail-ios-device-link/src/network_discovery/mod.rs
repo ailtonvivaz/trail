@@ -58,8 +58,8 @@ pub struct IosNetworkDiscoveryDependencies {
     pub transport: Arc<dyn IosDirectNetworkTransport>,
     pub pair_records: Arc<dyn IosPairRecordReading>,
     pub known_udids: IosUdidList,
-    /// More UDIDs paired with this Mac (CoreDevice, costs a process run): asked only when an
-    /// advertisement matched no candidate, never at start.
+    /// More UDIDs paired with this computer (on a Mac from CoreDevice, which costs a process run):
+    /// asked only when an advertisement matched no candidate, never at start.
     pub paired_udids: IosUdidList,
     pub browser: Arc<dyn IosBonjourBrowsing>,
     pub resolver: Arc<dyn IosServiceResolving>,
@@ -71,15 +71,19 @@ pub struct IosNetworkDiscoveryDependencies {
 
 impl IosNetworkDiscoveryDependencies {
     /// The system's browser, resolver and path watch, no other Trail and no known phone.
-    #[cfg(target_os = "macos")]
     pub fn new(transport: Arc<dyn IosDirectNetworkTransport>, pair_records: Arc<dyn IosPairRecordReading>) -> Self {
-        Self::with_network(
-            transport,
-            pair_records,
+        #[cfg(target_os = "macos")]
+        let (browser, resolver, path_watcher) = (
             Arc::new(crate::IosNwBonjourBrowser::new()),
             Arc::new(crate::IosDnsServiceResolver),
             Arc::new(crate::IosNwLocalNetworkPathWatch),
-        )
+        );
+        #[cfg(not(target_os = "macos"))]
+        let (browser, resolver, path_watcher) = {
+            let browser = Arc::new(crate::IosMdnsBrowser::default());
+            (browser.clone(), browser, Arc::new(crate::IosOpenLocalNetworkPath))
+        };
+        Self::with_network(transport, pair_records, browser, resolver, path_watcher)
     }
 
     /// No other Trail and no known phone.

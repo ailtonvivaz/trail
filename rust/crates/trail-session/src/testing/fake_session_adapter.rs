@@ -56,6 +56,7 @@ pub struct FakeOutputFixture {
     pub screenshot: PlatformScreenshot,
     pub perception_by_application_id: HashMap<String, PlatformPerceptionObservation>,
     pub screen_stream_subscription: Option<Arc<dyn PlatformScreenStreamSubscription>>,
+    /// The samples of the fake's pixels; `None` is a device that samples none (a physical iPhone).
     pub visual_observation_subscription: Option<Arc<dyn PlatformVisualObservationSubscription>>,
     /// What records the fake's screen; `None` is a device whose screen cannot be recorded.
     pub screen_video: Option<Arc<FakeScreenVideoDevice>>,
@@ -841,12 +842,12 @@ impl SessionAdapter for FakeSessionAdapter {
 /// Which capabilities a fake connection offers, from the fixtures its adapter had.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FakeConnectionKind {
-    /// Screen, Perception, visual samples, the screen stream, input, the screen reader and, with a
-    /// fold fixture, the hinge and orientation.
+    /// Screen, Perception, the screen stream, input, the screen reader, visual samples with a
+    /// subscription for them and, with a fold fixture, the hinge and orientation.
     OutputInput,
     /// The hinge and orientation only.
     Fold,
-    /// Screen, Perception, visual samples and the screen stream.
+    /// Screen, Perception, the screen stream and, with a subscription for them, visual samples.
     Output,
     /// Input and the screen reader.
     Input,
@@ -878,6 +879,12 @@ impl FakeConnection {
         self.output
             .as_ref()
             .ok_or_else(|| TrailError::new(TrailErrorCode::CapabilityUnavailable, "The fake has no screen."))
+    }
+
+    fn offer_visual_samples(self: Arc<Self>, request: &mut CapabilityRequest) {
+        if self.output.as_ref().is_some_and(|output| output.visual_observation_subscription.is_some()) {
+            request.offer::<dyn VisualOutputConnection>(|| self.clone());
+        }
     }
 
     fn input(&self) -> TrailResult<&FakeInputFixture> {
@@ -930,11 +937,11 @@ impl Capabilities for FakeConnection {
                     .offer::<dyn PerceptionOutputConnection>(|| self.clone())
                     .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
                     .offer::<dyn ScreenVideoConnection>(|| self.clone())
-                    .offer::<dyn VisualOutputConnection>(|| self.clone())
                     .offer::<dyn InputConnection>(|| self.clone())
                     .offer::<dyn ScreenReaderStateConnection>(|| self.clone())
                     .offer::<dyn DeviceFoldConnection>(|| self.clone())
                     .offer::<dyn DeviceOrientationConnection>(|| self.clone());
+                self.offer_visual_samples(request);
             }
             FakeConnectionKind::Fold => {
                 request
@@ -946,8 +953,8 @@ impl Capabilities for FakeConnection {
                     .offer::<dyn ScreenOutputConnection>(|| self.clone())
                     .offer::<dyn PerceptionOutputConnection>(|| self.clone())
                     .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
-                    .offer::<dyn ScreenVideoConnection>(|| self.clone())
-                    .offer::<dyn VisualOutputConnection>(|| self.clone());
+                    .offer::<dyn ScreenVideoConnection>(|| self.clone());
+                self.offer_visual_samples(request);
             }
             FakeConnectionKind::Input => {
                 request

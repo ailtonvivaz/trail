@@ -65,16 +65,28 @@ struct State {
 }
 
 pub(super) struct FakeUsbMuxdServer {
-    /// Removed when the server goes; under `/tmp` because a socket path is short.
-    _directory: tempfile::TempDir,
+    /// Removed when the server and whoever else holds it go.
+    _directory: Arc<tempfile::TempDir>,
     pub path: String,
     state: Arc<Mutex<State>>,
 }
 
 impl FakeUsbMuxdServer {
+    /// A folder for a server's socket; under `/tmp` because a socket path is short.
+    pub fn directory() -> Arc<tempfile::TempDir> {
+        Arc::new(tempfile::Builder::new().prefix("tm-").tempdir_in("/tmp").unwrap())
+    }
+
+    pub fn path_in(directory: &tempfile::TempDir) -> String {
+        directory.path().join("mux").to_str().unwrap().to_owned()
+    }
+
     pub fn new(devices: Vec<FakeMuxDevice>) -> Self {
-        let directory = tempfile::Builder::new().prefix("tm-").tempdir_in("/tmp").unwrap();
-        let path = directory.path().join("mux").to_str().unwrap().to_owned();
+        Self::start_in(Self::directory(), devices)
+    }
+
+    pub fn start_in(directory: Arc<tempfile::TempDir>, devices: Vec<FakeMuxDevice>) -> Self {
+        let path = Self::path_in(&directory);
         let listener = UnixListener::bind(&path).unwrap();
         let state = Arc::new(Mutex::new(State { devices, ..State::default() }));
         let shared = state.clone();

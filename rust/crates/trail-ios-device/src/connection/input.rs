@@ -222,13 +222,19 @@ impl IosDeviceSessionConnection {
         use PhysicalInputAction as Action;
         let home = Control::Button(IosDeviceButtonUsage::HOME);
         match action {
-            Action::Home => sender.press(home, BUTTON_HOLD).await,
+            Action::Home => {
+                sender.press(home, BUTTON_HOLD).await?;
+                self.home_press.record(self.clock.as_ref());
+                Ok(())
+            }
             // Home pressed twice, as on an iPhone with a Home button; an iPhone without one takes
             // the same.
             Action::AppSwitcher => {
                 sender.press(home, BUTTON_HOLD).await?;
                 self.sleep_input(HOME_DOUBLE_PRESS_GAP).await;
-                sender.press(home, BUTTON_HOLD).await
+                sender.press(home, BUTTON_HOLD).await?;
+                self.home_press.record(self.clock.as_ref());
+                Ok(())
             }
             Action::PressButton { button, hold } => {
                 let usage = button_usage(*button)?;

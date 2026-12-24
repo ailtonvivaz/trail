@@ -10,7 +10,7 @@ use trail_runtime::{
     ElementCoverage, ElementObservationConnection, ElementWaitCondition, ElementWaitUntil, GroundedElement,
     InputAction, InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields, PerceptionRequest,
     PerceptionSnapshot, PhysicalInputAction, ScrollDirection, ScrollEngine, ScrollGesture, ScrollOutcome,
-    ScrollRequest, ScrollResult, ScrollSurface, SynchronizationMode, SynchronizationSignal,
+    ScrollRequest, ScrollResult, ScrollSurface, SynchronizationMode, SynchronizationSignal, VisualOutputConnection,
 };
 
 use super::application_focus::ApplicationFocus;
@@ -40,9 +40,15 @@ impl DeviceSessionAccess {
         let clock = self.runtime_clock();
         let deadline = runtime_deadline(request.timeout_nanoseconds(), clock.as_ref());
         // Each swipe settles on its own Perception, which is the next read: the swipe's momentum
-        // ends inside it instead of in the next comparison.
+        // ends inside it instead of in the next comparison. The screen's pixels join it where the
+        // platform samples them (a physical iPhone does not).
+        let signal = if self.offers_platform_connection::<dyn VisualOutputConnection>()? {
+            SynchronizationSignal::SemanticAndVisual
+        } else {
+            SynchronizationSignal::Semantic
+        };
         let settle = InputCompletionPolicy::new(InputCompletionPolicyFields {
-            signal: Some(SynchronizationSignal::SemanticAndVisual),
+            signal: Some(signal),
             application_id: Some(application_id.clone()),
             timeout_milliseconds: Some(request.timeout_milliseconds.min(3_000)),
             poll_interval_milliseconds: Some(request.timeout_milliseconds.min(100)),

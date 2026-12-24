@@ -13,7 +13,7 @@ use trail_runtime::{
     ElementWaitUntil, InputAction, InputActionRequest, InputCompletionPolicy, InputResolution, InputResolutionMethod,
     PerceptionRole, PlatformActionResult, PlatformElementInputAction, PlatformInputAction, PlatformPerceptionNode,
     PlatformPerceptionObservation, PlatformScreenshot, PlatformVisualObservationSubscription, PlatformVisualSample,
-    ScreenStreamEpoch, ScrollDirection, ScrollRequest, SessionClientKind, SessionOperationKind,
+    ScreenStreamEpoch, ScrollDirection, ScrollRequest, ScrollResult, SessionClientKind, SessionOperationKind,
     visual_observation_limits,
 };
 use trail_session::testing::{
@@ -74,6 +74,10 @@ impl PlatformVisualObservationSubscription for SteadyPixels {
 }
 
 fn fixture() -> Fixture {
+    fixture_sampling_pixels(true)
+}
+
+fn fixture_sampling_pixels(samples_pixels: bool) -> Fixture {
     let device = started_device(&device_id("scroll-device"), "boot-scroll");
     let geometry = geometry();
     let mut output = FakeOutputFixture::new(
@@ -89,7 +93,9 @@ fn fixture() -> Fixture {
         vec![7; visual_observation_limits::SAMPLE_BYTE_COUNT],
     )
     .unwrap();
-    output.visual_observation_subscription = Some(Arc::new(SteadyPixels(sample)));
+    if samples_pixels {
+        output.visual_observation_subscription = Some(Arc::new(SteadyPixels(sample)));
+    }
     let input = FakeInputFixture::with_operation(|action| {
         let resolution = match action {
             PlatformInputAction::Element(PlatformElementInputAction::Tap { target, .. }) => {
@@ -162,22 +168,34 @@ where
     task.await.unwrap().unwrap()
 }
 
+async fn scroll_to_the_row(access: DeviceSessionAccess) -> TrailResult<ScrollResult> {
+    let request = ScrollRequest::new(
+        Some(APPLICATION_ID.to_owned()),
+        Some(ElementWaitCondition::new(row_query(), ElementWaitUntil::Actionable, None)?),
+        ScrollDirection::Auto,
+        None,
+        ScrollRequest::DEFAULT_MAX_SWIPES,
+        ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS,
+        None,
+    )?;
+    access.scroll(request).await
+}
+
+#[tokio::test]
+async fn a_scroll_settles_on_the_tree_alone_where_the_platform_samples_no_pixels() {
+    let fixture = fixture_sampling_pixels(false);
+    let result = settled(&fixture, scroll_to_the_row).await;
+
+    assert_eq!(result.outcome.swipes, 1);
+    assert_eq!(result.element.map(|element| element.state), Some(ElementWaitState::Actionable));
+    assert_eq!(inputs(&fixture), vec!["physical:swipe+pastScreenReader".to_owned()]);
+    fixture.runtime.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_scroll_swipes_inside_the_list_through_the_devices_input_queue_until_the_element_is_actionable() {
     let fixture = fixture();
-    let result = settled(&fixture, |access| async move {
-        let request = ScrollRequest::new(
-            Some(APPLICATION_ID.to_owned()),
-            Some(ElementWaitCondition::new(row_query(), ElementWaitUntil::Actionable, None)?),
-            ScrollDirection::Auto,
-            None,
-            ScrollRequest::DEFAULT_MAX_SWIPES,
-            ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS,
-            None,
-        )?;
-        access.scroll(request).await
-    })
-    .await;
+    let result = settled(&fixture, scroll_to_the_row).await;
 
     assert_eq!(result.application_id, APPLICATION_ID);
     assert_eq!(result.outcome.swipes, 1);

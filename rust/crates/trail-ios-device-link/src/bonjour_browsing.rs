@@ -1,4 +1,3 @@
-#[cfg(any(test, target_os = "macos"))]
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
@@ -27,6 +26,15 @@ impl IosBonjourAdvertisement {
             identifier: identifier.into(),
             auth_tags,
         }
+    }
+
+    /// What the instance `name` advertises with these TXT entries; `None` without an `identifier`.
+    pub(crate) fn from_txt(name: &str, entries: impl IntoIterator<Item = (String, String)>) -> Option<Self> {
+        let mut entries: BTreeMap<String, String> = entries.into_iter().collect();
+        let identifier = entries.remove("identifier")?;
+        let auth_tags =
+            entries.into_iter().filter(|(key, _)| key.starts_with("authTag")).map(|(_, value)| value).collect();
+        Some(Self::new(name, identifier, auth_tags))
     }
 }
 

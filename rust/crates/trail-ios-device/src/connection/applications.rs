@@ -65,10 +65,12 @@ impl IosDeviceSessionConnection {
             match options {
                 Some(options) => {
                     let applications = self.admitted(Some("launchApplication"))?;
+                    self.home_press.settle(self.clock.as_ref()).await;
                     applications.launch_application(application_id, options).await
                 }
                 None => {
                     let applications = self.admitted(Some("activateApplication"))?;
+                    self.home_press.settle(self.clock.as_ref()).await;
                     applications.activate_application(application_id).await
                 }
             }
@@ -140,7 +142,9 @@ impl ApplicationConnection for IosDeviceSessionConnection {
     /// `invalid_argument`.
     async fn open_application_url(&self, url: &str) -> TrailResult<()> {
         let _cue = OnDrop::new(|| self.fire_process_start(None, None));
-        self.admitted(Some("openURL"))?.open_url(url, None).await
+        let applications = self.admitted(Some("openURL"))?;
+        self.home_press.settle(self.clock.as_ref()).await;
+        applications.open_url(url, None).await
     }
 }
 

@@ -1,4 +1,4 @@
-//! What only a Mac gives the physical iPhones: finding them on the network, and Xcode's installer.
+//! Finding the physical iPhones on the network, and Xcode's installer on a Mac.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -11,33 +11,36 @@ use trail_device::{DeviceOwnership, DeviceOwnershipRegistry, KnownDeviceStore};
 use trail_ios_device_idevice::IdeviceDirectNetworkTransport;
 use trail_ios_device_link::{
     IosHeartbeatReleaseHandler, IosNetworkDiscovery, IosNetworkDiscoveryDependencies, IosNetworkHeartbeatHold,
-    IosNetworkHeartbeatLease, UsbMuxdClient,
+    IosNetworkHeartbeatLease, IosUdidList, UsbMuxdClient,
 };
+#[cfg(target_os = "macos")]
 use trail_ios_toolchain::{SharedCommandExecutor, SubprocessCommandExecutor};
 use trail_logging::{Area, LogValue, Logger};
 
+#[cfg(target_os = "macos")]
 use super::devicectl::{IosDevicectlDeviceSource, XcrunDevicectlInstaller, XcrunDevicectlLister};
 
 static LOG: Logger = Logger::new(Area::Daemon, "ios-devices");
 
+#[cfg(target_os = "macos")]
 fn executor() -> SharedCommandExecutor {
     Arc::new(SubprocessCommandExecutor)
 }
 
+#[cfg(target_os = "macos")]
 pub(super) fn installer() -> Arc<XcrunDevicectlInstaller> {
     Arc::new(XcrunDevicectlInstaller::new(executor()))
 }
 
 /// An advert has no UDID, so more candidates are what finds an iPhone in a fresh data folder: this
-/// folder's known devices, the list every Trail on the Mac shares and, only when an advertisement
-/// matched nobody, CoreDevice's paired devices.
+/// folder's known devices, the list every Trail on this computer shares and, only when an
+/// advertisement matched nobody, the devices paired with this computer.
 pub(super) fn discovery(
     data_directory: &Path,
     shared: Arc<SharedIosDeviceList>,
     ownership: Arc<FileDeviceOwnershipRegistry>,
 ) -> IosNetworkDiscovery {
     let known = Arc::new(FileKnownDeviceStore::new(data_directory));
-    let devicectl = IosDevicectlDeviceSource::new(XcrunDevicectlLister::new(executor()));
     let mut dependencies = IosNetworkDiscoveryDependencies::new(
         Arc::new(IdeviceDirectNetworkTransport),
         Arc::new(UsbMuxdClient::default()),
@@ -57,12 +60,25 @@ pub(super) fn discovery(
         }
         .boxed()
     });
-    dependencies.paired_udids = Arc::new(move || {
-        let devicectl = devicectl.clone();
-        async move { devicectl.paired_udids().await }.boxed()
-    });
+    dependencies.paired_udids = paired_udids();
     dependencies.heartbeat_lease = Arc::new(FileIosNetworkHeartbeatLease(ownership));
     IosNetworkDiscovery::new(dependencies)
+}
+
+/// CoreDevice's paired devices.
+#[cfg(target_os = "macos")]
+fn paired_udids() -> IosUdidList {
+    let devicectl = IosDevicectlDeviceSource::new(XcrunDevicectlLister::new(executor()));
+    Arc::new(move || {
+        let devicectl = devicectl.clone();
+        async move { devicectl.paired_udids().await }.boxed()
+    })
+}
+
+/// The devices usbmuxd keeps a pair record of.
+#[cfg(not(target_os = "macos"))]
+fn paired_udids() -> IosUdidList {
+    Arc::new(|| async { UsbMuxdClient::default().paired_udids() }.boxed())
 }
 
 /// The heartbeat lock of the ownership files, as the network discovery asks for it.
