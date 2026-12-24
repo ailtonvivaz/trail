@@ -332,7 +332,11 @@ Protocol:
   with a 15 s grace period) and four new `displayState` values (`opening`, `inUse`, `reconnecting`, `failed`). `POST /v0/device-uses` (`useDevice`) requests use of a connected physical device and answers `inUse` or `failed`
   (60 s: `device_not_ready` `reason=use_pending`, the request stays; disconnected: `reason=disconnected`; another Trail: `device_in_use`;
   virtual: `invalid_argument`). `POST /v0/device-use-releases` (`releaseDevice`) stops the use (accepts a disconnected device; the leases
-  of other clients end with `device_not_ready` `reason=use_stopped`) and returns `released`. `GET /v0/physical-device-preferences`
+  of other clients end with `device_not_ready` `reason=use_stopped`) and returns `released`. On a physical device nobody asked
+  to use, the apps (`desktop`, `remote`) and the daemon's own readings (observation topics, crash capture) open no Session: they
+  read through one a `cli` or `mcp` command already opened, or get `device_not_ready` `reason=not_in_use` (retryable; another
+  Trail: `device_in_use`), and never keep it from retiring. A topic with an unavailable reading reads again once a command or a
+  use request opens the device; `applicationContext` ends with the error, and its observer subscribes again. `GET /v0/physical-device-preferences`
   and `POST /v0/physical-device-preference-changes` read and change `turnOnWirelessWhenPlugged` (default off); the global topic
   `physicalDevicePreferences` pushes the current value and every change. `forgetDevice` refuses a device with a use request; `POST /v0/device-deletions` (`deleteDevice`) shuts down and erases a virtual device (physical → `invalid_argument`, another Trail → `device_in_use`, agent/CLI operation in progress → `device_in_use_by_this_trail`); the device list of `/v0/observations` pushes the result;
 - the quit settings: `GET /v0/quit-settings` (`getQuitSettings`) and
