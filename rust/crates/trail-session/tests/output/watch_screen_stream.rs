@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use tokio::sync::Notify;
-use trail_base::{DeviceNamespace, SharedClock, TrailError, TrailErrorCode};
+use trail_base::{SharedClock, TrailError, TrailErrorCode};
 use trail_device::DeviceDescriptor;
 use trail_runtime::{
     DevicePhysicalOrientation, PlatformScreenshot, ScreenGeometry, ScreenPixelSize, SessionClientKind,
@@ -16,7 +16,7 @@ use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, Runtime
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamEvent, ScreenStreamTerminal};
 
 use crate::helpers::{png_header, rect};
-use crate::support::{device_id, owner as session_owner, started_device};
+use crate::support::{device_id, owner as session_owner, started_device, started_phone};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -95,7 +95,10 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    let device = started_device(&device_id("watch-device"), "boot-watch");
+    fixture_of("fake-ios-simulator", started_device(&device_id("watch-device"), "boot-watch"))
+}
+
+fn fixture_of(adapter_id: &str, device: DeviceDescriptor) -> Fixture {
     let geometry = ScreenGeometry::new(
         rect(0.0, 0.0, 100.0, 200.0),
         Some(ScreenPixelSize::new(200, 400).unwrap()),
@@ -110,8 +113,8 @@ fn fixture() -> Fixture {
     let mut output = FakeOutputFixture::new(geometry, screenshot, HashMap::new());
     output.screen_stream_subscription = Some(subscription.clone());
     let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
-        "fake-ios-simulator",
-        DeviceNamespace::IosSimulator,
+        adapter_id,
+        device.device_id.namespace(),
         vec![device.clone()],
         Some(output),
         None,
@@ -184,6 +187,28 @@ async fn idle_retirement_ignores_the_watcher_and_ends_its_stream() {
     assert_eq!(fixture.subscription.cancel_count(), 1);
     assert_eq!(fixture.adapter.create_count(), 1);
     stream.close().await;
+    shutdown(&fixture).await;
+}
+
+#[tokio::test]
+async fn a_mirror_keeps_the_phone_it_shows_though_its_owner_does_not() {
+    let fixture = fixture_of("fake-ios-device", started_phone("watch-phone", "boot-watch"));
+    let device_id = fixture.device.device_id.clone();
+    let command = fixture.runtime.open_session(&device_id, &owner("tap")).await.unwrap();
+    let desktop = session_owner(SessionClientKind::Desktop, "watch-desktop", "mirror", "watch-desktop");
+    let desktop = fixture.runtime.open_session(&device_id, &desktop).await.unwrap();
+    let mirror = desktop.access().open_screen_stream().await.unwrap();
+    command.close();
+
+    fixture.clock.advance_by(10);
+    fixture.runtime.retire_idle_sessions();
+    desktop.access().ping().await.unwrap();
+    assert_eq!(fixture.subscription.cancel_count(), 0);
+
+    mirror.close().await;
+    fixture.runtime.retire_idle_sessions();
+    assert_eq!(desktop.access().ping().await.unwrap_err().code, TrailErrorCode::SessionStale);
+    desktop.close();
     shutdown(&fixture).await;
 }
 

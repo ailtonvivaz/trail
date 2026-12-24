@@ -5,7 +5,9 @@ use futures_util::FutureExt as _;
 use time::OffsetDateTime;
 use tokio::sync::Mutex as AsyncMutex;
 use trail_android::device_restore::{android_accessibility_key, android_accessibility_setting};
-use trail_android::{AndroidAccessibilityRestore, AndroidClipboardRestore, AndroidSettingRestoreOperation};
+use trail_android::{
+    AndroidAccessibilityRestore, AndroidClipboardRestore, AndroidDevServerReverseLedger, AndroidSettingRestoreOperation,
+};
 use trail_android_runner::AndroidRunnerClipboardToolsConnection;
 use trail_android_stream::{
     AndroidScrcpyControlMessage, AndroidScrcpyInputDriver, AndroidScrcpyKeyAction, AndroidScrcpyKeycode,
@@ -696,6 +698,31 @@ fn the_accessibility_key_round_trips_to_its_setting_and_no_other_key_reads_as_on
     assert_eq!(android_accessibility_setting(&key), Some("textSize"));
     assert_eq!(android_accessibility_setting(&DeviceRestoreKey::CLIPBOARD_TEXT), None);
     assert_eq!(android_accessibility_setting(&DeviceRestoreKey::new("android.accessibility.")), None);
+}
+
+#[tokio::test]
+async fn closing_would_undo_the_rotation_trail_turned_and_the_route_of_an_app_to_metro() {
+    // The record of the routes is shared by the process: a serial no other test closes.
+    const PHONE: &str = "phone-with-metro";
+    let folder = tempfile::tempdir().expect("a folder");
+    let journal = folder.path().join("rotation.json");
+    let shell = DeviceShell::new();
+    let connection = make_connection_with(&shell, |parts| {
+        parts.rotation = Some(AndroidRotationJournal { file: journal.clone(), transport_id: "7".to_owned() });
+        parts.application_provider = Arc::new(AndroidApplicationProvider::new("adb", PHONE, None, shell.clone()));
+    });
+    assert!(!connection.undoes_changes_of_its_own());
+
+    std::fs::write(&journal, "{}").expect("written");
+    assert!(connection.undoes_changes_of_its_own());
+    std::fs::remove_file(&journal).expect("removed");
+    assert!(!connection.undoes_changes_of_its_own());
+
+    let routes = AndroidDevServerReverseLedger::shared();
+    routes.record(8081, PHONE);
+    assert!(connection.undoes_changes_of_its_own());
+    routes.take(PHONE);
+    assert!(!connection.undoes_changes_of_its_own());
 }
 
 #[tokio::test]

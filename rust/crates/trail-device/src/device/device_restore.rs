@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use trail_base::{DeviceId, RuntimeDeadlineOutcome, SharedClock, TrailResult, runtime_deadline, with_runtime_deadline};
+use trail_base::{
+    DeviceId, RuntimeDeadlineOutcome, SharedClock, TrailError, TrailResult, runtime_deadline, with_runtime_deadline,
+};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::DeviceSessionConnection;
 
@@ -157,6 +159,12 @@ pub trait DeviceRestoreLedger: Send + Sync {
 pub trait DeviceRestoring: DeviceSessionConnection {
     /// Writes `entry.original` back. Fails when it could not; the entry then stays.
     async fn restore(&self, entry: &DeviceRestoreEntry) -> TrailResult<()>;
+
+    /// Whether closing the connection now would undo something a client asked for that has no entry
+    /// in the ledger (the rotation of an Android phone, which keeps a journal of its own).
+    fn undoes_changes_of_its_own(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -257,10 +265,7 @@ impl DeviceRestoreCoordinator {
         let entries = match self.ledger.entries(&self.device_id) {
             Ok(entries) => entries,
             Err(error) => {
-                LOG.debug(
-                    "ledger_read_failed",
-                    &[("device", LogValue::public(self.device_id.clone())), ("error", LogValue::error(&error))],
-                );
+                self.log_unreadable_ledger(&error);
                 return DeviceRestoreReport::default();
             }
         };
@@ -313,6 +318,26 @@ impl DeviceRestoreCoordinator {
         }
         pending.extend(report.pending.clone());
         report
+    }
+
+    /// Whether the end of `session_id` would undo a change that is still in effect: one of its
+    /// `Session` entries. A ledger that cannot be read may hold one.
+    pub fn undoes_at_the_end_of(&self, session_id: &str) -> bool {
+        let end = DeviceRestoreMoment::SessionEnd { session_id: session_id.to_owned() };
+        match self.ledger.entries(&self.device_id) {
+            Ok(entries) => entries.iter().any(|entry| end.applies_to(entry, &self.process_owner)),
+            Err(error) => {
+                self.log_unreadable_ledger(&error);
+                true
+            }
+        }
+    }
+
+    fn log_unreadable_ledger(&self, error: &TrailError) {
+        LOG.debug(
+            "ledger_read_failed",
+            &[("device", LogValue::public(self.device_id.clone())), ("error", LogValue::error(error))],
+        );
     }
 
     /// Writes before the change; keeps the first original of the key.

@@ -1411,20 +1411,27 @@ impl SessionSlot {
 
     // MARK: - Idle and invalidation
 
+    /// Ends the generation when no client has used it for `idle_retention_nanoseconds`. One that
+    /// would undo a change by ending (a simulated location) is still in use: whoever asked for the
+    /// change has not taken it back.
     pub(crate) fn retire_if_idle(&self, now: u64) {
+        let Some((session_id, connection)) = ({
+            let state = self.lock();
+            self.idle_generation(&state, now)
+                .map(|context| (context.token.session_id.clone(), context.connection.clone()))
+        }) else {
+            return;
+        };
+        // Read with the slot unlocked: the ledger is a file.
+        let undoes_changes = capability_of::<dyn DeviceRestoring, _>(&connection).is_some_and(|restoring| {
+            restoring.undoes_changes_of_its_own() || self.restore.undoes_at_the_end_of(&session_id)
+        });
+        if undoes_changes {
+            return;
+        }
         let mut state = self.lock();
-        // Work in flight on a passive lease ends before the generation does.
-        let idle = state.phase == Phase::Ready
-            && state.finite_operation_leases.is_empty()
-            && state.ready.as_ref().is_some_and(|context| {
-                !self.has_retaining_lease(&state, context)
-                    && context.claims.is_empty()
-                    && context.long_operations.is_empty()
-                    && context.idle_since.is_some_and(|idle_since| {
-                        now >= idle_since && now - idle_since >= self.policy.idle_retention_nanoseconds
-                    })
-            });
-        if !idle {
+        // A client may have come meanwhile.
+        if self.idle_generation(&state, now).is_none_or(|context| context.token.session_id != session_id) {
             return;
         }
         let correlation_id = self.make_id("correlation");
@@ -1436,6 +1443,22 @@ impl SessionSlot {
                 RuntimeLifecycleTerminalReason::IdleRetentionExpired,
             ),
         );
+    }
+
+    /// The ready generation, when nothing uses it and nothing has for `idle_retention_nanoseconds`.
+    fn idle_generation<'a>(&self, state: &'a SlotState, now: u64) -> Option<&'a ReadyContext> {
+        // Work in flight on a passive lease ends before the generation does.
+        if state.phase != Phase::Ready || !state.finite_operation_leases.is_empty() {
+            return None;
+        }
+        state.ready.as_ref().filter(|context| {
+            !self.has_retaining_lease(state, context)
+                && context.claims.is_empty()
+                && context.long_operations.is_empty()
+                && context.idle_since.is_some_and(|idle_since| {
+                    now >= idle_since && now - idle_since >= self.policy.idle_retention_nanoseconds
+                })
+        })
     }
 
     pub(crate) fn invalidate(&self, reason: TrailError) {

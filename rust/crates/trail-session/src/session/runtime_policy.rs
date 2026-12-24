@@ -19,6 +19,8 @@ pub struct RuntimePolicy {
     pub cancellation_grace_nanoseconds: u64,
     pub resource_cleanup_deadline_nanoseconds: u64,
     pub retirement_deadline_nanoseconds: u64,
+    /// How long a physical device stays with Trail after the last command that used it. Opening it
+    /// again takes seconds, so the pauses of someone at work with it must fit in here.
     pub idle_retention_nanoseconds: u64,
     pub shutdown_owner_drain_nanoseconds: u64,
     pub shutdown_slot_teardown_nanoseconds: u64,
@@ -56,7 +58,7 @@ impl RuntimePolicy {
         cancellation_grace_nanoseconds: 2_000_000_000,
         resource_cleanup_deadline_nanoseconds: 10_000_000_000,
         retirement_deadline_nanoseconds: 60_000_000_000,
-        idle_retention_nanoseconds: 60_000_000_000,
+        idle_retention_nanoseconds: 300_000_000_000,
         shutdown_owner_drain_nanoseconds: 10_000_000_000,
         shutdown_slot_teardown_nanoseconds: 60_000_000_000,
         application_context_heartbeat_nanoseconds: 10_000_000_000,

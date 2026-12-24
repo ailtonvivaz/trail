@@ -48,9 +48,14 @@ impl AndroidInterfaceRotation {
             .ok_or_else(|| failure("Could not read the Android device’s rotation lock."))?;
         Ok(DeviceRotationLock {
             automatic: locked_turns.is_none(),
-            changed_by_trail: self.journal.exists(),
+            changed_by_trail: self.is_changed_by_trail(),
             locked_turns,
         })
+    }
+
+    /// Whether the user's own setting is still to be restored.
+    pub fn is_changed_by_trail(&self) -> bool {
+        self.journal.exists()
     }
 
     /// `true` gives the rotation back to the sensor (`free`). If Trail had changed the setting, the

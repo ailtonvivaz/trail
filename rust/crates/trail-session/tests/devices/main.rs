@@ -13,6 +13,7 @@ mod device_rotation_lock;
 mod device_start;
 mod device_stop;
 mod device_usage;
+mod idle_physical_device;
 mod ownership_registry;
 mod passive_session_access;
 mod protected_screen;

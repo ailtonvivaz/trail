@@ -239,6 +239,39 @@ async fn a_failed_undo_stays_is_reported_without_the_value_and_is_retried() {
     assert!(ledger.entries(&coordinator.device_id).unwrap().is_empty());
 }
 
+#[test]
+fn only_a_change_of_that_session_still_in_effect_is_undone_at_its_end() {
+    let ledger = Arc::new(InMemoryDeviceRestoreLedger::new());
+    let coordinator = coordinator(ledger.clone());
+    assert!(!coordinator.undoes_at_the_end_of("s1"));
+
+    let talk_back = DeviceRestoreKey::SCREEN_READER_TALK_BACK;
+    coordinator.record(talk_back, b"y".to_vec(), DeviceRestoreLifetime::Daemon, "s1").unwrap();
+    assert!(!coordinator.undoes_at_the_end_of("s1"));
+
+    let location = DeviceRestoreKey::LOCATION_SIMULATION;
+    coordinator.record(location.clone(), b"x".to_vec(), DeviceRestoreLifetime::Session, "s1").unwrap();
+    assert!(coordinator.undoes_at_the_end_of("s1"));
+    assert!(!coordinator.undoes_at_the_end_of("s2"));
+
+    coordinator.forget(&location).unwrap();
+    assert!(!coordinator.undoes_at_the_end_of("s1"));
+}
+
+#[test]
+fn a_ledger_that_cannot_be_read_may_hold_a_change() {
+    let directory = tempfile::tempdir().unwrap();
+    let coordinator = coordinator(Arc::new(FileDeviceRestoreLedger::new(directory.path())));
+    let talk_back = DeviceRestoreKey::SCREEN_READER_TALK_BACK;
+    coordinator.record(talk_back, b"y".to_vec(), DeviceRestoreLifetime::Daemon, "s1").unwrap();
+    assert!(!coordinator.undoes_at_the_end_of("s1"));
+
+    let file = directory.path().join(&files(directory.path())[0]);
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert!(coordinator.undoes_at_the_end_of("s1"));
+}
+
 struct ThrowingLedger;
 
 impl DeviceRestoreLedger for ThrowingLedger {

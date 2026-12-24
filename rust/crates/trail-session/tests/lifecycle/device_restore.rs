@@ -1,16 +1,20 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::json;
-use trail_base::{Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{
+    Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, SharedClock, TrailError, TrailErrorCode, TrailResult,
+};
 use trail_device::{
     DeviceDescriptor, DeviceDiscoveryProvider, DeviceRestoreEntry, DeviceRestoreKey, DeviceRestoreLedger,
     DeviceRestoreLifetime, DeviceRestoreProcess, DeviceRestoring, InMemoryDeviceRestoreLedger,
 };
 use trail_runtime::{
-    CleanupFailure, DeviceSessionConnection, GenerationToken, SessionOperationKind, SessionOwnerRequest,
-    SessionSetupFailure, SessionTeardownReport,
+    CleanupFailure, DeviceSessionConnection, GenerationToken, SessionLifecycleState, SessionOperationKind,
+    SessionOwnerRequest, SessionSetupFailure, SessionTeardownReport,
 };
+use trail_session::testing::FakeRuntimeClock;
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter};
 
 use crate::helpers::{named_device, suffixed_owner};
@@ -43,6 +47,42 @@ async fn a_sessions_change_is_undone_when_the_session_ends() {
     fixture.use_session("end-next").await;
     assert_eq!(fixture.connections.restored_keys(), [DeviceRestoreKey::LOCATION_SIMULATION]);
     assert!(fixture.entries().is_empty());
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_change_still_in_effect_keeps_an_idle_session_and_taking_it_back_lets_it_go() {
+    let fixture = RestoreFixture::new(0);
+    fixture.record("change", DeviceRestoreKey::LOCATION_SIMULATION, "Paris").await;
+
+    fixture.let_idle_sessions_go();
+    assert_eq!(fixture.open_sessions(), 1);
+    assert!(fixture.connections.restored_keys().is_empty());
+
+    let device_id = &fixture.device.device_id;
+    fixture
+        .runtime
+        .with_session(device_id, &owner("back"), SessionOperationKind::Change, |access| async move {
+            access.forget_restore(&DeviceRestoreKey::LOCATION_SIMULATION)
+        })
+        .await
+        .unwrap();
+    fixture.let_idle_sessions_go();
+    assert_eq!(fixture.open_sessions(), 0);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_change_only_the_connection_knows_of_keeps_an_idle_session_too() {
+    let fixture = RestoreFixture::new(0);
+    fixture.use_session("turn").await;
+    fixture.connections.undoes_changes_of_its_own.store(true, Ordering::Relaxed);
+    fixture.let_idle_sessions_go();
+    assert_eq!(fixture.open_sessions(), 1);
+
+    fixture.connections.undoes_changes_of_its_own.store(false, Ordering::Relaxed);
+    fixture.let_idle_sessions_go();
+    assert_eq!(fixture.open_sessions(), 0);
     fixture.runtime.shutdown().await;
 }
 
@@ -265,6 +305,7 @@ fn entry(key: &DeviceRestoreKey, original: &[u8], owner: &str, session: &str, se
 struct RestoreConnections {
     restored: Mutex<Vec<DeviceRestoreKey>>,
     failures_left: Mutex<usize>,
+    undoes_changes_of_its_own: AtomicBool,
 }
 
 impl RestoreConnections {
@@ -318,6 +359,10 @@ impl DeviceSessionConnection for RestoreConnection {
 impl DeviceRestoring for RestoreConnection {
     async fn restore(&self, entry: &DeviceRestoreEntry) -> TrailResult<()> {
         self.connections.restore(entry)
+    }
+
+    fn undoes_changes_of_its_own(&self) -> bool {
+        self.connections.undoes_changes_of_its_own.load(Ordering::Relaxed)
     }
 }
 
@@ -389,6 +434,7 @@ impl SessionAdapter for RestoreAdapter {
 
 struct RestoreFixture {
     device: DeviceDescriptor,
+    clock: Arc<FakeRuntimeClock>,
     runtime: Arc<RuntimeCoordinator>,
     ledger: Arc<dyn DeviceRestoreLedger>,
     connections: Arc<RestoreConnections>,
@@ -402,12 +448,14 @@ impl RestoreFixture {
     fn with(failing_restores: usize, ledger: Arc<dyn DeviceRestoreLedger>, restoring: bool) -> Self {
         let device = named_device(DeviceNamespace::AndroidEmulator, "restore", "Restore Device", "Fake");
         let connections =
-            Arc::new(RestoreConnections { restored: Mutex::default(), failures_left: Mutex::new(failing_restores) });
+            Arc::new(RestoreConnections { failures_left: Mutex::new(failing_restores), ..Default::default() });
         let adapter = Arc::new(RestoreAdapter { device: device.clone(), connections: connections.clone(), restoring });
         let mut configuration = RuntimeCoordinatorConfiguration::new("daemon-restore", vec![adapter]);
+        let clock = Arc::new(FakeRuntimeClock::new(0));
+        configuration.clock = clock.clone() as SharedClock;
         configuration.restore_ledger = ledger.clone();
         let runtime = RuntimeCoordinator::new(configuration).unwrap();
-        Self { device, runtime, ledger, connections }
+        Self { device, clock, runtime, ledger, connections }
     }
 
     fn entries(&self) -> Vec<DeviceRestoreEntry> {
@@ -419,6 +467,17 @@ impl RestoreFixture {
             &self.device.device_id,
             TrailError::new(TrailErrorCode::SessionStale, "Ended by the test."),
         );
+    }
+
+    fn let_idle_sessions_go(&self) {
+        self.clock.advance_by(RuntimePolicy::DEFAULT.idle_retention_nanoseconds);
+        self.runtime.retire_idle_sessions();
+    }
+
+    /// The Sessions still in use, not the ones ending.
+    fn open_sessions(&self) -> usize {
+        let snapshots = self.runtime.session_snapshots();
+        snapshots.iter().filter(|snapshot| snapshot.state == SessionLifecycleState::Ready).count()
     }
 
     async fn use_session(&self, suffix: &str) {

@@ -141,6 +141,11 @@ impl AndroidApplicationProvider {
         .await;
     }
 
+    /// Whether an app of this device may be talking to Metro through a rule Trail created.
+    pub fn has_dev_server_reverses(&self) -> bool {
+        !AndroidDevServerReverseLedger::shared().ports(&self.serial).is_empty()
+    }
+
     /// At the Session's end: removes the `adb reverse` rules Trail created for this device's dev
     /// server (never one that was there before). Best effort, logged in debug.
     pub async fn release_dev_server_reverses(&self) {

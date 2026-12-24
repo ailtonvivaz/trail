@@ -15,6 +15,7 @@ use trail_device::{DeviceRestoreEntry, DeviceRestoreKey, DeviceRestoring};
 
 use super::AndroidDeviceSessionConnection;
 use crate::android_device_shell::shell_failure;
+use crate::android_interface_rotation::AndroidInterfaceRotation;
 
 /// What the device had, as the ledger entry keeps it.
 pub(super) fn original<T: DeserializeOwned>(entry: &DeviceRestoreEntry) -> TrailResult<T> {
@@ -88,5 +89,11 @@ impl DeviceRestoring for AndroidDeviceSessionConnection {
             )
             .detail("restoreKey", entry.key.as_str()))
         }
+    }
+
+    /// The rotation Trail turned, and the route of a development app to Metro.
+    fn undoes_changes_of_its_own(&self) -> bool {
+        self.rotation.as_ref().is_some_and(AndroidInterfaceRotation::is_changed_by_trail)
+            || self.application_provider.has_dev_server_reverses()
     }
 }

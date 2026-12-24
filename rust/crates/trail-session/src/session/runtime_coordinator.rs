@@ -1248,7 +1248,8 @@ impl RuntimeCoordinator {
 
     /// Starts the power watch: `retire_sessions_of_stopped_devices` on every element of `changes`
     /// (the device catalog changed: the caller yields a signal) and, as a safety net for a change
-    /// no signal reported, on the policy's long interval, until shutdown. Idempotent.
+    /// no signal reported, on the policy's long interval, until shutdown. On that interval it also
+    /// lets go of the physical devices nobody uses. Idempotent.
     pub fn start_power_watch(&self, mut changes: EventStream<()>) {
         let mut state = self.admission();
         if state.power_watch.is_some() || state.phase != AdmissionPhase::Accepting {
@@ -1270,6 +1271,7 @@ impl RuntimeCoordinator {
                     clock.sleep_for(interval).await;
                     let Some(coordinator) = on_interval.upgrade() else { return };
                     coordinator.retire_sessions_of_stopped_devices().await;
+                    coordinator.retire_idle_sessions_of_physical_devices();
                 }
             };
             tokio::join!(changed, ticking);
@@ -1285,8 +1287,22 @@ impl RuntimeCoordinator {
         self.generation_hub.stream(device_id)
     }
 
+    /// Ends every Session no client has used for the policy's idle time.
     pub fn retire_idle_sessions(&self) {
-        let slots: Vec<Arc<SessionSlot>> = self.admission().slots.values().cloned().collect();
+        self.retire_idle_sessions_where(|_| true);
+    }
+
+    /// The same for the devices in somebody's hands. A Simulator or an emulator is there for Trail,
+    /// and keeping it ready costs its user nothing.
+    fn retire_idle_sessions_of_physical_devices(&self) {
+        self.retire_idle_sessions_where(|device_id| device_id.namespace().environment() == DeviceEnvironment::Physical);
+    }
+
+    fn retire_idle_sessions_where(&self, includes: impl Fn(&DeviceId) -> bool) {
+        let slots: Vec<Arc<SessionSlot>> = {
+            let state = self.admission();
+            state.slots.iter().filter(|(device_id, _)| includes(device_id)).map(|(_, slot)| slot.clone()).collect()
+        };
         let now = self.clock.now();
         for slot in slots {
             slot.retire_if_idle(now);
