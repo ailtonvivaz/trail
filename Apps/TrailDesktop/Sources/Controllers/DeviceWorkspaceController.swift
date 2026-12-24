@@ -352,6 +352,7 @@ final class DeviceWorkspaceController {
             crashes.setTarget(applicationID: applicationID)
         }
         crashes.setTarget(applicationID: applications.selectedApplicationID)
+        toolAvailability.allowsRefresh = { [weak self] in self?.device.allowsWorkspaceSession ?? false }
         screenReader.onEnabledChange = { [toolAvailability] in toolAvailability.refresh() }
         screenReader.onHiddenError = { [weak self] error in
             // The device turned off or restarted with a command on its way: the canvas already says so.

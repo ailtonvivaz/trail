@@ -118,8 +118,17 @@ final class ToolAvailabilityController {
         return false
     }
 
+    /// Whether the device may be read now. A physical one the person stopped using is not: the
+    /// last report stands until it is used again.
+    @ObservationIgnored var allowsRefresh: @MainActor () -> Bool = { true }
+
+    /// A report was asked for since the last `stop` or refusal.
+    var isRefreshing: Bool { refreshTask != nil }
+
     func refresh() {
         refreshTask?.cancel()
+        refreshTask = nil
+        guard allowsRefresh() else { return }
         refreshTask = Task { [weak self, deviceID, service] in
             do {
                 let capabilities = try await service.runtimeToolCapabilities(deviceID: deviceID)

@@ -183,6 +183,10 @@ final class DesktopRuntimeOperabilityController {
         }
     }
 
+    private func allowsSession(deviceID: String) -> Bool {
+        catalog.devices.first { $0.id == deviceID }?.allowsWorkspaceSession ?? true
+    }
+
     private func refresh(selectedDeviceID: String?, revision requestedRevision: UInt64) async {
         do {
             let hostReadiness = try await firstHostReadiness()
@@ -224,7 +228,9 @@ final class DesktopRuntimeOperabilityController {
             }
 
             let toolCapabilities: [DesktopRuntimeToolCapability]
-            if let selectedDeviceID {
+            // Reading them goes through the device's Session: a physical device has none to read
+            // until the person uses it, and then the catalog change probes again.
+            if let selectedDeviceID, allowsSession(deviceID: selectedDeviceID) {
                 do {
                     toolCapabilities = try await service.runtimeToolCapabilities(
                         deviceID: selectedDeviceID
