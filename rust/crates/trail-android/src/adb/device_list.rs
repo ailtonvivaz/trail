@@ -95,7 +95,10 @@ impl AdbDeviceEntry {
         }
         match self.serial.rsplit_once(':') {
             Some((_, port)) if port.parse::<i64>().is_ok() => AdbTransportKind::NetworkAddress,
-            _ => AdbTransportKind::Unknown,
+            // adb on Windows prints no `usb` attribute, so a cable is what no other transport is.
+            // A state adb does not have means the line is not `<serial> <state>` to begin with.
+            _ if matches!(self.state, AdbConnectionState::Other(_)) => AdbTransportKind::Unknown,
+            _ => AdbTransportKind::Usb,
         }
     }
 }

@@ -59,6 +59,18 @@ TESTSERIAL01             unauthorized usb:1245184X transport_id:44",
     assert_eq!(entries[3].transport_kind(), AdbTransportKind::Usb);
 }
 
+// adb on Windows prints no `usb` attribute.
+#[test]
+fn a_phone_on_a_cable_is_usb_without_the_usb_attribute() {
+    let entries = parse_device_list(
+        "TESTSERIAL01             device product:cancunf_g_sysn model:moto_g54_5G device:cancunf transport_id:92
+TESTSERIAL02             unauthorized transport_id:93
+(no serial number)       device transport_id:94",
+    );
+    let kinds: Vec<_> = entries.iter().map(AdbDeviceEntry::transport_kind).collect();
+    assert_eq!(kinds, [AdbTransportKind::Usb, AdbTransportKind::Usb, AdbTransportKind::Unknown]);
+}
+
 #[test]
 fn a_multi_word_state_stays_whole_and_the_list_header_is_skipped() {
     let entries = parse_device_list(
