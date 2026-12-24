@@ -338,7 +338,8 @@ impl FakeRemoteAxService {
         locked(&self.state).hit = hit;
     }
 
-    /// Says element `id` is drawn by another process: a hit test on it answers that pid.
+    /// Says element `id` is drawn by another process: a hit test on it, and the element that holds
+    /// it, answer that pid.
     pub fn set_owner(&self, id: u64, pid: i64) {
         locked(&self.state).owners.insert(id, pid);
     }
@@ -456,7 +457,7 @@ fn script(state: &Mutex<ServiceState>, pid: i64, message: &DtxMessage) -> Vec<Ve
         }
         Some(AxpRequestType::Attributes) => {
             match target.and_then(|target| state.elements.get(&target.object_id).map(|element| (target, element))) {
-                Some((target, element)) => answer(0, Some(target), attributes(element, target.pid)),
+                Some((target, element)) => answer(0, Some(target), attributes(element, target.pid, &state.owners)),
                 None => answer(1, target, KeyedArchiveValue::Null),
             }
         }
@@ -471,7 +472,7 @@ fn script(state: &Mutex<ServiceState>, pid: i64, message: &DtxMessage) -> Vec<Ve
     }
 }
 
-fn attributes(element: &FakeRemoteAxElement, pid: i64) -> KeyedArchiveValue {
+fn attributes(element: &FakeRemoteAxElement, pid: i64, owners: &HashMap<u64, i64>) -> KeyedArchiveValue {
     let entry = |attribute: AxpAttribute, value| {
         KeyedArchiveEntry::new(KeyedArchiveValue::Integer(attribute.raw_value()), value)
     };
@@ -482,6 +483,7 @@ fn attributes(element: &FakeRemoteAxElement, pid: i64) -> KeyedArchiveValue {
         .children
         .iter()
         .map(|id| {
+            let pid = owners.get(id).copied().unwrap_or(pid);
             KeyedArchiveValue::Object(AxpTranslationObject { pid, object_id: *id, is_application_element: false })
         })
         .collect();

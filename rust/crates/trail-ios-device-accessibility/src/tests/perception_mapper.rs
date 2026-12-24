@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use trail_base::TrailResult;
 use trail_ios_shared::IosAutomationElementType as Type;
 use trail_runtime::{
@@ -61,7 +63,7 @@ fn observe_with(
 ) -> TrailResult<PlatformPerceptionObservation> {
     let requests = nodes.len();
     IosDeviceAccessibilityPerceptionMapper::observation(
-        &IosDeviceAxWalk { nodes, truncation, requests },
+        &IosDeviceAxWalk { nodes, truncation, requests, foreign_processes: HashSet::new() },
         "com.example.app",
         geometry(),
         owner,

@@ -205,6 +205,7 @@ async fn a_foreign_process_is_never_asked_about() {
     let walk = walk(&reader, root, IosDeviceAxWalkLimits::default()).await;
     assert_eq!(walk.nodes.len(), 2);
     assert!(!tree.asked_pids().contains(&99));
+    assert_eq!(walk.foreign_processes, HashSet::from([99]));
 }
 
 #[tokio::test]

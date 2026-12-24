@@ -164,6 +164,8 @@ pub struct IosDeviceAxWalk {
     pub nodes: Vec<IosDeviceAxNode>,
     pub truncation: Option<IosDeviceAxTruncation>,
     pub requests: usize,
+    /// The processes of the elements found and not asked for: the walk was not told it may.
+    pub foreign_processes: HashSet<i64>,
 }
 
 impl IosDeviceAxWalk {
@@ -196,6 +198,7 @@ struct ElementsRead {
     truncation: Option<IosDeviceAxTruncation>,
     requests: usize,
     skipped_errors: usize,
+    foreign_processes: HashSet<i64>,
 }
 
 fn hit_answer(answer: AxpTranslatorResponse) -> Option<AxpTranslationObject> {
@@ -360,7 +363,9 @@ impl IosDeviceAccessibilityReader {
                 ("ms", LogValue::public(started.elapsed().as_millis())),
             ],
         );
-        Ok((IosDeviceAxWalk { nodes, truncation, requests: read.requests }, hits))
+        let walk =
+            IosDeviceAxWalk { nodes, truncation, requests: read.requests, foreign_processes: read.foreign_processes };
+        Ok((walk, hits))
     }
 
     /// Every element under `root`, the nearest to it first and many at a time.
@@ -404,6 +409,7 @@ impl IosDeviceAccessibilityReader {
             read.waiting.extend(foreign);
             if batch.is_empty() {
                 // What is left belongs to processes no element read points at.
+                read.foreign_processes = read.waiting.iter().map(|(object, _)| object.pid).collect();
                 return Ok(read);
             }
             let points = if read.hits.is_none() { points } else { &[] };
