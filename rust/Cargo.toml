@@ -134,6 +134,10 @@ opt-level = 3
 # An export draws thousands of pictures on the processor.
 opt-level = 3
 
+[profile.dev.package.trail-media-video]
+# A video for the Emulator's camera is waited for: its pictures are turned and placed here.
+opt-level = 3
+
 [profile.dev.package.tiny-skia]
 opt-level = 3
 

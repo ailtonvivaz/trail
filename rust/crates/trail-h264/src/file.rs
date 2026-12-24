@@ -89,6 +89,7 @@ pub struct H264FileDecoder {
     started: bool,
     unit: Vec<u8>,
     pictures: u64,
+    halved: bool,
 }
 
 fn undecodable(cause: impl std::fmt::Display) -> TrailError {
@@ -105,7 +106,15 @@ impl H264FileDecoder {
             DecoderConfig::new().flush_after_decode(Flush::NoFlush),
         )
         .map_err(undecodable)?;
-        Ok(Self { decoder, parameters, started: false, unit: Vec::new(), pictures: 0 })
+        Ok(Self { decoder, parameters, started: false, unit: Vec::new(), pictures: 0, halved: false })
+    }
+
+    /// Pictures come out at half their size: for one that is going to be drawn smaller still, most of
+    /// the work is in the pixels that go away.
+    #[must_use]
+    pub fn halved(mut self, halved: bool) -> Self {
+        self.halved = halved;
+        self
     }
 
     /// How many pictures came out.
@@ -136,7 +145,7 @@ impl H264FileDecoder {
         }
         let Some(picture) = self.decoder.decode(&self.unit).map_err(undecodable)? else { return Ok(None) };
         self.pictures += 1;
-        Ok((self.pictures == wanted + 1).then(|| colored(&picture, self.parameters.colors)))
+        Ok((self.pictures == wanted + 1).then(|| colored(&picture, self.parameters.colors, self.halved)))
     }
 
     /// After the last access unit, brings out the pictures the decoder still holds. Returns the one
@@ -146,7 +155,7 @@ impl H264FileDecoder {
         for picture in self.decoder.flush_remaining().map_err(undecodable)? {
             self.pictures += 1;
             if self.pictures == wanted + 1 {
-                found = Some(colored(&picture, self.parameters.colors));
+                found = Some(colored(&picture, self.parameters.colors, self.halved));
             }
         }
         Ok(found)
@@ -154,15 +163,18 @@ impl H264FileDecoder {
 
     /// After the last access unit, every picture the decoder still holds, in order.
     pub fn remaining(&mut self) -> TrailResult<Vec<DecodedPicture>> {
-        let colors = self.parameters.colors;
+        let (colors, halved) = (self.parameters.colors, self.halved);
         let held = self.decoder.flush_remaining().map_err(undecodable)?;
-        let held: Vec<DecodedPicture> = held.iter().map(|picture| colored(picture, colors)).collect();
+        let held: Vec<DecodedPicture> = held.iter().map(|picture| colored(picture, colors, halved)).collect();
         self.pictures += held.len() as u64;
         Ok(held)
     }
 }
 
-fn colored(picture: &DecodedYUV<'_>, colors: EncodedVideoColors) -> DecodedPicture {
+fn colored(picture: &DecodedYUV<'_>, colors: EncodedVideoColors, halved: bool) -> DecodedPicture {
+    if halved && picture.dimensions().0 >= 2 && picture.dimensions().1 >= 2 {
+        return colored_by_half(picture, colors);
+    }
     let (width, height) = picture.dimensions();
     let weights = Weights::of(colors, width * height);
     let mut rgba = vec![255; width * height * 4];
@@ -174,6 +186,26 @@ fn colored(picture: &DecodedYUV<'_>, colors: EncodedVideoColors) -> DecodedPictu
         let cr = &cr[y / 2 * strides.2..][..width.div_ceil(2)];
         for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
             pixel[..3].copy_from_slice(&weights.color(luma[x], cb[x / 2], cr[x / 2]));
+        }
+    }
+    DecodedPicture { width, height, rgba }
+}
+
+/// One pixel for every two by two: the average of their luma with the chroma they share.
+fn colored_by_half(picture: &DecodedYUV<'_>, colors: EncodedVideoColors) -> DecodedPicture {
+    let (whole_width, whole_height) = picture.dimensions();
+    let weights = Weights::of(colors, whole_width * whole_height);
+    let (width, height) = (whole_width / 2, whole_height / 2);
+    let mut rgba = vec![255; width * height * 4];
+    let strides = picture.strides();
+    let (luma, cb, cr) = (picture.y(), picture.u(), picture.v());
+    for (y, row) in rgba.chunks_exact_mut(width * 4).enumerate() {
+        let upper = luma[2 * y * strides.0..][..2 * width].chunks_exact(2);
+        let lower = luma[(2 * y + 1) * strides.0..][..2 * width].chunks_exact(2);
+        let chroma = cb[y * strides.1..][..width].iter().zip(&cr[y * strides.2..][..width]);
+        for (((pixel, upper), lower), (&cb, &cr)) in row.chunks_exact_mut(4).zip(upper).zip(lower).zip(chroma) {
+            let sum: u16 = upper.iter().chain(lower).map(|&luma| u16::from(luma)).sum();
+            pixel[..3].copy_from_slice(&weights.color(((sum + 2) / 4) as u8, cb, cr));
         }
     }
     DecodedPicture { width, height, rgba }
@@ -275,6 +307,20 @@ mod tests {
             units.push(picture.payload);
         }
         assert_all_decode(&configuration.unwrap(), &units);
+    }
+
+    #[test]
+    fn a_halved_picture_keeps_its_colors() {
+        let [red, green, blue] = color(1);
+        let pixels = [red, green, blue, 255].repeat(SIZE.0 * SIZE.1);
+        let written = H264FileEncoder::open(SIZE, 2_000_000).unwrap().encode(&pixels, 0).unwrap();
+        let mut decoder = H264FileDecoder::open(&written.configuration.unwrap()).unwrap().halved(true);
+        let early = decoder.decode(&written.payload, 0).unwrap();
+        let picture = early.or_else(|| decoder.finish(0).unwrap()).unwrap();
+        assert_eq!((picture.width, picture.height), (SIZE.0 / 2, SIZE.1 / 2));
+        for (seen, drawn) in picture.rgba[..3].iter().zip(color(1)) {
+            assert!(seen.abs_diff(drawn) <= 6, "{seen} for {drawn}");
+        }
     }
 
     #[test]
