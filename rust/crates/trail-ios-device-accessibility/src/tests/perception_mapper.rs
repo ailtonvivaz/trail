@@ -2,7 +2,7 @@ use trail_base::TrailResult;
 use trail_ios_shared::IosAutomationElementType as Type;
 use trail_runtime::{
     DevicePhysicalOrientation, PerceptionRole, PlatformPerceptionObservation, ScreenGeometry, ScreenPixelSize,
-    ScreenRect, perception_limits,
+    ScreenPoint, ScreenRect, perception_limits,
 };
 
 use crate::*;
@@ -30,6 +30,7 @@ fn node(id: u64, parent: Option<usize>, element_type: Type) -> IosDeviceAxNode {
         value_description: String::new(),
         identifier: String::new(),
         frame: Some(IosDeviceAxFrame::new(0.0, 0.0, 10.0, 10.0)),
+        activation_point: None,
         automation_type: element_type.raw_value(),
         role: 0,
         traits: 0,
@@ -95,6 +96,27 @@ fn roles_come_from_the_automation_type_with_the_shared_trait_overrides() {
     assert_eq!(observation.nodes[1].focused, None);
     assert_eq!(observation.nodes[3].placeholder.as_deref(), Some("Your name"));
     assert_eq!(observation.nodes[1].parent_index, Some(0));
+}
+
+#[test]
+fn an_element_is_touched_where_it_says_unless_that_is_somewhere_else() {
+    let row = |id, activation_point| IosDeviceAxNode {
+        frame: Some(IosDeviceAxFrame::new(16.0, 480.0, 360.0, 50.0)),
+        activation_point,
+        ..labelled(id, 0, Type::Switch, "Subscribe")
+    };
+    let observation = observe(vec![
+        node(1, None, Type::Application),
+        row(2, Some((328.0, 506.0))),
+        // What a field answers while it is edited.
+        row(3, Some((0.0, 0.0))),
+        row(4, None),
+    ]);
+    let point = |x, y| Some(ScreenPoint::new(x, y).unwrap());
+    assert_eq!(
+        observation.nodes.iter().map(|node| node.activation_point_in_screen_points).collect::<Vec<_>>(),
+        [None, point(328.0, 506.0), point(196.0, 505.0), None]
+    );
 }
 
 #[test]

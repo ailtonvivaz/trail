@@ -10,7 +10,8 @@ use trail_ios_shared::IosAutomationElementType;
 use trail_runtime::{
     DeviceSessionConnection as _, ElementSignature, ElementTarget, ElementTargetSelectors, GroundedElement,
     InputConnection as _, InputKey, PerceptionOutputConnection as _, PerceptionRequest, PerceptionRole,
-    PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest, ScreenRect,
+    PlatformActionResult, PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest, ScreenPoint,
+    ScreenRect,
 };
 
 use super::fake_phone::{APP, FakePhone, ROOT};
@@ -46,6 +47,13 @@ fn text_field(identifier: &str, y: f64) -> FakeRemoteAxElement {
         automation_type: IosAutomationElementType::TextField.raw_value(),
         ..FakeRemoteAxElement::default()
     }
+}
+
+fn field_target() -> TrailResult<ElementTarget> {
+    ElementTarget::new(ElementTargetSelectors {
+        accessibility_identifier: Some("name".to_owned()),
+        ..ElementTargetSelectors::default()
+    })
 }
 
 impl Rig {
@@ -141,11 +149,30 @@ impl Rig {
     }
 
     async fn fill(&self, text: &str) -> TrailResult<()> {
-        let target = ElementTarget::new(ElementTargetSelectors {
-            accessibility_identifier: Some("name".to_owned()),
-            ..ElementTargetSelectors::default()
-        })?;
-        let grounding = GroundedElement {
+        let action = PlatformElementInputAction::Fill {
+            application_id: APP.to_owned(),
+            target: field_target()?,
+            text: text.to_owned(),
+        };
+        self.perform(action, self.grounding()?).await.map(|_| ())
+    }
+
+    async fn perform(
+        &self,
+        action: PlatformElementInputAction,
+        grounding: GroundedElement,
+    ) -> TrailResult<PlatformActionResult> {
+        let request = PlatformInputActionRequest {
+            action_id: "action".to_owned(),
+            action: PlatformInputAction::Element(action),
+            grounding: Some(Box::new(grounding)),
+            scrolls_past_screen_reader: false,
+        };
+        self.phone.connection.perform_input(request).await
+    }
+
+    fn grounding(&self) -> TrailResult<GroundedElement> {
+        Ok(GroundedElement {
             element_id: "node-1".to_owned(),
             signature: ElementSignature {
                 role: self.role,
@@ -163,15 +190,7 @@ impl Rig {
             ancestors: Vec::new(),
             keyboard_shown: None,
             accessibility_hint: None,
-        };
-        let action = PlatformElementInputAction::Fill { application_id: APP.to_owned(), target, text: text.to_owned() };
-        let request = PlatformInputActionRequest {
-            action_id: "fill".to_owned(),
-            action: PlatformInputAction::Element(action),
-            grounding: Some(Box::new(grounding)),
-            scrolls_past_screen_reader: false,
-        };
-        self.phone.connection.perform_input(request).await.map(|_| ())
+        })
     }
 
     fn text(&self) -> String {
@@ -191,6 +210,20 @@ async fn a_fill_taps_the_field_that_has_no_keyboard_and_only_that_one() {
         assert_eq!((rig.text().as_str(), rig.touches()), ("Grace", touches));
         rig.phone.connection.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn a_tap_goes_where_the_element_takes_a_touch() {
+    let rig = Rig::new("Ada", Focus::AlreadyThere);
+    for (activation, x) in [(Some(ScreenPoint::new(310.0, 320.0).unwrap()), 310.0), (None, 170.0)] {
+        let tap = PlatformElementInputAction::Tap { application_id: APP.to_owned(), target: field_target().unwrap() };
+        let grounding = GroundedElement { activation_point_in_screen_points: activation, ..rig.grounding().unwrap() };
+        let resolution = rig.perform(tap, grounding).await.unwrap().resolution.unwrap();
+        let width = resolution.geometry.unwrap().viewport_in_screen_points.width;
+        assert!((resolution.point.unwrap().x * width - x).abs() < 0.01);
+    }
+    assert_eq!(rig.touches(), 2);
+    rig.phone.connection.shutdown().await;
 }
 
 #[tokio::test]

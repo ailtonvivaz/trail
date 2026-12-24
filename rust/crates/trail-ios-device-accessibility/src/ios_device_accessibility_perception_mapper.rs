@@ -86,7 +86,7 @@ impl IosDeviceAccessibilityPerceptionMapper {
             mapped.system_owner =
                 if offset == 0 && role == PerceptionRole::Window { system_owner.map(str::to_owned) } else { None };
             mapped.scrollable = (is_scroll_container(node) || scroll_areas.contains(&offset)).then_some(true);
-            // The service gives no activation point: input uses the frame's centre.
+            mapped.activation_point_in_screen_points = node.activation_point_in_screen_points();
             mapped.accessibility_hint = (role == PerceptionRole::Button
                 && !node.help.is_empty()
                 && node.help.len() <= perception_limits::MAXIMUM_TEXT_BYTES)

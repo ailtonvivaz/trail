@@ -4,7 +4,7 @@
 
 use async_trait::async_trait;
 use trail_base::TrailResult;
-use trail_runtime::{NormalizedPoint, ScreenGeometry, ScreenRect};
+use trail_runtime::{NormalizedPoint, ScreenGeometry, ScreenPoint, ScreenRect};
 
 use crate::IosDeviceAccessibilityRestartResult;
 
@@ -25,6 +25,7 @@ pub struct IosDeviceAccessibilityTreeNode {
     pub value: Option<String>,
     pub placeholder: Option<String>,
     pub frame_in_screen_points: Option<ScreenRect>,
+    pub activation_point_in_screen_points: Option<ScreenPoint>,
     pub enabled: bool,
     pub focused: Option<bool>,
     pub selected: bool,
@@ -52,6 +53,7 @@ impl IosDeviceAccessibilityTreeNode {
             value: None,
             placeholder: None,
             frame_in_screen_points: None,
+            activation_point_in_screen_points: None,
             enabled: true,
             focused: None,
             selected: false,

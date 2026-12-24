@@ -38,6 +38,7 @@ fn object_of(id: u64, pid: i64) -> AxpTranslationObject {
 struct Element {
     label: String,
     frame: Option<(f64, f64, f64, f64)>,
+    activation_point: Option<(f64, f64)>,
     children: Vec<AxpTranslationObject>,
     automation_type: Option<i64>,
     traits: u64,
@@ -59,6 +60,9 @@ impl FakeAxTree {
         ];
         if let Some((x, y, width, height)) = element.frame {
             entries.push(entry(AxpAttribute::Frame, KeyedArchiveValue::Rect { x, y, width, height }));
+        }
+        if let Some((x, y)) = element.activation_point {
+            entries.push(entry(AxpAttribute::ActivationPoint, KeyedArchiveValue::Point { x, y }));
         }
         if let Some(pid) = element.remote_pid {
             entries.push(entry(AxpAttribute::IsRemote, KeyedArchiveValue::Bool(true)));
@@ -150,6 +154,7 @@ async fn walk_is_pre_order_by_navigation_order_with_frames_and_flags() {
         Element {
             label: "a".into(),
             frame: Some((0.0, 10.0, 100.0, 20.0)),
+            activation_point: Some((90.0, 20.0)),
             children: vec![c],
             automation_type: Some(9),
             ..Element::default()
@@ -162,6 +167,8 @@ async fn walk_is_pre_order_by_navigation_order_with_frames_and_flags() {
     assert_eq!(walk.nodes.iter().map(|node| node.depth).collect::<Vec<_>>(), [0, 1, 2, 1]);
     assert_eq!(walk.nodes[2].parent_index, Some(1));
     assert_eq!(walk.nodes[1].frame, Some(IosDeviceAxFrame::new(0.0, 10.0, 100.0, 20.0)));
+    assert_eq!(walk.nodes[1].activation_point, Some((90.0, 20.0)));
+    assert_eq!(walk.nodes[2].activation_point, None);
     assert_eq!(walk.nodes[1].automation_type, 9);
     assert_eq!(walk.truncation, None);
 }
@@ -350,6 +357,7 @@ async fn a_recorded_settings_tree_walks_into_real_nodes() {
             Element {
                 label: node.label,
                 frame: node.frame.map(|frame| (frame.x, frame.y, frame.width, frame.height)),
+                activation_point: node.activation_point,
                 children: parsed.children,
                 automation_type: Some(node.automation_type),
                 traits: node.traits,

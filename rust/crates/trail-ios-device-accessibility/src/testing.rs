@@ -239,6 +239,7 @@ pub struct FakeRemoteAxElement {
     pub identifier: String,
     /// In points, in the UI's orientation: x, y, width, height.
     pub frame: Option<(f64, f64, f64, f64)>,
+    pub activation_point: Option<(f64, f64)>,
     pub children: Vec<u64>,
     pub automation_type: i64,
     pub is_visible: bool,
@@ -260,6 +261,7 @@ impl Default for FakeRemoteAxElement {
             label: String::new(),
             identifier: String::new(),
             frame: None,
+            activation_point: None,
             children: Vec::new(),
             automation_type: 1,
             is_visible: true,
@@ -498,6 +500,9 @@ fn attributes(element: &FakeRemoteAxElement, pid: i64) -> KeyedArchiveValue {
     ];
     if let Some((x, y, width, height)) = element.frame {
         entries.push(entry(AxpAttribute::Frame, KeyedArchiveValue::Rect { x, y, width, height }));
+    }
+    if let Some((x, y)) = element.activation_point {
+        entries.push(entry(AxpAttribute::ActivationPoint, KeyedArchiveValue::Point { x, y }));
     }
     KeyedArchiveValue::Dictionary(entries)
 }

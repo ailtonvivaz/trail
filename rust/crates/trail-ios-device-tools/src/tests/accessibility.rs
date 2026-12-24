@@ -12,7 +12,7 @@ use trail_ios_device_accessibility::{
 };
 use trail_ios_device_contracts::*;
 use trail_ios_device_diagnostics::IosDeviceCallError;
-use trail_runtime::{ConfirmableEffect, ConfirmationRequest, ScreenGeometry, ScreenRect};
+use trail_runtime::{ConfirmableEffect, ConfirmationRequest, ScreenGeometry, ScreenPoint, ScreenRect};
 use trail_tools::{
     AccessibilityServiceRestartPayload, AccessibilitySettingKey, AccessibilitySettingsCatalog,
     AccessibilitySettingsReadMode, ToolCapabilityId, ToolCapabilityStatus, accessibility_limits,
@@ -169,6 +169,7 @@ fn the_payload_carries_the_app_on_every_node_the_roles_the_flags_and_the_keyboar
             value: Some("1".into()),
             checkable: true,
             checked: Some(true),
+            activation_point_in_screen_points: Some(ScreenPoint::new(320.0, 200.0).unwrap()),
             ..child(3, "AXSwitch")
         },
     ];
@@ -187,6 +188,7 @@ fn the_payload_carries_the_app_on_every_node_the_roles_the_flags_and_the_keyboar
     assert_eq!(payload.nodes[1].native_role.as_deref(), Some("automation:9"));
     assert!(payload.nodes[2].secure && payload.nodes[2].value.is_none());
     assert_eq!(payload.nodes[3].checked, Some(true));
+    assert_eq!(payload.nodes[3].activation_point_in_screen_points, Some(ScreenPoint::new(320.0, 200.0).unwrap()));
     assert_eq!(payload.keyboard_frame, Some(keyboard));
     assert_eq!(payload.truncation_reason, None);
 }

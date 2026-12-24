@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use futures_util::stream::{self, BoxStream, StreamExt as _, TryStreamExt as _};
 use tokio::time::Instant;
 use trail_logging::{Area, LogValue, Logger};
+use trail_runtime::ScreenPoint;
 
 use crate::axp_messages::{AxpAttribute, AxpTranslationObject, AxpTranslatorRequest, AxpTranslatorResponse};
 use crate::ios_device_ax_error::{IosDeviceAxError, IosDeviceAxReadError};
@@ -86,6 +87,9 @@ pub struct IosDeviceAxNode {
     pub identifier: String,
     /// In points, in the UI's orientation.
     pub frame: Option<IosDeviceAxFrame>,
+    /// Where the app takes a touch on this element, in the space of `frame`: a row with a switch
+    /// takes it on the switch, not at the middle of the row.
+    pub activation_point: Option<(f64, f64)>,
     /// Raw `XCUIElementType`.
     pub automation_type: i64,
     /// Raw AXP role: opaque, kept for `platformRole` only.
@@ -103,6 +107,11 @@ pub struct IosDeviceAxNode {
 }
 
 impl IosDeviceAxNode {
+    /// `activation_point` in Trail's vocabulary; one that is not a number gives none.
+    pub fn activation_point_in_screen_points(&self) -> Option<ScreenPoint> {
+        self.activation_point.and_then(|(x, y)| ScreenPoint::new(x, y).ok())
+    }
+
     /// This node moved to another place in a grafted walk: only its parent and depth change.
     pub fn reparented(&self, parent_index: usize, depth: usize) -> Self {
         Self { parent_index: Some(parent_index), depth, ..self.clone() }
@@ -490,6 +499,10 @@ impl IosDeviceAccessibilityReader {
             value_description: text(AxpAttribute::ValueDescription),
             identifier: text(AxpAttribute::Identifier),
             frame,
+            activation_point: match attributes.value_for(AxpAttribute::ActivationPoint) {
+                Some(KeyedArchiveValue::Point { x, y }) => Some((*x, *y)),
+                _ => None,
+            },
             automation_type: integer(AxpAttribute::AutomationType).unwrap_or(0),
             role: integer(AxpAttribute::Role).unwrap_or(0),
             traits: attributes.value_for(AxpAttribute::Traits).and_then(KeyedArchiveValue::unsigned_value).unwrap_or(0),
