@@ -9,7 +9,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use trail_android::command::{
-    AndroidCommand, CommandError, CommandRunner, CommandTermination, SharedCommandRunner, SubprocessRunner,
+    AndroidCommand, CommandError, CommandErrorKind, CommandRunner, CommandTermination, SharedCommandRunner,
+    SubprocessRunner,
 };
 use trail_android::emulator::discovery::EmulatorDiscovery;
 use trail_android::emulator::resolver::EmulatorInstanceResolver;
@@ -30,9 +31,9 @@ use trail_android_control::{
 use trail_android_runner::{
     AndroidRunnerArtifactMaterializer, AndroidRunnerArtifactMaterializing, AndroidRunnerGenerationState,
     AndroidRunnerInstaller, AndroidRunnerInstalling, AndroidRunnerLaunchContext, AndroidRunnerLaunchError,
-    AndroidRunnerLauncher, AndroidRunnerLauncherParts, AndroidRunnerProcessSupervisor, AndroidRunnerRecovery,
-    AndroidRunnerSessionCleanup, AndroidRunnerSessionOpener, AndroidRunnerSessionOpening, AndroidRunnerTeardown,
-    AndroidRunnerUserStorageState, AndroidSubprocessRunnerProcessExecutor,
+    AndroidRunnerLaunchRequest, AndroidRunnerLauncher, AndroidRunnerLauncherParts, AndroidRunnerProcessSupervisor,
+    AndroidRunnerRecovery, AndroidRunnerSessionCleanup, AndroidRunnerSessionOpener, AndroidRunnerSessionOpening,
+    AndroidRunnerTeardown, AndroidRunnerUserStorageState, AndroidSubprocessRunnerProcessExecutor,
 };
 use trail_android_stream::{
     AndroidEmulatorScreenConnectionProvider, AndroidEmulatorScreenStreamConfiguration,
@@ -500,6 +501,12 @@ impl AndroidEmulatorAdapter {
                 self.await_launcher_settled(device_id, deadline).await;
                 if let Some(boot_mode) = boot_mode {
                     self.discard_refused_quickboot_snapshot(device_id, boot_mode).await;
+                    // A restored guest can come back with Android hung: adb answers and nothing
+                    // else does. The stop drops that state, and the boot goes cold.
+                    if boot_mode == AndroidEmulatorBootMode::Snapshot && !self.guest_answers(device_id).await {
+                        self.stop(device_id).await?;
+                        return Box::pin(self.start(device_id, true)).await;
+                    }
                 }
                 return Ok(DeviceStartResult { device: observed.clone(), already_started: false });
             }
@@ -533,6 +540,32 @@ impl AndroidEmulatorAdapter {
             &[("avd", LogValue::private(avd_name))],
         );
         AndroidEmulatorQuickbootSnapshot::discard(avd_name, &self.avd_directory);
+    }
+
+    /// False only when Android lets a harmless request run out of time: its activity manager is hung,
+    /// so no app opens and no Session starts. Any other outcome is not this check's to judge.
+    async fn guest_answers(&self, device_id: &DeviceId) -> bool {
+        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else { return true };
+        let Ok(serial) = instance_resolver.resolve_lifecycle_serial(device_id).await else { return true };
+        let runner = AndroidRunnerLaunchRequest::RUNNER_APPLICATION_ID;
+        let answered = self
+            .command_runner
+            .run(
+                AndroidCommand::new(
+                    &tools.adb.executable_path,
+                    ["-s", serial.as_str(), "shell", "am", "force-stop", runner],
+                ),
+                Duration::from_nanos(self.configuration.guest_answer_timeout_nanoseconds),
+            )
+            .await;
+        let hung = matches!(&answered, Err(error) if error.kind == CommandErrorKind::TimedOut);
+        if hung {
+            LOG.warning(
+                "Android does not answer inside the Emulator; its state is not kept",
+                &[("device", LogValue::public(device_id.clone()))],
+            );
+        }
+        !hung
     }
 
     /// `adb emu avd snapshot save`. True when the Emulator confirmed it. Best effort: a failure is
@@ -632,9 +665,10 @@ impl AndroidEmulatorAdapter {
 
         let serial = instance_resolver.resolve_lifecycle_serial(device_id).await?;
         // The next boot restores the snapshot, so it has to hold what the user did. Only a guest
-        // that finished booting can be saved.
+        // that finished booting and still answers can be saved.
         let saved = initial.observed_state == DeviceObservedState::Started
             && initial.session_readiness == SessionReadiness::Ready
+            && self.guest_answers(device_id).await
             && self.save_quickboot_snapshot(device_id).await;
         // A refused kill is not a failed stop when the Emulator is already off or on its way down
         // (a second quit, a guest that powered itself off): the wait below confirms it. Any other

@@ -388,6 +388,40 @@ async fn a_stop_that_saves_nothing_drops_the_older_snapshot() {
     assert!(!snapshot_stays(false, "OK\n").await);
 }
 
+/// A hung Android is stopped, but its state is not what the next boot restores.
+#[tokio::test]
+async fn a_hung_guest_is_stopped_and_not_saved() {
+    let executor = StopProviderCommandExecutor::hung(&[Kill::Works]);
+
+    let result = stop_fixture(executor.clone()).adapter.stop_device(&pixel()).await.unwrap();
+
+    assert_eq!(result.device.observed_state, DeviceObservedState::Stopped);
+    assert!(!executor.arguments().contains(&snapshot_save()));
+}
+
+/// A snapshot that brings back a hung Android is dropped and the same start boots cold.
+#[tokio::test]
+async fn a_restored_hung_guest_boots_cold() {
+    let launcher = RecordingEmulatorLauncher::new(AndroidEmulatorBootMode::Snapshot, true);
+    let executor = StopProviderCommandExecutor::hung(&[Kill::Works]);
+    executor.state.lock().unwrap().stopped = true;
+    let relaunched = RelaunchingEmulatorLauncher { launcher: launcher.clone(), guest: executor.clone() };
+    let fixture = fixture(executor.clone(), Arc::new(AutoAdvancingClock::default()), |parts| {
+        quick_boot(&mut parts.configuration, 5_000_000_000);
+        parts.emulator_launcher = Some(Arc::new(relaunched));
+    });
+    let snapshot =
+        fixture.root.path().join("avd/Pixel_API_36.avd/snapshots").join(AndroidEmulatorQuickbootSnapshot::NAME);
+    std::fs::create_dir_all(&snapshot).unwrap();
+
+    let result = fixture.adapter.start_device(&pixel()).await.unwrap();
+
+    assert_eq!(result.device.session_readiness, SessionReadiness::Ready);
+    assert_eq!(launcher.calls(), vec!["emulator|Pixel_API_36", "emulator|Pixel_API_36|cold"]);
+    assert!(executor.arguments().contains(&kill()));
+    assert!(!snapshot.exists());
+}
+
 /// Device stop resolves a transitioning AVD serial, kills it, and confirms shutdown.
 #[tokio::test]
 async fn device_stop_kills_transitioning_avd() {
@@ -845,8 +879,37 @@ enum Kill {
     FailsAndStays,
 }
 
+/// Starts `guest` on every launch; a cold boot answers again.
+struct RelaunchingEmulatorLauncher {
+    launcher: Arc<RecordingEmulatorLauncher>,
+    guest: Arc<StopProviderCommandExecutor>,
+}
+
+#[async_trait]
+impl AndroidEmulatorLaunching for RelaunchingEmulatorLauncher {
+    async fn launch(
+        &self,
+        executable_path: &Path,
+        avd_name: &str,
+        cold_boot: bool,
+    ) -> trail_base::TrailResult<AndroidEmulatorBootMode> {
+        {
+            let mut state = self.guest.state.lock().unwrap();
+            state.stopped = false;
+            state.hung &= !cold_boot;
+        }
+        self.launcher.launch(executable_path, avd_name, cold_boot).await
+    }
+
+    async fn restored_snapshot(&self, avd_name: &str) -> Option<bool> {
+        self.launcher.restored_snapshot(avd_name).await
+    }
+}
+
 struct StopState {
     stopped: bool,
+    /// adb answers, Android does not.
+    hung: bool,
     observed_arguments: Vec<Vec<String>>,
     kills: Vec<Kill>,
 }
@@ -867,8 +930,19 @@ impl StopProviderCommandExecutor {
         Arc::new(Self {
             boot_complete,
             save_answer,
-            state: Mutex::new(StopState { stopped: false, observed_arguments: Vec::new(), kills: kills.to_vec() }),
+            state: Mutex::new(StopState {
+                stopped: false,
+                hung: false,
+                observed_arguments: Vec::new(),
+                kills: kills.to_vec(),
+            }),
         })
+    }
+
+    fn hung(kills: &[Kill]) -> Arc<Self> {
+        let executor = Self::new(true, kills);
+        executor.state.lock().unwrap().hung = true;
+        executor
     }
 
     fn arguments(&self) -> Vec<Vec<String>> {
@@ -906,6 +980,9 @@ impl CommandRunner for StopProviderCommandExecutor {
                     }
                     Kill::FailsAndStays => failure(1, "error: device offline\n"),
                 }
+            }
+            ["-s", "emulator-5554", "shell", "am", "force-stop", _] if state.hung => {
+                Err(CommandError::new(CommandErrorKind::TimedOut, &command, None))
             }
             _ => unexpected(&command, "Unexpected Android stop command."),
         }

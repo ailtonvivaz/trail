@@ -23,6 +23,9 @@ pub struct AndroidEmulatorConfiguration {
     /// (capped by the boot deadline). A guest that never shows it (a setup wizard, a lock screen
     /// over another activity) is returned as booted once this runs out.
     pub launcher_settle_timeout_nanoseconds: u64,
+    /// How long Android has to answer a harmless request before it counts as hung. Long, because a
+    /// loaded computer slows a healthy guest too.
+    pub guest_answer_timeout_nanoseconds: u64,
     pub stop_timeout_nanoseconds: u64,
     pub stop_poll_interval_nanoseconds: u64,
     /// How often a Session on a locked device reads whether its user unlocked it.
@@ -48,6 +51,7 @@ impl AndroidEmulatorConfiguration {
             boot_timeout_nanoseconds: 180_000_000_000,
             boot_poll_interval_nanoseconds: 500_000_000,
             launcher_settle_timeout_nanoseconds: 20_000_000_000,
+            guest_answer_timeout_nanoseconds: 20_000_000_000,
             stop_timeout_nanoseconds: 30_000_000_000,
             stop_poll_interval_nanoseconds: 250_000_000,
             unlock_poll_interval_nanoseconds: 1_000_000_000,
