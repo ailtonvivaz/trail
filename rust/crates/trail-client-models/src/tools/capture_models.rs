@@ -319,10 +319,17 @@ impl Capture {
         &self.capture_id
     }
 
-    /// What to say of an export with these options when the frame it asked for does not exist.
+    /// What to say of an export whose options ask for what only comes with the frame: the device has
+    /// none, or the export left it out.
     pub fn unframed_note(&self, options: &CaptureExportOptions) -> Option<&'static str> {
+        if options.framed == Some(false) {
+            let ignored = options.background.is_some() || options.aspect.is_some() || options.touch_color.is_some();
+            return ignored.then_some(
+                "The screen was exported alone, without the frame; background, aspect and touches need the frame.",
+            );
+        }
         let without_frame = self.frame.is_none() && !self.foldable;
-        (options.framed != Some(false) && without_frame).then_some(
+        without_frame.then_some(
             "Trail has no frame for this device, so the screen was exported alone; background, aspect and touches need a frame.",
         )
     }

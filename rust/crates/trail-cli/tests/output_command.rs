@@ -3,7 +3,7 @@
 #[macro_use]
 mod support;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -414,7 +414,8 @@ async fn screenshot_keeps_the_png_out_of_json_and_passes_the_absolute_path_and_f
     let written = locked(&fake.harness.files).clone();
     assert_eq!(written, [(PathBuf::from("/tmp/trail-cli-output/capture.png"), b"private-png-payload".to_vec(), true)]);
     let data = fake.harness.json()["data"].clone();
-    assert_eq!(data["outputPath"], json!("/tmp/trail-cli-output/capture.png"));
+    let destination: PathBuf = Path::new("/tmp/trail-cli-output/capture.png").components().collect();
+    assert_eq!(data["outputPath"], json!(destination.display().to_string()));
     assert_eq!(data["byteCount"], json!(fake.screenshot.png.len()));
     assert_eq!(data["sha256"], json!(fake.screenshot.sha256));
     assert_eq!(data.get("png"), None);
@@ -608,4 +609,19 @@ async fn an_occupied_output_path_is_refused_before_requesting_a_capture_export()
     assert_eq!(fake.harness.calls(), Vec::<String>::new());
     assert_eq!(std::fs::read(&destination).unwrap(), b"existing");
     std::fs::remove_file(destination).unwrap();
+}
+
+#[test]
+fn an_export_says_when_what_it_asked_for_needs_a_frame() {
+    let framed = |framed: bool| CaptureExportOptions { framed: Some(framed), ..CaptureExportOptions::default() };
+    assert!(capture().unframed_note(&framed(true)).unwrap().contains("no frame for this device"));
+    assert_eq!(capture().unframed_note(&framed(false)), None);
+    let background = CaptureExportOptions { background: Some("#102030".to_owned()), ..framed(false) };
+    assert!(capture().unframed_note(&background).unwrap().contains("without the frame"));
+    // A foldable has its 3D model for a frame.
+    let foldable = Capture { foldable: true, ..capture() };
+    assert_eq!(
+        foldable.unframed_note(&CaptureExportOptions { background: Some("#102030".to_owned()), ..framed(true) }),
+        None
+    );
 }
