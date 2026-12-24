@@ -18,6 +18,9 @@ uuid = "1"
 [target.'cfg(target_os = "macos")'.dependencies]
 oslog = { version = "0.2", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+trail-windows.workspace = true
+
 [dev-dependencies]
 trail-test-features.workspace = true
 tempfile = "3"

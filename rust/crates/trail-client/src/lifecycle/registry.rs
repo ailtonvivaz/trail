@@ -183,7 +183,10 @@ impl DaemonStateStore {
     }
 
     fn validate_secure_directory(&self, path: &std::path::Path) -> TrailClientResult<()> {
-        secure_fs::validate_private_directory(path).map_err(|error| {
+        // What is inside is checked file by file, so nothing another account left there is used.
+        let checked =
+            secure_fs::close_if_opened_from_above(path).and_then(|()| secure_fs::validate_private_directory(path));
+        checked.map_err(|error| {
             LOG.debug("The daemon state directory was refused.", &[("cause", LogValue::private(&error))]);
             unavailable("The daemon state directory has unsafe ownership or permissions.")
         })

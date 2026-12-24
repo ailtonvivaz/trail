@@ -5892,6 +5892,7 @@ dependencies = [
  "tracing",
  "trail-base",
  "trail-test-features",
+ "trail-windows",
  "uuid",
 ]
 
