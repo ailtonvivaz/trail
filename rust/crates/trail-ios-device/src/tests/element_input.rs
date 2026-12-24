@@ -1,6 +1,6 @@
 //! Filling a field of a physical iPhone, over a scripted accessibility service.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use trail_base::{TrailErrorCode, TrailResult};
@@ -8,8 +8,8 @@ use trail_ios_device_accessibility::testing::FakeRemoteAxElement;
 use trail_ios_shared::IosAutomationElementType;
 use trail_runtime::{
     DeviceSessionConnection as _, ElementSignature, ElementTarget, ElementTargetSelectors, GroundedElement,
-    InputConnection as _, PerceptionRole, PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest,
-    ScreenRect,
+    InputConnection as _, PerceptionOutputConnection as _, PerceptionRequest, PerceptionRole,
+    PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest, ScreenRect,
 };
 
 use super::fake_phone::{APP, FakePhone, ROOT};
@@ -25,6 +25,8 @@ const OTHER_FIELD: u64 = 3;
 enum Focus {
     AlreadyThere,
     OnTouch,
+    /// The field answers twice after the touch before it says it is being edited.
+    Late,
     OnAnotherField,
 }
 
@@ -52,6 +54,7 @@ impl Rig {
             Some(Arc::new(move || if holds() { EDITING } else { 0 }))
         };
         let touches = phone.generation.touches.clone();
+        let answers = AtomicUsize::new(0);
         phone.ax.add(
             FIELD,
             FakeRemoteAxElement {
@@ -73,6 +76,7 @@ impl Rig {
                 traits_provider: editing(Arc::new(move || match focus {
                     Focus::AlreadyThere => true,
                     Focus::OnTouch => touches.load(Ordering::SeqCst) > 0,
+                    Focus::Late => touches.load(Ordering::SeqCst) > 0 && answers.fetch_add(1, Ordering::SeqCst) >= 2,
                     Focus::OnAnotherField => false,
                 })),
                 ..text_field("name", 300.0)
@@ -86,6 +90,20 @@ impl Rig {
             },
         );
         Self { phone, text }
+    }
+
+    /// Elements under one another deeper than a reading goes: every tree is cut short.
+    fn with_a_tree_cut_short(self) -> Self {
+        for id in 100..170 {
+            self.phone.ax.add(id, FakeRemoteAxElement { children: vec![id + 1], ..FakeRemoteAxElement::default() });
+        }
+        self.phone.ax.update(ROOT, |root| root.children.push(100));
+        self
+    }
+
+    /// The reading the Runtime finds the field in, before every action on it.
+    async fn look(&self) {
+        self.phone.connection.capture_perception(&PerceptionRequest::new(APP).unwrap()).await.unwrap();
     }
 
     async fn fill(&self, text: &str) -> TrailResult<()> {
@@ -150,19 +168,50 @@ async fn an_empty_field_that_answers_its_placeholder_is_cleared() {
 }
 
 #[tokio::test]
-async fn a_fill_that_never_gets_the_keyboard_changes_nothing_and_says_what_was_wrong() {
-    let elsewhere = Rig::new("Ada", Focus::OnAnotherField);
-    let cut = Rig::new("Ada", Focus::AlreadyThere);
-    // Deeper than a reading goes: every one is cut.
-    for id in 100..170 {
-        cut.phone.ax.add(id, FakeRemoteAxElement { children: vec![id + 1], ..FakeRemoteAxElement::default() });
-    }
-    cut.phone.ax.update(ROOT, |root| root.children.push(100));
-    for (rig, cause) in [(elsewhere, "focus_on_another_element"), (cut, "tree_truncated")] {
-        let error = rig.fill("Grace").await.unwrap_err();
-        assert_eq!(error.code, TrailErrorCode::TargetNotActionable);
-        let named = error.details.iter().find(|detail| detail.key == "cause").map(|detail| detail.value.as_str());
-        assert_eq!((named, rig.text().as_str()), (Some(cause), "Ada"));
+async fn a_field_in_use_is_filled_when_the_whole_tree_does_not_arrive() {
+    for focus in [Focus::AlreadyThere, Focus::Late] {
+        let rig = Rig::new("Ada", focus).with_a_tree_cut_short();
+        rig.look().await;
+        rig.fill("Grace").await.unwrap();
+        assert_eq!(rig.text(), "Grace");
         rig.phone.connection.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn a_field_the_screen_no_longer_shows_is_not_filled() {
+    let rig = Rig::new("Ada", Focus::AlreadyThere);
+    rig.look().await;
+    // The old field still answers at its point, and another took its place.
+    rig.phone.ax.update(OTHER_FIELD, |other| {
+        other.identifier = "name".to_owned();
+        other.traits_provider = Some(Arc::new(|| EDITING));
+    });
+    rig.phone.ax.update(ROOT, |root| root.children = vec![OTHER_FIELD]);
+    assert_eq!(refusal(&rig).await, ("object_changed".to_owned(), "Ada".to_owned()));
+    rig.phone.connection.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_fill_that_never_gets_the_keyboard_changes_nothing_and_says_what_was_wrong() {
+    let elsewhere = Rig::new("Ada", Focus::OnAnotherField);
+    let cut = Rig::new("Ada", Focus::AlreadyThere).with_a_tree_cut_short();
+    // Focused, with nothing that says the keyboard is its own.
+    cut.phone.ax.update(FIELD, |field| {
+        field.traits_provider = None;
+        field.is_focused = true;
+    });
+    for (rig, cause) in [(elsewhere, "focus_on_another_element"), (cut, "tree_truncated")] {
+        rig.look().await;
+        assert_eq!(refusal(&rig).await, (cause.to_owned(), "Ada".to_owned()));
+        rig.phone.connection.shutdown().await;
+    }
+}
+
+/// The reason a fill is refused for, and the text the field keeps.
+async fn refusal(rig: &Rig) -> (String, String) {
+    let error = rig.fill("Grace").await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::TargetNotActionable);
+    let cause = error.details.iter().find(|detail| detail.key == "cause").map(|detail| detail.value.clone());
+    (cause.unwrap_or_default(), rig.text())
 }

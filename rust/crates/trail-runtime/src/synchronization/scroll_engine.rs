@@ -17,7 +17,7 @@ use trail_logging::{Area, LogValue, Logger};
 
 use super::{ElementCoverage, ElementSighting, ElementWaitEvaluator, ElementWaitOutcome, ElementWaitState};
 use crate::input::{
-    CoverageStructure, ElementQueryResolver, GroundedElement, InputDuration, NormalizedPoint, Selection,
+    CoverageRule, CoverageStructure, ElementQueryResolver, GroundedElement, InputDuration, NormalizedPoint, Selection,
     tap_refusal_reason,
 };
 use crate::perception::{PerceptionElement, PerceptionRole, PerceptionSnapshot};
@@ -425,6 +425,24 @@ impl ScrollEngine {
     pub fn can_move(container: &PerceptionElement, direction: ScrollDirection) -> bool {
         let flag = if direction.is_forward() { container.can_scroll_forward } else { container.can_scroll_backward };
         flag != Some(false)
+    }
+
+    /// The container's frame less what the keyboard covers of its bottom: a finger that starts on a
+    /// key scrolls nothing. A container inside the keyboard (its emoji) keeps its own.
+    pub fn frame_above_keyboard(container: &PerceptionElement, snapshot: &PerceptionSnapshot) -> ScreenRect {
+        let frame = container.frame_in_screen_points;
+        let items = ElementQueryResolver::coverage_items(snapshot);
+        let Some(keyboard) = CoverageRule::keyboard_area(&items) else { return frame };
+        let centre_x = frame.x + frame.width / 2.0;
+        let over_the_path = (keyboard.x..keyboard.x + keyboard.width).contains(&centre_x)
+            && (frame.y..frame.y + frame.height).contains(&keyboard.y);
+        if !over_the_path {
+            return frame;
+        }
+        ScreenRect::new(frame.x, frame.y, frame.width, keyboard.y - frame.y)
+            .ok()
+            .filter(|above| visible_area(above, &snapshot.geometry.viewport_in_screen_points) > 0.0)
+            .unwrap_or(frame)
     }
 
     /// The swipe inside the container's visible part. `down` reveals what is below, so the finger
@@ -1032,7 +1050,7 @@ impl Run<'_> {
             }
 
             let Some(gesture) = ScrollEngine::gesture(
-                &container.frame_in_screen_points,
+                &ScrollEngine::frame_above_keyboard(container, &snapshot),
                 &snapshot.geometry.viewport_in_screen_points,
                 direction,
                 self.state.next_fraction,

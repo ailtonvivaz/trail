@@ -353,6 +353,11 @@ impl CoverageRule {
         items
     }
 
+    /// Where the system keyboard is drawn, once `joining_keyboard` joined it.
+    pub fn keyboard_area(items: &[CoverageItem]) -> Option<ScreenRect> {
+        items.iter().find(|item| item.surface == Some(KEYBOARD_SURFACE)).and_then(|item| item.cover_frame)
+    }
+
     /// Marks the bars of fixed chrome: an element that does not act itself, lies as a band along
     /// the top or bottom edge of the screen (at most a quarter of its height, at least half its
     /// width, within a fifth of its height from the edge), holds a control in its own subtree (the

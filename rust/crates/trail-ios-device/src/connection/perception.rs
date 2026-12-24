@@ -21,12 +21,42 @@ use trail_ios_shared::IosAutomationElementType;
 use trail_logging::LogValue;
 use trail_runtime::{PerceptionOutputConnection, PerceptionRequest, PlatformPerceptionObservation, ScreenRect};
 
-use super::{IosDeviceSessionConnection, LOG};
+use super::{IosDeviceSessionConnection, LOG, locked};
 
 const SCREEN_TREE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How far apart, in points, a web page is read: less than a line of small text.
 const WEB_CONTENT_STEP: f64 = 12.0;
 const WEB_CONTENT_TIME_BUDGET: Duration = Duration::from_millis(1_500);
+
+/// What holds what in the last tree read of an application.
+#[derive(Default)]
+pub(super) struct IosDeviceTreeOutline {
+    application_id: String,
+    /// Each element, with the position of the one that holds it.
+    elements: Vec<(AxpTranslationObject, Option<usize>)>,
+}
+
+impl IosDeviceTreeOutline {
+    fn new(application_id: &str, walk: &IosDeviceAxWalk) -> Self {
+        let elements = walk.nodes.iter().map(|node| (node.object, node.parent_index)).collect();
+        Self { application_id: application_id.to_owned(), elements }
+    }
+
+    /// The elements from the application's own down to `object`; empty when the tree had no such
+    /// element.
+    pub fn path_to(&self, object: AxpTranslationObject, application_id: &str) -> Vec<AxpTranslationObject> {
+        let mut path = Vec::new();
+        if self.application_id == application_id {
+            let mut next = self.elements.iter().position(|(listed, _)| *listed == object);
+            while let Some((listed, holder)) = next.and_then(|position| self.elements.get(position)) {
+                path.push(*listed);
+                next = *holder;
+            }
+            path.reverse();
+        }
+        path
+    }
+}
 
 #[async_trait]
 impl PerceptionOutputConnection for IosDeviceSessionConnection {
@@ -223,15 +253,25 @@ impl IosDeviceSessionConnection {
     }
 
     pub(super) async fn read_application_tree(&self, application_id: &str) -> TrailResult<IosDeviceAxWalk> {
+        self.read_application_tree_within(application_id, IosDeviceAxWalkLimits::default()).await
+    }
+
+    pub(super) async fn read_application_tree_within(
+        &self,
+        application_id: &str,
+        limits: IosDeviceAxWalkLimits,
+    ) -> TrailResult<IosDeviceAxWalk> {
         let (remote_ax, process_lookup) = self.require_readable_accessibility().await?;
         let pid = i64::from(self.resolve_pid(application_id, &process_lookup).await?);
         let walk = remote_ax
-            .with_reader(|reader| walk_application(reader, pid, application_id.to_owned()))
+            .with_reader(|reader| walk_application(reader, pid, application_id.to_owned(), limits))
             .await
             .map_err(|error| self.accessibility_error(error));
-        if walk.as_ref().is_err_and(|error| error.code == TrailErrorCode::ApplicationNotRunning) {
+        match &walk {
+            Ok(walk) => *locked(&self.tree_outline) = IosDeviceTreeOutline::new(application_id, walk),
             // The process the kept pid named is gone: read the list again next time.
-            process_lookup.forget(application_id);
+            Err(error) if error.code == TrailErrorCode::ApplicationNotRunning => process_lookup.forget(application_id),
+            Err(_) => {}
         }
         walk
     }
@@ -262,6 +302,7 @@ async fn walk_application(
     reader: IosDeviceAccessibilityReader,
     pid: i64,
     application_id: String,
+    limits: IosDeviceAxWalkLimits,
 ) -> Result<IosDeviceAxWalk, IosDeviceAxError> {
     let root = match reader.application_root(pid).await {
         Err(IosDeviceAxError::Read(IosDeviceAxReadError::NoApplicationObject { .. })) => {
@@ -281,7 +322,7 @@ async fn walk_application(
         .detail("applicationId", application_id)
         .into());
     };
-    reader.walk(root, &HashSet::from([pid]), IosDeviceAxWalkLimits::default(), Some(root_node)).await
+    reader.walk(root, &HashSet::from([pid]), limits, Some(root_node)).await
 }
 
 /// Web content answers no walk: it is read by hit testing down the web view.

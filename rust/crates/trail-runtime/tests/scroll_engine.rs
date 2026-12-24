@@ -15,6 +15,7 @@ const CAROUSEL_APP: &str = "app.carousel";
 const SCREEN_HEIGHT: f64 = 200.0;
 const LIST_HEIGHT: f64 = 200.0;
 const ROW_HEIGHT: f64 = 20.0;
+const KEYBOARD_TOP: f64 = 130.0;
 
 fn detail<'e>(error: &'e TrailError, key: &str) -> Option<&'e str> {
     error.detail_value(key)
@@ -105,6 +106,8 @@ struct ScrollingList {
     mode: Mode,
     container_role: PerceptionRole,
     tab_bar: bool,
+    /// Keys drawn over the lower part of the list; a finger that starts on one moves nothing.
+    keyboard: bool,
     /// Rows straight under the application root, no list node (React Native on the iOS host).
     flat: bool,
     state: Mutex<ListState>,
@@ -119,6 +122,7 @@ impl ScrollingList {
             mode,
             container_role: PerceptionRole::List,
             tab_bar: false,
+            keyboard: false,
             flat: false,
             state: Mutex::new(ListState { offset: 0.0, gestures: Vec::new(), idle_swipes: 0, reads: 0 }),
             probes: None,
@@ -137,6 +141,11 @@ impl ScrollingList {
 
     fn tab_bar(mut self) -> Self {
         self.tab_bar = true;
+        self
+    }
+
+    fn keyboard(mut self) -> Self {
+        self.keyboard = true;
         self
     }
 
@@ -192,6 +201,13 @@ impl ScrollingList {
             let tab = node(nodes.len(), Some(0), PerceptionRole::Tab, "Tab", rect(0.0, 180.0, 100.0, 20.0));
             nodes.push(labelled(tab, "Home".to_owned()));
         }
+        if self.keyboard {
+            for (column, letter) in ["q", "w", "e", "r"].into_iter().enumerate() {
+                let frame = rect(column as f64 * 25.0, KEYBOARD_TOP, 25.0, SCREEN_HEIGHT - KEYBOARD_TOP);
+                let key = node(nodes.len(), Some(0), PerceptionRole::Key, "Key", frame);
+                nodes.push(labelled(key, letter.to_owned()));
+            }
+        }
         build(LIST_APP, format!("scroll-{reads}"), reads, nodes)
     }
 }
@@ -206,7 +222,8 @@ impl ScrollSurface for ScrollingList {
         let max_offset = self.max_offset();
         let mut state = self.state.lock().unwrap();
         state.gestures.push(gesture);
-        let delta = (gesture.from.y - gesture.to.y) * SCREEN_HEIGHT;
+        let on_a_key = self.keyboard && gesture.from.y * SCREEN_HEIGHT >= KEYBOARD_TOP;
+        let delta = if on_a_key { 0.0 } else { (gesture.from.y - gesture.to.y) * SCREEN_HEIGHT };
         let next = max_offset.min((state.offset + delta).max(0.0));
         if next == state.offset {
             state.idle_swipes += 1;
@@ -467,6 +484,17 @@ async fn a_target_under_the_tab_bar_is_moved_to_the_middle_of_the_clear_band_by_
     // Its centre (190) to the band's centre (100): 90 pt, not a page, and slow.
     assert!(((gesture.from.y - gesture.to.y) - 90.0 / SCREEN_HEIGHT).abs() < 0.001);
     assert_eq!(gesture.duration.milliseconds, ScrollEngine::CORRECTION_MILLISECONDS);
+}
+
+#[tokio::test]
+async fn with_the_keyboard_open_the_finger_starts_above_it() {
+    for (mode, flat) in [(Mode::Ios, false), (Mode::Ios, true), (Mode::Android, false)] {
+        let list = ScrollingList::new(40, mode).keyboard();
+        let list = if flat { list.flat() } else { list };
+        let result = run(&list, "Row 15", ScrollDirection::Down, 10).await.unwrap();
+        assert_eq!(result.element.map(|element| element.state), Some(ElementWaitState::Actionable));
+        assert_eq!(list.idle_swipes(), 0);
+    }
 }
 
 #[tokio::test]
