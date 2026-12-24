@@ -12,6 +12,7 @@ import TrailTools
 private final class FakeSessionBoundProvider: CrashEvidenceProvider, Sendable {
     enum Moment: Sendable, Equatable {
         case watched(sessionID: String)
+        case refused(sessionID: String)
         case history(sessionID: String)
         case applications(sessionID: String)
         case closed
@@ -23,6 +24,7 @@ private final class FakeSessionBoundProvider: CrashEvidenceProvider, Sendable {
     private let continuation: AsyncStream<Moment>.Continuation
     private let applicationsToReturn: [InstalledApplication]
     private let live = Mutex<AsyncThrowingStream<CrashEvidence, any Error>.Continuation?>(nil)
+    private let refusals = Mutex(0)
 
     init(applications: [InstalledApplication] = []) {
         (moments, continuation) = AsyncStream<Moment>.makeStream(bufferingPolicy: .unbounded)
@@ -35,6 +37,14 @@ private final class FakeSessionBoundProvider: CrashEvidenceProvider, Sendable {
     }
 
     func watch(_ target: CrashWatchTarget) async throws -> CrashEvidenceSubscription {
+        let refused = refusals.withLock { left in
+            defer { left = max(0, left - 1) }
+            return left > 0
+        }
+        if refused {
+            continuation.yield(.refused(sessionID: target.session?.sessionID ?? "none"))
+            throw TrailError(code: .hostTransportUnavailable, message: "The stream does not open.")
+        }
         continuation.yield(.watched(sessionID: target.session?.sessionID ?? "none"))
         let (events, source) = AsyncThrowingStream<CrashEvidence, any Error>.makeStream()
         live.withLock { $0 = source }
@@ -45,8 +55,9 @@ private final class FakeSessionBoundProvider: CrashEvidenceProvider, Sendable {
         })
     }
 
-    /// The platform's stream breaks under the open watch.
-    func breakWatch() {
+    /// The platform's stream breaks under the open watch, and does not open the next `refusing` times.
+    func breakWatch(refusing count: Int = 0) {
+        refusals.withLock { $0 = count }
         live.withLock { $0 }?.finish(throwing: TrailError(code: .hostTransportUnavailable, message: "The stream ended."))
     }
 
@@ -206,7 +217,7 @@ struct DaemonCrashMonitorPassiveTests {
         await rig.finish()
     }
 
-    @Test("A watch that breaks opens again on the same generation, and asks for no Session")
+    @Test("A watch that breaks is opened again on the same generation until it holds, and asks for no Session")
     func brokenWatchReopensOnTheSameGeneration() async throws {
         let rig = try Rig.make()
         var moments = rig.provider.moments.makeAsyncIterator()
@@ -217,9 +228,11 @@ struct DaemonCrashMonitorPassiveTests {
         #expect(await moments.next() == .watched(sessionID: sessionID))
         #expect(await moments.next() == .history(sessionID: sessionID))
 
-        rig.provider.breakWatch()
+        rig.provider.breakWatch(refusing: 1)
         #expect(await moments.next() == .closed)
         await rig.clock.advance(toSleepUntil: rig.clock.now() + 1_000_000_000)
+        #expect(await moments.next() == .refused(sessionID: sessionID))
+        await rig.clock.advance(toSleepUntil: rig.clock.now() + 2_000_000_000)
 
         #expect(await moments.next() == .watched(sessionID: sessionID))
         #expect(await moments.next() == .history(sessionID: sessionID))

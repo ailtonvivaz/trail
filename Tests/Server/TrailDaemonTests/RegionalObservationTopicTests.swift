@@ -92,8 +92,10 @@ struct RegionalObservationTopicTests {
             daemonBootID: UUID().uuidString,
             adapters: [adapter],
             clock: clock,
-            idGenerator: FakeIDGenerator()
+            idGenerator: FakeIDGenerator(),
+            ownership: QuietOwnershipRegistry()
         )
+        var recoveries = service.deviceReadingRecoveries().makeAsyncIterator()
         let application = DaemonApplication(runtimeService: service, screenStreamClock: clock)
         let descriptor = try #require(ObservationTopicRegistry.standard(application: application).descriptor(named: "regional"))
         let feed = try await descriptor.makeFeed(
@@ -114,6 +116,7 @@ struct RegionalObservationTopicTests {
             operation: "device.tap",
             correlationID: "regional-topic-test"
         ))
+        #expect(await recoveries.next() != nil)
         #expect(try #require(await iterator.next()).contains("not_in_use") == false)
         #expect(await adapter.createCount() == 1)
         await command.handle.close()
@@ -140,4 +143,25 @@ struct RegionalObservationTopicTests {
         )
         return (DaemonApplication(runtimeService: service, screenStreamClock: clock), deviceID)
     }
+}
+
+/// Never says that a holder changed. Taking a phone is signaled when its Session starts to open, too early to read
+/// through it: only the opened Session is left to wake a reading.
+private struct QuietOwnershipRegistry: DeviceOwnershipRegistry {
+    private let base = UnsharedDeviceOwnershipRegistry()
+
+    func acquire(_ deviceID: DeviceID) throws -> any DeviceOwnership { try base.acquire(deviceID) }
+    func ownedDevices() -> AsyncStream<Set<DeviceID>> { base.ownedDevices() }
+    func foreignHolder(of deviceID: DeviceID) -> DeviceHolder? { base.foreignHolder(of: deviceID) }
+    func holderChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+    func requestRelease(_ deviceID: DeviceID, timeoutNanoseconds: UInt64) async throws -> DeviceHolder? {
+        try await base.requestRelease(deviceID, timeoutNanoseconds: timeoutNanoseconds)
+    }
+    func watchReleaseRequests(_ release: @escaping @Sendable (DeviceID, DeviceHolder) async -> Void) {
+        base.watchReleaseRequests(release)
+    }
+    func reportReleasePhase(_ deviceID: DeviceID, _ phase: DeviceReleasePhase) {
+        base.reportReleasePhase(deviceID, phase)
+    }
+    func stopWatching() { base.stopWatching() }
 }

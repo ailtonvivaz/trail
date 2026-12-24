@@ -316,8 +316,8 @@ actor DaemonCrashMonitor {
     }
 
     /// One watch per Session generation: `.ready` opens it through the generation's passive
-    /// access, `.ending` closes it before the Session's teardown. A watch that cannot open waits
-    /// for the next `.ready`; one that opened and broke is opened again on the same generation.
+    /// access, `.ending` closes it before the Session's teardown. A watch that never opened waits
+    /// for the next `.ready`; one that opened and broke is opened again until the generation ends.
     /// Either way the history catches up.
     private func follow(
         _ events: AsyncStream<SessionGenerationEvent>,
@@ -378,8 +378,9 @@ actor DaemonCrashMonitor {
         remember(installed, deviceID: deviceID)
         let target = CrashWatchTarget(deviceID: deviceID, applications: installed, session: access)
         var backoff: Duration = .seconds(1)
+        // Once it opened, the generation can be watched: a later failure to open is one more try.
+        var opened = false
         while !Task.isCancelled {
-            var opened = false
             do {
                 try await consume(deviceID: deviceID, provider: provider, target: target) { opened = true }
             } catch is CancellationError {
