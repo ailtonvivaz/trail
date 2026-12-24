@@ -97,6 +97,7 @@ impl ApplicationConnection for IosDeviceSessionConnection {
     }
 
     async fn uninstall_application(&self, application_id: &str) -> TrailResult<()> {
+        let _activity = OnDrop::new(|| self.activity.fire());
         self.admitted(None)?.uninstall_application(application_id).await
     }
 
@@ -113,12 +114,14 @@ impl ApplicationConnection for IosDeviceSessionConnection {
     }
 
     async fn terminate_application(&self, application_id: &str) -> TrailResult<()> {
+        let _activity = OnDrop::new(|| self.activity.fire());
         self.admitted(None)?.terminate_application(application_id).await?;
         self.forget_process(application_id);
         Ok(())
     }
 
     async fn reset_application(&self, application_id: &str) -> TrailResult<()> {
+        let _activity = OnDrop::new(|| self.activity.fire());
         self.admitted(None)?.reset_application(application_id).await
     }
 

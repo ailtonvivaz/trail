@@ -1,4 +1,5 @@
 mod adapter;
+mod applications;
 mod crash_watch;
 mod element_input;
 mod fake_generation;
