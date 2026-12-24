@@ -6,7 +6,7 @@ use trail_ios_device_accessibility::{
     AxpAttribute, AxpRequestType, AxpTranslationObject, AxpTranslatorRequest, IosDeviceAccessibilityReader,
     IosDeviceAxError, IosDeviceAxNode, IosDeviceVoiceOverObservation, KeyedArchiveEntry, KeyedArchiveValue,
 };
-use trail_ios_shared::{IosAccessibilityTextFocus, IosFieldEditor};
+use trail_ios_shared::{IosAccessibilityTextFocus, IosFieldEditor, IosFocusMiss};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     GroundedElement, InputResolution, InputResolutionMethod, NormalizedPoint, PerceptionRole, PerformedTouch,
@@ -137,9 +137,13 @@ impl IosDeviceSessionConnection {
                     .hit_test_occupant(x, y)
                     .await?
                     .filter(|hit| editor.matches(&IosDeviceElementReading::candidate(hit), Some(hit.traits)))
-                    .ok_or_else(IosFieldEditor::unidentified)?;
-                let tap = |point| PhysicalInputAction::Tap { point };
-                self.touch_element(&tap, point, &space, action_id, &mut log).await?;
+                    .ok_or_else(|| IosFieldEditor::unidentified_because(Some(IosFocusMiss::PointOnAnotherElement)))?;
+                // Tapping a field already being edited opens the edit menu, and for seconds the
+                // app answers accessibility too slowly for its focus to be read.
+                if !IosAccessibilityTextFocus::is_editing(Some(hit.traits)) {
+                    let tap = |point| PhysicalInputAction::Tap { point };
+                    self.touch_element(&tap, point, &space, action_id, &mut log).await?;
+                }
                 self.replace_value(text, &editor, hit.object, application_id).await?;
             }
         }
@@ -201,7 +205,7 @@ impl IosDeviceSessionConnection {
         Ok(())
     }
 
-    /// Waits for the tapped field to hold the keyboard, then replaces its value.
+    /// Waits for the field to hold the keyboard, then replaces its value.
     async fn replace_value(
         &self,
         text: &str,
@@ -212,19 +216,22 @@ impl IosDeviceSessionConnection {
         let started = self.clock.now();
         loop {
             let walk = self.read_application_tree(application_id).await?;
-            if let Some(node) = IosDeviceElementReading::focused_editor(editor, &walk) {
-                if node.object != object {
-                    return Err(IosFieldEditor::unidentified());
+            let miss = match IosDeviceElementReading::focused_editor(editor, &walk) {
+                Ok(node) if node.object == object => {
+                    let (remote_ax, _) = self.require_readable_accessibility().await?;
+                    return remote_ax
+                        .with_reader(|reader| {
+                            replace_field_value(reader, text.to_owned(), node.clone(), editor.clone())
+                        })
+                        .await
+                        .map_err(|error| self.accessibility_error(error));
                 }
-                let (remote_ax, _) = self.require_readable_accessibility().await?;
-                return remote_ax
-                    .with_reader(|reader| replace_field_value(reader, text.to_owned(), node.clone(), editor.clone()))
-                    .await
-                    .map_err(|error| self.accessibility_error(error));
-            }
+                Ok(_) => return Err(IosFieldEditor::unidentified_because(Some(IosFocusMiss::ObjectChanged))),
+                Err(miss) => miss,
+            };
             let waited = self.clock.now().wrapping_sub(started);
             if u128::from(waited) >= IosAccessibilityTextFocus::DEADLINE.as_nanos() {
-                return Err(IosFieldEditor::unidentified());
+                return Err(IosFieldEditor::unidentified_because(Some(miss)));
             }
             self.sleep_input(IosAccessibilityTextFocus::POLL).await;
         }
@@ -275,7 +282,7 @@ async fn replace_field_value(
     };
     let current = reader.node(object, None, 0).await?.map(|read| read.node);
     let Some(current) = current.filter(|current| editing(current)) else {
-        return Err(IosFieldEditor::unidentified().into());
+        return Err(IosFieldEditor::unidentified_because(Some(IosFocusMiss::FocusLost)).into());
     };
     // From the write on, whatever goes wrong may have changed the field.
     let uncertain = || IosDeviceAxError::from(IosFieldEditor::uncertain());
@@ -309,7 +316,10 @@ async fn replace_field_value(
     let Some(after) = after.map(|read| read.node).filter(|after| editing(after)) else {
         return Err(uncertain());
     };
-    if editor.role != PerceptionRole::SecureTextField && after.value == current.value && after.value != text {
+    // An empty field answers its placeholder as its value.
+    let cleared = text.is_empty() && after.value == after.placeholder;
+    if editor.role != PerceptionRole::SecureTextField && after.value == current.value && after.value != text && !cleared
+    {
         return Err(uncertain());
     }
     Ok(())

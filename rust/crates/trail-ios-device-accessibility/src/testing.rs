@@ -1,4 +1,7 @@
-//! Fakes of the phone: a scripted byte channel and a scripted remote accessibility service.
+//! Fakes of the phone: a scripted byte channel, a scripted remote accessibility service and
+//! scripted app and process tools.
+
+mod device_services;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -12,6 +15,8 @@ use crate::{
     AxpAttribute, AxpRequestType, AxpTranslationObject, BinaryPlistEntry, BinaryPlistValue, DtxCodec, DtxMessage,
     DtxStreamDecoder, KeyedArchive, KeyedArchiveBuilder, KeyedArchiveEntry, KeyedArchiveValue,
 };
+
+pub use device_services::*;
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

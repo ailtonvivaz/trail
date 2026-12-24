@@ -1,5 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 
@@ -18,6 +19,8 @@ struct TreeState {
     asked: Vec<i64>,
     hit: Option<AxpTranslationObject>,
     app_roots: HashMap<i64, AxpTranslationObject>,
+    /// How long each answer takes, in order; none once they run out.
+    delays: VecDeque<Duration>,
 }
 
 fn object(id: u64) -> AxpTranslationObject {
@@ -69,6 +72,8 @@ impl FakeAxTree {
 #[async_trait]
 impl RemoteAxRequesting for FakeAxTree {
     async fn request(&self, request: AxpTranslatorRequest) -> Result<AxpTranslatorResponse, RemoteAxError> {
+        let delay = self.state.lock().unwrap().delays.pop_front();
+        tokio::time::sleep(delay.unwrap_or_default()).await;
         let mut state = self.state.lock().unwrap();
         let mut response = AxpTranslatorResponse {
             request_type: request.request_type.raw_value(),
@@ -189,6 +194,31 @@ async fn limits_truncate_with_a_reason() {
     let shallow = walk(&reader, root, IosDeviceAxWalkLimits { max_depth: 0, ..Default::default() }).await;
     assert_eq!(shallow.nodes.len(), 1);
     assert_eq!(shallow.truncation, Some(IosDeviceAxTruncation::DepthLimit));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_app_that_holds_its_answers_gets_more_time_and_a_large_screen_does_not() {
+    let children: Vec<_> = (2..=400).map(object).collect();
+    let slow = |milliseconds: &[u64]| milliseconds.iter().copied().map(Duration::from_millis).collect();
+    let usual = 20;
+    // What an iPhone answered while the edit menu opened, and then at its usual pace.
+    let opening_a_menu: Vec<_> = [1_600, 1_000, 700, 700, 700, 600].into_iter().chain([usual; 34]).collect();
+    let never_ending = vec![700; 40];
+    for (count, delays, truncation) in [
+        (39, opening_a_menu, None),
+        (39, never_ending, Some(IosDeviceAxTruncation::TimeBudget)),
+        (399, vec![usual; 400], Some(IosDeviceAxTruncation::TimeBudget)),
+    ] {
+        let (tree, reader) = tree();
+        let children = &children[..count];
+        tree.add(object(1), Element { children: children.to_vec(), ..Element::default() });
+        for child in children {
+            tree.add(*child, Element::default());
+        }
+        tree.state.lock().unwrap().delays = slow(&delays);
+        let read = walk(&reader, object(1), IosDeviceAxWalkLimits::default()).await;
+        assert_eq!((read.truncation, read.nodes.len() == count + 1), (truncation, truncation.is_none()));
+    }
 }
 
 #[tokio::test]

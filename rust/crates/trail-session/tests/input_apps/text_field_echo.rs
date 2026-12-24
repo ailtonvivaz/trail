@@ -459,6 +459,15 @@ fn neither_an_anonymous_editor_nor_a_recycled_row_key_proves_a_destination() {
 }
 
 #[test]
+fn a_field_of_a_screen_that_was_not_read_whole_is_refused_for_that() {
+    let mut snapshot = editors(&[(Some("A"), "old")]);
+    snapshot.truncated = true;
+    let error = ElementQueryResolver::resolve_editor(&by_value("old"), &snapshot).unwrap_err();
+    let cause = error.details.iter().find(|detail| detail.key == "cause").map(|detail| detail.value.as_str());
+    assert_eq!((error.code, cause), (TrailErrorCode::TargetNotActionable, Some("tree_truncated")));
+}
+
+#[test]
 fn a_tolerant_text_match_cannot_select_an_editor_for_a_write() {
     let query = by_value("OLD");
     let screen = editors(&[(Some("A"), "old")]);

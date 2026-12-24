@@ -73,14 +73,7 @@ pub fn accessibility_tree(
         "android" => api::AccessibilityPlatform::Android,
         _ => return Err(mismatch("Accessibility tree platform or detail is invalid.")),
     };
-    let truncation = document
-        .truncation
-        .as_deref()
-        .map(|reason| {
-            serde_json::from_value::<api::AccessibilityTreeTruncation>(reason.into())
-                .map_err(|_| mismatch("Accessibility tree truncation is invalid."))
-        })
-        .transpose()?;
+    let truncation = document.truncation.as_deref().map(truncation).transpose()?;
     Ok(api::AccessibilityTreeResponse {
         device_id: source.device_id.as_str().to_owned(),
         session_id: source.session_id.clone(),
@@ -112,6 +105,13 @@ pub fn accessibility_tree(
         elements: document.elements.iter().map(tree_element).collect::<TrailResult<_>>()?,
         metadata: metadata(correlation_id, version),
     })
+}
+
+fn truncation(reason: &str) -> TrailResult<api::AccessibilityTreeTruncation> {
+    // A physical iPhone is asked once per element, for a limited time. The contract's name for a
+    // reading that ran out of questions is the probe limit.
+    let reason = if reason == "time_budget" { "probe_limit" } else { reason };
+    serde_json::from_value(reason.into()).map_err(|_| mismatch("Accessibility tree truncation is invalid."))
 }
 
 fn tree_element(source: &AccessibilityTreeElement) -> TrailResult<api::AccessibilityTreeElement> {

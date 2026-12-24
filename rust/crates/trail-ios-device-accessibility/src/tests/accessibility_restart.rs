@@ -9,8 +9,7 @@ use trail_base::{DeviceId, DeviceNamespace, TrailErrorCode, TrailResult};
 use trail_ios_device_contracts::*;
 use trail_runtime::ConfirmableEffect;
 
-use super::device_services::FakeDeviceServices;
-use crate::testing::{FakeByteTransport, handshake_script};
+use crate::testing::{FakeByteTransport, FakeDeviceServices, handshake_script};
 use crate::*;
 
 /// Opens a channel that answers the handshake only once `answers` is true (the daemon was killed).

@@ -9,9 +9,10 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::time::Instant;
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::axp_messages::{AxpAttribute, AxpTranslationObject, AxpTranslatorRequest, AxpTranslatorResponse};
@@ -92,16 +93,22 @@ impl IosDeviceAxNode {
     }
 }
 
+/// An element takes the phone about 20 ms. An app that opens its edit menu takes a second or more,
+/// for several seconds.
+const HELD_ANSWER: Duration = Duration::from_millis(100);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IosDeviceAxWalkLimits {
     pub max_nodes: usize,
     pub max_depth: usize,
     pub time_budget: Duration,
+    /// How much longer the walk may take when the app holds its answers.
+    pub patience: Duration,
 }
 
 impl Default for IosDeviceAxWalkLimits {
     fn default() -> Self {
-        Self { max_nodes: 10_000, max_depth: 60, time_budget: Duration::from_secs(5) }
+        Self { max_nodes: 10_000, max_depth: 60, time_budget: Duration::from_secs(5), patience: Duration::from_secs(2) }
     }
 }
 
@@ -210,6 +217,7 @@ impl IosDeviceAccessibilityReader {
         let mut nodes: Vec<IosDeviceAxNode> = Vec::new();
         let mut truncation = None;
         let mut requests = 0usize;
+        let mut held = Duration::ZERO;
         let mut skipped_errors = 0usize;
         let mut skipped_foreign = 0usize;
         while let Some((object, parent, depth)) = stack.pop() {
@@ -228,7 +236,7 @@ impl IosDeviceAccessibilityReader {
                 truncation = Some(IosDeviceAxTruncation::NodeLimit);
                 break;
             }
-            if started.elapsed() >= limits.time_budget {
+            if started.elapsed() >= limits.time_budget + held.min(limits.patience) {
                 truncation = Some(IosDeviceAxTruncation::TimeBudget);
                 break;
             }
@@ -237,7 +245,13 @@ impl IosDeviceAccessibilityReader {
                 Some(read) => Some(read),
                 None => {
                     requests += 1;
-                    self.node(object, parent, depth).await?
+                    let asked = Instant::now();
+                    let read = self.node(object, parent, depth).await?;
+                    let answered = asked.elapsed();
+                    if answered >= HELD_ANSWER {
+                        held += answered;
+                    }
+                    read
                 }
             };
             let Some(read) = read else {

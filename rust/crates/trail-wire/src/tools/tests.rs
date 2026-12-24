@@ -614,6 +614,20 @@ fn the_accessibility_tree_crosses_the_wire_nested_without_empty_keys() {
     assert!(toggle.get("children").is_none());
 }
 
+#[test]
+fn a_tree_an_iphone_had_no_time_to_finish_says_so_in_the_contracts_words() {
+    let nodes = vec![AccessibilityNode::new(accessibility_node(0, "AXApplication")).unwrap()];
+    let payload = AccessibilityTreePayload::new(geometry(), nodes, None, Some("time_budget".into()), None).unwrap();
+    let options = AccessibilityTreeOptions::standard();
+    let result = AccessibilityTreeResult {
+        device_id: device(),
+        session_id: "s".into(),
+        generation: 1,
+        document: AccessibilityTreeBuilder::document(&payload, device().namespace(), &options),
+    };
+    assert_eq!(texts(&accessibility_tree(&result, "c", version()).unwrap())["truncation"], "probe_limit");
+}
+
 fn request(flow: &str, url: &str) -> NetworkEvent {
     NetworkEvent::request(flow, "2026-08-02T12:00:00Z", None, "POST", url, Default::default(), None).unwrap()
 }
