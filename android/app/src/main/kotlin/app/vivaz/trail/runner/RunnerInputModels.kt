@@ -272,6 +272,15 @@ internal fun requireDirectedTextAction(target: RunnerElementTargetPayload, suppo
   }
 }
 
+/** Inserting needs the text a field already holds, and a [password] field's is never read. */
+internal fun requireInsertableField(password: Boolean, replaces: Boolean) {
+  if (password && !replaces) {
+    throw RunnerCommandError.targetNotActionable(
+      "Trail never reads what a password field holds, so it cannot insert into it. Fill it instead: that replaces the whole text.",
+    )
+  }
+}
+
 internal data class RunnerPixelPoint(val x: Float, val y: Float)
 
 /** A point of a touch the Runner made, in pixels, at milliseconds from the finger going down. */

@@ -433,7 +433,7 @@ internal class AndroidRunnerToolService(
       identifier = node.viewIdResourceName,
       help = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) node.tooltipText?.toString() else null,
       placeholder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        node.hintText?.toString()
+        node.fieldHint()
       } else {
         null
       },

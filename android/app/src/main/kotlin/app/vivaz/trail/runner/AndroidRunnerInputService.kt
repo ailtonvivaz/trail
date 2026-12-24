@@ -208,7 +208,8 @@ internal class AndroidRunnerInputService(
         }
         val text = request.text
         if (request.kind == "type" || request.kind == "fill") {
-          requireDirectedTextAction(target, node.supportsSetText && !node.password)
+          requireDirectedTextAction(target, node.supportsSetText)
+          requireInsertableField(node.password, replaces = request.kind == "fill")
         }
         val point = bounds.center()
         val resolution = nativeElementResolution(target, bounds, geometry.scale)
@@ -662,7 +663,7 @@ private class AndroidInputDispatcher(
       refresh = { node.refresh() },
       ready = {
         node.focusState().isFocusedEditable && node.packageName == applicationID &&
-          node.snapshot().matches(target) && node.supportsSetText && !node.password
+          node.snapshot().matches(target) && node.supportsSetText && (replace || !node.password)
       },
       write = {
         val value = if (replace) text else initial.inserting(text, node.editingState())
@@ -671,6 +672,9 @@ private class AndroidInputDispatcher(
         value
       },
     )
+    // A password's text is never read, so nothing tells whether it holds what was written: the host
+    // reports the field as secure, without a value.
+    if (node.password) return@withFocusedElement
     val observed = awaitWrittenText(
       before = initial.text,
       written = replacement,
@@ -1121,7 +1125,7 @@ private class AndroidInputNode(val node: AccessibilityNodeInfo) : AutoCloseable 
       password = isPassword,
       enabled = node.isEnabled,
       visibleBoundsInPixels = RunnerPixelRect(bounds.left, bounds.top, bounds.right, bounds.bottom),
-      placeholder = if (isPassword) null else node.hintText?.toString(),
+      placeholder = if (isPassword) null else node.fieldHint(),
     )
   }
 

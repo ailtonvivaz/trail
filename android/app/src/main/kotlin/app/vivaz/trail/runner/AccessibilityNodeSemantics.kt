@@ -3,6 +3,23 @@ package app.vivaz.trail.runner
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 
+/** What an empty field shows: its hint, or where a current WebView puts a web field's placeholder. */
+internal fun AccessibilityNodeInfo.fieldHint(): String? = fieldHint(
+  hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) hintText else null,
+  supplement = if (!isEditable) null else {
+    (if (Build.VERSION.SDK_INT >= 36) supplementalDescription else null)
+      ?: extras.getCharSequence(COMPAT_SUPPLEMENTAL_DESCRIPTION_KEY)
+  },
+)
+
+/** Chromium leaves a web field's hint empty and gives its placeholder as the supplemental description. */
+internal fun fieldHint(hint: CharSequence?, supplement: CharSequence?): String? =
+  hint?.toString()?.takeIf(String::isNotEmpty) ?: supplement?.toString()?.takeIf(String::isNotEmpty)
+
+/** Where AndroidX keeps the supplemental description before API 36. */
+private const val COMPAT_SUPPLEMENTAL_DESCRIPTION_KEY =
+  "androidx.view.accessibility.AccessibilityNodeInfoCompat.SUPPLEMENTAL_DESCRIPTION_KEY"
+
 /**
  * `AccessibilityNodeInfo.isHeading` exists from API 28 (P); the runner supports API 26. Below P
  * the platform cannot say, so the answer is `null` (not observed), never `false`.
