@@ -389,6 +389,41 @@ struct IOSNetworkDiscoveryTests {
         await rig.discovery.stop()
     }
 
+    @Test("A phone that takes its advertisement away between short connections waits all the same")
+    func shortConnectionsSurviveTheAdvertisement() async {
+        let clock = FakeRuntimeClock()
+        let rig = Rig(retryDelay: IOSNetworkDiscovery.defaultRetryDelay, clock: clock)
+        await rig.start()
+        rig.browser.emit(.added(rig.advertisement()))
+        #expect(await eventually { rig.transport.opened == 1 })
+
+        rig.transport.handle(0)?.onEvent(.alive(intervalSeconds: 10))
+        rig.transport.handle(0)?.onEvent(.lost(reason: "connection", message: ""))
+        await clock.waitForSleep(untilMonotonicNanoseconds: clock.now() + 5 * Self.second)
+        // The first one may be a phone that slept and woke up: it is taken at once.
+        rig.browser.emit(.removed(name: "iPhone"))
+        rig.browser.emit(.added(rig.advertisement()))
+        #expect(await eventually { rig.transport.opened == 2 })
+
+        rig.transport.handle(1)?.onEvent(.alive(intervalSeconds: 10))
+        rig.transport.handle(1)?.onEvent(.lost(reason: "connection", message: ""))
+        let due = clock.now() + 10 * Self.second
+        await clock.waitForSleep(untilMonotonicNanoseconds: due)
+        let reads = rig.pairRecords.reads.withLock { $0 }
+        rig.browser.emit(.removed(name: "iPhone"))
+        rig.browser.emit(.added(rig.advertisement()))
+        // The stranger behind it shows the discovery took both in.
+        rig.browser.emit(.added(rig.advertisement(
+            name: "Other", identifier: "stranger", hostID: "ffffffff-ffff-ffff-ffff-ffffffffffff"
+        )))
+        #expect(await eventually { rig.pairRecords.reads.withLock { $0 } > reads })
+        #expect(rig.transport.opened == 2)
+
+        clock.advance(to: due)
+        #expect(await eventually { rig.transport.opened == 3 })
+        await rig.discovery.stop()
+    }
+
     @Test("Every reason the library gives is one the log can name; an unknown one is not passed on")
     func lossReasonsAreClosed() {
         for reason in ["timeout", "sleepy", "connection", "refused", "unreachable"] {

@@ -278,6 +278,9 @@ public actor IOSNetworkDiscovery {
             advertisements[name] = nil
             refreshed[name] = nil
             for (udid, device) in devices where (device.phase == .waiting || device.phase == .deferred) && device.advertisement == name {
+                // A phone that comes and goes takes its advertisement with it: dropping it here would forget how
+                // often it did. Its scheduled retry drops it when it is still gone by then.
+                if device.retry != nil, device.shortConnections > 0 { continue }
                 if !advertisements.values.contains(where: { match($0) == udid }) {
                     device.retry?.cancel()
                     devices[udid] = nil
