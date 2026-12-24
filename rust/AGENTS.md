@@ -1,8 +1,8 @@
 # Rust: the daemon, the CLI and the MCP server
 
 A Cargo workspace, one crate per module. `trail-daemon` builds `traild`, the one process that owns devices;
-`trail-cli` builds `trail`, the command line and, as `trail mcp`, the MCP server. They run on macOS; on Linux and
-Windows they build and serve Android devices.
+`trail-cli` builds `trail`, the command line and, as `trail mcp`, the MCP server. They run on macOS; on Linux they
+serve Android devices and physical iPhones, on Windows Android devices.
 
 | Crates | What |
 | --- | --- |
@@ -40,7 +40,8 @@ Windows they build and serve Android devices.
 - **`unsafe` only where a system is called**: modules named `native`, `trail-windows` and `native/`. The workspace
   denies it elsewhere. Cancellation is dropping a future: what must finish runs in an owned task.
 - **Not only a Mac.** Ask the system through `trail-host`; code for one system sits behind `cfg` and the others fail
-  with a clear error.
+  with a clear error. Where both exist, `native/` is the Mac's and `portable/` the one of Linux and Windows, with the same
+  interface.
 - iOS uses host paths only: no XCUITest runner, no automation of the Simulator app's windows.
 - Use the user's adb server (`127.0.0.1:5037`); never start a private one, never kill it.
 - A physical iPhone installs through CoreDevice when Xcode is on the Mac, else through the device services; never try
