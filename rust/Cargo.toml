@@ -120,7 +120,9 @@ uuid = { version = "1", features = ["v4"] }
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
-debug = false
+# The least there is, but not `false`: cargo then strips what it links, and dyld refuses the
+# proc-macro libraries Xcode 27's linker writes once they are stripped (E0463 on a clean build).
+debug = "line-directives-only"
 
 [profile.dev.package.trail-android-stream]
 # Turning and converting an Emulator frame takes longer than the frame lasts without optimization.

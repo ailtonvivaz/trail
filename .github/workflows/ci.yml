@@ -167,8 +167,9 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       # The platform in Package.swift, for every cargo call of the job (the gate below checks it).
       MACOSX_DEPLOYMENT_TARGET: "26.3"
-      # Nobody debugs a runner's binaries, and debug information is most of rust/target.
-      CARGO_PROFILE_DEV_DEBUG: "0"
+      # Nobody debugs a runner's binaries, and debug information is most of rust/target. Not "0": see
+      # profile.dev in rust/Cargo.toml.
+      CARGO_PROFILE_DEV_DEBUG: line-directives-only
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
