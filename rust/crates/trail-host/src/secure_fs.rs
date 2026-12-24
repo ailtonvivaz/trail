@@ -61,6 +61,28 @@ pub fn create_directory_in_shared_place(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Closes a folder of this user that others can enter only because the folder above it was opened,
+/// which happens to one that has no rules of its own yet. A folder opened by itself is left as it
+/// is, for [`validate_private_directory`] to refuse. Only Windows folders follow the one above.
+pub fn close_if_opened_from_above(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let protection =
+            crate::windows_files::protection_of(path).map_err(|e| HostError::io("inspect directory", path, e))?;
+        if protection.owned_by_user && !protection.user_only && protection.inherits {
+            crate::windows_files::make_directory_private(path)
+                .map_err(|e| HostError::io("restrict directory", path, e))?;
+            LOG.info(
+                "A folder opened by the one above it is private again",
+                &[("path", LogValue::private(path.display()))],
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+    Ok(())
+}
+
 /// Checks that `path` is a directory owned by this user that nobody else can enter.
 pub fn validate_private_directory(path: &Path) -> Result<()> {
     let metadata = std::fs::symlink_metadata(path).map_err(|e| HostError::io("inspect directory", path, e))?;
