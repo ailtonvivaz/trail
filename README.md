@@ -1,79 +1,134 @@
-# Trail
+<h1 align="center">
+  <a href="https://gettrail.dev"><img src="docs/assets/banner.webp" alt="Trail. Test iOS and Android apps on your Mac. By hand, or with your AI agent. An agent is using an iPhone, and a person is tapping on a Pixel." width="1000"></a>
+</h1>
 
-[![Latest release](https://img.shields.io/github/v/release/ailtonvivaz/trail)](https://github.com/ailtonvivaz/trail/releases/latest)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
-[![macOS 26.3+, Apple silicon](https://img.shields.io/badge/macOS-26.3%2B%20%C2%B7%20Apple%20silicon-black)](https://gettrail.dev)
-[![Trail Mobile on TestFlight](https://img.shields.io/badge/Trail%20Mobile-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
-[![Trail MCP server on Glama](https://glama.ai/mcp/servers/ailtonvivaz/trail/badges/score.svg)](https://glama.ai/mcp/servers/ailtonvivaz/trail)
+<p align="center">
+  <a href="https://github.com/ailtonvivaz/trail/releases/latest"><img src="https://img.shields.io/github/v/release/ailtonvivaz/trail" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License: Apache 2.0"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/macOS-26.3%2B%20%C2%B7%20Apple%20silicon-black" alt="macOS 26.3 or later, Apple silicon"></a>
+</p>
 
-Trail runs, inspects and automates iOS and Android devices (simulators, emulators and physical devices) from a Mac, and everything the app does is also available to AI agents through the CLI and an MCP server.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#what-works-on-each-device">What works on each device</a> ·
+  <a href="#connect-an-agent">Connect an agent</a> ·
+  <a href="#use-the-command-line">Command line</a> ·
+  <a href="https://gettrail.dev">Website</a>
+</p>
 
-[Website](https://gettrail.dev)
+<p align="center">
+  <b>English</b> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-<img src="docs/assets/hero.webp" alt="Trail for Mac: the device sidebar, an iPhone 17 Pro simulator running Bean, a sample coffee app, and the Elements inspector showing the live accessibility tree." width="1280">
+**Simulators, emulators and real phones in one Mac app, with logs, crashes and performance beside them.** You and your agent work on the same device, in the same window. Watch every tap, take over with one click, and keep the test it wrote: it runs again without AI.
 
-[English](README.md) | [Português (Brasil)](README.pt-BR.md) | [简体中文](README.zh-CN.md)
+Agents connect over MCP or use the `trail` command. Free and open source, no account.
 
-## Install
-
-Trail Desktop (the Mac app, with the `trail` command line tool and MCP server inside):
+## Quick start
 
 ```sh
 brew install --cask ailtonvivaz/tap/trail
 ```
 
-Or download [Trail.dmg](https://github.com/ailtonvivaz/trail/releases/latest/download/Trail.dmg) and drag Trail to Applications.
+Or download [Trail.dmg](https://github.com/ailtonvivaz/trail/releases/latest/download/Trail.dmg) and drag Trail to Applications. The app comes with the `trail` command and the MCP server.
 
-Get [Trail Mobile for iPhone and iPad on TestFlight](https://testflight.apple.com/join/d6vz8WXF). It requires iOS or iPadOS 26 or later.
-
-<!-- screenshot: docs/assets/mobile.webp — pending -->
-
-### Let your agent set it up
-
-Paste this into Claude Code or Codex. The [installation guide](https://gettrail.dev/install.md) walks the agent through installing and configuring Trail:
+Or paste this into Claude Code or Codex, and it [installs Trail](https://gettrail.dev/install.md) and connects itself:
 
 ```text
 Install Trail on this Mac and connect it to yourself. Follow https://gettrail.dev/install.md
 ```
 
-## Requirements
+## Features
 
-- A Mac with Apple Silicon and macOS 26.3 or later.
-- Xcode for iOS Simulator work; the Android SDK for Android emulators and devices.
-- Trail Mobile: iOS or iPadOS 26.0 or later.
-- Physical iPhone and iPad: iOS 17 or later (tested on iOS 26 and 27). Wi-Fi after cable pairing has been validated on iOS 27.
-- Physical Android devices: Android 8.0 (API 26) or later, over USB or wireless debugging.
-- Full VoiceOver control on physical Apple devices requires iOS 27 or later.
-- Install `.app`, `.ipa` and `.apk` files. Android App Bundles (`.aab`) are not supported.
+<img src="docs/assets/window.webp" alt="Trail Desktop with an iPhone 17 Pro simulator running a sample coffee shop app. Claude Code is using the device, a Take Over button sits under the phone, and the Network panel lists each request." width="1000">
 
-Homebrew checks the major macOS version only: it may install Trail on 26.0–26.2, but the app requires **macOS 26.3 or later**.
+- **Inspect:** network calls, logs, crashes, performance, elements and saved app data, live beside the device.
+- **Automate:** your agent and your scripts tap by name, not by coordinates, and every tap returns what changed on the screen.
+- **Listen:** [read what VoiceOver and TalkBack say](#read-what-voiceover-and-talkback-say), as text.
+- **Test:** [save a flow in a short file](#let-ai-write-the-test-run-it-without-ai) and run it again with no AI involved.
+- **Simulate:** location and trips along real streets, camera, microphone, a bad signal, permissions, language, text size and deep links.
+- **Record:** screenshots and videos in the device frame, with what the screen reader said as captions.
+- **Share:** your agent gets the same controls you have, and Trail shows when it is using the device.
+- **Leave the desk:** Trail Mobile shows your Mac’s devices on your iPhone or iPad, over your own network. [Join the beta on TestFlight](https://testflight.apple.com/join/d6vz8WXF).
+
+## What works on each device
+
+Simulators and emulators cover every row, with the limits in the notes. Real phones cover most.
+
+| | iOS Simulator | iPhone and iPad | Android Emulator | Android phone |
+| --- | :---: | :---: | :---: | :---: |
+| See the screen and use it | ✅ | ✅ | ✅ | ✅ |
+| Screenshots and video | ✅ | ✅ | ✅ | ✅ |
+| Saved tests | ✅ | ✅ | ✅ | ✅ |
+| Elements | ✅ | ✅ | ✅ | ✅ |
+| Logs, crashes and performance | ✅ | ✅ | ✅ | ✅ |
+| What the screen reader says | ✅ | ✅ | ✅ | ✅ |
+| Network calls | ✅ | 🟡 ¹ | ✅ ² | 🟡 ¹ |
+| Saved app data | ✅ | – | ✅ ³ | ✅ ³ |
+| Location, deep links and text size | ✅ | ✅ | ✅ | ✅ |
+| Language | ✅ | ✅ | ✅ | ✅ |
+| Permissions | ✅ | – | ✅ | ✅ |
+| Face ID and fingerprint | ✅ | – | ✅ | – |
+| Fake camera and microphone | ✅ | – | ✅ | – |
+| Slow or lost connection | ✅ | – | ✅ | – |
+
+¹ Partial: React Native debug builds connected to Metro. [Native debug builds are planned](https://github.com/ailtonvivaz/trail/issues/110). ² HTTPS needs a system image without Google Play. ³ Debuggable builds.
+
+## Read what VoiceOver and TalkBack say
+
+Trail turns the screen reader on and writes down every word it says. This heart looks fine in a screenshot. VoiceOver just calls it “Button”.
+
+<table align="center">
+  <tr><th width="50%">VoiceOver</th><th width="50%">TalkBack</th></tr>
+  <tr><td colspan="2" align="center"><img src="docs/assets/readers.webp" alt="The same screen on an iPhone and a Pixel. The screen reader’s focus is on a heart button in the top corner." width="560"></td></tr>
+  <tr><td align="center">Menu, Back button</td><td align="center">Navigate up, Button</td></tr>
+  <tr><td align="center"><b>Button</b></td><td align="center"><b>Unlabelled, Button</b></td></tr>
+  <tr><td align="center">Flat White</td><td align="center">Flat White</td></tr>
+</table>
+
+## Let AI write the test. Run it without AI.
+
+Your agent saves the steps and the checks in a short file you can read. Run it from the app or the terminal as often as you like. If a check fails, the command fails too.
+
+```yaml
+name: Two flat whites
+app: com.trail.demo.bean
+steps:
+  - launch_app
+  - tap: { query: { accessibilityIdentifier: drink-flat-white } }
+  - tap: { query: { accessibilityIdentifier: add-to-cart } }
+  - tap: { query: { accessibilityIdentifier: add-to-cart } }
+  - tap: { query: { label: Cart, role: tab } }
+  - assert_element: { query: { label: "Total, $9.00" }, until: appears }
+```
+
+```sh
+trail scenario run two-flat-whites.trail
+```
 
 ## Connect an agent
 
-On first launch, Trail Desktop’s onboarding connects Claude Code or Codex from the Agents page. To register the MCP server and install the Trail skills, run the following commands.
+Trail Desktop offers to connect Claude Code or Codex the first time you open it. To do it from the terminal:
 
 ```sh
-trail integrations connect claude-code
+trail integrations connect claude-code        # or codex
 trail integrations install-skill claude-code
 ```
 
-Replace `claude-code` with `codex` for Codex. For other MCP clients, register `trail mcp` as a local stdio server.
+For any other MCP client, register `trail mcp` as a local stdio server. The [Trail skills](skills/) teach the agent how to drive a device; [updating and removing them](docs/command-line.md#agent-skills) takes one command.
 
-The [product skills](skills/) each include a `SKILL.md` and a `references/` folder.
-The installer adds `trail` for everyday navigation and six skills you can use independently.
-Choose `trail-testing` for interactive regression checks, `trail-scenarios` for Scenario files,
-`trail-accessibility` for screen reader journeys, `trail-debugging` for logs and network failures,
-`trail-evidence` for screenshots and video, or `trail-simulation` for device conditions.
-Read the same guides with `trail guide` or open `skill://trail/SKILL.md` in an MCP client.
+Then ask for something you can watch:
 
-Run `trail integrations status` to check the installation. Repeat `install-skill` to update the set.
-For example, `trail integrations install-skill codex --remove` removes the set from Codex.
-The Trail skills belong to Trail: `install-skill` and Trail Desktop replace them with this version, edits
-included, and Trail Desktop updates them by itself for an agent connected to it. To add your own, make a skill
-beside them. A folder or link Trail didn’t create at one of their names is never touched; `--force` deletes it
-and installs, with no backup. Installing skills leaves MCP toolsets unchanged.
+> Add two drinks to the cart on the iPhone simulator, check the total and show me the network calls.
 
-## Use it
+> Turn on VoiceOver and tell me which buttons on this screen have no name.
+
+> Save what you just did as a Trail scenario, so I can run it again.
+
+[![Trail MCP server on Glama](https://glama.ai/mcp/servers/ailtonvivaz/trail/badges/score.svg)](https://glama.ai/mcp/servers/ailtonvivaz/trail)
+
+## Use the command line
 
 ```sh
 trail devices list
@@ -84,21 +139,19 @@ trail wait element appears "Welcome"
 trail screen image screen.png
 ```
 
-With one device running, Trail remembers its ID for this session while the daemon runs. With several, set
-`export TRAIL_DEVICE=ios` in one shell and `export TRAIL_DEVICE=android` in another if each platform has one
-running device. For automation, use canonical IDs from `trail devices list`. Pass `--device` for a single
-command. If the default goes offline, reconnect it or choose another device explicitly.
+With one device running, you don’t have to name it. With several, or in a script, see [choosing the device and the app](docs/command-line.md). Run `trail --help` or `trail <command> --help` for the rest, and `trail guide` to read the guides your agent reads.
 
-A launcher that starts a fresh CLI process for each step can pass the same `TRAIL_SESSION_ID` to every step
-of one task (1–64 ASCII letters, digits, dots, underscores or hyphens). Use a different ID for each task.
-Each MCP server has its own session. Start it with `TRAIL_DEVICE` or pass `deviceId` per call.
+## Requirements
 
-`trail app select com.example.app` selects an app without opening it. Launch and activate also select it. A launch from the CLI or MCP selects the app in Trail Desktop too; select and activate do not.
-`snapshot` follows focus. Element actions, scrolling and waits expect the selected app in focus, or use the
-focused app if none is selected. After switching apps, read the screen and use `--app` for one step or
-select the new app. Use `trail app context` to check both focus and selection.
+- A Mac with Apple Silicon and macOS 26.3 or later.
+- Xcode for iOS Simulator work; the Android SDK for Android emulators and devices.
+- Trail Mobile: iOS or iPadOS 26 or later.
+- Physical iPhone and iPad: iOS 17 or later (tested on iOS 26 and 27). Wi-Fi after cable pairing has been validated on iOS 27.
+- Physical Android devices: Android 8.0 (API 26) or later, over USB or wireless debugging.
+- Full VoiceOver control on physical Apple devices requires iOS 27 or later.
+- Install `.app`, `.ipa` and `.apk` files. Android App Bundles (`.aab`) are not supported.
 
-Run `trail --help` or `trail <command> --help` for the rest.
+Homebrew checks the major macOS version only: it may install Trail on 26.0–26.2, but the app requires **macOS 26.3 or later**.
 
 ## Build from source
 
@@ -115,7 +168,7 @@ The repository carries no Apple team. Mac Debug and iOS Simulator builds work as
 
 ## Privacy
 
-Trail has no in-app analytics. It checks for updates on GitHub through Sparkle.
+Trail needs no account and has no in-app analytics. It checks for updates on GitHub through Sparkle.
 
 ## Project status
 
