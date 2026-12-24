@@ -17,7 +17,7 @@ pub use connectivity::ConnectivityWatch;
 pub use file::{EntryIdentity, entry_identity, open_entry_identity};
 pub use folder_watch::{FolderChange, FolderWatch};
 pub use graphics::has_gpu;
-pub use network::{InterfaceAddress, interface_addresses, listening_process};
+pub use network::{InterfaceAddress, interface_addresses, listening_process, nameservers};
 pub use process::{has_console_window, keep_standard_handles_from_children, process_exists, process_start_time};
 pub use protection::{Protection, create_private_file, open_entry, protection, restrict_to_user};
 pub use version::system_version;

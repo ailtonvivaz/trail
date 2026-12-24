@@ -110,9 +110,22 @@ pub fn parse_resolv_conf(text: &str) -> Vec<Nameserver> {
     result
 }
 
-/// The host's nameservers; none when the file cannot be read.
+/// The host's nameservers; none when they cannot be read.
+#[cfg(not(windows))]
 pub fn system_nameservers() -> Vec<Nameserver> {
     nameservers_from(Path::new(DEFAULT_RESOLV_CONF_PATH))
+}
+
+/// The host's nameservers; none when they cannot be read.
+#[cfg(windows)]
+pub fn system_nameservers() -> Vec<Nameserver> {
+    match trail_windows::nameservers() {
+        Ok(servers) => servers.into_iter().map(|address| Nameserver::new(address.to_string())).collect(),
+        Err(error) => {
+            LOG.debug("Could not read the nameservers for direct DNS", &[("error", LogValue::error(&error))]);
+            Vec::new()
+        }
+    }
 }
 
 pub fn nameservers_from(path: &Path) -> Vec<Nameserver> {

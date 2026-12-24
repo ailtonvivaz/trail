@@ -8,11 +8,12 @@ use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_INSUFFICIENT_BUFFER, ERROR_NO_DATA, NO_ERROR};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
-    GetAdaptersAddresses, GetExtendedTcpTable, IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211, IF_TYPE_SOFTWARE_LOOPBACK,
-    IP_ADAPTER_ADDRESSES_LH, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+    GAA_FLAG_SKIP_UNICAST, GetAdaptersAddresses, GetExtendedTcpTable, IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211,
+    IF_TYPE_SOFTWARE_LOOPBACK, IP_ADAPTER_ADDRESSES_LH, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID,
+    TCP_TABLE_OWNER_PID_LISTENER,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR, SOCKADDR_IN};
 
 /// One IPv4 address of an interface.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,14 +56,8 @@ pub fn interface_addresses() -> io::Result<Vec<InterfaceAddress>> {
         // SAFETY: as for the adapters.
         while let Some(entry) = unsafe { unicast.as_ref() } {
             unicast = entry.Next;
-            let socket = entry.Address.lpSockaddr;
-            // SAFETY: a socket address starts with its family; an `AF_INET` one is a `SOCKADDR_IN`.
-            let address = unsafe {
-                if socket.is_null() || (*socket).sa_family != AF_INET {
-                    continue;
-                }
-                Ipv4Addr::from(u32::from_be((*socket.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr))
-            };
+            // SAFETY: the address is inside `buffer` too.
+            let Some(address) = (unsafe { ipv4(entry.Address.lpSockaddr) }) else { continue };
             found.push(InterfaceAddress {
                 interface: interface.clone(),
                 // SAFETY: every variant of the union is plain integers.
@@ -76,6 +71,61 @@ pub fn interface_addresses() -> io::Result<Vec<InterfaceAddress>> {
         }
     }
     Ok(found)
+}
+
+/// The IPv4 nameservers of the interfaces in use, the preferred interface's first: the order the
+/// system asks them in, where a VPN usually comes before the network that carries it.
+pub fn nameservers() -> io::Result<Vec<Ipv4Addr>> {
+    let Some(buffer) = read_table(|buffer, size| {
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_UNICAST;
+        // SAFETY: `buffer` has room for the `size` bytes the call is told about.
+        unsafe { GetAdaptersAddresses(u32::from(AF_INET), flags, null_mut(), buffer.cast(), size) }
+    })?
+    else {
+        return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    let mut next: *const IP_ADAPTER_ADDRESSES_LH = buffer.as_ptr().cast();
+    // SAFETY: the system linked the entries inside `buffer`, which outlives every use of them; the
+    // last one's link is null.
+    while let Some(adapter) = unsafe { next.as_ref() } {
+        next = adapter.Next;
+        if adapter.OperStatus != IfOperStatusUp {
+            continue;
+        }
+        let mut server = adapter.FirstDnsServerAddress;
+        // SAFETY: as for the adapters.
+        while let Some(entry) = unsafe { server.as_ref() } {
+            server = entry.Next;
+            // SAFETY: the address is inside `buffer` too.
+            if let Some(address) = unsafe { ipv4(entry.Address.lpSockaddr) } {
+                found.push((adapter.Ipv4Metric, address));
+            }
+        }
+    }
+    // Stable: the servers of one interface keep their order.
+    found.sort_by_key(|(metric, _)| *metric);
+    let mut servers = Vec::new();
+    for (_, address) in found {
+        if !servers.contains(&address) {
+            servers.push(address);
+        }
+    }
+    Ok(servers)
+}
+
+/// The IPv4 address of a socket address; `None` for another family.
+///
+/// # Safety
+/// `socket` is null or points at a socket address the system wrote.
+unsafe fn ipv4(socket: *const SOCKADDR) -> Option<Ipv4Addr> {
+    // SAFETY: a socket address starts with its family; an `AF_INET` one is a `SOCKADDR_IN`.
+    unsafe {
+        if socket.is_null() || (*socket).sa_family != AF_INET {
+            return None;
+        }
+        Some(Ipv4Addr::from(u32::from_be((*socket.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr)))
+    }
 }
 
 /// The process listening on the IPv4 TCP `port` of this computer.
@@ -138,6 +188,14 @@ mod tests {
         let addresses = interface_addresses().unwrap();
         assert!(addresses.iter().any(|entry| entry.loopback && entry.address == Ipv4Addr::LOCALHOST), "{addresses:?}");
         assert!(addresses.iter().all(|entry| !entry.interface.is_empty() && entry.index != 0));
+    }
+
+    #[test]
+    fn a_nameserver_is_listed_once() {
+        let servers = nameservers().unwrap();
+        let distinct: std::collections::HashSet<_> = servers.iter().collect();
+        assert_eq!(distinct.len(), servers.len(), "{servers:?}");
+        assert!(!servers.contains(&Ipv4Addr::UNSPECIFIED), "{servers:?}");
     }
 
     #[test]
