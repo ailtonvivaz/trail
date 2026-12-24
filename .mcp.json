@@ -2,7 +2,7 @@
   "mcpServers": {
     "trail": {
       "command": "rust/target/debug/trail",
-      "args": ["mcp", "--profile", "all"]
+      "args": ["mcp", "--toolset", "all"]
     }
   }
 }
