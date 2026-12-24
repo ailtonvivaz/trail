@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use tokio::sync::watch;
 use trail_base::{Capabilities, CapabilityRequest};
 use trail_ios_device_contracts::*;
 
@@ -24,6 +25,9 @@ pub struct FakeState {
     pub answer: Vec<u8>,
     pub failure: Option<IosDeviceServiceFailure>,
     pub foreground_processes: Vec<IosDeviceForegroundProcess>,
+    pub foreground_readings_started: usize,
+    /// A foreground reading takes the list when it starts and answers once this opens.
+    pub foreground_gate: Option<watch::Receiver<bool>>,
 }
 
 #[derive(Default)]
@@ -93,7 +97,15 @@ impl IosDeviceServices for FakeServices {
     }
 
     async fn foreground_processes(&self) -> Result<Vec<IosDeviceForegroundProcess>, IosDeviceServiceFailure> {
-        Ok(self.0.lock().unwrap().foreground_processes.clone())
+        let (listed, gate) = {
+            let mut state = self.0.lock().unwrap();
+            state.foreground_readings_started += 1;
+            (state.foreground_processes.clone(), state.foreground_gate.clone())
+        };
+        if let Some(mut gate) = gate {
+            gate.wait_for(|open| *open).await.unwrap();
+        }
+        Ok(listed)
     }
 
     async fn signal_process(

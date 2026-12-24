@@ -8,7 +8,8 @@
 //! up on one service. Here a reading that is already running is shared: whoever asks while it runs
 //! gets the same answer, and the device is read once. Nothing is cached past the reading. A reading
 //! that began before Trail last changed the device (launch, signal, install, uninstall) is never
-//! joined: an answer can be older than the call, never older than Trail's own last action.
+//! joined, and whoever was waiting for it gets a new one: an answer can be older than the call,
+//! never older than Trail's own last action.
 //!
 //! Every reading is counted and logged (debug) with its kind, duration, size and the generation's
 //! running total, so a measurement counts readings and not only tunnel drops.
@@ -138,8 +139,34 @@ impl IosDeviceSharedReads {
         lock(&self.counts).get(&kind).copied().unwrap_or(0)
     }
 
+    /// The table as the device has it after Trail's last change: a reading that Trail changed the
+    /// device under shows it before the change, so it is made again.
     async fn shared<V, F>(
         &self,
+        kind: IosDeviceReadKind,
+        flight: &IosDeviceSingleFlight<Vec<V>>,
+        read: impl Fn() -> F + Send + Sync,
+    ) -> Result<Vec<V>, IosDeviceServiceFailure>
+    where
+        V: Clone + Send + Sync + 'static,
+        F: Future<Output = Result<Vec<V>, IosDeviceServiceFailure>> + Send + 'static,
+    {
+        loop {
+            let epoch = self.change_epoch.load(Ordering::SeqCst);
+            let value = self.read_in(epoch, kind, flight, read()).await?;
+            if self.change_epoch.load(Ordering::SeqCst) == epoch {
+                return Ok(value);
+            }
+            LOG.debug(
+                "device table read again: Trail changed the device meanwhile",
+                &[("device", LogValue::id(&self.udid)), ("kind", LogValue::public(kind.log_text()))],
+            );
+        }
+    }
+
+    async fn read_in<V, F>(
+        &self,
+        epoch: u64,
         kind: IosDeviceReadKind,
         flight: &IosDeviceSingleFlight<Vec<V>>,
         read: F,
@@ -150,7 +177,6 @@ impl IosDeviceSharedReads {
     {
         let udid = self.udid.clone();
         let counts = self.counts.clone();
-        let epoch = self.change_epoch.load(Ordering::SeqCst);
         let (value, _) = flight
             .run(epoch, async move {
                 let started = Instant::now();
@@ -215,15 +241,18 @@ impl IosDeviceSharedReads {
 #[async_trait]
 impl IosDeviceServices for IosDeviceSharedReads {
     async fn running_processes(&self) -> Result<Vec<IosDeviceProcess>, IosDeviceServiceFailure> {
-        let base = self.base.clone();
-        self.shared(IosDeviceReadKind::Processes, &self.processes, async move { base.running_processes().await }).await
+        self.shared(IosDeviceReadKind::Processes, &self.processes, || {
+            let base = self.base.clone();
+            async move { base.running_processes().await }
+        })
+        .await
     }
 
     async fn foreground_processes(&self) -> Result<Vec<IosDeviceForegroundProcess>, IosDeviceServiceFailure> {
-        let base = self.base.clone();
         let list = self
-            .shared(IosDeviceReadKind::ForegroundProcesses, &self.foreground, async move {
-                base.foreground_processes().await
+            .shared(IosDeviceReadKind::ForegroundProcesses, &self.foreground, || {
+                let base = self.base.clone();
+                async move { base.foreground_processes().await }
             })
             .await?;
         self.note_application_processes(&list);
@@ -234,13 +263,16 @@ impl IosDeviceServices for IosDeviceSharedReads {
         &self,
         include_hidden: bool,
     ) -> Result<Vec<IosDeviceInstalledApp>, IosDeviceServiceFailure> {
-        let base = self.base.clone();
         let (kind, flight) = if include_hidden {
             (IosDeviceReadKind::InstalledAppsWithHidden, &self.installed_with_hidden)
         } else {
             (IosDeviceReadKind::InstalledApps, &self.installed)
         };
-        self.shared(kind, flight, async move { base.installed_apps(include_hidden).await }).await
+        self.shared(kind, flight, || {
+            let base = self.base.clone();
+            async move { base.installed_apps(include_hidden).await }
+        })
+        .await
     }
 
     async fn launch_app(
