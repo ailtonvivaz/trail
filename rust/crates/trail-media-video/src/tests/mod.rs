@@ -1,4 +1,3 @@
-#[cfg(target_os = "macos")]
 mod camera_video;
 #[cfg(target_os = "macos")]
 mod caption_track;

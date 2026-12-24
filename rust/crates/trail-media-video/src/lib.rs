@@ -1,8 +1,7 @@
-//! Recorded video with the Mac's media frameworks: a Capture's preview and exports, the unframed
+//! Recorded video, with the Mac's media frameworks or on the processor: a Capture's preview and exports, the unframed
 //! export, and the video the Android Camera plays.
 
 mod bit_rate;
-#[cfg(target_os = "macos")]
 mod camera_video;
 mod caption_timeline;
 mod capture_codec;
@@ -18,7 +17,6 @@ mod timeline_reading;
 mod tests;
 
 pub use bit_rate::average_bit_rate;
-#[cfg(target_os = "macos")]
 pub use camera_video::AndroidCameraVideoComposer;
 pub use capture_codec::HostCaptureCodec;
 pub use export_queue::{Cancellation, VideoExportSlots, on_own_thread, run, run_in};

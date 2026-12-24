@@ -1,4 +1,4 @@
-//! The Android Camera's video source, prepared by the Mac's media frameworks.
+//! The Android Camera's video source, prepared by this computer.
 
 use std::path::Path;
 

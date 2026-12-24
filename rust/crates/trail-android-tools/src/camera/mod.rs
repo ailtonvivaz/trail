@@ -13,6 +13,7 @@ pub use android_camera_geometry::{
 pub use android_camera_registry::{AndroidCameraRegistry, AndroidCameraSelectionRecord, AndroidCameraSelectionStore};
 pub use android_camera_storage::AndroidCameraStorage;
 pub use android_camera_video::{
-    AndroidCameraAffine, AndroidCameraRect, AndroidCameraVideoPlacement, AndroidCameraVideoPreparing,
-    AndroidCameraVideoUnavailable, android_camera_video_export_failed, android_camera_video_invalid_source,
+    ANDROID_CAMERA_VIDEO_IS_HEVC, AndroidCameraAffine, AndroidCameraRect, AndroidCameraVideoPlacement,
+    AndroidCameraVideoPreparing, AndroidCameraVideoUnavailable, android_camera_video_export_failed,
+    android_camera_video_invalid_source,
 };

@@ -151,6 +151,15 @@ impl H264FileDecoder {
         }
         Ok(found)
     }
+
+    /// After the last access unit, every picture the decoder still holds, in order.
+    pub fn remaining(&mut self) -> TrailResult<Vec<DecodedPicture>> {
+        let colors = self.parameters.colors;
+        let held = self.decoder.flush_remaining().map_err(undecodable)?;
+        let held: Vec<DecodedPicture> = held.iter().map(|picture| colored(picture, colors)).collect();
+        self.pictures += held.len() as u64;
+        Ok(held)
+    }
 }
 
 fn colored(picture: &DecodedYUV<'_>, colors: EncodedVideoColors) -> DecodedPicture {
@@ -288,8 +297,8 @@ mod tests {
             decoder.decode(unit, u64::MAX - 1).unwrap();
         }
         assert!(decoder.pictures() < 12, "this stream does not come out late");
-        let last = decoder.finish(11).unwrap().unwrap();
-        assert!(last.rgba[0].abs_diff(color(11)[0]) <= 6);
+        let held = decoder.remaining().unwrap();
+        assert!(held.last().unwrap().rgba[0].abs_diff(color(11)[0]) <= 6);
         assert_eq!(decoder.pictures(), 12);
     }
 }

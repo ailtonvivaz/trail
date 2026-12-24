@@ -4,9 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use trail_android_tools::{
-    AndroidEmulatorSoundOutputProvider, AndroidEmulatorToolsProvider, MicrophoneRenderer, SoundPlaying,
-};
+use trail_android_tools::{AndroidEmulatorSoundOutputProvider, MicrophoneRenderer, SoundPlaying};
 use trail_base::{DeviceNamespace, EventStream, SharedClock, TrailResult};
 use trail_daemon_application::{
     DaemonApplicationConfiguration, DaemonMicrophoneDriverControlling, DaemonSoundOutputs, HostCameraDeviceChanges,
@@ -34,7 +32,7 @@ use trail_ios_toolchain::{
     IosSimulatorConfiguration, IosSimulatorToolchainResolver, SharedCommandExecutor, SubprocessCommandExecutor,
 };
 use trail_logging::{Area, LogValue, Logger};
-use trail_tools::{HostMicrophone, MicrophoneProvider, MicrophoneSelection, SoundOutputProvider};
+use trail_tools::{HostCameraInventory, HostMicrophone, MicrophoneProvider, MicrophoneSelection, SoundOutputProvider};
 
 use super::TrailDaemonConfiguration;
 use super::daemon_composition::recording_sounds;
@@ -160,12 +158,9 @@ pub(super) fn capture_media_codec(data_directory: &Path) -> Arc<dyn CaptureMedia
     Arc::new(trail_media_video::HostCaptureCodec::new(Some(Arc::new(fold))))
 }
 
-/// The Mac's cameras for the Android Emulator's camera.
-pub(super) fn with_mac_cameras(tools: AndroidEmulatorToolsProvider) -> TrailResult<AndroidEmulatorToolsProvider> {
-    tools.with_camera_host(
-        Some(Arc::new(SystemHostCameraInventory)),
-        Arc::new(trail_media_video::AndroidCameraVideoComposer),
-    )
+/// The Mac's cameras, for the Android Emulator's camera.
+pub(super) fn host_cameras() -> Option<Arc<dyn HostCameraInventory>> {
+    Some(Arc::new(SystemHostCameraInventory))
 }
 
 /// File and speech sources of the Android Emulator's microphone, rendered by the Mac.
