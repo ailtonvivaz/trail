@@ -410,7 +410,8 @@ TrailIDeviceChannel *trail_idevice_generation_coredevice_stream_open(
 /// {"ok":true,"error":null} (also after the generation ended). NULL is a no-op.
 void trail_idevice_channel_close(TrailIDeviceChannel *channel, char **out_json);
 
-/// Opens the device's live log stream (os_trace_relay) as an event channel. Events, one per batch of up to 200 entries:
+/// Opens the device's live log stream (os_trace_relay), debug lines included, as an event channel. Events, one per
+/// batch of up to 200 entries:
 ///   {"kind":"element","value":{"entries":[{"pid","threadId","timestampMicros","level":"notice|info|debug|error|
 ///    fault|other","process","processPath","image","subsystem":s|null,"category":s|null,"message","truncated"}],
 ///    "dropped":n,"malformed":n}}   (dropped = entries lost to a full queue, malformed = undecodable packets, both
@@ -422,6 +423,14 @@ void trail_idevice_channel_close(TrailIDeviceChannel *channel, char **out_json);
 TrailIDeviceChannel *trail_idevice_generation_os_trace_open(const TrailIDeviceGeneration *generation, int64_t pid,
                                                             TrailIDeviceChannelCallback callback, void *context,
                                                             char **out_json);
+
+/// trail_idevice_generation_os_trace_open without the debug lines, for a stream that stays open: with them every process
+/// of the device sends its own, whichever `pid` the stream is for, and its log service can fall behind. A process that
+/// logs waits for that service.
+TrailIDeviceChannel *trail_idevice_generation_os_trace_open_without_debug(const TrailIDeviceGeneration *generation,
+                                                                          int64_t pid,
+                                                                          TrailIDeviceChannelCallback callback,
+                                                                          void *context, char **out_json);
 
 /// Fetches the device's log archive since `start_unix` (unix seconds), at most `size_limit` bytes (clamped to
 /// 1 byte ... 1 GiB), and writes what the device sends (a tar stream of a .logarchive) to `dest_path` through

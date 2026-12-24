@@ -125,6 +125,7 @@ pub(crate) enum ToolsCommand {
     /// answer is the channel id.
     OpenOsTrace {
         pid: Option<u32>,
+        debug_lines: bool,
         sink: ChannelSink,
         shared: Arc<ChannelShared>,
         reply: oneshot::Sender<Result<u64, Failure>>,
@@ -505,9 +506,9 @@ impl ToolsContext {
                     Ok(tokio::spawn(run_channel(client, feature, input, sink, shared)))
                 });
             }
-            ToolsCommand::OpenOsTrace { pid, sink, shared, reply } => {
+            ToolsCommand::OpenOsTrace { pid, debug_lines, sink, shared, reply } => {
                 self.spawn_open(inflight, Family::OsTrace, reply, move |ctx| async move {
-                    ctx.open_os_trace_task(pid, sink, shared).await
+                    ctx.open_os_trace_task(pid, debug_lines, sink, shared).await
                 });
             }
             ToolsCommand::OpenRegionalWatch { sink, shared, reply } => {
@@ -919,11 +920,12 @@ impl ToolsContext {
     async fn open_os_trace_task(
         &self,
         pid: Option<u32>,
+        debug_lines: bool,
         sink: ChannelSink,
         shared: Arc<ChannelShared>,
     ) -> Result<JoinHandle<()>, Failure> {
         let client = self.os_trace_client().await?;
-        let receiver = match tokio::time::timeout(CALL_TIMEOUT, client.start_trace(pid)).await {
+        let receiver = match tokio::time::timeout(CALL_TIMEOUT, client.start_trace_with(pid, debug_lines)).await {
             Ok(Ok(receiver)) => receiver,
             Ok(Err(error)) => {
                 self.events.issue(format!("starting the log stream failed: {error}"));

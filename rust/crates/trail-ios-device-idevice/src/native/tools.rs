@@ -5,6 +5,7 @@ use std::ffi::{c_char, c_void};
 
 use trail_idevice as library;
 use trail_idevice::{TrailIDeviceChannel, TrailIDeviceChannelCallback, TrailIDeviceGeneration};
+use trail_ios_device_contracts::IosDeviceLogLines;
 
 use super::{
     ChannelHandler, DataAnswer, NativeChannel, NativeGeneration, c_text, optional_pointer, take_bytes, take_string,
@@ -238,10 +239,14 @@ impl NativeGeneration {
         })
     }
 
-    pub(crate) fn open_os_trace(&self, pid: i64, handler: ChannelHandler) -> ChannelOpening {
+    pub(crate) fn open_os_trace(&self, pid: i64, lines: IosDeviceLogLines, handler: ChannelHandler) -> ChannelOpening {
+        let open = match lines {
+            IosDeviceLogLines::AllButDebug => library::trail_idevice_generation_os_trace_open_without_debug,
+            IosDeviceLogLines::All => library::trail_idevice_generation_os_trace_open,
+        };
         // SAFETY: a live handle, a context that lives with the channel and a valid out pointer.
         self.open_channel(handler, |handle, callback, context, out| unsafe {
-            library::trail_idevice_generation_os_trace_open(handle, pid, callback, context, out)
+            open(handle, pid, callback, context, out)
         })
     }
 

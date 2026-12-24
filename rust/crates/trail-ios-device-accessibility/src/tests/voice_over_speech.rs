@@ -78,8 +78,10 @@ impl IosDeviceLogServices for FakeLogs {
     async fn open_log_stream(
         &self,
         pid: Option<u32>,
+        lines: IosDeviceLogLines,
         events: IosDeviceChannelEventHandler,
     ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure> {
+        assert_eq!(lines, IosDeviceLogLines::All, "VoiceOver says what it reads in debug lines");
         let channel = Arc::new(Channel::default());
         self.pids.lock().unwrap().push(pid);
         self.handlers.lock().unwrap().push(events);

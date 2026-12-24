@@ -108,6 +108,7 @@ async fn application_follow_filters_on_the_apps_main_process() {
     });
     let subscription = open(&fake, follow_request(LogBackfillScope::Application, Some("com.example.app"))).await;
     assert_eq!(fake.record(|record| record.stream_pids.clone()), [Some(412)]);
+    assert_eq!(fake.record(|record| record.stream_lines.clone()), [IosDeviceLogLines::AllButDebug]);
     subscription.close().await;
 }
 

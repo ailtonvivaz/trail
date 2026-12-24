@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use trail_ios_device_contracts::{
-    IosDeviceChannel, IosDeviceChannelEventHandler, IosDeviceLogServices, IosDeviceServiceFailure,
+    IosDeviceChannel, IosDeviceChannelEventHandler, IosDeviceLogLines, IosDeviceLogServices, IosDeviceServiceFailure,
     IosDeviceServicesJson,
 };
 use trail_logging::LogValue;
@@ -18,12 +18,13 @@ impl IosDeviceLogServices for IdeviceGeneration {
     async fn open_log_stream(
         &self,
         pid: Option<u32>,
+        lines: IosDeviceLogLines,
         events: IosDeviceChannelEventHandler,
     ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure> {
         let pid = pid.map_or(-1, i64::from);
         self.open_event_channel(
             events,
-            move |native, handler| native.open_os_trace(pid, handler),
+            move |native, handler| native.open_os_trace(pid, lines, handler),
             "The log stream opened without a handle.".into(),
             |error| {
                 crate::LOGS_LOG.debug(

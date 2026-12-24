@@ -145,6 +145,7 @@ pub(super) struct Record {
     pub list_calls: usize,
     pub pulled: Vec<String>,
     pub stream_pids: Vec<Option<u32>>,
+    pub stream_lines: Vec<IosDeviceLogLines>,
     pub archives: Vec<(SystemTime, u64, PathBuf)>,
     pub log_channels: Vec<Arc<FakeChannel>>,
     pub sysmon_pids: Vec<Option<u32>>,
@@ -325,11 +326,13 @@ impl IosDeviceLogServices for FakeDevice {
     async fn open_log_stream(
         &self,
         pid: Option<u32>,
+        lines: IosDeviceLogLines,
         events: IosDeviceChannelEventHandler,
     ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure> {
         let channel = Arc::new(FakeChannel::default());
         let mut shared = self.shared();
         shared.record.stream_pids.push(pid);
+        shared.record.stream_lines.push(lines);
         if let Some(failure) = shared.script.failure.clone() {
             return Err(failure);
         }

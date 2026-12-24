@@ -17,8 +17,8 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
 use trail_base::{Buffering, EventStream, OwnedTask, event_stream};
 use trail_ios_device_contracts::{
-    IosDeviceChannel, IosDeviceChannelEvent, IosDeviceChannelEventHandler, IosDeviceLogBatch, IosDeviceLogServices,
-    IosDeviceServiceFailure, IosDeviceServices, IosDeviceStateToolsConnection,
+    IosDeviceChannel, IosDeviceChannelEvent, IosDeviceChannelEventHandler, IosDeviceLogBatch, IosDeviceLogLines,
+    IosDeviceLogServices, IosDeviceServiceFailure, IosDeviceServices, IosDeviceStateToolsConnection,
 };
 use trail_ios_shared::{
     VoiceOverAnnouncement, VoiceOverCursor, VoiceOverLogEntry, VoiceOverLogJournal, VoiceOverPhrase,
@@ -261,7 +261,8 @@ impl Inner {
                 sender.finish();
             }
         });
-        let opened = logs.open_log_stream(Some(vot.pid), events).await.map_err(|error| {
+        // What VoiceOver says comes in debug lines.
+        let opened = logs.open_log_stream(Some(vot.pid), IosDeviceLogLines::All, events).await.map_err(|error| {
             LOG.debug(
                 "VoiceOver speech reader could not open the vot log stream",
                 &[

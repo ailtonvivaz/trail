@@ -17,7 +17,7 @@ use trail_diagnostics::{
     LogBackfillProviderPayload, LogBackfillRequest, LogBackfillScope, LogFollowLimits, LogFollowProviderSubscription,
     LogFollowRequest, LogsToolProvider, Subscription, dates,
 };
-use trail_ios_device_contracts::{IosDeviceChannel, IosDeviceInstalledApp, IosDeviceLogsConnection};
+use trail_ios_device_contracts::{IosDeviceChannel, IosDeviceInstalledApp, IosDeviceLogLines, IosDeviceLogsConnection};
 use trail_logging::LogValue;
 use trail_tools::ToolSessionContext;
 
@@ -185,7 +185,8 @@ impl IosDeviceDiagnosticsProvider {
             OnDrop::new(move || end_feed(ring.as_deref(), feed))
         };
         let handler = pump.clone();
-        let channel = logs.open_log_stream(process_id, Arc::new(move |event| handler.handle(event))).await?;
+        let received = Arc::new(move |event| handler.handle(event));
+        let channel = logs.open_log_stream(process_id, IosDeviceLogLines::AllButDebug, received).await?;
         unopened.disarm();
         let follow = Arc::new(Follow { channel, pump, ring, feed, closed: AtomicBool::new(false) });
         // A consumer that stops reading ends the stream on the device too.

@@ -54,6 +54,17 @@ impl IosDeviceLogBatch {
     }
 }
 
+/// Which lines a live stream asks the device for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IosDeviceLogLines {
+    /// Every line but the debug ones: what a stream that stays open asks for. With them every
+    /// process of the device sends its own, whichever one the stream is for; the device's log
+    /// service falls behind, and a process that logs waits for it.
+    AllButDebug,
+    /// Debug lines too, where what is read comes only in them.
+    All,
+}
+
 /// The device's logs. Separate from [`IosDeviceServices`] so the logs add nothing to the trait the
 /// others share.
 #[async_trait]
@@ -65,6 +76,7 @@ pub trait IosDeviceLogServices: Send + Sync {
     async fn open_log_stream(
         &self,
         pid: Option<u32>,
+        lines: IosDeviceLogLines,
         events: IosDeviceChannelEventHandler,
     ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure>;
 

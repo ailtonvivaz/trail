@@ -27,7 +27,8 @@ use trail_base::{
     event_stream,
 };
 use trail_ios_device_contracts::{
-    IosDeviceActivitySignal, IosDeviceChannel, IosDeviceChannelEvent, IosDeviceLogBatch, IosDeviceLogsConnection,
+    IosDeviceActivitySignal, IosDeviceChannel, IosDeviceChannelEvent, IosDeviceLogBatch, IosDeviceLogLines,
+    IosDeviceLogsConnection,
 };
 use trail_logging::LogValue;
 use trail_session::{PassiveSessionAccess, SessionGenerationEvent};
@@ -328,6 +329,7 @@ impl IosDeviceLogCompanion {
                     let channel = logs
                         .open_log_stream(
                             Some(pid),
+                            IosDeviceLogLines::AllButDebug,
                             Arc::new(move |event| {
                                 if Self::handle(event, &ring, &log_device) {
                                     stream_ended.store(true, Ordering::Release);

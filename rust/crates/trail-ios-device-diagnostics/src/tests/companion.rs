@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use trail_ios_device_contracts::IosDeviceServiceFailure;
+use trail_ios_device_contracts::{IosDeviceLogLines, IosDeviceServiceFailure};
 use trail_session::{RuntimeCoordinator, SessionHandle};
 
 use super::support::*;
@@ -91,6 +91,7 @@ async fn activity_does_not_resolve_again_while_the_stream_is_open() {
 
     assert_eq!(harness.app_reads(), (1, 1));
     assert_eq!(harness.stream_pids(), [Some(412)]);
+    assert_eq!(harness.device.record(|record| record.stream_lines.clone()), [IosDeviceLogLines::AllButDebug]);
     assert_eq!(harness.first_log_close_count(), Some(0));
     harness.finish().await;
 }

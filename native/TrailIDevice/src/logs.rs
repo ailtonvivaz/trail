@@ -307,7 +307,8 @@ fn parse_pid(pid: i64) -> Result<Option<u32>, String> {
     }
 }
 
-/// Opens the device's live log stream and delivers it to `callback` as JSON events on the generation thread:
+/// Opens the device's live log stream, debug lines included, and delivers it to `callback` as JSON events on the
+/// generation thread:
 /// `{"kind":"element","value":{"entries":[{"pid","threadId","timestampMicros","level":
 /// "notice|info|debug|error|fault|other","process","processPath","image","subsystem":s|null,"category":s|null,
 /// "message","truncated"}],"dropped":n,"malformed":n}}` for each batch (up to 200 entries; `dropped` = entries lost
@@ -325,6 +326,36 @@ fn parse_pid(pid: i64) -> Result<Option<u32>, String> {
 pub unsafe extern "C" fn trail_idevice_generation_os_trace_open(
     generation: *const TrailIDeviceGeneration,
     pid: i64,
+    callback: TrailIDeviceChannelCallback,
+    context: *mut c_void,
+    out_json: *mut *mut c_char,
+) -> *mut TrailIDeviceChannel {
+    unsafe { open_os_trace(generation, pid, true, callback, context, out_json) }
+}
+
+/// `trail_idevice_generation_os_trace_open` without the debug lines, for a stream that stays open: with them every
+/// process of the device sends its own, whichever `pid` the stream is for, and its log service can fall behind. A
+/// process that logs waits for that service.
+///
+/// # Safety
+/// As for `trail_idevice_generation_os_trace_open`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn trail_idevice_generation_os_trace_open_without_debug(
+    generation: *const TrailIDeviceGeneration,
+    pid: i64,
+    callback: TrailIDeviceChannelCallback,
+    context: *mut c_void,
+    out_json: *mut *mut c_char,
+) -> *mut TrailIDeviceChannel {
+    unsafe { open_os_trace(generation, pid, false, callback, context, out_json) }
+}
+
+/// # Safety
+/// As for `trail_idevice_generation_os_trace_open`.
+unsafe fn open_os_trace(
+    generation: *const TrailIDeviceGeneration,
+    pid: i64,
+    debug_lines: bool,
     callback: TrailIDeviceChannelCallback,
     context: *mut c_void,
     out_json: *mut *mut c_char,
@@ -349,7 +380,8 @@ pub unsafe extern "C" fn trail_idevice_generation_os_trace_open(
     };
     let shared = Arc::new(ChannelShared::new());
     let (reply, answer) = oneshot::channel();
-    let command = ToolsCommand::OpenOsTrace { pid, sink: ChannelSink::new(callback, context), shared: shared.clone(), reply };
+    let sink = ChannelSink::new(callback, context);
+    let command = ToolsCommand::OpenOsTrace { pid, debug_lines, sink, shared: shared.clone(), reply };
     if let Err(failure) = submit(generation, Request::Tools(command)) {
         return fail(failure);
     }
@@ -463,9 +495,8 @@ mod tests {
         assert!(parse_pid(0x1_0000_0000).is_err());
     }
 
-    /// With signposts on, the followed app is several times slower, and none comes out as a line.
-    #[tokio::test]
-    async fn the_stream_asks_the_device_for_log_lines_and_never_for_signposts() {
+    /// What the device is asked when a stream opens.
+    async fn request_of_a_stream(debug_lines: bool) -> plist::Dictionary {
         let (near, mut device) = tokio::io::duplex(4096);
         let client = OsTraceRelayClient { idevice: Idevice::new(Box::new(near), "test") };
         let answered = async {
@@ -479,11 +510,24 @@ mod tests {
             device.write_all(&answer).await.unwrap();
             plist::from_bytes::<plist::Dictionary>(&request).unwrap()
         };
-        let (receiver, request) = tokio::join!(client.start_trace(Some(412)), answered);
+        let (receiver, request) = tokio::join!(client.start_trace_with(Some(412), debug_lines), answered);
         receiver.unwrap();
+        request
+    }
+
+    /// With signposts on, the followed app is several times slower, and none comes out as a line.
+    #[tokio::test]
+    async fn the_stream_asks_the_device_for_log_lines_and_never_for_signposts() {
+        let request = request_of_a_stream(true).await;
         assert_eq!(request["Pid"].as_signed_integer(), Some(412));
         let kinds = request["MessageFilter"].as_signed_integer().unwrap();
         assert_eq!((kinds & 0x4, kinds & 0x8), (0x4, 0));
+    }
+
+    #[tokio::test]
+    async fn a_stream_without_debug_lines_asks_for_everything_else() {
+        let flags = async |debug| request_of_a_stream(debug).await["StreamFlags"].as_signed_integer().unwrap();
+        assert_eq!((flags(true).await, flags(false).await), (0x3C, 0x1C));
     }
 
     #[test]
