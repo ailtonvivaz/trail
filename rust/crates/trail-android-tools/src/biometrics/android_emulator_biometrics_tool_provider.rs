@@ -80,7 +80,7 @@ impl BiometricsToolProvider for AndroidEmulatorToolsProvider {
         context: &ToolSessionContext,
     ) -> TrailResult<()> {
         let operation = outcome.as_str();
-        let before = self.fingerprint_dump(operation, context).await?;
+        let before = self.fingerprint_dump_once_listening(operation, context).await?;
         if !before.has_sensor {
             return Err(self.environment_unsupported_error(
                 ToolCapabilityId::Biometrics,
@@ -146,6 +146,7 @@ impl AndroidEmulatorToolsProvider {
     pub(crate) const MATCHING_FINGER_ID: i64 = 1;
     /// A finger no one enrolls by default, touched for a non-match.
     pub(crate) const NON_MATCHING_FINGER_ID: i64 = 10;
+    const LISTENING_TIMEOUT: Duration = Duration::from_secs(3);
 
     /// The finger an enrollment touches: the next one after those already enrolled (Trail enrolls
     /// from finger 1 up), so a second enrollment never repeats one, which Settings refuses
@@ -257,6 +258,27 @@ impl AndroidEmulatorToolsProvider {
         .detail("finger", finger.to_string()))
     }
 
+    /// The report once the sensor listens for the prompt on screen. The service lists the prompt
+    /// about 0.3 s before that, and a touch in between is lost.
+    async fn fingerprint_dump_once_listening(
+        &self,
+        operation: &str,
+        context: &ToolSessionContext,
+    ) -> TrailResult<AndroidFingerprintDump> {
+        let deadline = Instant::now() + Self::LISTENING_TIMEOUT;
+        loop {
+            let dump = self.fingerprint_dump(operation, context).await?;
+            if !dump.waiting_for_prompt_ui {
+                return Ok(dump);
+            }
+            if Instant::now() >= deadline {
+                LOG.debug("android_biometric_sensor_not_listening", &[]);
+                return Ok(dump);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
     async fn fingerprint_dump(
         &self,
         operation: &str,
@@ -287,6 +309,9 @@ pub struct AndroidFingerprintDump {
     pub accept_count: i64,
     pub reject_count: i64,
     pub authenticating: bool,
+    /// The service waits for the prompt to be drawn before it starts the sensor
+    /// (`STATE_WAITING_FOR_COOKIE` of its scheduler, `State: 4`).
+    pub waiting_for_prompt_ui: bool,
     /// The running authentication is the lock screen's own (`owner=com.android.systemui`).
     pub authenticating_for_lock_screen: bool,
     /// Settings is enrolling a fingerprint and the sensor waits for the finger
@@ -330,6 +355,7 @@ impl AndroidFingerprintDump {
             accept_count: counters.prints.iter().map(|print| print.accept).sum(),
             reject_count: counters.prints.iter().map(|print| print.reject).sum(),
             authenticating: authentication.is_some(),
+            waiting_for_prompt_ui: authentication.is_some_and(|line| line.trim_end().ends_with("State: 4")),
             authenticating_for_lock_screen: authentication
                 .is_some_and(|line| line.contains("owner=com.android.systemui,")),
             enrolling: current("EnrollClient").is_some(),

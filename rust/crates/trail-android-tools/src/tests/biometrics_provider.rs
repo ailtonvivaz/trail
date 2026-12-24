@@ -124,6 +124,37 @@ async fn without_a_prompt_or_an_enrollment_nothing_is_touched() {
     }
 }
 
+/// The prompt is listed and the service still waits for it to be drawn, as Android 37 reports it.
+fn waiting_for_prompt_ui() -> Outcome {
+    output(&format!(
+        "{COUNTERS}\nCurrent operation: {{[59] com.android.server.biometrics.sensors.fingerprint.aidl.\
+         FingerprintAuthenticationClient, proto=3, owner=com.example.app, cookie=1491965122, requestId=17, \
+         userId=0}}, State: 4\n"
+    ))
+}
+
+#[tokio::test]
+async fn a_match_waits_until_the_sensor_listens() {
+    let adb = scripted([waiting_for_prompt_ui(), waiting_for_prompt_ui(), dump(1, 0, 0, true), dump(1, 1, 0, false)]);
+    let (tools, control) = with_control(adb);
+    let session = Session::open().await;
+
+    tools.respond_to_biometric_prompt(BiometricMatchOutcome::Match, &session.context()).await.unwrap();
+
+    assert_eq!(control.fingerprint_calls(), [(1, true), (1, false)]);
+}
+
+#[tokio::test]
+async fn a_prompt_that_closes_before_the_sensor_listens_is_not_touched() {
+    let (tools, control) = with_control(scripted([waiting_for_prompt_ui(), dump(1, 0, 0, false)]));
+    let session = Session::open().await;
+
+    let error = tools.respond_to_biometric_prompt(BiometricMatchOutcome::Match, &session.context()).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::TargetNotFound);
+    assert!(control.fingerprint_calls().is_empty());
+}
+
 #[tokio::test]
 async fn enrolling_an_enrolled_emulator_does_not_open_settings() {
     let adb = scripted([dump(1, 0, 0, false)]);
