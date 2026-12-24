@@ -238,8 +238,7 @@ actor DaemonCrashMonitor {
             makeID: { DaemonCrashStore.makeID(at: $0) }
         )
         if provider.requiresSession {
-            // Evidence behind a Session generation (a physical iPhone): follow the Runtime's
-            // generations. No Session of our own, no retry loop, no lease.
+            // A physical device: follow the Runtime's generations. No Session of our own, no lease.
             guard let generations else {
                 Self.logger.debug("No Session generations for a crash watcher that needs them", ["device": .public(deviceID)])
                 return
@@ -317,8 +316,9 @@ actor DaemonCrashMonitor {
     }
 
     /// One watch per Session generation: `.ready` opens it through the generation's passive
-    /// access, `.ending` closes it before the Session's teardown. The device's own failure ends
-    /// the watch of that generation only: the next `.ready` reopens it (the history catches up).
+    /// access, `.ending` closes it before the Session's teardown. A watch that cannot open waits
+    /// for the next `.ready`; one that opened and broke is opened again on the same generation.
+    /// Either way the history catches up.
     private func follow(
         _ events: AsyncStream<SessionGenerationEvent>,
         deviceID: DeviceID,
@@ -377,15 +377,27 @@ actor DaemonCrashMonitor {
         guard !Task.isCancelled else { return }
         remember(installed, deviceID: deviceID)
         let target = CrashWatchTarget(deviceID: deviceID, applications: installed, session: access)
-        do {
-            try await consume(deviceID: deviceID, provider: provider, target: target) {}
-        } catch is CancellationError {
-            return
-        } catch {
-            Self.logger.debug(
-                "Crash watch of a Session generation ended",
-                ["device": .public(deviceID), "generation": .public(access.generation), "error": .error(error)]
-            )
+        var backoff: Duration = .seconds(1)
+        while !Task.isCancelled {
+            var opened = false
+            do {
+                try await consume(deviceID: deviceID, provider: provider, target: target) { opened = true }
+            } catch is CancellationError {
+                return
+            } catch {
+                Self.logger.debug(
+                    "Crash watch of a Session generation ended",
+                    ["device": .public(deviceID), "generation": .public(access.generation), "error": .error(error)]
+                )
+            }
+            guard opened else { return }
+            do {
+                try await sleep(backoff)
+            } catch {
+                // The generation is ending, or the device is no longer watched.
+                return
+            }
+            backoff = min(backoff * 2, .seconds(30))
         }
     }
 

@@ -242,8 +242,8 @@ public protocol CrashEvidenceProvider: Sendable {
     /// Every system report of this device the platform still keeps, oldest first.
     func history(_ target: CrashWatchTarget) async throws -> [CrashSystemReport]
 
-    /// Whether the evidence only exists behind a Session generation (a physical iPhone). The
-    /// monitor then follows the device's Session generations instead of watching on its own: it
+    /// Whether the evidence is read only while a Session generation lives: a physical device,
+    /// which Trail touches only while someone uses it through Trail. The monitor then follows the device's Session generations instead of watching on its own: it
     /// opens `watch`/`history` with `CrashWatchTarget.session` on each `.ready`, closes on
     /// `.ending`, and never opens, keeps or extends a Session.
     var requiresSession: Bool { get }

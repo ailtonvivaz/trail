@@ -132,6 +132,36 @@ struct AndroidDeviceToolsProviderTests {
         #expect(provider.providerID == "android-device-tools")
     }
 
+    @Test("the crash watch follows the Session the phone has, and reads the apps through it")
+    func crashWatchGoesThroughTheSession() async throws {
+        try await withDeviceToolsFixture { fixture in
+            #expect(fixture.provider.requiresSession)
+            let deviceID = fixture.context.deviceID
+            var generations = fixture.runtime.sessionGenerations(deviceID: deviceID).makeAsyncIterator()
+            guard case let .ready(session)? = await generations.next() else {
+                Issue.record("Expected the live generation")
+                return
+            }
+            let applications = try await fixture.provider.installedApplications(
+                CrashWatchTarget(deviceID: deviceID, session: session)
+            )
+            #expect(applications.map(\.applicationID) == ["com.example.app"])
+        }
+    }
+
+    @Test("without a Session the crash watch asks for no app list")
+    func crashWatchWithoutASession() async throws {
+        try await withDeviceToolsFixture { fixture in
+            let target = CrashWatchTarget(deviceID: fixture.context.deviceID)
+            do {
+                _ = try await fixture.provider.installedApplications(target)
+                Issue.record("expected device_not_ready")
+            } catch let error as TrailError {
+                #expect(error.code == .deviceNotReady)
+            }
+        }
+    }
+
     @Test("without adb every operation is unavailable, never a crash")
     func withoutADB() async throws {
         try await withDeviceToolsFixture(adbPath: nil) { fixture in
@@ -157,6 +187,7 @@ actor AndroidDeviceToolsProbeConnection:
     DeviceSessionConnection,
     AndroidToolsTargetConnection,
     AndroidRunnerClipboardToolsConnection,
+    ApplicationConnection,
     DeviceRestoring
 {
     private let instance: AndroidRunningInstance
@@ -183,6 +214,24 @@ actor AndroidDeviceToolsProbeConnection:
 
     /// The restore itself is covered by the connection's own tests; the Tool only has to record.
     func restore(_: DeviceRestoreEntry) {}
+
+    func listInstalledApplications() throws -> [InstalledApplication] {
+        [try InstalledApplication(applicationID: "com.example.app", name: "Example App", isSystem: false)]
+    }
+
+    func applicationIcon(_: String) throws -> ApplicationIcon { throw Self.unused }
+    func installApplication(at _: URL) throws -> String? { throw Self.unused }
+    func uninstallApplication(_: String) throws { throw Self.unused }
+    func launchApplication(_: String, options _: ApplicationLaunchOptions) throws { throw Self.unused }
+    func activateApplication(_: String) throws { throw Self.unused }
+    func terminateApplication(_: String) throws { throw Self.unused }
+    func resetApplication(_: String) throws { throw Self.unused }
+    func applicationDetails(_: String, includeDataSize _: Bool) throws -> ApplicationDetails { throw Self.unused }
+    func clearApplicationData(_: String) throws { throw Self.unused }
+    func exportApplication(_: String, to _: URL) throws -> [URL] { throw Self.unused }
+    func openApplicationURL(_: URL) throws { throw Self.unused }
+
+    private static let unused = TrailError(code: .capabilityUnavailable, message: "The probe does not serve it.")
 
     func supportsClipboardTools() -> Bool { true }
     func supportsClipboardWrite() -> Bool { true }

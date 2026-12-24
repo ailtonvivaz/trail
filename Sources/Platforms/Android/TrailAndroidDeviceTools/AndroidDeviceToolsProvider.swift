@@ -31,7 +31,7 @@ package struct AndroidDeviceToolsProvider: AndroidToolsBacking, Sendable {
     package let screenReaderRestoreStore: AndroidScreenReaderRestoreStore
     package let performanceSamplingCoordinator = PerformanceSamplingCoordinator()
     package let deviceChanges: AndroidDeviceListChanges
-    /// Where a crash watch, which runs outside any Session, finds the device's adb route.
+    /// Where a crash watch, which holds no lease, finds the device's adb route.
     private let crashInstances: @Sendable (DeviceID) async throws -> AndroidRunningInstance
 
     package init(
@@ -166,6 +166,24 @@ package struct AndroidDeviceToolsProvider: AndroidToolsBacking, Sendable {
         } catch let error as TrailError where error.code == .deviceChanged {
             await context.access.invalidateSession(error)
             throw error
+        }
+    }
+
+    /// A phone is the person's own: its crashes are watched through the Session it has, and the
+    /// watch never opens one. What died in between enters through `history`.
+    package var requiresSession: Bool { true }
+
+    package func installedApplications(_ target: CrashWatchTarget) async throws -> [InstalledApplication] {
+        guard let session = target.session else {
+            throw TrailError(
+                code: .deviceNotReady,
+                message: "The crash watch of a physical Android device needs its Session.",
+                retryable: true,
+                details: [.init(key: "deviceId", value: target.deviceID.rawValue)]
+            )
+        }
+        return try await session.withPlatformConnection(as: (any ApplicationConnection).self) { connection in
+            try await connection.listInstalledApplications()
         }
     }
 
