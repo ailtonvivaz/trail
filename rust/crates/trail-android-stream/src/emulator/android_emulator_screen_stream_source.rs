@@ -539,7 +539,7 @@ impl Pipeline {
         self.encode(captured_at).await
     }
 
-    async fn ingest(&mut self, frame: AndroidEmulatorScreenFrame) -> TrailResult<()> {
+    async fn ingest(&mut self, mut frame: AndroidEmulatorScreenFrame) -> TrailResult<()> {
         let Some(surface_rotation) = self.surface_rotation else { return Ok(()) };
         let captured_at = self.dependencies.clock.now();
         let turns = AndroidEmulatorFrameRotation::upright_turns(frame.rotation, surface_rotation);
@@ -553,6 +553,11 @@ impl Pipeline {
             });
         if !same_epoch {
             self.begin_epoch(&frame, surface_rotation, turns).await?;
+            if self.is_unwritten(&frame)?
+                && let Some(shot) = self.screenshot_of(&frame).await
+            {
+                frame = shot;
+            }
         }
         // The previous picture is released only now, so the encoder cannot hand its memory out
         // while it is still the newest one.
@@ -569,6 +574,44 @@ impl Pipeline {
             self.emit_visual(layout.geometry);
         }
         Ok(())
+    }
+
+    /// Whether the frames file has none of the picture this notice announces: on Windows the Emulator
+    /// puts its own file at the path and announces the first frame without writing it there. A black
+    /// screen reads the same.
+    fn is_unwritten(&mut self, frame: &AndroidEmulatorScreenFrame) -> TrailResult<bool> {
+        let (Some(mapping), Some(bytes_per_pixel)) = (&self.mapping, frame.format.bytes_per_pixel()) else {
+            return Ok(false);
+        };
+        let byte_count = frame.width as usize * frame.height as usize * bytes_per_pixel;
+        // A frame in the message has its picture; one that does not fit is refused by `convert`.
+        if !frame.pixels.is_empty() || byte_count > mapping.byte_count() {
+            return Ok(false);
+        }
+        mapping.read(byte_count, &mut self.mapped)?;
+        Ok(is_blank(&self.mapped))
+    }
+
+    /// The picture `frame` announces, asked for by itself: a still screen sends no second notice, so
+    /// the mirror would stay black until the watchdog looks. `None` keeps the frame as it came.
+    async fn screenshot_of(&self, frame: &AndroidEmulatorScreenFrame) -> Option<AndroidEmulatorScreenFrame> {
+        let shot = match take_screenshot(&self.dependencies).await {
+            Ok(shot) => shot,
+            Err(error) => {
+                STREAM.debug(
+                    "android_emulator_first_picture_failed",
+                    &[("serial", self.serial()), ("cause", LogValue::private(error))],
+                );
+                return None;
+            }
+        };
+        let same_shape = pictures_same_shape(&shot, frame);
+        STREAM.debug(
+            "android_emulator_first_picture",
+            &[("serial", self.serial()), ("sameShape", LogValue::public(same_shape))],
+        );
+        // Another shape is a screen that turned or folded since: its own notice follows.
+        same_shape.then_some(shot)
     }
 
     /// `None` without an encoder to lend the picture.
@@ -829,22 +872,37 @@ impl Pipeline {
     }
 }
 
+/// Nothing but zeros: a file nobody wrote, or a black screen.
+fn is_blank(pixels: &[u8]) -> bool {
+    pixels.iter().all(|byte| *byte == 0)
+}
+
+fn pictures_same_shape(one: &AndroidEmulatorScreenFrame, other: &AndroidEmulatorScreenFrame) -> bool {
+    one.width == other.width
+        && one.height == other.height
+        && one.rotation == other.rotation
+        && one.format == other.format
+}
+
+/// A screenshot at the stream's scale and format.
+async fn take_screenshot(
+    dependencies: &AndroidEmulatorScreenStreamDependencies,
+) -> TrailResult<AndroidEmulatorScreenFrame> {
+    let size = dependencies.configuration.maximum_size;
+    (dependencies.connection)()?.screenshot(AndroidEmulatorScreenPixelFormat::Rgb888, size, size, 0).await
+}
+
 /// 0×0 while the display is inactive (a folding panel, the screen off).
 fn is_empty_frame(frame: &AndroidEmulatorScreenFrame) -> bool {
     frame.width == 0 || frame.height == 0
 }
 
-/// A screenshot at the stream's scale and format, compared by the pipeline with its last frame.
+/// A screenshot, compared by the pipeline with its last frame.
 async fn probe_screen(
     dependencies: &AndroidEmulatorScreenStreamDependencies,
     commands: mpsc::UnboundedSender<Command>,
 ) -> Option<ProbeVerdict> {
-    let size = dependencies.configuration.maximum_size;
-    let shot = match (dependencies.connection)() {
-        Ok(connection) => connection.screenshot(AndroidEmulatorScreenPixelFormat::Rgb888, size, size, 0).await,
-        Err(error) => Err(error),
-    };
-    let shot = match shot {
+    let shot = match take_screenshot(dependencies).await {
         Ok(shot) => shot,
         Err(error) => {
             STREAM.debug(
