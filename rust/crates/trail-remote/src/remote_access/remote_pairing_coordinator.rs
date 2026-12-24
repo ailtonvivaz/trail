@@ -814,6 +814,7 @@ impl RemotePairingCoordinator {
 
     fn no_pending_request(request_id: &str) -> TrailError {
         TrailError::new(TrailErrorCode::TargetNotFound, "No pairing request is waiting with that ID.")
+            .detail("reason", "not_listed")
             .detail("requestId", request_id)
     }
 

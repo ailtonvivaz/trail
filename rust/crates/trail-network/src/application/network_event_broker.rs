@@ -341,6 +341,7 @@ impl NetworkEventBroker {
         let mut traffic_by_key = self.traffic();
         let Some(traffic) = traffic_by_key.get_mut(&key(device_id, traffic_id)).filter(|traffic| traffic.active) else {
             return Err(TrailError::new(TrailErrorCode::TargetNotFound, "The Network traffic is not active.")
+                .detail("reason", "not_listed")
                 .detail("trafficId", traffic_id));
         };
         let id = Uuid::new_v4();
@@ -426,6 +427,7 @@ impl NetworkEventBroker {
         match owners.as_slice() {
             [owner] => Ok(owner.clone()),
             [] => Err(TrailError::new(TrailErrorCode::TargetNotFound, "The Network traffic has no retained flows.")
+                .detail("reason", "not_listed")
                 .detail("trafficId", traffic_id)),
             _ => {
                 let mut error = TrailError::new(
@@ -445,6 +447,7 @@ impl NetworkEventBroker {
         let traffic_by_key = self.traffic();
         let Some(traffic) = traffic_by_key.get(&key(device_id, traffic_id)) else {
             return Err(TrailError::new(TrailErrorCode::TargetNotFound, "The Network traffic has no retained flows.")
+                .detail("reason", "not_listed")
                 .detail("trafficId", traffic_id));
         };
         Ok(NetworkEventRetention {

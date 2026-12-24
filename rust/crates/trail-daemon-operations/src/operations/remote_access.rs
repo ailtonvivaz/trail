@@ -121,6 +121,7 @@ async fn read_pairing(call: Call) -> OperationResult {
     let service = pairing_access(&call)?;
     let request = service.pairing().request(&read.request_id, service.now()).ok_or_else(|| {
         TrailError::new(TrailErrorCode::TargetNotFound, "No pairing request has that ID.")
+            .detail("reason", "not_listed")
             .detail("requestId", &read.request_id)
     })?;
     OperationReply::json(&api::RemotePairingOutcome {

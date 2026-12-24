@@ -170,7 +170,8 @@ impl DaemonMicrophonePresetStore {
                 return Err(TrailError::new(
                     TrailErrorCode::TargetNotFound,
                     "This app has no microphone preset with that ID.",
-                ));
+                )
+                .detail("reason", "not_listed"));
             };
             preset.used_at = library.presets.remove(index).used_at;
         } else if let Some(index) =

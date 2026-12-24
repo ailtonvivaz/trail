@@ -63,6 +63,7 @@ pub fn network_flow_query_response(
                     TrailErrorCode::TargetNotFound,
                     "The retained Network flow was not found.",
                 )
+                .detail("reason", "not_listed")
                 .detail("flowId", query.flow_id.unwrap_or("missing")));
             };
             vec![found]

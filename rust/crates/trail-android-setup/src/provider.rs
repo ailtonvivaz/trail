@@ -487,6 +487,7 @@ impl PlatformSetupProvider for AndroidPlatformSetupProvider {
             ),
         }
         Err(TrailError::new(TrailErrorCode::TargetNotFound, "This platform has no license with that id.")
+            .detail("reason", "not_listed")
             .detail("platform", DevicePlatform::Android.as_str())
             .detail("id", id))
     }

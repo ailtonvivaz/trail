@@ -215,6 +215,13 @@ impl TrailClientErrorGuidance {
                             .to_owned(),
                     );
                 }
+                // An entry of one of Trail's lists, not an element: reading the screen would not help.
+                Some("not_listed") => {
+                    return Some(format!(
+                        "Trail has nothing with that name or ID now: it may be mistyped, or it is gone. \
+                         List what there is again and repeat {call} with one the list shows."
+                    ));
+                }
                 _ => {}
             }
         }

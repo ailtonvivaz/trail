@@ -134,6 +134,17 @@ fn a_scroll_that_ran_out_says_why_and_what_to_do() {
 }
 
 #[test]
+fn a_missing_entry_of_a_list_does_not_send_the_caller_to_the_screen() {
+    let missing = error(Code::TargetNotFound, &[("reason", "not_listed")]);
+    for surface in [Surface::MCP, Surface::CLI] {
+        let text = missing.guidance(&surface).unwrap();
+        assert!(text.contains("List what there is again"), "{text}");
+        assert!(!text.contains("snapshot") && !text.contains("screen"), "{text}");
+        assert!(text.len() <= 300);
+    }
+}
+
+#[test]
 fn an_unconfirmed_export_points_to_a_read_on_each_surface() {
     let timeout = error(Code::Timeout, &[("reason", "capture_export_timeout")]);
     assert!(cli(&timeout).unwrap().contains("trail capture show"));

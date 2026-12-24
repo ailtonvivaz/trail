@@ -205,7 +205,8 @@ impl AndroidAppDataSqliteReader {
             return Err(failure(
                 TrailErrorCode::TargetNotFound,
                 "The requested Android App Data table does not exist.",
-            ));
+            )
+            .detail("reason", "not_listed"));
         }
         if !include_internal && Self::is_internal(table) {
             return Err(failure(
