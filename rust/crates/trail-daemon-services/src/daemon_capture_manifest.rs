@@ -398,7 +398,8 @@ pub struct DaemonCaptureExportOptions {
     pub aspect: DaemonCaptureAspect,
     pub touches: bool,
     pub touch_color: DaemonCaptureColor,
-    pub codec: DaemonVideoCodec,
+    /// `None`: the one `video_codec` picks.
+    pub codec: Option<DaemonVideoCodec>,
     /// A video's screen reader speech, drawn on the picture and as a subtitle track.
     pub captions: bool,
     /// What a video's still stretches become (`StillStretches`).
@@ -413,8 +414,7 @@ impl Default for DaemonCaptureExportOptions {
             aspect: DaemonCaptureAspect::Square,
             touches: true,
             touch_color: DaemonCaptureColor { red: 0.0, green: 0.48, blue: 1.0 },
-            // Only a Mac encodes HEVC.
-            codec: if cfg!(target_os = "macos") { DaemonVideoCodec::Hevc } else { DaemonVideoCodec::H264 },
+            codec: None,
             captions: true,
             pauses: StillStretchHandling::Skip,
         }
@@ -426,6 +426,17 @@ impl DaemonCaptureExportOptions {
     /// exported as the bare screen. A foldable is drawn on its 3D model, which it never keeps.
     pub fn for_capture(self, manifest: &DaemonCaptureManifest) -> Self {
         Self { framed: self.framed && (manifest.frame.is_some() || manifest.device.foldable), ..self }
+    }
+
+    /// The codec a video leaves in when none is asked for: HEVC from a Mac, and from any other host,
+    /// which encodes no HEVC, the one it was recorded in.
+    pub fn video_codec(&self, manifest: &DaemonCaptureManifest) -> DaemonVideoCodec {
+        let recorded = || {
+            let segment = manifest.video.as_ref()?.segments.first()?;
+            DaemonVideoCodec::from_raw(&segment.codec)
+        };
+        let picked = if cfg!(target_os = "macos") { Some(DaemonVideoCodec::Hevc) } else { recorded() };
+        self.codec.or(picked).unwrap_or(DaemonVideoCodec::H264)
     }
 }
 

@@ -402,10 +402,11 @@ impl DaemonCaptureMedia {
                     .as_ref()
                     .map(VideoTimeMap::output_duration)
                     .or_else(|| manifest.video.as_ref().and_then(|video| video.duration_nanoseconds));
-                self.codec.export_framed_video(video, shell, style, options.codec, file, progress).await?;
+                let codec = options.video_codec(manifest);
+                self.codec.export_framed_video(video, shell, style, codec, file, progress).await?;
                 let (width, height) = self.codec.video_size(file).await;
                 Ok(DaemonCaptureExport {
-                    codec: Some(options.codec),
+                    codec: Some(codec),
                     duration_nanoseconds: duration,
                     captions,
                     ..export_of(manifest, file, width, height)

@@ -6,11 +6,12 @@ use tempfile::TempDir;
 use trail_base::{ChangeSignal, ContinuousRuntimeClock, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_services::{
     DaemonCaptureApplication, DaemonCaptureDevice, DaemonCaptureExport, DaemonCaptureExportJob,
-    DaemonCaptureExportOptions, DaemonCaptureExportPhase, DaemonCaptureExportStatus, DaemonCaptureExports, DaemonCaptureFormat, DaemonCaptureId,
-    DaemonCaptureImage, DaemonCaptureInterruption, DaemonCaptureKind, DaemonCaptureManifest, DaemonCapturePhase,
-    DaemonCaptureStatus, DaemonCaptureStore, DaemonCaptureVideo, DaemonCaptureWriter,
+    DaemonCaptureExportOptions, DaemonCaptureExportPhase, DaemonCaptureExportStatus, DaemonCaptureExports,
+    DaemonCaptureFormat, DaemonCaptureId, DaemonCaptureImage, DaemonCaptureInterruption, DaemonCaptureKind,
+    DaemonCaptureManifest, DaemonCapturePhase, DaemonCaptureStatus, DaemonCaptureStore, DaemonCaptureVideo,
+    DaemonCaptureWriter, DaemonVideoCodec,
 };
-use trail_runtime::{DeviceFrameLayerRole, ScreenPixelSize};
+use trail_runtime::{DeviceFrameLayerRole, ScreenPixelSize, ScreenVideoSegment};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Tests/Fixtures/trailcapture")
@@ -145,6 +146,30 @@ fn a_package_naming_a_file_outside_itself_is_refused() {
 
         refused(DaemonCaptureStore::read(&package), TrailErrorCode::InvalidArgument);
     }
+}
+
+#[test]
+fn a_video_leaves_in_the_codec_asked_for_or_in_one_this_host_writes() {
+    let mut recording = manifest(&new_id());
+    let mut video = DaemonCaptureVideo::new("timeline.jsonl");
+    video.segments = vec![ScreenVideoSegment {
+        panel: "panel-0".to_owned(),
+        file: "video/panel-0/0001.mp4".to_owned(),
+        pixel_size: ScreenPixelSize::new(1179, 2556).unwrap(),
+        codec: "h264".to_owned(),
+        start_nanoseconds: 0,
+        frames: 1,
+        skipped_frames: 0,
+        byte_count: 1,
+    }];
+    recording.video = Some(video);
+    let picked = DaemonCaptureExportOptions::default();
+    let h264 = DaemonCaptureExportOptions { codec: Some(DaemonVideoCodec::H264), ..picked };
+    let encoded = if cfg!(target_os = "macos") { DaemonVideoCodec::Hevc } else { DaemonVideoCodec::H264 };
+    assert_eq!([picked, h264].map(|it| it.video_codec(&recording)), [encoded, DaemonVideoCodec::H264]);
+
+    recording.video.as_mut().unwrap().segments[0].codec = "hevc".to_owned();
+    assert_eq!([picked, h264].map(|it| it.video_codec(&recording)), [DaemonVideoCodec::Hevc, DaemonVideoCodec::H264]);
 }
 
 #[test]

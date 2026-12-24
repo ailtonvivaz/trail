@@ -58,10 +58,10 @@ pub fn capture_export_options(request: &api::CaptureExportRequest) -> TrailResul
         options.touch_color = color(touch_color, "touchColor")?;
     }
     if let Some(codec) = request.codec {
-        options.codec = match codec {
+        options.codec = Some(match codec {
             api::CaptureCodec::H264 => DaemonVideoCodec::H264,
             api::CaptureCodec::Hevc => DaemonVideoCodec::Hevc,
-        };
+        });
     }
     if let Some(captions) = request.captions {
         options.captions = captions;

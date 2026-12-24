@@ -9,10 +9,12 @@ use trail_screen_recording::join_sound;
 
 use super::output::{Output, Sound};
 use super::pictures::{Pictures, Segment};
+use super::{check_media, recorded_codec};
 use crate::export_queue::Cancellation;
 use crate::timeline_reading::VideoTimelineReading;
 
 pub(crate) struct Written {
+    pub size: (usize, usize),
     pub frames: u64,
     pub duration_nanoseconds: u64,
 }
@@ -41,7 +43,7 @@ pub(crate) fn write(
         && map.is_none()
         && export.captions.is_empty()
         && timeline.turns.iter().all(|turn| turn.quarter_turns == 0)
-        && canvas == (side(segment.pixel_size.width), side(segment.pixel_size.height))
+        && recorded_codec(&export.directory.join(&segment.file))? == export.codec
     {
         let recorded = export.directory.join(&segment.file);
         let copied = match &sound {
@@ -53,8 +55,10 @@ pub(crate) fn write(
                 .retryable(true)
                 .detail("cause", error.to_string())
         })?;
-        return Ok(Written { frames: segment.frames, duration_nanoseconds: source_duration });
+        let size = (side(segment.pixel_size.width), side(segment.pixel_size.height));
+        return Ok(Written { size, frames: segment.frames, duration_nanoseconds: source_duration });
     }
+    check_media(export.codec, segments.iter().map(|segment| export.directory.join(&segment.file)))?;
 
     let duration = map.map_or(source_duration, |map| map.output_duration());
     let mut captions: Vec<VideoCaption> = export.captions.iter().map(VideoCaption::from).collect();
@@ -86,7 +90,7 @@ pub(crate) fn write(
     }
     let captions = strips.as_ref().map_or(&[][..], VideoCaptionStrips::captions);
     output.finish(duration, sound, map, captions)?;
-    Ok(Written { frames: events.len() as u64, duration_nanoseconds: duration })
+    Ok(Written { size: canvas, frames: events.len() as u64, duration_nanoseconds: duration })
 }
 
 /// When a picture is written, and which: each recorded one that plays, and the one on screen again

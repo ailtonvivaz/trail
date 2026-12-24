@@ -27,6 +27,7 @@ use crate::timeline_reading::VideoTimelineReading;
 use trail_daemon_services::PlainVideoExport;
 
 pub(crate) struct Written {
+    pub size: (usize, usize),
     pub frames: u64,
     pub duration_nanoseconds: u64,
 }
@@ -141,7 +142,7 @@ pub(crate) fn write(
     // SAFETY: the writer is writing.
     unsafe { running.writer.endSessionAtSourceTime(ended) };
     writer::finish(&running.writer).map_err(|error| internal(format!("The export did not complete: {error}")))?;
-    Ok(Written { frames: running.frames, duration_nanoseconds: duration })
+    Ok(Written { size: canvas, frames: running.frames, duration_nanoseconds: duration })
 }
 
 /// Rounded up, so the picture written at each change is past it and shows what comes after it,

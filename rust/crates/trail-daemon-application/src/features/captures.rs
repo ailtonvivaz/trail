@@ -686,7 +686,7 @@ impl Captures {
                     capture_id: manifest.id.clone(),
                     video: video.clone(),
                     directory: status.directory.clone(),
-                    codec: options.codec,
+                    codec: options.video_codec(manifest),
                     rotate_by_held_orientation: manifest.device.platform == "ios" && manifest.device.kind == "physical",
                     // Drawn, and carried as a subtitle track, when the export asks for it.
                     captions: if options.captions { video.captions.clone().unwrap_or_default() } else { Vec::new() },

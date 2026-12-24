@@ -12,7 +12,7 @@ use trail_daemon_services::{DaemonCaptureExport, DaemonCaptureKind, PlainVideoEx
 use trail_runtime::ScreenVideoSegment;
 
 use crate::export_queue::{self, Cancellation};
-use crate::native::{check_media, plain, pooled};
+use crate::native::{plain, pooled};
 use crate::timeline_reading::VideoTimelineReading;
 
 /// Waits for an export turn and writes the movie.
@@ -40,7 +40,6 @@ fn write(export: PlainVideoExport, cancellation: &Cancellation) -> TrailResult<D
         return Err(TrailError::new(TrailErrorCode::InvalidArgument, "The video has no recorded frames to export.")
             .detail("captureId", export.capture_id.as_str()));
     };
-    check_media(export.codec, segments.iter().map(|segment| export.directory.join(&segment.file)))?;
     let canvas = canvas_size(&segments, &timeline, source_duration);
     let written = plain::write(&export, &segments, &timeline, canvas, source_duration, cancellation)?;
     let byte_count = crate::byte_count(&export.file);
@@ -55,8 +54,8 @@ fn write(export: PlainVideoExport, cancellation: &Cancellation) -> TrailResult<D
         capture_id: export.capture_id,
         kind: DaemonCaptureKind::Video,
         file: export.file,
-        width: canvas.0 as i64,
-        height: canvas.1 as i64,
+        width: written.size.0 as i64,
+        height: written.size.1 as i64,
         byte_count,
         codec: Some(export.codec),
         duration_nanoseconds: Some(written.duration_nanoseconds),

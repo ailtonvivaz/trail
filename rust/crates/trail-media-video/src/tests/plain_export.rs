@@ -1,6 +1,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+#[cfg(not(target_os = "macos"))]
+use trail_base::TrailErrorCode;
 use trail_daemon_services::{DaemonCaptureExport, DaemonCaptureVideo, DaemonVideoCodec};
 use trail_media_drawing::{CGSize, VideoCaption, VideoCaptionStrips};
 use trail_runtime::{
@@ -147,6 +149,49 @@ async fn a_video_with_recorded_sound_and_captions_finishes_its_export() {
     export(folder.path(), video, captions, "export.mp4").await;
 
     assert_eq!(test_support::track_kinds(&folder.path().join("export.mp4")), ["sbtl", "soun", "vide"]);
+}
+
+/// A phone's own HEVC, which this host neither decodes nor encodes, on a screen an odd number of
+/// pixels wide, which no encoder writes.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn a_video_this_host_cannot_decode_exports_as_it_was_recorded_and_no_other_way() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut video = recorded(folder.path(), &[0.0, 1.0], 2);
+    // The index names the codec; the pictures are never read.
+    let mut bytes = std::fs::read(folder.path().join("segment.mp4")).unwrap();
+    for (h264, hevc) in [(b"avc1", b"hvc1"), (b"avcC", b"hvcC")] {
+        while let Some(at) = bytes.windows(4).position(|name| name == h264) {
+            bytes[at..at + 4].copy_from_slice(hevc);
+        }
+    }
+    std::fs::write(folder.path().join("segment.mp4"), &bytes).unwrap();
+    video.segments[0].pixel_size = ScreenPixelSize::new(159, 320).unwrap();
+    let export = |codec, captions, name: &str| {
+        plain_exporter::export(PlainVideoExport {
+            capture_id: "01J0000000000000000000000A".to_owned(),
+            video: video.clone(),
+            directory: folder.path().to_path_buf(),
+            codec,
+            rotate_by_held_orientation: false,
+            captions,
+            time_map: None,
+            file: folder.path().join(name),
+            progress: Arc::new(|_| {}),
+        })
+    };
+
+    let copy = export(DaemonVideoCodec::Hevc, Vec::new(), "copy.mp4").await.unwrap();
+    assert_eq!((copy.width, copy.height, copy.frames, copy.codec), (159, 320, Some(2), Some(DaemonVideoCodec::Hevc)));
+    assert_eq!(std::fs::read(folder.path().join("copy.mp4")).unwrap(), bytes);
+
+    let said = vec![caption("OK", 0, 1_000_000_000)];
+    for (codec, captions) in [(DaemonVideoCodec::H264, Vec::new()), (DaemonVideoCodec::Hevc, said)] {
+        let refused = export(codec, captions, "other.mp4").await.unwrap_err();
+        assert_eq!(refused.code, TrailErrorCode::CapabilityUnavailable);
+        assert!(refused.message.contains("codec hevc"), "{}", refused.message);
+    }
+    assert!(!folder.path().join("other.mp4").exists());
 }
 
 /// Skipping a pause cuts the picture and the sound alike, and segments become one file.
