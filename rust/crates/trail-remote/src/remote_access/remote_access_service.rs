@@ -531,6 +531,7 @@ impl RemoteAccessService {
             self.clients.revoke(client_id).map_err(|error| RemoteAccessFailure::from(error).into_trail_error())?;
         if !revoked {
             return Err(TrailError::new(TrailErrorCode::TargetNotFound, "No paired device has that ID.")
+                .detail("reason", "not_listed")
                 .detail("clientId", client_id));
         }
         if let Some(listener) = &self.listener {

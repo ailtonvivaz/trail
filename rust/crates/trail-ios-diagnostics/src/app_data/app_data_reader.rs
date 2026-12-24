@@ -208,6 +208,7 @@ impl IosSimulatorAppDataReader {
             });
         }
         Err(TrailError::new(TrailErrorCode::TargetNotFound, "The requested App Data source is not recognized.")
+            .detail("reason", "not_listed")
             .detail("sourceId", source_id))
     }
 
@@ -278,6 +279,7 @@ impl IosSimulatorAppDataReader {
                     TrailErrorCode::TargetNotFound,
                     "The requested App Data source does not exist inside the application container.",
                 )
+                .detail("reason", "not_listed")
                 .detail("sourceId", source_id)
             })
     }

@@ -302,6 +302,7 @@ impl NetworkSharingService {
         let domain = NetworkSharingDomains::normalized(text).unwrap_or_else(|| text.to_owned());
         if !self.settings()?.domains.contains(&domain) {
             return Err(TrailError::new(TrailErrorCode::TargetNotFound, "That domain is not in the list.")
+                .detail("reason", "not_listed")
                 .detail("domain", text));
         }
         self.update(|settings| settings.domains.retain(|listed| *listed != domain))?;
@@ -316,6 +317,7 @@ impl NetworkSharingService {
     pub fn remove_device(&self, id: &str) -> TrailResult<NetworkSharingSnapshot> {
         if !self.settings()?.devices.iter().any(|device| device.id == id) {
             return Err(TrailError::new(TrailErrorCode::TargetNotFound, "No device in network sharing has that ID.")
+                .detail("reason", "not_listed")
                 .detail("deviceId", id));
         }
         self.update(|settings| settings.devices.retain(|device| device.id != id))?;

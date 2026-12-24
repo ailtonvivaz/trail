@@ -422,6 +422,7 @@ pub trait PlatformSetupProvider: Send + Sync {
     /// default, which answers `target_not_found`.
     async fn license_text(&self, id: &str) -> TrailResult<String> {
         Err(TrailError::new(TrailErrorCode::TargetNotFound, "This platform has no license with that id.")
+            .detail("reason", "not_listed")
             .detail("platform", self.platform().as_str())
             .detail("id", id))
     }

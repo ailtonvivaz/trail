@@ -695,6 +695,7 @@ impl DaemonNetworkTrafficController {
             .retryable(true)
             .detail("trafficId", traffic_id)),
             None => Err(TrailError::new(TrailErrorCode::TargetNotFound, "Network traffic was not found.")
+                .detail("reason", "not_listed")
                 .detail("trafficId", traffic_id)),
         }
     }

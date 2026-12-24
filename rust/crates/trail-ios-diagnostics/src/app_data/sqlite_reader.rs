@@ -116,6 +116,7 @@ impl IosSimulatorSqliteReader {
                 TrailErrorCode::TargetNotFound,
                 "The requested App Data table does not exist.",
             )
+            .detail("reason", "not_listed")
             .detail("table", requested));
         };
 

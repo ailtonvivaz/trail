@@ -147,6 +147,7 @@ impl AndroidAppDataCommandClient {
                 TrailErrorCode::TargetNotFound,
                 "The requested Android App Data source is unavailable.",
             )
+            .detail("reason", "not_listed")
             .detail("sourceId", relative_path));
         }
         Ok(result.standard_output)

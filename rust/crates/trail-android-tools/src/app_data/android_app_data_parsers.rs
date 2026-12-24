@@ -77,6 +77,7 @@ impl AndroidAppDataSourceReference {
                 TrailErrorCode::TargetNotFound,
                 "The requested Android App Data source is not provider-issued.",
             )
+            .detail("reason", "not_listed")
             .detail("sourceId", source_id)
         };
         match source_id {
