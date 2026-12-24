@@ -11,7 +11,7 @@ use trail_device::{
     ScreenGeometryChangeObserving, SystemSettingsChangeObserving,
 };
 use trail_ios_device_accessibility::{IosDeviceAccessibilityServiceRestarting, IosDeviceAccessibilityTreeConnection};
-use trail_ios_device_contracts::{IosDeviceLogsConnection, IosDeviceStateToolsConnection};
+use trail_ios_device_contracts::{IosDeviceCrashConnection, IosDeviceLogsConnection, IosDeviceStateToolsConnection};
 use trail_runtime::{
     DeviceFrameOutputConnection, DeviceSessionConnection, ElementObservationConnection, InputConnection,
     PerceptionOutputConnection, PlatformDeviceFrame, PlatformScreenshot, ScreenGeometry, ScreenOutputConnection,
@@ -38,6 +38,7 @@ impl Capabilities for IosDeviceSessionConnection {
             .offer::<dyn InputConnection>(|| self.clone())
             .offer::<dyn IosDeviceAccessibilityServiceRestarting>(|| self.clone())
             .offer::<dyn IosDeviceAccessibilityTreeConnection>(|| self.clone())
+            .offer::<dyn IosDeviceCrashConnection>(|| self.clone())
             .offer::<dyn IosDeviceLogsConnection>(|| self.clone())
             .offer::<dyn IosDeviceStateToolsConnection>(|| self.clone())
             .offer::<dyn PerceptionOutputConnection>(|| self.clone())

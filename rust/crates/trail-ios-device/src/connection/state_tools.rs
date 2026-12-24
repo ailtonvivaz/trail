@@ -1,12 +1,16 @@
-//! What the device tools borrow from the Session: the device's services, its logs, the touch and
-//! key paths, what a change can be restored to, and the accessibility service's restart.
+//! What the device tools borrow from the Session: the device's services, its logs, the signals the
+//! crash watch reads on, the touch and key paths, what a change can be restored to, and the
+//! accessibility service's restart.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
-use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult, capability_of};
-use trail_device::{DeviceRestoreEntry, DeviceRestoreKey, DeviceRestoring, PhysicalDeviceDiagnostic};
+use trail_base::{EventStream, OnDrop, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult, capability_of};
+use trail_device::{
+    ApplicationInventoryChangeObserving, DeviceLockChangeObserving, DeviceRestoreEntry, DeviceRestoreKey,
+    DeviceRestoring, PhysicalDeviceDiagnostic,
+};
 use trail_ios_device_accessibility::{
     IosDeviceAccessibilityRestartResult, IosDeviceAccessibilityServiceRestart, IosDeviceAccessibilityServiceRestarting,
     IosDeviceVoiceOverObservation,
@@ -14,11 +18,12 @@ use trail_ios_device_accessibility::{
 use trail_ios_device_contracts::{
     IosDeviceActivitySignal, IosDeviceCallKind, IosDeviceClipboardRestore, IosDeviceClipboardServices,
     IosDeviceConfigurationActions, IosDeviceConfigurationRestore, IosDeviceConfigurationServices,
-    IosDeviceConnectionInputFailure, IosDeviceFailureContainment, IosDeviceFailureContext, IosDeviceGeneration,
-    IosDeviceGenerationAttachments, IosDeviceInputFailure, IosDeviceLocationServices, IosDeviceLogServices,
-    IosDeviceLogsConnection, IosDevicePanelPoint, IosDevicePerformanceServices, IosDeviceRegionalServices,
-    IosDeviceRestoreKey, IosDeviceServiceFailure, IosDeviceServices, IosDeviceStateToolsConnection,
-    IosDeviceTouchContact, IosDeviceTouchPhase, IosDeviceVoiceOverRestore,
+    IosDeviceConnectionInputFailure, IosDeviceCrashConnection, IosDeviceExpectedExits, IosDeviceFailureContainment,
+    IosDeviceFailureContext, IosDeviceGeneration, IosDeviceGenerationAttachments, IosDeviceInputFailure,
+    IosDeviceLocationServices, IosDeviceLogServices, IosDeviceLogsConnection, IosDevicePanelPoint,
+    IosDevicePerformanceServices, IosDeviceProcessStartSignal, IosDeviceRegionalServices, IosDeviceRestoreKey,
+    IosDeviceServiceFailure, IosDeviceServices, IosDeviceStateToolsConnection, IosDeviceTouchContact,
+    IosDeviceTouchPhase, IosDeviceVoiceOverRestore, no_changes,
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
@@ -334,6 +339,41 @@ impl IosDeviceLogsConnection for IosDeviceSessionConnection {
 
     fn attachments(&self) -> Arc<IosDeviceGenerationAttachments> {
         self.attachments.clone()
+    }
+}
+
+#[async_trait]
+impl IosDeviceCrashConnection for IosDeviceSessionConnection {
+    fn device_services(&self) -> Result<Arc<dyn IosDeviceServices>, IosDeviceServiceFailure> {
+        self.shared_services()
+    }
+
+    fn expected_exits(&self) -> Arc<IosDeviceExpectedExits> {
+        self.expected_exits.clone()
+    }
+
+    fn process_starts(&self) -> Arc<IosDeviceProcessStartSignal> {
+        self.process_starts.clone()
+    }
+
+    fn application_process_changes(&self) -> EventStream<()> {
+        self.shared_reads.as_ref().map_or_else(no_changes, |reads| reads.application_process_changes())
+    }
+
+    fn selected_application_changes(&self) -> EventStream<()> {
+        self.session_binding.selection_changes()
+    }
+
+    async fn selected_application_id(&self) -> Option<String> {
+        self.session_binding.selected_application_id().await
+    }
+
+    async fn device_lock_changes(&self) -> TrailResult<EventStream<()>> {
+        DeviceLockChangeObserving::device_lock_changes(self).await
+    }
+
+    async fn application_inventory_changes(&self) -> TrailResult<EventStream<()>> {
+        ApplicationInventoryChangeObserving::application_inventory_changes(self).await
     }
 }
 

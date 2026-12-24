@@ -96,6 +96,7 @@ impl IosDeviceCrashWatcher {
         let by_trail = {
             let mut state = self.state();
             let by_trail = std::mem::take(&mut state.activity_since_last_read);
+            let started_at = state.baseline_read.then_some(at);
             let mut current = BTreeMap::new();
             let mut listed = HashSet::new();
             for process in &processes {
@@ -114,6 +115,7 @@ impl IosDeviceCrashWatcher {
                         .and_then(Self::process_name)
                         .unwrap_or_else(|| application.name.clone()),
                     opened_by_trail: by_trail,
+                    started_at,
                 });
                 current.insert(process.pid, tracked);
             }

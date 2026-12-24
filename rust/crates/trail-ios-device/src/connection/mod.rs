@@ -328,15 +328,6 @@ impl IosDeviceSessionConnection {
         self.info.transport
     }
 
-    /// Exits this connection asked for, read by the crash watcher.
-    pub fn expected_exits(&self) -> &Arc<IosDeviceExpectedExits> {
-        &self.expected_exits
-    }
-
-    pub fn process_starts(&self) -> &Arc<IosDeviceProcessStartSignal> {
-        &self.process_starts
-    }
-
     pub fn voice_over_reads_host_touch(&self) -> bool {
         self.voice_over_reads_host_touch
     }

@@ -105,6 +105,8 @@ pub(super) struct Tracked {
     pub(super) process_name: String,
     /// First seen in a re-reading that Trail's own action caused: watched before the others.
     pub(super) opened_by_trail: bool,
+    /// When the watch first saw it; `None` when it ran before the watch.
+    pub(super) started_at: Option<SystemTime>,
 }
 
 pub(super) struct Monitor {
@@ -352,6 +354,7 @@ impl IosDeviceCrashWatcher {
                 application_id: application.application_id,
                 process_name: start.executable.as_deref().and_then(Self::process_name).unwrap_or(application.name),
                 opened_by_trail: true,
+                started_at: Some(at),
             };
             if state.baseline_read {
                 self.events.send(Ok(Self::started(pid, &process, at)));
@@ -462,7 +465,7 @@ impl IosDeviceCrashWatcher {
         at: SystemTime,
         how: Option<&IosDeviceProcessTermination>,
     ) {
-        if self.expected_exits.covers(&process.application_id, at) {
+        if self.expected_exits.covers(&process.application_id, process.started_at, at) {
             return;
         }
         let source = CrashSource::new(
