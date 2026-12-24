@@ -16,7 +16,7 @@ use trail_runtime::{
     NormalizedPoint, PerceptionRole, ScreenGeometry, ScreenPoint, ScreenRect, TapHitTest, TapHitVerdict,
 };
 
-use super::{IosDeviceSessionConnection, LOG};
+use super::{IosDeviceSessionConnection, LOG, locked};
 
 /// The interface's point space as the device is held now.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -101,10 +101,11 @@ impl IosDeviceSessionConnection {
                 return Ok(None);
             }
         };
+        let last_root = locked(&self.tree_outline).root(application_id);
         let frame = remote_ax
             .with_reader(|reader| async move {
-                let root = reader.application_root(pid).await?;
-                Ok(reader.node(root, None, 0).await?.and_then(|element| element.node.frame))
+                let (_, element) = reader.application_element(pid, last_root).await?;
+                Ok(element.and_then(|element| element.node.frame))
             })
             .await;
         match frame {

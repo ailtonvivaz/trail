@@ -1,8 +1,9 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use super::remote_ax_fixture::RemoteAxFixture;
-use crate::testing::{FakeByteTransport, handshake_script};
+use crate::testing::{AxpResponseEncoder, FakeByteTransport, handshake_script};
 use crate::*;
 
 /// First recorded answer of the phone that `accepts`, as the wire bytes it sent.
@@ -96,6 +97,53 @@ async fn requests_are_serial() {
     );
     assert!(responses.0.is_ok() && responses.1.is_ok() && responses.2.is_ok() && responses.3.is_ok());
     client.close().await;
+}
+
+/// A phone that answers the first `answered` requests, each with its number.
+fn numbering(answered: u32) -> Arc<FakeByteTransport> {
+    let received = AtomicU32::new(0);
+    FakeByteTransport::new(move |message| {
+        if let Some(reply) = handshake_script(message) {
+            return reply;
+        }
+        if message.selector().as_deref() != Some("processDataFromHost:") {
+            return Vec::new();
+        }
+        let number = received.fetch_add(1, Ordering::SeqCst);
+        if number >= answered {
+            return Vec::new();
+        }
+        let kind = AxpRequestType::Attributes.raw_value();
+        vec![AxpResponseEncoder::wire(300 + number, kind, 0, None, &KeyedArchiveValue::Integer(number.into()))]
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn requests_sent_together_are_answered_in_their_order_without_waiting_for_each_other() {
+    let transport = numbering(3);
+    let client = open(transport.clone(), DEFAULT).await;
+    let step = Duration::from_secs(2);
+    transport.answer_in_steps(step);
+    let started = tokio::time::Instant::now();
+    let mut answers = client.request_all(vec![attributes_request(); 3]);
+    for number in 0..3 {
+        let answer = answers.next().await.unwrap().unwrap();
+        assert_eq!((answer.result, started.elapsed()), (KeyedArchiveValue::Integer(number), step));
+    }
+    assert_eq!(answers.next().await, Ok(None));
+    client.close().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_does_not_come_ends_the_requests_sent_together_and_the_client() {
+    let transport = numbering(1);
+    let client = open(transport.clone(), DEFAULT).await;
+    let mut answers = client.request_all(vec![attributes_request(); 3]);
+    assert_eq!(answers.next().await.unwrap().unwrap().result, KeyedArchiveValue::Integer(0));
+    let request_type = AxpRequestType::Attributes.raw_value();
+    assert_eq!(answers.next().await, Err(RemoteAxError::Timeout { request_type }));
+    assert_eq!(answers.next().await, Ok(None));
+    assert!(!client.is_usable() && transport.is_closed());
 }
 
 #[tokio::test]

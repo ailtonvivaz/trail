@@ -42,6 +42,11 @@ impl IosDeviceTreeOutline {
         Self { application_id: application_id.to_owned(), elements }
     }
 
+    /// The application's own element.
+    pub fn root(&self, application_id: &str) -> Option<AxpTranslationObject> {
+        self.elements.first().filter(|_| self.application_id == application_id).map(|(root, _)| *root)
+    }
+
     /// The elements from the application's own down to `object`; empty when the tree had no such
     /// element.
     pub fn path_to(&self, object: AxpTranslationObject, application_id: &str) -> Vec<AxpTranslationObject> {
@@ -61,9 +66,9 @@ impl IosDeviceTreeOutline {
 #[async_trait]
 impl PerceptionOutputConnection for IosDeviceSessionConnection {
     async fn capture_perception(&self, request: &PerceptionRequest) -> TrailResult<PlatformPerceptionObservation> {
-        let walk = self.read_application_tree(&request.application_id).await?;
-        let geometry = self.tree_geometry(walk.nodes.first().and_then(|root| root.frame)).await?;
-        if let Some((overlay, owner)) = self.read_system_overlay(&walk, geometry.viewport_in_screen_points).await? {
+        let reading = self.read_application(&request.application_id, IosDeviceAxWalkLimits::default(), true).await?;
+        let geometry = self.tree_geometry(reading.walk.nodes.first().and_then(|root| root.frame)).await?;
+        if let Some((overlay, owner)) = self.read_system_overlay(&reading, geometry.viewport_in_screen_points).await? {
             return IosDeviceAccessibilityPerceptionMapper::observation(
                 &overlay,
                 &request.application_id,
@@ -71,7 +76,7 @@ impl PerceptionOutputConnection for IosDeviceSessionConnection {
                 owner,
             );
         }
-        IosDeviceAccessibilityPerceptionMapper::observation(&walk, &request.application_id, geometry, None)
+        IosDeviceAccessibilityPerceptionMapper::observation(&reading.walk, &request.application_id, geometry, None)
     }
 }
 
@@ -91,6 +96,22 @@ fn center(frame: &IosDeviceAxFrame) -> (f64, f64) {
     (frame.x + frame.width / 2.0, frame.y + frame.height / 2.0)
 }
 
+type Point = (f64, f64);
+
+/// An application's tree, and what a hit test answered at some points of its screen in the same go.
+pub(super) struct IosDeviceApplicationReading {
+    pub walk: IosDeviceAxWalk,
+    hits: Vec<(Point, Option<AxpTranslationObject>)>,
+}
+
+/// Points spread over the application's screen.
+fn grid(area: &IosDeviceAxFrame) -> Vec<Point> {
+    [0.25, 0.75]
+        .into_iter()
+        .flat_map(|row| [0.2, 0.5, 0.8].map(|column| (area.x + area.width * column, area.y + area.height * row)))
+        .collect()
+}
+
 /// Where to hit test for something drawn over the application: its middle, its web views, and a
 /// grid over what its own elements leave uncovered.
 fn overlay_probes(walk: &IosDeviceAxWalk, area: &IosDeviceAxFrame, web_frames: &[IosDeviceAxFrame]) -> Vec<(f64, f64)> {
@@ -103,14 +124,9 @@ fn overlay_probes(walk: &IosDeviceAxWalk, area: &IosDeviceAxFrame, web_frames: &
         .collect();
     let mut probes = vec![center(area)];
     probes.extend(web_frames.iter().take(8).map(center));
-    for row in [0.25, 0.75] {
-        for column in [0.2, 0.5, 0.8] {
-            let (x, y) = (area.x + area.width * column, area.y + area.height * row);
-            if !native.iter().any(|frame| contains(frame, x, y)) {
-                probes.push((x, y));
-            }
-        }
-    }
+    probes.extend(grid(area).into_iter().filter(|(x, y)| !native.iter().any(|frame| contains(frame, *x, *y))));
+    let mut seen = HashSet::new();
+    probes.retain(|(x, y)| seen.insert((x.to_bits(), y.to_bits())));
     probes
 }
 
@@ -119,9 +135,10 @@ impl IosDeviceSessionConnection {
     /// `walk` stands (no root, or SpringBoard drew nothing readable).
     async fn read_system_overlay(
         &self,
-        walk: &IosDeviceAxWalk,
+        reading: &IosDeviceApplicationReading,
         viewport: ScreenRect,
     ) -> TrailResult<Option<(IosDeviceAxWalk, Option<&'static str>)>> {
+        let walk = &reading.walk;
         let Some(app_root) = walk.nodes.first() else { return Ok(None) };
         let app_pids: HashSet<i64> = walk
             .nodes
@@ -149,17 +166,20 @@ impl IosDeviceSessionConnection {
         let mut result = walk.clone();
         let mut seen: HashSet<AxpTranslationObject> = walk.nodes.iter().map(|node| node.object).collect();
         let mut surfaces: Option<HashMap<i64, IosDeviceForeignAccessibilitySurface>> = None;
-        let mut tested: Vec<(f64, f64)> = Vec::new();
-        for (index, point) in overlay_probes(walk, &area, &web_frames).into_iter().enumerate() {
-            if tested.contains(&point) {
-                continue;
-            }
-            tested.push(point);
-            let (x, y) = point;
-            let object = remote_ax
-                .with_reader(|reader| async move { reader.hit_object(x, y).await })
-                .await
-                .map_err(|error| self.accessibility_error(error))?;
+        let probes = overlay_probes(walk, &area, &web_frames);
+        let known = |point: &Point| reading.hits.iter().find(|(asked, _)| asked == point);
+        let unknown: Vec<_> = probes.iter().copied().filter(|point| known(point).is_none()).collect();
+        let points = &unknown;
+        let answers = remote_ax
+            .with_reader(|reader| async move { reader.hit_objects(points).await })
+            .await
+            .map_err(|error| self.accessibility_error(error))?;
+        let mut answers = answers.into_iter();
+        for (index, (x, y)) in probes.into_iter().enumerate() {
+            let object = match known(&(x, y)) {
+                Some((_, object)) => *object,
+                None => answers.next().flatten(),
+            };
             let Some(object) = object.filter(|object| object.pid != app_root.object.pid) else { continue };
             if !seen.insert(object) {
                 continue;
@@ -253,27 +273,28 @@ impl IosDeviceSessionConnection {
     }
 
     pub(super) async fn read_application_tree(&self, application_id: &str) -> TrailResult<IosDeviceAxWalk> {
-        self.read_application_tree_within(application_id, IosDeviceAxWalkLimits::default()).await
+        Ok(self.read_application(application_id, IosDeviceAxWalkLimits::default(), false).await?.walk)
     }
 
-    pub(super) async fn read_application_tree_within(
+    /// `probing` also hit tests the application's screen, for something drawn over it.
+    pub(super) async fn read_application(
         &self,
         application_id: &str,
         limits: IosDeviceAxWalkLimits,
-    ) -> TrailResult<IosDeviceAxWalk> {
+        probing: bool,
+    ) -> TrailResult<IosDeviceApplicationReading> {
         let (remote_ax, process_lookup) = self.require_readable_accessibility().await?;
         let pid = i64::from(self.resolve_pid(application_id, &process_lookup).await?);
-        let walk = remote_ax
-            .with_reader(|reader| walk_application(reader, pid, application_id.to_owned(), limits))
-            .await
-            .map_err(|error| self.accessibility_error(error));
-        match &walk {
-            Ok(walk) => *locked(&self.tree_outline) = IosDeviceTreeOutline::new(application_id, walk),
+        let last_root = locked(&self.tree_outline).root(application_id);
+        let application = |reader| walk_application(reader, pid, application_id.to_owned(), last_root, limits, probing);
+        let reading = remote_ax.with_reader(application).await.map_err(|error| self.accessibility_error(error));
+        match &reading {
+            Ok(reading) => *locked(&self.tree_outline) = IosDeviceTreeOutline::new(application_id, &reading.walk),
             // The process the kept pid named is gone: read the list again next time.
             Err(error) if error.code == TrailErrorCode::ApplicationNotRunning => process_lookup.forget(application_id),
             Err(_) => {}
         }
-        walk
+        reading
     }
 
     pub(super) async fn resolve_pid(
@@ -302,9 +323,11 @@ async fn walk_application(
     reader: IosDeviceAccessibilityReader,
     pid: i64,
     application_id: String,
+    last_root: Option<AxpTranslationObject>,
     limits: IosDeviceAxWalkLimits,
-) -> Result<IosDeviceAxWalk, IosDeviceAxError> {
-    let root = match reader.application_root(pid).await {
+    probing: bool,
+) -> Result<IosDeviceApplicationReading, IosDeviceAxError> {
+    let (root, root_node) = match reader.application_element(pid, last_root).await {
         Err(IosDeviceAxError::Read(IosDeviceAxReadError::NoApplicationObject { .. })) => {
             return Err(application_not_running(&application_id).into());
         }
@@ -312,7 +335,6 @@ async fn walk_application(
     };
     // A background app answers its root with no `isVisible` and no children: that is "not in
     // front".
-    let root_node = reader.node(root, None, 0).await?;
     let Some(root_node) = root_node.filter(|read| read.node.is_visible && read.node.child_count > 0) else {
         return Err(TrailError::new(
             TrailErrorCode::ApplicationNotForeground,
@@ -322,7 +344,10 @@ async fn walk_application(
         .detail("applicationId", application_id)
         .into());
     };
-    reader.walk(root, &HashSet::from([pid]), limits, Some(root_node)).await
+    let area = root_node.node.frame.filter(|frame| probing && frame.width > 0.0 && frame.height > 0.0);
+    let points = area.map_or_else(Vec::new, |area| [vec![center(&area)], grid(&area)].concat());
+    let (walk, hits) = reader.walk_and_hit(root, &HashSet::from([pid]), limits, Some(root_node), &points).await?;
+    Ok(IosDeviceApplicationReading { walk, hits: points.into_iter().zip(hits).collect() })
 }
 
 /// Web content answers no walk: it is read by hit testing down the web view.

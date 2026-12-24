@@ -2,18 +2,22 @@
 //! archived `AXPTranslatorRequest`s sent by `processDataFromHost:` and the phone's answers (and
 //! unrequested pushes) coming back by `processDataFromRemoteDevice:`.
 //!
-//! Requests are serial: answers have no id, they are matched by request type. `treeDump` pushes and
-//! notifications are only a "something changed" signal (their content is wrong).
+//! The phone answers one request at a time, in the order they arrive. Answers have no id: they are
+//! matched by that order and by type, and a batch counts only once all of its answers came.
+//! `treeDump` pushes and notifications are only a "something changed" signal (their content is
+//! wrong).
 //!
 //! Logging never carries labels, values or identifiers: only counts, types and times.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use thiserror::Error;
 use tokio::sync::oneshot;
 use trail_base::{
-    Buffering, EventSender, EventStream, OnDrop, OwnedTask, ThrowingEventStream, event_stream, run_to_completion,
+    Buffering, EventSender, EventStream, OnDrop, OwnedTask, ThrowingEventSender, ThrowingEventStream, event_stream,
+    throwing_event_stream,
 };
 use trail_ios_device_contracts::{IosDeviceByteTransport, IosDeviceByteTransportFailure};
 use trail_logging::{Area, LogValue, Logger};
@@ -43,6 +47,15 @@ pub enum RemoteAxError {
 
 type Waiter<T> = oneshot::Sender<Result<T, RemoteAxError>>;
 
+/// A request whose answer has not arrived.
+struct Pending {
+    request_type: i64,
+    waiter: Waiter<AxpTranslatorResponse>,
+}
+
+/// The type of a request and where its answer comes.
+type Waiting = (i64, oneshot::Receiver<Result<AxpTranslatorResponse, RemoteAxError>>);
+
 #[derive(Default)]
 struct State {
     next_message_id: u32,
@@ -50,16 +63,15 @@ struct State {
     poisoned: bool,
     device_api_version: Option<i64>,
     reply_waiter: Option<(u32, Waiter<KeyedArchiveValue>)>,
-    /// Token, request type and waiter of the request in flight.
-    pending: Option<(u64, i64, Waiter<AxpTranslatorResponse>)>,
-    next_token: u64,
+    /// The requests in flight, the first one sent in front.
+    pending: VecDeque<Pending>,
 }
 
 struct Shared {
     transport: Arc<dyn IosDeviceByteTransport>,
     request_timeout: Duration,
     state: Mutex<State>,
-    /// Serializes requests, first come first served.
+    /// Serializes batches of requests, first come first served.
     gate: tokio::sync::Mutex<()>,
     pushes: EventSender<()>,
     reader: Mutex<Option<OwnedTask<()>>>,
@@ -132,8 +144,20 @@ impl RemoteAxClient {
     /// is not on screen, nor for type 11 (not in the API). A caller that goes away does not abandon
     /// the exchange: the answer is still consumed before the next request goes out.
     pub async fn request(&self, request: AxpTranslatorRequest) -> Result<AxpTranslatorResponse, RemoteAxError> {
+        self.request_all(vec![request]).next().await?.ok_or_else(|| RemoteAxError::Closed("closed".into()))
+    }
+
+    /// `request` for several sent together: their answers in the order asked, up to the first
+    /// failure. An app busy with its interface answers between two steps of it, and then answers
+    /// everything that waits: one at a time, each request waits for the next step.
+    pub fn request_all(
+        &self,
+        requests: Vec<AxpTranslatorRequest>,
+    ) -> ThrowingEventStream<AxpTranslatorResponse, RemoteAxError> {
+        let (answers, stream) = throwing_event_stream(Buffering::Unbounded);
         let shared = self.shared.clone();
-        run_to_completion(async move { shared.request(request).await }).await
+        tokio::spawn(async move { shared.request_all(requests, answers).await });
+        stream
     }
 
     /// Tells the phone this client is gone (`clientNeedsAccessibility: NO`) and closes. Idempotent.
@@ -185,45 +209,84 @@ async fn read(shared: Weak<Shared>, incoming: Option<ThrowingEventStream<Vec<u8>
 }
 
 impl Shared {
-    async fn request(&self, request: AxpTranslatorRequest) -> Result<AxpTranslatorResponse, RemoteAxError> {
+    async fn request_all(
+        &self,
+        requests: Vec<AxpTranslatorRequest>,
+        answers: ThrowingEventSender<AxpTranslatorResponse, RemoteAxError>,
+    ) {
         let _gate = self.gate.lock().await;
-        let request_type = request.request_type.raw_value();
-        let (token, mut answer) = {
-            let mut state = locked(&self.state);
-            if let Some(reason) = &state.closed_reason {
-                return Err(RemoteAxError::Closed(reason.clone()));
-            }
-            if state.poisoned {
-                return Err(RemoteAxError::Poisoned);
-            }
-            let token = state.next_token;
-            state.next_token += 1;
-            let (sender, receiver) = oneshot::channel();
-            state.pending = Some((token, request_type, sender));
-            (token, receiver)
-        };
         let started = Instant::now();
-        let exchange = async {
-            if let Err(error) = self.send(AxpCodec::encode_host_payload(&request)).await {
-                self.fail_pending(token, error);
+        let outcome = match self.register(&requests) {
+            Ok(waiting) => {
+                let outcome = self.exchange(&requests, waiting, &answers).await;
+                if outcome.is_err() {
+                    // What is still on its way could be taken for the answer of a later request.
+                    self.poison();
+                    self.close(false).await;
+                }
+                outcome
             }
-            (&mut answer).await
+            Err(refused) => Err(refused),
         };
-        let outcome = match tokio::time::timeout(self.request_timeout, exchange).await {
-            Ok(received) => received.unwrap_or_else(|_| Err(RemoteAxError::Closed("closed".into()))),
-            Err(_) if self.expire(token) => {
-                self.close(false).await;
-                Err(RemoteAxError::Timeout { request_type })
-            }
-            // Answered while the timer fired.
-            Err(_) => answer.try_recv().unwrap_or(Err(RemoteAxError::Timeout { request_type })),
-        };
-        let message = if outcome.is_ok() { "remote AX request answered" } else { "remote AX request failed" };
+        let message = if outcome.is_ok() { "remote AX requests answered" } else { "remote AX requests failed" };
         LOG.debug(
             message,
-            &[("type", LogValue::public(request_type)), ("ms", LogValue::public(started.elapsed().as_millis()))],
+            &[
+                ("type", LogValue::public(requests.first().map_or(0, |request| request.request_type.raw_value()))),
+                ("count", LogValue::public(requests.len())),
+                ("ms", LogValue::public(started.elapsed().as_millis())),
+            ],
         );
-        outcome
+        match outcome {
+            Ok(()) => answers.finish(),
+            Err(error) => answers.fail(error),
+        }
+    }
+
+    /// The waiters of the requests, before they go out: every answer finds its own.
+    fn register(&self, requests: &[AxpTranslatorRequest]) -> Result<Vec<Waiting>, RemoteAxError> {
+        let mut state = locked(&self.state);
+        if let Some(reason) = &state.closed_reason {
+            return Err(RemoteAxError::Closed(reason.clone()));
+        }
+        if state.poisoned {
+            return Err(RemoteAxError::Poisoned);
+        }
+        let register = |request: &AxpTranslatorRequest| {
+            let request_type = request.request_type.raw_value();
+            let (waiter, answer) = oneshot::channel();
+            state.pending.push_back(Pending { request_type, waiter });
+            (request_type, answer)
+        };
+        Ok(requests.iter().map(register).collect())
+    }
+
+    async fn exchange(
+        &self,
+        requests: &[AxpTranslatorRequest],
+        waiting: Vec<Waiting>,
+        answers: &ThrowingEventSender<AxpTranslatorResponse, RemoteAxError>,
+    ) -> Result<(), RemoteAxError> {
+        let first = requests.first().map_or(0, |request| request.request_type.raw_value());
+        let sending = async {
+            for request in requests {
+                self.send(AxpCodec::encode_host_payload(request)).await?;
+            }
+            Ok(())
+        };
+        tokio::time::timeout(self.request_timeout, sending)
+            .await
+            .unwrap_or(Err(RemoteAxError::Timeout { request_type: first }))?;
+        for (request_type, mut answer) in waiting {
+            let received = match tokio::time::timeout(self.request_timeout, &mut answer).await {
+                Ok(received) => received.unwrap_or_else(|_| Err(RemoteAxError::Closed("closed".into()))),
+                // Answered while the timer fired, or not at all.
+                Err(_) => answer.try_recv().unwrap_or(Err(RemoteAxError::Timeout { request_type })),
+            };
+            // A caller that went away does not end the exchange: the answers still come.
+            answers.send(received?);
+        }
+        Ok(())
     }
 
     async fn handshake(&self, timeout: Duration) -> Result<(), RemoteAxError> {
@@ -355,43 +418,24 @@ impl Shared {
         }
         let waiting = {
             let mut state = locked(&self.state);
-            if state.pending.as_ref().is_some_and(|(_, kind, _)| *kind == response.request_type) {
-                state.pending.take()
+            if state.pending.front().is_some_and(|pending| pending.request_type == response.request_type) {
+                state.pending.pop_front()
             } else {
                 None
             }
         };
-        if let Some((_, _, waiter)) = waiting
+        if let Some(Pending { waiter, .. }) = waiting
             && waiter.send(Ok(response)).is_err()
         {
             LOG.debug("remote AX answer arrived after its waiter left", &[]);
         }
     }
 
-    /// Poisons the client when `token` is still unanswered.
-    fn expire(&self, token: u64) -> bool {
+    /// No request goes out any more.
+    fn poison(&self) {
         let mut state = locked(&self.state);
-        if state.pending.as_ref().is_none_or(|(pending, _, _)| *pending != token) {
-            return false;
-        }
-        state.pending = None;
         state.poisoned = true;
-        true
-    }
-
-    fn fail_pending(&self, token: u64, error: RemoteAxError) {
-        let waiting = {
-            let mut state = locked(&self.state);
-            if state.pending.as_ref().is_some_and(|(pending, _, _)| *pending == token) {
-                state.pending.take()
-            } else {
-                None
-            }
-        };
-        if let Some((_, _, waiter)) = waiting {
-            // The waiter is this same request; a gone receiver has nobody to tell.
-            let _ = waiter.send(Err(error));
-        }
+        state.pending.clear();
     }
 
     fn fail_reply_waiter(&self, error: RemoteAxError) {
@@ -403,8 +447,8 @@ impl Shared {
     }
 
     fn fail_all(&self, error: RemoteAxError) {
-        let pending = locked(&self.state).pending.take();
-        if let Some((_, _, waiter)) = pending {
+        let pending = std::mem::take(&mut locked(&self.state).pending);
+        for Pending { waiter, .. } in pending {
             // A request that stopped waiting has nobody to tell.
             let _ = waiter.send(Err(error.clone()));
         }

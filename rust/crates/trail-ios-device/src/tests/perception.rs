@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use trail_ios_device_accessibility::testing::FakeRemoteAxElement;
 use trail_ios_device_contracts::IosDeviceForegroundProcess;
@@ -62,5 +63,35 @@ async fn every_line_of_a_web_page_is_read() {
 
     let read: BTreeSet<_> = screen.nodes.iter().filter_map(|node| node.label.as_deref()).collect();
     assert_eq!(read, PAGE.iter().map(|(text, ..)| *text).collect());
+    phone.connection.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_screen_known_from_before_takes_an_app_two_steps_to_answer() {
+    let fields: Vec<u64> = (10..30).collect();
+    let phone = FakePhone::new(fields.clone());
+    for (row, id) in (0..).zip(fields) {
+        phone.ax.add(
+            id,
+            FakeRemoteAxElement {
+                label: format!("Field {id}"),
+                frame: Some((16.0, 60.0 + 40.0 * f64::from(row), 300.0, 30.0)),
+                automation_type: IosAutomationElementType::TextField.raw_value(),
+                ..FakeRemoteAxElement::default()
+            },
+        );
+    }
+    let request = PerceptionRequest::new(APP).unwrap();
+    let before = phone.connection.capture_perception(&request).await.unwrap();
+
+    // The app opens its keyboard: it answers what waits between two steps of the animation.
+    let step = Duration::from_secs(2);
+    for transport in phone.ax.transports() {
+        transport.answer_in_steps(step);
+    }
+    let started = tokio::time::Instant::now();
+    let screen = phone.connection.capture_perception(&request).await.unwrap();
+
+    assert_eq!((screen.nodes == before.nodes, started.elapsed()), (true, step * 2));
     phone.connection.shutdown().await;
 }

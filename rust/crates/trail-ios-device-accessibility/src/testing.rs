@@ -29,6 +29,9 @@ struct TransportState {
     decoder: DtxStreamDecoder,
     written: Vec<DtxMessage>,
     closed: bool,
+    step: Option<Duration>,
+    /// What goes out at the next step.
+    held: Vec<Vec<u8>>,
 }
 
 /// A scripted byte channel: every DTX message the client writes goes to the script, whose returned
@@ -36,19 +39,20 @@ struct TransportState {
 pub struct FakeByteTransport {
     incoming: Mutex<Option<ThrowingEventStream<Vec<u8>, IosDeviceByteTransportFailure>>>,
     sender: ThrowingEventSender<Vec<u8>, IosDeviceByteTransportFailure>,
-    state: Mutex<TransportState>,
+    state: Arc<Mutex<TransportState>>,
     script: ByteScript,
 }
 
 impl FakeByteTransport {
     pub fn new(script: impl Fn(&DtxMessage) -> Vec<Vec<u8>> + Send + Sync + 'static) -> Arc<Self> {
         let (sender, stream) = throwing_event_stream(Buffering::Unbounded);
-        Arc::new(Self {
-            incoming: Mutex::new(Some(stream)),
-            sender,
-            state: Mutex::new(TransportState::default()),
-            script: Box::new(script),
-        })
+        Arc::new(Self { incoming: Mutex::new(Some(stream)), sender, state: Arc::default(), script: Box::new(script) })
+    }
+
+    /// Answers the way a busy app does: the first request waits for `step`, and what is asked
+    /// meanwhile is answered along with it.
+    pub fn answer_in_steps(&self, step: Duration) {
+        locked(&self.state).step = Some(step);
     }
 
     /// A phone that never answers.
@@ -90,10 +94,24 @@ impl IosDeviceByteTransport for FakeByteTransport {
             state.written.extend(decoded.iter().cloned());
             decoded
         };
-        for message in &messages {
-            for block in (self.script)(message) {
-                self.sender.send(block);
+        let answers: Vec<_> = messages.iter().flat_map(|message| (self.script)(message)).collect();
+        let mut state = locked(&self.state);
+        let Some(step) = state.step.filter(|_| !answers.is_empty()) else {
+            for answer in answers {
+                self.sender.send(answer);
             }
+            return Ok(());
+        };
+        let begins_a_step = state.held.is_empty();
+        state.held.extend(answers);
+        if begins_a_step {
+            let (state, sender) = (self.state.clone(), self.sender.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(step).await;
+                for answer in std::mem::take(&mut locked(&state).held) {
+                    sender.send(answer);
+                }
+            });
         }
         Ok(())
     }

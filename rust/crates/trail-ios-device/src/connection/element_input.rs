@@ -6,8 +6,8 @@ use std::time::Duration;
 use trail_base::{TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
 use trail_ios_device_accessibility::{
     AxpAttribute, AxpRequestType, AxpTranslationObject, AxpTranslatorRequest, IosDeviceAccessibilityReader,
-    IosDeviceAxError, IosDeviceAxNode, IosDeviceAxWalk, IosDeviceAxWalkLimits, IosDeviceVoiceOverObservation,
-    KeyedArchiveEntry, KeyedArchiveValue,
+    IosDeviceAxElement, IosDeviceAxError, IosDeviceAxNode, IosDeviceAxWalk, IosDeviceAxWalkLimits,
+    IosDeviceVoiceOverObservation, KeyedArchiveEntry, KeyedArchiveValue,
 };
 use trail_ios_shared::{IosAccessibilityTextFocus, IosFieldEditor, IosFocusMiss};
 use trail_logging::{Area, LogValue, Logger};
@@ -237,7 +237,7 @@ impl IosDeviceSessionConnection {
                 FieldPath::NotFocused | FieldPath::Unknown => {
                     let time_budget = IosAccessibilityTextFocus::DEADLINE.saturating_sub(waited());
                     let limits = IosDeviceAxWalkLimits { time_budget, ..IosDeviceAxWalkLimits::default() };
-                    Some(self.read_application_tree_within(application_id, limits).await?)
+                    Some(self.read_application(application_id, limits, false).await?.walk)
                 }
             };
             match walk.as_ref().map(|walk| IosDeviceElementReading::focused_editor(editor, walk)) {
@@ -292,23 +292,25 @@ async fn read_field_path(
     reader: IosDeviceAccessibilityReader,
     path: Vec<AxpTranslationObject>,
 ) -> Result<FieldPath, IosDeviceAxError> {
-    let Some((field, holders)) = path.split_last() else { return Ok(FieldPath::Unknown) };
-    let depth = holders.len();
-    let Some(field) = reader.node(*field, depth.checked_sub(1), depth).await? else { return Ok(FieldPath::Unknown) };
+    let read: Option<Vec<_>> = reader.nodes(&path).await?.into_iter().collect();
+    let Some(read) = read else { return Ok(FieldPath::Unknown) };
+    let (Some(application), Some(field)) = (read.first(), read.last()) else { return Ok(FieldPath::Unknown) };
     if !IosAccessibilityTextFocus::is_editing(Some(field.node.traits)) {
         return Ok(if field.node.is_focused { FieldPath::Unknown } else { FieldPath::NotFocused });
     }
-    let mut nodes = Vec::with_capacity(path.len());
-    for ((depth, holder), held) in holders.iter().enumerate().zip(&path[1..]) {
-        let read = reader.node(*holder, depth.checked_sub(1), depth).await?;
-        // An application that is no longer in front answers as not visible.
-        let Some(read) = read.filter(|read| read.children.contains(held) && (depth > 0 || read.node.is_visible)) else {
-            return Ok(FieldPath::Unknown);
-        };
-        nodes.push(read.node);
+    let still_held = read.iter().zip(&path[1..]).all(|(holder, held)| holder.children.contains(held));
+    // An application that is no longer in front answers as not visible.
+    if !still_held || !application.node.is_visible {
+        return Ok(FieldPath::Unknown);
     }
-    nodes.push(field.node);
-    Ok(FieldPath::Edited(IosDeviceAxWalk { nodes, truncation: None, requests: path.len() }))
+    let requests = read.len();
+    let in_place = |(depth, element): (usize, IosDeviceAxElement)| IosDeviceAxNode {
+        parent_index: depth.checked_sub(1),
+        depth,
+        ..element.node
+    };
+    let nodes = read.into_iter().enumerate().map(in_place).collect();
+    Ok(FieldPath::Edited(IosDeviceAxWalk { nodes, truncation: None, requests }))
 }
 
 async fn replace_field_value(
