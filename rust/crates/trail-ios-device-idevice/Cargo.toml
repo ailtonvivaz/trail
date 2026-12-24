@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 trail-base.workspace = true
 trail-device.workspace = true
 trail-ios-device-contracts.workspace = true

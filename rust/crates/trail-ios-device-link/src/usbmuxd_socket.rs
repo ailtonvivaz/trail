@@ -31,6 +31,12 @@ impl UsbMuxdSocket {
         Ok(Self { stream })
     }
 
+    /// False when nobody listens at `path`: no socket, or one a finished usbmuxd left.
+    pub fn is_served(path: &str) -> bool {
+        !UnixStream::connect(path)
+            .is_err_and(|error| matches!(error.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused))
+    }
+
     pub fn send(&self, data: &[u8]) -> TrailResult<()> {
         (&self.stream).write_all(data).map_err(|_| unavailable("The usbmuxd connection closed while writing."))
     }

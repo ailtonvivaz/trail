@@ -448,6 +448,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cms"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b77c319abfd5219629c45c34c89ba945ed3c5e49fcde9d16b6c3885f118a730"
+dependencies = [
+ "const-oid",
+ "der",
+ "spki",
+ "x509-cert",
+]
+
+[[package]]
 name = "compression-codecs"
 version = "0.4.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5373,6 +5385,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "block2",
+ "cms",
  "futures-util",
  "hmac",
  "libc",
@@ -6297,6 +6310,7 @@ dependencies = [
  "plist",
  "proc-macro2",
  "quote",
+ "rand_core 0.6.4",
  "regex",
  "regex-automata",
  "reqwest",
@@ -6308,9 +6322,11 @@ dependencies = [
  "serde_core",
  "serde_json",
  "sha2",
+ "signature",
  "simd-adler32",
  "slab",
  "smallvec",
+ "spin",
  "spki",
  "stable_deref_trait",
  "subtle",
@@ -6333,6 +6349,7 @@ dependencies = [
  "windows",
  "windows-core",
  "windows-sys 0.61.2",
+ "x509-cert",
  "yoke",
  "zerofrom",
  "zeroize",

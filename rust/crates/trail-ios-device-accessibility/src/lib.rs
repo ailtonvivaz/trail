@@ -3,7 +3,7 @@
 //! around it, the reader and its mapping to Trail's perception, the coordinate spaces, VoiceOver's
 //! state and speech, the restart of the phone's accessibility daemon and the process lookup.
 
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 mod axp_messages;
 mod binary_plist;

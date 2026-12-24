@@ -768,6 +768,7 @@ async fn receive_loop(udp: UdpSocketHandle, mut state: ReceiveState, sink: Strea
 
 /// The host's uptime clock in nanoseconds: `mach_absolute_time` converted, not counting sleep. The same clock
 /// Swift stamps audio with (`ScreenAudioHostTime`).
+#[cfg(target_vendor = "apple")]
 fn host_uptime_nanoseconds() -> u64 {
     // `CLOCK_UPTIME_RAW` in <time.h> (`clockid_t` is a C enum).
     const CLOCK_UPTIME_RAW: u32 = 8;
@@ -775,6 +776,25 @@ fn host_uptime_nanoseconds() -> u64 {
         fn clock_gettime_nsec_np(clock_id: u32) -> u64;
     }
     unsafe { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
+}
+
+/// The host's uptime clock in nanoseconds: `CLOCK_MONOTONIC`, which does not count sleep. The same clock
+/// the recordings use off Apple's systems.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+fn host_uptime_nanoseconds() -> u64 {
+    const CLOCK_MONOTONIC: i32 = 1;
+    #[repr(C)]
+    struct TimeSpec {
+        seconds: i64,
+        nanoseconds: i64,
+    }
+    unsafe extern "C" {
+        fn clock_gettime(clock: i32, time: *mut TimeSpec) -> i32;
+    }
+    let mut time = TimeSpec { seconds: 0, nanoseconds: 0 };
+    // The clock always exists and the pointer is a live local.
+    unsafe { clock_gettime(CLOCK_MONOTONIC, &mut time) };
+    (time.seconds as u64) * 1_000_000_000 + time.nanoseconds as u64
 }
 
 /// Nanoseconds of `packets` sound packets.

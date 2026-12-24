@@ -2,7 +2,10 @@ use bytes::Bytes;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_ios_device_contracts::IosDevicePixelSize;
 
+#[cfg(target_os = "macos")]
 use crate::native::hevc_format;
+#[cfg(not(target_os = "macos"))]
+use crate::portable::hevc_format;
 
 /// What a decoder needs to start on a physical iPhone's HEVC stream: the `hvcC` record built by
 /// CoreMedia from the stream's VPS/SPS/PPS (NAL unit header length 4, the AVCC framing the access

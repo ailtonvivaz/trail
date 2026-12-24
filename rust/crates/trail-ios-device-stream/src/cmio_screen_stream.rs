@@ -25,6 +25,7 @@ use trail_ios_device_contracts::{
 use trail_logging::{Area, LogValue, Logger};
 use trail_stream::ScreenStreamCodec;
 
+use crate::IosDeviceUsbModeTransition;
 use crate::native::{
     CameraAuthorization, CmioAliveListener, CmioBufferQueue, CmioObjectId, CmioPicture, IosDeviceCmioCallbackTarget,
     PROPERTY_DEVICE_UID, PROPERTY_MODEL_UID, PROPERTY_NAME, allow_screen_capture_devices, camera_authorization,
@@ -39,9 +40,6 @@ static SCREEN_CAPTURE_ALLOWED: AtomicBool = AtomicBool::new(false);
 
 /// How long we wait for CoreMediaIO to publish the USB device after enabling the property.
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Told how long the device may drop off USB while it switches its USB configuration.
-pub type IosDeviceUsbModeTransition = Arc<dyn Fn(Duration) + Send + Sync>;
 
 #[derive(Clone, PartialEq, Eq)]
 struct ConfigKey {

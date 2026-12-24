@@ -120,3 +120,11 @@ fn device_errors_map_to_diagnostics_by_context() {
     assert_eq!(code(&timeout, IosDeviceFailureContext::Install), None);
     assert_eq!(code(&refused("disk full"), IosDeviceFailureContext::Install), None);
 }
+
+#[test]
+fn a_signed_envelope_decodes_into_the_profile_it_carries() {
+    let profile = ProvisioningProfileDecoder::decode(include_bytes!("fixtures/signed.mobileprovision")).unwrap();
+    assert_eq!(profile.name, "Example Profile");
+    assert_eq!(profile.uuid, "11111111-2222-3333-4444-555555555555");
+    assert_eq!(profile.team_identifier.as_deref(), Some("ABCDE12345"));
+}

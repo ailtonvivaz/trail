@@ -8,6 +8,8 @@ mod devicectl;
 #[cfg(any(target_os = "linux", windows))]
 mod emulator_sound;
 #[cfg(target_os = "macos")]
+mod ios_device_network;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod ios_device_platform;
 #[cfg(target_os = "macos")]
 mod ios_platform;

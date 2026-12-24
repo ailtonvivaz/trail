@@ -1,6 +1,5 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use dispatch2::{DispatchQueue, DispatchRetained};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use trail_ios_device_contracts::{
@@ -10,6 +9,10 @@ use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::ScreenVideoSoundUnavailableReason;
 use trail_screen_recording::{ScreenAudioEncodedUnit, ScreenVideoSoundTrack};
 
+#[cfg(target_os = "macos")]
+use crate::native::SerialQueue;
+#[cfg(not(target_os = "macos"))]
+use crate::portable::SerialQueue;
 use crate::screen_stream_hub::IosDeviceScreenStreamHub;
 
 static LOG: Logger = Logger::new(Area::Ios, "device-audio");
@@ -49,7 +52,7 @@ struct State {
 pub struct IosDeviceAudioSource {
     screen_stream: Arc<IosDeviceScreenStreamHub>,
     device_id: String,
-    delivery: DispatchRetained<DispatchQueue>,
+    delivery: SerialQueue,
     runtime: Handle,
     state: Mutex<State>,
 }
@@ -60,7 +63,7 @@ impl IosDeviceAudioSource {
         Arc::new(Self {
             screen_stream,
             device_id: device_id.into(),
-            delivery: DispatchQueue::new("app.vivaz.trail.ios-device-audio", None),
+            delivery: SerialQueue::new("app.vivaz.trail.ios-device-audio"),
             runtime: Handle::current(),
             state: Mutex::new(State::default()),
         })

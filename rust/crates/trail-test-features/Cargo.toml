@@ -75,6 +75,7 @@ sha2-0-10 = { package = "sha2", version = "0.10", default-features = false, feat
 simd-adler32-0-3 = { package = "simd-adler32", version = "0.3", default-features = false, features = ["const-generics", "default", "std"] }
 slab-0-4 = { package = "slab", version = "0.4", default-features = false, features = ["default", "std"] }
 smallvec-1 = { package = "smallvec", version = "1", default-features = false, features = ["const_generics", "const_new", "union"] }
+spin-0-9 = { package = "spin", version = "0.9", default-features = false, features = ["barrier", "default", "lazy", "lock_api", "lock_api_crate", "mutex", "once", "rwlock", "spin_mutex"] }
 spki-0-7 = { package = "spki", version = "0.7", default-features = false, features = ["alloc", "pem", "std"] }
 subtle-2 = { package = "subtle", version = "2", default-features = false, features = ["i128"] }
 sync_wrapper-1 = { package = "sync_wrapper", version = "1", default-features = false, features = ["futures", "futures-core"] }
@@ -92,6 +93,9 @@ zeroize-1 = { package = "zeroize", version = "1", default-features = false, feat
 [target.'cfg(target_os = "linux")'.dependencies]
 bitflags-2 = { package = "bitflags", version = "2", default-features = false, features = ["std"] }
 bytemuck-1 = { package = "bytemuck", version = "1", default-features = false, features = ["aarch64_simd", "avx512_simd", "bytemuck_derive", "derive", "extern_crate_alloc", "min_const_generics"] }
+chrono-0-4 = { package = "chrono", version = "0.4", default-features = false, features = ["alloc", "clock", "default", "iana-time-zone", "js-sys", "now", "oldtime", "serde", "std", "wasm-bindgen", "wasmbind", "winapi", "windows-link"] }
+const-oid-0-9 = { package = "const-oid", version = "0.9", default-features = false, features = ["db", "std"] }
+der-0-7 = { package = "der", version = "0.7", default-features = false, features = ["alloc", "derive", "flagset", "oid", "pem", "std", "zeroize"] }
 deranged-0-5 = { package = "deranged", version = "0.5", default-features = false, features = ["default", "serde"] }
 digest-0-10 = { package = "digest", version = "0.10", default-features = false, features = ["alloc", "block-buffer", "const-oid", "core-api", "default", "mac", "oid", "std", "subtle"] }
 flate2-1 = { package = "flate2", version = "1", default-features = false, features = ["any_impl", "default", "miniz_oxide", "runtime_detection", "rust_backend"] }
@@ -99,17 +103,20 @@ flume-0-12 = { package = "flume", version = "0.12", default-features = false, fe
 form_urlencoded-1 = { package = "form_urlencoded", version = "1", default-features = false, features = ["alloc", "default", "std"] }
 futures-channel-0-3 = { package = "futures-channel", version = "0.3", default-features = false, features = ["alloc", "default", "futures-sink", "sink", "std"] }
 futures-core-0-3 = { package = "futures-core", version = "0.3", default-features = false, features = ["alloc", "default", "std"] }
+futures-io-0-3 = { package = "futures-io", version = "0.3", default-features = false, features = ["default", "std"] }
 futures-sink-0-3 = { package = "futures-sink", version = "0.3", default-features = false, features = ["alloc", "default", "std"] }
 futures-task-0-3 = { package = "futures-task", version = "0.3", default-features = false, features = ["alloc", "std"] }
 futures-util-0-3 = { package = "futures-util", version = "0.3", default-features = false, features = ["alloc", "async-await", "async-await-macro", "channel", "default", "futures-channel", "futures-io", "futures-macro", "futures-sink", "io", "memchr", "sink", "slab", "std"] }
 generic-array-0-14 = { package = "generic-array", version = "0.14", default-features = false, features = ["more_lengths", "zeroize"] }
 getrandom-0-2 = { package = "getrandom", version = "0.2", default-features = false, features = ["js", "js-sys", "std", "wasm-bindgen"] }
 getrandom-0-3 = { package = "getrandom", version = "0.3", default-features = false, features = ["std", "wasm_js"] }
+getrandom-0-4 = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
 hmac-0-12 = { package = "hmac", version = "0.12", default-features = false, features = ["reset"] }
 hyper-1 = { package = "hyper", version = "1", default-features = false, features = ["client", "default", "http1", "http2", "server"] }
 hyper-util-0-1 = { package = "hyper-util", version = "0.1", default-features = false, features = ["client", "client-legacy", "client-proxy", "client-proxy-system", "default", "http1", "http2", "server", "server-auto", "service", "tokio"] }
 image-0-25 = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 indexmap-2 = { package = "indexmap", version = "2", default-features = false, features = ["default", "serde", "std"] }
+lazy_static-1 = { package = "lazy_static", version = "1", default-features = false, features = ["spin", "spin_no_std"] }
 libc-0-2 = { package = "libc", version = "0.2", default-features = false, features = ["default", "extra_traits", "std"] }
 log-0-4 = { package = "log", version = "0.4", default-features = false, features = ["alloc", "std"] }
 mdns-sd-0-23 = { package = "mdns-sd", version = "0.23", default-features = false, features = ["async"] }
@@ -118,17 +125,23 @@ mio-1 = { package = "mio", version = "1", default-features = false, features = [
 nix-0-32 = { package = "nix", version = "0.32", default-features = false, features = ["feature", "fs", "inotify", "memoffset", "net", "process", "signal", "socket", "user"] }
 num-traits-0-2 = { package = "num-traits", version = "0.2", default-features = false, features = ["default", "i128", "libm", "std"] }
 plist-1 = { package = "plist", version = "1", default-features = false, features = ["default", "serde"] }
+rand_core-0-6 = { package = "rand_core", version = "0.6", default-features = false, features = ["alloc", "getrandom", "std"] }
 regex-1 = { package = "regex", version = "1", default-features = false, features = ["default", "perf", "perf-backtrack", "perf-cache", "perf-dfa", "perf-inline", "perf-literal", "perf-onepass", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
 regex-automata-0-4 = { package = "regex-automata", version = "0.4", default-features = false, features = ["alloc", "default", "dfa", "dfa-build", "dfa-onepass", "dfa-search", "hybrid", "meta", "nfa", "nfa-backtrack", "nfa-pikevm", "nfa-thompson", "perf", "perf-inline", "perf-literal", "perf-literal-multisubstring", "perf-literal-substring", "std", "syntax", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment", "unicode-word-boundary"] }
 reqwest-0-12 = { package = "reqwest", version = "0.12", default-features = false, features = ["h2", "http2", "macos-system-configuration", "rustls-tls-native-roots", "rustls-tls-native-roots-no-provider", "stream", "system-proxy"] }
 rusqlite-0-37 = { package = "rusqlite", version = "0.37", default-features = false, features = ["bundled", "hooks", "limits", "modern_sqlite"] }
 rustix-1 = { package = "rustix", version = "1", default-features = false, features = ["alloc", "default", "event", "fs", "net", "pipe", "process", "std", "termios", "time"] }
 rustls-0-23 = { package = "rustls", version = "0.23", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "ring", "std", "tls12"] }
+rustls-webpki-0-103 = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["alloc", "aws-lc-rs", "ring", "std"] }
 serde_core-1 = { package = "serde_core", version = "1", default-features = false, features = ["alloc", "default", "result", "std"] }
 serde_json-1 = { package = "serde_json", version = "1", default-features = false, features = ["default", "float_roundtrip", "raw_value", "std"] }
+sha2-0-10 = { package = "sha2", version = "0.10", default-features = false, features = ["default", "oid", "std"] }
+signature-2 = { package = "signature", version = "2", default-features = false, features = ["alloc", "digest", "rand_core", "std"] }
 simd-adler32-0-3 = { package = "simd-adler32", version = "0.3", default-features = false, features = ["const-generics", "default", "std"] }
 slab-0-4 = { package = "slab", version = "0.4", default-features = false, features = ["default", "std"] }
 smallvec-1 = { package = "smallvec", version = "1", default-features = false, features = ["const_generics", "const_new", "union"] }
+spin-0-9 = { package = "spin", version = "0.9", default-features = false, features = ["barrier", "default", "lazy", "lock_api", "lock_api_crate", "mutex", "once", "rwlock", "spin_mutex"] }
+spki-0-7 = { package = "spki", version = "0.7", default-features = false, features = ["alloc", "pem", "std"] }
 stable_deref_trait-1 = { package = "stable_deref_trait", version = "1", default-features = false, features = ["alloc"] }
 subtle-2 = { package = "subtle", version = "2", default-features = false, features = ["i128"] }
 sync_wrapper-1 = { package = "sync_wrapper", version = "1", default-features = false, features = ["futures", "futures-core"] }
@@ -142,6 +155,7 @@ tonic-0-14 = { package = "tonic", version = "0.14", default-features = false, fe
 tower-0-5 = { package = "tower", version = "0.5", default-features = false, features = ["balance", "buffer", "discover", "futures-core", "futures-util", "indexmap", "limit", "load", "load-shed", "make", "pin-project-lite", "ready-cache", "retry", "slab", "sync_wrapper", "timeout", "tokio", "tokio-util", "tracing", "util"] }
 uuid-1 = { package = "uuid", version = "1", default-features = false, features = ["default", "js", "md5", "rng", "serde", "std", "v3", "v4"] }
 wide-1 = { package = "wide", version = "1", default-features = false, features = ["default", "std"] }
+x509-cert-0-2 = { package = "x509-cert", version = "0.2", default-features = false, features = ["builder", "pem", "sha1", "signature", "std"] }
 yoke-0-8 = { package = "yoke", version = "0.8", default-features = false, features = ["alloc", "default", "derive", "zerofrom"] }
 zerofrom-0-1 = { package = "zerofrom", version = "0.1", default-features = false, features = ["alloc", "derive"] }
 zeroize-1 = { package = "zeroize", version = "1", default-features = false, features = ["alloc", "default", "derive", "zeroize_derive"] }
@@ -162,11 +176,13 @@ futures-util-0-3 = { package = "futures-util", version = "0.3", default-features
 generic-array-0-14 = { package = "generic-array", version = "0.14", default-features = false, features = ["more_lengths", "zeroize"] }
 getrandom-0-2 = { package = "getrandom", version = "0.2", default-features = false, features = ["js", "js-sys", "std", "wasm-bindgen"] }
 getrandom-0-3 = { package = "getrandom", version = "0.3", default-features = false, features = ["std", "wasm_js"] }
+getrandom-0-4 = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
 hmac-0-12 = { package = "hmac", version = "0.12", default-features = false, features = ["reset"] }
 hyper-1 = { package = "hyper", version = "1", default-features = false, features = ["client", "default", "http1", "http2", "server"] }
 hyper-util-0-1 = { package = "hyper-util", version = "0.1", default-features = false, features = ["client", "client-legacy", "client-proxy", "client-proxy-system", "default", "http1", "http2", "server", "server-auto", "service", "tokio"] }
 image-0-25 = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 indexmap-2 = { package = "indexmap", version = "2", default-features = false, features = ["default", "serde", "std"] }
+lazy_static-1 = { package = "lazy_static", version = "1", default-features = false, features = ["spin", "spin_no_std"] }
 libc-0-2 = { package = "libc", version = "0.2", default-features = false, features = ["default", "extra_traits", "std"] }
 log-0-4 = { package = "log", version = "0.4", default-features = false, features = ["alloc", "std"] }
 mdns-sd-0-23 = { package = "mdns-sd", version = "0.23", default-features = false, features = ["async"] }
@@ -184,6 +200,7 @@ serde_json-1 = { package = "serde_json", version = "1", default-features = false
 simd-adler32-0-3 = { package = "simd-adler32", version = "0.3", default-features = false, features = ["const-generics", "default", "std"] }
 slab-0-4 = { package = "slab", version = "0.4", default-features = false, features = ["default", "std"] }
 smallvec-1 = { package = "smallvec", version = "1", default-features = false, features = ["const_generics", "const_new", "union"] }
+spin-0-9 = { package = "spin", version = "0.9", default-features = false, features = ["barrier", "default", "lazy", "lock_api", "lock_api_crate", "mutex", "once", "rwlock", "spin_mutex"] }
 stable_deref_trait-1 = { package = "stable_deref_trait", version = "1", default-features = false, features = ["alloc"] }
 subtle-2 = { package = "subtle", version = "2", default-features = false, features = ["i128"] }
 sync_wrapper-1 = { package = "sync_wrapper", version = "1", default-features = false, features = ["futures", "futures-core"] }
@@ -222,6 +239,7 @@ regex-1 = { package = "regex", version = "1", default-features = false, features
 regex-automata-0-4 = { package = "regex-automata", version = "0.4", default-features = false, features = ["alloc", "default", "dfa", "dfa-build", "dfa-onepass", "dfa-search", "hybrid", "meta", "nfa", "nfa-backtrack", "nfa-pikevm", "nfa-thompson", "perf", "perf-inline", "perf-literal", "perf-literal-multisubstring", "perf-literal-substring", "std", "syntax", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment", "unicode-word-boundary"] }
 rustix-1 = { package = "rustix", version = "1", default-features = false, features = ["alloc", "default", "event", "fs", "net", "pipe", "process", "std", "termios", "time"] }
 serde_core-1 = { package = "serde_core", version = "1", default-features = false, features = ["alloc", "default", "result", "std"] }
+spin-0-9 = { package = "spin", version = "0.9", default-features = false, features = ["barrier", "default", "lazy", "lock_api", "lock_api_crate", "mutex", "once", "rwlock", "spin_mutex"] }
 syn-2 = { package = "syn", version = "2", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
 syn-3 = { package = "syn", version = "3", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
 time-macros-0-2 = { package = "time-macros", version = "0.2", default-features = false, features = ["formatting", "parsing", "serde"] }
@@ -230,7 +248,9 @@ time-macros-0-2 = { package = "time-macros", version = "0.2", default-features =
 bitflags-2 = { package = "bitflags", version = "2", default-features = false, features = ["std"] }
 cc-1 = { package = "cc", version = "1", default-features = false, features = ["parallel"] }
 displaydoc-0-2 = { package = "displaydoc", version = "0.2", default-features = false, features = ["default", "std"] }
+getrandom-0-4 = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
 indexmap-2 = { package = "indexmap", version = "2", default-features = false, features = ["default", "serde", "std"] }
+lazy_static-1 = { package = "lazy_static", version = "1", default-features = false, features = ["spin", "spin_no_std"] }
 libc-0-2 = { package = "libc", version = "0.2", default-features = false, features = ["default", "extra_traits", "std"] }
 log-0-4 = { package = "log", version = "0.4", default-features = false, features = ["alloc", "std"] }
 memchr-2 = { package = "memchr", version = "2", default-features = false, features = ["alloc", "default", "std"] }
@@ -241,6 +261,8 @@ regex-1 = { package = "regex", version = "1", default-features = false, features
 regex-automata-0-4 = { package = "regex-automata", version = "0.4", default-features = false, features = ["alloc", "default", "dfa", "dfa-build", "dfa-onepass", "dfa-search", "hybrid", "meta", "nfa", "nfa-backtrack", "nfa-pikevm", "nfa-thompson", "perf", "perf-inline", "perf-literal", "perf-literal-multisubstring", "perf-literal-substring", "std", "syntax", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment", "unicode-word-boundary"] }
 rustix-1 = { package = "rustix", version = "1", default-features = false, features = ["alloc", "default", "event", "fs", "net", "pipe", "process", "std", "termios", "time"] }
 serde_core-1 = { package = "serde_core", version = "1", default-features = false, features = ["alloc", "default", "result", "std"] }
+spin-0-9 = { package = "spin", version = "0.9", default-features = false, features = ["barrier", "default", "lazy", "lock_api", "lock_api_crate", "mutex", "once", "rwlock", "spin_mutex"] }
+syn-2 = { package = "syn", version = "2", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
 syn-3 = { package = "syn", version = "3", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
 time-macros-0-2 = { package = "time-macros", version = "0.2", default-features = false, features = ["formatting", "parsing", "serde"] }
 
@@ -248,7 +270,9 @@ time-macros-0-2 = { package = "time-macros", version = "0.2", default-features =
 bitflags-2 = { package = "bitflags", version = "2", default-features = false, features = ["std"] }
 cc-1 = { package = "cc", version = "1", default-features = false, features = ["parallel"] }
 displaydoc-0-2 = { package = "displaydoc", version = "0.2", default-features = false, features = ["default", "std"] }
+getrandom-0-4 = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
 indexmap-2 = { package = "indexmap", version = "2", default-features = false, features = ["default", "serde", "std"] }
+lazy_static-1 = { package = "lazy_static", version = "1", default-features = false, features = ["spin", "spin_no_std"] }
 libc-0-2 = { package = "libc", version = "0.2", default-features = false, features = ["default", "extra_traits", "std"] }
 log-0-4 = { package = "log", version = "0.4", default-features = false, features = ["alloc", "std"] }
 memchr-2 = { package = "memchr", version = "2", default-features = false, features = ["alloc", "default", "std"] }
@@ -258,6 +282,7 @@ quote-1 = { package = "quote", version = "1", default-features = false, features
 regex-1 = { package = "regex", version = "1", default-features = false, features = ["default", "perf", "perf-backtrack", "perf-cache", "perf-dfa", "perf-inline", "perf-literal", "perf-onepass", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
 regex-automata-0-4 = { package = "regex-automata", version = "0.4", default-features = false, features = ["alloc", "default", "dfa", "dfa-build", "dfa-onepass", "dfa-search", "hybrid", "meta", "nfa", "nfa-backtrack", "nfa-pikevm", "nfa-thompson", "perf", "perf-inline", "perf-literal", "perf-literal-multisubstring", "perf-literal-substring", "std", "syntax", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment", "unicode-word-boundary"] }
 serde_core-1 = { package = "serde_core", version = "1", default-features = false, features = ["alloc", "default", "result", "std"] }
+spin-0-9 = { package = "spin", version = "0.9", default-features = false, features = ["barrier", "default", "lazy", "lock_api", "lock_api_crate", "mutex", "once", "rwlock", "spin_mutex"] }
 syn-2 = { package = "syn", version = "2", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
 syn-3 = { package = "syn", version = "3", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
 time-macros-0-2 = { package = "time-macros", version = "0.2", default-features = false, features = ["formatting", "parsing", "serde"] }

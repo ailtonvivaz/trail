@@ -1,6 +1,6 @@
 //! The physical iPhone and iPad provider (`ios-device:<UDID>`): which devices are present, and a
 //! Session over one tunnel generation with its screen, input, perception, applications and tools.
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 mod adapter;
 mod connection;

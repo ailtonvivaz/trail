@@ -77,17 +77,22 @@ pub trait IosPairRecordReading: Send + Sync {
     async fn read_pair_record(&self, udid: &str) -> TrailResult<Option<IosPairRecord>>;
 }
 
+/// Where the distributions install it.
+const USBMUXD_PROGRAMS: [&str; 2] = ["/usr/sbin/usbmuxd", "/usr/bin/usbmuxd"];
+
 /// Client of `/var/run/usbmuxd` (plist protocol): a `ListDevices` snapshot and a `Listen` event
 /// stream. No lockdown and no TLS here, so presence stays cheap.
 #[derive(Debug, Clone)]
 pub struct UsbMuxdClient {
     socket_path: String,
     request_timeout: Duration,
+    runs_only_with_devices: bool,
 }
 
 impl Default for UsbMuxdClient {
+    /// The system's usbmuxd. On Linux the first cable starts it and the last one ends it.
     fn default() -> Self {
-        Self::new(Self::DEFAULT_SOCKET_PATH)
+        Self::new(Self::DEFAULT_SOCKET_PATH).runs_only_with_devices(cfg!(target_os = "linux"))
     }
 }
 
@@ -96,7 +101,11 @@ impl UsbMuxdClient {
     pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
     pub fn new(socket_path: impl Into<String>) -> Self {
-        Self { socket_path: socket_path.into(), request_timeout: Self::DEFAULT_REQUEST_TIMEOUT }
+        Self {
+            socket_path: socket_path.into(),
+            request_timeout: Self::DEFAULT_REQUEST_TIMEOUT,
+            runs_only_with_devices: false,
+        }
     }
 
     #[must_use]
@@ -105,8 +114,31 @@ impl UsbMuxdClient {
         self
     }
 
+    /// Whether usbmuxd is up only while a device is on a cable: then its absence means no device.
+    #[must_use]
+    pub fn runs_only_with_devices(mut self, only_with_devices: bool) -> Self {
+        self.runs_only_with_devices = only_with_devices;
+        self
+    }
+
+    /// Fails when usbmuxd does not answer; when it may be off for lack of a device, only when it is
+    /// not installed either.
+    pub async fn probe(&self) -> TrailResult<usize> {
+        if self.is_off_without_devices() && !USBMUXD_PROGRAMS.iter().any(|path| std::path::Path::new(path).exists()) {
+            return Err(unavailable("usbmuxd is not installed."));
+        }
+        Ok(self.list_devices().await?.len())
+    }
+
+    fn is_off_without_devices(&self) -> bool {
+        self.runs_only_with_devices && !UsbMuxdSocket::is_served(&self.socket_path)
+    }
+
     /// The devices attached right now.
     pub async fn list_devices(&self) -> TrailResult<Vec<UsbMuxdDevice>> {
+        if self.is_off_without_devices() {
+            return Ok(Vec::new());
+        }
         self.request_reply(request("ListDevices"), |reply| {
             let list = reply
                 .get("DeviceList")

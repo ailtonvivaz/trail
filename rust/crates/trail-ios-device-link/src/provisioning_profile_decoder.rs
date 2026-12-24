@@ -1,8 +1,11 @@
 use std::fmt;
 use std::time::SystemTime;
 
+#[cfg(target_os = "macos")]
 use security_framework::cms::CMSDecoder;
 
+#[cfg(not(target_os = "macos"))]
+use crate::portable::cms::signed_content;
 use crate::provisioning_profile::ProvisioningProfile;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -78,14 +81,21 @@ impl ProvisioningProfileDecoder {
             return Ok(data.to_vec());
         }
         let not_a_profile = |cause: String| ProvisioningProfileDecodingError::NotAProfile(cause);
-        let decoder = CMSDecoder::create().map_err(|_| not_a_profile("CMSDecoderCreate failed".to_owned()))?;
-        decoder.update_message(data).map_err(|error| not_a_profile(format!("CMS update status {}", error.code())))?;
-        decoder.finalize_message().map_err(|error| not_a_profile(format!("CMS finalize status {}", error.code())))?;
-        match decoder.get_content() {
+        match signed_content(data) {
             Ok(content) if !content.is_empty() => Ok(content),
-            _ => Err(not_a_profile("CMS has no content".to_owned())),
+            Ok(_) => Err(not_a_profile("CMS has no content".to_owned())),
+            Err(cause) => Err(not_a_profile(cause)),
         }
     }
+}
+
+/// The content signed by a CMS envelope; the signature is not checked.
+#[cfg(target_os = "macos")]
+fn signed_content(data: &[u8]) -> Result<Vec<u8>, String> {
+    let decoder = CMSDecoder::create().map_err(|_| "CMSDecoderCreate failed".to_owned())?;
+    decoder.update_message(data).map_err(|error| format!("CMS update status {}", error.code()))?;
+    decoder.finalize_message().map_err(|error| format!("CMS finalize status {}", error.code()))?;
+    decoder.get_content().map_err(|_| "CMS has no content".to_owned())
 }
 
 fn looks_like_plist(data: &[u8]) -> bool {

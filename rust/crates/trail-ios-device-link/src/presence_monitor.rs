@@ -165,7 +165,7 @@ impl IosDevicePresenceMonitor {
     /// Asks usbmuxd for its device list right now, over the monitor's client (the Doctor's proof that
     /// usbmuxd answers; `current_devices()` serves from memory). Returns how many devices it lists.
     pub async fn probe_usb_muxd(&self) -> TrailResult<usize> {
-        Ok(self.inner.client.list_devices().await?.len())
+        self.inner.client.probe().await
     }
 
     /// The devices the listener knows now, from memory only (never the socket); `None` until the

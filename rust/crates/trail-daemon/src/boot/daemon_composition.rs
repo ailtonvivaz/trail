@@ -53,7 +53,7 @@ use trail_tools::{MicrophoneProvider, MicrophoneProviders, ToolProvider};
 use super::android_fold_model_source::AndroidFoldModelSource;
 #[cfg(any(target_os = "linux", windows))]
 use super::emulator_sound;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::ios_device_platform::{IosDevicePlatform, IosDevicePlatformParts};
 #[cfg(target_os = "macos")]
 use super::ios_platform::{self, IosPlatform, MacMicrophoneRenderer};
@@ -164,19 +164,21 @@ impl DaemonComposition {
             &environment,
             &user_home().unwrap_or_default(),
         )));
-        #[cfg(target_os = "macos")]
-        let ios_device = ios.is_some().then(|| {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let ios_device = provider.is_none().then(|| {
             IosDevicePlatform::new(IosDevicePlatformParts {
                 data_directory,
                 clock: clock.clone(),
                 wireless_on_plug: wireless_on_plug.clone(),
                 local_network: local_network.clone(),
+                #[cfg(target_os = "macos")]
                 ownership: ownership.clone(),
+                #[cfg(target_os = "macos")]
                 shared_devices: shared_ios_devices.clone(),
             })
         });
-        // Only the Mac adds its own platforms.
-        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        // Only a host that drives iOS devices adds to them.
+        #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(unused_mut))]
         let mut platforms = platforms(
             configuration,
             &clock,
@@ -195,12 +197,13 @@ impl DaemonComposition {
                 platforms.device_catalog_changes,
             ]);
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(device) = &ios_device {
             platforms.adapters.push(device.adapter.clone());
-            // Right after the simulators' tools.
-            platforms.tool_providers.insert(1, device.tools.clone());
-            platforms.crash_evidence_providers.insert(1, Arc::new(device.tools.diagnostics.clone()));
+            // Right after the simulators' tools, which only the Mac has.
+            let position = usize::from(cfg!(target_os = "macos"));
+            platforms.tool_providers.insert(position, device.tools.clone());
+            platforms.crash_evidence_providers.insert(position, Arc::new(device.tools.diagnostics.clone()));
             let adapter = device.adapter.clone();
             platforms.device_catalog_changes = DaemonDeviceCatalogChanges::merging(vec![
                 platforms.device_catalog_changes,
@@ -272,7 +275,7 @@ impl DaemonComposition {
         if let Some(ios) = &ios {
             ios.configure(&mut application);
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(device) = &ios_device {
             application.session_generation_companions.push(Arc::new(device.tools.diagnostics.clone()));
         }

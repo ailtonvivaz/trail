@@ -6,12 +6,14 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[dependencies]
 trail-base.workspace = true
-trail-ios-toolchain.workspace = true
-trail-logging.workspace = true
 trail-runtime.workspace = true
 async-trait.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
 futures-util.workspace = true
 plist = { version = "1", default-features = false }
 serde.workspace = true
