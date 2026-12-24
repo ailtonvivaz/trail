@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 use idevice::core_device::{
     AppIconTarget, AppServiceClient, CoreDeviceError, CoreDeviceServiceClient, Domain, FileServiceClient,
-    IconServiceClient,
+    IconServiceClient, ProcessToken,
 };
 use idevice::provider::RsdProvider;
 use idevice::rsd::RsdHandshake;
@@ -738,11 +738,9 @@ impl ToolsContext {
                 }})))
             }
             ToolOp::Processes => {
-                let mut guard = self.apps.lock().await;
-                let mut client = self.take_client(&mut guard, self.connect_app()).await?;
-                let outcome = tokio::time::timeout(CALL_TIMEOUT, client.list_processes()).await;
-                let processes = settle(&mut guard, client, outcome, &self.events, "list processes")?;
-                let processes: Vec<Json> = processes
+                let processes: Vec<Json> = self
+                    .processes()
+                    .await?
                     .iter()
                     .map(|process| {
                         json!({
@@ -941,16 +939,38 @@ impl ToolsContext {
         sink: ChannelSink,
         shared: Arc<ChannelShared>,
     ) -> Result<JoinHandle<()>, Failure> {
-        let client = self.os_trace_client().await?;
-        let receiver = match tokio::time::timeout(CALL_TIMEOUT, crate::regional_watch::start(client)).await {
-            Ok(Ok(receiver)) => receiver,
-            Ok(Err(error)) => {
-                self.events.issue(format!("starting the regional watch failed: {error}"));
-                return Err(failure(&error));
+        let opening = async {
+            let processes = self.processes().await?;
+            let executables = processes.iter().filter_map(|process| {
+                Some((process.pid, process.executable_url.as_ref()?.relative.as_str()))
+            });
+            let followed = crate::regional_watch::followed(executables);
+            if followed.is_empty() {
+                return Err(("unavailable", "no process that logs regional changes is running".to_string()));
             }
-            Err(_) => return Err(("timeout", "starting the regional watch timed out".to_string())),
+            if followed.len() < crate::regional_watch::PROCESSES.len() {
+                self.events.issue(format!("the regional watch found {} of its processes", followed.len()));
+            }
+            let streams = followed.into_iter().map(|pid| async move {
+                let client = self.os_trace_client().await?;
+                crate::regional_watch::start(client, pid).await.map_err(|error| {
+                    self.events.issue(format!("starting the regional watch failed: {error}"));
+                    failure(&error)
+                })
+            });
+            futures::future::try_join_all(streams).await
         };
-        Ok(crate::regional_watch::spawn(receiver, sink, shared))
+        match tokio::time::timeout(CONNECT_TIMEOUT + CALL_TIMEOUT, opening).await {
+            Ok(receivers) => Ok(crate::regional_watch::spawn(receivers?, sink, shared)),
+            Err(_) => Err(("timeout", "starting the regional watch timed out".to_string())),
+        }
+    }
+
+    async fn processes(&self) -> Result<Vec<ProcessToken>, Failure> {
+        let mut guard = self.apps.lock().await;
+        let mut client = self.take_client(&mut guard, self.connect_app()).await?;
+        let outcome = tokio::time::timeout(CALL_TIMEOUT, client.list_processes()).await;
+        settle(&mut guard, client, outcome, &self.events, "list processes")
     }
 }
 

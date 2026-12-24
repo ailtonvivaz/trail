@@ -473,10 +473,12 @@ TrailIDeviceChannel *trail_idevice_generation_notifications_open(const TrailIDev
                                                                  TrailIDeviceChannelCallback callback, void *context,
                                                                  char **out_json);
 
-/// Language, region and time zone changes of the device (the Settings app, a shell, Trail), from its syslog, without the
-/// debug lines, filtered in the library. Events: {"kind":"element","value":{"name":"language|region|timeZone"}} (at most
-/// one per setting every 400 ms), then {"kind":"ended",...}. One os_trace_relay connection per channel. Callback,
-/// context and close rules as for coredevice_stream_open. Returns NULL on failure. Bounded to ~25 s. ABI 15.
+/// Language, region and time zone changes of the device (the Settings app, a shell, Trail), from the log lines of the
+/// three processes that tell them, filtered in the library. Events:
+/// {"kind":"element","value":{"name":"language|region|timeZone"}} (at most one per setting every 400 ms), then
+/// {"kind":"ended",...}, without an error some 15 s after a language change, which restarts those processes: open it
+/// again. Three os_trace_relay connections per channel. Callback, context and close rules as for
+/// coredevice_stream_open. Returns NULL on failure. Bounded to ~25 s. ABI 15.
 TrailIDeviceChannel *trail_idevice_generation_regional_watch_open(const TrailIDeviceGeneration *generation,
                                                                   TrailIDeviceChannelCallback callback, void *context,
                                                                   char **out_json);
