@@ -5,10 +5,11 @@ use std::sync::{Arc, Mutex};
 
 use trail_base::{TrailErrorCode, TrailResult};
 use trail_ios_device_accessibility::testing::FakeRemoteAxElement;
+use trail_ios_device_contracts::IosDeviceKeyMap;
 use trail_ios_shared::IosAutomationElementType;
 use trail_runtime::{
     DeviceSessionConnection as _, ElementSignature, ElementTarget, ElementTargetSelectors, GroundedElement,
-    InputConnection as _, PerceptionOutputConnection as _, PerceptionRequest, PerceptionRole,
+    InputConnection as _, InputKey, PerceptionOutputConnection as _, PerceptionRequest, PerceptionRole,
     PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest, ScreenRect,
 };
 
@@ -19,6 +20,7 @@ const PLACEHOLDER: &str = "Name";
 const EDITING: u64 = 1 << 21;
 const FIELD: u64 = 2;
 const OTHER_FIELD: u64 = 3;
+const WRAPPER: u64 = 4;
 
 /// Which field takes the keyboard.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,6 +36,7 @@ enum Focus {
 struct Rig {
     phone: FakePhone,
     text: Arc<Mutex<String>>,
+    role: PerceptionRole,
 }
 
 fn text_field(identifier: &str, y: f64) -> FakeRemoteAxElement {
@@ -89,7 +92,7 @@ impl Rig {
                 ..text_field("email", 360.0)
             },
         );
-        Self { phone, text }
+        Self { phone, text, role: PerceptionRole::TextField }
     }
 
     /// Elements under one another deeper than a reading goes: every tree is cut short.
@@ -99,6 +102,37 @@ impl Rig {
         }
         self.phone.ax.update(ROOT, |root| root.children.push(100));
         self
+    }
+
+    /// The field holds several lines: it sits in an element of its size that the tree leaves out and
+    /// a hit test answers.
+    fn with_several_lines(mut self) -> Self {
+        self.role = PerceptionRole::TextArea;
+        self.phone.ax.update(FIELD, |field| field.automation_type = IosAutomationElementType::TextView.raw_value());
+        let wrapper = FakeRemoteAxElement { frame: Some((20.0, 300.0, 300.0, 40.0)), ..FakeRemoteAxElement::default() };
+        self.phone.ax.add(WRAPPER, wrapper);
+        self.phone.ax.set_hit(Some(Arc::new(|_, _| Some(WRAPPER))));
+        self
+    }
+
+    /// What the app knows of the text of a field of several lines: it hears of it when a key changes
+    /// the field, and `takes` says which keys do.
+    fn heard_by_the_app(&self, takes: fn(u16) -> bool) -> Arc<Mutex<String>> {
+        let heard = Arc::new(Mutex::new(self.text()));
+        let (text, app) = (self.text.clone(), heard.clone());
+        *self.phone.generation.on_key.lock().unwrap() = Some(Box::new(move |usage| {
+            let mut text = text.lock().unwrap();
+            if !takes(usage) {
+                return;
+            }
+            if usage == IosDeviceKeyMap::usage(InputKey::DeleteBackward) {
+                text.pop();
+            } else {
+                text.push('x');
+            }
+            app.lock().unwrap().clone_from(&text);
+        }));
+        heard
     }
 
     /// The reading the Runtime finds the field in, before every action on it.
@@ -114,7 +148,7 @@ impl Rig {
         let grounding = GroundedElement {
             element_id: "node-1".to_owned(),
             signature: ElementSignature {
-                role: PerceptionRole::TextField,
+                role: self.role,
                 platform_role: "AXTextField".to_owned(),
                 accessibility_identifier: Some("name".to_owned()),
                 label: None,
@@ -174,6 +208,54 @@ async fn a_field_in_use_is_filled_when_the_whole_tree_does_not_arrive() {
         rig.look().await;
         rig.fill("Grace").await.unwrap();
         assert_eq!(rig.text(), "Grace");
+        rig.phone.connection.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_field_of_several_lines_is_filled_and_its_app_hears_of_it() {
+    for text in ["Grace\nHopper", ""] {
+        let rig = Rig::new("Ada", Focus::OnTouch).with_several_lines();
+        let heard = rig.heard_by_the_app(|_| true);
+        rig.look().await;
+        rig.fill(text).await.unwrap();
+        assert_eq!((rig.text().as_str(), heard.lock().unwrap().as_str(), rig.touches()), (text, text, 1));
+        rig.phone.connection.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_field_of_several_lines_whose_app_may_not_know_the_text_is_not_called_filled() {
+    let only_erases: fn(u16) -> bool = |usage| usage == IosDeviceKeyMap::usage(InputKey::DeleteBackward);
+    let never_erases: fn(u16) -> bool = |usage| usage != IosDeviceKeyMap::usage(InputKey::DeleteBackward);
+    for (takes, left) in [(only_erases, "Grace"), (never_erases, "Gracex")] {
+        let rig = Rig::new("Ada", Focus::OnTouch).with_several_lines();
+        rig.heard_by_the_app(takes);
+        rig.look().await;
+        assert_eq!(rig.fill("Grace").await.unwrap_err().code, TrailErrorCode::ActionOutcomeUnknown);
+        assert_eq!(rig.text(), left);
+        rig.phone.connection.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_field_of_several_lines_is_not_filled_when_it_may_be_another() {
+    let several_lines = || Rig::new("Ada", Focus::OnTouch).with_several_lines();
+    let moved = several_lines();
+    moved.look().await;
+    moved.phone.ax.update(FIELD, |field| field.frame = Some((20.0, 420.0, 300.0, 40.0)));
+    let shares_its_name = several_lines();
+    shares_its_name.phone.ax.update(OTHER_FIELD, |other| other.identifier = "name".to_owned());
+    shares_its_name.look().await;
+    // The other field comes over it once its point was found clear.
+    let covered = several_lines();
+    covered.look().await;
+    let asked = AtomicUsize::new(0);
+    let answer = move |_, _| Some(if asked.fetch_add(1, Ordering::SeqCst) == 0 { WRAPPER } else { OTHER_FIELD });
+    covered.phone.ax.set_hit(Some(Arc::new(answer)));
+    for rig in [moved, shares_its_name, covered] {
+        assert_eq!(refusal(&rig).await, ("point_on_another_element".to_owned(), "Ada".to_owned()));
+        assert_eq!(rig.touches(), 0);
         rig.phone.connection.shutdown().await;
     }
 }

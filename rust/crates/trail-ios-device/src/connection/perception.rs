@@ -11,8 +11,8 @@ use trail_base::{Buffering, EventStream, OwnedTask, TrailError, TrailErrorCode, 
 use trail_device::{DeviceLockErrors, DeviceLockState, ScreenContentChangeObserving};
 use trail_ios_device_accessibility::{
     AxpTranslationObject, IosDeviceAccessibilityPerceptionMapper, IosDeviceAccessibilityReader,
-    IosDeviceApplicationProcessLookup, IosDeviceAxError, IosDeviceAxFrame, IosDeviceAxReadError, IosDeviceAxWalk,
-    IosDeviceAxWalkLimits, IosDeviceForeignAccessibilitySurface, IosDeviceRemoteAxSession,
+    IosDeviceApplicationProcessLookup, IosDeviceAxError, IosDeviceAxFrame, IosDeviceAxNode, IosDeviceAxReadError,
+    IosDeviceAxWalk, IosDeviceAxWalkLimits, IosDeviceForeignAccessibilitySurface, IosDeviceRemoteAxSession,
 };
 use trail_ios_device_contracts::{
     IosDeviceCallKind, IosDeviceFailureContainment, IosDeviceFailureContext, IosDeviceServiceFailure,
@@ -32,19 +32,36 @@ const WEB_CONTENT_TIME_BUDGET: Duration = Duration::from_millis(1_500);
 #[derive(Default)]
 pub(super) struct IosDeviceTreeOutline {
     application_id: String,
-    /// Each element, with the position of the one that holds it.
-    elements: Vec<(AxpTranslationObject, Option<usize>)>,
+    elements: Vec<OutlinedElement>,
+}
+
+struct OutlinedElement {
+    object: AxpTranslationObject,
+    /// The position of the element that holds it.
+    holder: Option<usize>,
+    identifier: String,
 }
 
 impl IosDeviceTreeOutline {
     fn new(application_id: &str, walk: &IosDeviceAxWalk) -> Self {
-        let elements = walk.nodes.iter().map(|node| (node.object, node.parent_index)).collect();
-        Self { application_id: application_id.to_owned(), elements }
+        let outlined = |node: &IosDeviceAxNode| OutlinedElement {
+            object: node.object,
+            holder: node.parent_index,
+            identifier: node.identifier.clone(),
+        };
+        Self { application_id: application_id.to_owned(), elements: walk.nodes.iter().map(outlined).collect() }
     }
 
     /// The application's own element.
     pub fn root(&self, application_id: &str) -> Option<AxpTranslationObject> {
-        self.elements.first().filter(|_| self.application_id == application_id).map(|(root, _)| *root)
+        self.elements.first().filter(|_| self.application_id == application_id).map(|root| root.object)
+    }
+
+    /// The one element with that identifier; `None` when the tree had none, or several.
+    pub fn named(&self, identifier: &str, application_id: &str) -> Option<AxpTranslationObject> {
+        let mut named = self.elements.iter().filter(|element| element.identifier == identifier);
+        let first = named.next().filter(|_| self.application_id == application_id)?;
+        named.next().is_none().then_some(first.object)
     }
 
     /// The elements from the application's own down to `object`; empty when the tree had no such
@@ -52,10 +69,10 @@ impl IosDeviceTreeOutline {
     pub fn path_to(&self, object: AxpTranslationObject, application_id: &str) -> Vec<AxpTranslationObject> {
         let mut path = Vec::new();
         if self.application_id == application_id {
-            let mut next = self.elements.iter().position(|(listed, _)| *listed == object);
-            while let Some((listed, holder)) = next.and_then(|position| self.elements.get(position)) {
-                path.push(*listed);
-                next = *holder;
+            let mut next = self.elements.iter().position(|element| element.object == object);
+            while let Some(element) = next.and_then(|position| self.elements.get(position)) {
+                path.push(element.object);
+                next = element.holder;
             }
             path.reverse();
         }

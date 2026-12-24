@@ -204,7 +204,11 @@ impl IosDeviceSessionConnection {
         Ok(())
     }
 
-    async fn run_controls(&self, action: &PhysicalInputAction, context: Vec<TrailErrorDetail>) -> TrailResult<()> {
+    pub(super) async fn run_controls(
+        &self,
+        action: &PhysicalInputAction,
+        context: Vec<TrailErrorDetail>,
+    ) -> TrailResult<()> {
         let mut sender = IosDeviceEdgeSender::new(self, context);
         let sent = self.send_controls(action, &mut sender).await;
         if sent.is_err() {

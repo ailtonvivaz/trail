@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -16,11 +16,15 @@ use trail_ios_device_contracts::{
 use trail_runtime::DevicePhysicalOrientation;
 use uuid::Uuid;
 
+type OnKey = Box<dyn Fn(u16) + Send + Sync>;
+
 /// An unlocked iPhone held upright; it streams nothing and counts the fingers put on it.
 pub(super) struct FakeGeneration {
     info: IosDeviceGenerationInfo,
     tools: Option<(Arc<FakeDeviceServices>, Arc<FakeRemoteAxService>)>,
     pub touches: Arc<AtomicUsize>,
+    /// What a key does, by its usage; without it the phone takes no key.
+    pub on_key: Mutex<Option<OnKey>>,
 }
 
 impl FakeGeneration {
@@ -33,6 +37,7 @@ impl FakeGeneration {
         Arc::new(Self {
             tools,
             touches: Arc::default(),
+            on_key: Mutex::default(),
             info: IosDeviceGenerationInfo {
                 transport: DeviceTransport::Usb,
                 rsd_port: 58783,
@@ -137,8 +142,13 @@ impl IosDeviceGeneration for FakeGeneration {
         Err(unused_input())
     }
 
-    async fn key(&self, _usage: u16, _edge: IosDeviceInputEdge) -> Result<(), IosDeviceInputFailure> {
-        Err(unused_input())
+    async fn key(&self, usage: u16, edge: IosDeviceInputEdge) -> Result<(), IosDeviceInputFailure> {
+        let on_key = self.on_key.lock().unwrap();
+        let on_key = on_key.as_ref().ok_or_else(unused_input)?;
+        if edge == IosDeviceInputEdge::Down {
+            on_key(usage);
+        }
+        Ok(())
     }
 
     async fn orientation(
