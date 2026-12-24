@@ -18,6 +18,7 @@ mod capabilities;
 mod element_access;
 mod element_input;
 mod geometry;
+mod going_home;
 mod input;
 mod input_senders;
 mod orientation;
@@ -59,6 +60,7 @@ use trail_runtime::{DigitizerContactIdentifiers, SessionTeardownReport};
 use trail_screen_recording::{ScreenVideoSoundFiles, UnavailableScreenVideoSoundFiles};
 
 use crate::orientation_watch::IosDeviceOrientationWatch;
+use going_home::IosDeviceHomePress;
 
 pub use accessibility_tree::IosDeviceAccessibilityTreeMapper;
 pub use geometry::IosDeviceInterfaceTurn;
@@ -175,6 +177,7 @@ pub struct IosDeviceSessionConnection {
     /// The live multi-finger gesture and the contacts last sent, so teardown lifts every finger.
     multi_finger_contact: Mutex<Option<(String, Vec<IosDeviceTouchContact>)>>,
     contact_identifiers: Mutex<DigitizerContactIdentifiers>,
+    home_press: IosDeviceHomePress,
     /// Whether the interface draws sideways, as last read: the screen geometry turns with it, and
     /// point input converts by it.
     interface_turn: Mutex<Option<IosDeviceInterfaceTurn>>,
@@ -300,6 +303,7 @@ impl IosDeviceSessionConnection {
             pointer_contact: Mutex::default(),
             multi_finger_contact: Mutex::default(),
             contact_identifiers: Mutex::default(),
+            home_press: IosDeviceHomePress::default(),
             interface_turn: Mutex::default(),
             voice_over_gesture_down: Mutex::default(),
             ui_grid: Mutex::default(),
