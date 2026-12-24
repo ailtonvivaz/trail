@@ -260,7 +260,7 @@ private let deviceModelStore: DaemonDeviceModelStore
     private func observePlatformSystemSettingsChanges(deviceID: DeviceID) async throws -> AsyncStream<Void> {
         try requireAdmission()
         let owner = try SessionOwnerRequest(
-            clientKind: .unknown,
+            clientKind: .daemon,
             clientInstanceID: ObservationTopicRegistry.observerClientInstanceID,
             operation: "settings.observe-changes",
             correlationID: "observation-settings"
@@ -719,6 +719,11 @@ private let deviceModelStore: DaemonDeviceModelStore
     /// A signal each time a device may have become reachable (`DaemonRuntimeService`).
     nonisolated func deviceAvailabilityChanges() -> AsyncStream<Void> {
         runtimeService.deviceAvailabilityChanges()
+    }
+
+    /// A signal each time an unavailable device reading may answer (`DaemonRuntimeService`).
+    nonisolated func deviceReadingRecoveries() -> AsyncStream<Void> {
+        runtimeService.deviceReadingRecoveries()
     }
 
     /// What one `/v0/observations` connection serves: the daemon's hub and the wave-0 topics.
@@ -1199,8 +1204,9 @@ private let deviceModelStore: DaemonDeviceModelStore
 
     /// Follows the devices: ownership kept without a Session goes when its device stops, and crash
     /// capture watches the started devices this daemon owns. A device someone else drives, or that
-    /// nobody opened here, is never watched: watching opens a Session (the app list), and a Session
-    /// takes the device.
+    /// nobody opened here, is never watched: watching a virtual device opens a Session (the app
+    /// list), and a Session takes the device. A physical one is watched through the Session it
+    /// has, if any.
     func startDeviceFollow() async {
         guard deviceFollow == nil, crashDeviceObservation == nil, phase == .accepting else { return }
         let observation = await runtimeService.openDeviceObservation()

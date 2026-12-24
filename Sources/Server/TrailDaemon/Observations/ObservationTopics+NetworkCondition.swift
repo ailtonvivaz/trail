@@ -20,7 +20,7 @@ extension ObservationTopicRegistry {
                     application.networkTrafficChanges(deviceID: deviceID),
                 ])
             },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, _ -> Components.Schemas.NetworkConditionStateResponse in
             let traffic = try await application.networkTrafficState(deviceID: deviceID)
             guard let trafficID = traffic.trafficID, !trafficID.isEmpty else {

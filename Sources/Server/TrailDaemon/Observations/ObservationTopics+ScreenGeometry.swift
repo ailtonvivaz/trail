@@ -35,7 +35,7 @@ extension ObservationTopicRegistry {
                         owner: try Self.screenGeometryObserverOwner(operation: "device.screen-geometry.observe-changes")
                     )
                 },
-                recoveries: { application.deviceAvailabilityChanges() }
+                recoveries: { application.deviceReadingRecoveries() }
             ) { deviceID, _ -> Components.Schemas.ScreenInfoResponse in
                 let info = try await application.getScreenInfo(
                     deviceID: deviceID,
@@ -52,7 +52,7 @@ extension ObservationTopicRegistry {
 
     private static func screenGeometryObserverOwner(operation: String) throws -> SessionOwnerRequest {
         try SessionOwnerRequest(
-            clientKind: .unknown,
+            clientKind: .daemon,
             clientInstanceID: observerClientInstanceID,
             operation: operation,
             correlationID: "observation-\(operation)"

@@ -201,6 +201,68 @@ struct DesktopRuntimeOperabilityControllerTests {
     }
 
     @MainActor
+    @Test("A phone is asked for its tools only while in use")
+    func idlePhoneIsNotAskedForItsTools() async {
+        func catalog(_ state: DesktopDeviceUsageState) -> DesktopDeviceCatalog {
+            var phone = DesktopDevice(
+                id: "android-device:TESTSERIAL01",
+                reference: "TESTSERIAL01",
+                platform: .android,
+                name: "Example Phone",
+                runtime: nil,
+                state: .started,
+                readiness: .ready,
+                diagnosticCode: nil,
+                isPhysical: true
+            )
+            phone.usage = DesktopDeviceUsage(
+                state: state,
+                requested: state == .inUse,
+                activeOperations: 0,
+                clients: []
+            )
+            return DesktopDeviceCatalog(devices: [phone], diagnostics: [])
+        }
+        let service = DesktopRuntimeOperabilityServiceSpy()
+        await service.setHostReadiness(.allReady)
+        let controller = DesktopRuntimeOperabilityController(service: service)
+
+        controller.updateDeviceCatalog(catalog(.free))
+        controller.reprobe(selectedDeviceID: "android-device:TESTSERIAL01")
+        #expect(await operabilityEventually { controller.phase == .ready })
+        #expect(await service.lastToolCapabilityDeviceID() == nil)
+        #expect(controller.snapshot?.diagnostics.contains { $0.source == .toolCapabilities } == false)
+
+        controller.updateDeviceCatalog(catalog(.inUse))
+        controller.reprobe(selectedDeviceID: "android-device:TESTSERIAL01")
+        #expect(await operabilityEventually { controller.phase == .ready })
+        #expect(await service.lastToolCapabilityDeviceID() == "android-device:TESTSERIAL01")
+        await controller.stop()?.value
+    }
+
+    @MainActor
+    @Test("A workspace whose phone left use keeps its last tool report and asks for no other")
+    func toolReportWaitsForUse() async {
+        let service = DesktopRuntimeOperabilityServiceSpy()
+        let availability = ToolAvailabilityController(
+            deviceID: "android-device:TESTSERIAL02",
+            isPhysical: true,
+            service: service
+        )
+        var inUse = false
+        availability.allowsRefresh = { inUse }
+
+        availability.refresh()
+        #expect(availability.isRefreshing == false)
+
+        inUse = true
+        availability.refresh()
+        #expect(await operabilityEventually { availability.reportedOperations != nil })
+        #expect(await service.lastToolCapabilityDeviceID() == "android-device:TESTSERIAL02")
+        availability.stop()
+    }
+
+    @MainActor
     @Test("Live Session ownership updates activities and stop awaits observation close")
     func liveActivitiesAndDeterministicStop() async {
         let service = DesktopRuntimeOperabilityServiceSpy()

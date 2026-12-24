@@ -39,7 +39,7 @@ extension ObservationTopicRegistry {
                     owner: try Self.toolObserverOwner(operation: "tools.biometrics.observe-enrollment")
                 )
             },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, _ -> Components.Schemas.BiometricEnrollmentResponse in
             let result = try await application.getBiometricEnrollment(
                 deviceID: deviceID,
@@ -86,7 +86,7 @@ extension ObservationTopicRegistry {
             name: "simulatorServices",
             safetyInterval: toolSafetyInterval,
             signals: { deviceID, _ in application.simulatorProfile.changes(for: deviceID) },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, key -> Components.Schemas.SimulatorProfileResponse in
             let report = try await application.simulatorProfile.report(
                 deviceID: deviceID,
@@ -109,7 +109,7 @@ extension ObservationTopicRegistry {
         requiringValidParameters(settingsSignaledTopic(
             name: "accessibilitySettings",
             signals: { deviceID, _ in await application.observeAccessibilitySettingChanges(deviceID: deviceID) },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, key -> Components.Schemas.AccessibilitySettingsResponse in
             let result = try await application.readAccessibilitySettings(
                 deviceID: deviceID,
@@ -185,7 +185,7 @@ extension ObservationTopicRegistry {
                     applicationID: try Self.requiredParameter("applicationId", in: key)
                 )
             },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, key -> Components.Schemas.ReactNativeStatusResponse in
             let applicationID = try Self.requiredParameter("applicationId", in: key)
             let status = try await application.reactNativeStatus(
@@ -213,7 +213,7 @@ extension ObservationTopicRegistry {
             name: "networkTraffic",
             safetyInterval: toolSafetyInterval,
             signals: { deviceID, _ in application.networkTrafficChanges(deviceID: deviceID) },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, _ -> Components.Schemas.NetworkTrafficStateResponse in
             try DaemonWireMapper.networkTrafficState(
                 try await application.networkTrafficState(deviceID: deviceID),

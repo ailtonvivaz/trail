@@ -179,8 +179,9 @@ actor DaemonCrashMonitor {
     private let generations: GenerationsSource?
     private let configuration: CrashAssembler.Configuration
     private let clock: @Sendable () -> Date
-    /// Times the graces after an action and the wait of a read for its report. The deadline timer
-    /// and the reopen backoff stay on the host clock (`clock`, `Task.sleep`).
+    /// Times the graces after an action, the wait of a read for its report and the reopen of a
+    /// generation's watch. The deadline timer and the reopen of a watch outside a Session stay on
+    /// the host clock (`clock`, `Task.sleep`).
     private let graceClock: any RuntimeClock
     /// Evidence handled so far, history included: a signal that what was sent has been taken in.
     private(set) var ingestedEvidenceCount = 0
@@ -192,6 +193,8 @@ actor DaemonCrashMonitor {
     private var settleWaiters: [UUID: SettleWaiter] = [:]
     private var observers: [UUID: AsyncStream<CrashAssemblerChange>.Continuation] = [:]
     private var expiry: Task<Void, Never>?
+
+    private static let longestReopenBackoff: Duration = .seconds(30)
 
     /// How often crashes older than the retention are deleted while the daemon runs.
     static let expiryInterval: Duration = .seconds(3_600)
@@ -238,8 +241,7 @@ actor DaemonCrashMonitor {
             makeID: { DaemonCrashStore.makeID(at: $0) }
         )
         if provider.requiresSession {
-            // Evidence behind a Session generation (a physical iPhone): follow the Runtime's
-            // generations. No Session of our own, no retry loop, no lease.
+            // A physical device: follow the Runtime's generations. No Session of our own, no lease.
             guard let generations else {
                 Self.logger.debug("No Session generations for a crash watcher that needs them", ["device": .public(deviceID)])
                 return
@@ -317,8 +319,8 @@ actor DaemonCrashMonitor {
     }
 
     /// One watch per Session generation: `.ready` opens it through the generation's passive
-    /// access, `.ending` closes it before the Session's teardown. The device's own failure ends
-    /// the watch of that generation only: the next `.ready` reopens it (the history catches up).
+    /// access, `.ending` closes it before the Session's teardown. A watch that does not
+    /// open, or that breaks, is opened again until the generation ends; the history catches up.
     private func follow(
         _ events: AsyncStream<SessionGenerationEvent>,
         deviceID: DeviceID,
@@ -377,15 +379,33 @@ actor DaemonCrashMonitor {
         guard !Task.isCancelled else { return }
         remember(installed, deviceID: deviceID)
         let target = CrashWatchTarget(deviceID: deviceID, applications: installed, session: access)
-        do {
-            try await consume(deviceID: deviceID, provider: provider, target: target) {}
-        } catch is CancellationError {
-            return
-        } catch {
-            Self.logger.debug(
-                "Crash watch of a Session generation ended",
-                ["device": .public(deviceID), "generation": .public(access.generation), "error": .error(error)]
-            )
+        var backoff: Duration = .seconds(1)
+        while !Task.isCancelled {
+            var openedAt: UInt64?
+            do {
+                try await consume(deviceID: deviceID, provider: provider, target: target) {
+                    openedAt = graceClock.now()
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                Self.logger.debug(
+                    "Crash watch of a Session generation ended",
+                    ["device": .public(deviceID), "generation": .public(access.generation), "error": .error(error)]
+                )
+            }
+            // Only a watch that held starts the backoff over: one that opens and breaks at once is
+            // as good as one that does not open.
+            if let openedAt, Duration.nanoseconds(graceClock.now() &- openedAt) >= Self.longestReopenBackoff {
+                backoff = .seconds(1)
+            }
+            do {
+                try await sleep(backoff)
+            } catch {
+                // The generation is ending, or the device is no longer watched.
+                return
+            }
+            backoff = min(backoff * 2, Self.longestReopenBackoff)
         }
     }
 

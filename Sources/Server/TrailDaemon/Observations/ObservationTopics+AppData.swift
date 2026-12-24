@@ -131,7 +131,7 @@ extension ObservationTopicRegistry {
                 _ = try Self.appDataTableRequest(applicationID: applicationID, key: key)
             }
             let owner = try SessionOwnerRequest(
-                clientKind: .unknown,
+                clientKind: .daemon,
                 clientInstanceID: observerClientInstanceID,
                 operation: "tools.appData.\(name)",
                 correlationID: "observation-tools.appData"
@@ -150,7 +150,7 @@ extension ObservationTopicRegistry {
                         owner: owner
                     )
                 },
-                recoveries: { application.deviceAvailabilityChanges() }
+                recoveries: { application.deviceReadingRecoveries() }
             ) { deviceID, key -> Value in
                 try await read(deviceID, applicationID, key, owner)
             }.makeFeed(key, client)

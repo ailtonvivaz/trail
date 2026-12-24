@@ -499,7 +499,8 @@ final class DeviceAvailabilitySignal: Sendable {
     }
 }
 
-/// Fans "the use axis may have changed" out to every subscriber (`RuntimeCoordinator.usageChanges`).
+/// Fans one payload-free change out to every subscriber (`RuntimeCoordinator.usageChanges`,
+/// `RuntimeCoordinator.sessionOpenings`).
 final class UsageChangeHub: Sendable {
     private let observers = Mutex<[UUID: AsyncStream<Void>.Continuation]>([:])
 

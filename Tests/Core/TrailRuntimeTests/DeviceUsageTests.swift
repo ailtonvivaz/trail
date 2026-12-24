@@ -395,6 +395,172 @@ struct DeviceUsageTests {
         _ = await runtime.shutdown()
     }
 
+    // MARK: - Passive owners (the daemon's own reads, the apps)
+
+    @Test("A passive owner never opens a physical device nobody uses", arguments: [
+        SessionClientKind.desktop, .remote, .daemon,
+    ])
+    func passiveOwnerDoesNotOpen(kind: SessionClientKind) async throws {
+        let fixture = try await Fixture.make()
+
+        let error = await fixture.openError(try Fixture.owner("read", kind: kind))
+
+        #expect(error?.code == .deviceNotReady)
+        #expect(error?.retryable == true)
+        #expect(error?.details.first { $0.key == "reason" }?.value == "not_in_use")
+        #expect(await fixture.adapter.createCount() == 0)
+        #expect(!fixture.registry.owns(fixture.deviceID))
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("A passive owner is told which Trail holds the device")
+    func passiveOwnerHearsTheHolder() async throws {
+        let fixture = try await Fixture.make()
+        fixture.registry.setForeignHolder(of: fixture.deviceID)
+
+        let error = await fixture.openError(try Fixture.owner("read", kind: .daemon))
+
+        #expect(error?.code == .deviceInUse)
+        #expect(await fixture.adapter.createCount() == 0)
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("With the use request on, a passive owner opens the Session again")
+    func passiveOwnerOpensAUsedDevice() async throws {
+        let fixture = try await Fixture.make()
+        let slot = try fixture.runtime.slot(for: fixture.deviceID)
+        await slot.setUsageRequested(true)
+
+        let handle = try await fixture.runtime.openSession(
+            deviceID: fixture.deviceID,
+            owner: try Fixture.owner("mirror", kind: .desktop)
+        )
+
+        #expect(await fixture.adapter.createCount() == 1)
+        await handle.close()
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("A directed command opens the device, and a passive owner reads through its Session")
+    func passiveOwnerJoinsADirectedSession() async throws {
+        let fixture = try await Fixture.make()
+        let command = try await fixture.runtime.openSession(deviceID: fixture.deviceID, owner: try Fixture.owner("tap"))
+
+        let reader = try await fixture.runtime.openSession(
+            deviceID: fixture.deviceID,
+            owner: try Fixture.owner("read", kind: .daemon)
+        )
+
+        #expect(reader.access.sessionID == command.access.sessionID)
+        #expect(await fixture.adapter.createCount() == 1)
+        await reader.close()
+        await command.close()
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("A Runner lost under a passive owner brings back no new generation")
+    func passiveOwnerDoesNotReopenALostRunner() async throws {
+        let fixture = try await Fixture.make()
+        let command = try await fixture.runtime.openSession(deviceID: fixture.deviceID, owner: try Fixture.owner("tap"))
+        await command.close()
+        await fixture.adapter.setFault(
+            FakeStageFault(error: TrailError(code: .runnerUnavailable, message: "The Runner is gone.", retryable: true)),
+            at: .ping
+        )
+
+        let error = await fixture.openError(try Fixture.owner("read", kind: .daemon))
+
+        #expect(error?.details.first { $0.key == "reason" }?.value == "not_in_use")
+        try await fixture.waitForNoSession()
+        #expect(await fixture.adapter.createCount() == 1)
+        #expect(!fixture.registry.owns(fixture.deviceID))
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("A passive lease keeps no Session: it retires when the last directed command is idle")
+    func passiveLeaseDoesNotRetain() async throws {
+        let fixture = try await Fixture.make()
+        let command = try await fixture.runtime.openSession(deviceID: fixture.deviceID, owner: try Fixture.owner("tap"))
+        let reader = try await fixture.runtime.openSession(
+            deviceID: fixture.deviceID,
+            owner: try Fixture.owner("observe", kind: .daemon)
+        )
+
+        // While the command holds its lease nothing retires.
+        fixture.clock.advance(by: 100)
+        await fixture.runtime.retireIdleSessions()
+        try await command.access.ping()
+
+        await command.close()
+        fixture.clock.advance(by: 9)
+        // A reader that comes and goes is no activity: the idle time still counts from the command.
+        let visitor = try await fixture.runtime.openSession(
+            deviceID: fixture.deviceID,
+            owner: try Fixture.owner("visit", kind: .daemon)
+        )
+        await visitor.close()
+        fixture.clock.advance(by: 1)
+        await fixture.runtime.retireIdleSessions()
+
+        try await fixture.waitForNoSession()
+        #expect(!fixture.registry.owns(fixture.deviceID))
+        await reader.close()
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("Opening on purpose signals the refused readers; a refused reader signals nothing")
+    func openingsAreSignaled() async throws {
+        let fixture = try await Fixture.make()
+        var openings = fixture.runtime.sessionOpenings().makeAsyncIterator()
+        let count = Mutex(0)
+        let counting = Task { [stream = fixture.runtime.sessionOpenings()] in
+            for await _ in stream { count.withLock { $0 += 1 } }
+        }
+        _ = await fixture.openError(try Fixture.owner("read", kind: .daemon))
+
+        let handle = try await fixture.runtime.openSession(deviceID: fixture.deviceID, owner: try Fixture.owner("tap"))
+        #expect(await openings.next() != nil)
+        // The Session is open: neither another command nor a reader opens it again.
+        let again = try await fixture.runtime.openSession(deviceID: fixture.deviceID, owner: try Fixture.owner("tap"))
+        let reader = try await fixture.runtime.openSession(
+            deviceID: fixture.deviceID,
+            owner: try Fixture.owner("read", kind: .daemon)
+        )
+        await reader.close()
+        await again.close()
+        await handle.close()
+        _ = await fixture.runtime.shutdown()
+        // The shutdown ends the stream: every signal was counted.
+        await counting.value
+        #expect(count.withLock { $0 } == 1)
+    }
+
+    @Test("A virtual device still opens for the apps, and their lease keeps it")
+    func virtualOpensForPassiveKinds() async throws {
+        let simulator = try Fixture.makeSimulator()
+        let adapter = FakeSessionAdapter(devices: [simulator])
+        let clock = FakeRuntimeClock()
+        let runtime = try RuntimeCoordinator(
+            daemonBootID: "daemon-usage-virtual-passive",
+            adapters: [adapter],
+            policy: RuntimePolicy(idleRetentionNanoseconds: 10),
+            clock: clock,
+            idGenerator: FakeIDGenerator()
+        )
+
+        let handle = try await runtime.openSession(
+            deviceID: simulator.deviceID,
+            owner: try Fixture.owner("mirror", kind: .desktop)
+        )
+        clock.advance(by: 100)
+        await runtime.retireIdleSessions()
+
+        try await handle.access.ping()
+        #expect(await adapter.createCount() == 1)
+        await handle.close()
+        _ = await runtime.shutdown()
+    }
+
     // MARK: - Backoff (keeper with a scripted host)
 
     private static let second: UInt64 = 1_000_000_000
@@ -700,9 +866,9 @@ struct DeviceUsageTests {
             )
         }
 
-        static func owner(_ operation: String) throws -> SessionOwnerRequest {
+        static func owner(_ operation: String, kind: SessionClientKind = .cli) throws -> SessionOwnerRequest {
             try SessionOwnerRequest(
-                clientKind: .cli,
+                clientKind: kind,
                 clientInstanceID: "usage-tests",
                 operation: operation,
                 correlationID: "correlation-\(operation)"
@@ -711,6 +877,16 @@ struct DeviceUsageTests {
 
         func use() async throws -> DeviceUsage {
             try await runtime.useDevice(deviceID: deviceID, deadline: .seconds(30))
+        }
+
+        func openError(_ owner: SessionOwnerRequest) async -> TrailError? {
+            do {
+                let handle = try await runtime.openSession(deviceID: deviceID, owner: owner)
+                await handle.close()
+                return nil
+            } catch {
+                return error as? TrailError
+            }
         }
 
         func useError() async -> TrailError? {

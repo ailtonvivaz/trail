@@ -269,6 +269,12 @@ struct DaemonRuntimeService: Sendable {
         ChangeSignals.merged([runtime.holderChanges(), hostCatalogSignal.changes()])
     }
 
+    /// `deviceAvailabilityChanges`, or a physical device someone began to use: the readings that
+    /// open nothing by themselves may answer now.
+    func deviceReadingRecoveries() -> AsyncStream<Void> {
+        ChangeSignals.merged([deviceAvailabilityChanges(), runtime.sessionOpenings()])
+    }
+
     /// The Session generations of a device for a passive companion: creates and keeps no Session.
     func sessionGenerations(deviceID: DeviceID) -> AsyncStream<SessionGenerationEvent> {
         runtime.sessionGenerations(deviceID: deviceID)

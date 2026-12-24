@@ -146,6 +146,18 @@ struct AndroidCrashParsingTests {
         #expect(frames[3].image == "base.odex")
     }
 
+    @Test("Trail's own Runner starting is no app the person opened")
+    func runnerStartIsNotEvidence() throws {
+        let line = "11-07 14:01:02.311   598   640 I ActivityManager: Start proc 5233:app.vivaz.trail.runner/u0a191 for added application app.vivaz.trail.runner"
+        guard case let .entry(entry) = AndroidLogBackfillParser().parseFollowLine(line) else {
+            Issue.record("threadtime line")
+            return
+        }
+        var reader = AndroidCrashLogReader()
+        #expect(reader.read(entry, at: Date()).isEmpty)
+        #expect(reader.flush(at: Date()).isEmpty)
+    }
+
     @Test("ActivityManager's Start proc is a process start, not crash evidence")
     func processStart() throws {
         let line = "11-07 14:01:02.311   598   640 I ActivityManager: Start proc 5233:com.trail.sample.nativeandroid/u0a190 for next-top-activity {com.trail.sample.nativeandroid/com.trail.sample.nativeandroid.MainActivity}"

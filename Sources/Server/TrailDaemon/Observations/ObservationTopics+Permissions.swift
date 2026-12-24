@@ -45,7 +45,7 @@ extension ObservationTopicRegistry {
                         owner: signalOwner
                     )
                 },
-                recoveries: { application.deviceAvailabilityChanges() },
+                recoveries: { application.deviceReadingRecoveries() },
                 read: { deviceID, _ -> Components.Schemas.AppPermissionsResponse in
                     let result = try await application.listAppPermissions(
                         deviceID: deviceID,

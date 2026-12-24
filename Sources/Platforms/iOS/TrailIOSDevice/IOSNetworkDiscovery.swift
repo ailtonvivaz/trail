@@ -1,6 +1,7 @@
 import Foundation
 import Synchronization
 import TrailLogging
+import TrailRuntime
 
 /// Whether the Local Network permission lets the browser see the network.
 public enum IOSLocalNetworkAccess: Sendable, Equatable {
@@ -10,12 +11,32 @@ public enum IOSLocalNetworkAccess: Sendable, Equatable {
     case denied
 }
 
+/// Why a phone's heartbeat ended or never started, as the log says it. The first five are the
+/// library's (`presence.rs`); the next three are this side's, before the library had a heartbeat.
+enum IOSNetworkLossReason: String, CaseIterable {
+    case timeout
+    case sleepy
+    case connection
+    case refused
+    case unreachable
+    case unresolved
+    case endpoint
+    case open
+    /// A reason this build does not know.
+    case other
+
+    init(library reason: String) {
+        self = IOSNetworkLossReason(rawValue: reason) ?? .other
+    }
+}
+
 /// Finds paired iPhones on the network without usbmuxd and keeps each one's heartbeat (design: iphone-direct-wifi).
 ///
 /// A Bonjour `_apple-mobdev2._tcp` advertisement is matched to a candidate phone by its `authTag` (the pair record's
 /// `HostID`, read from usbmuxd on demand); a match registers the phone's IP with the library and opens its heartbeat.
 /// The heartbeat is the presence: ALIVE reports the phone on the network with its IP, LOST reports it gone and the
 /// discovery tries again while the phone is still advertised (bounded backoff; a phone asleep answers `SleepyTime`).
+/// A connection that dies young counts as a failure: only one that lasted `stableConnection` starts the backoff over.
 /// Bonjour never says a phone left in time, so an advertisement that disappears does not end an alive phone.
 ///
 /// Threading: the actor serialises everything. Browser events and heartbeat events arrive on streams (order kept);
@@ -27,6 +48,12 @@ public actor IOSNetworkDiscovery {
     public static let defaultRetryDelay: @Sendable (_ failures: Int) -> Duration = { failures in
         .seconds(min(60, 5 << min(max(failures - 1, 0), 4)))
     }
+
+    /// How long a heartbeat has to live to count as a good one.
+    public static let defaultStableConnection: Duration = .seconds(30)
+    /// Short connections in a row after which a new advertisement no longer jumps the wait: one may be a phone
+    /// that fell asleep and woke up, more is a phone that comes and goes.
+    private static let shortConnectionsBeforeWaiting = 2
 
     private enum Phase {
         case connecting
@@ -40,7 +67,12 @@ public actor IOSNetworkDiscovery {
         var token: UInt64
         var phase: Phase
         var advertisement: String
+        /// Failed tries and short connections since the last stable one.
         var failures: Int
+        /// Connections in a row that came up and died before they were stable.
+        var shortConnections = 0
+        /// When the phone answered the heartbeat, on the discovery's clock; nil before it did.
+        var aliveSince: UInt64?
         var lease: (any IOSNetworkHeartbeatHold)?
         var handle: (any IOSPresenceHandle)?
         var events: AsyncStream<IOSPresenceEvent>.Continuation?
@@ -60,6 +92,8 @@ public actor IOSNetworkDiscovery {
     private let retryDelay: @Sendable (Int) -> Duration
     private let browserRestartDelay: @Sendable (Int) -> Duration
     private let pathWatcher: any IOSLocalNetworkPathWatching
+    private let stableConnection: Duration
+    private let clock: any RuntimeClock
 
     private var running = false
     private var onChange: (@Sendable (_ udid: String, _ address: String?) -> Void)?
@@ -98,8 +132,12 @@ public actor IOSNetworkDiscovery {
         heartbeatLease: any IOSNetworkHeartbeatLease = UnsharedIOSNetworkHeartbeatLease(),
         retryDelay: @escaping @Sendable (Int) -> Duration = IOSNetworkDiscovery.defaultRetryDelay,
         browserRestartDelay: @escaping @Sendable (Int) -> Duration = IOSNetworkDiscovery.defaultBrowserRestartDelay,
-        pathWatcher: any IOSLocalNetworkPathWatching = IOSNWLocalNetworkPathWatch()
+        pathWatcher: any IOSLocalNetworkPathWatching = IOSNWLocalNetworkPathWatch(),
+        stableConnection: Duration = IOSNetworkDiscovery.defaultStableConnection,
+        clock: any RuntimeClock = ContinuousRuntimeClock()
     ) {
+        self.stableConnection = stableConnection
+        self.clock = clock
         self.pathWatcher = pathWatcher
         self.transport = transport
         self.pairRecords = pairRecords
@@ -240,6 +278,9 @@ public actor IOSNetworkDiscovery {
             advertisements[name] = nil
             refreshed[name] = nil
             for (udid, device) in devices where (device.phase == .waiting || device.phase == .deferred) && device.advertisement == name {
+                // A phone that comes and goes takes its advertisement with it: dropping it here would forget how
+                // often it did. Its scheduled retry drops it when it is still gone by then.
+                if device.retry != nil, device.shortConnections > 0 { continue }
                 if !advertisements.values.contains(where: { match($0) == udid }) {
                     device.retry?.cancel()
                     devices[udid] = nil
@@ -338,12 +379,28 @@ public actor IOSNetworkDiscovery {
         }
         if let device = devices[udid] {
             guard device.phase == .waiting || device.phase == .deferred else { return }
+            // A phone that comes and goes advertises itself every time: its retry is already
+            // scheduled and picks up the new advertisement.
+            if device.retry != nil, device.shortConnections >= Self.shortConnectionsBeforeWaiting {
+                devices[udid]?.advertisement = advertisement.name
+                return
+            }
             device.retry?.cancel()
         }
-        await connect(udid, advertisement: advertisement.name, failures: devices[udid]?.failures ?? 0)
+        await connect(
+            udid,
+            advertisement: advertisement.name,
+            failures: devices[udid]?.failures ?? 0,
+            shortConnections: devices[udid]?.shortConnections ?? 0
+        )
     }
 
-    private func connect(_ udid: String, advertisement name: String, failures: Int) async {
+    private func connect(
+        _ udid: String,
+        advertisement name: String,
+        failures: Int,
+        shortConnections: Int = 0
+    ) async {
         nextToken += 1
         let token = nextToken
         guard let lease = heartbeatLease.acquire(udid: udid) else {
@@ -356,19 +413,26 @@ public actor IOSNetworkDiscovery {
             return
         }
         setDeferred(udid, false)
-        devices[udid] = Device(token: token, phase: .connecting, advertisement: name, failures: failures, lease: lease)
+        devices[udid] = Device(
+            token: token,
+            phase: .connecting,
+            advertisement: name,
+            failures: failures,
+            shortConnections: shortConnections,
+            lease: lease
+        )
         guard let record = records[udid], let advertisement = advertisements[name] else {
-            return fail(udid, token: token, reason: "unresolved", detail: "pair record or advertisement gone")
+            return fail(udid, token: token, reason: .unresolved, detail: "pair record or advertisement gone")
         }
         let address = await resolver.resolveIPv4(of: advertisement)
         guard running, devices[udid]?.token == token else { return }
         guard let address else {
-            return fail(udid, token: token, reason: "unresolved", detail: "service did not resolve to an IPv4 address")
+            return fail(udid, token: token, reason: .unresolved, detail: "service did not resolve to an IPv4 address")
         }
         do {
             try transport.setEndpoint(udid: udid, ip: address, pairRecord: record.data)
         } catch {
-            return fail(udid, token: token, reason: "endpoint", detail: "\(error)")
+            return fail(udid, token: token, reason: .endpoint, detail: "\(error)")
         }
         let (stream, continuation) = AsyncStream<IOSPresenceEvent>.makeStream(bufferingPolicy: .unbounded)
         let handle: any IOSPresenceHandle
@@ -376,7 +440,7 @@ public actor IOSNetworkDiscovery {
             handle = try transport.openPresence(udid: udid) { continuation.yield($0) }
         } catch {
             continuation.finish()
-            return fail(udid, token: token, reason: "open", detail: "\(error)")
+            return fail(udid, token: token, reason: .open, detail: "\(error)")
         }
         let consumer = Task { [weak self] in
             for await event in stream {
@@ -394,17 +458,29 @@ public actor IOSNetworkDiscovery {
         switch event {
         case let .alive(interval):
             device.phase = .alive
-            device.failures = 0
+            if device.aliveSince == nil { device.aliveSince = clock.now() }
             devices[udid] = device
             losses.withLock { $0[udid] = nil }
             Self.logger.info("iPhone on the network", ["device": .id(udid), "interval": .public(interval)])
             onChange?(udid, address)
         case let .lost(reason, message):
-            Self.logger.info(
-                "iPhone left the network",
-                ["device": .id(udid), "reason": .private(reason), "message": .private(message)]
-            )
             let wasAlive = device.phase == .alive
+            let lived = device.aliveSince.map { Duration.nanoseconds(clock.now() &- $0) }
+            Self.logger.info("iPhone left the network", [
+                "device": .id(udid),
+                "reason": .public(IOSNetworkLossReason(library: reason)),
+                "lived": .public(lived),
+                "message": .private(message),
+            ])
+            if let lived {
+                if lived >= stableConnection {
+                    device.failures = 0
+                    device.shortConnections = 0
+                } else {
+                    device.shortConnections += 1
+                }
+            }
+            device.aliveSince = nil
             tearDown(device)
             transport.clearEndpoint(udid: udid)
             losses.withLock { $0[udid] = reason }
@@ -417,20 +493,20 @@ public actor IOSNetworkDiscovery {
             if wasAlive { onChange?(udid, nil) }
             // Measured: Local Network turned off ends a live heartbeat as `timeout`, and a new socket
             // as `unreachable`. A phone going to sleep says so; anything else may be the permission: look once.
-            if reason != "sleepy" { startPathWatch() }
+            if IOSNetworkLossReason(library: reason) != .sleepy { startPathWatch() }
             scheduleRetry(udid)
         }
     }
 
-    private func fail(_ udid: String, token: UInt64, reason: String, detail: String) {
+    private func fail(_ udid: String, token: UInt64, reason: IOSNetworkLossReason, detail: String) {
         guard var device = devices[udid], device.token == token else { return }
         Self.logger.debug(
             "direct connection not started",
-            ["device": .id(udid), "reason": .private(reason), "detail": .private(detail)]
+            ["device": .id(udid), "reason": .public(reason), "detail": .private(detail)]
         )
         tearDown(device)
         transport.clearEndpoint(udid: udid)
-        losses.withLock { $0[udid] = reason }
+        losses.withLock { $0[udid] = reason.rawValue }
         device.lease = nil
         device.handle = nil
         device.events = nil
@@ -598,9 +674,9 @@ public actor IOSNetworkDiscovery {
         device.failures += 1
         let token = device.token
         let delay = retryDelay(device.failures)
-        device.retry = Task { [weak self] in
+        device.retry = Task { [weak self, clock] in
             do {
-                try await Task.sleep(for: delay)
+                try await clock.sleep(for: delay)
             } catch {
                 return
             }
@@ -619,7 +695,12 @@ public actor IOSNetworkDiscovery {
             devices[udid] = nil
             return
         }
-        await connect(udid, advertisement: name, failures: device.failures)
+        await connect(
+            udid,
+            advertisement: name,
+            failures: device.failures,
+            shortConnections: device.shortConnections
+        )
     }
 
     /// Ends the heartbeat of `device` and releases its lease once the socket closed. The close blocks

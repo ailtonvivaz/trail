@@ -155,7 +155,7 @@ extension ObservationTopicRegistry {
             signals: { deviceID, owner in
                 try await application.observeScreenContentChanges(deviceID: deviceID, owner: owner)
             },
-            recoveries: { application.deviceAvailabilityChanges() },
+            recoveries: { application.deviceReadingRecoveries() },
             read: read
         )
     }

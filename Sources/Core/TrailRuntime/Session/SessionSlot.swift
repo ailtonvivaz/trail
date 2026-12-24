@@ -465,6 +465,10 @@ actor SessionSlot {
     /// generation, which verifies and installs the Runner again. Nothing of the caller's operation
     /// ran yet, so this holds for reads and actions alike. Once per open: a fence that fails on the
     /// new generation too is the caller's error.
+    ///
+    /// A passive owner (`isPassive`) only joins a ready generation: it never creates one, so it
+    /// never takes the device from whoever has it, never starts a Runner and never brings back a
+    /// generation that lost its own.
     func open(owner: SessionOwnerRequest) async throws -> LeaseGrant {
         var reopenedAfterRunnerLoss = false
         while true {
@@ -474,6 +478,9 @@ actor SessionSlot {
                     code: .daemonUnavailable,
                     message: "The Runtime is no longer admitting Sessions.",
                 )
+            }
+            if phase != .ready, phase != .closed, isPassive(owner.clientKind) {
+                throw notInUseError()
             }
 
             switch phase {
@@ -497,6 +504,7 @@ actor SessionSlot {
                 do {
                     return try await acquireReady(owner: owner)
                 } catch let retired as LeaseFenceRetiredGeneration {
+                    guard !isPassive(owner.clientKind) else { throw notInUseError() }
                     guard !reopenedAfterRunnerLoss else { throw retired.failure }
                     reopenedAfterRunnerLoss = true
                     RuntimeLog.session.notice("Session reopens after its Runner was lost", [
@@ -513,6 +521,33 @@ actor SessionSlot {
                 )
             }
         }
+    }
+
+    /// Whether an owner of `kind` may only read this device through a generation someone else
+    /// opened: a physical device nobody asked to use. A use request lifts it for everyone.
+    private func isPassive(_ kind: SessionClientKind) -> Bool {
+        deviceID.namespace.environment == .physical && !usageRequested && kind.opensOnlyUsedDevices
+    }
+
+    /// Whether a lease keeps the ready generation from retiring for idleness.
+    private func hasRetainingLease(_ context: ReadyContext) -> Bool {
+        context.leases.values.contains { !isPassive($0.owner.clientKind) }
+    }
+
+    /// What a passive owner hears when there is no generation to read through.
+    private func notInUseError() -> TrailError {
+        if ownership == nil, let holder = ownershipRegistry.foreignHolder(of: deviceID) {
+            return holder.inUseError(deviceID: deviceID)
+        }
+        return TrailError(
+            code: .deviceNotReady,
+            message: "Trail is not using this device.",
+            retryable: true,
+            details: [
+                .init(key: "deviceId", value: deviceID.rawValue),
+                .init(key: "reason", value: "not_in_use"),
+            ],
+        )
     }
 
     /// Whether this daemon holds the device.
@@ -548,6 +583,12 @@ actor SessionSlot {
 
     func setUsageRequested(_ requested: Bool) {
         usageRequested = requested
+        // The leases left are passive from here on: the generation is idle from now.
+        if !requested, phase == .ready, var context = ready,
+           context.idleSince == nil, !hasRetainingLease(context) {
+            context.idleSince = clock.now()
+            ready = context
+        }
         if !requested, phase == .vacant, ownership != nil, deviceID.namespace.environment == .physical {
             giveOwnershipBack()
         }
@@ -678,7 +719,9 @@ actor SessionSlot {
             context.longOperations.removeValue(forKey: operation.operationID)
         }
         let releasedAt = clock.now()
-        if context.leases.isEmpty {
+        // A passive lease ending is no activity: the idle time counts from the last one that retains.
+        if !hasRetainingLease(context),
+           context.idleSince == nil || !isPassive(releasedLease.owner.clientKind) {
             context.idleSince = releasedAt
         }
         ready = context
@@ -3349,7 +3392,11 @@ actor SessionSlot {
     func retireIfIdle(at now: UInt64) {
         guard phase == .ready,
               let context = ready,
-              context.leases.isEmpty,
+              !hasRetainingLease(context),
+              // Work in flight on a passive lease ends before the generation does.
+              context.claims.isEmpty,
+              context.longOperations.isEmpty,
+              finiteOperationLeases.isEmpty,
               let idleSince = context.idleSince,
               now >= idleSince,
               now - idleSince >= policy.idleRetentionNanoseconds
@@ -4147,7 +4194,7 @@ actor SessionSlot {
                 leases: leases,
                 claims: [:],
                 longOperations: [:],
-                idleSince: leases.isEmpty ? clock.now() : nil,
+                idleSince: leases.values.contains { !isPassive($0.owner.clientKind) } ? nil : clock.now(),
                 health: .healthy,
             )
             creation = nil
@@ -4330,7 +4377,7 @@ actor SessionSlot {
         let identity = LeaseIdentity(selection: .init(ownerSnapshot), token: expected, leaseID: leaseID)
         let record = LeaseRecord(leaseID: leaseID, owner: ownerSnapshot)
         context.leases[leaseID] = record
-        context.idleSince = nil
+        if !isPassive(owner.clientKind) { context.idleSince = nil }
         ready = context
         recordLeaseChange(.acquired, lease: record, at: acquiredAt)
         recordLifecycle(

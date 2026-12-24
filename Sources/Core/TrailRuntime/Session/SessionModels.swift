@@ -52,6 +52,17 @@ public enum SessionClientKind: String, Codable, Sendable, CaseIterable {
         }
     }
 
+    /// Whether an owner of this kind only reads a physical device the person asked to use: the
+    /// daemon's own work, and the apps, where using a device is an explicit gesture. It may read
+    /// through a Session someone else opened, but never opens one and never keeps one from
+    /// retiring. A CLI or MCP command names its device, so it opens it.
+    public var opensOnlyUsedDevices: Bool {
+        switch self {
+        case .desktop, .remote, .daemon: true
+        case .cli, .mcp, .test, .unknown: false
+        }
+    }
+
     /// Whether an owner of this kind participates in single-agent exclusive device control.
     /// Desktop and Mobile represent the same human and never reserve exclusive agent control.
     public var isAgentControlClient: Bool {
