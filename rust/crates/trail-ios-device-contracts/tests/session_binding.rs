@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -54,9 +54,13 @@ async fn will_terminate_marks_the_exit_for_a_bounded_window() {
     let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
     let exits = Arc::new(IosDeviceExpectedExits::new(Arc::new(move || start)));
     let policy = IosDeviceSessionBinding::new().policy(exits.clone());
-    assert!(!exits.covers("com.example.app", start));
+    let soon = start + Duration::from_secs(5);
+    assert!(!exits.covers("com.example.app", None, start));
     (policy.will_terminate)("com.example.app".into()).await;
-    assert!(exits.covers("com.example.app", start + Duration::from_secs(5)));
-    assert!(!exits.covers("com.other.app", start + Duration::from_secs(5)));
-    assert!(!exits.covers("com.example.app", start + IosDeviceExpectedExits::WINDOW + Duration::from_secs(1)));
+    assert!(exits.covers("com.example.app", None, soon));
+    assert!(exits.covers("com.example.app", Some(start - Duration::from_secs(60)), soon));
+    assert!(!exits.covers("com.other.app", None, soon));
+    assert!(!exits.covers("com.example.app", None, start + IosDeviceExpectedExits::WINDOW + Duration::from_secs(1)));
+    // The process the request opened, not the one it ended.
+    assert!(!exits.covers("com.example.app", Some(start + Duration::from_secs(1)), soon));
 }

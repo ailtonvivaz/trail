@@ -76,6 +76,11 @@ pub enum LogLevel {
     Other = 255,
 }
 
+/// The kinds of entry the relay is asked for: every one but signposts (`0x8`). A signpost never
+/// comes out of the relay as a log line, and asking for them turns on each one the process has:
+/// an app then takes about six times longer to answer an accessibility request. Trail patch.
+const MESSAGE_FILTER: i64 = 0xFFFF & !0x8;
+
 impl OsTraceRelayClient {
     /// Starts the stream of logs from the relay
     ///
@@ -92,7 +97,7 @@ impl OsTraceRelayClient {
         let req = crate::plist!({
             "Request": "StartActivity",
             "Pid": pid,
-            "MessageFilter": 65_535,
+            "MessageFilter": MESSAGE_FILTER,
             "StreamFlags": 60
         });
 

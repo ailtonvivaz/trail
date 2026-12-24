@@ -175,8 +175,9 @@ impl DeviceSessionAccess {
         &self,
         request: InputActionRequest,
         focus: &ApplicationFocus,
+        before: Arc<PerceptionSnapshot>,
     ) -> TrailResult<ActionReceipt> {
-        self.slot.perform_input(request, Some(focus.clone()), None, &self.lease).await
+        self.slot.perform_input(request, Some(focus.clone()), None, Some(before), &self.lease).await
     }
 
     /// Runs one input action in order with every other change of this device and, unless its
@@ -197,7 +198,7 @@ impl DeviceSessionAccess {
             InputAction::Physical(_) => None,
         };
         let scrolled = self.scroll_into_view(&request, focus.as_ref()).await?;
-        let mut receipt = self.slot.perform_input(request, focus, reader.clone(), &self.lease).await?;
+        let mut receipt = self.slot.perform_input(request, focus, reader.clone(), None, &self.lease).await?;
         receipt.scroll = scrolled;
         receipt.screen_reader = reader;
         Ok(receipt)

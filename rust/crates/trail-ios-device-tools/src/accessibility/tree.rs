@@ -54,7 +54,7 @@ impl IosDeviceToolsProvider {
             placeholder: node.placeholder.clone(),
             role_description: None,
             frame_in_screen_points: node.frame_in_screen_points,
-            activation_point_in_screen_points: None,
+            activation_point_in_screen_points: node.activation_point_in_screen_points,
             enabled: Some(node.enabled),
             focused: node.focused,
             selected: Some(node.selected),

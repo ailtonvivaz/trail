@@ -102,6 +102,11 @@ fn result(wait: &SignalWait, progress: Progress, ending: Ending) -> Synchronizat
         signal: wait.policy.signal,
         terminal: ending.terminal,
         changed: progress.first_change_at.is_some(),
+        visual_difference_remains: visual_changed(
+            progress.last_visual.as_ref(),
+            wait.visual_baseline.as_ref(),
+            wait.policy.visual_difference_threshold_permille,
+        ),
         observation_count: progress.observation_count,
         baseline,
         terminal_snapshot: progress.last_semantic,

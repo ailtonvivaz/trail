@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use futures_util::FutureExt;
-use trail_base::{Buffering, EventStream, event_stream};
+use trail_base::EventStream;
 use trail_runtime::{ConfirmationRequest, SessionConnectionContext};
 
-use crate::IosDeviceApplicationPolicy;
+use crate::{IosDeviceApplicationPolicy, no_changes};
 
 /// The exits Trail asked for on this generation (`terminate`, relaunch, uninstall, reset): the
 /// application policy's `will_terminate` writes here just before it ends a process, and the crash
@@ -40,9 +40,15 @@ impl IosDeviceExpectedExits {
 
     /// Whether an exit of `application_id` at `date` was asked for. An exit seen a moment before the
     /// request was recorded (clock skew) still counts.
-    pub fn covers(&self, application_id: &str, date: SystemTime) -> bool {
+    ///
+    /// Only a process that already ran when Trail asked is covered: the relaunched app that then
+    /// dies is a crash. `process_started_at` is `None` for a process that ran before the watch.
+    pub fn covers(&self, application_id: &str, process_started_at: Option<SystemTime>, date: SystemTime) -> bool {
         let asked = self.requests.lock().unwrap_or_else(PoisonError::into_inner).get(application_id).copied();
         asked.is_some_and(|asked| {
+            if process_started_at.is_some_and(|started| started > asked) {
+                return false;
+            }
             // `duration_since` fails when `date` is the earlier one, and then says by how much.
             match date.duration_since(asked) {
                 Ok(after) => after <= Self::WINDOW,
@@ -78,11 +84,7 @@ impl IosDeviceSessionBinding {
     pub fn selection_changes(&self) -> EventStream<()> {
         match self.context() {
             Some(context) => (context.selection_changes)(),
-            None => {
-                let (sender, stream) = event_stream(Buffering::Unbounded);
-                sender.finish();
-                stream
-            }
+            None => no_changes(),
         }
     }
 

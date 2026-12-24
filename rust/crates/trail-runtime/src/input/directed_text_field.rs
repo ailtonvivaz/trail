@@ -165,7 +165,8 @@ impl ElementQueryResolver {
             editor
         };
         if DirectedTextField::new(&editor.native_target, snapshot).is_none() {
-            return Err(unidentified_editor());
+            let error = unidentified_editor();
+            return Err(if snapshot.truncated { error.detail("cause", "tree_truncated") } else { error });
         }
         Ok(editor)
     }

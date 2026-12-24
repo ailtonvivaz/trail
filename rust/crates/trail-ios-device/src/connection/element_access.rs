@@ -8,7 +8,7 @@ use trail_ios_device_accessibility::{
     IosDeviceAxNode, IosDeviceAxReadError, IosDeviceAxWalk,
 };
 use trail_ios_shared::{
-    IosAccessibilityActivation, IosAccessibilityCandidate, IosAccessibilityTextFocus, IosFieldEditor,
+    IosAccessibilityActivation, IosAccessibilityCandidate, IosAccessibilityTextFocus, IosFieldEditor, IosFocusMiss,
 };
 use trail_logging::LogValue;
 use trail_runtime::{
@@ -16,7 +16,7 @@ use trail_runtime::{
     NormalizedPoint, PerceptionRole, ScreenGeometry, ScreenPoint, ScreenRect, TapHitTest, TapHitVerdict,
 };
 
-use super::{IosDeviceSessionConnection, LOG};
+use super::{IosDeviceSessionConnection, LOG, locked};
 
 /// The interface's point space as the device is held now.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -101,10 +101,11 @@ impl IosDeviceSessionConnection {
                 return Ok(None);
             }
         };
+        let last_root = locked(&self.tree_outline).root(application_id);
         let frame = remote_ax
             .with_reader(|reader| async move {
-                let root = reader.application_root(pid).await?;
-                Ok(reader.node(root, None, 0).await?.and_then(|element| element.node.frame))
+                let (_, element) = reader.application_element(pid, last_root).await?;
+                Ok(element.and_then(|element| element.node.frame))
             })
             .await;
         match frame {
@@ -293,11 +294,16 @@ impl IosDeviceElementReading {
         })
     }
 
-    pub fn focused_editor<'a>(editor: &IosFieldEditor, walk: &'a IosDeviceAxWalk) -> Option<&'a IosDeviceAxNode> {
-        if walk.truncation.is_some()
-            || walk.nodes.iter().filter(|node| node.identifier == editor.identifier).count() != 1
-        {
-            return None;
+    /// The requested field, proven to be the one element that holds the keyboard.
+    pub fn focused_editor<'a>(
+        editor: &IosFieldEditor,
+        walk: &'a IosDeviceAxWalk,
+    ) -> Result<&'a IosDeviceAxNode, IosFocusMiss> {
+        if walk.truncation.is_some() {
+            return Err(IosFocusMiss::TreeTruncated);
+        }
+        if walk.nodes.iter().filter(|node| node.identifier == editor.identifier).count() != 1 {
+            return Err(IosFocusMiss::IdentifierNotUnique);
         }
         let keyboard = Self::keyboard_shown(walk);
         let holders: Vec<_> = walk
@@ -308,17 +314,21 @@ impl IosDeviceElementReading {
                     && (IosAccessibilityTextFocus::is_editing(Some(node.traits)) || (node.is_focused && keyboard))
             })
             .collect();
-        let &[node] = holders.as_slice() else { return None };
+        let node = match holders.as_slice() {
+            &[node] => node,
+            [] => return Err(IosFocusMiss::NoFocusHolder),
+            _ => return Err(IosFocusMiss::SeveralFocusHolders),
+        };
         if !node.is_visible || !editor.matches(&Self::candidate(node), Some(node.traits)) {
-            return None;
+            return Err(IosFocusMiss::FocusOnAnotherElement);
         }
         let mut containers = Vec::new();
         let mut parent = node.parent_index;
         while let Some(index) = parent {
-            let ancestor = walk.nodes.get(index)?;
+            let ancestor = walk.nodes.get(index).ok_or(IosFocusMiss::ContainersDiffer)?;
             let role = IosDeviceAccessibilityPerceptionMapper::role(ancestor);
             if matches!(role, PerceptionRole::List | PerceptionRole::ListItem) {
-                return None;
+                return Err(IosFocusMiss::InsideList);
             }
             if !matches!(role, PerceptionRole::Application | PerceptionRole::Window)
                 && let Some(identifier) = non_empty(&ancestor.identifier)
@@ -327,7 +337,7 @@ impl IosDeviceElementReading {
             }
             parent = ancestor.parent_index;
         }
-        editor.matches_containers(&containers).then_some(node)
+        if editor.matches_containers(&containers) { Ok(node) } else { Err(IosFocusMiss::ContainersDiffer) }
     }
 
     pub fn accessibility_role(role: PerceptionRole) -> &'static str {

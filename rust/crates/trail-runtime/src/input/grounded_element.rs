@@ -26,6 +26,16 @@ pub struct ElementSignature {
     pub frame_in_screen_points: ScreenRect,
 }
 
+impl ElementSignature {
+    /// No role, name or value of its own: it only holds other elements.
+    pub fn is_nameless_wrapper(&self) -> bool {
+        self.role == PerceptionRole::Other
+            && named(self.label.as_deref()).is_none()
+            && named(self.accessibility_identifier.as_deref()).is_none()
+            && named(self.value.as_deref()).is_none()
+    }
+}
+
 impl PartialEq for ElementSignature {
     fn eq(&self, other: &Self) -> bool {
         self.role == other.role
@@ -109,10 +119,7 @@ impl GroundedElement {
         }
         // A nameless accessibility wrapper can describe the same box. An identified sibling, a
         // sheet or a different control can occupy that exact box too.
-        occupant.role == PerceptionRole::Other
-            && named(occupant.label.as_deref()).is_none()
-            && named(occupant.accessibility_identifier.as_deref()).is_none()
-            && named(occupant.value.as_deref()).is_none()
+        occupant.is_nameless_wrapper()
             && Self::intersection_over_union(&self.signature.frame_in_screen_points, &occupant.frame_in_screen_points)
                 >= 0.5
     }

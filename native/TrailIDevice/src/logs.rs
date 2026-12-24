@@ -399,6 +399,9 @@ pub unsafe extern "C" fn trail_idevice_generation_log_archive_write(
 mod tests {
     use std::sync::atomic::AtomicUsize;
 
+    use idevice::Idevice;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     use super::*;
 
     fn record(message: &str) -> LogRecord {
@@ -458,6 +461,29 @@ mod tests {
         assert_eq!(parse_pid(1234), Ok(Some(1234)));
         assert!(parse_pid(-2).is_err());
         assert!(parse_pid(0x1_0000_0000).is_err());
+    }
+
+    /// With signposts on, the followed app is several times slower, and none comes out as a line.
+    #[tokio::test]
+    async fn the_stream_asks_the_device_for_log_lines_and_never_for_signposts() {
+        let (near, mut device) = tokio::io::duplex(4096);
+        let client = OsTraceRelayClient { idevice: Idevice::new(Box::new(near), "test") };
+        let answered = async {
+            let mut request = vec![0; device.read_u32().await.unwrap() as usize];
+            device.read_exact(&mut request).await.unwrap();
+            let mut answer = Vec::new();
+            plist::to_writer_xml(&mut answer, &plist::Dictionary::from_iter([("Status", "RequestSuccessful")]))
+                .unwrap();
+            device.write_u8(1).await.unwrap();
+            device.write_u32(answer.len() as u32).await.unwrap();
+            device.write_all(&answer).await.unwrap();
+            plist::from_bytes::<plist::Dictionary>(&request).unwrap()
+        };
+        let (receiver, request) = tokio::join!(client.start_trace(Some(412)), answered);
+        receiver.unwrap();
+        assert_eq!(request["Pid"].as_signed_integer(), Some(412));
+        let kinds = request["MessageFilter"].as_signed_integer().unwrap();
+        assert_eq!((kinds & 0x4, kinds & 0x8), (0x4, 0));
     }
 
     #[test]

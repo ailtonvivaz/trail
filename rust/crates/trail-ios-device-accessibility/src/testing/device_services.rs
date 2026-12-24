@@ -9,15 +9,17 @@ use trail_base::Capabilities;
 use trail_ios_device_contracts::*;
 
 #[derive(Default)]
-pub struct Script {
+pub struct FakeDeviceScript {
+    pub installed: Vec<IosDeviceInstalledApp>,
     pub processes: Vec<IosDeviceProcess>,
+    pub foreground: Vec<IosDeviceForegroundProcess>,
     /// Thrown by every call when set.
     pub failure: Option<IosDeviceServiceFailure>,
 }
 
 #[derive(Default)]
 pub struct FakeDeviceServices {
-    pub script: Mutex<Script>,
+    pub script: Mutex<FakeDeviceScript>,
     /// How many times any tool was asked.
     pub calls: Mutex<usize>,
     pub signals: Mutex<Vec<(u32, IosDeviceSignal)>>,
@@ -50,7 +52,7 @@ impl Capabilities for FakeDeviceServices {}
 impl IosDeviceServices for FakeDeviceServices {
     async fn installed_apps(&self, _: bool) -> Result<Vec<IosDeviceInstalledApp>, IosDeviceServiceFailure> {
         self.record()?;
-        Ok(Vec::new())
+        Ok(self.script.lock().unwrap().installed.clone())
     }
 
     async fn launch_app(
@@ -66,6 +68,11 @@ impl IosDeviceServices for FakeDeviceServices {
     async fn running_processes(&self) -> Result<Vec<IosDeviceProcess>, IosDeviceServiceFailure> {
         self.record()?;
         Ok(self.script.lock().unwrap().processes.clone())
+    }
+
+    async fn foreground_processes(&self) -> Result<Vec<IosDeviceForegroundProcess>, IosDeviceServiceFailure> {
+        self.record()?;
+        Ok(self.script.lock().unwrap().foreground.clone())
     }
 
     async fn signal_process(

@@ -185,6 +185,7 @@ pub struct IosDeviceSessionConnection {
     voice_over_gesture_down: Mutex<bool>,
     /// The interface's point grid as the last tree read found it.
     ui_grid: Mutex<Option<geometry::IosDeviceUiGrid>>,
+    tree_outline: Mutex<perception::IosDeviceTreeOutline>,
 }
 
 impl IosDeviceSessionConnection {
@@ -307,6 +308,7 @@ impl IosDeviceSessionConnection {
             interface_turn: Mutex::default(),
             voice_over_gesture_down: Mutex::default(),
             ui_grid: Mutex::default(),
+            tree_outline: Mutex::default(),
         })
     }
 
@@ -324,15 +326,6 @@ impl IosDeviceSessionConnection {
 
     pub fn transport(&self) -> DeviceTransport {
         self.info.transport
-    }
-
-    /// Exits this connection asked for, read by the crash watcher.
-    pub fn expected_exits(&self) -> &Arc<IosDeviceExpectedExits> {
-        &self.expected_exits
-    }
-
-    pub fn process_starts(&self) -> &Arc<IosDeviceProcessStartSignal> {
-        &self.process_starts
     }
 
     pub fn voice_over_reads_host_touch(&self) -> bool {

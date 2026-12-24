@@ -212,6 +212,10 @@ pub struct SynchronizationResult {
     pub signal: SynchronizationSignal,
     pub terminal: SynchronizationTerminal,
     pub changed: bool,
+    /// Whether the last picture seen still differs from the visual baseline. A change that came and
+    /// went (a list that bounced at its end) leaves `changed` true and this false; it is also false
+    /// when the wait did not watch the pixels.
+    pub visual_difference_remains: bool,
     pub observation_count: usize,
     pub baseline: Option<ObservationReference>,
     pub terminal_snapshot: Option<Arc<PerceptionSnapshot>>,
@@ -235,6 +239,7 @@ impl SynchronizationResult {
             signal: SynchronizationSignal::Semantic,
             terminal,
             changed: false,
+            visual_difference_remains: false,
             observation_count: 0,
             baseline: None,
             terminal_snapshot: None,

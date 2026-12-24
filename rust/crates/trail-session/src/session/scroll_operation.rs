@@ -60,7 +60,7 @@ impl DeviceSessionAccess {
             focus,
             perception_request,
             settle,
-            last_swipe_changed: AtomicBool::new(false),
+            last_swipe_moved_pixels: AtomicBool::new(false),
         };
         ScrollEngine::run(request, &application_id, deadline, clock.as_ref(), &surface).await
     }
@@ -111,9 +111,9 @@ struct SessionScrollSurface<'a> {
     focus: &'a ApplicationFocus,
     perception_request: PerceptionRequest,
     settle: InputCompletionPolicy,
-    /// Whether the screen changed during the wait of the last swipe, read by the algorithm when
-    /// the accessibility tree says it did not.
-    last_swipe_changed: AtomicBool,
+    /// Whether the last swipe left the pixels different, read by the algorithm when the
+    /// accessibility tree says it moved nothing.
+    last_swipe_moved_pixels: AtomicBool,
 }
 
 #[async_trait]
@@ -125,7 +125,11 @@ impl ScrollSurface for SessionScrollSurface<'_> {
         Ok(Arc::new(screen))
     }
 
-    async fn swipe(&self, gesture: ScrollGesture) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
+    async fn swipe(
+        &self,
+        gesture: ScrollGesture,
+        before: &Arc<PerceptionSnapshot>,
+    ) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
         let request = InputActionRequest::new(
             uuid::Uuid::new_v4().to_string(),
             InputAction::Physical(PhysicalInputAction::Swipe {
@@ -138,10 +142,11 @@ impl ScrollSurface for SessionScrollSurface<'_> {
             None,
             true,
         )?;
-        let receipt = self.access.perform_scroll_swipe(request, self.focus).await?;
+        let receipt = self.access.perform_scroll_swipe(request, self.focus, before.clone()).await?;
         self.focus.check()?;
         let synchronization = receipt.synchronization.as_deref();
-        self.last_swipe_changed.store(synchronization.is_some_and(|result| result.changed), Ordering::SeqCst);
+        self.last_swipe_moved_pixels
+            .store(synchronization.is_some_and(|result| result.visual_difference_remains), Ordering::SeqCst);
         Ok(synchronization
             .filter(|result| result.snapshot_after_settling().is_some())
             .and_then(|result| result.terminal_snapshot.clone()))
@@ -151,7 +156,7 @@ impl ScrollSurface for SessionScrollSurface<'_> {
         self.access.scroll_element_coverage(&grounding).await
     }
 
-    async fn swipe_changed_screen(&self) -> bool {
-        self.last_swipe_changed.load(Ordering::SeqCst)
+    async fn swipe_moved_pixels(&self) -> bool {
+        self.last_swipe_moved_pixels.load(Ordering::SeqCst)
     }
 }

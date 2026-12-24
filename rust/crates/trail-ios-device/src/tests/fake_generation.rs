@@ -1,26 +1,43 @@
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use trail_base::Capabilities;
+use trail_base::{Capabilities, CapabilityRequest};
 use trail_device::{DeviceLockState, DeviceTransport};
+use trail_ios_device_accessibility::testing::{FakeDeviceServices, FakeRemoteAxService};
 use trail_ios_device_contracts::{
     IosDeviceButtonUsage, IosDeviceDigitizerPhase, IosDeviceDisplayInfo, IosDeviceGeneration,
     IosDeviceGenerationFailure, IosDeviceGenerationInfo, IosDeviceInputEdge, IosDeviceInputFailure,
     IosDeviceMediaFailure, IosDeviceMediaStatus, IosDeviceOrientationRequest, IosDeviceOrientationState,
-    IosDevicePanelPoint, IosDeviceScreenEdge, IosDeviceStream, IosDeviceStreamEventHandler, IosDeviceTouchPhase,
+    IosDevicePanelPoint, IosDeviceRemoteAxOpening, IosDeviceScreenEdge, IosDeviceServices, IosDeviceStream,
+    IosDeviceStreamEventHandler, IosDeviceTouchPhase,
 };
 use trail_runtime::DevicePhysicalOrientation;
 use uuid::Uuid;
 
-/// An unlocked iPhone held upright; it streams nothing and takes no input.
+type OnKey = Box<dyn Fn(u16) + Send + Sync>;
+
+/// An unlocked iPhone held upright; it streams nothing and counts the fingers put on it.
 pub(super) struct FakeGeneration {
     info: IosDeviceGenerationInfo,
+    tools: Option<(Arc<FakeDeviceServices>, Arc<FakeRemoteAxService>)>,
+    pub touches: Arc<AtomicUsize>,
+    /// What a key does, by its usage; without it the phone takes no key.
+    pub on_key: Mutex<Option<OnKey>>,
 }
 
 impl FakeGeneration {
+    #[cfg(target_os = "macos")]
     pub fn new() -> Arc<Self> {
+        Self::with_tools(None)
+    }
+
+    pub fn with_tools(tools: Option<(Arc<FakeDeviceServices>, Arc<FakeRemoteAxService>)>) -> Arc<Self> {
         Arc::new(Self {
+            tools,
+            touches: Arc::default(),
+            on_key: Mutex::default(),
             info: IosDeviceGenerationInfo {
                 transport: DeviceTransport::Usb,
                 rsd_port: 58783,
@@ -39,7 +56,15 @@ fn unused_input() -> IosDeviceInputFailure {
     IosDeviceInputFailure::Unavailable("not used by these tests".into())
 }
 
-impl Capabilities for FakeGeneration {}
+impl Capabilities for FakeGeneration {
+    fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
+        if let Some((services, remote_ax)) = &self.tools {
+            request
+                .offer::<dyn IosDeviceServices>(|| services.clone())
+                .offer::<dyn IosDeviceRemoteAxOpening>(|| remote_ax.clone());
+        }
+    }
+}
 
 #[async_trait]
 impl IosDeviceGeneration for FakeGeneration {
@@ -91,10 +116,13 @@ impl IosDeviceGeneration for FakeGeneration {
 
     async fn touch(
         &self,
-        _phase: IosDeviceTouchPhase,
+        phase: IosDeviceTouchPhase,
         _point: IosDevicePanelPoint,
     ) -> Result<(), IosDeviceInputFailure> {
-        Err(unused_input())
+        if phase == IosDeviceTouchPhase::Down {
+            self.touches.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(())
     }
 
     async fn digitizer(
@@ -114,8 +142,13 @@ impl IosDeviceGeneration for FakeGeneration {
         Err(unused_input())
     }
 
-    async fn key(&self, _usage: u16, _edge: IosDeviceInputEdge) -> Result<(), IosDeviceInputFailure> {
-        Err(unused_input())
+    async fn key(&self, usage: u16, edge: IosDeviceInputEdge) -> Result<(), IosDeviceInputFailure> {
+        let on_key = self.on_key.lock().unwrap();
+        let on_key = on_key.as_ref().ok_or_else(unused_input)?;
+        if edge == IosDeviceInputEdge::Down {
+            on_key(usage);
+        }
+        Ok(())
     }
 
     async fn orientation(

@@ -1,7 +1,9 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::stream::{self, BoxStream, StreamExt as _};
 
 use super::remote_ax_fixture::RemoteAxFixture;
 use crate::*;
@@ -16,8 +18,12 @@ struct FakeAxTree {
 struct TreeState {
     attributes: HashMap<AxpTranslationObject, KeyedArchiveValue>,
     asked: Vec<i64>,
+    /// How many requests went out at each time.
+    together: Vec<usize>,
     hit: Option<AxpTranslationObject>,
     app_roots: HashMap<i64, AxpTranslationObject>,
+    /// How long each answer takes, in order; none once they run out.
+    delays: VecDeque<Duration>,
 }
 
 fn object(id: u64) -> AxpTranslationObject {
@@ -32,6 +38,7 @@ fn object_of(id: u64, pid: i64) -> AxpTranslationObject {
 struct Element {
     label: String,
     frame: Option<(f64, f64, f64, f64)>,
+    activation_point: Option<(f64, f64)>,
     children: Vec<AxpTranslationObject>,
     automation_type: Option<i64>,
     traits: u64,
@@ -54,6 +61,9 @@ impl FakeAxTree {
         if let Some((x, y, width, height)) = element.frame {
             entries.push(entry(AxpAttribute::Frame, KeyedArchiveValue::Rect { x, y, width, height }));
         }
+        if let Some((x, y)) = element.activation_point {
+            entries.push(entry(AxpAttribute::ActivationPoint, KeyedArchiveValue::Point { x, y }));
+        }
         if let Some(pid) = element.remote_pid {
             entries.push(entry(AxpAttribute::IsRemote, KeyedArchiveValue::Bool(true)));
             entries.push(entry(AxpAttribute::RemotePid, KeyedArchiveValue::Integer(pid)));
@@ -69,6 +79,8 @@ impl FakeAxTree {
 #[async_trait]
 impl RemoteAxRequesting for FakeAxTree {
     async fn request(&self, request: AxpTranslatorRequest) -> Result<AxpTranslatorResponse, RemoteAxError> {
+        let delay = self.state.lock().unwrap().delays.pop_front();
+        tokio::time::sleep(delay.unwrap_or_default()).await;
         let mut state = self.state.lock().unwrap();
         let mut response = AxpTranslatorResponse {
             request_type: request.request_type.raw_value(),
@@ -104,6 +116,14 @@ impl RemoteAxRequesting for FakeAxTree {
         }
         Ok(response)
     }
+
+    fn request_all(
+        &self,
+        requests: Vec<AxpTranslatorRequest>,
+    ) -> BoxStream<'_, Result<AxpTranslatorResponse, RemoteAxError>> {
+        self.state.lock().unwrap().together.push(requests.len());
+        stream::iter(requests).then(|request| self.request(request)).boxed()
+    }
 }
 
 fn tree() -> (Arc<FakeAxTree>, IosDeviceAccessibilityReader) {
@@ -134,6 +154,7 @@ async fn walk_is_pre_order_by_navigation_order_with_frames_and_flags() {
         Element {
             label: "a".into(),
             frame: Some((0.0, 10.0, 100.0, 20.0)),
+            activation_point: Some((90.0, 20.0)),
             children: vec![c],
             automation_type: Some(9),
             ..Element::default()
@@ -146,8 +167,32 @@ async fn walk_is_pre_order_by_navigation_order_with_frames_and_flags() {
     assert_eq!(walk.nodes.iter().map(|node| node.depth).collect::<Vec<_>>(), [0, 1, 2, 1]);
     assert_eq!(walk.nodes[2].parent_index, Some(1));
     assert_eq!(walk.nodes[1].frame, Some(IosDeviceAxFrame::new(0.0, 10.0, 100.0, 20.0)));
+    assert_eq!(walk.nodes[1].activation_point, Some((90.0, 20.0)));
+    assert_eq!(walk.nodes[2].activation_point, None);
     assert_eq!(walk.nodes[1].automation_type, 9);
     assert_eq!(walk.truncation, None);
+}
+
+#[tokio::test]
+async fn elements_go_out_together_and_the_points_with_the_first_ones() {
+    let (tree, reader) = tree();
+    let (root, group) = (object(1), object(2));
+    let (inner, outer): (Vec<_>, Vec<_>) = ((10..15).map(object).collect(), (20..23).map(object).collect());
+    let children = [vec![group], outer.clone()].concat();
+    tree.add(root, Element { label: "root".into(), children, ..Element::default() });
+    tree.add(group, Element { label: "group".into(), children: inner.clone(), ..Element::default() });
+    for object in inner.iter().chain(&outer) {
+        tree.add(*object, Element { label: object.object_id.to_string(), ..Element::default() });
+    }
+    tree.state.lock().unwrap().hit = Some(group);
+
+    let limits = IosDeviceAxWalkLimits::default();
+    let points = [(1.0, 2.0), (3.0, 4.0)];
+    let (walk, hits) = reader.walk_and_hit(root, &HashSet::new(), limits, None, &points).await.unwrap();
+
+    assert_eq!(labels(&walk), ["root", "group", "10", "11", "12", "13", "14", "20", "21", "22"]);
+    assert_eq!(hits, [Some(group); 2]);
+    assert_eq!(tree.state.lock().unwrap().together, [2 + 1, 1 + 3, 5]);
 }
 
 #[tokio::test]
@@ -191,6 +236,31 @@ async fn limits_truncate_with_a_reason() {
     assert_eq!(shallow.truncation, Some(IosDeviceAxTruncation::DepthLimit));
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_app_that_holds_its_answers_gets_more_time_and_a_large_screen_does_not() {
+    let children: Vec<_> = (2..=400).map(object).collect();
+    let slow = |milliseconds: &[u64]| milliseconds.iter().copied().map(Duration::from_millis).collect();
+    let usual = 20;
+    // What an iPhone answered while the edit menu opened, and then at its usual pace.
+    let opening_a_menu: Vec<_> = [1_600, 1_000, 700, 700, 700, 600].into_iter().chain([usual; 34]).collect();
+    let never_ending = vec![700; 40];
+    for (count, delays, truncation) in [
+        (39, opening_a_menu, None),
+        (39, never_ending, Some(IosDeviceAxTruncation::TimeBudget)),
+        (399, vec![usual; 400], Some(IosDeviceAxTruncation::TimeBudget)),
+    ] {
+        let (tree, reader) = tree();
+        let children = &children[..count];
+        tree.add(object(1), Element { children: children.to_vec(), ..Element::default() });
+        for child in children {
+            tree.add(*child, Element::default());
+        }
+        tree.state.lock().unwrap().delays = slow(&delays);
+        let read = walk(&reader, object(1), IosDeviceAxWalkLimits::default()).await;
+        assert_eq!((read.truncation, read.nodes.len() == count + 1), (truncation, truncation.is_none()));
+    }
+}
+
 #[tokio::test]
 async fn a_cycle_in_the_tree_is_walked_once() {
     let (tree, reader) = tree();
@@ -206,6 +276,29 @@ async fn an_element_the_phone_refuses_is_skipped() {
     let (root, gone) = (object(1), object(2));
     tree.add(root, Element { children: vec![gone], ..Element::default() });
     assert_eq!(walk(&reader, root, IosDeviceAxWalkLimits::default()).await.nodes.len(), 1);
+}
+
+#[tokio::test]
+async fn the_element_of_an_application_is_read_again_in_one_go() {
+    let (tree, reader) = tree();
+    let (before, now) = (object(1), object(2));
+    for (root, label) in [(before, "before"), (now, "now")] {
+        tree.add(root, Element { label: label.into(), ..Element::default() });
+    }
+    // Known from an earlier reading, never read, replaced since then, of an earlier process.
+    for (root, last, together) in [
+        (before, Some(before), vec![2]),
+        (before, None, vec![]),
+        (now, Some(before), vec![2]),
+        (now, Some(object_of(1, 9)), vec![]),
+    ] {
+        tree.state.lock().unwrap().app_roots.insert(10, root);
+        tree.state.lock().unwrap().together.clear();
+        let (found, element) = reader.application_element(10, last).await.unwrap();
+        let label = if root == before { "before" } else { "now" };
+        assert_eq!((found, element.unwrap().node.label.as_str()), (root, label));
+        assert_eq!(tree.state.lock().unwrap().together, together);
+    }
 }
 
 #[tokio::test]
@@ -264,6 +357,7 @@ async fn a_recorded_settings_tree_walks_into_real_nodes() {
             Element {
                 label: node.label,
                 frame: node.frame.map(|frame| (frame.x, frame.y, frame.width, frame.height)),
+                activation_point: node.activation_point,
                 children: parsed.children,
                 automation_type: Some(node.automation_type),
                 traits: node.traits,

@@ -325,6 +325,26 @@ async fn visual_change_detects_pixels_without_semantic_evidence() {
 }
 
 #[tokio::test]
+async fn a_change_that_came_and_went_leaves_no_visual_difference() {
+    for (ended_on, remains) in [(0, false), (255, true)] {
+        let script = Script::new([visual(128, 2), visual(ended_on, 3)]);
+        let mut wait = SignalWait::new(
+            policy(SynchronizationMode::Settled, SynchronizationSignal::Visual, 1_000, 100, 200),
+            SECOND,
+        );
+        wait.visual_baseline = Some(visual(0, 1));
+        let result = SynchronizationEngine::observe_signals(wait, &AdvancingClock::default(), || {
+            let visual = script.next();
+            async move { Ok(ObservationSet { semantic: None, visual: Some(visual) }) }
+        })
+        .await;
+        assert_eq!(result.terminal, SynchronizationTerminal::Settled);
+        assert!(result.changed);
+        assert_eq!(result.visual_difference_remains, remains);
+    }
+}
+
+#[tokio::test]
 async fn leaving_the_foreground_settles_home_and_stays_a_failure_for_any_other_action() {
     for expected in [true, false] {
         let mut wait = SignalWait::new(semantic(SynchronizationMode::Settled, 1_000), SECOND);

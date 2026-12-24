@@ -266,6 +266,29 @@ async fn an_exit_trail_asked_for_is_no_evidence() {
 }
 
 #[tokio::test]
+async fn an_app_that_dies_right_after_trail_relaunched_it_is_evidence() {
+    let relaunched = |pid| IosDeviceProcessStart::new(Some("com.example.app".to_owned()), pid, None);
+    // The launch answers with the new process, or the next reading finds it.
+    for launched in [Some(500), None] {
+        let mut harness = Harness::new(Options::default());
+        harness.running(&[(412, EXAMPLE_EXECUTABLE)]);
+        harness.watcher.start().await.unwrap();
+        harness.exits.will_terminate("com.example.app");
+        harness.device.terminate(412, 9, false);
+        assert!(eventually(|| harness.channels().first().is_some_and(|channel| channel.is_closed())).await);
+
+        harness.clock.advance(1);
+        harness.running(&[(500, EXAMPLE_EXECUTABLE)]);
+        harness.starts.fire(relaunched(launched));
+        assert_eq!(harness.next_start().await.pid, 500);
+        assert!(eventually(|| harness.device.watched_pids().contains(&500)).await);
+        harness.device.terminate(500, 5, false);
+        let exit = harness.next_exit().await;
+        assert_eq!((exit.pid, exit.terminating_signal), (500, Some(5)));
+    }
+}
+
+#[tokio::test]
 async fn a_lock_change_cue_reads_the_processes_again() {
     let (cue, cues) = signal();
     let mut harness = Harness::new(Options { refresh_cues: Some(cues), ..Options::default() });

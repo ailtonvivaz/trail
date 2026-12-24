@@ -1,21 +1,29 @@
 //! Actions on an element the Runtime grounded: refused when nothing honest can be tapped, then
 //! dispatched at the element's activation point; a fill writes the value through accessibility.
 
+use std::collections::HashSet;
+use std::time::Duration;
+
 use trail_base::{TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
 use trail_ios_device_accessibility::{
     AxpAttribute, AxpRequestType, AxpTranslationObject, AxpTranslatorRequest, IosDeviceAccessibilityReader,
-    IosDeviceAxError, IosDeviceAxNode, IosDeviceVoiceOverObservation, KeyedArchiveEntry, KeyedArchiveValue,
+    IosDeviceAxElement, IosDeviceAxError, IosDeviceAxNode, IosDeviceAxWalk, IosDeviceAxWalkLimits,
+    IosDeviceVoiceOverObservation, KeyedArchiveEntry, KeyedArchiveValue,
 };
-use trail_ios_shared::{IosAccessibilityTextFocus, IosFieldEditor};
+use trail_ios_shared::{IosAccessibilityTextFocus, IosFieldEditor, IosFocusMiss};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
-    GroundedElement, InputResolution, InputResolutionMethod, NormalizedPoint, PerceptionRole, PerformedTouch,
+    GroundedElement, InputKey, InputResolution, InputResolutionMethod, NormalizedPoint, PerceptionRole, PerformedTouch,
     PerformedTouchLog, PhysicalInputAction, PlatformActionResult, PlatformElementInputAction,
     PlatformInputActionRequest, ScreenGeometry, ScreenPoint, TapHitTest, TapHitVerdict,
 };
 
 use super::element_access::{IosDeviceElementReading, IosDeviceElementSpace};
-use super::{IosDeviceSessionConnection, LOG};
+use super::{IosDeviceSessionConnection, LOG, locked};
+
+/// How long a tapped field is asked alone whether it took focus, before the whole tree is read to
+/// find where focus went.
+const FOCUS_ON_ITS_WAY: Duration = Duration::from_secs(2);
 
 static HIT_TEST_LOG: Logger = Logger::new(Area::Ios, "device-hit-test");
 
@@ -132,15 +140,21 @@ impl IosDeviceSessionConnection {
                 if editor.role == PerceptionRole::SecureTextField {
                     return Err(IosFieldEditor::unsupported());
                 }
-                let (x, y) = self.hit_test_point(ui_point.x, ui_point.y, &space);
-                let hit = self
-                    .hit_test_occupant(x, y)
+                let hit_point = self.hit_test_point(ui_point.x, ui_point.y, &space);
+                let field = self
+                    .field_at(hit_point, &editor, grounding, application_id)
                     .await?
-                    .filter(|hit| editor.matches(&IosDeviceElementReading::candidate(hit), Some(hit.traits)))
-                    .ok_or_else(IosFieldEditor::unidentified)?;
-                let tap = |point| PhysicalInputAction::Tap { point };
-                self.touch_element(&tap, point, &space, action_id, &mut log).await?;
-                self.replace_value(text, &editor, hit.object, application_id).await?;
+                    .ok_or_else(|| IosFieldEditor::unidentified_because(Some(IosFocusMiss::PointOnAnotherElement)))?;
+                // Tapping a field already being edited opens the edit menu, and for seconds the
+                // app answers accessibility too slowly for its focus to be read.
+                if !IosAccessibilityTextFocus::is_editing(Some(field.traits)) {
+                    let tap = |point| PhysicalInputAction::Tap { point };
+                    self.touch_element(&tap, point, &space, action_id, &mut log).await?;
+                }
+                let written = self.replace_value(text, &editor, field.object, application_id).await?;
+                if editor.role == PerceptionRole::TextArea {
+                    self.tell_the_app(&written, field.object, action_id).await?;
+                }
             }
         }
         Ok(PlatformActionResult {
@@ -149,6 +163,39 @@ impl IosDeviceSessionConnection {
             dispatch_nanoseconds: self.clock.now().wrapping_sub(dispatch_started),
             touches: log.touches,
         })
+    }
+
+    /// The requested field, from what answers a hit test at its point. A field of several lines sits
+    /// in a nameless wrapper of its own size, and that one answers: the field is then the one the
+    /// tree lists, if it is still where the Runtime found it.
+    async fn field_at(
+        &self,
+        (x, y): (f64, f64),
+        editor: &IosFieldEditor,
+        grounding: &GroundedElement,
+        application_id: &str,
+    ) -> TrailResult<Option<IosDeviceAxNode>> {
+        let requested =
+            |node: &IosDeviceAxNode| editor.matches(&IosDeviceElementReading::candidate(node), Some(node.traits));
+        let Some(hit) = self.hit_test_occupant(x, y).await? else { return Ok(None) };
+        if requested(&hit) {
+            return Ok(Some(hit));
+        }
+        let wrapped = IosDeviceElementReading::signature(&hit).is_some_and(|hit| hit.is_nameless_wrapper());
+        let listed = locked(&self.tree_outline).named(&editor.identifier, application_id);
+        let Some(object) = listed.filter(|_| wrapped) else { return Ok(None) };
+        let (remote_ax, _) = self.require_readable_accessibility().await?;
+        let field = remote_ax
+            .with_reader(|reader| async move { reader.node(object, None, 0).await })
+            .await
+            .map_err(|error| self.accessibility_error(error))?
+            .map(|read| read.node);
+        let found = grounding.signature.frame_in_screen_points;
+        let in_place = |field: &IosDeviceAxNode| {
+            IosDeviceElementReading::signature(field)
+                .is_some_and(|now| !TapHitTest::moved(&found, &now.frame_in_screen_points))
+        };
+        Ok(field.filter(|field| in_place(field) && requested(field)))
     }
 
     async fn require_uncovered(
@@ -201,30 +248,100 @@ impl IosDeviceSessionConnection {
         Ok(())
     }
 
-    /// Waits for the tapped field to hold the keyboard, then replaces its value.
+    /// Waits for the field to hold the keyboard, then replaces its value; answers the one it has
+    /// now.
     async fn replace_value(
         &self,
         text: &str,
         editor: &IosFieldEditor,
         object: AxpTranslationObject,
         application_id: &str,
-    ) -> TrailResult<()> {
+    ) -> TrailResult<String> {
+        let started = self.clock.now();
+        let waited = || Duration::from_nanos(self.clock.now().wrapping_sub(started));
+        let path = locked(&self.tree_outline).path_to(object, application_id);
+        let mut miss = None;
+        loop {
+            let (remote_ax, _) = self.require_readable_accessibility().await?;
+            let field = remote_ax
+                .with_reader(|reader| read_field_path(reader, path.clone()))
+                .await
+                .map_err(|error| self.accessibility_error(error))?;
+            let walk = match field {
+                FieldPath::Edited(path) => Some(path),
+                // Focus is on its way, or the tree already told where it went.
+                FieldPath::NotFocused if waited() < FOCUS_ON_ITS_WAY || miss.is_some() => None,
+                FieldPath::NotFocused | FieldPath::Unknown => {
+                    let time_budget = IosAccessibilityTextFocus::DEADLINE.saturating_sub(waited());
+                    let limits = IosDeviceAxWalkLimits { time_budget, ..IosDeviceAxWalkLimits::default() };
+                    Some(self.read_application(application_id, limits, false).await?.walk)
+                }
+            };
+            match walk.as_ref().map(|walk| IosDeviceElementReading::focused_editor(editor, walk)) {
+                Some(Ok(node)) if node.object == object => {
+                    return remote_ax
+                        .with_reader(|reader| {
+                            replace_field_value(reader, text.to_owned(), node.clone(), editor.clone())
+                        })
+                        .await
+                        .map_err(|error| self.accessibility_error(error));
+                }
+                Some(Ok(_)) => return Err(IosFieldEditor::unidentified_because(Some(IosFocusMiss::ObjectChanged))),
+                // A tree cut short says less than the whole one before it.
+                Some(Err(IosFocusMiss::TreeTruncated)) if miss.is_some() => {}
+                Some(Err(found)) => miss = Some(found),
+                None => {}
+            }
+            if waited() >= IosAccessibilityTextFocus::DEADLINE {
+                return Err(IosFieldEditor::unidentified_because(miss));
+            }
+            self.sleep_input(IosAccessibilityTextFocus::POLL).await;
+        }
+    }
+
+    /// An app hears nothing of a text written through accessibility into a field of several lines:
+    /// it keeps the one it had until a key changes the field. One letter goes in and comes out.
+    async fn tell_the_app(&self, written: &str, object: AxpTranslationObject, action_id: &str) -> TrailResult<()> {
+        let letter = PhysicalInputAction::TypeFocused { text: "x".to_owned() };
+        let erase = PhysicalInputAction::PressKey { key: InputKey::DeleteBackward, modifiers: HashSet::new() };
+        for (key, erased) in [(letter, false), (erase, true)] {
+            let told = async {
+                self.run_controls(&key, vec![TrailErrorDetail::new("actionId", action_id)]).await?;
+                self.value_becomes(object, |value| (value == written) == erased).await
+            };
+            match told.await {
+                Ok(true) => {}
+                Ok(false) => return Err(IosFieldEditor::uncertain()),
+                Err(error) => {
+                    LOG.debug(
+                        "physical device field write could not be told to its app",
+                        &[("actionId", LogValue::id(action_id)), ("error", LogValue::error(&error))],
+                    );
+                    return Err(IosFieldEditor::uncertain());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the element's value gets there in the time a key may take to show.
+    async fn value_becomes(
+        &self,
+        object: AxpTranslationObject,
+        there: impl Fn(&str) -> bool + Send + Sync,
+    ) -> TrailResult<bool> {
         let started = self.clock.now();
         loop {
-            let walk = self.read_application_tree(application_id).await?;
-            if let Some(node) = IosDeviceElementReading::focused_editor(editor, &walk) {
-                if node.object != object {
-                    return Err(IosFieldEditor::unidentified());
-                }
-                let (remote_ax, _) = self.require_readable_accessibility().await?;
-                return remote_ax
-                    .with_reader(|reader| replace_field_value(reader, text.to_owned(), node.clone(), editor.clone()))
-                    .await
-                    .map_err(|error| self.accessibility_error(error));
+            let (remote_ax, _) = self.require_readable_accessibility().await?;
+            let read = remote_ax
+                .with_reader(|reader| async move { reader.node(object, None, 0).await })
+                .await
+                .map_err(|error| self.accessibility_error(error))?;
+            if read.is_some_and(|read| there(&read.node.value)) {
+                return Ok(true);
             }
-            let waited = self.clock.now().wrapping_sub(started);
-            if u128::from(waited) >= IosAccessibilityTextFocus::DEADLINE.as_nanos() {
-                return Err(IosFieldEditor::unidentified());
+            if Duration::from_nanos(self.clock.now().wrapping_sub(started)) >= IosAccessibilityTextFocus::DEADLINE {
+                return Ok(false);
             }
             self.sleep_input(IosAccessibilityTextFocus::POLL).await;
         }
@@ -244,12 +361,49 @@ impl IosDeviceSessionConnection {
     }
 }
 
+/// What a field and the elements that hold it say of the keyboard.
+enum FieldPath {
+    /// The field is being edited, and each element still lists the next one down to it.
+    Edited(IosDeviceAxWalk),
+    /// The field answers that it has no focus.
+    NotFocused,
+    /// Only the whole tree tells.
+    Unknown,
+}
+
+/// Reads the elements of `path`, the application's first and the field last. While the keyboard
+/// opens the app takes about a second over each answer, so the whole tree may not arrive in time.
+async fn read_field_path(
+    reader: IosDeviceAccessibilityReader,
+    path: Vec<AxpTranslationObject>,
+) -> Result<FieldPath, IosDeviceAxError> {
+    let read: Option<Vec<_>> = reader.nodes(&path).await?.into_iter().collect();
+    let Some(read) = read else { return Ok(FieldPath::Unknown) };
+    let (Some(application), Some(field)) = (read.first(), read.last()) else { return Ok(FieldPath::Unknown) };
+    if !IosAccessibilityTextFocus::is_editing(Some(field.node.traits)) {
+        return Ok(if field.node.is_focused { FieldPath::Unknown } else { FieldPath::NotFocused });
+    }
+    let still_held = read.iter().zip(&path[1..]).all(|(holder, held)| holder.children.contains(held));
+    // An application that is no longer in front answers as not visible.
+    if !still_held || !application.node.is_visible {
+        return Ok(FieldPath::Unknown);
+    }
+    let requests = read.len();
+    let in_place = |(depth, element): (usize, IosDeviceAxElement)| IosDeviceAxNode {
+        parent_index: depth.checked_sub(1),
+        depth,
+        ..element.node
+    };
+    let nodes = read.into_iter().enumerate().map(in_place).collect();
+    Ok(FieldPath::Edited(IosDeviceAxWalk { nodes, truncation: None, requests }))
+}
+
 async fn replace_field_value(
     reader: IosDeviceAccessibilityReader,
     text: String,
     node: IosDeviceAxNode,
     editor: IosFieldEditor,
-) -> Result<(), IosDeviceAxError> {
+) -> Result<String, IosDeviceAxError> {
     let object = node.object;
     let writable = reader
         .requester()
@@ -275,7 +429,7 @@ async fn replace_field_value(
     };
     let current = reader.node(object, None, 0).await?.map(|read| read.node);
     let Some(current) = current.filter(|current| editing(current)) else {
-        return Err(IosFieldEditor::unidentified().into());
+        return Err(IosFieldEditor::unidentified_because(Some(IosFocusMiss::FocusLost)).into());
     };
     // From the write on, whatever goes wrong may have changed the field.
     let uncertain = || IosDeviceAxError::from(IosFieldEditor::uncertain());
@@ -309,8 +463,11 @@ async fn replace_field_value(
     let Some(after) = after.map(|read| read.node).filter(|after| editing(after)) else {
         return Err(uncertain());
     };
-    if editor.role != PerceptionRole::SecureTextField && after.value == current.value && after.value != text {
+    // An empty field answers its placeholder as its value.
+    let cleared = text.is_empty() && after.value == after.placeholder;
+    if editor.role != PerceptionRole::SecureTextField && after.value == current.value && after.value != text && !cleared
+    {
         return Err(uncertain());
     }
-    Ok(())
+    Ok(after.value)
 }

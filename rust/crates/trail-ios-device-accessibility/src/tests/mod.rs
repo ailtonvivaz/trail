@@ -1,6 +1,5 @@
 mod accessibility_reader;
 mod accessibility_restart;
-mod device_services;
 mod perception_mapper;
 mod remote_ax_client;
 mod remote_ax_codec;

@@ -394,11 +394,14 @@ impl SessionSlot {
 
     /// `screen_reader` is the reader as read before the action (`ScreenReaderTouch`): with it on, an
     /// element's double tap or long press first touches the element, as a person does.
+    /// `known_screen` is the reading the action was decided on, taken as the screen before it when
+    /// nothing changed the device since.
     pub(crate) async fn perform_input(
         &self,
         request: InputActionRequest,
         focus: Option<ApplicationFocus>,
         screen_reader: Option<ScreenReaderState>,
+        known_screen: Option<Arc<PerceptionSnapshot>>,
         lease: &LeaseIdentity,
     ) -> TrailResult<ActionReceipt> {
         self.record_video_action(&request.action, lease);
@@ -422,6 +425,7 @@ impl SessionSlot {
             request: request.clone(),
             focus,
             screen_reader,
+            known_screen,
             application_id,
             perception_request,
             deadline,
@@ -777,6 +781,7 @@ struct SynchronizedInput {
     request: InputActionRequest,
     focus: Option<ApplicationFocus>,
     screen_reader: Option<ScreenReaderState>,
+    known_screen: Option<Arc<PerceptionSnapshot>>,
     application_id: Option<String>,
     perception_request: Option<PerceptionRequest>,
     deadline: u64,
@@ -802,6 +807,7 @@ impl SynchronizedInput {
             request,
             focus,
             screen_reader,
+            known_screen,
             application_id,
             perception_request,
             deadline,
@@ -821,7 +827,8 @@ impl SynchronizedInput {
             return Err(TrailError::new(
                 TrailErrorCode::Timeout,
                 "The synchronized action exhausted its deadline before grounding.",
-            ));
+            )
+            .generation_intact());
         }
         let visual_subscription: Option<Arc<dyn PlatformVisualObservationSubscription>> = match &visual {
             Some(visual) => Some(Arc::from(visual.open_visual_observation().await?)),
@@ -853,7 +860,13 @@ impl SynchronizedInput {
             clock: clock.as_ref(),
             id_generator: id_generator.as_ref(),
         };
+        let known_screen = known_screen.filter(|screen| {
+            screen.session_id == token.session_id
+                && screen.generation == token.ordinal
+                && screen.mutation_sequence == context.prior_sequence
+        });
         let grounding_baseline = match (&perception, &perception_request) {
+            _ if needs_perception_baseline && known_screen.is_some() => known_screen,
             (Some(perception), Some(perception_request)) if needs_perception_baseline => Some(Arc::new(
                 snapshots
                     .capture(
@@ -930,7 +943,8 @@ impl SynchronizedInput {
             return Err(TrailError::new(
                 TrailErrorCode::Timeout,
                 "The synchronized action exhausted its deadline before dispatch.",
-            ));
+            )
+            .generation_intact());
         }
         if let Some(focus) = &focus {
             focus.check()?;

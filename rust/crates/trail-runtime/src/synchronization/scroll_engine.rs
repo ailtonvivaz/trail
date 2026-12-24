@@ -17,7 +17,7 @@ use trail_logging::{Area, LogValue, Logger};
 
 use super::{ElementCoverage, ElementSighting, ElementWaitEvaluator, ElementWaitOutcome, ElementWaitState};
 use crate::input::{
-    CoverageStructure, ElementQueryResolver, GroundedElement, InputDuration, NormalizedPoint, Selection,
+    CoverageRule, CoverageStructure, ElementQueryResolver, GroundedElement, InputDuration, NormalizedPoint, Selection,
     tap_refusal_reason,
 };
 use crate::perception::{PerceptionElement, PerceptionRole, PerceptionSnapshot};
@@ -43,15 +43,21 @@ pub trait ScrollSurface: Send + Sync {
     async fn read(&self) -> TrailResult<Arc<PerceptionSnapshot>>;
 
     /// Performs one swipe and returns the settled snapshot after it, when the completion read one.
-    async fn swipe(&self, gesture: ScrollGesture) -> TrailResult<Option<Arc<PerceptionSnapshot>>>;
+    /// `before` is the reading the swipe was decided on, which the completion compares with.
+    async fn swipe(
+        &self,
+        gesture: ScrollGesture,
+        before: &Arc<PerceptionSnapshot>,
+    ) -> TrailResult<Option<Arc<PerceptionSnapshot>>>;
 
     /// What answers a hit-test at the element's activation point; `None` when the surface cannot
     /// tell.
     async fn probe_coverage(&self, grounding: GroundedElement) -> TrailResult<Option<ElementCoverage>>;
 
-    /// Whether the screen changed during the wait of the last swipe, read when the accessibility
-    /// tree says it did not.
-    async fn swipe_changed_screen(&self) -> bool {
+    /// Whether the last swipe left the pixels different from how they were, read when the
+    /// accessibility tree says it moved nothing. A list that bounced at its end and came back did
+    /// not move.
+    async fn swipe_moved_pixels(&self) -> bool {
         false
     }
 }
@@ -427,6 +433,24 @@ impl ScrollEngine {
         flag != Some(false)
     }
 
+    /// The container's frame less what the keyboard covers of its bottom: a finger that starts on a
+    /// key scrolls nothing. A container inside the keyboard (its emoji) keeps its own.
+    pub fn frame_above_keyboard(container: &PerceptionElement, snapshot: &PerceptionSnapshot) -> ScreenRect {
+        let frame = container.frame_in_screen_points;
+        let items = ElementQueryResolver::coverage_items(snapshot);
+        let Some(keyboard) = CoverageRule::keyboard_area(&items) else { return frame };
+        let centre_x = frame.x + frame.width / 2.0;
+        let over_the_path = (keyboard.x..keyboard.x + keyboard.width).contains(&centre_x)
+            && (frame.y..frame.y + frame.height).contains(&keyboard.y);
+        if !over_the_path {
+            return frame;
+        }
+        ScreenRect::new(frame.x, frame.y, frame.width, keyboard.y - frame.y)
+            .ok()
+            .filter(|above| visible_area(above, &snapshot.geometry.viewport_in_screen_points) > 0.0)
+            .unwrap_or(frame)
+    }
+
     /// The swipe inside the container's visible part. `down` reveals what is below, so the finger
     /// travels up; `right` reveals what is to the right, so the finger travels left.
     pub fn gesture(
@@ -800,7 +824,7 @@ impl Run<'_> {
                 ("corrections", LogValue::public(self.state.corrections)),
             ],
         );
-        let settled = self.surface.swipe(gesture).await?;
+        let settled = self.surface.swipe(gesture, &snapshot).await?;
         self.state.swipes += 1;
         self.state.corrections += 1;
         self.state.container_id = Some(container.element_id.clone());
@@ -811,8 +835,8 @@ impl Run<'_> {
         self.previous_frame = None;
         // A list whose accessibility tree does not follow its scroll (a virtualized list drawn by a
         // cross-platform toolkit) leaves the signature as it was while the pixels moved: when the
-        // swipe's own wait saw the screen change, the content moved.
-        if self.unchanged(&before, &self.snapshot) && !self.surface.swipe_changed_screen().await {
+        // swipe left the pixels different, the content moved.
+        if self.unchanged(&before, &self.snapshot) && !self.surface.swipe_moved_pixels().await {
             let second = self.read_fresh().await?;
             self.snapshot = second.clone();
             if self.unchanged(&before, &second) {
@@ -1032,7 +1056,7 @@ impl Run<'_> {
             }
 
             let Some(gesture) = ScrollEngine::gesture(
-                &container.frame_in_screen_points,
+                &ScrollEngine::frame_above_keyboard(container, &snapshot),
                 &snapshot.geometry.viewport_in_screen_points,
                 direction,
                 self.state.next_fraction,
@@ -1049,7 +1073,7 @@ impl Run<'_> {
             let container_id = container.element_id.clone();
             self.state.last_fraction = self.state.next_fraction;
             self.state.next_fraction = ScrollEngine::PAGE_FRACTION;
-            let settled = self.surface.swipe(gesture).await?;
+            let settled = self.surface.swipe(gesture, &snapshot).await?;
             self.state.swipes += 1;
             self.state.container_id = Some(container_id);
             self.snapshot = match settled {
@@ -1062,8 +1086,8 @@ impl Run<'_> {
             // corroborates it, so a slow frame is not taken for the end. A list whose
             // accessibility tree does not follow its scroll (a virtualized list drawn by a
             // cross-platform toolkit) leaves the signature as it was while the pixels moved: when
-            // the swipe's own wait saw the screen change, the content moved.
-            if self.unchanged(&before, &self.snapshot) && !self.surface.swipe_changed_screen().await {
+            // the swipe left the pixels different, the content moved.
+            if self.unchanged(&before, &self.snapshot) && !self.surface.swipe_moved_pixels().await {
                 // The end is not proven by one band: a fixed bar over the first one would have
                 // eaten the finger. Try once through the central band before giving up.
                 if !self.state.tried_central_band {

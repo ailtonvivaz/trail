@@ -45,6 +45,7 @@ impl AxpRequestType {
 /// Attribute numbers of the `AXPTranslator` vocabulary Trail reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AxpAttribute {
+    ActivationPoint = 1,
     Children = 8,
     NavigationOrder = 9,
     Frame = 21,
@@ -67,7 +68,8 @@ pub enum AxpAttribute {
 }
 
 impl AxpAttribute {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
+        Self::ActivationPoint,
         Self::Children,
         Self::NavigationOrder,
         Self::Frame,
@@ -90,10 +92,11 @@ impl AxpAttribute {
     ];
 
     /// Attributes asked for each element of a walk, one request per element.
-    pub const WALK: [Self; 19] = [
+    pub const WALK: [Self; 20] = [
         Self::Children,
         Self::NavigationOrder,
         Self::Frame,
+        Self::ActivationPoint,
         Self::Label,
         Self::Value,
         Self::IsElement,

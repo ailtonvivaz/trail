@@ -223,6 +223,7 @@ impl IosDeviceAccessibilityTreeMapper {
             value: if secure { None } else { non_empty(text) },
             placeholder: non_empty(&node.placeholder),
             frame_in_screen_points: rect(node.frame)?,
+            activation_point_in_screen_points: node.activation_point_in_screen_points(),
             enabled: node.is_enabled,
             focused: is_text_entry.then_some(node.is_focused),
             selected: node.is_selected,

@@ -7,7 +7,8 @@ use trail_base::{Buffering, EventStream, TrailResult, event_stream};
 
 use crate::{IosDeviceExpectedExits, IosDeviceProcessStartSignal, IosDeviceServiceFailure, IosDeviceServices};
 
-fn ended() -> EventStream<()> {
+/// The changes of something that never signals.
+pub fn no_changes() -> EventStream<()> {
     let (sender, stream) = event_stream(Buffering::Unbounded);
     sender.finish();
     stream
@@ -31,13 +32,13 @@ pub trait IosDeviceCrashConnection: Send + Sync {
     /// Signals when the foreground reading sees the set of application processes change (an app a
     /// tap opened).
     fn application_process_changes(&self) -> EventStream<()> {
-        ended()
+        no_changes()
     }
 
     /// Signals when the Session's selected application changes (the app under test gets a monitor at
     /// once).
     fn selected_application_changes(&self) -> EventStream<()> {
-        ended()
+        no_changes()
     }
 
     /// The Session's selected application (the app under test), read locally; `None` when there is
@@ -48,12 +49,12 @@ pub trait IosDeviceCrashConnection: Send + Sync {
 
     /// Signals on every lock or unlock of the device (the watcher re-reads processes on it).
     async fn device_lock_changes(&self) -> TrailResult<EventStream<()>> {
-        Ok(ended())
+        Ok(no_changes())
     }
 
     /// Signals when an app is installed, updated, or removed (the watcher reloads apps and re-reads
     /// processes).
     async fn application_inventory_changes(&self) -> TrailResult<EventStream<()>> {
-        Ok(ended())
+        Ok(no_changes())
     }
 }

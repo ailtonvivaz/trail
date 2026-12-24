@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use trail_base::{DeviceNamespace, TrailError, TrailResult};
@@ -121,10 +122,9 @@ fn fixture_sampling_pixels(samples_pixels: bool) -> Fixture {
         None,
     ));
     let harness = runtime_with(vec![adapter.clone()], 0).unwrap();
-    // Before the swipe Row 12 lies below the screen; the swipe carries it to the middle.
-    let before = list(0.0);
-    let after = list(120.0);
-    adapter.set_perception_sequence(vec![before.clone(), before, after], APPLICATION_ID);
+    // Before the swipe Row 12 lies below the screen; the swipe carries it to the middle. The
+    // screen is read once before it: the swipe settles against the reading it was decided on.
+    adapter.set_perception_sequence(vec![list(0.0), list(120.0)], APPLICATION_ID);
     Fixture { device, adapter, runtime: harness.runtime, clock: harness.clock }
 }
 
@@ -151,21 +151,32 @@ where
     F: Fn(DeviceSessionAccess) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = TrailResult<T>> + Send + 'static,
 {
+    settled_through(fixture, &[100, 200, 300], operation).await
+}
+
+/// Runs `operation` on a lease while the clock moves through `wakes`, in milliseconds.
+async fn settled_through<T, F, Fut>(fixture: &Fixture, wakes: &[u64], operation: F) -> T
+where
+    T: Send + 'static,
+    F: Fn(DeviceSessionAccess) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = TrailResult<T>> + Send + 'static,
+{
     let runtime = fixture.runtime.clone();
     let device_id = fixture.device.device_id.clone();
     let mut task = tokio::spawn(async move {
         let agent = owner(SessionClientKind::Cli, "scroll", "scroll", "c");
         runtime.with_session(&device_id, &agent, SessionOperationKind::Change, operation).await
     });
-    for wake in [100, 200, 300] {
+    for wake in wakes {
         tokio::select! {
             biased;
             // Ended before its settle: its own result says why.
             ended = &mut task => return ended.unwrap().unwrap(),
-            () = fixture.clock.advance_to_sleep_until(milliseconds(wake)) => {}
+            () = fixture.clock.advance_to_sleep_until(milliseconds(*wake)) => {}
         }
     }
-    task.await.unwrap().unwrap()
+    let ended = tokio::time::timeout(Duration::from_secs(10), task).await;
+    ended.expect("the settle ends on its last quiet read").unwrap().unwrap()
 }
 
 async fn scroll_to_the_row(access: DeviceSessionAccess) -> TrailResult<ScrollResult> {
@@ -189,6 +200,34 @@ async fn a_scroll_settles_on_the_tree_alone_where_the_platform_samples_no_pixels
     assert_eq!(result.outcome.swipes, 1);
     assert_eq!(result.element.map(|element| element.state), Some(ElementWaitState::Actionable));
     assert_eq!(inputs(&fixture), vec!["physical:swipe+pastScreenReader".to_owned()]);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_list_that_bounces_at_its_end_and_comes_back_has_ended() {
+    let fixture = fixture_sampling_pixels(false);
+    // Each of the two swipes that prove the end is read once as the list bounces, 100 ms before it
+    // is back where it was.
+    let (end, bounce) = (list(400.0), list(430.0));
+    let swipe = [bounce, end.clone(), end.clone(), end.clone(), end.clone()];
+    fixture.adapter.set_perception_sequence([vec![end], swipe.to_vec(), swipe.to_vec()].concat(), APPLICATION_ID);
+
+    let result = settled_through(&fixture, &[100, 200, 300, 400, 500, 600, 700, 800], |access| async move {
+        let page = ScrollRequest::new(
+            Some(APPLICATION_ID.to_owned()),
+            None,
+            ScrollDirection::Down,
+            None,
+            ScrollRequest::DEFAULT_MAX_SWIPES,
+            ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS,
+            None,
+        )?;
+        access.scroll(page).await
+    })
+    .await;
+
+    assert!(result.outcome.reached_end);
+    assert_eq!(inputs(&fixture).len(), 2);
     fixture.runtime.shutdown().await;
 }
 

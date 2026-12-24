@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use trail_ios_device_contracts::{
     IosDeviceAppIcon, IosDeviceChannelEvent, IosDeviceFileDomain, IosDeviceLaunchedProcess, IosDeviceNotification,

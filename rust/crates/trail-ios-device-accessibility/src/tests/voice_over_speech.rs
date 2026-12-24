@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use trail_ios_device_contracts::*;
 use trail_ios_shared::VoiceOverPhrase;
 
-use super::device_services::FakeDeviceServices;
+use crate::testing::FakeDeviceServices;
 use crate::*;
 
 const VOT_PATH: &str = "/private/var/containers/Bundle/Application/ABC/VoiceOverTouch.app/vot";
