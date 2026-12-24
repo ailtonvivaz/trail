@@ -50,7 +50,7 @@ an action comes in that action's response; do not add a parallel wait tool.
 
 **Parameters.** `camelCase`. The device is always `deviceId` (optional; ID, short reference, exact name or
 platform; falls back to `TRAIL_DEVICE` or automatic selection), declared once in
-`TrailMCPToolSupport.deviceIDSchema`; a new tool builds its properties with `TrailMCPToolSupport.inputProperties`.
+`device_id_schema` (`rust/crates/trail-mcp/src/support.rs`).
 Other recurring names: `applicationId`, `sessionId`, `operation`, `point` (normalized 0...1), `query`, `confirm`.
 Enum values reuse the ones already used in the same domain. `confirm: true` only on a tool that asks the person's
 yes. Input schema at most 5 KiB per tool.
@@ -60,24 +60,25 @@ yes. Input schema at most 5 KiB per tool.
 - **The loop at the first level, short, kebab-case:** `trail snapshot`, `tap`, `double-tap`, `long-press`, `swipe`,
   `drag`, `pinch`, `type`, `fill`, `clear-text`, `press-key`, `press-button`, `home`, `back`, `app-switcher`,
   `shake`, `scroll`. The CLI may be shorter than the tool (`type` ↔ `type_text`, `home` ↔ `go_home`); the map in
-  `TrailSkill.cliCommands` makes the pairing official.
+  `CLI_COMMANDS` makes the pairing official.
 - **Everything else in a group per object or domain, the verb as subcommand:** `trail app list|launch|terminate|
   install`, `trail devices list|start|stop|use|release`, `trail screen-reader status|on|off|rate|do|move|read`,
   `trail integrations toolsets get|set`, `trail wait screen-change|settled|element`, `trail capture
   list|show|image|video|delete`, `trail location …`, `trail network …`. A new group only for a new object or domain;
   a new action on an existing object is a subcommand of its group.
-- **Flags:** `--device` (same selectors as `deviceId`, help text `TrailCLIHelp.device`), `--json` (one stable result
-  envelope), `--confirm` (`TrailConfirmationOptions`) on every destructive command and every command whose effect
+- **Flags:** `--device` (same selectors as `deviceId`, one shared help text), `--json` (one stable result
+  envelope), `--confirm` (`trail_confirmation_options.rs`) on every destructive command and every command whose effect
   on a physical device needs the person's yes. A flag mirrors the MCP parameter (`deviceId` ↔ `--device`).
 - The JSON envelope's `command` is the dotted path: `tap`, `wait.screen-change`, `device.rotate`,
   `integrations.toolsets.get`.
 
 ## Register the pairing
 
-`cliCommands` in `Sources/Client/TrailMCP/Skill/TrailSkill.swift` has one entry per MCP tool, keyed by the catalog
-name: `"get_screen_reader": "trail screen-reader"`, `"release_device": "trail devices release <device>
-[--confirm]"`. The guides agents read are in `TrailSkillContent.swift`; cite a tool there only by its real catalog
-name. `TrailSkillTests` fails when the map's keys differ from the catalog, when a guide names a tool that does not
+`CLI_COMMANDS` in `rust/crates/trail-mcp/src/skill/cli_commands.rs` has one entry per MCP tool, keyed by the catalog
+name: `("get_screen_reader", "trail screen-reader")`, `("release_device", "trail devices release <device> [--confirm]")`.
+After changing it, write `Contracts/skill-commands.md` again with `trail guide commands`: Trail Desktop installs that
+list. The guides agents read are in `skills/trail*/`; cite a tool there only by its real catalog
+name. `cargo test -p trail-mcp --test skill` fails when the map's keys differ from the catalog, when a guide names a tool that does not
 exist, or when a generated reference grows past its size limit.
 
 ## A name is already taken

@@ -18,7 +18,7 @@ class BundleIntegrationTests(unittest.TestCase):
 import PackageDescription
 let package = Package(name: "Example", platforms: [.macOS(.v15)], targets: [
     .testTarget(name: "MixedTests", resources: [.copy("sample.txt")]),
-    .testTarget(name: "TrailExecutableTests"),
+    .testTarget(name: "CommandTests"),
     .testTarget(name: "LegacyTests"),
     .testTarget(name: "UnrelatedTests"),
 ])
@@ -40,7 +40,7 @@ final class Legacy: XCTestCase {
                 Path("Package.swift").write_text(manifest)
                 for name, source in {
                     "MixedTests": mixed,
-                    "TrailExecutableTests": 'import Testing\n@Test func command() { print("COMMAND_MARKER") }',
+                    "CommandTests": 'import Testing\n@Test func command() { print("COMMAND_MARKER") }',
                     "LegacyTests": "import XCTest\nfinal class Example: XCTestCase { func testExample() {} }",
                     "UnrelatedTests": '#error("Unselected target was built")',
                 }.items():
@@ -50,7 +50,7 @@ final class Legacy: XCTestCase {
                 Path("Tests/MixedTests/sample.txt").write_text("sample")
                 products, targets = ci_build.build("MixedTests LegacyTests")
                 self.assertCountEqual(targets, ["MixedTests", "LegacyTests"])
-                self.assertFalse((products / "TrailExecutableTests.xctest").exists())
+                self.assertFalse((products / "CommandTests.xctest").exists())
                 for target in targets:
                     status, output = runner.run_target(target, products)
                     self.assertEqual(status, 0, output)
@@ -66,10 +66,10 @@ final class Legacy: XCTestCase {
                 self.assertEqual(status, 0, output)
                 self.assertIn("testLegacy", output)
                 self.assertEqual(output.count("REGULAR_MARKER"), 1)
-                products, targets = ci_build.build("TrailExecutableTests")
-                self.assertEqual(targets, ["TrailExecutableTests"])
+                products, targets = ci_build.build("CommandTests")
+                self.assertEqual(targets, ["CommandTests"])
                 self.assertFalse((products / "UnrelatedTests.xctest").exists())
-                status, output = runner.run_target("TrailExecutableTests", products)
+                status, output = runner.run_target("CommandTests", products)
                 self.assertEqual(status, 0, output)
                 self.assertEqual(output.count("COMMAND_MARKER"), 1)
                 self.assertNotIn("REGULAR_MARKER", output)

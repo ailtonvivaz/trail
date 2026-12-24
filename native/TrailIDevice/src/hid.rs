@@ -216,7 +216,7 @@ pub(crate) fn orientation_request(raw: i32) -> Option<OrientationAsk> {
     }
 }
 
-/// How a failed send is told to Swift. `rejected`: the device never saw the report (a local state error,
+/// How a failed send is told to the daemon. `rejected`: the device never saw the report (a local state error,
 /// e.g. a move without a finger down), so nothing was sent. `unavailable`: the link is gone.
 pub(crate) fn classify_hid_error(error: &HidError) -> Failure {
     match error {
@@ -262,7 +262,7 @@ pub(crate) fn chord_reports(usages: &[KeyboardUsage]) -> Vec<BTreeSet<KeyboardUs
     reports
 }
 
-/// How a failed chord is told to Swift. Once a report was written, VoiceOver may have acted on the chord (or
+/// How a failed chord is told to the daemon. Once a report was written, VoiceOver may have acted on the chord (or
 /// seen keys held), so whatever the cause the outcome is unknown (`timeout`), never a plain `unavailable`.
 pub(crate) fn chord_failure(failure: Failure, written: usize, total: usize) -> Failure {
     if written > 0 {

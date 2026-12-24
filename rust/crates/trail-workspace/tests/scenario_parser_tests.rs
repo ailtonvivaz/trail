@@ -11,7 +11,7 @@ use trail_workspace::{
 };
 
 /// The corpus both implementations are proven on.
-const CORPUS: &str = "../../../Tests/Core/TrailWorkspaceTests/Fixtures";
+const CORPUS: &str = "tests/fixtures";
 
 fn fixtures(folder: &str, extensions: &[&str]) -> Vec<PathBuf> {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(CORPUS).join(folder);

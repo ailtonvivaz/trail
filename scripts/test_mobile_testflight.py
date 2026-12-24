@@ -39,7 +39,7 @@ class PreflightTests(unittest.TestCase):
 
 class ReleasedMacTests(unittest.TestCase):
     def test_a_mobile_app_of_another_protocol_than_the_released_mac_is_not_sent(self):
-        source = "public static let current = ProtocolVersion(major: 0, minor: {})"
+        source = "public static let current = TrailProtocolVersion(major: 0, minor: {})"
         mobile.check_protocol(source.format(5), source.format(5), "v1.0.0")
         with self.assertRaisesRegex(mobile.Failure, "protocol 0.6 .* v1.0.0 speaks 0.5"):
             mobile.check_protocol(source.format(6), source.format(5), "v1.0.0")

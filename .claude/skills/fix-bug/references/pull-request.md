@@ -21,7 +21,7 @@ What changed and why this is the right place. One line on an alternative only if
 ## Test plan
 - Regression test: `<Module>Tests.<Suite>/<test>`, red before the fix and after reverting it, green with it.
   (paste the two short outputs)
-- Target tests: `swift test --filter '^<Module>Tests\.'`: <N> tests passed.
+- Target tests: `cargo test -p <crate>` or `swift test --filter '^<Module>Tests\.'`: <N> tests passed.
 - Manual check: <device or simulator, OS version>, <steps>, <result>. Or: "not run, because ...".
 
 ## Before / after

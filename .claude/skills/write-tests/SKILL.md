@@ -1,12 +1,21 @@
 ---
 name: write-tests
-description: Writes and reviews Swift Testing tests in the Trail repository at the fastest level that proves the behavior. Gives the level ladder (pure function, service with fakes, file round trip, daemon wire, system resource, live device, hosted Desktop), the rules and required cases for each kind, assertions on whole values, waiting on signals instead of sleeping, injected clocks, speed by construction, and naming. Use when adding or changing a test, writing a regression test for a bug, adding a fake, speeding up or de-flaking a slow test, or reviewing tests in a pull request.
+description: Writes and reviews tests in the Trail repository, in Rust (daemon, CLI, MCP server) and Swift Testing (the apps and their packages), at the fastest level that proves the behavior. Gives the level ladder (pure function, service with fakes, file round trip, daemon wire, system resource, live device, hosted Desktop), the rules and required cases for each kind, assertions on whole values, waiting on signals instead of sleeping, injected clocks, speed by construction, and naming. Use when adding or changing a test, writing a regression test for a bug, adding a fake, speeding up or de-flaking a slow test, or reviewing tests in a pull request.
 license: MIT (adapted from marekkirejczyk/skills refactor-tests; see LICENSE.txt)
 ---
 
 # Write tests
 
-Tests use Swift Testing (`@Suite`, `@Test`, `#expect`, `#require`). Package tests live in
+The daemon, the CLI and the MCP server are tested in Rust; the apps and their packages in Swift. The levels and rules
+below hold for both; the examples are in Swift.
+
+**Rust.** Tests live in the crate: `src/**/tests*.rs` for what is private, `tests/*.rs` for its public surface. Name a
+test as the sentence it proves (`a_locked_phone_answers_device_locked`). Shared fakes are behind the `testing` features:
+`trail_base::testing` (`FakeRuntimeClock`, `FakeIdGenerator`) and `trail_session::testing` (`FakeSessionAdapter`,
+`FakeStageBarrier`, `RuntimeConformanceHarness`). Compare whole values with `assert_eq!`; a live test carries `#[ignore]`
+with the reason. Run it filtered: `(cd rust && cargo test -p <crate> [--test <file>] [name])`.
+
+**Swift.** Tests use Swift Testing (`@Suite`, `@Test`, `#expect`, `#require`). Package tests live in
 `Tests/<Area>/<Module>Tests`; shared fakes and harnesses in `Tests/Support`; the Desktop app's hosted tests in
 `Apps/TrailDesktop/Tests`. Always run filtered: `timeout 900 swift test --filter '^<Module>Tests\.<Suite>'`.
 
@@ -18,7 +27,7 @@ slower level proves. A test that only checks a decision does not need a daemon, 
 | Kind | Proves | Rules |
 | --- | --- | --- |
 | Pure function | codecs, parsers, presentation, layout, policies, models | [references/pure-functions.md](references/pure-functions.md) |
-| Service with fakes | tools and providers over `DeviceSession` with `FakeSessionAdapter`, controllers over a fake service, MCP over `FakeTrailMCPClient` | [references/services.md](references/services.md) |
+| Service with fakes | tools and providers over `DeviceSession` with `FakeSessionAdapter`, controllers over a fake service, MCP over a fake daemon | [references/services.md](references/services.md) |
 | File round trip | stores, registries, config on disk | [references/persistence-roundtrips.md](references/persistence-roundtrips.md) |
 | Daemon wire | HTTP, the `/v0/observations` WebSocket, the mirror channel, MCP stdio, against an isolated daemon | [references/daemon-wire.md](references/daemon-wire.md) |
 | Real system resource | `Process`, FSEvents, sockets | [references/system-resources.md](references/system-resources.md) |
@@ -27,7 +36,7 @@ slower level proves. A test that only checks a decision does not need a daemon, 
 
 Read the file for the kind you are writing and apply every rule and every case it lists.
 
-**A decision is tested once, in the core.** Product logic lives in `TrailRuntime`/`TrailCoreAPI` and is tested
+**A decision is tested once, in the core.** Product logic lives in the daemon and is tested
 there. A CLI, MCP, daemon or Desktop test that re-proves the same decision is a duplicate. Parity tests (the same
 get/set on CLI, MCP and app) are not duplicates. Never resolve a duplicate by copying the logic into the side being
 tested.
@@ -87,8 +96,7 @@ Sleeping is the first cause of slow and flaky tests.
 
 ## Shared test support
 
-`Tests/Support/**` (`FakeSessionAdapter`, `FakeRuntimeClock`, `FakeIDGenerator`, `FakeStageBarrier`,
-`RuntimeConformanceHarness`, `closingOnExit`) is shared by every test target. Change it only when your tests cannot
+The `testing` modules of `trail-base` and `trail-session` are shared by every crate. Change it only when your tests cannot
 be written without it, in its own commit, and say so in the pull request. A new fake inside your own target is
 always fine.
 
@@ -103,7 +111,7 @@ Pin today's behavior and wrap the correct expectation in `withKnownIssue("…")`
 - [ ] Checked the behavior is not already covered; added to the existing test file when there is one
 - [ ] Cheapest level that proves it; no duplicate of a core test
 - [ ] No sleep, no real clock, no shared mutable state
-- [ ] Shared fakes in Tests/Support changed only if needed, in their own commit
+- [ ] Shared fakes changed only if needed, in their own commit
 ```
 
 ```sh

@@ -19,7 +19,7 @@ in the Software without restriction."""
 
 def crate(name, license="MIT", texts=(), **other):
     return dict(dict(name=name, version="1.0.0", license=license, authors=["Ada <ada>"], repository=None,
-                     platforms=["Linux", "macOS"], texts=list(texts), declined=[]), **other)
+                     platforms=["Linux", "Windows", "macOS"], texts=list(texts), declined=[]), **other)
 
 
 class RustLicensesTests(unittest.TestCase):

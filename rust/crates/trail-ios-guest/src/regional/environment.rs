@@ -52,7 +52,7 @@ impl IosSimulatorRegionalEnvironment {
     pub const SUPPORT_RECIPE: IosSimulatorGuestHelperRecipe = IosSimulatorGuestHelperRecipe {
         name: "trail-sim-regional-support",
         source: Some(include_str!(
-            "../../../../../Sources/Platforms/iOS/TrailIOSSimulator/Resources/trail-sim-regional-support.m"
+            "../../resources/trail-sim-regional-support.m"
         )),
         version: "v1",
         frameworks: &["Foundation"],

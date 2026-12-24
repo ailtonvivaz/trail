@@ -7,7 +7,7 @@
 //! `ALIVE` once the first Marco was answered, `LOST` once when the heartbeat ends for any reason.
 //!
 //! One object = one heartbeat connection on its own thread and current-thread runtime. There is no internal
-//! reconnect: after `LOST` the object is inert and Swift (driven by Bonjour) closes it and opens a new one.
+//! reconnect: after `LOST` the object is inert and the daemon (driven by Bonjour) closes it and opens a new one.
 
 use std::ffi::{CStr, c_char, c_void};
 use std::future::Future;
@@ -46,7 +46,7 @@ pub(crate) enum Lost {
     Sleepy,
     Connection(String),
     /// The Mac has no route to the phone right now (`EHOSTUNREACH`, `ENETUNREACH`, `ENETDOWN`): the phone left the
-    /// network, or macOS blocks Trail's Local Network access (that fails at once). Swift tells the two apart.
+    /// network, or macOS blocks Trail's Local Network access (that fails at once). The daemon tells the two apart.
     Unreachable(String),
     Refused(String),
 }
@@ -178,7 +178,7 @@ impl EventSink {
     }
 }
 
-/// Opaque handle Swift holds for one presence heartbeat.
+/// Opaque handle the daemon holds for one presence heartbeat.
 pub struct TrailIDevicePresence {
     sink: Arc<EventSink>,
     stop: watch::Sender<bool>,
@@ -228,7 +228,7 @@ async fn run_heartbeat(udid: String, sink: Arc<EventSink>, stop: watch::Receiver
         }
         sink.emit(&event);
     };
-    // Re-read here: Swift may have registered a new IP since `open`.
+    // Re-read here: the daemon may have registered a new IP since `open`.
     let Some(endpoint) = endpoint_get(&udid) else {
         emit(Event::Lost(Lost::Connection("the device is not on the network".to_string())));
         return;

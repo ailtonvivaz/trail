@@ -44,16 +44,18 @@ Copy this checklist into your notes and work through it in order:
 
 - Load the `write-tests` skill for levels and conventions. Use the fastest level that shows the bug: a pure
   function or a service with fakes before anything that needs a daemon, a simulator or the app.
-- Add it to the **existing test file** of the code you fix, next to the closest cases, in
-  `Tests/<Area>/<Module>Tests` (for example `Tests/Core/TrailRuntimeTests`). A new file only for a new subject.
+- Add it to the **existing test file** of the code you fix, next to the closest cases: in the crate for the daemon, the
+  CLI and the MCP server (`rust/crates/<crate>`), in `Tests/<Area>/<Module>Tests` for the apps' packages. A new file only for a new subject.
   Desktop app logic that cannot move to a package is tested in `Apps/TrailDesktop/Tests` (hosted, slower).
-- Name it after the behavior, not the issue number: `@Test("A tap outside the screen is rejected")`. The first
+- Name it after the behavior, not the issue number: `a_tap_outside_the_screen_is_rejected`,
+  `@Test("A tap outside the screen is rejected")`. The first
   line of the test says what it guards and links the issue: `// Regression test for <issue URL>`. Comments describe
   the behavior, never the conversation or the attempts that led to the fix.
-- A hang or a slowdown is guarded by a benchmark (`scripts/benchmarks`), not by a test that measures time.
+- A hang or a slowdown is guarded by a benchmark (`rust/crates/trail-bench`), not by a test that measures time.
 - Run it filtered and watch it fail **on the assertion about the bug**, not on a compile error or setup:
 
   ```sh
+  (cd rust && cargo test -p <crate> <test name>)
   timeout 900 swift test --filter '^<Module>Tests\.<Suite>'
   ```
 
@@ -63,10 +65,10 @@ Copy this checklist into your notes and work through it in order:
 ## 4. Fix
 
 - Change the least code that removes the cause.
-- Product logic lives in the shared modules (`TrailRuntime`, `TrailCoreAPI`) and is used the same way by the CLI,
+- Product logic lives in the daemon (`rust/crates`) and is used the same way by the CLI,
   the MCP server and the apps. Fix it there once; never patch one front end and leave the others.
 - Keep the diff on the bug. Cleanups you noticed go in a separate pull request.
-- A best-effort `catch` logs at debug level with context. A silent `catch {}` is never the fix.
+- A best-effort `catch` or tolerated `Err` logs at debug level with context. Swallowing it is never the fix.
 
 ## 5. Prove the test guards the fix
 
@@ -77,7 +79,7 @@ Copy this checklist into your notes and work through it in order:
 
 ## 6. Check nothing else broke
 
-Run the tests of the target you touched, filtered (`--filter '^<Module>Tests\.'`). Do not run the whole suite by
+Run the tests of the crate or target you touched (`cargo test -p <crate>`, `--filter '^<Module>Tests\.'`). Do not run the whole suite by
 habit. Touched a shared contract (MCP tools, wire types, CLI output)? Run that target's tests too. A failure there
 is yours until proven otherwise: never assume it was already broken; check it on the base branch.
 
@@ -98,7 +100,8 @@ Commit: `fix(<area>): <what is no longer wrong>`, body of up to three sentences:
 
 ## When the bug cannot be fixed now
 
-Pin today's behavior and mark the correct one as a known issue, so the suite tells you when it changes:
+Pin today's behavior and mark the correct one as a known issue, so the suite tells you when it changes (in Rust, a test
+of the correct behavior with `#[ignore = "bug: …"]` beside the one that pins today's):
 
 ```swift
 @Test("A negative duration (bug: should be rejected)")

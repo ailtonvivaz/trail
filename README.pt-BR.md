@@ -155,11 +155,10 @@ O Homebrew confere só a versão principal do macOS: ele pode instalar o Trail n
 
 ## Compile o código
 
-Você precisa do Xcode 27 (SDK do macOS 27) e do [XcodeGen](https://github.com/yonaskolb/XcodeGen). O app roda no macOS 26.3 ou mais novo.
+Você precisa do Xcode 27 (SDK do macOS 27), do [Rust](https://rustup.rs) e do [XcodeGen](https://github.com/yonaskolb/XcodeGen). O app roda no macOS 26.3 ou mais novo.
 
 ```sh
-swift build                                    # targets de biblioteca
-swift build --package-path Executables         # trail e traild
+scripts/build-rust.sh                          # trail e traild, em rust/target/debug
 Apps/TrailDesktop/Scripts/generate-project.sh  # e abra Apps/TrailDesktop/TrailDesktop.xcodeproj
 Apps/TrailMobile/Scripts/generate-project.sh
 ```

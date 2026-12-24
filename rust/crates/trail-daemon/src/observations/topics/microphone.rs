@@ -70,17 +70,30 @@ pub(super) fn microphone_input_level(application: &Arc<DaemonApplication>) -> Ob
                         // `None` marks a capture that stopped on its own.
                         let (sink, mut levels) = event_stream::<Option<f64>>(Buffering::Newest(1));
                         let (measured, failed) = (sink.clone(), sink.clone());
-                        let recording = application.monitor_host_microphone(
-                            input.as_deref(),
-                            Arc::new(move |level| {
-                                measured.send(Some(level));
-                            }),
-                            Arc::new(move || {
-                                failed.send(None);
-                            }),
-                        );
+                        // Opening an input can block for as long as the system's sound service takes. When
+                        // the observer leaves meanwhile, the recording stops as soon as it opens.
+                        let (host, chosen) = (application.clone(), input.clone());
+                        let opened = tokio::task::spawn_blocking(move || {
+                            host.monitor_host_microphone(
+                                chosen.as_deref(),
+                                Arc::new(move |level| {
+                                    measured.send(Some(level));
+                                }),
+                                Arc::new(move || {
+                                    failed.send(None);
+                                }),
+                            )
+                            .map(|recording| recording.map(Measuring))
+                        });
+                        let recording = opened.await.unwrap_or_else(|error| {
+                            LOG.debug("Opening the Mac input ended early", &[("error", LogValue::error(&error))]);
+                            Err(TrailError::new(
+                                TrailErrorCode::CapabilityUnavailable,
+                                "The Mac's microphone is unavailable.",
+                            ))
+                        });
                         let recording = match recording {
-                            Ok(Some(recording)) => Measuring(recording),
+                            Ok(Some(recording)) => recording,
                             Ok(None) => {
                                 values.send(unavailable("unavailable"));
                                 return Ok(());

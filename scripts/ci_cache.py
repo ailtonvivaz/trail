@@ -4,18 +4,17 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import time
 
-import ci_pins
-
 STAMP = Path(".build/ci-inputs.json")
 # The shared Git repositories take about 650 MB. Each job retains its own
 # checkouts alongside the matching build database and object files.
 REPOSITORIES = 750_000_000
-RESERVATION = {"tests": 1_900_000_000, "executables": 1_100_000_000}
+RESERVATION = {"tests": 1_900_000_000}
 BUDGET = 10_000_000_000
 PREFIX = "swift-v3"
 
@@ -28,7 +27,7 @@ def pr_admission(listing, kind, repositories, ref, build_key):
     if any(not isinstance(entry, dict) or not isinstance(entry.get("key"), str)
            or type(entry.get("size_in_bytes")) is not int or entry["size_in_bytes"] < 0 for entry in caches):
         return False, False
-    # Reserve for both jobs when they race to save against the same inventory.
+    # Reserve for every job that can save against the same inventory.
     pending = {name for name in RESERVATION
                if not any(e["key"].startswith(f"{PREFIX}-{name}-pr-") for e in caches)}
     save_build = kind in pending
@@ -47,9 +46,40 @@ def pr_admission(listing, kind, repositories, ref, build_key):
     return save_build, save_repositories
 
 
+def pins(document, name):
+    entries = document.get("pins") if isinstance(document, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(f"{name} needs a nonempty list of pins")
+
+    result = {}
+    for index, pin in enumerate(entries):
+        identity = pin.get("identity") if isinstance(pin, dict) else None
+        if not isinstance(identity, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", identity):
+            raise ValueError(f"{name} has an invalid identity at pins[{index}]")
+        if identity in result:
+            raise ValueError(f"{name} has duplicate pins for {identity}")
+
+        state = pin.get("state")
+        if not isinstance(state, dict):
+            raise ValueError(f"{name} needs a state for {identity}")
+        fields = {"kind": pin.get("kind"), "location": pin.get("location"),
+                  "version": state.get("version"), "revision": state.get("revision")}
+        for field, pattern in (
+            ("kind", r"(?:remote|local)SourceControl"),
+            ("location", r"\S+/[^/\s]+"),
+            ("version", r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"),
+            ("revision", r"[0-9a-f]{40}"),
+        ):
+            if not isinstance(fields[field], str) or not re.fullmatch(pattern, fields[field]):
+                raise ValueError(f"{name} has an invalid {field} for {identity}")
+        fields["location"] = fields["location"].removesuffix(".git")
+        result[identity] = fields
+    return result
+
+
 def repository_key(document, name="Package.resolved"):
-    pins = ci_pins.pins(document, name)
-    digest = hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
+    resolved = pins(document, name)
+    digest = hashlib.sha256(json.dumps(resolved, sort_keys=True).encode()).hexdigest()
     return f"{PREFIX}-repositories-{digest}"
 
 
@@ -76,7 +106,7 @@ def keys(kind, identity, pr, now):
 
 def inputs():
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", "Package.swift", "Package.resolved",
-                                     "Sources", "Tests", "Contracts", "Executables", "scripts/benchmarks"])
+                                     "Sources", "Tests", "Contracts", "skills"])
     for raw in paths.split(b"\0"):
         if raw:
             yield Path(os.fsdecode(raw))
@@ -107,11 +137,10 @@ def main():
         toolchain = subprocess.check_output(["xcodebuild", "-version"])
         sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-build-version"])
         identity = hashlib.sha256(toolchain + sdk + os.environ["LOCKS"].encode()).hexdigest()
-        lock = "Executables/Package.resolved" if kind == "executables" else "Package.resolved"
         key, base = keys(kind, identity, os.getenv("PR"), time.time())
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"key={key}\nbase={base}", file=output)
-            print("repositories=" + repository_key(ci_pins.read(lock), lock), file=output)
+            print("repositories=" + repository_key(json.loads(Path("Package.resolved").read_bytes())), file=output)
     elif operation == "restore":
         if STAMP.is_file():
             count = len(timestamps(inputs(), json.loads(STAMP.read_text())))

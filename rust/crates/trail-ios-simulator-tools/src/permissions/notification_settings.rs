@@ -68,7 +68,7 @@ impl IosSimulatorNotificationSettingsController {
     pub const RECIPE: IosSimulatorGuestHelperRecipe = IosSimulatorGuestHelperRecipe {
         name: "trail-sim-notification-settings",
         source: Some(include_str!(
-            "../../../../../Sources/Platforms/iOS/TrailIOSSimulatorTools/Resources/trail-sim-notification-settings.m"
+            "../../resources/trail-sim-notification-settings.m"
         )),
         version: "v1",
         frameworks: &["Foundation"],

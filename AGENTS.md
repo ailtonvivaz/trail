@@ -10,30 +10,29 @@ of it.
 
 | Path | What |
 | --- | --- |
-| `Sources/Core` | Shared product logic: `TrailRuntime` (device sessions, waiting, settle detection), `TrailCoreAPI` (session-scoped contracts), `TrailAPITypes`, `TrailTools`, `TrailWorkspace`, `TrailInstallation`, `TrailLogging` |
-| `Sources/Server` | `TrailDaemon` (`traild`) |
-| `Sources/Client` | `TrailClient`, `TrailCommandLine` (CLI), `TrailMCP`, `TrailMirror`, `TrailAppUI` (UI shared by both apps) |
-| `Sources/Platforms` | iOS Simulator, iOS device and Android providers |
-| `Sources/Media` | Screen stream and capture |
+| `rust` | `traild` and `trail` (command line and MCP server), the product logic behind them (device sessions, waiting, settle detection, tools, Scenarios) and the iOS and Android providers, one crate per module |
+| `Sources/Core` | What the apps' packages share: `TrailAPITypes` and `TrailCoreAPI` (contract types), `TrailInstallation`, `TrailLogging`, `TrailRemotePairing`, `TrailToolCalls`, `TrailGestureGeometry`, `TrailVideoTiming` |
+| `Sources/Client` | `TrailClient` (the apps' daemon client), `TrailAgentSetup`, `TrailMirror`, `TrailAppUI` (UI shared by both apps) |
+| `Sources/Media` | `TrailMedia`: drawing and playing Captures in the apps |
 | `Apps/TrailDesktop`, `Apps/TrailMobile` | The two apps (XcodeGen `project.yml`) |
-| `Executables` | Package that builds `trail` and `traild` |
 | `Contracts` | `openapi.yaml`, `websocket.yaml` and golden fixtures: the source of the protocol |
 | `Tests` | Mirrors `Sources` (`Tests/<Area>/<Module>Tests`); `Tests/Support` and `Tests/Fixtures` hold shared helpers and samples |
 | `android` | Android Runner (Kotlin, instrumentation with `UiAutomation`) |
 | `ios` | `TrailHooks`, the dylib injected into simulator apps for network and camera, and `TrailMicrophone`, the virtual audio driver simulators read for simulated microphone input |
-| `native` | Rust crate for physical iPhones (`TrailIDevice`) and the vendored `idevice` |
+| `native` | The Rust crate that talks to physical iPhones (`TrailIDevice`) and the vendored `idevice` |
 | `scripts` | Build, CI, localization (`xcstrings.py`), benchmarks and verification tools |
 
 ## Build and test
 
-Requirements: macOS 26.3, Xcode 27 (Swift 6.4), XcodeGen. Building needs the macOS 27 SDK (the apps run on macOS 26.3+). Android work also needs the Android SDK.
+Requirements: macOS 26.3, Xcode 27 (Swift 6.4), Rust (rustup), XcodeGen. Building needs the macOS 27 SDK (the apps run on macOS 26.3+). Android work also needs the Android SDK.
 
 ```sh
-swift build                                   # all library targets
-swift build --package-path Executables        # trail + traild
-Apps/TrailDesktop/Scripts/generate-project.sh # then open or xcodebuild Apps/TrailDesktop/TrailDesktop.xcodeproj
+scripts/build-rust.sh                         # trail + traild, in rust/target/debug
+swift build                                   # the apps' packages
+Apps/TrailDesktop/Scripts/generate-project.sh # then Apps/TrailDesktop/script/build.sh, or xcodebuild on the project
 Apps/TrailMobile/Scripts/generate-project.sh
-timeout 900 swift test --filter '^TrailRuntimeTests\.<Suite>'  # filter to the new/modified test suite
+(cd rust && cargo test -p <crate> --test <file>)                 # filter to the new/modified tests
+timeout 900 swift test --filter '^TrailClientTests\.<Suite>'
 ```
 
 - **Never run the whole test suite.** Keep tests fast during development: run at most the new or modified tests while
@@ -42,8 +41,8 @@ timeout 900 swift test --filter '^TrailRuntimeTests\.<Suite>'  # filter to the n
 
 ## Rules
 
-- **Same behavior in every client.** Product logic (waiting, re-grounding, fingerprints, state detection) lives in
-  `TrailRuntime`/`TrailCoreAPI` and is consumed the same way by the CLI, the MCP server and the apps. Never duplicate a
+- **Same behavior in every client.** Product logic (waiting, re-grounding, fingerprints, state detection) lives in the
+  daemon (`rust/crates`) and is used the same way by the CLI, the MCP server and the apps. Never duplicate a
   heuristic on one side.
 - **Anything the UI reads or changes, the CLI and MCP can too**, in the same change.
 - **UI state updates itself.** Anything that can change outside the app reaches the UI as a topic on
@@ -52,7 +51,7 @@ timeout 900 swift test --filter '^TrailRuntimeTests\.<Suite>'  # filter to the n
   comes from the String Catalog and ships in every language the app supports, in the same change
   (`localize-ui-text` skill). **CLI and MCP text is English only**, never localized. Details in `Apps/AGENTS.md`
   and `Sources/Client/AGENTS.md`.
-- **No silent `catch`.** An expected, non-fatal error is caught explicitly and logged at debug level with context.
+- **No silent `catch`, no swallowed `Err`.** An expected, non-fatal error is caught explicitly and logged at debug level with context.
 - **Low latency first.** Interactive communication uses the persistent WebSocket channel; REST is for bootstrap,
   diagnostics and directed operations. Settle detection after an action is part of that action's response.
 - **System permissions only follow a user gesture.** Trail never triggers a macOS/iOS/Android permission prompt on its
@@ -70,13 +69,13 @@ there. Read the one for the folder you work in:
 
 | Guide | Covers |
 | --- | --- |
-| [`Sources/Core`](Sources/Core/AGENTS.md) | `DeviceSession`, intent gates, coordinates, contract modules, logging |
-| [`Sources/Client`](Sources/Client/AGENTS.md) | CLI and MCP parity, names, brief responses, catalog and budget tests |
-| [`Sources/Platforms`](Sources/Platforms/AGENTS.md) | iOS and Android providers, device ownership, live tests |
+| [`rust`](rust/AGENTS.md) | The daemon, the CLI and the MCP server: crates, sessions, providers, unsafe code, tests |
+| [`Sources/Core`](Sources/Core/AGENTS.md) | Contract modules, installation, logging |
+| [`Sources/Client`](Sources/Client/AGENTS.md) | The apps' daemon client, shared UI, agent setup |
 | [`Contracts`](Contracts/AGENTS.md) | OpenAPI and WebSocket contracts, generated code, routes and topics |
 | [`Apps`](Apps/AGENTS.md) | Trail Desktop and Trail Mobile: XcodeGen, signing, UI components, hosted tests |
 | [`android`](android/AGENTS.md) | The Kotlin Runner: build, signing, protocol |
-| [`native`](native/AGENTS.md) | The Rust library for physical iPhones: C ABI, vendored code, licenses |
+| [`native`](native/AGENTS.md) | The physical iPhone transport: vendored code, licenses |
 
 A new `AGENTS.md` gets a sibling `ln -s AGENTS.md CLAUDE.md`; `scripts/check-agents-md.sh` (CI) fails otherwise.
 

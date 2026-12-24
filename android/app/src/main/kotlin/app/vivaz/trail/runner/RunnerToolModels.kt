@@ -274,7 +274,7 @@ internal data class RunnerProjectedAccessibilityTree(
 }
 
 /**
- * Role of the input method window's container; TrailTools maps it to the keyboard. The colon
+ * Role of the input method window's container; the host maps it to the keyboard. The colon
  * keeps it apart from every role a view class derives (`deriveAndroidAccessibilityRole` falls back
  * to the class's short name, and an app's own `com.bank.pin.Keyboard` view must stay content).
  */
@@ -321,7 +321,7 @@ internal class RunnerAccessibilityProjection {
         )
       }
     }
-    // TrailTools requires a non-empty assistive tree. A real UiAutomation root with no TalkBack
+    // The host requires a non-empty assistive tree. A real UiAutomation root with no TalkBack
     // focus stops is still an observed assistive surface, so preserve one sanitized root instead
     // of inventing a Perception node. The framework boundary already reports unavailable when no
     // root exists at all.

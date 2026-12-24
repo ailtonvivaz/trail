@@ -1,6 +1,6 @@
 ---
 name: add-feature
-description: Adds a feature to Trail end to end, the same in every client. Covers the accepted proposal it needs first, product logic in TrailRuntime/TrailCoreAPI, contract changes in Contracts/openapi.yaml and websocket.yaml, live UI state through a /v0/observations topic, the CLI command and MCP tool for anything the UI reads or changes (names, toolsets, hints, the CLI↔MCP map, budgets), system permissions behind the intent gate, localized text, tests per layer and proof on a device. Use when adding or changing a capability, an MCP tool, a `trail` command, subcommand or flag, a parameter, a toolset, or anything the Desktop or Mobile app shows or changes. Load before choosing a name.
+description: Adds a feature to Trail end to end, the same in every client. Covers the accepted proposal it needs first, product logic in the Rust daemon, contract changes in Contracts/openapi.yaml and websocket.yaml, live UI state through a /v0/observations topic, the CLI command and MCP tool for anything the UI reads or changes (names, toolsets, hints, the CLI↔MCP map, budgets), system permissions behind the intent gate, localized text, tests per layer and proof on a device. Use when adding or changing a capability, an MCP tool, a `trail` command, subcommand or flag, a parameter, a toolset, or anything the Desktop or Mobile app shows or changes. Load before choosing a name.
 ---
 
 # Add a feature
@@ -11,7 +11,7 @@ order:
 
 ```
 - [ ] 1. Proposal issue labeled `accepted`; scope and names agreed there
-- [ ] 2. Product logic in TrailRuntime/TrailCoreAPI, once
+- [ ] 2. Product logic in the daemon (rust/crates), once
 - [ ] 3. Contract changed in Contracts/ first (REST, WebSocket, observation topic)
 - [ ] 4. Daemon serves it; state that changes outside the app is a topic on /v0/observations
 - [ ] 5. CLI command and MCP tool, named by the rules, in the same change
@@ -35,23 +35,23 @@ order:
 ## 2. Product logic once, in the core
 
 - Waiting, settle detection, re-grounding, fingerprints, state detection and every other decision live in
-  `Sources/Core/TrailRuntime` or `Sources/Core/TrailCoreAPI`. The daemon, the CLI, the MCP server and the apps
-  consume it; none of them carries its own copy of a heuristic.
+  the daemon: `rust/crates/trail-runtime`, `trail-session`, `trail-tools` and their neighbors (`rust/AGENTS.md`). The CLI,
+  the MCP server and the apps consume it; none of them carries its own copy of a heuristic.
 - Device work goes through `DeviceSession`, the single device runtime. Consumers get session-scoped capabilities
-  through `DeviceSessionAccess` (`Sources/Core/TrailRuntime/Session/SessionHandle.swift`); a finite operation
-  releases the session in `finally`. No facade over everything, no fallback transport kept "just in case".
-- Platform work goes in the provider (`Sources/Platforms/iOS`, `Sources/Platforms/Android`) behind the same
+  through `DeviceSessionAccess` (`rust/crates/trail-session/src/session/session_handle.rs`); a finite operation
+  releases the session on success, on error and when it is cancelled. No facade over everything, no fallback transport kept "just in case".
+- Platform work goes in the provider (`trail-ios-*`, `trail-android-*`) behind the same
   capability, so both platforms answer the same question. A platform that cannot do it says so with a clear error.
 - `TrailCoreAPI` and `TrailAPITypes` are contracts: never expose a type or concept of an external engine there.
 - Coordinates are normalized to `0.0...1.0`. An expected, non-fatal error is caught explicitly and logged at debug
-  level with context; never a silent `catch`.
+  level with context; never a silent `catch` or a dropped `Err`.
 - Settle detection after an action belongs in that action's response. Do not add a separate endpoint or wait tool
   for it.
 
 ## 3. Contract first
 
-The protocol's source is `Contracts/` (`Contracts/README.md`), schema → Swift: REST in `Contracts/openapi.yaml`,
-persistent channels and observation topics in `Contracts/websocket.yaml`. Swift bindings are generated at build
+The protocol's source is `Contracts/` (`Contracts/README.md`), schema → Rust and Swift: REST in `Contracts/openapi.yaml`,
+persistent channels and observation topics in `Contracts/websocket.yaml`. Rust and Swift types are generated at build
 time; nothing generated is committed. Interactive traffic uses the persistent WebSocket channel; REST is for
 bootstrap, diagnostics and directed operations. Steps and checks:
 [references/contracts-and-topics.md](references/contracts-and-topics.md).
@@ -61,7 +61,7 @@ bootstrap, diagnostics and directed operations. Steps and checks:
 Anything that can change outside the app (the CLI, the MCP server, an agent, another client, the device) reaches
 the UI as a topic on `/v0/observations`: a snapshot on subscribe, then every change. The UI never polls. Declare it
 under `x-trail-topics` in `Contracts/websocket.yaml`, register an `ObservationTopicDescriptor` in
-`ObservationTopicRegistry.standard` (`Sources/Server/TrailDaemon/Observations/`), add the client topic in
+`rust/crates/trail-daemon/src/observations/topics/`, add the client topic in `trail-client` and in
 `TrailObservationTopic.swift`; details in the same reference.
 
 ## 5. CLI and MCP in the same change
@@ -73,12 +73,11 @@ client code. The names are the product's contract with agents and scripts. **Rea
 
 Where things go:
 
-- MCP tools: `Sources/Client/TrailMCP/Tools/*.swift`, toolsets in `TrailMCPToolsets.swift`, shared schema helpers
-  in `TrailMCPToolSupport.swift`.
-- CLI: `Sources/Client/TrailCommandLine/` (root `TrailCommand.swift`), with `--device`, `--json` and, where the
-  effect needs a yes, `TrailConfirmationOptions`.
-- The CLI↔MCP map: `cliCommands` in `Sources/Client/TrailMCP/Skill/TrailSkill.swift`, one entry per tool, and the
-  agent guides in `TrailSkillContent.swift`.
+- MCP tools: `rust/crates/trail-mcp/src/tools/*.rs`, toolsets in `toolsets.rs`, shared schema helpers in `support.rs`.
+- CLI: `rust/crates/trail-cli/src/` (root `trail_command.rs`), with `--device`, `--json` and, where the
+  effect needs a yes, `--confirm` (`trail_confirmation_options.rs`).
+- The CLI↔MCP map: `CLI_COMMANDS` in `rust/crates/trail-mcp/src/skill/cli_commands.rs`, one entry per tool, and the
+  agent guides in `skills/trail*/`.
 
 ## 6. The apps
 
@@ -87,13 +86,13 @@ Where things go:
   lacks a variant gets the variant.
 - No hardcoded user-visible text: load the `localize-ui-text` skill before touching any string. English first,
   then pt-BR and zh-Hans.
-- The app reads live state from the topic (step 4) and changes it through the same client call the CLI uses.
+- The app reads live state from the topic (step 4) and changes it through the same route the CLI uses.
 
 ## 7. System permissions only after a user gesture
 
 Trail never triggers a macOS, iOS or Android permission prompt on its own (opening the app, starting the daemon,
-listing devices). Code that touches a protected API waits on the intent gate in `TrailRuntime`: see
-`LocalNetworkIntent` and `SystemAudioRecordingIntent` in `Sources/Core/TrailRuntime/Device/`. Only an explicit user
+listing devices). Code that touches a protected API waits on an intent gate: see
+`LocalNetworkIntent` and `SystemAudioRecordingIntent` in `rust/crates/trail-device/src/device/`. Only an explicit user
 gesture calls `grant()`; startup only `restore`s a past grant. A new protected API gets the same kind of gate.
 
 ## 8. Tests per layer
@@ -103,18 +102,17 @@ surface only proves it calls the core and shapes the answer:
 
 | Layer | Target |
 | --- | --- |
-| Core logic | `TrailRuntimeTests`, `TrailToolsTests` |
-| Platform providers | `TrailIOS*Tests`, `TrailAndroid*Tests` |
-| Daemon routes and topics | `TrailDaemonTests` (including `ObservationTopicContractTests`), `TrailWireContractTests` |
-| Client calls and topic decoding | `TrailClientTests` |
-| CLI output and envelope | `TrailCLITests` |
-| MCP tool, catalog, budgets, skill map | `TrailMCPTests` |
-| CLI and MCP subprocesses on macOS | `TrailExecutableTests` in the `Executables` package |
+| Core logic | `trail-runtime`, `trail-session`, `trail-tools` |
+| Platform providers | `trail-ios-*`, `trail-android-*` |
+| Daemon routes and topics | `trail-daemon`, `trail-daemon-operations`, `trail-wire` |
+| Client calls and topic decoding | `trail-client` (CLI, MCP), `TrailClientTests` (apps) |
+| CLI output and envelope | `trail-cli` |
+| MCP tool, catalog, skill map | `trail-mcp` |
+| Shared app UI | `TrailAppUITests` |
 | App logic that cannot move to a package | `Apps/TrailDesktop/Tests` |
 
-Touched the MCP surface? Run the whole target once before you open the pull request:
-`timeout 1200 swift test --filter 'TrailMCPTests\.'`. On macOS, also check the built CLI with
-`timeout 900 swift test --package-path Executables --filter '^TrailExecutableTests\.'`.
+Touched the MCP surface? Run the whole crate once before you open the pull request: `(cd rust && cargo test -p trail-mcp)`.
+The recorded catalog and help (`tests/golden`) change with it: read their diff.
 
 ## 9. See it work
 

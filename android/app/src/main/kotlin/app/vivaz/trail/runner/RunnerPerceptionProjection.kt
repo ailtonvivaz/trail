@@ -74,7 +74,7 @@ internal data class RunnerPerceptionProjectionLimits(
 
 /**
  * Projects raw Android windows into the portable flat preorder expected by
- * TrailRuntime. The app root and every included window are intentionally
+ * the runtime on the host. The app root and every included window are intentionally
  * synthetic: AccessibilityWindowInfo itself is not an AccessibilityNodeInfo.
  */
 /** A range position as a whole percentage ("50%"); `null` for an empty or invalid range. */

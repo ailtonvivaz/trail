@@ -61,11 +61,17 @@ class CacheTests(unittest.TestCase):
         root["pins"][0]["state"]["revision"] = "b" * 40
         self.assertNotEqual(ci.repository_key(root), key)
 
-    def test_checked_in_packages_share_one_repository_layer(self):
-        root = Path(__file__).resolve().parents[1]
-        keys = [ci.repository_key(json.loads((folder / "Package.resolved").read_text()))
-                for folder in (root, root / "Executables")]
-        self.assertEqual(keys[0], keys[1])
+    def test_a_malformed_lockfile_has_no_key(self):
+        def pin(**changes):
+            state = {"version": "1.2.3", "revision": "a" * 40} | changes.pop("state", {})
+            return {"identity": "example", "kind": "remoteSourceControl",
+                    "location": "https://example.com/example", "state": state} | changes
+        ci.repository_key({"pins": [pin()]})
+        for document in [None, {}, {"pins": []}, {"pins": {}}, {"pins": [None]}, {"pins": [pin(), pin()]},
+                         {"pins": [pin(identity="")]}, {"pins": [pin(kind=None)]}, {"pins": [pin(location=" ")]},
+                         {"pins": [pin(state={"revision": "abc"})]}, {"pins": [pin(state={"version": 123})]}]:
+            with self.subTest(document=document), self.assertRaises(ValueError):
+                ci.repository_key(document)
 
     def test_admission_reserves_space_for_concurrent_jobs_and_is_fail_closed(self):
         limit = ci.BUDGET - sum(ci.RESERVATION.values()) - ci.REPOSITORIES
@@ -80,7 +86,7 @@ class CacheTests(unittest.TestCase):
     def test_only_visible_repositories_count_as_already_saved(self):
         ref = "refs/pull/23/merge"
         caches = [dict(key="main", size_in_bytes=ci.BUDGET - ci.RESERVATION["tests"] - 200),
-                  dict(key="swift-v3-executables-pr-23-id", size_in_bytes=100),
+                  dict(key="cargo-v1-id", size_in_bytes=100),
                   dict(key="repos", size_in_bytes=100, ref=ref)]
         listing = dict(total_count=len(caches), actions_caches=caches)
         self.assertEqual(ci.pr_admission(listing, "tests", "repos", ref, "new"), (True, False))

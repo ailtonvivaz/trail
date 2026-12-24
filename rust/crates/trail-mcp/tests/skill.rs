@@ -6,6 +6,9 @@ use trail_mcp::agent_integration::{self, Environment, RegistrationState, TrailAg
 use trail_mcp::skill::{self, installation};
 use trail_mcp::{TrailToolset, catalog, instructions, toolsets};
 
+#[path = "support/schema.rs"]
+mod schema;
+
 #[test]
 fn every_tool_is_in_exactly_one_toolset_and_has_its_command() {
     let tools = catalog::current();
@@ -126,4 +129,106 @@ fn reads_the_command_of_the_codex_table_only() {
         agent_integration::manual_command(TrailAgent::Codex, "/Users/dev/My Tools/trail"),
         "codex mcp add trail -- '/Users/dev/My Tools/trail' mcp"
     );
+}
+
+/// Trail Desktop installs the skill from Swift and embeds this file instead of the tool catalog.
+#[test]
+fn the_checked_in_command_map_is_the_one_of_the_catalog() {
+    let commands = skill::markdown(Some("commands")).unwrap();
+    assert!(
+        commands == include_str!("../../../../Contracts/skill-commands.md"),
+        "the tool catalog changed: run `trail guide commands > Contracts/skill-commands.md`"
+    );
+}
+
+#[test]
+fn the_guides_name_only_tools_this_trail_serves() {
+    const VERBS: &[&str] = &[
+        "get", "list", "set", "start", "stop", "launch", "terminate", "install", "select", "erase", "export", "use",
+        "release", "take", "forget", "connect", "disconnect", "restart", "run", "cancel", "probe", "show", "rotate",
+        "save", "delete", "control", "respond", "perform", "capture", "transfer", "sample", "disable", "remove",
+        "reset", "repair", "confirm", "wait",
+    ];
+    // Operation values that share a verb prefix with a tool name are not tool names.
+    const OPERATIONS: &[&str] = &["start_video", "stop_video", "restart_service"];
+    let tools = catalog::current();
+    let served: HashSet<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+    let mut unknown = Vec::new();
+    for file in skill::files() {
+        for word in file.markdown.split('`') {
+            let named = word.split_once('_').is_some_and(|(verb, rest)| {
+                VERBS.contains(&verb) && rest.chars().all(|letter| letter.is_ascii_lowercase() || letter == '_')
+            });
+            if named && !OPERATIONS.contains(&word) && !served.contains(word) {
+                unknown.push(format!("{} names {word}", file.path));
+            }
+        }
+    }
+    assert_eq!(unknown, Vec::<String>::new());
+}
+
+/// What `](…)` points at in a guide.
+fn links(markdown: &str) -> Vec<&str> {
+    markdown.split("](").skip(1).filter_map(|rest| rest.split_once(')')).map(|(link, _)| link).collect()
+}
+
+#[test]
+fn every_guide_is_small_and_reachable_from_the_entry_of_its_skill() {
+    for package in skill::packages(&skill::files()) {
+        let text = |path: &str| {
+            let file = package.files.iter().find(|file| file.path == path);
+            file.map(|file| file.markdown.as_str()).unwrap_or_else(|| panic!("{}/{path} is missing", package.name))
+        };
+        let entry = text("SKILL.md");
+        assert!(entry.len() <= 2_900, "{} should defer details to references", package.name);
+        assert!(entry.starts_with(&format!("---\nname: {}\ndescription: ", package.name)));
+        let mut pending = vec!["SKILL.md".to_owned()];
+        if package.name == skill::NAME {
+            assert!(entry.contains("`trail guide commands`"));
+            pending.push("references/commands.md".to_owned());
+        }
+        let mut visited = HashSet::new();
+        while let Some(path) = pending.pop() {
+            if visited.insert(path.clone()) {
+                assert!(text(&path).len() < 16_000, "{}/{path} does not fit one read of an agent", package.name);
+                let folder = path.rsplit_once('/').map(|(folder, _)| format!("{folder}/")).unwrap_or_default();
+                pending.extend(links(text(&path)).iter().map(|link| format!("{folder}{link}")));
+            }
+        }
+        assert_eq!(visited, package.files.iter().map(|file| file.path.clone()).collect(), "{}", package.name);
+    }
+}
+
+#[test]
+fn every_scenario_example_parses_with_the_reader_that_runs_it() {
+    let mut steps = Vec::new();
+    for file in skill::guides() {
+        for example in file.markdown.split("```yaml\n").skip(1) {
+            let source = example.split("```").next().unwrap();
+            let scenario = trail_workspace::ScenarioParser::parse(source).unwrap_or_else(|error| panic!("{error:?}"));
+            steps.push((file.topic().unwrap().to_owned(), scenario.steps.len()));
+        }
+    }
+    steps.sort();
+    assert_eq!(steps, [("scenarios-authoring".to_owned(), 7), ("scenarios-example".to_owned(), 5)]);
+}
+
+#[test]
+fn every_call_example_matches_the_tools_input_schema() {
+    let tools = catalog::current();
+    for (topic, name) in [
+        ("workflow", "tap"),
+        ("testing-waits", "wait_for_element"),
+        ("accessibility-reader", "get_screen_reader"),
+        ("evidence-video", "capture_screen"),
+        ("accessibility-tree", "get_accessibility_tree"),
+        ("accessibility-speech", "get_screen_reader"),
+        ("accessibility-rotor", "perform_screen_reader_action"),
+    ] {
+        let guide = skill::markdown(Some(topic)).unwrap();
+        let example = guide.split("```json\n").nth(1).unwrap().split("```").next().unwrap();
+        let arguments: serde_json::Value = serde_json::from_str(example).unwrap();
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        assert_eq!(schema::violations(&arguments, &tool.input_schema), Vec::<String>::new(), "{topic}");
+    }
 }

@@ -238,7 +238,7 @@ public struct LogBackfillResult: Codable, Hashable, Sendable {
 /// Wire-level limits and request semantics kept private to the Client boundary.
 ///
 /// The values mirror the OpenAPI contract. The Client deliberately owns this copy instead of
-/// depending on `TrailTools`, whose domain models must never leak into public transport models.
+/// depending on the daemon, whose domain models never leak into public transport models.
 enum LogBackfillContract {
     static let maximumLimit = 2000
     static let maximumLookbackSeconds = 300

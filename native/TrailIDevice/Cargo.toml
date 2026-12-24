@@ -4,12 +4,10 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "MIT"
-description = "Trail's C ABI over the vendored idevice crate (physical iPhone transport, I1)."
+description = "Trail's physical iPhone transport over the vendored idevice crate."
 
 [lib]
 name = "trail_idevice"
-# `staticlib` for the C ABI, `rlib` for the daemon's own Rust crates.
-crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 # Only what the I1 slices use: usbmuxd + lockdown + CoreDeviceProxy tunnel + RSD + display stream + HID

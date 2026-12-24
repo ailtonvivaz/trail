@@ -14,7 +14,7 @@ internalComponents:
     process: ":metadata"
     visibility: internal
 sessionBoundary:
-  publicOwner: TrailAndroidEmulator
+  publicOwner: trail-android-runner
   requiredSemantics:
     - lifecycle-is-private-to-adapter
     - authenticated-handshake

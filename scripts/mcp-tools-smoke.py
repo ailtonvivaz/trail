@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only TrailMCP -> TrailClient -> traild subprocess smoke."""
+"""Read-only smoke of the MCP server: `trail mcp` against a real `traild`."""
 
 from __future__ import annotations
 
@@ -135,20 +135,7 @@ def resolve_trail(explicit: str | None, next_root: Path) -> Path:
     if explicit:
         trail = Path(explicit).resolve()
     else:
-        result = subprocess.run(
-            [
-                "swift",
-                "build",
-                "--package-path",
-                str(next_root),
-                "--show-bin-path",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
-        trail = Path(result.stdout.strip()) / "trail"
+        trail = next_root / "rust" / "target" / "debug" / "trail"
     if not trail.is_file() or not os.access(trail, os.X_OK):
         raise SmokeFailure(f"Trail executable is unavailable: {trail}")
     return trail

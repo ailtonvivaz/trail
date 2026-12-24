@@ -10,9 +10,9 @@
 //! callback. Counts ride on the next batch, so a drop is always told, never silent.
 //!
 //! The backfill writes the archive the device sends (a tar stream of a `.logarchive`, bounded by `size_limit`) to
-//! a file; Swift unpacks it and reads it with the host's `log show --archive … --style ndjson` (design A, T1-b).
+//! a file; the daemon unpacks it and reads it with the host's `log show --archive … --style ndjson` (design A, T1-b).
 //! Message privacy is the device's: entries of apps without a development profile come with `<private>` in place
-//! of dynamic values, and the relay cannot change that; Swift counts them and tells the reader.
+//! of dynamic values, and the relay cannot change that; the daemon counts them and tells the reader.
 
 use std::ffi::{c_char, c_void};
 use std::sync::Arc;
@@ -44,7 +44,7 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 const MAX_CONSECUTIVE_MALFORMED: u32 = 20;
 /// Budget of one archive transfer.
 const ARCHIVE_TIMEOUT: Duration = Duration::from_secs(120);
-/// Largest archive Swift may ask for (it streams to disk, so this bounds disk, not memory).
+/// Largest archive the daemon may ask for (it streams to disk, so this bounds disk, not memory).
 const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
 /// How far past its requested `SizeLimit` the device may run before the transfer is aborted (the device rounds to
 /// its own chunk boundaries).
@@ -53,7 +53,7 @@ const ARCHIVE_OVERSHOOT_BYTES: u64 = 16 * 1024 * 1024;
 // ---------------------------------------------------------------------------------------------
 // Records
 
-/// One log entry as Swift receives it (built from the relay's `OsTraceLog`; testable without one).
+/// One log entry as the daemon receives it (built from the relay's `OsTraceLog`; testable without one).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LogRecord {
     pid: u32,

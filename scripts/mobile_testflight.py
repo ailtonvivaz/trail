@@ -52,7 +52,7 @@ SCHEME = "TrailMobile"
 PROJECT = ROOT / "Apps/TrailMobile/TrailMobile.xcodeproj"
 ENTITLEMENTS = ROOT / "Apps/TrailMobile/Entitlements/TrailMobile.entitlements"
 IDENTITY = "Apple Distribution"
-PROTOCOL_SOURCE = "Sources/Core/TrailRuntime/ProtocolVersion.swift"
+PROTOCOL_SOURCE = "Sources/Client/TrailClient/Models/TrailClientModels.swift"
 PROFILE_SECRET = "TESTFLIGHT_PROVISIONING_PROFILE"
 CERTIFICATE_SECRETS = ("TESTFLIGHT_CERTIFICATE", "TESTFLIGHT_CERTIFICATE_PASSWORD")
 API_SECRETS = ("TESTFLIGHT_API_KEY", "TESTFLIGHT_API_KEY_ID", "TESTFLIGHT_API_ISSUER")
@@ -79,7 +79,7 @@ def check_ref(ref, default_branch):
 
 
 def protocol_version(source):
-    found = re.search(r"static let current = ProtocolVersion\(major: (\d+), minor: (\d+)\)", source)
+    found = re.search(r"static let current = TrailProtocolVersion\(major: (\d+), minor: (\d+)\)", source)
     if not found:
         raise Failure(f"Cannot read the protocol version from {PROTOCOL_SOURCE}.")
     return f"{found.group(1)}.{found.group(2)}"

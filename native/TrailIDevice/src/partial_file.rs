@@ -57,7 +57,7 @@ impl std::fmt::Display for LimitExceeded {
 
 impl std::error::Error for LimitExceeded {}
 
-/// The failure told to Swift for a transfer that passed its limit.
+/// The failure told to the daemon for a transfer that passed its limit.
 pub(crate) fn limit_failure(what: &str, limit: u64) -> Failure {
     ("other", format!("{what} is larger than the {limit} byte limit"))
 }

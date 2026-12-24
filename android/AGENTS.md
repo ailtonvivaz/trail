@@ -3,7 +3,7 @@
 The Kotlin app the daemon installs on an Android device or emulator (`app.vivaz.trail.runner`). It runs as an
 instrumentation (`TrailRunnerInstrumentation`, started with `am instrument -w`) and reads and drives the screen
 through `UiAutomation`. It is not an `AccessibilityService`. The host side lives in
-`Sources/Platforms/Android/TrailAndroidShared` ([Sources/Platforms/AGENTS.md](../Sources/Platforms/AGENTS.md)).
+`rust/crates/trail-android-runner` ([rust/AGENTS.md](../rust/AGENTS.md)).
 
 ## Build
 
@@ -14,7 +14,7 @@ cd android && ./gradlew :app:packageRunnerArtifact
 - That is the task the daemon consumes: it writes `app/build/trail-artifacts/trail-runner-android.apk` and its
   manifest (SHA-256, protocol version, build identity). The daemon never runs Gradle itself.
 - The APK's `artifactGeneration` is a hash of the Gradle inputs. After any change under `android/`, repackage: the
-  daemon refuses a stale APK (`AndroidRunnerSourceFreshness`) and prints this command.
+  daemon refuses a stale APK and prints this command.
 - `TRAIL_RUNNER_ANDROID_ARTIFACTS=<dir>` points a daemon at another `trail-artifacts` folder.
 - Toolchain: JDK 17, compile/target SDK 36, min SDK 26.
 
@@ -32,12 +32,11 @@ cd android && ./gradlew :app:packageRunnerArtifact
 
 - The host↔Runner channel is private and versioned: `Protocol/runner-protocol.yaml` (TCP over `adb forward`,
   length-prefixed JSON, size limits). Message names and the version live on both sides: `RunnerPrivateProtocol.kt`
-  and `protocolMajor`/`protocolMinor` in `app/build.gradle.kts` here, `RunnerPrivateProtocol.swift` on the host.
-  Change them together; `AndroidRunnerPrivateProtocolTests` (`TrailAndroidSharedTests`) checks the YAML against the
-  Swift side.
+  and `protocolMajor`/`protocolMinor` in `app/build.gradle.kts` here, `src/protocol` of `trail-android-runner` on the
+  host. Change them together; the tests of that crate check the host side.
 - Coordinates on the wire are normalized (`0.0...1.0`); the Runner converts to pixels.
 - The Runner reports facts (nodes, events, state). Decisions (settle, waiting, state detection) belong to
-  `TrailRuntime` on the host, never here.
+  the daemon on the host, never here.
 - The Runner never unlocks the device: a device with a screen lock stays locked for its user.
 
 ## Vendored code

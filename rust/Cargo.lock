@@ -5917,6 +5917,7 @@ dependencies = [
  "trail-logging",
  "trail-support-export",
  "trail-test-features",
+ "trail-workspace",
  "unicode-segmentation",
  "uuid",
 ]

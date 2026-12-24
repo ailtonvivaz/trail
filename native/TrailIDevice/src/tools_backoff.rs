@@ -4,7 +4,7 @@
 //! its outcome decides: a timeout opens the next, longer window, an answer (success or a device refusal) resets.
 //!
 //! The tools actor is the one place every device service call passes (typed ops, generic invokes, channel opens), so
-//! this is a gate there and not a Swift decorator: one implementation covers every caller (observations, crash
+//! this is a gate there and not a decorator in the daemon: one implementation covers every caller (observations, crash
 //! watcher, log companion, performance). The state machine takes the clock as an argument, so tests drive time
 //! without sleeping.
 
@@ -194,7 +194,7 @@ impl Backoff {
     }
 }
 
-/// The failure a gated call answers during a window. Kind `backoff`: Swift tells it apart from a real timeout.
+/// The failure a gated call answers during a window. Kind `backoff`: the daemon tells it apart from a real timeout.
 pub(crate) fn fail_fast(family: &Family, retry_after: Duration) -> Failure {
     let seconds = retry_after.as_secs_f64().ceil().max(1.0) as u64;
     (

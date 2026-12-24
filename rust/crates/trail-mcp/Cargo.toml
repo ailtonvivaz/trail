@@ -29,6 +29,7 @@ tokio = { workspace = true, features = ["io-std"] }
 trail-test-features.workspace = true
 tempfile.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
+trail-workspace.workspace = true
 
 [lints]
 workspace = true

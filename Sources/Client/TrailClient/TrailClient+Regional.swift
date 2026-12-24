@@ -4,7 +4,7 @@ import TrailAPITypes
 // MARK: - Models
 
 /// Language, region, time zone and time of a device.
-/// Validation, normalization and the effect of a change live in the daemon (`TrailTools`); a
+/// Validation, normalization and the effect of a change live in the daemon; a
 /// client reads them back (`previewRegionalChanges`) instead of computing them.
 public enum RegionalPlatform: String, Codable, Hashable, Sendable, CaseIterable {
     case iOSSimulator

@@ -13,7 +13,6 @@ import tempfile
 import time
 
 
-DAEMON = "TrailDaemonTests"
 LIMIT = 300
 
 
@@ -124,13 +123,10 @@ def run_targets(targets, run):
             failures.append(target)
 
     # Test bundles are independent once SwiftPM has finished writing to the build directory.
-    # Keep the daemon on its own, including when the other bundles have failed.
     with ThreadPoolExecutor(max_workers=2) as pool:
-        pending = {pool.submit(run, target): target for target in targets if target != DAEMON}
+        pending = {pool.submit(run, target): target for target in targets}
         for future in as_completed(pending):
             report(pending.pop(future), future.result())
-    if DAEMON in targets:
-        report(DAEMON, run(DAEMON))
     if failures:
         print("::error::Failed test targets: " + ", ".join(sorted(failures)))
     return int(bool(failures))

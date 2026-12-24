@@ -3,15 +3,14 @@ import Synchronization
 
 /// Trail's one logging front end.
 ///
-/// Every Trail process logs through `TrailLogger`: the daemon, the CLI, the MCP server and the
-/// desktop app. A line has one subsystem (`TrailLog.subsystem`), a category of the form
+/// The apps log through `TrailLogger`; the daemon, the CLI and the MCP server log the same way through
+/// `rust/crates/trail-logging`, into the same files. A line has one subsystem (`TrailLog.subsystem`), a category of the form
 /// `area.topic`, a level and a message whose interpolated values each state their privacy
 /// (an unmarked value does not compile). Where the line goes is decided by the sinks the process installs, each with its
 /// own minimum level: the log file takes everything from `debug`, the platform log from `notice`.
 ///
 /// This target depends only on swift-log (for the bridge of third-party libraries) and compiles on
-/// every host Trail builds for, so the portable layer (`TrailRuntime`) and the client side
-/// (`TrailClient`, `TrailInstallation`) share it.
+/// macOS and iOS, so both apps and their packages (`TrailClient`, `TrailInstallation`) share it.
 ///
 /// ## Levels
 ///
@@ -389,27 +388,27 @@ public struct TrailLogFields: Sendable, ExpressibleByDictionaryLiteral {
 /// The part of Trail a category belongs to. A category is always `area.topic`, so one predicate
 /// on the area finds everything a layer said.
 public enum TrailLogArea: String, Sendable, Hashable, CaseIterable {
-    /// `TrailRuntime`: sessions, slots, actions, synchronization.
+    /// Sessions, slots, actions, synchronization.
     case runtime
-    /// `TrailDaemon`: bootstrap, transport, wire, stores.
+    /// The daemon: bootstrap, transport, wire, stores.
     case daemon
-    /// `TrailIOSSimulator` and its tools.
+    /// The iOS providers and their tools.
     case ios
     /// The Android adapter, its control channel and its tools.
     case android
-    /// `TrailTools`: platform-neutral tool support.
+    /// Platform-neutral tool support.
     case tools
-    /// `TrailWorkspace`: Scenario files and their Runs.
+    /// Scenario files and their Runs.
     case workspace
-    /// `TrailMedia` and `TrailH264Encoding`.
+    /// `TrailMedia`: video and drawing.
     case media
     /// `TrailInstallation`: build identity and the data folder.
     case install
     /// `TrailClient`: daemon lifecycle and the wire client.
     case client
-    /// `TrailCLI`.
+    /// The command line.
     case cli
-    /// `TrailMCP`.
+    /// The MCP server.
     case mcp
     /// The desktop app.
     case desktop

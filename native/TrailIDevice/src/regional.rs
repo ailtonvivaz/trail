@@ -4,7 +4,7 @@
 //!
 //! The device keeps the language (`Language`) and the region (`Locale`) in the `com.apple.international` domain and
 //! the time zone (`TimeZone`) in the global domain. A write is accepted when the device is paired and unlocked; what
-//! the system does with it is policy and lives in Swift (a language change restarts SpringBoard about 5 s later).
+//! the system does with it is policy and lives in the daemon (a language change restarts SpringBoard about 5 s later).
 //! The time zone is only read: iOS 27 accepts a `TimeZone` write (`rc 0`) and ignores it in every case (live), so there is no write for it.
 //! Nothing here restarts, unlocks or switches any setting by itself.
 
@@ -158,7 +158,7 @@ async fn write_values(udid: &str, transport: Transport, language: Option<String>
 }
 
 /// How a write error is told: any error the device itself answers with (`UnknownErrorType`, such as `SetProhibited`
-/// for a value it does not take) is `refused`, so Swift tells it apart from a lost link; the rest is classified like every other lockdown error.
+/// for a value it does not take) is `refused`, so the daemon tells it apart from a lost link; the rest is classified like every other lockdown error.
 fn write_failure(error: &idevice::IdeviceError) -> LockdownFailure {
     match error {
         idevice::IdeviceError::UnknownErrorType(code) => ("refused", format!("the iPhone refused the change: {code}")),

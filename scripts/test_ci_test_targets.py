@@ -25,21 +25,18 @@ class TargetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
             self.assertEqual(ci.main(["--bin-path", directory, "--targets", "Missing"]), 1)
 
-    def test_two_bundles_overlap_then_daemon_runs_alone_even_on_failure(self):
+    def test_two_bundles_overlap_and_a_failure_names_its_target(self):
         barrier = threading.Barrier(2, timeout=5)
         finished = []
 
         def run(target):
-            if target == ci.DAEMON:
-                self.assertCountEqual(finished, ["One", "Two"])
-            else:
-                barrier.wait()
+            barrier.wait()
             finished.append(target)
             return int(target == "Two"), f"log for {target}"
 
         with redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(ci.run_targets([ci.DAEMON, "One", "Two"], run), 1)
-        self.assertEqual(finished[-1], ci.DAEMON)
+            self.assertEqual(ci.run_targets(["One", "Two"], run), 1)
+        self.assertCountEqual(finished, ["One", "Two"])
         self.assertIn("::error::Failed test targets: Two", output.getvalue())
 
     def test_homes_are_isolated_and_tests_run_in_parallel(self):
@@ -54,7 +51,7 @@ class TargetTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.object(ci, "run_bundle", inspect), \
                 patch.dict(os.environ, {"TRAIL_HOME": "/original"}, clear=True):
-            for target in [ci.DAEMON, "Other"]:
+            for target in ["One", "Other"]:
                 (Path(directory) / f"{target}.xctest").mkdir()
                 self.assertEqual(ci.run_target(target, Path(directory))[0], 0)
             self.assertEqual(os.environ["TRAIL_HOME"], "/original")
@@ -72,7 +69,7 @@ class BundleTests(unittest.TestCase):
             return status
 
         with patch.object(ci, "execute", side_effect=execute) as runner:
-            status = ci.run_bundle(Path("TrailExecutableTests.xctest"),
+            status = ci.run_bundle(Path("TrailClientTests.xctest"),
                                    {"DEVELOPER_DIR": "/Xcode"}, 300, io.StringIO())
         return status, runner.call_args_list
 
@@ -81,12 +78,12 @@ class BundleTests(unittest.TestCase):
         status, calls = self.run_bundle((0, "Executed 0 tests"), swift)
         self.assertEqual(status, 0)
         self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0].args[0], ["xcrun", "xctest", "TrailExecutableTests.xctest"])
+        self.assertEqual(calls[0].args[0], ["xcrun", "xctest", "TrailClientTests.xctest"])
         self.assertEqual(calls[0].args[1]["SWIFT_TESTING_ENABLED"], "0")
         self.assertNotIn("SWIFT_TESTING_ENABLED", calls[1].args[1])
         self.assertEqual(calls[0].args[2], calls[1].args[2])
         self.assertEqual(calls[1].args[0][1:], [
-            "--test-bundle-path", "TrailExecutableTests.xctest/Contents/MacOS/TrailExecutableTests",
+            "--test-bundle-path", "TrailClientTests.xctest/Contents/MacOS/TrailClientTests",
             "--testing-library", "swift-testing",
         ])
 

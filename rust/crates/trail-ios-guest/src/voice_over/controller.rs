@@ -104,7 +104,7 @@ impl IosSimulatorVoiceOver {
     pub const RECIPE: IosSimulatorGuestHelperRecipe = IosSimulatorGuestHelperRecipe {
         name: "trail-sim-screen-reader",
         source: Some(include_str!(
-            "../../../../../Sources/Platforms/iOS/TrailIOSSimulator/Resources/trail-sim-screen-reader.m"
+            "../../resources/trail-sim-screen-reader.m"
         )),
         // v7: `speechRate`/`setSpeechRate` (v8: by AXSettings; v9: fresh reads). v10: no speech journal, `speech`
         // and `follow` gone (speech comes from VoiceOver's log). v11: `status` says whether the helper is stale.

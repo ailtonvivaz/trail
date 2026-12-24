@@ -155,11 +155,10 @@ Homebrew checks the major macOS version only: it may install Trail on 26.0–26.
 
 ## Build from source
 
-You need Xcode 27 (macOS 27 SDK) and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The app runs on macOS 26.3 or later.
+You need Xcode 27 (macOS 27 SDK), [Rust](https://rustup.rs) and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The app runs on macOS 26.3 or later.
 
 ```sh
-swift build                                    # library targets
-swift build --package-path Executables         # trail and traild
+scripts/build-rust.sh                          # trail and traild, in rust/target/debug
 Apps/TrailDesktop/Scripts/generate-project.sh  # then open Apps/TrailDesktop/TrailDesktop.xcodeproj
 Apps/TrailMobile/Scripts/generate-project.sh
 ```

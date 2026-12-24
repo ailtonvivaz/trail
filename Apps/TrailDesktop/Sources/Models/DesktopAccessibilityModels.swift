@@ -70,7 +70,7 @@ struct DesktopIOSAccessibilityTraits: Hashable, Sendable {
         self.unknownMask = unknownMask
     }
 
-    /// The canonical tree names traits, not bits (`TrailTools.IOSAccessibilityTraitTable`): Apple's
+    /// The canonical tree names traits, not bits (the trait table of `rust/crates/trail-tools`): Apple's
     /// names except five settled ones. Maps them back onto bits for this view. A canonical
     /// `heading`/`checkable` can also come from the AX role, so its bit may be shown where the
     /// platform set only the role; `nil` when no name maps to a bit.

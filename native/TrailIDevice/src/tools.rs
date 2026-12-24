@@ -1,6 +1,6 @@
 //! The device tools of a physical iPhone over the generation's tunnel (ABI 9): apps,
 //! processes, signals, icons and files through the vendored typed CoreDevice clients, plus two generic
-//! primitives (`coredevice_invoke`, `coredevice_stream_open`) for the formats Swift discovers and encodes
+//! primitives (`coredevice_invoke`, `coredevice_stream_open`) for the formats the daemon discovers and encodes
 //! itself (openURL, process-termination monitor, VoiceOver).
 //!
 //! Like the HID and media actors, the tools actor is its own future polled beside the generation's serve loop
@@ -13,7 +13,7 @@
 //! A channel (`TrailIDeviceChannel`) is the one handle type for everything that emits events: it owns its own
 //! service link and a task on the same runtime, and is closed by `trail_idevice_channel_close`.
 //!
-//! Policy (target gating, confirmation, what may be launched or removed) lives in Swift; this file
+//! Policy (target gating, confirmation, what may be launched or removed) lives in the daemon; this file
 //! is mechanism. Nothing here unlocks the device.
 
 use std::collections::{BTreeMap, HashMap};
@@ -187,7 +187,7 @@ pub(crate) enum ToolsCommand {
 /// A failed finite call with what the actor learned about the tunnel. `tunnel` is `Some` when the call
 /// dropped a service link on a timeout or an I/O error (the actor then asked the serve loop to prove the tunnel)
 /// or when the tunnel was already gone; `None` when the device answered with an error or the call never reached
-/// the actor (nothing was probed, Swift treats it as unknown).
+/// the actor (nothing was probed, the daemon treats it as unknown).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Probed {
     pub(crate) failure: Failure,
@@ -228,7 +228,7 @@ pub(crate) enum ToolsMsg {
 /// Called on the generation thread with one event as a NUL-terminated JSON string valid only during the call.
 pub type TrailIDeviceChannelCallback = Option<unsafe extern "C" fn(context: *mut c_void, event_json: *const c_char)>;
 
-/// State shared between the Swift-facing handle and the channel task.
+/// State shared between the caller-facing handle and the channel task.
 pub(crate) struct ChannelShared {
     closed: AtomicBool,
 }
@@ -244,7 +244,7 @@ impl ChannelShared {
     }
 }
 
-/// The channel callback and its context, moved to the channel task. The context is Swift's: it stays valid until
+/// The channel callback and its context, moved to the channel task. The context is the caller's: it stays valid until
 /// `trail_idevice_channel_close` returns (or the generation closes), which ends the task first.
 #[derive(Clone, Copy)]
 pub(crate) struct ChannelSink {
@@ -1002,7 +1002,7 @@ fn settle<C, T>(
     }
 }
 
-/// How a library error is told to Swift. `refused`: the device answered with an error (nothing happened);
+/// How a library error is told to the daemon. `refused`: the device answered with an error (nothing happened);
 /// `unsupported`: the device does not offer the service; `unavailable`: the link failed; `other`: an answer
 /// of a shape we cannot read.
 pub(crate) fn failure(error: &IdeviceError) -> Failure {
@@ -1053,7 +1053,7 @@ impl std::fmt::Display for PlistTooDeep {
 }
 
 impl PlistTooDeep {
-    /// How it is told to Swift: an answer of a shape we cannot read.
+    /// How it is told to the daemon: an answer of a shape we cannot read.
     pub(crate) fn failure(&self) -> Failure {
         ("other", self.to_string())
     }
@@ -1129,7 +1129,7 @@ pub(crate) fn check_encodable(value: &plist::Value) -> Result<(), String> {
     }
 }
 
-/// The input dictionary of a generic invocation from the plist bytes Swift sent (XML or binary); empty input is an
+/// The input dictionary of a generic invocation from the plist bytes the daemon sent (XML or binary); empty input is an
 /// empty dictionary.
 pub(crate) fn parse_input(bytes: &[u8]) -> Result<plist::Dictionary, String> {
     if bytes.is_empty() {
@@ -1241,7 +1241,7 @@ pub(crate) fn run_json(generation: &TrailIDeviceGeneration, op: ToolOp) -> *mut 
     })
 }
 
-/// Copies `bytes` out for Swift (free with `trail_idevice_bytes_free`).
+/// Copies `bytes` out for the daemon (free with `trail_idevice_bytes_free`).
 fn leak_bytes(bytes: Vec<u8>, out_data: *mut *mut u8, out_len: *mut usize) {
     let len = bytes.len();
     let data = Box::into_raw(bytes.into_boxed_slice()).cast::<u8>();
@@ -1563,7 +1563,7 @@ pub unsafe extern "C" fn trail_idevice_generation_coredevice_invoke(
     }
 }
 
-/// Opaque handle Swift holds for one event channel of a generation.
+/// Opaque handle the daemon holds for one event channel of a generation.
 pub struct TrailIDeviceChannel {
     id: u64,
     shared: Arc<ChannelShared>,

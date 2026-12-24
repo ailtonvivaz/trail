@@ -52,7 +52,7 @@ impl IosSimulatorGuestAccessibilitySettingsController {
     pub const RECIPE: IosSimulatorGuestHelperRecipe = IosSimulatorGuestHelperRecipe {
         name: "trail-sim-accessibility-settings",
         source: Some(include_str!(
-            "../../../../Sources/Platforms/iOS/TrailIOSSimulatorTools/Resources/trail-sim-accessibility-settings.m"
+            "../resources/trail-sim-accessibility-settings.m"
         )),
         version: "v3",
         frameworks: &["CoreFoundation"],

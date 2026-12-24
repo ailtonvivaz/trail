@@ -1,15 +1,15 @@
 //! The device's appearance and accessibility settings over the generation's tunnel (T2-c, ABI 9), through the
 //! vendored `ConfigurationServiceClient` (`com.apple.coredevice.configuration`, the service behind Xcode's
-//! environment overrides). The set is closed: Swift names a setting from an enum, the library validates it here,
+//! environment overrides). The set is closed: the daemon names a setting from an enum, the library validates it here,
 //! and a setting the service does not have (bold text, button shapes, invert colors, display size) is not offered.
 //!
 //! Reads: `trail_idevice_generation_configuration_json` answers every readable setting at once; a setting the
 //! device refuses or answers in a shape we cannot read is listed under `unreadable` with the reason instead of
 //! failing the whole read. Increase Contrast has no getter in the service (write-only): it is never in `settings`.
-//! Writes: `trail_idevice_generation_configuration_set_json(setting, value_json)`. Swift keeps the original value
+//! Writes: `trail_idevice_generation_configuration_set_json(setting, value_json)`. The daemon keeps the original value
 //! before the first write and puts the raw wire values back.
 //!
-//! Wire values of a setting (Swift sends and reads exactly these):
+//! Wire values of a setting (the daemon sends and reads exactly these):
 //! `appearance` `"light"|"dark"`; `textSize` the service's size name (e.g. `"medium"`); `reduceMotion`,
 //! `reduceTransparency`, `increaseContrast`, `showBorders` booleans; `colorFilter` `{"enabled":bool,
 //! "filterType":s|null,"intensity":0.0...1.0|null}`.

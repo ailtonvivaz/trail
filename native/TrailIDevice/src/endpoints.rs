@@ -1,7 +1,7 @@
 //! How to reach a physical iPhone: one place decides, by UDID and transport (one path per transport).
 //!
 //! - `Usb` goes through usbmuxd, restricted to its USB entries.
-//! - `Network` goes straight to the phone's IP (`DirectProvider`), from the endpoint Swift registered after its own
+//! - `Network` goes straight to the phone's IP (`DirectProvider`), from the endpoint the daemon registered after its own
 //!   Bonjour discovery (`trail_idevice_direct_endpoint_set`). usbmuxd's Network entries are never used: there is no
 //!   usbmuxd fallback on Wi-Fi.
 //!

@@ -19,7 +19,7 @@ entitlements, app lifecycle, `defaults` per bundle id, integration with the app'
 ## What moves down
 
 - **Formatting, state and decisions** of controllers/presentation → pure types. If the type is in the app
-  target, move the logic to a module testable by SwiftPM (core/`TrailRuntime` when it is product logic —
+  target, move the logic to a module testable by SwiftPM (the daemon when it is product logic —
   **single behavior across CLI and UI** —, or a presentation module without SwiftUI) and test it there.
 - **Controller over a fake service** → service test (`services.md`); if it still needs the app target, it
   stays hosted but with no window and no sleep.
