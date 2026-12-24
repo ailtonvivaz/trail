@@ -1,86 +1,166 @@
-# Trail
+<h1 align="center">
+  <a href="https://gettrail.dev/zh/"><img src="docs/assets/zh/banner.webp" alt="Trail。在 Mac 上测试 iOS 和 Android 应用。自己动手，或交给你的 AI 智能体。智能体正在使用一台 iPhone，另一个人正在点按 Pixel。" width="1000"></a>
+</h1>
 
-[![最新版本](https://img.shields.io/github/v/release/ailtonvivaz/trail)](https://github.com/ailtonvivaz/trail/releases/latest)
-[![许可证：Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
-[![macOS 26.3+，Apple 芯片](https://img.shields.io/badge/macOS-26.3%2B%20%C2%B7%20Apple%20silicon-black)](https://gettrail.dev)
-[![通过 TestFlight 获取 Trail Mobile](https://img.shields.io/badge/Trail%20Mobile-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
-[![Glama 上的 Trail MCP 服务器](https://glama.ai/mcp/servers/ailtonvivaz/trail/badges/score.svg)](https://glama.ai/mcp/servers/ailtonvivaz/trail)
+<p align="center">
+  <a href="https://github.com/ailtonvivaz/trail/releases/latest"><img src="https://img.shields.io/github/v/release/ailtonvivaz/trail" alt="最新版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="许可证：Apache 2.0"></a>
+  <a href="#系统要求"><img src="https://img.shields.io/badge/macOS-26.3%2B%20%C2%B7%20Apple%20silicon-black" alt="macOS 26.3 或更高版本，Apple 芯片"></a>
+</p>
 
-Trail 可在 Mac 上运行、检查并自动化 iOS 和 Android 设备（模拟器、仿真器和真机），应用能做的一切，AI 智能体也可以通过命令行（CLI）和 MCP 服务器完成。
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#功能">功能</a> ·
+  <a href="#各设备支持的功能">各设备支持的功能</a> ·
+  <a href="#连接智能体">连接智能体</a> ·
+  <a href="#使用命令行">命令行</a> ·
+  <a href="https://gettrail.dev/zh/">网站</a>
+</p>
 
-[网站](https://gettrail.dev)
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b>
+</p>
 
-<img src="docs/assets/hero.webp" alt="Mac 版 Trail：设备侧边栏、运行示例咖啡应用 Bean 的 iPhone 17 Pro 模拟器，以及实时显示无障碍树的 Elements 检查器。" width="1280">
+**iOS 模拟器、Android 模拟器和真机都在一个 Mac 应用里，日志、崩溃和性能信息就在旁边**。你和智能体在同一个窗口里使用同一台设备。每次点按你都能看到，点一下就能接管，它写的测试也会留下来：再次运行时不需要 AI。
 
-[English](README.md) | [Português (Brasil)](README.pt-BR.md) | [简体中文](README.zh-CN.md)
+智能体通过 MCP 连接，或使用 `trail` 命令。免费开源，无需账号。
 
-## 安装
-
-Trail Desktop（Mac 应用，内含 `trail` 命令行工具和 MCP 服务器）：
+## 快速开始
 
 ```sh
 brew install --cask ailtonvivaz/tap/trail
 ```
 
-也可以下载 [Trail.dmg](https://github.com/ailtonvivaz/trail/releases/latest/download/Trail.dmg)，然后把 Trail 拖到“应用程序”文件夹。
+也可以下载 [Trail.dmg](https://github.com/ailtonvivaz/trail/releases/latest/download/Trail.dmg)，把 Trail 拖到“应用程序”。应用自带 `trail` 命令和 MCP 服务器。
 
-通过 [TestFlight 获取适用于 iPhone 和 iPad 的 Trail Mobile](https://testflight.apple.com/join/d6vz8WXF)。需要 iOS 或 iPadOS 26 或更高版本。
-
-<!-- screenshot: docs/assets/mobile.webp — pending -->
-
-### 让智能体帮你配置
-
-将以下内容粘贴到 Claude Code 或 Codex。[安装指南](https://gettrail.dev/install.md)会指导智能体安装和配置 Trail：
+或者把这段话粘贴到 Claude Code 或 Codex，它会[安装 Trail](https://gettrail.dev/install.md) 并自行连接：
 
 ```text
-在这台 Mac 上安装 Trail 并将它连接到你自己。请按照 https://gettrail.dev/install.md 操作
+在这台 Mac 上安装 Trail，并把它连接到你自己。按照 https://gettrail.dev/install.md 操作。
 ```
 
-## 系统要求
+## 功能
 
-- Apple 芯片的 Mac，macOS 26.3 或更高版本。
-- 使用 iOS 模拟器需要 Xcode；使用 Android 仿真器和设备需要 Android SDK。
-- Trail Mobile：iOS 或 iPadOS 26.0 或更高版本。
-- iPhone 和 iPad 真机：iOS 17 或更高版本（已在 iOS 26 和 27 上测试）。通过数据线配对后的 Wi-Fi 连接已在 iOS 27 上验证。
-- Android 真机：Android 8.0（API 26）或更高版本，支持 USB 或无线调试。
-- 在 Apple 真机上完整控制 VoiceOver 需要 iOS 27 或更高版本。
-- 支持安装 `.app`、`.ipa` 和 `.apk` 文件。不支持 Android App Bundle（`.aab`）。
+<img src="docs/assets/zh/window.webp" alt="Trail Desktop 中的 iPhone 17 Pro 模拟器正在运行一个示例咖啡店应用。Claude Code 正在使用这台设备，手机下方有“接管”按钮，网络面板列出每个请求。" width="1000">
 
-Homebrew 仅检查 macOS 的主版本号，因此可能在 26.0–26.2 上安装 Trail，但应用需要 **macOS 26.3 或更高版本**。
+- **检查**：网络请求、日志、崩溃、性能、元素和应用保存的数据，实时显示在设备旁边。
+- **自动化**：智能体和脚本按名称点按，不靠坐标，每次点按都会返回屏幕上的变化。
+- **聆听**：以文字形式[读出 VoiceOver 和 TalkBack 说的话](#读出-voiceover-和-talkback-说的话)。
+- **测试**：[把流程存进一个简短的文件](#让-ai-写测试运行时不用-ai)，再次运行时完全不需要 AI。
+- **模拟**：位置和沿真实街道的行程、相机、麦克风、弱网、权限、语言、文字大小和深层链接。
+- **录制**：带设备边框的截图和视频，读屏器说的话会成为字幕。
+- **共用**：智能体拥有和你一样的控制，它使用设备时，Trail 会显示出来。
+- **离开桌前**：Trail Mobile 通过你自己的网络，把 Mac 上的设备显示在 iPhone 或 iPad 上。[通过 TestFlight 加入测试](https://testflight.apple.com/join/d6vz8WXF)。
+
+## 各设备支持的功能
+
+模拟器支持下表中的全部功能，真机支持其中大部分。
+
+| | iOS 模拟器 | iPhone 和 iPad | Android 模拟器 | Android 手机 |
+| --- | :---: | :---: | :---: | :---: |
+| 查看并操作屏幕 | ✅ | ✅ | ✅ | ✅ |
+| 截图和视频 | ✅ | ✅ | ✅ | ✅ |
+| 保存的测试 | ✅ | ✅ | ✅ | ✅ |
+| 元素 | ✅ | ✅ | ✅ | ✅ |
+| 日志、崩溃和性能 | ✅ | ✅ | ✅ | ✅ |
+| 读屏器说的话 | ✅ | ✅ | ✅ | ✅ |
+| 网络请求 | ✅ | 🟡 ¹ | ✅ ² | 🟡 ¹ |
+| 应用保存的数据 | ✅ | – | ✅ ³ | ✅ ³ |
+| 位置、深层链接和文字大小 | ✅ | ✅ | ✅ | ✅ |
+| 语言 | ✅ | ✅ | ✅ | ✅ |
+| 权限 | ✅ | – | ✅ | ✅ |
+| 面容 ID 和指纹 | ✅ | – | ✅ | – |
+| 模拟相机和麦克风 | ✅ | – | ✅ | – |
+| 弱网或断网 | ✅ | – | ✅ | – |
+
+¹ 部分支持：连接到 Metro 的 React Native 调试构建。[原生调试构建已在计划中](https://github.com/ailtonvivaz/trail/issues/110)。² 读取 HTTPS 需要不含 Google Play 的系统映像。³ 可调试的构建。
+
+## 读出 VoiceOver 和 TalkBack 说的话
+
+Trail 会打开读屏器，并记下它说的每个字。这个爱心在截图里看不出问题，VoiceOver 却只念“按钮”。
+
+<table align="center">
+  <tr><th width="50%">VoiceOver</th><th width="50%">TalkBack</th></tr>
+  <tr><td colspan="2" align="center"><img src="docs/assets/zh/readers.webp" alt="iPhone 和 Pixel 上的同一个页面。读屏器的焦点在顶部角落的爱心按钮上。" width="560"></td></tr>
+  <tr><td align="center">菜单，返回按钮</td><td align="center">转到上一层级，按钮</td></tr>
+  <tr><td align="center"><b>按钮</b></td><td align="center"><b>未加标签，按钮</b></td></tr>
+  <tr><td align="center">澳白</td><td align="center">澳白</td></tr>
+</table>
+
+## 让 AI 写测试，运行时不用 AI
+
+智能体把步骤和检查存进一个简短易读的文件。你可以在应用或终端里反复运行。检查失败时，命令也会返回失败。
+
+```yaml
+name: 两杯澳白
+app: com.trail.demo.bean
+steps:
+  - launch_app
+  - tap: { query: { accessibilityIdentifier: drink-flat-white } }
+  - tap: { query: { accessibilityIdentifier: add-to-cart } }
+  - tap: { query: { accessibilityIdentifier: add-to-cart } }
+  - tap: { query: { label: 购物袋, role: tab } }
+  - assert_element: { query: { label: "合计，¥36" }, until: appears }
+```
+
+```sh
+trail scenario run two-flat-whites.trail
+```
 
 ## 连接智能体
 
-首次启动时，Trail Desktop 的引导流程可通过 Agents 页面连接 Claude Code 或 Codex。也可以在终端中注册 MCP 服务器并安装 Trail 技能：
+首次打开 Trail Desktop 时，它会提议连接 Claude Code 或 Codex。也可以在终端里连接：
 
 ```sh
-trail integrations connect claude-code
+trail integrations connect claude-code        # 或 codex
 trail integrations install-skill claude-code
 ```
 
-使用 Codex 时，将 `claude-code` 替换为 `codex`。其他 MCP 客户端可将 `trail mcp` 注册为本地 stdio 服务器。
+其他 MCP 客户端可将 `trail mcp` 注册为本地 stdio 服务器。[Trail 技能](skills/)会教智能体如何操作设备；[更新或移除技能](docs/command-line.md#agent-skills)（英文）只需一条命令。
 
-Trail 会让这些技能保持最新，并覆盖任何修改；如需自定义，请在它们旁边创建你自己的技能。
+然后让它做点你能看到的事：
 
-## 使用
+> 在 iPhone 模拟器上往购物袋里加两杯饮品，检查合计，并给我看网络请求。
+
+> 打开 VoiceOver，告诉我这个页面上哪些按钮没有名称。
+
+> 把你刚才的操作存成 Trail 场景，方便我再次运行。
+
+[![Glama 上的 Trail MCP 服务器](https://glama.ai/mcp/servers/ailtonvivaz/trail/badges/score.svg)](https://glama.ai/mcp/servers/ailtonvivaz/trail)
+
+## 使用命令行
 
 ```sh
-trail devices list                                  # devices Trail can see
-trail app launch com.example.app --device <device>  # start an app
-trail snapshot --app com.example.app --device <device>  # read the screen, one line per element
-trail tap "Sign in" --app com.example.app --device <device>  # tap by accessibility ID or visible text
-trail screen image screen.png --device <device>     # write the current screen to a file
+trail devices list
+trail app launch com.example.app
+trail snapshot
+trail tap "登录" --completion change
+trail wait element appears "欢迎"
+trail screen image screen.png
 ```
 
-其余命令请运行 `trail --help` 或 `trail <command> --help` 查看。
+只有一台设备在运行时，无需指定设备。有多台设备或在脚本中使用时，请参阅[如何选择设备和应用](docs/command-line.md)（英文）。其余命令请运行 `trail --help` 或 `trail <command> --help` 查看；运行 `trail guide` 可以阅读智能体所读的指南。
+
+## 系统要求
+
+- 搭载 Apple 芯片、运行 macOS 26.3 或更高版本的 Mac。
+- 使用 iOS 模拟器需要 Xcode；使用 Android 模拟器和手机需要 Android SDK。
+- Trail Mobile：iOS 或 iPadOS 26 或更高版本。
+- iPhone 和 iPad 真机：iOS 17 或更高版本（已在 iOS 26 和 27 上测试）。用数据线配对后的 Wi-Fi 连接已在 iOS 27 上验证。
+- Android 真机：Android 8.0（API 26）或更高版本，通过 USB 或无线调试连接。
+- 在 Apple 真机上完整控制 VoiceOver 需要 iOS 27 或更高版本。
+- 可安装 `.app`、`.ipa` 和 `.apk` 文件。不支持 Android App Bundle（`.aab`）。
+
+Homebrew 只检查 macOS 的主版本号，因此可能在 26.0–26.2 上安装 Trail，但应用需要 **macOS 26.3 或更高版本**。
 
 ## 从源码构建
 
 需要 Xcode 27（macOS 27 SDK）和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。应用可在 macOS 26.3 或更高版本上运行。
 
 ```sh
-swift build                                    # library targets
-swift build --package-path Executables         # trail and traild
-Apps/TrailDesktop/Scripts/generate-project.sh  # then open Apps/TrailDesktop/TrailDesktop.xcodeproj
+swift build                                    # 库目标
+swift build --package-path Executables         # trail 和 traild
+Apps/TrailDesktop/Scripts/generate-project.sh  # 然后打开 Apps/TrailDesktop/TrailDesktop.xcodeproj
 Apps/TrailMobile/Scripts/generate-project.sh
 ```
 
@@ -88,15 +168,15 @@ Apps/TrailMobile/Scripts/generate-project.sh
 
 ## 隐私
 
-Trail 应用内不包含分析追踪功能，仅通过 Sparkle 在 GitHub 上检查更新。
+Trail 无需账号，应用内没有统计分析。它通过 Sparkle 在 GitHub 上检查更新。
 
 ## 项目状态
 
-Trail 目前处于 0.x 阶段，迭代很快。命令名称、MCP 工具、协议契约和文件格式在版本之间可能发生变化；每一项此类变更都会列在发行说明的 “Breaking changes” 部分。它现在已经可以用于通过智能体和脚本操控模拟器、仿真器和真机。如果你基于它做自动化，请固定版本。
+Trail 目前处于 0.x 阶段，变化很快。命令名称、MCP 工具、协议契约和文件格式在版本之间可能发生变化；每一项此类变更都会列在发行说明的 “Breaking changes” 部分。现在已经可以用智能体和脚本操作模拟器和真机。如果你基于它做自动化，请固定版本。
 
 ## 参与贡献
 
-- 推荐使用编程智能体（coding agent）参与开发：[AGENTS.md](AGENTS.md) 和 `.claude/skills` 中的技能会为它提供指引。
+- 推荐使用编程智能体参与开发：[AGENTS.md](AGENTS.md) 和 `.claude/skills` 中的技能会为它提供指引。
 - 欢迎报告 bug 和提交修复 bug 的 pull request，并附上一个修复前失败、修复后通过的测试。
 - 新功能请先提交提案；提案被接受后，任何人都可以提交 pull request。
 - 欢迎通过 pull request 提交翻译，包括新增语言。
