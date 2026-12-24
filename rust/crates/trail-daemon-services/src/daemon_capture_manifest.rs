@@ -421,6 +421,14 @@ impl Default for DaemonCaptureExportOptions {
     }
 }
 
+impl DaemonCaptureExportOptions {
+    /// As `manifest` can leave: a device with no frame (a phone nobody publishes the art of) is
+    /// exported as the bare screen. A foldable is drawn on its 3D model, which it never keeps.
+    pub fn for_capture(self, manifest: &DaemonCaptureManifest) -> Self {
+        Self { framed: self.framed && (manifest.frame.is_some() || manifest.device.foldable), ..self }
+    }
+}
+
 /// Which Capture: one in the gallery by id, or a package anywhere on this host by absolute path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DaemonCaptureReference {

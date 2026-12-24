@@ -564,6 +564,7 @@ async fn the_exported_copy_has_the_local_path_and_the_original_export_id() {
     std::fs::write(&source, "clip").unwrap();
     let mut fake = Fake::new();
     fake.export = Some(export(&source.display().to_string()));
+    fake.capture = Some(capture());
 
     let arguments = ["capture", "export", CAPTURE_ID, "--output", &destination, "--json"];
     assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
@@ -574,6 +575,8 @@ async fn the_exported_copy_has_the_local_path_and_the_original_export_id() {
     let human = ["capture", "export", CAPTURE_ID, "--output", &destination];
     assert_eq!(run(&fake, &human).await, 0);
     assert!(fake.harness.output().contains(&format!("Export {EXPORT_ID}  completed")));
+    // This Capture keeps no frame, and the export asked for one by default.
+    assert!(fake.harness.errors().contains("capture_without_frame"), "{}", fake.harness.errors());
     std::fs::remove_dir_all(folder).unwrap();
 }
 

@@ -139,6 +139,7 @@ fn full_video() -> Capture {
 
 #[derive(Default)]
 struct Client {
+    without_frame: bool,
     reads: Log<CaptureReference>,
     imports: Log<String>,
     exports: Log<(CaptureReference, CaptureExportOptions)>,
@@ -148,7 +149,11 @@ struct Client {
 
 impl Client {
     fn capture(&self) -> Capture {
-        if self.video { full_video() } else { full_image() }
+        let mut capture = if self.video { full_video() } else { full_image() };
+        if self.without_frame {
+            capture.frame = None;
+        }
+        capture
     }
 
     fn answer(&self) -> CaptureResult {
@@ -340,6 +345,16 @@ async fn a_list_of_fully_populated_images_and_videos_conforms_to_the_closed_outp
     let captures = result.output()["captures"].as_array().unwrap();
     assert_eq!(captures.len(), 2);
     assert!(captures.iter().all(|capture| capture.get("exports").is_none()));
+}
+
+#[tokio::test]
+async fn an_export_of_a_device_without_a_frame_says_it_left_alone() {
+    let mut unframed = Client { video: false, ..Client::default() };
+    unframed.without_frame = true;
+    let arguments = json!({ "action": "export", "captureId": VIDEO_ID });
+    let result = call(&Arc::new(unframed), arguments).await;
+    let note = result.output()["notes"][0].as_str().unwrap().to_owned();
+    assert!(note.starts_with("Trail has no frame for this device"), "{note}");
 }
 
 #[tokio::test]

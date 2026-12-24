@@ -6,7 +6,7 @@ use tempfile::TempDir;
 use trail_base::{ChangeSignal, ContinuousRuntimeClock, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_services::{
     DaemonCaptureApplication, DaemonCaptureDevice, DaemonCaptureExport, DaemonCaptureExportJob,
-    DaemonCaptureExportPhase, DaemonCaptureExportStatus, DaemonCaptureExports, DaemonCaptureFormat, DaemonCaptureId,
+    DaemonCaptureExportOptions, DaemonCaptureExportPhase, DaemonCaptureExportStatus, DaemonCaptureExports, DaemonCaptureFormat, DaemonCaptureId,
     DaemonCaptureImage, DaemonCaptureInterruption, DaemonCaptureKind, DaemonCaptureManifest, DaemonCapturePhase,
     DaemonCaptureStatus, DaemonCaptureStore, DaemonCaptureVideo, DaemonCaptureWriter,
 };
@@ -145,6 +145,17 @@ fn a_package_naming_a_file_outside_itself_is_refused() {
 
         refused(DaemonCaptureStore::read(&package), TrailErrorCode::InvalidArgument);
     }
+}
+
+#[test]
+fn a_device_without_a_frame_is_exported_alone_and_a_foldable_still_asks_for_its_model() {
+    let framed = DaemonCaptureExportOptions::default();
+    let phone = manifest(&new_id());
+    assert_eq!(framed.for_capture(&phone), DaemonCaptureExportOptions { framed: false, ..framed });
+
+    let mut foldable = phone;
+    foldable.device.foldable = true;
+    assert_eq!(framed.for_capture(&foldable), framed);
 }
 
 #[cfg(unix)]

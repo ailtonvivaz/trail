@@ -324,9 +324,17 @@ async fn write_export(
         )
         .into());
     }
-    let export = with_progress(environment, json, "Exporting\u{2026}", environment.export_capture(&reference, options))
-        .await?
-        .export;
+    let exporting = environment.export_capture(&reference, options.clone());
+    let export = with_progress(environment, json, "Exporting\u{2026}", exporting).await?.export;
+    match environment.read_capture(&reference).await {
+        Ok(read) => {
+            if let Some(note) = read.capture.unframed_note(&options) {
+                TrailCommandOutput::new(environment).diagnostic("capture_without_frame", note);
+            }
+        }
+        // The file is written; only whether it has a frame stays unsaid.
+        Err(error) => LOG.debug("Exported capture not read", &[("error", LogValue::private(error))]),
+    }
     let Some(destination) = destination else {
         return Ok(export);
     };

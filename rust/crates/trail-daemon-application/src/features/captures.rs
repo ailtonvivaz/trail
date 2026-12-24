@@ -602,6 +602,7 @@ impl Captures {
         export_id: Option<&str>,
     ) -> TrailResult<DaemonCaptureExport> {
         let status = self.referenced(reference)?;
+        let options = options.for_capture(&status.manifest);
         let capture_id = status.manifest.id.clone();
         if self.recording(&capture_id).is_some() {
             return Err(TrailError::new(

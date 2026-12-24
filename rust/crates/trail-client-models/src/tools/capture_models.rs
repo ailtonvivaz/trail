@@ -319,6 +319,14 @@ impl Capture {
         &self.capture_id
     }
 
+    /// What to say of an export with these options when the frame it asked for does not exist.
+    pub fn unframed_note(&self, options: &CaptureExportOptions) -> Option<&'static str> {
+        let without_frame = self.frame.is_none() && !self.foldable;
+        (options.framed != Some(false) && without_frame).then_some(
+            "Trail has no frame for this device, so the screen was exported alone; background, aspect and touches need a frame.",
+        )
+    }
+
     /// A file inside the package.
     pub fn url(&self, file: &str) -> PathBuf {
         Path::new(&self.path).join(file)

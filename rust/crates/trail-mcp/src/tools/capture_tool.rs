@@ -577,7 +577,7 @@ async fn export(context: &ToolContext, arguments: Arguments) -> ToolAnswer {
         pauses: arguments.pauses,
         ..CaptureExportOptions::default()
     };
-    let result = context.client.export_capture(&reference, options).await?;
+    let result = context.client.export_capture(&reference, options.clone()).await?;
     let export = &result.export;
     let mut text = format!("Exported {} to {}.", export.capture_id, export.path);
     if let Some(id) = &export.export_id {
@@ -586,7 +586,19 @@ async fn export(context: &ToolContext, arguments: Arguments) -> ToolAnswer {
     if export.captions == Some(true) {
         text += " It shows the screen reader's speech drawn and as subtitles.";
     }
-    let output = Output { export: Some(export), ..Output::new(&[], &result.metadata) };
+    let note = match context.client.read_capture(&reference).await {
+        Ok(read) => read.capture.unframed_note(&options),
+        Err(error) => {
+            // The file is written; only whether it has a frame stays unsaid.
+            LOG.debug("Exported capture not read", &[("error", LogValue::private(error))]);
+            None
+        }
+    };
+    if let Some(note) = note {
+        text += &format!(" {note}");
+    }
+    let notes = note.map(|note| vec![note.to_owned()]);
+    let output = Output { export: Some(export), notes, ..Output::new(&[], &result.metadata) };
     let picture = if export.kind == CaptureKind::Image { read_file(Path::new(&export.path)).await } else { None };
     match picture {
         Some(png) => result::image(&text, &png, "image/png", structured(&output)?, Vec::new()),
