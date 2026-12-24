@@ -1,13 +1,13 @@
 //! TalkBack on Android: settings over adb, the command family through the device's hardware
-//! keyboard, cursor moves by a finger through the host input.
+//! keyboard, cursor moves through the Runner.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use trail_android::{
-    AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackCursorMove, AndroidTalkBackKeymap,
-    AndroidTalkBackObservation, AndroidTalkBackShortcut as Shortcut,
+    AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackKeymap, AndroidTalkBackObservation,
+    AndroidTalkBackShortcut as Shortcut,
 };
 use trail_android_runner::{AndroidRunnerScreenReaderConnection, AndroidRunnerScreenReaderEvents};
 use trail_base::{EventStream, RuntimeClock, TrailError, TrailErrorCode, TrailResult, monotonic_deadline};
@@ -300,29 +300,30 @@ impl<P: AndroidToolsPlatform> ScreenReaderToolProvider for AndroidToolsBacking<P
             }
         };
         let before = journal(None, context).await?;
-        let moved = context
+        context
             .access
             .with_platform_connection(|connection: Arc<dyn AndroidScreenReaderConnection>| async move {
-                require_talkback_on(&*connection).await?;
-                // A finger on the element is what a person does: TalkBack focuses what is under it
-                // (or, on a phone, the Runner puts the accessibility focus there).
-                connection.talkback_move_cursor(point).await
+                require_talkback_on(&*connection).await.map(drop)
             })
             .await?;
-        let path = match moved {
-            AndroidTalkBackCursorMove::Finger => ScreenReaderCommandPath::Gesture,
-            AndroidTalkBackCursorMove::AccessibilityFocus { focused: true } => {
-                ScreenReaderCommandPath::AccessibilityAction
-            }
-            AndroidTalkBackCursorMove::AccessibilityFocus { focused: false } => {
-                return Err(TrailError::new(
-                    TrailErrorCode::TargetNotFound,
-                    "Nothing the screen reader focuses is at that point.",
-                )
-                .detail("x", format!("{:?}", point.x))
-                .detail("y", format!("{:?}", point.y)));
-            }
-        };
+        // The Runner sets the accessibility focus and tells whether something took it. A finger has
+        // no answer: an Emulator under load loses one now and then, and on a phone an injected
+        // finger skips TalkBack and activates the element.
+        let focused = context
+            .access
+            .with_platform_connection(|connection: Arc<dyn AndroidRunnerScreenReaderConnection>| async move {
+                connection.focus_screen_reader(point).await
+            })
+            .await?;
+        if !focused {
+            return Err(TrailError::new(
+                TrailErrorCode::TargetNotFound,
+                "Nothing the screen reader focuses is at that point.",
+            )
+            .detail("x", format!("{:?}", point.x))
+            .detail("y", format!("{:?}", point.y)));
+        }
+        let path = ScreenReaderCommandPath::AccessibilityAction;
         let (tools, session) = (self.clone(), context.clone());
         Ok(ScreenReaderCommandDispatch::new(async move {
             tools.clock.sleep_for(SETTLE).await;

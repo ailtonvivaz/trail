@@ -8,10 +8,10 @@ use async_trait::async_trait;
 use trail_android::command::CommandRunner;
 use trail_android::log::SCREEN_READER as LOG;
 use trail_android::{
-    AndroidRunningInstance, AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackCursorMove,
-    AndroidTalkBackKeymap, AndroidTalkBackObservation, AndroidTalkBackRestoreFiles, AndroidTalkBackRestoreMoment,
-    AndroidTalkBackSettings, AndroidTalkBackShortcut, AndroidTalkBackVariant, AndroidToolsTargetConnection,
-    command_failure, restore_talkback, uhid_keyboard,
+    AndroidRunningInstance, AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackKeymap,
+    AndroidTalkBackObservation, AndroidTalkBackRestoreFiles, AndroidTalkBackRestoreMoment, AndroidTalkBackSettings,
+    AndroidTalkBackShortcut, AndroidTalkBackVariant, AndroidToolsTargetConnection, command_failure, restore_talkback,
+    uhid_keyboard,
 };
 use trail_android_runner::{
     AndroidRunnerAccessibilityHitTest, AndroidRunnerAccessibilitySnapshot, AndroidRunnerAccessibilityToolsConnection,
@@ -432,11 +432,6 @@ impl AndroidScreenReaderConnection for AndroidDeviceSessionConnection {
         self.screen_reader_shell(&AndroidSpeechRateSetting::write_script(rate), "android-speech-rate-set")
             .await
             .map(drop)
-    }
-
-    async fn talkback_move_cursor(&self, point: NormalizedPoint) -> TrailResult<AndroidTalkBackCursorMove> {
-        // The Runner sets the accessibility focus itself: no touch for TalkBack to interpret.
-        Ok(AndroidTalkBackCursorMove::AccessibilityFocus { focused: self.focus_screen_reader(point).await? })
     }
 
     async fn talkback_two_finger_swipe(&self, from: NormalizedPoint, to: NormalizedPoint) -> TrailResult<()> {

@@ -5,9 +5,9 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use trail_android::{
-    AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackCursorMove, AndroidTalkBackObservation,
-    AndroidTalkBackRestoreFiles, AndroidTalkBackRestoreMoment, AndroidTalkBackRestoreRecord, AndroidTalkBackSettings,
-    AndroidTalkBackShortcut, AndroidTalkBackSpeechVolume, AndroidTalkBackVariant, process_owner, restore_talkback,
+    AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackObservation, AndroidTalkBackRestoreFiles,
+    AndroidTalkBackRestoreMoment, AndroidTalkBackRestoreRecord, AndroidTalkBackSettings, AndroidTalkBackShortcut,
+    AndroidTalkBackSpeechVolume, AndroidTalkBackVariant, process_owner, restore_talkback,
 };
 use trail_base::{Capabilities, DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::{DeviceSessionConnection, NormalizedPoint, SessionTeardownReport};
@@ -89,10 +89,6 @@ impl AndroidScreenReaderConnection for FakeTalkBackConnection {
 
     async fn set_speech_rate_setting(&self, _rate: i64) -> TrailResult<()> {
         Ok(())
-    }
-
-    async fn talkback_move_cursor(&self, _point: NormalizedPoint) -> TrailResult<AndroidTalkBackCursorMove> {
-        Ok(AndroidTalkBackCursorMove::Finger)
     }
 
     async fn talkback_two_finger_swipe(&self, _from: NormalizedPoint, _to: NormalizedPoint) -> TrailResult<()> {

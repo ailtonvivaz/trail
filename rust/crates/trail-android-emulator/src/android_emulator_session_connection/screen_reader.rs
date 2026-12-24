@@ -6,9 +6,9 @@ use async_trait::async_trait;
 use trail_android::AndroidMicrophoneConnection;
 use trail_android::log::DEVICE as LOG;
 use trail_android::{
-    AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackCursorMove, AndroidTalkBackKeymap,
-    AndroidTalkBackObservation, AndroidTalkBackRestoreMoment, AndroidTalkBackSettings, AndroidTalkBackShortcut,
-    AndroidTalkBackVariant, restore_talkback,
+    AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackKeymap, AndroidTalkBackObservation,
+    AndroidTalkBackRestoreMoment, AndroidTalkBackSettings, AndroidTalkBackShortcut, AndroidTalkBackVariant,
+    restore_talkback,
 };
 use trail_base::{CapabilityRequest, OnDrop, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
@@ -156,14 +156,6 @@ impl AndroidScreenReaderConnection for AndroidEmulatorSessionConnection {
 
     async fn set_speech_rate_setting(&self, rate: i64) -> TrailResult<()> {
         self.shell(&AndroidSpeechRateSetting::write_script(rate), "android-speech-rate-set").await.map(|_| ())
-    }
-
-    async fn talkback_move_cursor(&self, point: NormalizedPoint) -> TrailResult<AndroidTalkBackCursorMove> {
-        // The Emulator's own input passes TalkBack's touch exploration: a finger is what a person
-        // does.
-        let driver = self.screen_reader_input_driver()?;
-        self.run_input_to_completion(async move { driver.perform(PhysicalInputAction::Tap { point }).await }).await?;
-        Ok(AndroidTalkBackCursorMove::Finger)
     }
 
     async fn talkback_two_finger_swipe(&self, from: NormalizedPoint, to: NormalizedPoint) -> TrailResult<()> {

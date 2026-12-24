@@ -432,16 +432,6 @@ impl AndroidTalkBackKeymap {
     }
 }
 
-/// How a cursor move reached TalkBack.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AndroidTalkBackCursorMove {
-    /// A finger TalkBack's touch exploration interpreted.
-    Finger,
-    /// Accessibility focus set by the Runner; `focused` is false when nothing TalkBack focuses is
-    /// there.
-    AccessibilityFocus { focused: bool },
-}
-
 /// The Session's TalkBack surface for the screen reader tool: settings over ADB, shortcuts and
 /// gestures through the device's own input, which TalkBack's filter sees.
 #[async_trait]
@@ -464,10 +454,6 @@ pub trait AndroidScreenReaderConnection: DeviceSessionConnection {
     /// `tts_default_rate` (percent; 100 normal).
     async fn speech_rate_setting(&self) -> TrailResult<i64>;
     async fn set_speech_rate_setting(&self, rate: i64) -> TrailResult<()>;
-    /// Puts TalkBack's cursor on what is under `point`, the way this device can: a finger where
-    /// touch exploration sees it (the Emulator's own input), accessibility focus from the Runner
-    /// where an injected finger would skip TalkBack and activate the element (a phone).
-    async fn talkback_move_cursor(&self, point: NormalizedPoint) -> TrailResult<AndroidTalkBackCursorMove>;
     async fn talkback_two_finger_swipe(&self, from: NormalizedPoint, to: NormalizedPoint) -> TrailResult<()>;
     /// The system's Back key, for the reader's escape where its keymap has no chord for it (the
     /// Enhanced keymap); Back is the system's, TalkBack does not need to see it.
