@@ -500,6 +500,41 @@ async fn twice_failed_kill_reports_status() {
     assert_eq!(error.detail_value("adbStatus"), Some("exited 1"));
 }
 
+/// An Emulator that refuses to turn off is ended by force, and the older snapshot goes with it.
+#[tokio::test]
+async fn an_emulator_that_refuses_to_stop_is_ended_by_force() {
+    let executor = StopProviderCommandExecutor::new(true, &[Kill::FailsAndStays, Kill::FailsAndStays]);
+    let ending = executor.clone();
+    let fixture = fixture(executor, Arc::new(FixedClock(99)), |parts| {
+        parts.configuration.stop_poll_interval_nanoseconds = 1;
+        parts.emulator_launcher = Some(Arc::new(EndingEmulatorLauncher(ending)));
+    });
+    let snapshot =
+        fixture.root.path().join("avd/Pixel_API_36.avd/snapshots").join(AndroidEmulatorQuickbootSnapshot::NAME);
+    std::fs::create_dir_all(&snapshot).unwrap();
+
+    let result = fixture.adapter.stop_device(&pixel()).await.unwrap();
+
+    assert!(!result.already_stopped);
+    assert_eq!(result.device.observed_state, DeviceObservedState::Stopped);
+    assert!(!snapshot.exists());
+}
+
+/// adb no longer lists the Emulator, but its process hangs on.
+#[tokio::test]
+async fn a_process_adb_lost_is_ended_and_not_called_already_stopped() {
+    let executor = StopProviderCommandExecutor::new(true, &[]);
+    executor.state.lock().unwrap().stopped = true;
+    let ending = executor.clone();
+    let hung = fixture(executor.clone(), Arc::new(FixedClock(99)), |parts| {
+        parts.emulator_launcher = Some(Arc::new(EndingEmulatorLauncher(ending)));
+    });
+    assert!(!hung.adapter.stop_device(&pixel()).await.unwrap().already_stopped);
+
+    let gone = stop_fixture(executor);
+    assert!(gone.adapter.stop_device(&pixel()).await.unwrap().already_stopped);
+}
+
 /// Restart reboots the guest in place and waits for a new completed boot.
 #[tokio::test]
 async fn restart_reboots_guest_and_waits_for_new_boot() {
@@ -908,6 +943,21 @@ enum Kill {
     Works,
     FailsWhileGoingDown,
     FailsAndStays,
+}
+
+/// Finds a process to end: the guest is off after it.
+struct EndingEmulatorLauncher(Arc<StopProviderCommandExecutor>);
+
+#[async_trait]
+impl AndroidEmulatorLaunching for EndingEmulatorLauncher {
+    async fn launch(&self, _: &Path, _: &str, _: bool) -> trail_base::TrailResult<AndroidEmulatorBootMode> {
+        Ok(AndroidEmulatorBootMode::Cold)
+    }
+
+    async fn end_process(&self, _avd_name: &str, _grace: Duration) -> bool {
+        self.0.state.lock().unwrap().stopped = true;
+        true
+    }
 }
 
 /// Starts `guest` on every launch; a cold boot answers again.

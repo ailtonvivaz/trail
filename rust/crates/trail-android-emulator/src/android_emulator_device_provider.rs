@@ -88,6 +88,9 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Whether an AVD is installed under an AVD home (its folder holds `config.ini`).
 pub type AndroidAVDInstalledCheck = Arc<dyn Fn(&str, &Path) -> bool + Send + Sync>;
 
+/// How long an Emulator adb no longer lists may take to close by itself.
+const EXIT_AFTER_ADB_LOST_IT: Duration = Duration::from_secs(10);
+
 /// The host the daemon's adapter runs on: where its tools are, how it hears about adb's device
 /// list, and how it encodes the mirror. [`Default`] is this process's host.
 pub struct AndroidEmulatorAdapterHost {
@@ -688,7 +691,41 @@ impl AndroidEmulatorAdapter {
         DeviceStopResult { device, already_stopped: false }
     }
 
+    /// Turns the Emulator off, whatever state it is in: asked first, so it saves and closes by
+    /// itself, and ended by force when it does not answer or does not go.
     async fn stop(&self, device_id: &DeviceId) -> TrailResult<DeviceStopResult> {
+        let avd_name = device_id.native_identifier();
+        let error = match self.ask_to_stop(device_id).await {
+            Ok(result) => {
+                // adb loses a hung Emulator before its process ends, and then it reads as off.
+                let hung = result.already_stopped
+                    && self.emulator_launcher.end_process(avd_name, EXIT_AFTER_ADB_LOST_IT).await;
+                return Ok(if hung { self.stopped(result.device, false) } else { result });
+            }
+            Err(error) => error,
+        };
+        LOG.warning(
+            "Android Emulator did not turn off when asked",
+            &[("device", LogValue::public(device_id.clone())), ("error", LogValue::private(&error))],
+        );
+        if !self.emulator_launcher.end_process(avd_name, Duration::ZERO).await {
+            return Err(error);
+        }
+        // adb lists the Emulator for a moment after its process ends.
+        let deadline = self.clock.now().saturating_add(self.configuration.stop_timeout_nanoseconds);
+        loop {
+            let observed = self.resolve(device_id).await?;
+            if observed.observed_state == DeviceObservedState::Stopped {
+                return Ok(self.stopped(observed, false));
+            }
+            if self.clock.now() >= deadline {
+                return Err(error);
+            }
+            self.clock.sleep_for(Duration::from_nanos(self.configuration.stop_poll_interval_nanoseconds)).await;
+        }
+    }
+
+    async fn ask_to_stop(&self, device_id: &DeviceId) -> TrailResult<DeviceStopResult> {
         let initial = self.resolve(device_id).await?;
         if initial.observed_state == DeviceObservedState::Stopped {
             return Ok(DeviceStopResult { device: initial, already_stopped: true });

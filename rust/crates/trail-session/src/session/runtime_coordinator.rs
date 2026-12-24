@@ -652,6 +652,17 @@ impl RuntimeCoordinator {
                 error.detail("cleanupResource", failure.resource.as_str()).detail("cleanupCode", failure.code.as_str());
         }
         error.causes = failures.iter().map(|failure| failure.code).collect();
+        // Turning a virtual device off ends whatever its Session left in it, so a Session that could
+        // not be proved gone is no reason to keep the device on.
+        if !matches!(transition, DeviceTransition::Restart)
+            && device_id.namespace().environment() != DeviceEnvironment::Physical
+        {
+            LOG.warning(
+                "The device turns off with its Session's cleanup unproven",
+                &[("device", LogValue::id(device_id.as_str())), ("error", LogValue::private(&error))],
+            );
+            return Ok(());
+        }
         Err(error)
     }
 

@@ -12,8 +12,12 @@ use crate::emulator::{AndroidCameraEmulatorTarget, AndroidEmulatorToolsProvider}
 
 static LOG: Logger = Logger::new(Area::Android, "location");
 
-/// The longest a first location waits for the guest. The location is set either way.
-const FIRST_FIX_LIMIT: Duration = Duration::from_secs(10);
+/// The longest a first location waits for the guest: as long as Android may answer an app with the
+/// fix it had before. The wait ends as soon as the guest signals, and the location is set either way.
+const FIRST_FIX_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long the asked point has to reach a guest that already follows the host.
+const RETURN_LIMIT: Duration = Duration::from_secs(3);
 
 /// How long the guest has to signal before the point moves by [`NUDGE_DEGREES`]. The Emulator
 /// feeds the guest once a second.
@@ -55,6 +59,9 @@ impl AndroidEmulatorToolsProvider {
     ///
     /// The guest signals a move, not its first fix. When that fix already is `target` nothing would
     /// ever signal, so the point moves a little and comes back; the last point sent is `target`.
+    ///
+    /// A signal with the point away also says the guest left its old fix, and a slow guest may only
+    /// ever signal then: the point comes back and has [`RETURN_LIMIT`] to be delivered.
     async fn await_first_fix(
         &self,
         mut changes: EventStream<()>,
@@ -68,21 +75,29 @@ impl AndroidEmulatorToolsProvider {
         let mut limit = clock.sleep_for(FIRST_FIX_LIMIT);
         let nudged = target.latitude - NUDGE_DEGREES.copysign(target.latitude);
         let mut at_target = true;
+        let mut returning = false;
         let followed = loop {
             tokio::select! {
                 change = changes.next() => match change {
                     Some(()) if at_target => break true,
-                    Some(()) => {}
+                    Some(()) => {
+                        returning = true;
+                        limit = clock.sleep_for(RETURN_LIMIT);
+                    }
                     None => {
                         LOG.debug("The guest's location changes ended before the first fix", &[device()]);
                         break false;
                     }
                 },
                 () = &mut limit => {
+                    if returning {
+                        LOG.debug("The guest moved to the location without signalling the last step", &[device()]);
+                        break true;
+                    }
                     LOG.notice("The guest did not confirm the location; an app may read the previous one", &[device()]);
                     break true;
                 }
-                () = clock.sleep_for(NUDGE_INTERVAL) => {}
+                () = clock.sleep_for(NUDGE_INTERVAL), if !returning => {}
             }
             at_target = !at_target;
             control.set_gps_fix(if at_target { target.latitude } else { nudged }, target.longitude).await?;
