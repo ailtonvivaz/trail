@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use tokio::task::JoinHandle;
 use trail_application::{
     ApplicationConnection, ApplicationContextConnection, ApplicationContextHealth, ApplicationContextObservationStream,
     ApplicationContextSnapshotStream, ApplicationDetails, ApplicationIcon, ApplicationIconUnavailableReason,
@@ -38,6 +39,8 @@ const OTHER: &str = "com.example.other";
 
 struct Connection {
     initial: ApplicationContextObservation,
+    /// What a read of the context answers; `None` fails it.
+    in_front: Mutex<Option<ApplicationContextObservation>>,
     events: EventSender<TrailResult<ApplicationContextObservation>>,
     stream: Mutex<Option<ApplicationContextObservationStream>>,
     terminations: Arc<AtomicUsize>,
@@ -61,6 +64,7 @@ impl Connection {
             probe.fetch_add(1, Ordering::SeqCst);
         });
         Self {
+            in_front: Mutex::new(Some(initial.clone())),
             initial,
             events,
             stream: Mutex::new(Some(stream)),
@@ -87,6 +91,10 @@ impl Connection {
 
     fn emit(&self, fields: ApplicationContextFields) {
         self.events.send(Ok(ApplicationContextObservation::new(fields).unwrap()));
+    }
+
+    fn put_in_front(&self, fields: Option<ApplicationContextFields>) {
+        *self.in_front.lock().unwrap() = fields.map(|fields| ApplicationContextObservation::new(fields).unwrap());
     }
 
     fn dispatches(&self) -> Vec<String> {
@@ -132,7 +140,8 @@ impl ApplicationContextConnection for Connection {
 
     async fn reconcile_application_context(&self) -> TrailResult<ApplicationContextObservation> {
         self.reconciles.arrive_and_wait().await;
-        Ok(self.initial.clone())
+        let in_front = self.in_front.lock().unwrap().clone();
+        in_front.ok_or_else(|| unavailable("The device's service link failed."))
     }
 }
 
@@ -698,6 +707,138 @@ async fn a_change_during_a_read_cannot_prove_absence() {
         Ok(())
     })
     .await;
+}
+
+/// Runs `operation`, and while its first read of the screen is on its way ends the observation of
+/// the context with an error, as a hiccup of the link does. From then on a read of the context
+/// answers `in_front`.
+async fn losing_the_context_reader<T, F, Fut>(
+    access: &DeviceSessionAccess,
+    connection: &Connection,
+    in_front: Option<ApplicationContextFields>,
+    operation: F,
+) -> TrailResult<JoinHandle<T>>
+where
+    T: Send + 'static,
+    F: FnOnce(DeviceSessionAccess) -> Fut,
+    Fut: Future<Output = T> + Send + 'static,
+{
+    let mut updates = access.observe_application_context()?;
+    connection.reads.close();
+    let running = tokio::spawn(operation(access.clone()));
+    connection.reads.wait_for_arrivals(1).await;
+    connection.put_in_front(in_front);
+    connection.events.send(Err(unavailable("The device's service link failed.")));
+    while let Some(update) = updates.next().await {
+        if update.health == ApplicationContextHealth::PullOnly {
+            break;
+        }
+    }
+    connection.reads.open();
+    Ok(running)
+}
+
+fn target_in_front(sequence: u64) -> ApplicationContextFields {
+    context_fields(ApplicationSurface::Application(TARGET.to_owned()), sequence)
+}
+
+#[tokio::test]
+async fn a_context_that_loses_its_reader_ends_no_wait_read_or_scroll_of_the_app_still_in_front() {
+    with_agent(|access, connection| async move {
+        let wait = losing_the_context_reader(&access, &connection, Some(target_in_front(2)), |access| async move {
+            access.wait_for_synchronization(&element_wait("Search", ElementWaitUntil::Appears)).await
+        });
+        let result = wait.await?.await.unwrap()?;
+        assert_eq!((result.terminal, result.failure_code), (SynchronizationTerminal::Satisfied, None));
+        Ok(())
+    })
+    .await;
+
+    with_agent(|access, connection| async move {
+        let read = losing_the_context_reader(&access, &connection, Some(target_in_front(2)), |access| async move {
+            access.capture_perception_snapshot(None).await
+        });
+        assert_eq!(read.await?.await.unwrap()?.application_id, TARGET);
+        Ok(())
+    })
+    .await;
+
+    with_agent(|access, connection| async move {
+        let scroll = losing_the_context_reader(&access, &connection, Some(target_in_front(2)), |access| async move {
+            access.scroll(scroll_request(Some(appears("Search")), None)).await
+        });
+        assert_eq!(scroll.await?.await.unwrap()?.outcome.swipes, 0);
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_wait_goes_on_until_the_context_can_be_read_again() {
+    let clock = Arc::new(FakeRuntimeClock::new(0));
+    with_agent_on(clock.clone(), PerceptionScope::Application, |access, connection| {
+        let clock = clock.clone();
+        async move {
+            let request = element_wait("Search", ElementWaitUntil::Appears);
+            let poll = request.policy.poll_interval_nanoseconds();
+            let wait = losing_the_context_reader(&access, &connection, None, |access| async move {
+                access.wait_for_synchronization(&request).await
+            })
+            .await?;
+            for _ in 0..100 {
+                tokio::task::yield_now().await;
+            }
+            assert!(!wait.is_finished(), "ended without an answer about the app in front");
+
+            connection.put_in_front(Some(target_in_front(2)));
+            clock.advance_to_sleep_until(poll).await;
+            let result = wait.await.unwrap()?;
+            assert_eq!((result.terminal, result.failure_code), (SynchronizationTerminal::Satisfied, None));
+            Ok(())
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn another_app_found_in_front_once_the_context_is_read_again_ends_the_wait() {
+    with_agent(|access, connection| async move {
+        let other = context_fields(ApplicationSurface::Application(OTHER.to_owned()), 2);
+        let wait = losing_the_context_reader(&access, &connection, Some(other), |access| async move {
+            access.wait_for_synchronization(&element_wait("Search", ElementWaitUntil::Appears)).await
+        });
+        let result = wait.await?.await.unwrap()?;
+        assert_eq!(result.terminal, SynchronizationTerminal::Failed);
+        assert_eq!(result.failure_code, Some(TrailErrorCode::ApplicationContextChanged));
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_wait_whose_session_ends_says_so_and_not_that_the_focus_moved() {
+    let fixture = default_fixture(100);
+    let agent = owner(SessionClientKind::Cli, "task", "wait", "c");
+    let handle = fixture.runtime.open_session(&fixture.device_id, &agent).await.unwrap();
+    let request = element_wait("Missing", ElementWaitUntil::Appears);
+    let poll = request.policy.poll_interval_nanoseconds();
+    let wait = tokio::spawn({
+        let access = handle.access().clone();
+        async move { access.wait_for_synchronization(&request).await }
+    });
+    fixture.clock.wait_for_sleep_until(poll).await;
+
+    fixture.runtime.invalidate_session(
+        &fixture.device_id,
+        TrailError::new(TrailErrorCode::DeviceNotReady, "The device was disconnected."),
+    );
+    wait_for_no_sessions(&fixture.runtime).await;
+    fixture.clock.advance_to_sleep_until(poll).await;
+
+    let result = wait.await.unwrap().unwrap();
+    assert_eq!(result.terminal, SynchronizationTerminal::Failed);
+    assert_eq!(result.failure_code, Some(TrailErrorCode::SessionStale));
+    fixture.runtime.shutdown().await;
 }
 
 #[tokio::test]

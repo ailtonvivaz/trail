@@ -119,9 +119,9 @@ struct SessionScrollSurface<'a> {
 #[async_trait]
 impl ScrollSurface for SessionScrollSurface<'_> {
     async fn read(&self) -> TrailResult<Arc<PerceptionSnapshot>> {
-        self.focus.check()?;
+        self.focus.confirm().await?;
         let screen = self.access.capture_perception_snapshot(Some(self.perception_request.clone())).await?;
-        self.focus.check()?;
+        self.focus.confirm().await?;
         Ok(Arc::new(screen))
     }
 
@@ -143,7 +143,7 @@ impl ScrollSurface for SessionScrollSurface<'_> {
             true,
         )?;
         let receipt = self.access.perform_scroll_swipe(request, self.focus, before.clone()).await?;
-        self.focus.check()?;
+        self.focus.confirm().await?;
         let synchronization = receipt.synchronization.as_deref();
         self.last_swipe_moved_pixels
             .store(synchronization.is_some_and(|result| result.visual_difference_remains), Ordering::SeqCst);

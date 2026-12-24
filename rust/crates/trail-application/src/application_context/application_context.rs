@@ -204,8 +204,8 @@ struct State {
     recovery: Option<Recovery>,
     next_recovery: u64,
     stopped: bool,
-    /// The observation stream is still being consumed (it ends on an error or when the platform
-    /// closes it).
+    /// The observation stream is being consumed (it ends on an error or when the platform closes
+    /// it, and is opened again).
     observing: bool,
     /// An application a launch, activation or reset brought up that was not yet seen in front
     /// when its confirmation gave up, with the instant until which a screen read still waits for
@@ -705,26 +705,64 @@ impl SessionApplicationContext {
         self.0.snapshot_hub.finish(|key| self.snapshot_of(&state, key));
     }
 
+    /// Follows the platform's observation until the context stops. One hiccup of the link is
+    /// enough to end it, and without it a change in front is only seen at the next heartbeat, so it
+    /// is opened again on the delay of a degraded context.
     async fn consume_events(&self) {
+        let inner = &self.0;
+        let mut reopening =
+            RetryBackoff::new(inner.degraded_interval_nanoseconds, inner.degraded_ceiling_nanoseconds, 0.0);
+        let mut reopens = false;
+        loop {
+            let opened_at = inner.clock.now();
+            let (failure, observed) = self.consume_observation().await;
+            if self.lock().stopped {
+                return;
+            }
+            let lasted = inner.clock.now() - opened_at;
+            if observed || lasted >= inner.degraded_ceiling_nanoseconds {
+                reopening.reset();
+            }
+            // One that ends as soon as it is opened again missed nothing: the heartbeat's reads
+            // stand in for it, and they alone say whether the context is healthy.
+            if observed || !reopens || lasted >= inner.degraded_interval_nanoseconds {
+                self.degrade(failure);
+            }
+            reopens = true;
+            let delay = reopening.next_delay();
+            LOG.debug(
+                "Application context observation ended; opening it again",
+                &[
+                    ("code", LogValue::public(failure)),
+                    ("lastedMs", LogValue::public(lasted / 1_000_000)),
+                    ("retryInMs", LogValue::public(delay / 1_000_000)),
+                ],
+            );
+            self.pause(delay).await;
+        }
+    }
+
+    /// One observation until it ends: why it did, and whether it brought anything.
+    async fn consume_observation(&self) -> (TrailErrorCode, bool) {
         self.lock().observing = true;
         let _observing = OnDrop::new(|| self.lock().observing = false);
-        let failure = match self.0.connection.observe_application_context().await {
-            Ok(mut stream) => loop {
-                match stream.next().await {
-                    Some(Ok(value)) => {
-                        if self.lock().stopped {
-                            return;
-                        }
-                        self.apply(value, ObservationSource::Event);
-                    }
-                    Some(Err(error)) => break error.code,
-                    None => break TrailErrorCode::HostTransportUnavailable,
-                }
-            },
-            Err(error) => error.code,
+        let mut observed = false;
+        let mut stream = match self.0.connection.observe_application_context().await {
+            Ok(stream) => stream,
+            Err(error) => return (error.code, observed),
         };
-        if !self.lock().stopped {
-            self.degrade(failure);
+        loop {
+            match stream.next().await {
+                Some(Ok(value)) => {
+                    if self.lock().stopped {
+                        return (TrailErrorCode::Cancelled, observed);
+                    }
+                    self.apply(value, ObservationSource::Event);
+                    observed = true;
+                }
+                Some(Err(error)) => return (error.code, observed),
+                None => return (TrailErrorCode::HostTransportUnavailable, observed),
+            }
         }
     }
 

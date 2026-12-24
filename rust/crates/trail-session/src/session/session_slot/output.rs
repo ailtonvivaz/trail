@@ -413,7 +413,7 @@ impl SessionSlot {
 
         let connections = self.synchronization_connections(&request, lease)?;
         if let Some(focus) = &focus {
-            focus.check()?;
+            focus.confirm().await?;
         }
         let application_id =
             focus.as_ref().map(|focus| focus.identifier.clone()).or_else(|| request.completion.application_id.clone());
@@ -633,12 +633,12 @@ impl SessionSlot {
             return Err(self.observation_stale_error("visual_baseline_fingerprint_changed"));
         }
         if let Some(focus) = &focus {
-            focus.check()?;
+            focus.confirm().await?;
         }
         let (focus, semantic_request, visual_subscription) = (&focus, &semantic_request, &visual_subscription);
         let observe = move || async move {
             if let Some(focus) = focus {
-                focus.check()?;
+                focus.confirm().await?;
             }
             let semantic = match semantic_request {
                 Some(semantic_request) => {
@@ -660,7 +660,7 @@ impl SessionSlot {
                 None => None,
             };
             if let Some(focus) = focus {
-                focus.check()?;
+                focus.confirm().await?;
             }
             Ok(ObservationSet { semantic, visual })
         };
