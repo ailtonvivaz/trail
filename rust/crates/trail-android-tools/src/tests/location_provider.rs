@@ -189,6 +189,32 @@ async fn a_guest_already_at_the_first_location_is_moved_and_brought_back() {
     assert_eq!(sets, [(-23.55, -46.63), (-23.55 + 0.000_02, -46.63), (-23.55, -46.63)]);
 }
 
+/// A guest that takes longer than a step to signal always does it with the point somewhere else.
+#[tokio::test(start_paused = true)]
+async fn a_slow_guest_confirms_the_first_location() {
+    let control = Arc::new(FakeControl::default());
+    let session = Session::open().await;
+    let (moved, changes) = event_stream(Buffering::Unbounded);
+    session.runner.location_changes.lock().unwrap().push(changes);
+    let provider = provider_with(FakeAdb::new(), Some(control.clone()));
+    let access = location_access(&session);
+    let coordinates = LocationCoordinates::new(-23.55, -46.63).unwrap();
+    let started = tokio::time::Instant::now();
+
+    let guest = async {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        moved.send(());
+        std::future::pending::<()>().await
+    };
+    tokio::select! {
+        set = provider.set_location(coordinates, &access) => set.unwrap(),
+        () = guest => unreachable!(),
+    }
+
+    assert!(started.elapsed() < Duration::from_secs(6));
+    assert_eq!(*control.fix.lock().unwrap(), (-23.55, -46.63));
+}
+
 /// The guest never answers: the command ends within its limit, at the asked point.
 #[tokio::test(start_paused = true)]
 async fn a_silent_guest_ends_the_wait_at_the_asked_location() {
