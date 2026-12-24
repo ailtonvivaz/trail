@@ -125,15 +125,20 @@ impl TrailCommandLink {
 
     /// The line to put in a shell profile (Trail never edits it) so the link's folder is on `PATH`
     /// (`$HOME` kept as a variable when the folder is inside the home); `None` without a link location.
+    /// On Windows the profile is PowerShell's.
     pub fn path_hint(&self) -> Option<String> {
         let location = self.location()?;
         let folder = location.parent()?;
         let shown = match folder.strip_prefix(standardized(&self.home)) {
             Ok(rest) if rest.as_os_str().is_empty() => "$HOME".to_owned(),
-            Ok(rest) => format!("$HOME/{}", rest.to_string_lossy()),
+            Ok(rest) => format!("$HOME{}{}", std::path::MAIN_SEPARATOR, rest.to_string_lossy()),
             Err(_) => folder.to_string_lossy().into_owned(),
         };
-        Some(format!("export PATH=\"{shown}:$PATH\""))
+        Some(if cfg!(windows) {
+            format!("$env:Path = \"{shown};$env:Path\"")
+        } else {
+            format!("export PATH=\"{shown}:$PATH\"")
+        })
     }
 
     /// The first executable the Trail command name resolves to on `PATH`.
@@ -388,4 +393,19 @@ fn replace_atomically(location: &Path, executable: &Path) -> Result<(), TrailCom
         );
     }
     result
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_path_hint_is_a_powershell_line() {
+        let home = Path::new(r"C:\Users\dev");
+        let link = TrailCommandLink::new(home, HashMap::new(), false, None);
+        assert_eq!(link.path_hint().as_deref(), Some(r#"$env:Path = "$HOME\.local\bin;$env:Path""#));
+        let folder = HashMap::from([(TrailCommandLink::DIRECTORY_ENVIRONMENT_KEY.to_owned(), r"C:\links".to_owned())]);
+        let elsewhere = TrailCommandLink::new(home, folder, true, None);
+        assert_eq!(elsewhere.path_hint().as_deref(), Some(r#"$env:Path = "C:\links;$env:Path""#));
+    }
 }
