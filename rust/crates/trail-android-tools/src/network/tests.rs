@@ -39,6 +39,8 @@ struct DeviceState {
     boot_identity: String,
     open_ssl_hash: Option<String>,
     root_effective: bool,
+    /// adbd starts as shell and is root only after `adb root`.
+    root_after_restart: bool,
     suspend_after_proxy_value: Option<String>,
     fail_once_containing: Option<String>,
 }
@@ -175,8 +177,12 @@ impl CommandRunner for FakeDevice {
                     state.proxy = None;
                     false
                 }
+                ["root"] => {
+                    state.root_after_restart = false;
+                    false
+                }
                 ["shell", "id"] => {
-                    let uid = if state.root_effective { "0(root)" } else { "2000(shell)" };
+                    let uid = if state.root_effective && !state.root_after_restart { "0(root)" } else { "2000(shell)" };
                     return Ok(success(format!("uid={uid} gid={uid}\n")));
                 }
                 ["shell", "cat", "/proc/sys/kernel/random/boot_id"] => {
@@ -261,6 +267,25 @@ async fn wait_for_queue_depth(coordinator: &AndroidNetworkCoordinator, depth: us
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn preparing_restarts_adb_as_root_once_and_only_where_the_image_allows_it() {
+    let roots = |device: &FakeDevice| {
+        device.state().commands.iter().filter(|command| command.arguments.last().is_some_and(|w| w == "root")).count()
+    };
+    let device = FakeDevice::new(36).with(|state| state.root_after_restart = true);
+    let coordinator = coordinator(&device);
+    assert!(coordinator.prepare(&instance()).await.unwrap());
+    assert!(!coordinator.prepare(&instance()).await.unwrap());
+    assert_eq!(roots(&device), 1);
+
+    let play = FakeDevice::new(36).with(|state| {
+        state.root_after_restart = true;
+        state.image_flavor = "sdk_gphone64_x86_64_playstore-user".to_owned();
+    });
+    assert!(!self::coordinator(&play).prepare(&instance()).await.unwrap());
+    assert_eq!(roots(&play), 0);
 }
 
 #[tokio::test]

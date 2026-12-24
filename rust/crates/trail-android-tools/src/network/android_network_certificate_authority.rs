@@ -115,7 +115,12 @@ async fn openssl_file_name(device: &AndroidNetworkDevice, certificate_path: &str
 }
 
 impl AndroidNetworkDevice {
-    async fn ensure_adb_root(&self, instance: &AndroidRunningInstance) -> TrailResult<()> {
+    pub(super) async fn is_adb_root(&self, instance: &AndroidRunningInstance) -> TrailResult<bool> {
+        let identity = self.adb(instance, &["shell", "id"], "network.adb-root-identity").await?;
+        Ok(identity.standard_output.contains("uid=0(root)"))
+    }
+
+    pub(super) async fn ensure_adb_root(&self, instance: &AndroidRunningInstance) -> TrailResult<()> {
         let root = self.run(self.adb_command(instance, &["root"])).await.map_err(|error| {
             LOG.debug(
                 "ADB root command could not be executed for Android Network",
@@ -131,8 +136,7 @@ impl AndroidNetworkDevice {
             return Err(root_unavailable(instance));
         }
         self.adb(instance, &["wait-for-device"], "network.adb-root-wait").await?;
-        let identity = self.adb(instance, &["shell", "id"], "network.adb-root-identity").await?;
-        if !identity.standard_output.contains("uid=0(root)") {
+        if !self.is_adb_root(instance).await? {
             return Err(root_unavailable(instance));
         }
         self.require_boot_fence(instance, "network.adb-root").await

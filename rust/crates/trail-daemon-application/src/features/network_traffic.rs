@@ -403,7 +403,7 @@ impl DaemonNetworkTrafficController {
             off_thread(move || artifacts.open_traffic(&traffic_id)).await?.map_err(artifact_error)?
         };
         let runtime = &self.configuration.runtime;
-        let opened = Arc::new(runtime.open_session(device_id, owner).await?);
+        let mut opened = Arc::new(runtime.open_session(device_id, owner).await?);
         attempt.opened = Some(opened.clone());
         self.require_open(device_id)?;
 
@@ -425,6 +425,12 @@ impl DaemonNetworkTrafficController {
             .await?
         {
             return Ok(state);
+        }
+
+        if runtime.prepare_network_proxy_using(opened.handle.access()).await? {
+            opened.handle.close();
+            opened = Arc::new(runtime.open_session(device_id, owner).await?);
+            attempt.opened = Some(opened.clone());
         }
 
         let proxy = (self.configuration.proxy_factory)(event_sink, dropped_sink, store).await?;

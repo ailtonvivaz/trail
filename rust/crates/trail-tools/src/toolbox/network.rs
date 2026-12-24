@@ -10,6 +10,12 @@ use trail_session::DeviceSessionAccess;
 
 #[async_trait]
 pub trait NetworkToolProvider: ToolProvider {
+    /// Does first what makes the device drop its connections, so the caller opens its Session again
+    /// before configuring. True when they were dropped.
+    async fn prepare_network_proxy(&self, _context: &ToolSessionContext) -> TrailResult<bool> {
+        Ok(false)
+    }
+
     async fn configure_network_proxy(
         &self,
         request: &NetworkProxyConfiguration,
@@ -26,6 +32,11 @@ pub trait NetworkToolProvider: ToolProvider {
 }
 
 impl TrailToolbox {
+    pub async fn prepare_network_proxy(&self, access: &DeviceSessionAccess) -> TrailResult<bool> {
+        let context = ToolSessionContext::new(access);
+        self.network_provider(&context)?.prepare_network_proxy(&context).await
+    }
+
     pub async fn configure_network_proxy(
         &self,
         request: &NetworkProxyConfiguration,

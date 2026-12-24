@@ -28,7 +28,7 @@ use trail_react_native::{
     ReactNativeStatusTarget, ReactNativeTargetCapabilities,
 };
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
-use trail_session::testing::{FakeIdGenerator, FakeSessionAdapter};
+use trail_session::testing::{FakeIdGenerator, FakeSessionAdapter, FakeSessionStage, FakeStageFault};
 use trail_tools::{NetworkToolProvider, ToolCapabilityAvailability, ToolProvider, ToolSessionContext};
 
 const APPLICATION: &str = "com.example.app";
@@ -115,6 +115,9 @@ impl NetworkProxyServing for FakeProxy {
 struct FakeNetworkProvider {
     namespace: DeviceNamespace,
     configure_failure: Option<TrailError>,
+    /// The device whose Runner the next `prepare_network_proxy` takes down.
+    restarts: Mutex<Option<Arc<FakeSessionAdapter>>>,
+    generations: Mutex<Vec<u64>>,
     configurations: Mutex<Vec<NetworkProxyConfiguration>>,
     clears: Mutex<usize>,
 }
@@ -142,11 +145,19 @@ impl ToolProvider for FakeNetworkProvider {
 
 #[async_trait]
 impl NetworkToolProvider for FakeNetworkProvider {
+    async fn prepare_network_proxy(&self, _context: &ToolSessionContext) -> TrailResult<bool> {
+        let Some(adapter) = lock(&self.restarts).take() else { return Ok(false) };
+        let gone = TrailError::new(TrailErrorCode::RunnerUnavailable, "The Runner is gone.").retryable(true);
+        adapter.set_fault(Some(FakeStageFault::once(gone)), FakeSessionStage::Ping);
+        Ok(true)
+    }
+
     async fn configure_network_proxy(
         &self,
         request: &NetworkProxyConfiguration,
-        _context: &ToolSessionContext,
+        context: &ToolSessionContext,
     ) -> TrailResult<NetworkProxyConfigurationPayload> {
+        lock(&self.generations).push(context.generation());
         lock(&self.configurations).push(request.clone());
         if let Some(failure) = &self.configure_failure {
             return Err(failure.clone());
@@ -181,6 +192,7 @@ impl NetworkToolProvider for FakeNetworkProvider {
 struct Fixture {
     device_id: DeviceId,
     runtime: Arc<DaemonRuntimeService>,
+    adapter: Arc<FakeSessionAdapter>,
     provider: Arc<FakeNetworkProvider>,
     broker: Arc<NetworkEventBroker>,
     proxy: Arc<FakeProxy>,
@@ -226,11 +238,13 @@ impl Fixture {
         let provider = Arc::new(FakeNetworkProvider {
             namespace,
             configure_failure,
+            restarts: Mutex::default(),
+            generations: Mutex::default(),
             configurations: Mutex::default(),
             clears: Mutex::default(),
         });
         let mut configuration =
-            DaemonRuntimeServiceConfiguration::new(format!("daemon-traffic-{suffix}"), vec![adapter]);
+            DaemonRuntimeServiceConfiguration::new(format!("daemon-traffic-{suffix}"), vec![adapter.clone()]);
         configuration.tool_providers = vec![provider.clone()];
         configuration.clock = Arc::new(FakeRuntimeClock::new(0));
         configuration.id_generator = Arc::new(FakeIdGenerator::new());
@@ -254,7 +268,7 @@ impl Fixture {
             connect_react_native,
             clock: Arc::new(FakeRuntimeClock::new(0)),
         });
-        Self { device_id, runtime, provider, broker, proxy, controller, _directory: directory }
+        Self { device_id, runtime, adapter, provider, broker, proxy, controller, _directory: directory }
     }
 
     async fn start(&self, traffic_id: &str) -> TrailResult<NetworkTrafficState> {
@@ -320,6 +334,21 @@ async fn start_reports_reattach_status_verifies_the_traffic_and_stop_cleans_ever
         subscription.subscriber.next().await,
         Some(NetworkEventDelivery::Closed(NetworkEventStreamCloseReason::TrafficStopped))
     );
+    fixture.expect_no_lease();
+}
+
+/// The first traffic of a boot restarts adbd, which takes the Runner down: the device is configured
+/// on the Session that follows, the one the traffic keeps.
+#[tokio::test]
+async fn a_traffic_whose_preparation_drops_the_runner_rides_the_next_session() {
+    let fixture = Fixture::new("restart");
+    *lock(&fixture.provider.restarts) = Some(fixture.adapter.clone());
+
+    let started = fixture.start("traffic-restart").await.unwrap();
+
+    assert_eq!(*lock(&fixture.provider.generations), vec![2]);
+    assert_eq!(started.generation, Some(2));
+    fixture.stop().await;
     fixture.expect_no_lease();
 }
 

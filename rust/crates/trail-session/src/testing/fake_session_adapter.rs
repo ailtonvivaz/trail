@@ -212,15 +212,21 @@ pub struct FakeRuntimeEvent {
 pub struct FakeStageFault {
     pub error: TrailError,
     pub resource_absence_proven: bool,
+    /// The next pass through the stage works again.
+    pub once: bool,
 }
 
 impl FakeStageFault {
     pub fn new(error: TrailError) -> Self {
-        Self { error, resource_absence_proven: true }
+        Self { error, resource_absence_proven: true, once: false }
+    }
+
+    pub fn once(error: TrailError) -> Self {
+        Self { once: true, ..Self::new(error) }
     }
 
     pub fn unproven(error: TrailError) -> Self {
-        Self { error, resource_absence_proven: false }
+        Self { resource_absence_proven: false, ..Self::new(error) }
     }
 }
 
@@ -479,8 +485,14 @@ impl SharedState {
             barrier
         };
         barrier.arrive_and_wait().await;
-        match self.lock().faults.get(&stage).cloned() {
-            Some(fault) => Err(fault),
+        let mut state = self.lock();
+        match state.faults.get(&stage).cloned() {
+            Some(fault) => {
+                if fault.once {
+                    state.faults.remove(&stage);
+                }
+                Err(fault)
+            }
             None => Ok(()),
         }
     }

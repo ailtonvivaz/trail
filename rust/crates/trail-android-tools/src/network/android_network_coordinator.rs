@@ -84,6 +84,19 @@ impl AndroidNetworkCoordinator {
         self
     }
 
+    /// Makes adb root, which a certificate needs. The first time in a boot adbd restarts and every
+    /// connection to the device closes, the Runner's too: true then. An image without root is left
+    /// for `configure` to refuse.
+    pub async fn prepare(&self, instance: &AndroidRunningInstance) -> TrailResult<bool> {
+        let _transaction = self.begin_transaction(&instance.device_id).await;
+        let image_flavor = self.device.image_flavor_best_effort(instance).await;
+        if require_supported_image(&image_flavor, instance).is_err() || self.device.is_adb_root(instance).await? {
+            return Ok(false);
+        }
+        self.device.ensure_adb_root(instance).await?;
+        Ok(true)
+    }
+
     /// Points the device at the proxy and, with a certificate, installs it. `confirm_instance` runs
     /// last: ownership is published only when the Session still rides this instance. On failure,
     /// or when this future is dropped, the device gets back what it had.

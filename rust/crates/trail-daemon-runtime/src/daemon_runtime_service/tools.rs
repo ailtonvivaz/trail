@@ -303,6 +303,11 @@ impl DaemonRuntimeService {
         .await
     }
 
+    /// True when the device dropped its connections: `access` is gone and a new Session is needed.
+    pub async fn prepare_network_proxy_using(&self, access: &DeviceSessionAccess) -> TrailResult<bool> {
+        self.toolbox.prepare_network_proxy(access).await
+    }
+
     pub async fn configure_network_proxy_using(
         &self,
         access: &DeviceSessionAccess,

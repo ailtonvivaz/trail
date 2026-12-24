@@ -16,6 +16,13 @@ use crate::emulator::AndroidEmulatorToolsProvider;
 
 #[async_trait]
 impl NetworkToolProvider for AndroidEmulatorToolsProvider {
+    async fn prepare_network_proxy(&self, context: &ToolSessionContext) -> TrailResult<bool> {
+        self.validate(context)?;
+        let coordinator = self.require_network_coordinator(context)?;
+        let instance = self.require_instance(context).await?;
+        coordinator.prepare(&instance).await
+    }
+
     async fn configure_network_proxy(
         &self,
         request: &NetworkProxyConfiguration,
