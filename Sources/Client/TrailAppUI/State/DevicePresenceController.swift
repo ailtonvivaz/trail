@@ -38,6 +38,12 @@ public final class DevicePresenceController {
     /// ends or after Take Over): the remote touches keep a client's cursor standing by only while present.
     @ObservationIgnored private let driversChanged: @MainActor (Set<String>) -> Void
     @ObservationIgnored private var hapticTask: Task<Void, Never>?
+    /// The followers this controller runs itself (`setFollowing`), and each one that ran last: the
+    /// next waits for it, so what an ended follower clears is never what its successor read.
+    @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var lastFollower: Task<Void, Never>?
+    @ObservationIgnored private var restrictionFollowing: Task<Void, Never>?
+    @ObservationIgnored private var restrictionTouches: ObjectIdentifier?
 
     public init(
         deviceID: String,
@@ -88,6 +94,36 @@ public final class DevicePresenceController {
         async let scenario: Void = followScenario()
         await followDrivers()
         await scenario
+    }
+
+    /// Follows, or stops following, for a client whose view lifetime does not say whether the mirror
+    /// is on screen (`DeviceCanvasModel.followsPresenceItself`). Saying the same again does nothing.
+    public func setFollowing(_ follows: Bool) {
+        guard follows != (following != nil) else { return }
+        guard follows else {
+            following?.cancel()
+            following = nil
+            return
+        }
+        let previous = lastFollower
+        let task = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await follow()
+        }
+        following = task
+        lastFollower = task
+    }
+
+    /// `followTouchRestriction` for the same client, for as long as it names these touches; nil stops.
+    public func setFollowingTouchRestriction(version: String?, touches: MirrorRemoteTouches?) {
+        let identifier = touches.map(ObjectIdentifier.init)
+        guard identifier != restrictionTouches else { return }
+        restrictionTouches = identifier
+        restrictionFollowing?.cancel()
+        restrictionFollowing = touches.map { touches in
+            Task { await followTouchRestriction(version: version, touches: touches) }
+        }
     }
 
     private func followScenario() async {

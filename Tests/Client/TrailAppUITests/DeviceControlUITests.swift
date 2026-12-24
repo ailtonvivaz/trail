@@ -213,12 +213,109 @@ struct DevicePresenceControllerTests {
         await followTask.value
     }
 
+    @Test("Following told by visibility outlives the task that asked and stops only when told")
+    func followingByVisibility() async throws {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/127
+        let service = SnapshotPresenceService(controller: Self.agent)
+        let controller = makeController(service)
+
+        let view = Task { controller.setFollowing(true) }
+        view.cancel()
+        await view.value
+        try await waitUntil { controller.controllingAgent == Self.agent }
+        controller.setFollowing(true)
+        #expect(await service.subscriptions == 1)
+
+        controller.setFollowing(false)
+        try await waitUntil { controller.controllingAgent == nil }
+
+        controller.setFollowing(true)
+        try await waitUntil { controller.controllingAgent == Self.agent }
+        #expect(await service.subscriptions == 2)
+        controller.setFollowing(false)
+    }
+
+    @Test("A follower that ends late never clears what the next one read")
+    func lateEndOfFollower() async throws {
+        let service = SnapshotPresenceService(controller: Self.agent, holdsFirstSubscription: true)
+        let controller = makeController(service)
+
+        controller.setFollowing(true)
+        while await service.subscriptions == 0 { await Task.yield() }
+        controller.setFollowing(false)
+        controller.setFollowing(true)
+        // Room for a successor that did not wait to read before the first one ends.
+        try await Task.sleep(for: .milliseconds(20))
+        await service.releaseFirstSubscription()
+        try await Task.sleep(for: .milliseconds(20))
+
+        try await waitUntil { controller.controllingAgent == Self.agent }
+        controller.setFollowing(false)
+    }
+
+    private static let agent = DeviceDriver(
+        client: TrailClientAuthor(kind: .cli, instanceID: "cli-1", name: "Claude Code"),
+        active: true,
+        sinceMonotonicNanoseconds: 1
+    )
+
+    private func makeController(_ service: any DevicePresenceServicing) -> DevicePresenceController {
+        DevicePresenceController(
+            deviceID: "ios-simulator:SIM-1",
+            service: service,
+            appearances: DriverAppearanceRegistry(),
+            lastToucher: { nil }
+        )
+    }
+
     private func waitUntil(condition: @MainActor () -> Bool) async throws {
         for _ in 0 ..< 200 {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }
         Issue.record("Timed out waiting for DevicePresenceController state change.")
+    }
+}
+
+/// Answers each subscription with the current controller at once, as the daemon's topic does.
+private actor SnapshotPresenceService: DevicePresenceServicing {
+    nonisolated let presenceInstanceID = "mobile-self"
+    private let controller: DeviceDriver
+    private var holdsFirstSubscription: Bool
+    private var held: CheckedContinuation<Void, Never>?
+    private(set) var subscriptions = 0
+
+    init(controller: DeviceDriver, holdsFirstSubscription: Bool = false) {
+        self.controller = controller
+        self.holdsFirstSubscription = holdsFirstSubscription
+    }
+
+    func releaseFirstSubscription() {
+        holdsFirstSubscription = false
+        held?.resume()
+        held = nil
+    }
+
+    func observeDeviceDrivers(deviceID: String) async -> AsyncThrowingStream<AppObserved<DeviceDrivers>, any Error> {
+        subscriptions += 1
+        if holdsFirstSubscription, subscriptions == 1 {
+            await withCheckedContinuation { held = $0 }
+        }
+        let snapshot = DeviceDrivers(
+            deviceID: deviceID,
+            drivers: [controller],
+            controller: controller
+        )
+        return AsyncThrowingStream { $0.yield(.value(snapshot)) }
+    }
+
+    func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt {
+        DeviceControlReleaseReceipt(
+            deviceID: deviceID,
+            released: true,
+            previousController: nil,
+            metadata: ResponseMetadata(protocolVersion: .current, correlationID: "corr-release")
+        )
     }
 }
 

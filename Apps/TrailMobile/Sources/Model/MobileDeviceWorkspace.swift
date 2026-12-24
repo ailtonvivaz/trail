@@ -50,8 +50,8 @@ final class MobileDeviceWorkspace {
     let deviceFrame: DeviceFrameController
     /// The cable of a physical device plugged in or pulled out, said for a moment under it.
     let cableNotices: DeviceCableNoticeController
-    /// Who else uses the device (Trail Desktop, the CLI, an MCP server). Followed by the view that
-    /// shows it (`follow()` in a `.task`); the shared canvas brings that view.
+    /// Who else uses the device (Trail Desktop, the CLI, an MCP server), followed while a mirror is
+    /// visible (`trackPresence`).
     let presence: DevicePresenceController
     /// "Turn On Wi-Fi Connection" of a physical device on its cable, offered on its Use card.
     let wifiConnection: DeviceWifiConnectionController
@@ -115,7 +115,7 @@ final class MobileDeviceWorkspace {
     @ObservationIgnored private var foldInstance: FoldDeviceDriver?
     /// The fold change in flight (one at a time).
     @ObservationIgnored private var foldOperation: Task<Void, Never>?
-    @ObservationIgnored private var visibleMirrors: Set<UUID> = []
+    private var visibleMirrors: Set<UUID> = []
     private let pictureInPictureSurface = UUID()
     /// The stream and the fold winding down; a start waits for it, so a stop that is still
     /// running never closes the stream that started after it.
@@ -219,6 +219,7 @@ final class MobileDeviceWorkspace {
         if sample?.rotationLock != nil { rotationLock.start() }
         #endif
         configurePictureInPicture()
+        trackPresence()
         // Each stream epoch reads the screen again: its corner radii round a device without a
         // shell, as in Trail Desktop. A foldable's driver reads it its own way.
         session?.onGeometryChange { [weak self] _ in self?.refreshScreenGeometry() }
@@ -269,6 +270,8 @@ final class MobileDeviceWorkspace {
     /// The device left the list (or its Mac was paired again): everything it runs stops.
     func close() {
         visibleMirrors.removeAll()
+        presence.setFollowing(false)
+        presence.setFollowingTouchRestriction(version: nil, touches: nil)
         pictureInPicture?.stop(reason: .deviceStopped)
         geometryTask?.cancel()
         stopWatchStream()
@@ -353,6 +356,23 @@ final class MobileDeviceWorkspace {
         watchStopTask = Task {
             await previous?.value
             await old.stop()
+        }
+    }
+
+    // MARK: - Presence
+
+    /// Follows who uses the device from the same visibility as the video: on iPhone SwiftUI can
+    /// report a mirror gone while it is on screen, which ends a view's `.task` for good.
+    private func trackPresence() {
+        withObservationTracking {
+            let shown = !visibleMirrors.isEmpty
+            presence.setFollowing(shown)
+            presence.setFollowingTouchRestriction(
+                version: canvasDevice.runtimeVersion,
+                touches: shown ? readerRestrictedTouches : nil
+            )
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.trackPresence() }
         }
     }
 
