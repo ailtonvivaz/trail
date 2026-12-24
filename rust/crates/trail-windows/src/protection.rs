@@ -20,10 +20,11 @@ use windows_sys::Win32::Security::Authorization::{
     SE_FILE_OBJECT, SetSecurityInfo,
 };
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetSecurityDescriptorDacl,
-    GetSecurityDescriptorOwner, GetTokenInformation, IsWellKnownSid, OWNER_SECURITY_INFORMATION,
-    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY, TOKEN_USER, TokenUser,
-    WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinCreatorOwnerSid, WinLocalSystemSid,
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetSecurityDescriptorControl,
+    GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, GetTokenInformation, IsWellKnownSid,
+    OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
+    TOKEN_QUERY, TOKEN_USER, TokenUser, WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinCreatorOwnerSid,
+    WinLocalSystemSid,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, READ_CONTROL, WRITE_DAC,
@@ -43,6 +44,9 @@ pub struct Protection {
     pub owned_by_user: bool,
     /// Nobody else has any access to it.
     pub user_only: bool,
+    /// Its rules follow those of the folder it is in, so whoever is later let into that folder
+    /// gets into this entry too.
+    pub inherits: bool,
 }
 
 /// Memory the system allocated for this process to free.
@@ -105,9 +109,15 @@ pub fn protection(entry: &File) -> io::Result<Protection> {
         return Err(io::Error::from_raw_os_error(error as i32));
     }
     let _descriptor = Local(descriptor);
+    let (mut control, mut revision) = (0, 0);
+    // SAFETY: the descriptor is valid while `_descriptor` lives.
+    if unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
     let user = user()?;
     // SAFETY: `owner` and `list` are valid while `_descriptor` lives.
-    unsafe { Ok(Protection { owned_by_user: is_trusted(owner, user), user_only: only_trusted(list, user)? }) }
+    let (owned_by_user, user_only) = unsafe { (is_trusted(owner, user), only_trusted(list, user)?) };
+    Ok(Protection { owned_by_user, user_only, inherits: control & SE_DACL_PROTECTED == 0 })
 }
 
 /// Lets only this user open the entry, and what is created inside it when it is a folder.
@@ -266,7 +276,8 @@ unsafe fn only_trusted(list: *const ACL, user: &User) -> io::Result<bool> {
 mod tests {
     use super::*;
 
-    const PRIVATE: Protection = Protection { owned_by_user: true, user_only: true };
+    /// Private, and cut off from the rules of the folder it is in.
+    const PRIVATE: Protection = Protection { owned_by_user: true, user_only: true, inherits: false };
 
     /// Lets every user of the computer read the entry.
     fn open_to_everyone(path: &Path) {
@@ -302,8 +313,8 @@ mod tests {
         restrict_to_user(&open_entry(&folder).unwrap(), true).unwrap();
         let file = folder.join("plain");
         std::fs::write(&file, b"x").unwrap();
-        for entry in [folder, file] {
-            assert_eq!(protection(&open_entry(&entry).unwrap()).unwrap(), PRIVATE, "{}", entry.display());
-        }
+        assert_eq!(protection(&open_entry(&folder).unwrap()).unwrap(), PRIVATE);
+        // The file follows the private folder.
+        assert_eq!(protection(&open_entry(&file).unwrap()).unwrap(), Protection { inherits: true, ..PRIVATE });
     }
 }

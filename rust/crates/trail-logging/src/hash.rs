@@ -44,6 +44,20 @@ fn read_key(file: &Path) -> io::Result<Key> {
     fs::read(file)?.try_into().map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
 }
 
+#[cfg(windows)]
+fn create_private_file(path: &Path) -> io::Result<fs::File> {
+    trail_windows::create_private_file(path)
+}
+
+#[cfg(not(windows))]
+fn create_private_file(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
 fn read_or_create_key(file: &Path) -> io::Result<Key> {
     if let Ok(existing) = read_key(file) {
         return Ok(existing);
@@ -54,11 +68,7 @@ fn read_or_create_key(file: &Path) -> io::Result<Key> {
     let draft =
         folder.join(format!(".{name}.{}", uuid::Uuid::from_bytes(fresh_key()?[..16].try_into().unwrap_or_default())));
     let fresh = fresh_key()?;
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(&draft)?.write_all(&fresh)?;
+    create_private_file(&draft)?.write_all(&fresh)?;
     // A hard link never replaces: exactly one process creates the key.
     let linked = fs::hard_link(&draft, file);
     if let Err(error) = fs::remove_file(&draft) {
