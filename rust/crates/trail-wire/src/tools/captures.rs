@@ -67,10 +67,10 @@ pub fn capture_export_options(request: &api::CaptureExportRequest) -> TrailResul
         options.captions = captions;
     }
     if let Some(pauses) = request.pauses {
-        options.pauses = match pauses {
+        options.pauses = Some(match pauses {
             api::CapturePauses::Skip => StillStretchHandling::Skip,
             api::CapturePauses::Keep => StillStretchHandling::Keep,
-        };
+        });
     }
     Ok(options)
 }

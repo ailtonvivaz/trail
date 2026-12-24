@@ -402,8 +402,9 @@ pub struct DaemonCaptureExportOptions {
     pub codec: Option<DaemonVideoCodec>,
     /// A video's screen reader speech, drawn on the picture and as a subtitle track.
     pub captions: bool,
-    /// What a video's still stretches become (`StillStretches`).
-    pub pauses: StillStretchHandling,
+    /// What a video's still stretches become (`StillStretches`). `None`: skipped, when they can be
+    /// found.
+    pub pauses: Option<StillStretchHandling>,
 }
 
 impl Default for DaemonCaptureExportOptions {
@@ -416,7 +417,7 @@ impl Default for DaemonCaptureExportOptions {
             touch_color: DaemonCaptureColor { red: 0.0, green: 0.48, blue: 1.0 },
             codec: None,
             captions: true,
-            pauses: StillStretchHandling::Skip,
+            pauses: None,
         }
     }
 }

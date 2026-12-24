@@ -659,9 +659,17 @@ impl Captures {
     ) -> TrailResult<DaemonCaptureExport> {
         let manifest = &status.manifest;
         let time_map = match &manifest.video {
-            Some(video) if options.pauses != StillStretchHandling::Keep => {
+            Some(video) if options.pauses != Some(StillStretchHandling::Keep) => {
                 let stretches = self.still_stretches(status).await;
-                DaemonStillStretches::time_map(video, stretches.as_deref(), options.pauses)
+                if stretches.is_none() && options.pauses.is_some() {
+                    return Err(TrailError::new(
+                        TrailErrorCode::CapabilityUnavailable,
+                        "This computer cannot read this video's pictures, so it does not know where its pauses are. \
+                         Export it with pauses keep.",
+                    ));
+                }
+                let handling = options.pauses.unwrap_or(StillStretchHandling::Skip);
+                DaemonStillStretches::time_map(video, stretches.as_deref(), handling)
             }
             _ => None,
         };

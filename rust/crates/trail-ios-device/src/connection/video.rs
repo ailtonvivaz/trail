@@ -97,6 +97,8 @@ impl ScreenVideoConnection for IosDeviceSessionConnection {
             Some(display) if !frames_are_upright => display.content_rotation,
             _ => 0,
         });
+        // The phone sends pictures all the time, of a screen that stands still too.
+        start.pictures_are_changes = false;
         start.on_detach = Some(detach);
         let recorder = EncodedScreenVideoRecorder::start(start).await?;
         if let Some(sound) = recorder.sound() {

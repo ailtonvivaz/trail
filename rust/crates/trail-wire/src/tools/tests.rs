@@ -411,8 +411,9 @@ fn an_export_keeps_captions_and_skips_pauses_unless_asked_otherwise() {
 
     assert!(options(None, None).captions);
     assert!(!options(Some(false), None).captions);
-    assert_eq!(options(None, None).pauses, StillStretchHandling::Skip);
-    assert_eq!(options(None, Some(api::CapturePauses::Keep)).pauses, StillStretchHandling::Keep);
+    assert_eq!(options(None, None).pauses, None);
+    assert_eq!(options(None, Some(api::CapturePauses::Skip)).pauses, Some(StillStretchHandling::Skip));
+    assert_eq!(options(None, Some(api::CapturePauses::Keep)).pauses, Some(StillStretchHandling::Keep));
 }
 
 #[test]

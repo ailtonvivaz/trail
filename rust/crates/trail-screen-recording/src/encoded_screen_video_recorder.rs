@@ -49,6 +49,7 @@ pub struct EncodedScreenVideoContinuation {
     sound: Option<Arc<dyn ScreenVideoSoundTrack>>,
     /// Told of every picture that changes, across the recorders that go on with the video.
     stillness: Arc<ScreenVideoStillness>,
+    pictures_are_changes: bool,
     recorded: Mutex<Recorded>,
     finished: OnceCell<ScreenVideoMedia>,
 }
@@ -74,7 +75,9 @@ impl ScreenVideoContinuation for EncodedScreenVideoContinuation {
                 };
                 self.timeline.close();
                 ScreenVideoMedia {
-                    still_stretches: Some(self.stillness.stretches(recorded.end_nanoseconds, &sound)),
+                    still_stretches: self
+                        .pictures_are_changes
+                        .then(|| self.stillness.stretches(recorded.end_nanoseconds, &sound)),
                     segments: recorded.segments,
                     duration_nanoseconds: recorded.end_nanoseconds,
                     sound,
@@ -392,6 +395,10 @@ pub struct EncodedScreenVideoStart {
     /// The geometry's own signal; without one, chunk geometry changes drive the timeline.
     pub geometry_updates: Option<EventStream<ScreenGeometry>>,
     pub upright_quarter_turns: ScreenVideoUprightTurns,
+    /// Whether the device sends a picture only when its screen changes. `false` for one that sends
+    /// them all the time: where its screen stood still is then unknown here, and is read from the
+    /// files.
+    pub pictures_are_changes: bool,
     /// Runs once when the recording ends, or fails to start, after the subscription is cancelled.
     pub on_detach: Option<ScreenVideoDetach>,
     /// Whether the recording is held open when its Session or stream ends.
@@ -415,6 +422,7 @@ impl EncodedScreenVideoStart {
             initial_geometry: None,
             geometry_updates: None,
             upright_quarter_turns: Arc::new(|_| 0),
+            pictures_are_changes: true,
             on_detach: None,
             continuable: false,
             startup_timeout: EncodedScreenVideoRecorder::DEFAULT_STARTUP_TIMEOUT,
@@ -473,6 +481,14 @@ pub struct EncodedScreenVideoRecorder {
     start_nanoseconds: u64,
 }
 
+/// What a recorder knows of the pictures it writes.
+struct Pictures {
+    upright_quarter_turns: ScreenVideoUprightTurns,
+    /// `false` when the geometry comes from its own signal instead of the chunks.
+    carry_geometry: bool,
+    are_changes: bool,
+}
+
 impl EncodedScreenVideoRecorder {
     pub const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
     pub const PANEL_NAME: &'static str = "panel-0";
@@ -486,6 +502,7 @@ impl EncodedScreenVideoRecorder {
             initial_geometry,
             geometry_updates,
             upright_quarter_turns,
+            pictures_are_changes,
             on_detach,
             continuable,
             startup_timeout,
@@ -493,9 +510,12 @@ impl EncodedScreenVideoRecorder {
         let starting = Starting { subscription: subscription.clone(), on_detach, armed: true };
         let opened = async {
             let sync_point = initial_sync_point(subscription.as_ref(), &clock, startup_timeout).await?;
-            let turns = upright_quarter_turns;
-            let tracks_chunk_geometry = geometry_updates.is_none();
-            Self::open(request, sync_point, &clock, sounds.as_ref(), initial_geometry, turns, tracks_chunk_geometry)
+            let pictures = Pictures {
+                upright_quarter_turns,
+                carry_geometry: geometry_updates.is_none(),
+                are_changes: pictures_are_changes,
+            };
+            Self::open(request, sync_point, &clock, sounds.as_ref(), initial_geometry, pictures)
         }
         .await;
         let (video, writer, start_nanoseconds) = match opened {
@@ -540,8 +560,7 @@ impl EncodedScreenVideoRecorder {
         clock: &SharedClock,
         sounds: &dyn ScreenVideoSoundFiles,
         initial_geometry: Option<ScreenGeometry>,
-        upright_quarter_turns: ScreenVideoUprightTurns,
-        tracks_chunk_geometry: bool,
+        pictures: Pictures,
     ) -> TrailResult<(Arc<EncodedScreenVideoContinuation>, Writer, u64)> {
         let continues = request.continuing.is_some();
         let video = match request.continuing {
@@ -564,6 +583,7 @@ impl EncodedScreenVideoRecorder {
                     timeline,
                     sound,
                     stillness,
+                    pictures_are_changes: pictures.are_changes,
                     recorded: Mutex::default(),
                     finished: OnceCell::new(),
                 })
@@ -577,8 +597,8 @@ impl EncodedScreenVideoRecorder {
             recorded: locked(&video.recorded).clone(),
             closed: Vec::new(),
             pending_configuration: None,
-            tracks_chunk_geometry,
-            upright_quarter_turns,
+            tracks_chunk_geometry: pictures.carry_geometry,
+            upright_quarter_turns: pictures.upright_quarter_turns,
             last_geometry: None,
             finished: false,
         };

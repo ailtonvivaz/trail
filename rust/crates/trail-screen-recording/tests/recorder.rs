@@ -84,6 +84,7 @@ async fn starts_at_the_first_paired_sync_point_and_writes_one_segment() {
     assert_eq!((segment.codec.as_str(), segment.frames, segment.start_nanoseconds), ("h264", 8, 0));
     assert_eq!(media.duration_nanoseconds, time(8) - BASE);
     assert_eq!(media.sound, ScreenVideoSound::Off);
+    assert_eq!(media.still_stretches, Some(Vec::new()));
     assert!(stream.cancel_count() >= 1);
     assert_eq!(ending(&recorder).await, None);
 
@@ -102,6 +103,25 @@ async fn starts_at_the_first_paired_sync_point_and_writes_one_segment() {
     let geometries: Vec<_> = events.iter().filter(|e| e.kind == ScreenVideoEventKind::Geometry).collect();
     assert_eq!(geometries.len(), 1);
     assert_eq!((geometries[0].t, geometries[0].upright_quarter_turns), (0, Some(0)));
+}
+
+/// A device that sends pictures all the time sends a still screen too, and nobody compared them.
+#[tokio::test]
+async fn pictures_that_are_not_changes_leave_the_still_stretches_unknown() {
+    let directory = tempfile::tempdir().unwrap();
+    let (stream, clock) = (FakeSubscription::new(), Arc::new(FakeRuntimeClock::new(BASE)));
+    stream.push_stream(8, 1, BASE);
+    let request = ScreenVideoRequest::new(directory.path(), false);
+    let mut start = EncodedScreenVideoStart::new(request, stream.clone(), clock.clone());
+    start.pictures_are_changes = false;
+
+    let recorder = EncodedScreenVideoRecorder::start(start).await.unwrap();
+    stream.wait_until_idle().await;
+    clock.advance_to(time(8));
+
+    let media = recorder.stop().await;
+    assert_eq!(media.segments[0].frames, 8);
+    assert_eq!(media.still_stretches, None);
 }
 
 #[tokio::test]
