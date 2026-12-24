@@ -4,7 +4,10 @@
 use std::time::SystemTime;
 
 use async_trait::async_trait;
-use trail_android::{AndroidRunnerMicrophone, AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState};
+use trail_android::{
+    AndroidRunnerMicrophone, AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState, AndroidRunnerSpeech,
+    AndroidRunnerSpeechRequest,
+};
 use trail_base::{EventStream, TrailResult};
 use trail_logging::LogValue;
 use trail_runtime::NormalizedPoint;
@@ -306,6 +309,27 @@ impl AndroidRunnerMicrophone for AndroidRunnerConnection {
                 &inner.runner_instance_id,
                 message_type::MICROPHONE_AUDIO_RESULT,
             )
+        })
+        .await
+    }
+
+    async fn start_speech(&self, speech: &AndroidRunnerSpeechRequest) -> TrailResult<i64> {
+        let speech = speech.clone();
+        self.require_open()?;
+        self.perform_exchange("android-runner-speech-start", false, move |inner, request_id| async move {
+            let body = Protocol::speech_start_body(&request_id, &speech)?;
+            let response = inner.round_trip(&body, Protocol::MAXIMUM_CONTROL_FRAME_SIZE).await?;
+            Protocol::speech_started(&response, &request_id, &inner.runner_instance_id)
+        })
+        .await
+    }
+
+    async fn read_speech(&self, id: i64) -> TrailResult<AndroidRunnerSpeech> {
+        self.require_open()?;
+        self.perform_exchange("android-runner-speech-read", false, move |inner, request_id| async move {
+            let body = Protocol::speech_read_body(&request_id, id)?;
+            let response = inner.round_trip(&body, Protocol::MAXIMUM_TOOL_FRAME_SIZE).await?;
+            Protocol::speech(&response, &request_id, &inner.runner_instance_id)
         })
         .await
     }

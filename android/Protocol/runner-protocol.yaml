@@ -468,6 +468,31 @@ messages:
     validation:
       - unsolicited; the app started or stopped recording while the Runner is its microphone; the host reads runner.microphone.state
       - never sent before runner.microphone.subscribe
+  - type: runner.speech.start
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.text]
+    validation:
+      - payload is strict; voice (the name of an installed voice) and language (BCP 47) are optional, and voice wins
+      - text is at most 16384 UTF-8 bytes; voice and language at most 255 each
+      - the device's own voice speaks into a file, which plays nothing; a later start replaces it
+  - type: runner.speech.started
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.id]
+    validation:
+      - answered at once; the speech goes on by itself, so other requests are not held
+  - type: runner.speech.read
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.id]
+    validation:
+      - payload is strict and contains no other fields
+  - type: runner.speech.read-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.state]
+    responseLimitBytes: 8388608
+    validation:
+      - state is pending, done or failed; a finished speech is answered once
+      - wavBase64 (only when done) is a WAV file of at most 6000000 bytes
+      - reason (only when failed) is no_voice, voice_unavailable, language_unavailable, speech_failed or replaced
   - type: runner.screen-reader.events # 1.17
     direction: adapter-to-runner
     requiredFields: [requestID]

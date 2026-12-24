@@ -229,6 +229,38 @@ pub(crate) struct AndroidRunnerMicrophoneAudioResultPayload {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct AndroidRunnerSpeechStartPayload {
+    pub(crate) text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) voice: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) language: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct AndroidRunnerSpeechStartedPayload {
+    #[serde(rename = "runnerInstanceID")]
+    pub(crate) runner_instance_id: String,
+    pub(crate) id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct AndroidRunnerSpeechReadPayload {
+    pub(crate) id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct AndroidRunnerSpeechStatePayload {
+    #[serde(rename = "runnerInstanceID")]
+    pub(crate) runner_instance_id: String,
+    pub(crate) state: String,
+    #[serde(rename = "wavBase64", skip_serializing_if = "Option::is_none")]
+    pub(crate) wav_base64: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct AndroidRunnerMicrophoneStatePayload {
     #[serde(rename = "runnerInstanceID")]
     pub(crate) runner_instance_id: String,

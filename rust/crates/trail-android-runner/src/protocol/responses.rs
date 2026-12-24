@@ -5,7 +5,9 @@ use base64::engine::general_purpose::STANDARD;
 use serde::de::DeserializeOwned;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use serde::{Deserialize, de::IntoDeserializer};
-use trail_android::{AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState};
+use trail_android::{
+    AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState, AndroidRunnerSpeech, AndroidRunnerSpeechFailure,
+};
 use trail_base::{TrailError, TrailErrorCode};
 use trail_runtime::{
     DevicePhysicalOrientation, ElementTarget, ElementTargetSelectors, InputActionKind, InputResolution,
@@ -465,6 +467,51 @@ impl AndroidRunnerPrivateProtocol {
             |payload: &AndroidRunnerMicrophoneAudioResultPayload| &payload.runner_instance_id,
         )?;
         Ok(payload.accepted)
+    }
+
+    pub(crate) fn speech_started(body: &[u8], request_id: &str, runner_instance_id: &str) -> RunnerResult<i64> {
+        let payload: AndroidRunnerSpeechStartedPayload = Self::response(
+            body,
+            message_type::SPEECH_STARTED,
+            request_id,
+            runner_instance_id,
+            Self::MAXIMUM_CONTROL_FRAME_SIZE,
+            |payload: &AndroidRunnerSpeechStartedPayload| &payload.runner_instance_id,
+        )?;
+        Ok(payload.id)
+    }
+
+    pub(crate) fn speech(body: &[u8], request_id: &str, runner_instance_id: &str) -> RunnerResult<AndroidRunnerSpeech> {
+        let payload: AndroidRunnerSpeechStatePayload = Self::response(
+            body,
+            message_type::SPEECH_READ_RESULT,
+            request_id,
+            runner_instance_id,
+            Self::MAXIMUM_TOOL_FRAME_SIZE,
+            |payload: &AndroidRunnerSpeechStatePayload| &payload.runner_instance_id,
+        )?;
+        match (payload.state.as_str(), payload.wav_base64, payload.reason.as_deref()) {
+            ("pending", None, None) => Ok(AndroidRunnerSpeech::Pending),
+            ("done", Some(audio), None) => {
+                let wav = STANDARD.decode(audio).map_err(|_| mismatch("speech.wavBase64"))?;
+                if wav.is_empty() || wav.len() > Self::MAXIMUM_SPEECH_WAV_BYTES {
+                    return Err(mismatch("speech.wavBase64"));
+                }
+                Ok(AndroidRunnerSpeech::Done(wav))
+            }
+            ("failed", None, Some(reason)) => {
+                let failure = match reason {
+                    "no_voice" => AndroidRunnerSpeechFailure::NoVoice,
+                    "voice_unavailable" => AndroidRunnerSpeechFailure::VoiceUnavailable,
+                    "language_unavailable" => AndroidRunnerSpeechFailure::LanguageUnavailable,
+                    "speech_failed" => AndroidRunnerSpeechFailure::SpeechFailed,
+                    "replaced" => AndroidRunnerSpeechFailure::Replaced,
+                    _ => return Err(mismatch("speech.reason")),
+                };
+                Ok(AndroidRunnerSpeech::Failed(failure))
+            }
+            _ => Err(mismatch("speech.state")),
+        }
     }
 
     pub(crate) fn microphone_state(

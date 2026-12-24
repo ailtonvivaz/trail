@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
-use trail_android::{AndroidMicrophoneChannel, AndroidMicrophoneConnection};
+use trail_android::{AndroidMicrophoneChannel, AndroidMicrophoneConnection, AndroidRunnerSpeechRequest};
 use trail_base::{
     DeviceId, DeviceNamespace, EventStream, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult,
 };
@@ -30,9 +30,14 @@ static LOG: Logger = Logger::new(Area::Android, "microphone");
 /// Renders a file or speech selection to headerless mono signed 16-bit PCM at 48 kHz.
 #[async_trait]
 pub trait MicrophoneRenderer: Send + Sync {
-    /// The sources this computer can render.
-    fn sources(&self) -> &'static [&'static str] {
-        &["file", "speech"]
+    /// True when this computer has no voices, so the device's own speaks and `spoken` prepares it.
+    fn device_speaks(&self) -> bool {
+        false
+    }
+
+    /// `wav`, a file's bytes the device's voice spoke, as `render` answers.
+    async fn spoken(&self, _wav: Vec<u8>) -> TrailResult<Vec<u8>> {
+        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "The device's voice is not used on this computer."))
     }
 
     async fn render(&self, selection: &MicrophoneSelection) -> TrailResult<Vec<u8>>;
@@ -111,17 +116,41 @@ impl AndroidEmulatorMicrophoneProvider {
             // The only place that may ask for the Mac's microphone: an explicit choice of it.
             host.request_access().await?;
         }
-        let pcm = match &self.renderer {
-            Some(renderer) if selection.source != "silence" && !is_host => renderer.render(selection).await?,
-            _ => Vec::new(),
+        let prepared = |pcm: &[u8]| {
+            if cancelled.is_cancelled() {
+                return Err(cancellation());
+            }
+            if !pcm.is_empty() {
+                on_event(Event::Prepared { duration: (pcm.len() / 2) as f64 / 48_000.0 });
+            }
+            Ok(())
         };
-        if cancelled.is_cancelled() {
-            return Err(TrailError::new(TrailErrorCode::Cancelled, "The microphone change was cancelled."));
-        }
-        if !pcm.is_empty() {
-            on_event(Event::Prepared { duration: (pcm.len() / 2) as f64 / 48_000.0 });
-        }
-        let channel = open.await?;
+        let renderer = self.renderer.as_ref().filter(|_| selection.source != "silence" && !is_host);
+        let (channel, pcm) = match renderer {
+            Some(renderer) if selection.source == "speech" && renderer.device_speaks() => {
+                let channel = open.await?;
+                let speech = AndroidRunnerSpeechRequest {
+                    text: selection.text.clone().unwrap_or_default(),
+                    voice: selection.voice.clone(),
+                    language: selection.language.clone(),
+                };
+                let wav = tokio::select! {
+                    wav = channel.speak(&speech) => wav?,
+                    () = cancelled.cancelled() => return Err(cancellation()),
+                };
+                let pcm = renderer.spoken(wav).await?;
+                prepared(&pcm)?;
+                (channel, pcm)
+            }
+            _ => {
+                let pcm = match renderer {
+                    Some(renderer) => renderer.render(selection).await?,
+                    None => Vec::new(),
+                };
+                prepared(&pcm)?;
+                (open.await?, pcm)
+            }
+        };
         // Silence plays nothing and reports nothing; the others listen before the set, so a
         // recording that starts right after it is not missed.
         let changes = if selection.source == "silence" { None } else { Some(channel.changes().await?) };
@@ -304,6 +333,10 @@ impl Inner {
     }
 }
 
+fn cancellation() -> TrailError {
+    TrailError::new(TrailErrorCode::Cancelled, "The microphone change was cancelled.")
+}
+
 fn choose_installed_app() -> TrailError {
     TrailError::new(TrailErrorCode::InvalidArgument, "Choose an installed app.").detail("field", "applicationId")
 }
@@ -331,8 +364,8 @@ impl MicrophoneProvider for AndroidEmulatorMicrophoneProvider {
         if self.host.is_some() {
             sources.push("host");
         }
-        if let Some(renderer) = &self.renderer {
-            sources.extend(renderer.sources());
+        if self.renderer.is_some() {
+            sources.extend(["file", "speech"]);
         }
         sources.push("silence");
         sources.into_iter().map(str::to_owned).collect()

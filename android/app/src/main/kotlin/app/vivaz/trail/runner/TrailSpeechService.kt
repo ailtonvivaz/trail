@@ -1,6 +1,5 @@
 package app.vivaz.trail.runner
 
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.os.Bundle
@@ -49,14 +48,7 @@ class TrailSpeechService : TextToSpeechService() {
 
   override fun onCreate() {
     super.onCreate()
-    val engine = FORWARD_ENGINES.firstOrNull { engine ->
-      try {
-        packageManager.getPackageInfo(engine, 0)
-        true
-      } catch (_: PackageManager.NameNotFoundException) {
-        false
-      }
-    }
+    val engine = DeviceVoice.engine(packageManager)
     if (engine != null) {
       voice = TextToSpeech(this, { status -> voiceReady = status == TextToSpeech.SUCCESS }, engine).also {
         it.setOnUtteranceProgressListener(progress)
@@ -166,6 +158,5 @@ class TrailSpeechService : TextToSpeechService() {
       .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
       .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
       .build()
-    val FORWARD_ENGINES = listOf("com.samsung.SMT", "com.google.android.tts", "com.svox.pico")
   }
 }
