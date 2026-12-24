@@ -9,6 +9,7 @@ use crate::perception::PerceptionSnapshot;
 use crate::synchronization::{
     ElementCoverage, ElementSighting, ElementSightingSelection, ElementWaitElement, ElementWaitEvaluator,
 };
+use crate::text::has_text;
 
 /// A narrow platform capability for the element wait. The element itself is read on Perception
 /// with the tap's resolver; this only answers the platform hit-test the tap also asks. A
@@ -49,6 +50,11 @@ impl ElementSighting {
             Selection::Found { position, candidate_count, matched_by } => {
                 let coverage = ElementQueryResolver::tree_coverage(position, snapshot);
                 let element = &snapshot.elements[coverage.target];
+                // The touch is the hit area's; the words are those of the element the query names. A
+                // Compose card draws a button with no text over its text.
+                let queried = &snapshot.elements[position];
+                let has_words = [&queried.label, &queried.title, &queried.value].iter().any(|t| has_text(t.as_deref()));
+                let words = if has_words { queried } else { element };
                 let frame = element.frame_in_screen_points;
                 let visible = ElementWaitEvaluator::meets_viewport(&frame, viewport);
                 let grounding = ElementQueryResolver::grounding(
@@ -60,9 +66,9 @@ impl ElementSighting {
                 let selection = ElementSightingSelection::Found {
                     element: Box::new(ElementWaitElement {
                         accessibility_identifier: element.accessibility_identifier.clone(),
-                        label: element.label.clone(),
-                        title: element.title.clone(),
-                        value: element.value.clone(),
+                        label: words.label.clone(),
+                        title: words.title.clone(),
+                        value: words.value.clone(),
                         role: Some(element.role),
                         frame_in_screen_points: Some(frame),
                         enabled: Some(element.enabled),

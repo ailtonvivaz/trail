@@ -105,6 +105,13 @@ fn refused(query: &ElementQuery, snapshot: &PerceptionSnapshot) -> TrailError {
     resolve(query, snapshot).unwrap_err()
 }
 
+/// `hasText` is satisfied by the element the query names.
+fn assert_shows(query: &ElementQuery, text: &str, snapshot: &PerceptionSnapshot) {
+    let condition = ElementWaitCondition::new(query.clone(), ElementWaitUntil::HasText, Some(text.to_owned())).unwrap();
+    let verdict = ElementWaitEvaluator::evaluate(&ElementSighting::perception(query, snapshot), &condition, None);
+    assert_eq!((verdict.state, verdict.satisfied), (ElementWaitState::Present, true));
+}
+
 fn reason(error: &TrailError) -> Option<&str> {
     error.detail_value("reason")
 }
@@ -491,6 +498,7 @@ fn a_cards_own_surface_over_its_text_takes_the_tap_and_an_outside_cover_refuses(
     let found = resolved(&by_value("Form and focus"), &card);
     assert_eq!(found.element.element_id, "node-3");
     assert_eq!(found.element.role, Button);
+    assert_shows(&by_value("Form and focus"), "Form and focus", &card);
 
     // The same text under a tab bar laid over the screen from another subtree is refused.
     let tab_bar = snapshot(&[
@@ -517,6 +525,7 @@ fn a_nameless_wrapper_is_tapped_through_the_named_control_drawn_over_it() {
     let select = snapshot(&[wrapper(), control().id("form.date"), control().id("input-select.content").label("Date")]);
     let found = resolved(&by_id("form.date"), &select);
     assert_eq!(found.element.accessibility_identifier.as_deref(), Some("input-select.content"));
+    assert_shows(&by_id("form.date"), "Date", &select);
     // A named control under another one is still never retargeted.
     let named = snapshot(&[wrapper(), control().id("form.date").label("Date"), control().id("other").label("Other")]);
     refused(&by_id("form.date"), &named);
