@@ -76,13 +76,15 @@ impl IosDeviceApplicationProcessLookup {
     }
 
     /// The pid of the process of `bundle_identifier`, or `None` when the app is not installed or not
-    /// running.
+    /// running. The Home Screen's is known by its executable: the phone lists it neither among the
+    /// installed apps nor as an application.
     pub async fn process_id(&self, bundle_identifier: &str) -> Result<Option<u32>, IosDeviceServiceFailure> {
         if let Some(pid) = self.lock().known.get(bundle_identifier) {
             return Ok(Some(*pid));
         }
+        let is_home = bundle_identifier == Self::SPRING_BOARD;
         let mut path = self.path_of(bundle_identifier);
-        if path.is_none() {
+        if path.is_none() && !is_home {
             let started = Instant::now();
             let installed = self.services.installed_apps(false).await?;
             LOG.debug(
@@ -92,7 +94,9 @@ impl IosDeviceApplicationProcessLookup {
             self.lock().installed = Some(installed);
             path = self.path_of(bundle_identifier);
         }
-        let Some(path) = path else { return Ok(None) };
+        if path.is_none() && !is_home {
+            return Ok(None);
+        }
         let started = Instant::now();
         let processes = self.services.foreground_processes().await?;
         LOG.debug(
@@ -103,10 +107,14 @@ impl IosDeviceApplicationProcessLookup {
             ],
         );
         self.keep(&processes);
-        let Some(process) = processes
-            .iter()
-            .find(|process| process.is_application && (self.in_bundle)(Some(&process.real_app_name), &path))
-        else {
+        let belongs = |process: &&IosDeviceForegroundProcess| match &path {
+            Some(path) => process.is_application && (self.in_bundle)(Some(&process.real_app_name), path),
+            None => {
+                IosDeviceForeignAccessibilitySurface::drawn_by(process)
+                    == Some(IosDeviceForeignAccessibilitySurface::SpringBoard)
+            }
+        };
+        let Some(process) = processes.iter().find(belongs) else {
             LOG.debug("remote AX lookup found no running process for the application", &[]);
             return Ok(None);
         };

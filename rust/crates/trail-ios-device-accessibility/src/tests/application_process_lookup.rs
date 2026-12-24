@@ -9,6 +9,23 @@ use crate::testing::FakeDeviceServices;
 use crate::{IosDeviceApplicationProcessLookup, IosDeviceForeignAccessibilitySurface};
 
 #[tokio::test]
+async fn the_home_screen_is_found_by_its_executable_and_an_app_that_is_not_installed_is_not() {
+    let services = Arc::new(FakeDeviceServices::default());
+    services.script.lock().unwrap().foreground = vec![
+        IosDeviceForegroundProcess { is_application: false, ..IosDeviceForegroundProcess::new(12) },
+        IosDeviceForegroundProcess {
+            real_app_name: "/System/Library/CoreServices/SpringBoard.app/SpringBoard".to_owned(),
+            is_application: false,
+            ..IosDeviceForegroundProcess::new(34)
+        },
+    ];
+    let lookup = IosDeviceApplicationProcessLookup::new(services, Arc::new(|_, _| true));
+
+    assert_eq!(lookup.process_id(IosDeviceApplicationProcessLookup::SPRING_BOARD).await.unwrap(), Some(34));
+    assert_eq!(lookup.process_id("com.example.app").await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn what_a_process_draws_is_read_once() {
     let services = Arc::new(FakeDeviceServices::default());
     services.script.lock().unwrap().foreground = vec![
