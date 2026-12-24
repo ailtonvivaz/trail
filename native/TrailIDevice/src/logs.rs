@@ -428,7 +428,7 @@ pub unsafe extern "C" fn trail_idevice_generation_log_archive_write(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::atomic::AtomicUsize;
 
     use idevice::Idevice;
@@ -495,8 +495,11 @@ mod tests {
         assert!(parse_pid(0x1_0000_0000).is_err());
     }
 
-    /// What the device is asked when a stream opens.
-    async fn request_of_a_stream(debug_lines: bool) -> plist::Dictionary {
+    /// What the device is asked when `start` opens a stream.
+    pub(crate) async fn relay_request<F>(start: impl FnOnce(OsTraceRelayClient) -> F) -> plist::Dictionary
+    where
+        F: Future<Output = Result<OsTraceRelayReceiver, IdeviceError>>,
+    {
         let (near, mut device) = tokio::io::duplex(4096);
         let client = OsTraceRelayClient { idevice: Idevice::new(Box::new(near), "test") };
         let answered = async {
@@ -510,7 +513,7 @@ mod tests {
             device.write_all(&answer).await.unwrap();
             plist::from_bytes::<plist::Dictionary>(&request).unwrap()
         };
-        let (receiver, request) = tokio::join!(client.start_trace_with(Some(412), debug_lines), answered);
+        let (receiver, request) = tokio::join!(start(client), answered);
         receiver.unwrap();
         request
     }
@@ -518,7 +521,7 @@ mod tests {
     /// With signposts on, the followed app is several times slower, and none comes out as a line.
     #[tokio::test]
     async fn the_stream_asks_the_device_for_log_lines_and_never_for_signposts() {
-        let request = request_of_a_stream(true).await;
+        let request = relay_request(|client| client.start_trace_with(Some(412), true)).await;
         assert_eq!(request["Pid"].as_signed_integer(), Some(412));
         let kinds = request["MessageFilter"].as_signed_integer().unwrap();
         assert_eq!((kinds & 0x4, kinds & 0x8), (0x4, 0));
@@ -526,7 +529,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_stream_without_debug_lines_asks_for_everything_else() {
-        let flags = async |debug| request_of_a_stream(debug).await["StreamFlags"].as_signed_integer().unwrap();
+        let flags = async |debug| {
+            let request = relay_request(|client| client.start_trace_with(Some(412), debug)).await;
+            request["StreamFlags"].as_signed_integer().unwrap()
+        };
         assert_eq!((flags(true).await, flags(false).await), (0x3C, 0x1C));
     }
 

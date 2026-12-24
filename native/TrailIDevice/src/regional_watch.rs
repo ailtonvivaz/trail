@@ -5,18 +5,19 @@
 //! notification proxy stayed silent for `environment-locale-region-*`, `com.apple.language.changed` and
 //! `com.apple.system.timezone` while `Locale` changed), but the processes that react log it. A time zone changed
 //! from outside Trail is the unproven one: `timed` logs the zone of each source, and only Trail's own writes were seen.
-//! The filter runs on the generation thread, never in Swift: the relay carries ~500 lines/s and only a handful of
-//! them matter.
+//! The filter runs on the generation thread, never in Swift: of the hundreds of lines a second the relay can carry, only
+//! a handful matter.
 //!
-//! The markers are the system's own log lines (one per setting) and belong to iOS 27.x; a build that stops printing
-//! them is covered by the reads that follow every change made through Trail and by the one a subscription makes.
+//! The markers are the system's own log lines (one per setting) and belong to iOS 27.x; a build that does not print
+//! them, or prints them as debug lines, is covered by the reads that follow every change made through Trail and by the
+//! ones a subscription makes, when it starts and every 30 s.
 
 use std::ffi::{c_char, c_void};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use idevice::IdeviceError;
-use idevice::services::os_trace_relay::{OsTraceLog, OsTraceRelayReceiver};
+use idevice::services::os_trace_relay::{OsTraceLog, OsTraceRelayClient, OsTraceRelayReceiver};
 use serde_json::json;
 use tokio::task::JoinHandle;
 
@@ -54,6 +55,12 @@ fn classify_line(process: &str, category: &str, message: &str) -> Option<&'stati
 /// The process name: the last component of the executable path.
 fn process_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
+}
+
+/// Asks for the lines of every process but the debug ones. With them the device's log service falls behind the whole
+/// device: after a watch of 3 s, everything else it is asked took 5 to 20 times longer for some 45 s (iOS 27.3).
+pub(crate) async fn start(client: OsTraceRelayClient) -> Result<OsTraceRelayReceiver, IdeviceError> {
+    client.start_trace_with(None, false).await
 }
 
 async fn run(mut receiver: OsTraceRelayReceiver, sink: ChannelSink, shared: Arc<ChannelShared>) {
@@ -142,6 +149,13 @@ mod tests {
         assert_eq!(classify_line("chronod", "environment", "Locale for existing descriptor for x"), None);
         assert_eq!(classify_line("SpringBoard", "", "Language changed! while locked? YES"), None);
         assert_eq!(classify_line("timed", "tmls", "syncTimeZone: America/Sao_Paulo"), None);
+    }
+
+    #[tokio::test]
+    async fn the_whole_device_is_listened_to_without_debug_lines() {
+        let request = crate::logs::tests::relay_request(start).await;
+        assert_eq!(request["Pid"].as_signed_integer(), Some(-1));
+        assert_eq!(request["StreamFlags"].as_signed_integer(), Some(0x1C));
     }
 
     #[test]

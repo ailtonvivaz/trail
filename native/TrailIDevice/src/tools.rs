@@ -942,7 +942,7 @@ impl ToolsContext {
         shared: Arc<ChannelShared>,
     ) -> Result<JoinHandle<()>, Failure> {
         let client = self.os_trace_client().await?;
-        let receiver = match tokio::time::timeout(CALL_TIMEOUT, client.start_trace(None)).await {
+        let receiver = match tokio::time::timeout(CALL_TIMEOUT, crate::regional_watch::start(client)).await {
             Ok(Ok(receiver)) => receiver,
             Ok(Err(error)) => {
                 self.events.issue(format!("starting the regional watch failed: {error}"));
