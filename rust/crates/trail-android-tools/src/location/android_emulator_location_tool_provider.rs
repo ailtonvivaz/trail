@@ -12,8 +12,9 @@ use crate::emulator::{AndroidCameraEmulatorTarget, AndroidEmulatorToolsProvider}
 
 static LOG: Logger = Logger::new(Area::Android, "location");
 
-/// The longest a first location waits for the guest. The location is set either way.
-const FIRST_FIX_LIMIT: Duration = Duration::from_secs(10);
+/// The longest a first location waits for the guest: as long as Android may answer an app with the
+/// fix it had before. The wait ends as soon as the guest signals, and the location is set either way.
+const FIRST_FIX_LIMIT: Duration = Duration::from_secs(30);
 
 /// How long the guest has to signal before the point moves by [`NUDGE_DEGREES`]. The Emulator
 /// feeds the guest once a second.

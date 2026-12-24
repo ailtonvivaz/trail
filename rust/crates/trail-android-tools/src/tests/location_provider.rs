@@ -202,7 +202,7 @@ async fn a_silent_guest_ends_the_wait_at_the_asked_location() {
 
     provider.set_location(coordinates, &location_access(&session)).await.unwrap();
 
-    assert!(started.elapsed() < Duration::from_secs(11));
+    assert!(started.elapsed() < Duration::from_secs(31));
     assert_eq!(*control.fix.lock().unwrap(), (-23.55, -46.63));
 }
 
