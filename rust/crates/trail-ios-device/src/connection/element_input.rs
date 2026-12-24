@@ -395,7 +395,8 @@ async fn read_field_path(
         ..element.node
     };
     let nodes = read.into_iter().enumerate().map(in_place).collect();
-    Ok(FieldPath::Edited(IosDeviceAxWalk { nodes, truncation: None, requests }))
+    let foreign_processes = HashSet::new();
+    Ok(FieldPath::Edited(IosDeviceAxWalk { nodes, truncation: None, requests, foreign_processes }))
 }
 
 async fn replace_field_value(

@@ -1,7 +1,7 @@
 //! What is on screen: the application's tree, a system surface or web content drawn over it, and
 //! the poll that tells when it changed.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,6 +26,12 @@ use super::{IosDeviceSessionConnection, LOG, locked};
 const SCREEN_TREE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How far apart, in points, a web page is read: less than a line of small text.
 const WEB_CONTENT_STEP: f64 = 12.0;
+/// The columns a web page is read at beside the first one, as parts of its width, and how far apart
+/// where that one found nothing: less than a button.
+const WEB_CONTENT_COLUMNS: [f64; 3] = [0.2, 0.5, 0.8];
+const WEB_CONTENT_BLANK_STEP: f64 = 36.0;
+/// How many of its points are asked for at a time.
+const WEB_CONTENT_BATCH: usize = 32;
 const WEB_CONTENT_TIME_BUDGET: Duration = Duration::from_millis(1_500);
 
 /// What holds what in the last tree read of an application.
@@ -129,16 +135,20 @@ fn grid(area: &IosDeviceAxFrame) -> Vec<Point> {
         .collect()
 }
 
-/// Where to hit test for something drawn over the application: its middle, its web views, and a
-/// grid over what its own elements leave uncovered.
-fn overlay_probes(walk: &IosDeviceAxWalk, area: &IosDeviceAxFrame, web_frames: &[IosDeviceAxFrame]) -> Vec<(f64, f64)> {
-    let native: Vec<_> = walk
-        .nodes
+/// Where the elements with nothing under them are.
+fn leaf_frames(walk: &IosDeviceAxWalk) -> Vec<IosDeviceAxFrame> {
+    walk.nodes
         .iter()
         .skip(1)
         .filter(|node| node.is_visible && node.is_element && node.child_count == 0)
         .filter_map(|node| node.frame)
-        .collect();
+        .collect()
+}
+
+/// Where to hit test for something drawn over the application: its middle, its web views, and a
+/// grid over what its own elements leave uncovered.
+fn overlay_probes(walk: &IosDeviceAxWalk, area: &IosDeviceAxFrame, web_frames: &[IosDeviceAxFrame]) -> Vec<(f64, f64)> {
+    let native = leaf_frames(walk);
     let mut probes = vec![center(area)];
     probes.extend(web_frames.iter().take(8).map(center));
     probes.extend(grid(area).into_iter().filter(|(x, y)| !native.iter().any(|frame| contains(frame, *x, *y))));
@@ -182,7 +192,6 @@ impl IosDeviceSessionConnection {
 
         let mut result = walk.clone();
         let mut seen: HashSet<AxpTranslationObject> = walk.nodes.iter().map(|node| node.object).collect();
-        let mut surfaces: Option<HashMap<i64, IosDeviceForeignAccessibilitySurface>> = None;
         let probes = overlay_probes(walk, &area, &web_frames);
         let known = |point: &Point| reading.hits.iter().find(|(asked, _)| asked == point);
         let unknown: Vec<_> = probes.iter().copied().filter(|point| known(point).is_none()).collect();
@@ -211,21 +220,14 @@ impl IosDeviceSessionConnection {
                 }
                 continue;
             }
-            let surfaces = match &surfaces {
-                Some(surfaces) => surfaces,
-                None => surfaces.insert(
-                    process_lookup
-                        .foreign_accessibility_surfaces()
-                        .await
-                        .map_err(|failure| self.read_failure(&failure))?,
-                ),
-            };
-            match surfaces.get(&object.pid) {
+            let surface =
+                process_lookup.foreign_surface(object.pid).await.map_err(|failure| self.read_failure(&failure))?;
+            match surface {
                 Some(IosDeviceForeignAccessibilitySurface::WebContent) => {
                     let region = web_frames.iter().find(|frame| contains(frame, x, y)).copied().unwrap_or(area);
                     let initial = &result;
                     let sampled = remote_ax
-                        .with_reader(|reader| sample_web_content(reader, initial.clone(), object, x, region))
+                        .with_reader(|reader| sample_web_content(reader, initial.clone(), object.pid, (x, y), region))
                         .await
                         .map_err(|error| self.accessibility_error(error))?;
                     return Ok(Some((sampled, None)));
@@ -303,8 +305,19 @@ impl IosDeviceSessionConnection {
         let (remote_ax, process_lookup) = self.require_readable_accessibility().await?;
         let pid = i64::from(self.resolve_pid(application_id, &process_lookup).await?);
         let last_root = locked(&self.tree_outline).root(application_id);
-        let application = |reader| walk_application(reader, pid, application_id.to_owned(), last_root, limits, probing);
-        let reading = remote_ax.with_reader(application).await.map_err(|error| self.accessibility_error(error));
+        let read = async || {
+            let allowed = &(&process_lookup.web_content() | &HashSet::from([pid]));
+            let application = |reader| {
+                walk_application(reader, pid, application_id.to_owned(), last_root, limits, probing, allowed.clone())
+            };
+            remote_ax.with_reader(application).await.map_err(|error| self.accessibility_error(error))
+        };
+        let mut reading = read().await;
+        if let Ok(first) = &reading
+            && self.finds_a_web_page(&first.walk, &process_lookup).await?
+        {
+            reading = read().await;
+        }
         match &reading {
             Ok(reading) => *locked(&self.tree_outline) = IosDeviceTreeOutline::new(application_id, &reading.walk),
             // The process the kept pid named is gone: read the list again next time.
@@ -312,6 +325,22 @@ impl IosDeviceSessionConnection {
             Err(_) => {}
         }
         reading
+    }
+
+    /// Whether `walk` left out a web page its application shows: the elements of the page are in the
+    /// application's tree, and belong to a process of their own that nothing in it names.
+    async fn finds_a_web_page(
+        &self,
+        walk: &IosDeviceAxWalk,
+        lookup: &IosDeviceApplicationProcessLookup,
+    ) -> TrailResult<bool> {
+        for pid in &walk.foreign_processes {
+            let surface = lookup.foreign_surface(*pid).await.map_err(|failure| self.read_failure(&failure))?;
+            if surface == Some(IosDeviceForeignAccessibilitySurface::WebContent) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub(super) async fn resolve_pid(
@@ -343,6 +372,7 @@ async fn walk_application(
     last_root: Option<AxpTranslationObject>,
     limits: IosDeviceAxWalkLimits,
     probing: bool,
+    allowed: HashSet<i64>,
 ) -> Result<IosDeviceApplicationReading, IosDeviceAxError> {
     let (root, root_node) = match reader.application_element(pid, last_root).await {
         Err(IosDeviceAxError::Read(IosDeviceAxReadError::NoApplicationObject { .. })) => {
@@ -363,42 +393,58 @@ async fn walk_application(
     };
     let area = root_node.node.frame.filter(|frame| probing && frame.width > 0.0 && frame.height > 0.0);
     let points = area.map_or_else(Vec::new, |area| [vec![center(&area)], grid(&area)].concat());
-    let (walk, hits) = reader.walk_and_hit(root, &HashSet::from([pid]), limits, Some(root_node), &points).await?;
+    let (walk, hits) = reader.walk_and_hit(root, &allowed, limits, Some(root_node), &points).await?;
     Ok(IosDeviceApplicationReading { walk, hits: points.into_iter().zip(hits).collect() })
 }
 
-/// Web content answers no walk: it is read by hit testing down the web view.
+/// An application's tree can leave out what its web page shows, as at the end of a long one: that is
+/// read by hit testing down `region`, from where the page's process answered `at` a point.
 async fn sample_web_content(
     reader: IosDeviceAccessibilityReader,
-    initial: IosDeviceAxWalk,
-    initial_hit: AxpTranslationObject,
-    x: f64,
+    application: IosDeviceAxWalk,
+    page: i64,
+    at: Point,
     region: IosDeviceAxFrame,
 ) -> Result<IosDeviceAxWalk, IosDeviceAxError> {
-    let mut seen: HashSet<AxpTranslationObject> = initial.nodes.iter().map(|node| node.object).collect();
-    let mut result = initial;
-    if seen.insert(initial_hit)
-        && let Some(hit) = reader.node(initial_hit, None, 0).await?
-    {
-        result = result.including_visible_hit(&hit.node);
-    }
-    let deadline = Instant::now() + WEB_CONTENT_TIME_BUDGET;
-    let mut y = region.y + WEB_CONTENT_STEP / 2.0;
-    while y < region.y + region.height && Instant::now() < deadline {
-        let mut next = y + WEB_CONTENT_STEP;
-        if let Some(object) = reader.hit_object(x, y).await?.filter(|object| object.pid == initial_hit.pid)
-            && seen.insert(object)
-            && let Some(hit) = reader.node(object, None, 0).await?
-        {
-            // Nothing else is in this column until the element ends.
-            if let Some(frame) = hit.node.frame.filter(|frame| hit.node.child_count == 0 && contains(frame, x, y)) {
-                next = next.max(frame.y + frame.height);
+    let started = Instant::now();
+    let mut seen: HashSet<AxpTranslationObject> = application.nodes.iter().map(|node| node.object).collect();
+    // Nothing else is where an element with nothing under it is; the one that holds the page is not
+    // over it.
+    let mut taken = leaf_frames(&application);
+    taken.retain(|frame| !contains(frame, at.0, at.1));
+    let mut found: Vec<IosDeviceAxNode> = Vec::new();
+    let rows = |step: f64| {
+        let row = move |row: u32| region.y + step * (f64::from(row) + 0.5);
+        (0..).map(row).take_while(move |y| *y < region.y + region.height)
+    };
+    let columns = WEB_CONTENT_COLUMNS.map(|part| region.x + region.width * part);
+    for beside in [false, true] {
+        let points: Vec<Point> = if beside {
+            let middles = found.iter().filter_map(|node| node.frame).map(|frame| center(&frame).1);
+            let rows = middles.chain(rows(WEB_CONTENT_BLANK_STEP));
+            let other_columns = columns.into_iter().filter(|x| (x - at.0).abs() > 1.0);
+            rows.flat_map(|y| other_columns.clone().map(move |x| (x, y))).collect()
+        } else {
+            rows(WEB_CONTENT_STEP).map(|y| (at.0, y)).collect()
+        };
+        let clear = |(x, y): &Point| !taken.iter().any(|frame| contains(frame, *x, *y));
+        let points: Vec<Point> = points.into_iter().filter(clear).collect();
+        for points in points.chunks(WEB_CONTENT_BATCH) {
+            if started.elapsed() >= WEB_CONTENT_TIME_BUDGET {
+                break;
             }
-            result = result.including_visible_hit(&hit.node);
+            let hits = reader.hit_objects(points).await?.into_iter().flatten();
+            let new: Vec<_> = hits.filter(|object| object.pid == page && seen.insert(*object)).collect();
+            for element in reader.nodes(&new).await?.into_iter().flatten() {
+                taken.extend(element.node.frame.filter(|_| element.node.child_count == 0));
+                found.push(element.node);
+            }
         }
-        y = next;
     }
-    Ok(result)
+    // In reading order: from the top, and from the side a line starts on.
+    let place = |node: &IosDeviceAxNode| node.frame.map_or((f64::MAX, f64::MAX), |frame| (frame.y, frame.x));
+    found.sort_by(|a, b| place(a).partial_cmp(&place(b)).unwrap_or(std::cmp::Ordering::Equal));
+    Ok(found.iter().fold(application, |walk, node| walk.including_visible_hit(node)))
 }
 
 /// A digest of what a change of the screen would alter.

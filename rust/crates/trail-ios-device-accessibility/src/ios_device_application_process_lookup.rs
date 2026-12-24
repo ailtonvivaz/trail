@@ -5,11 +5,13 @@
 //! A found pid is kept and checked by the caller (the app root read fails when the process is gone);
 //! `forget` drops it so the next lookup reads the list again, which costs ~0.7 s on the phone.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use trail_ios_device_contracts::{IosDeviceInstalledApp, IosDeviceServiceFailure, IosDeviceServices};
+use trail_ios_device_contracts::{
+    IosDeviceForegroundProcess, IosDeviceInstalledApp, IosDeviceServiceFailure, IosDeviceServices,
+};
 use trail_logging::{Area, LogValue, Logger};
 
 static LOG: Logger = Logger::new(Area::Ios, "device-ax-process");
@@ -25,10 +27,26 @@ pub enum IosDeviceForeignAccessibilitySurface {
     WebContent,
 }
 
+impl IosDeviceForeignAccessibilitySurface {
+    /// A WebContent executable can draw at a hit point, but its name cannot identify the app that
+    /// hosts it.
+    fn drawn_by(process: &IosDeviceForegroundProcess) -> Option<Self> {
+        if process.real_app_name == "/System/Library/CoreServices/SpringBoard.app/SpringBoard" {
+            Some(Self::SpringBoard)
+        } else if process.name == "com.apple.WebKit.WebContent" || process.real_app_name.contains("WebKit.WebContent") {
+            Some(Self::WebContent)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     installed: Option<Vec<IosDeviceInstalledApp>>,
     known: HashMap<String, u32>,
+    /// What each process of the last list read draws, and the one the list was read for.
+    listed: HashMap<i64, Option<IosDeviceForeignAccessibilitySurface>>,
 }
 
 pub struct IosDeviceApplicationProcessLookup {
@@ -84,6 +102,7 @@ impl IosDeviceApplicationProcessLookup {
                 ("processes", LogValue::public(processes.len())),
             ],
         );
+        self.keep(&processes);
         let Some(process) = processes
             .iter()
             .find(|process| process.is_application && (self.in_bundle)(Some(&process.real_app_name), &path))
@@ -95,27 +114,34 @@ impl IosDeviceApplicationProcessLookup {
         Ok(Some(process.pid))
     }
 
-    /// Classify only the foreign processes perception has an explicit policy for. A WebContent
-    /// executable can draw at the hit point, but its name cannot identify the app that hosts it.
-    pub async fn foreign_accessibility_surfaces(
+    /// What a process other than the application's draws; `None` when perception has no policy for
+    /// it. It is the same for as long as the process lives, so the phone's list is read only for a
+    /// process not met before.
+    pub async fn foreign_surface(
         &self,
-    ) -> Result<HashMap<i64, IosDeviceForeignAccessibilitySurface>, IosDeviceServiceFailure> {
+        pid: i64,
+    ) -> Result<Option<IosDeviceForeignAccessibilitySurface>, IosDeviceServiceFailure> {
+        if let Some(surface) = self.lock().listed.get(&pid) {
+            return Ok(*surface);
+        }
         let processes = self.services.foreground_processes().await?;
-        Ok(processes
-            .iter()
-            .filter_map(|process| {
-                let surface = if process.real_app_name == "/System/Library/CoreServices/SpringBoard.app/SpringBoard" {
-                    IosDeviceForeignAccessibilitySurface::SpringBoard
-                } else if process.name == "com.apple.WebKit.WebContent"
-                    || process.real_app_name.contains("WebKit.WebContent")
-                {
-                    IosDeviceForeignAccessibilitySurface::WebContent
-                } else {
-                    return None;
-                };
-                Some((i64::from(process.pid), surface))
-            })
-            .collect())
+        self.keep(&processes);
+        Ok(*self.lock().listed.entry(pid).or_default())
+    }
+
+    /// The processes that draw web pages, as far as the last list tells.
+    pub fn web_content(&self) -> HashSet<i64> {
+        let web = |(pid, surface): (&i64, &Option<_>)| {
+            (*surface == Some(IosDeviceForeignAccessibilitySurface::WebContent)).then_some(*pid)
+        };
+        self.lock().listed.iter().filter_map(web).collect()
+    }
+
+    fn keep(&self, processes: &[IosDeviceForegroundProcess]) {
+        let kind = |process: &IosDeviceForegroundProcess| {
+            (i64::from(process.pid), IosDeviceForeignAccessibilitySurface::drawn_by(process))
+        };
+        self.lock().listed = processes.iter().map(kind).collect();
     }
 
     /// Drops the kept pid of an application (its process ended or the read of it failed).
