@@ -1113,7 +1113,7 @@ private class AndroidInputNode(val node: AccessibilityNodeInfo) : AutoCloseable 
     val isPassword = node.isPassword
     val bounds = Rect().also(node::getBoundsInScreen)
     RunnerInputNodeSnapshot(
-      accessibilityIdentifier = if (isPassword) null else node.viewIdResourceName,
+      accessibilityIdentifier = node.viewIdResourceName,
       label = if (isPassword) null else node.contentDescription?.toString(),
       title = null,
       text = if (isPassword) null else node.text?.toString(),

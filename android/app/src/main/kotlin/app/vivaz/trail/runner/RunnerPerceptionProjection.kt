@@ -322,14 +322,15 @@ internal class RunnerPerceptionProjection(
     ): Int {
       // Password is deliberately queried before all text-like getters. A
       // password source may reject those getters in tests and must never leak
-      // text by a future projection refactor.
+      // text by a future projection refactor. The identifier is the developer's
+      // constant, not what the user typed: it is what lets a fill name the field.
       val isPassword = source.isPassword()
       val platformRole = boundedPlatformRole(source.className())
-      val (accessibilityIdentifier, label, title, value, placeholder) = if (isPassword) {
-        TextFields(null, null, null, null, null)
+      val accessibilityIdentifier = boundedText(source.accessibilityIdentifier())
+      val (label, title, value, placeholder) = if (isPassword) {
+        TextFields(null, null, null, null)
       } else {
         TextFields(
-          accessibilityIdentifier = boundedText(source.accessibilityIdentifier()),
           label = boundedText(source.label()),
           title = boundedText(source.title()),
           value = boundedText(source.value()),
@@ -445,7 +446,6 @@ internal class RunnerPerceptionProjection(
   )
 
   private data class TextFields(
-    val accessibilityIdentifier: String?,
     val label: String?,
     val title: String?,
     val value: String?,

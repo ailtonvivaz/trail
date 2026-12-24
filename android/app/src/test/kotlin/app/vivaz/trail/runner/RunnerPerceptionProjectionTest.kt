@@ -319,14 +319,14 @@ class RunnerPerceptionProjectionTest {
   }
 
   @Test
-  fun `password redaction happens before text getters`() {
+  fun `a password field gives its identifier and no text getter is called`() {
     val applicationID = "com.example.target"
     val password = node(
       packageName = applicationID,
       className = "android.widget.EditText",
       password = true,
       throwWhenTextRead = true,
-    )
+    ).apply { identifier = "com.example.target:id/password" }
 
     val snapshot = project(
       applicationID = applicationID,
@@ -335,7 +335,7 @@ class RunnerPerceptionProjectionTest {
     val result = snapshot.nodes.last()
 
     assertEquals("secureTextField", result.role)
-    assertNull(result.accessibilityIdentifier)
+    assertEquals("com.example.target:id/password", result.accessibilityIdentifier)
     assertNull(result.label)
     assertNull(result.title)
     assertNull(result.value)
@@ -580,6 +580,7 @@ class RunnerPerceptionProjectionTest {
   ) : RunnerAccessibilityNodeSource {
     val children = mutableListOf<FakeNode>()
     var releaseCalls = 0
+    var identifier: String? = null
     var heading: Boolean? = null
     var checkable: Boolean? = null
     var checked: Boolean? = null
@@ -606,7 +607,7 @@ class RunnerPerceptionProjectionTest {
     override fun canScrollBackward(): Boolean? = canScrollBackward
     override fun childCount(): Int = children.size
     override fun childAt(index: Int): RunnerAccessibilityNodeSource = children[index]
-    override fun accessibilityIdentifier(): String? = textAccess(null)
+    override fun accessibilityIdentifier(): String? = identifier
     override fun label(): String? = textAccess(labelValue)
     override fun title(): String? = textAccess(null)
     override fun value(): String? = textAccess(valueValue)
