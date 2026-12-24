@@ -10,6 +10,9 @@ import TrailMirror
 /// Without a stream the link says where the mirror stands (DEBUG sample data adds the scenario's
 /// surface).
 extension MobileDeviceWorkspace: DeviceCanvasModel {
+    /// Presence follows the visible mirrors (`trackPresence`), not the canvas' own lifetime.
+    var followsPresenceItself: Bool { true }
+
     var canvasDevice: CanvasDevice {
         CanvasDevice(
             id: device.id.stringValue,
