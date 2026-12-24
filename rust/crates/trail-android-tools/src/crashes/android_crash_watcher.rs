@@ -44,12 +44,11 @@ const FLUSH_AFTER_QUIET: Duration = Duration::from_millis(300);
 /// Reads close together are one read.
 const DROPBOX_READ_COALESCING: Duration = Duration::from_secs(1);
 
-/// The device's adb route and clock offset.
+/// The device's adb route.
 #[derive(Clone)]
 struct Target {
     serial: String,
     adb_path: PathBuf,
-    time_zone: FixedOffset,
     command_runner: SharedCommandRunner,
 }
 
@@ -188,10 +187,11 @@ impl Watcher {
 /// Only the days a fresh report can carry (a minute back, for a death just before midnight): the
 /// whole dropbox can be megabytes, and these reads repeat after each death.
 async fn recent_reports(target: Target) -> TrailResult<Vec<CrashSystemReport>> {
+    let (_, time_zone) = guest_clock(&target.serial, &target.adb_path, &target.command_runner).await?;
     let now = SystemTime::now();
     let days: BTreeSet<String> = [now - Duration::from_secs(60), now]
         .into_iter()
-        .map(|date| AndroidDropboxParser::day(date, target.time_zone))
+        .map(|date| AndroidDropboxParser::day(date, time_zone))
         .collect();
     let mut reports = Vec::new();
     for day in days {
@@ -202,9 +202,13 @@ async fn recent_reports(target: Target) -> TrailResult<Vec<CrashSystemReport>> {
 
 impl Target {
     /// Dropbox's crash reports: all of them, or one device-local day's (`YYYY-MM-DD`).
+    ///
+    /// Dropbox prints every entry in the zone the device has now, and a report's id carries its
+    /// time: each dump is read with the offset printed beside it, so an entry keeps its id when the
+    /// device changes zone.
     async fn dropbox_reports(&self, day: Option<&str>) -> TrailResult<Vec<CrashSystemReport>> {
         // One call; per tag, an unwrapped base64 line (see `AndroidDropboxParser::dump_script`).
-        let script = AndroidDropboxParser::dump_script(day);
+        let script = format!("date +%z; {}", AndroidDropboxParser::dump_script(day));
         let mut command = AndroidCommand::new(&self.adb_path, ["-s", self.serial.as_str(), "shell", script.as_str()]);
         // 16 MiB of dump, as base64.
         command.output_limit_bytes = 24 * 1_024 * 1_024;
@@ -213,7 +217,8 @@ impl Target {
             .run(command, Duration::from_secs(20))
             .await
             .map_err(|error| command_failure(&error, "android-dropbox-read"))?;
-        if !result.termination.succeeded() {
+        let printed = result.standard_output.split_once('\n').and_then(|(zone, dumps)| Some((time_zone(zone)?, dumps)));
+        let Some((time_zone, dumps)) = printed.filter(|_| result.termination.succeeded()) else {
             return Err(TrailError::new(
                 TrailErrorCode::HostTransportUnavailable,
                 "Could not read the Android device's dropbox.",
@@ -221,11 +226,11 @@ impl Target {
             .retryable(true)
             .detail("serial", self.serial.as_str())
             .detail("stderr", head(&result.standard_error, 4_096)));
-        }
+        };
         let captured_at = SystemTime::now();
-        Ok(AndroidDropboxParser::tag_dumps(&result.standard_output)
+        Ok(AndroidDropboxParser::tag_dumps(dumps)
             .into_iter()
-            .flat_map(|(tag, dump)| AndroidDropboxParser.parse(&dump, Some(&tag), self.time_zone, captured_at))
+            .flat_map(|(tag, dump)| AndroidDropboxParser.parse(&dump, Some(&tag), time_zone, captured_at))
             .collect())
     }
 }
@@ -344,13 +349,9 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
                 .cause(TrailErrorCode::HostTransportUnavailable)
             })?;
         let instance = self.platform.crash_watch_instance(device_id).await?;
-        let (cutoff, time_zone) = guest_clock(&instance.serial, adb_path, &self.command_runner).await?;
-        let target = Target {
-            serial: instance.serial,
-            adb_path: adb_path.clone(),
-            time_zone,
-            command_runner: self.command_runner.clone(),
-        };
+        let (cutoff, _) = guest_clock(&instance.serial, adb_path, &self.command_runner).await?;
+        let target =
+            Target { serial: instance.serial, adb_path: adb_path.clone(), command_runner: self.command_runner.clone() };
         Ok((target, cutoff))
     }
 }

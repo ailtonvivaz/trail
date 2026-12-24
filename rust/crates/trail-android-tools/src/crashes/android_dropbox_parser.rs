@@ -403,11 +403,13 @@ impl AndroidDropboxParser {
     }
 
     /// `<tag>@<epoch-ms>#<hash>`: the same entry gets the same id in every dump (full or by day,
-    /// proven or not), so dedup never makes it twice. FNV-1a 64 of the entry's text.
+    /// proven or not), so dedup never makes it twice. FNV-1a 64 of the entry's text after the date
+    /// and time it opens with: those are printed in the zone the device has when it is asked.
     pub fn system_report_id(tag: &str, milliseconds: i64, text: &str) -> String {
-        let hash = text
-            .bytes()
-            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3));
+        let hash =
+            text.splitn(3, ' ').nth(2).unwrap_or(text).bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+            });
         format!("{tag}@{milliseconds}#{hash:x}")
     }
 

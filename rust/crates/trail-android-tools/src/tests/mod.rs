@@ -13,6 +13,7 @@ mod camera_support;
 mod camera_video;
 mod clipboard_provider;
 mod crash_parsing;
+mod crash_watcher;
 mod device_location_provider;
 mod device_network_provider;
 mod device_support;
