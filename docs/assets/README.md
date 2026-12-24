@@ -19,6 +19,7 @@ them. `-d` is the frame duration in milliseconds, `1000 / fps`. The clip has squ
 alpha mask (`mask.png`, white on black, the size of a frame), or the corners show on the dark theme.
 
 ```sh
+mkdir -p frames
 ffmpeg -i window.mp4 -loop 1 -i mask.png -filter_complex \
   "[0]fps=10,scale=1600:-2:flags=lanczos[v];[1]format=gray[m];[v][m]alphamerge=shortest=1" frames/%04d.png
 img2webp -loop 0 -min_size -lossy -q 80 -m 3 -d 100 frames/*.png -o window.webp

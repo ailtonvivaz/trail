@@ -54,7 +54,7 @@ Instale o Trail neste Mac e conecte-o a você. Siga https://gettrail.dev/install
 
 ## O que funciona em cada aparelho
 
-Simuladores e emuladores fazem tudo desta lista. Celulares de verdade fazem quase tudo.
+Simuladores e emuladores cobrem todas as linhas, com os limites das notas. Celulares de verdade cobrem quase todas.
 
 | | Simulador iOS | iPhone e iPad | Emulador Android | Celular Android |
 | --- | :---: | :---: | :---: | :---: |

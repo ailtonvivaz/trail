@@ -54,7 +54,7 @@ brew install --cask ailtonvivaz/tap/trail
 
 ## 各设备支持的功能
 
-模拟器支持下表中的全部功能，真机支持其中大部分。
+模拟器支持下表中的全部功能（限制见表下注释），真机支持其中大部分。
 
 | | iOS 模拟器 | iPhone 和 iPad | Android 模拟器 | Android 手机 |
 | --- | :---: | :---: | :---: | :---: |

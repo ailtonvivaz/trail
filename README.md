@@ -54,7 +54,7 @@ Install Trail on this Mac and connect it to yourself. Follow https://gettrail.de
 
 ## What works on each device
 
-Simulators and emulators do everything here. Real phones do most.
+Simulators and emulators cover every row, with the limits in the notes. Real phones cover most.
 
 | | iOS Simulator | iPhone and iPad | Android Emulator | Android phone |
 | --- | :---: | :---: | :---: | :---: |
