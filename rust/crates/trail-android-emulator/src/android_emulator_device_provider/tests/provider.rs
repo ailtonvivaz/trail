@@ -320,6 +320,37 @@ async fn start_waits_for_launcher() {
     assert_eq!(executor.resumed_reads(), 3);
 }
 
+/// The boot Trail starts ends with stylus handwriting off, and an Emulator that refuses the setting
+/// still starts. One that was already running is left as it is.
+#[tokio::test]
+async fn start_turns_off_stylus_handwriting() {
+    let stylus = |executor: &StopProviderCommandExecutor| {
+        let writes = |arguments: &Vec<String>| arguments.last().is_some_and(|word| word.contains("stylus_handwriting"));
+        executor.arguments().into_iter().filter(writes).collect::<Vec<_>>()
+    };
+    for already_running in [false, true] {
+        // The guest fails every command it does not know, the setting among them.
+        let guest = StopProviderCommandExecutor::new(true, &[]);
+        guest.state.lock().unwrap().stopped = !already_running;
+        let launcher = Arc::new(RelaunchingEmulatorLauncher {
+            launcher: RecordingEmulatorLauncher::new(AndroidEmulatorBootMode::Cold, true),
+            guest: guest.clone(),
+        });
+        let fixture = fixture(guest.clone(), Arc::new(AutoAdvancingClock::default()), |parts| {
+            quick_boot(&mut parts.configuration, 1_000_000_000);
+            parts.emulator_launcher = Some(launcher);
+        });
+
+        let result = fixture.adapter.start_device(&pixel()).await.unwrap();
+
+        assert_eq!(result.already_started, already_running);
+        let script = "if [ \"$(settings get secure stylus_handwriting_enabled)\" = null ]; \
+                      then settings put secure stylus_handwriting_enabled 0; fi";
+        let expected = vec!["-s".to_owned(), "emulator-5554".to_owned(), "shell".to_owned(), script.to_owned()];
+        assert_eq!(stylus(&guest), if already_running { vec![] } else { vec![expected] });
+    }
+}
+
 /// An already running AVD is idempotent and is never relaunched.
 #[tokio::test]
 async fn started_avd_is_idempotent() {

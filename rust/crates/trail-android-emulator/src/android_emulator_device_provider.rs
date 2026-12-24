@@ -269,6 +269,10 @@ struct SetupProgress {
 impl AndroidEmulatorAdapter {
     pub const ADAPTER_ID: &'static str = "android-emulator";
     pub const TALKBACK_RESTORE_TIMEOUT_NANOSECONDS: u64 = 10_000_000_000;
+    const STYLUS_HANDWRITING_TIMEOUT_NANOSECONDS: u64 = 5_000_000_000;
+    /// `null` is a setting nobody wrote.
+    const STYLUS_HANDWRITING_OFF_SCRIPT: &str = "if [ \"$(settings get secure stylus_handwriting_enabled)\" = null ]; \
+         then settings put secure stylus_handwriting_enabled 0; fi";
 
     /// The adapter of this host: its tools resolved from `host`, and every other part at its
     /// default.
@@ -507,6 +511,7 @@ impl AndroidEmulatorAdapter {
                         self.stop(device_id).await?;
                         return Box::pin(self.start(device_id, true)).await;
                     }
+                    self.turn_off_stylus_handwriting(device_id).await;
                 }
                 return Ok(DeviceStartResult { device: observed.clone(), already_started: false });
             }
@@ -566,6 +571,45 @@ impl AndroidEmulatorAdapter {
             );
         }
         !hung
+    }
+
+    /// Touches the Emulator injects can make the keyboard take the screen for a stylus one: it then
+    /// covers the app with its handwriting tutorial until the guest restarts. A choice already made
+    /// on the device stays. Best effort: a failure is logged and the start goes on.
+    async fn turn_off_stylus_handwriting(&self, device_id: &DeviceId) {
+        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else { return };
+        let written: TrailResult<()> = async {
+            let serial = instance_resolver.resolve_lifecycle_serial(device_id).await?;
+            let result = self
+                .command_runner
+                .run(
+                    AndroidCommand::new(
+                        &tools.adb.executable_path,
+                        ["-s", serial.as_str(), "shell", Self::STYLUS_HANDWRITING_OFF_SCRIPT],
+                    ),
+                    Duration::from_nanos(Self::STYLUS_HANDWRITING_TIMEOUT_NANOSECONDS),
+                )
+                .await
+                .map_err(|error| command_failure(&error, "android-stylus-handwriting"))?;
+            if !result.termination.succeeded() {
+                LOG.debug(
+                    "Stylus handwriting was not turned off",
+                    &[
+                        ("device", LogValue::public(device_id.clone())),
+                        ("adb.exit", LogValue::public(Self::exit_code(result.termination))),
+                        ("stderr", LogValue::private(&result.standard_error)),
+                    ],
+                );
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(error) = written {
+            LOG.debug(
+                "Stylus handwriting was not turned off",
+                &[("device", LogValue::public(device_id.clone())), ("error", LogValue::error(&error))],
+            );
+        }
     }
 
     /// `adb emu avd snapshot save`. True when the Emulator confirmed it. Best effort: a failure is
