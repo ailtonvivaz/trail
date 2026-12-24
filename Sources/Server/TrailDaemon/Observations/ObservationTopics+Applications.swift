@@ -17,7 +17,7 @@ extension ObservationTopicRegistry {
                     owner: try Self.applicationsObserverOwner(operation: "applications.observe-changes")
                 )
             },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, _ -> Components.Schemas.ApplicationListResponse in
             let list = try await application.listApplications(
                 deviceID: deviceID,

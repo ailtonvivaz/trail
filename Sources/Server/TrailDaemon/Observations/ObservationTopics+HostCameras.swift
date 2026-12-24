@@ -19,13 +19,13 @@ extension ObservationTopicRegistry {
             signals: { _, _ in
                 application.hostCameraChanges() ?? AsyncStream { $0.finish() }
             },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, _ -> Components.Schemas.HostCameraCatalogResponse in
             try DaemonWireMapper.hostCameraCatalog(
                 try await application.listHostCameras(
                     deviceID: deviceID,
                     owner: try SessionOwnerRequest(
-                        clientKind: .unknown,
+                        clientKind: .daemon,
                         clientInstanceID: observerClientInstanceID,
                         operation: "tools.camera.host-catalog",
                         correlationID: "observation-tools.camera.host-catalog"

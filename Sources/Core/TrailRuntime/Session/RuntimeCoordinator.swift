@@ -37,6 +37,9 @@ public final class RuntimeCoordinator: Sendable {
     private let deviceAvailability = DeviceAvailabilitySignal()
     /// A tick when a use request or its state changed (`usageChanges()`).
     private let usageHub = UsageChangeHub()
+    private let sessionOpeningHub = UsageChangeHub()
+    /// The operation of the lease the use request holds.
+    private static let useOperation = "device.use"
 
     public init(
         daemonBootID: String,
@@ -639,6 +642,14 @@ public final class RuntimeCoordinator: Sendable {
         usageHub.stream()
     }
 
+    /// A signal each time a directed command or a use request opened the Session of a physical
+    /// device: what a passive reader was refused (`reason=not_in_use`) may answer now. A Session a
+    /// passive reader itself brought back is not signaled, so a reading that fails never causes
+    /// the next one. Ends when the Runtime shuts down.
+    public func sessionOpenings() -> AsyncStream<Void> {
+        sessionOpeningHub.stream()
+    }
+
     /// Tells the keeper a device may be reachable again (the device catalog or a holder changed),
     /// so a reconnecting device tries at once instead of at its next interval.
     public func noteDeviceAvailability() {
@@ -717,7 +728,7 @@ public final class RuntimeCoordinator: Sendable {
                         try SessionOwnerRequest(
                             clientKind: .daemon,
                             clientInstanceID: "daemon-\(daemonBootID)",
-                            operation: "device.use",
+                            operation: Self.useOperation,
                             correlationID: idGenerator.makeID(prefix: "correlation")
                         )
                     },
@@ -741,6 +752,10 @@ public final class RuntimeCoordinator: Sendable {
 
     /// Opens a lease. When the adapter proves the started device needs a restart
     /// (`DeviceRecovery`), the device is restarted once and the open is retried once.
+    ///
+    /// On a physical device nobody asked to use, an owner that only reads used devices
+    /// (`SessionClientKind.opensOnlyUsedDevices`) gets a lease on the Session already open, or
+    /// `device_not_ready` (`reason=not_in_use`): nothing opens on its account.
     public func openSession(
         deviceID: DeviceID,
         owner: SessionOwnerRequest
@@ -753,6 +768,18 @@ public final class RuntimeCoordinator: Sendable {
         }
     }
 
+    /// `openSession` for whoever opens a physical device on purpose (a directed command, the use
+    /// request): when it created the Session, tells `sessionOpenings()`.
+    private func openSessionAnnouncing(
+        slot: SessionSlot,
+        owner: SessionOwnerRequest
+    ) async throws -> LeaseGrant {
+        let wasReady = await slot.usageFacts().phase == .ready
+        let grant = try await slot.open(owner: owner)
+        if !wasReady { sessionOpeningHub.notify() }
+        return grant
+    }
+
     private func openSessionOnce(
         deviceID: DeviceID,
         owner: SessionOwnerRequest
@@ -761,7 +788,12 @@ public final class RuntimeCoordinator: Sendable {
         let reservation = try await deviceControl.beginOpening(deviceID: deviceID, owner: owner)
         let grant: LeaseGrant
         do {
-            grant = try await slot.open(owner: owner)
+            let announces = deviceID.namespace.environment == .physical
+                && (!owner.clientKind.opensOnlyUsedDevices
+                    || (owner.clientKind == .daemon && owner.operation == Self.useOperation))
+            grant = announces
+                ? try await openSessionAnnouncing(slot: slot, owner: owner)
+                : try await slot.open(owner: owner)
         } catch {
             if let reservation {
                 await deviceControl.cancelOpening(deviceID: deviceID, reservation: reservation)
@@ -1068,6 +1100,7 @@ public final class RuntimeCoordinator: Sendable {
         await deviceControl.stop()
         generationHub.finish()
         usageHub.finish()
+        sessionOpeningHub.finish()
         admission.withLock { state in
             state.phase = .closed
         }

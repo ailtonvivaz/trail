@@ -40,7 +40,7 @@ extension ObservationTopicRegistry {
                         owner: try Self.locationObserverOwner(operation: "tools.location.observe-changes")
                     )
                 },
-                recoveries: { application.deviceAvailabilityChanges() }
+                recoveries: { application.deviceReadingRecoveries() }
             ) { deviceID, _ -> Components.Schemas.LocationReadbackResponse in
                 let result = try await application.currentLocation(
                     deviceID: deviceID,
@@ -86,7 +86,7 @@ extension ObservationTopicRegistry {
 
     private static func locationObserverOwner(operation: String) throws -> SessionOwnerRequest {
         try SessionOwnerRequest(
-            clientKind: .unknown,
+            clientKind: .daemon,
             clientInstanceID: observerClientInstanceID,
             operation: operation,
             correlationID: "observation-\(operation)"

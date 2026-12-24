@@ -66,6 +66,59 @@ struct RegionalObservationTopicTests {
         #expect(await iterator.next() != nil)
     }
 
+    /// The fake phone has no regional provider, so each reading is a failure; its code tells how far it got.
+    @Test("On a phone nobody uses the topic opens nothing, and reads again once a command opened it")
+    func idlePhoneIsNotOpened() async throws {
+        let deviceID = try DeviceID(namespace: .iOSDevice, nativeIdentifier: "00008150-001A2B3C4D5E6F70")
+        let adapter = FakeSessionAdapter(adapterID: "fake-ios-device", namespace: .iOSDevice, devices: [
+            try DeviceDescriptor(
+                deviceID: deviceID,
+                platform: .iOS,
+                environment: .physical,
+                name: "Regional phone",
+                runtime: "iOS Test",
+                observedState: .started,
+                bootIdentity: UUID().uuidString,
+                physicalConnection: PhysicalDeviceConnection(
+                    transports: [.usb],
+                    activeTransport: .usb,
+                    hardwareModel: "iPhone18,1"
+                ),
+                observedMonotonicNanoseconds: 1
+            ),
+        ])
+        let clock = FakeRuntimeClock(now: 1_000)
+        let service = try DaemonRuntimeService(
+            daemonBootID: UUID().uuidString,
+            adapters: [adapter],
+            clock: clock,
+            idGenerator: FakeIDGenerator()
+        )
+        let application = DaemonApplication(runtimeService: service, screenStreamClock: clock)
+        let descriptor = try #require(ObservationTopicRegistry.standard(application: application).descriptor(named: "regional"))
+        let feed = try await descriptor.makeFeed(
+            ObservationKey(topic: "regional", deviceID: deviceID),
+            ObservationClientIdentity(kind: "test", instanceID: "regional-topic-test")
+        )
+        let (readings, continuation) = AsyncStream<String>.makeStream()
+        let running = Task { try await feed.run { continuation.yield(String(decoding: $0, as: UTF8.self)) } }
+        defer { running.cancel() }
+        var iterator = readings.makeAsyncIterator()
+
+        #expect(try #require(await iterator.next()).contains("not_in_use"))
+        #expect(await adapter.createCount() == 0)
+
+        let command = try await service.openSession(deviceID: deviceID, owner: try SessionOwnerRequest(
+            clientKind: .cli,
+            clientInstanceID: "regional-topic-test",
+            operation: "device.tap",
+            correlationID: "regional-topic-test"
+        ))
+        #expect(try #require(await iterator.next()).contains("not_in_use") == false)
+        #expect(await adapter.createCount() == 1)
+        await command.handle.close()
+    }
+
     private static func makeApplication() throws -> (application: DaemonApplication, deviceID: DeviceID) {
         let deviceID = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: UUID().uuidString)
         let device = try DeviceDescriptor(

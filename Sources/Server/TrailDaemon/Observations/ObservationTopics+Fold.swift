@@ -12,7 +12,7 @@ extension ObservationTopicRegistry {
                         owner: try Self.foldObserverOwner(operation: "device.fold.observe-changes")
                     )
                 },
-                recoveries: { application.deviceAvailabilityChanges() },
+                recoveries: { application.deviceReadingRecoveries() },
                 read: { deviceID in
                     let observation = try await application.getDeviceFold(
                         deviceID: deviceID,
