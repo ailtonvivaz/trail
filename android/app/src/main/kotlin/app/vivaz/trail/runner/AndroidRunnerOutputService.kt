@@ -345,7 +345,7 @@ private class AndroidAccessibilityNodeSource(
       ?: node.rangeInfo?.let { range -> rangePercentText(range.type, range.current, range.min, range.max) }
   }
 
-  override fun placeholder(): String? = read { node.hintText?.toString() }
+  override fun placeholder(): String? = read { node.fieldHint() }
 
   override fun release() {
     if (released.compareAndSet(false, true)) {

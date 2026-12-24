@@ -80,9 +80,9 @@ pub fn scroll_movement_description(movement: &ScrollMovement) -> String {
     format!("{} {plural} {}{end}", movement.swipes, raw(&movement.direction))
 }
 
-/// `field "123.456.789-09"`, `field secure`, `field "…" (clipped)`: what the field holds, as read.
+/// `field "123.456.789-09"`, `field secure, text not checked`, `field "…" (clipped)`: what the field holds, as read.
 pub fn field_brief_description(field: &FieldBrief) -> String {
-    let Some(value) = &field.value else { return "field secure".to_owned() };
+    let Some(value) = &field.value else { return "field secure, text not checked".to_owned() };
     let clipped = if field.clipped == Some(true) { " (clipped)" } else { "" };
     format!("field {value:?}{clipped}")
 }
