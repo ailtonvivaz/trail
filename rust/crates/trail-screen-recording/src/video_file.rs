@@ -15,7 +15,7 @@ const TABLE: [&[u8; 4]; 3] = [b"mdia", b"minf", b"stbl"];
 pub struct RecordedPicture {
     offset: u64,
     size: u32,
-    /// When it shows on the movie's clock.
+    /// When it shows on the movie's clock. A picture may be decoded before one that shows earlier.
     pub at_nanoseconds: u64,
 }
 
@@ -24,8 +24,12 @@ pub struct RecordedVideoFile {
     pub codec: ScreenStreamCodec,
     /// The decoder configuration record (`avcC` or `hvcC`).
     pub configuration: Vec<u8>,
-    /// The size a player shows it at.
+    /// The size a player shows it at, before it is turned upright.
     pub size: (u32, u32),
+    /// How a player turns it upright: `x' = a x + c y`, `y' = b x + d y`, as `[a, b, c, d]`.
+    pub orientation: [f64; 4],
+    /// When the last picture leaves the screen, on the movie's clock.
+    pub end_nanoseconds: u64,
     pub pictures: Vec<RecordedPicture>,
 }
 
@@ -55,13 +59,28 @@ impl RecordedVideoFile {
         let header = &track[header];
         let last = header.len().checked_sub(8).ok_or_else(|| invalid("a track's header ends early"))?;
         let size = (u32_at(header, last)? >> 16, u32_at(header, last + 4)? >> 16);
+        // The matrix lies right before the size: rows of three, the last of each not used here.
+        let matrix = last.checked_sub(36).ok_or_else(|| invalid("a track's header ends early"))?;
+        let mut orientation = [0.0; 4];
+        for (value, place) in orientation.iter_mut().zip([0, 4, 12, 16]) {
+            *value = f64::from(u32_at(header, matrix + place)? as i32) / 65_536.0;
+        }
 
         let media = child(track, &[b"mdia", b"mdhd"])?.ok_or_else(|| invalid("a track has no media header"))?;
         let media = &track[media];
         let timescale = u32_at(media, if media.first() == Some(&1) { 20 } else { 12 })?;
-        let (start, skipped) = first_edit(track)?;
-        let start = scale(start, movie_timescale, 1_000_000_000);
-        let times = times(needed(b"stts")?)?;
+        let edit = first_edit(track)?;
+        let start = scale(edit.wait, movie_timescale, 1_000_000_000);
+        let (mut times, last) = times(needed(b"stts")?)?;
+        if let Some(offsets) = table(b"ctts")? {
+            delay(&mut times, offsets)?;
+        }
+        let shown = |ticks: u64| start + scale(ticks.saturating_sub(edit.skipped), timescale, 1_000_000_000);
+        let whole = shown(times.iter().max().map_or(0, |latest| latest.saturating_add(last)));
+        let end_nanoseconds = match edit.length {
+            Some(length) => whole.min(start + scale(length, movie_timescale, 1_000_000_000)),
+            None => whole,
+        };
         let places = places(needed(b"stsc")?, needed(b"stsz")?, table(b"co64")?, table(b"stco")?)?;
         if times.len() != places.len() {
             return Err(invalid("the pictures' index does not add up"));
@@ -69,13 +88,9 @@ impl RecordedVideoFile {
         let pictures = times
             .into_iter()
             .zip(places)
-            .map(|(ticks, (offset, size))| RecordedPicture {
-                offset,
-                size,
-                at_nanoseconds: start + scale(ticks.saturating_sub(skipped), timescale, 1_000_000_000),
-            })
+            .map(|(ticks, (offset, size))| RecordedPicture { offset, size, at_nanoseconds: shown(ticks) })
             .collect();
-        Ok(Self { file, codec, configuration, size, pictures })
+        Ok(Self { file, codec, configuration, size, orientation, end_nanoseconds, pictures })
     }
 
     /// The picture's access unit, each NAL unit behind its length.
@@ -108,10 +123,19 @@ fn description(descriptions: &[u8]) -> io::Result<(ScreenStreamCodec, Vec<u8>)> 
     Err(invalid("the pictures have an unknown encoding"))
 }
 
-/// How long the movie waits before the track (in the movie's ticks), and how many of its own ticks
-/// are skipped.
-fn first_edit(track: &[u8]) -> io::Result<(u64, u64)> {
-    let Some(range) = child(track, &[b"edts", b"elst"])? else { return Ok((0, 0)) };
+/// The part of the track that plays.
+#[derive(Default)]
+struct Edit {
+    /// How long the movie waits before the track, in the movie's ticks.
+    wait: u64,
+    /// How many of the track's own ticks are skipped.
+    skipped: u64,
+    /// How long it plays, in the movie's ticks; `None` for all of it.
+    length: Option<u64>,
+}
+
+fn first_edit(track: &[u8]) -> io::Result<Edit> {
+    let Some(range) = child(track, &[b"edts", b"elst"])? else { return Ok(Edit::default()) };
     let list = &track[range];
     let long = list.first() == Some(&1);
     let mut wait = 0;
@@ -123,25 +147,39 @@ fn first_edit(track: &[u8]) -> io::Result<(u64, u64)> {
             (u64::from(u32_at(list, 8 + index * 12)?), i64::from(media) as u64)
         };
         if media != u64::MAX {
-            return Ok((wait, media));
+            return Ok(Edit { wait, skipped: media, length: (length > 0).then_some(length) });
         }
         wait += length;
     }
-    Ok((wait, 0))
+    Ok(Edit { wait, ..Edit::default() })
 }
 
-/// When each sample starts, in the track's ticks.
-fn times(table: &[u8]) -> io::Result<Vec<u64>> {
+/// When each sample starts, and how long the last one takes, in the track's ticks.
+fn times(table: &[u8]) -> io::Result<(Vec<u64>, u64)> {
     let mut times = Vec::new();
-    let mut now = 0u64;
+    let (mut now, mut last) = (0u64, 0u64);
     for run in 0..u32_at(table, 4)? as usize {
         let (count, length) = (u32_at(table, 8 + run * 8)?, u32_at(table, 12 + run * 8)?);
         for _ in 0..count {
             times.push(now);
-            now += u64::from(length);
+            last = u64::from(length);
+            now += last;
         }
     }
-    Ok(times)
+    Ok((times, last))
+}
+
+/// Moves each sample from when it is decoded to when it shows.
+fn delay(times: &mut [u64], table: &[u8]) -> io::Result<()> {
+    let mut times = times.iter_mut();
+    for run in 0..u32_at(table, 4)? as usize {
+        // Some writers give a negative delay in either version of the table.
+        let (count, delay) = (u32_at(table, 8 + run * 8)?, u32_at(table, 12 + run * 8)? as i32);
+        for time in times.by_ref().take(count as usize) {
+            *time = time.saturating_add_signed(i64::from(delay));
+        }
+    }
+    Ok(())
 }
 
 /// Where each sample lies in the file, and its size.

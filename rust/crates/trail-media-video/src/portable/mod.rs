@@ -2,6 +2,7 @@
 //! again one picture at a time, so memory stays flat.
 
 pub(crate) mod asset;
+pub(crate) mod camera;
 pub(crate) mod framed;
 pub(crate) mod movie;
 mod output;

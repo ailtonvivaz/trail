@@ -3,12 +3,12 @@
 use trail_client_models::{
     CAMERA_PREVIEW_MAXIMUM_BYTES, CameraActivationConfirmationResult, CameraCodesResult, CameraDescriptionResult,
     CameraMutationResult, CameraPreviewFormat, CameraPreviewFrame, CameraPreviewFrameHeaders, CameraPreviewProvenance,
-    CameraPreviewRequest, CameraPreviewResult, CameraRuntimeHealthResult, CameraSourceSelection, TrailClientKind,
-    TrailProtocolVersion, camera_device_request,
+    CameraPreviewRequest, CameraPreviewResult, CameraRuntimeHealthResult, CameraSourceKind, CameraSourceSelection,
+    TrailClientKind, TrailProtocolVersion, camera_device_request,
 };
 
 use super::{Refusal, mapped, protocol_mismatch, validate_resolved_device_id};
-use crate::wire::{BinaryResponse, unreachable_daemon};
+use crate::wire::{BinaryResponse, LONG_REQUEST_TIMEOUT, unreachable_daemon};
 use crate::{TrailClient, TrailClientError, TrailClientErrorCode, TrailClientResult};
 
 /// `send!` for a camera route: a daemon that cannot be reached is named as a camera failure.
@@ -61,7 +61,17 @@ impl TrailClient {
     ) -> TrailClientResult<CameraMutationResult> {
         self.validate_operation_identity(device_id)?;
         let request = selection.wire_request(device_id, self.model_client_kind(), &self.client_instance_id);
-        camera_mutation(send_camera!(self, set_camera_source, request))
+        // A video is prepared for the Emulator first, which takes about as long as it plays.
+        let prepares = selection.source.kind == CameraSourceKind::Video;
+        let result = self
+            .call(|wire| {
+                let wire = if prepares { wire.with_timeout(LONG_REQUEST_TIMEOUT) } else { wire };
+                let request = &request;
+                async move { wire.set_camera_source(request).await }
+            })
+            .await
+            .map_err(camera_failure)?;
+        camera_mutation(result)
     }
 
     pub async fn clear_camera(&self, device_id: &str) -> TrailClientResult<CameraMutationResult> {

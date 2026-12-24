@@ -5,6 +5,7 @@ use std::path::Path;
 use trail_h264::H264FileDecoder;
 use trail_media_drawing::Picture;
 use trail_screen_recording::RecordedVideoFile;
+use trail_stream::ScreenStreamCodec;
 
 use super::output::Output;
 
@@ -33,6 +34,12 @@ pub(crate) fn track_kinds(file: &Path) -> Vec<String> {
     let mut kinds: Vec<String> = handlers.map(|window| String::from_utf8_lossy(&window[12..16]).into_owned()).collect();
     kinds.sort();
     kinds
+}
+
+/// The encoding of the pictures, as an MP4 file names it.
+pub(crate) fn video_codec(file: &Path) -> Option<u32> {
+    let codec = RecordedVideoFile::open(file).ok()?.codec;
+    (codec == ScreenStreamCodec::H264).then(|| u32::from_be_bytes(*b"avc1"))
 }
 
 /// Each decoded picture's time in seconds and its green byte at `x`, `y` (rows from the top).

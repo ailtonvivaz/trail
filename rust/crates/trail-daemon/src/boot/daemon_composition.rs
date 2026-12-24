@@ -475,7 +475,11 @@ fn platforms(
         &HostEnvironment::process(),
     );
     #[cfg(target_os = "macos")]
-    let emulator_tools = ios_platform::with_mac_cameras(emulator_tools)?;
+    let host_cameras = ios_platform::host_cameras();
+    #[cfg(not(target_os = "macos"))]
+    let host_cameras = None;
+    let emulator_tools =
+        emulator_tools.with_camera_host(host_cameras, Arc::new(trail_media_video::AndroidCameraVideoComposer))?;
     let emulator_tools = Arc::new(emulator_tools);
     // Physical Android devices: presence pushed by the adb server, never polled; Sessions install
     // the emulator's Runner APK with the same adb.

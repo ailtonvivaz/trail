@@ -216,10 +216,18 @@ impl AndroidCameraVideoPlacement {
     }
 }
 
+/// The reason of a source whose encoding only the Mac decodes.
+pub const ANDROID_CAMERA_VIDEO_IS_HEVC: &str = "source_is_hevc";
+
 pub fn android_camera_video_invalid_source(path: &str, reason: &str) -> TrailError {
-    TrailError::new(TrailErrorCode::InvalidArgument, "The Android Camera video source is not a video the Mac can read.")
-        .detail("path", path)
-        .detail("reason", reason)
+    let message = if reason == ANDROID_CAMERA_VIDEO_IS_HEVC {
+        "The Android Camera video source is in HEVC, which this computer does not decode; convert it to H.264."
+    } else if cfg!(target_os = "macos") {
+        "The Android Camera video source is not a video the Mac can read."
+    } else {
+        "The Android Camera video source is not a video this computer can read: it takes H.264 in an MP4 or MOV file."
+    };
+    TrailError::new(TrailErrorCode::InvalidArgument, message).detail("path", path).detail("reason", reason)
 }
 
 pub fn android_camera_video_export_failed(reason: &str) -> TrailError {
