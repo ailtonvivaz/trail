@@ -1166,6 +1166,13 @@ impl SessionSlot {
         })
     }
 
+    /// Whether the ready connection of `lease`'s generation offers the trait `C`.
+    pub(crate) fn offers_platform_connection<C: ?Sized + 'static>(&self, lease: &LeaseIdentity) -> TrailResult<bool> {
+        let state = self.lock();
+        let (context, _) = self.ready_lease(&state, lease)?;
+        Ok(capability_of::<C, _>(&context.connection).is_some())
+    }
+
     /// The ready connection of `lease`'s generation as the trait `C`, with the lease's record.
     pub(super) fn platform_connection<C: ?Sized + 'static>(
         &self,
