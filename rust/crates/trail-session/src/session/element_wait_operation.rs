@@ -35,9 +35,9 @@ impl DeviceSessionAccess {
             deadline,
             clock.as_ref(),
             move || async move {
-                focus.check()?;
+                focus.confirm().await?;
                 let snapshot = self.capture_perception_snapshot(Some(perception_request.clone())).await?;
-                focus.check()?;
+                focus.confirm().await?;
                 Ok(ElementRead {
                     sighting: ElementSighting::perception(&condition.query, &snapshot),
                     snapshot: Some(Arc::new(snapshot)),

@@ -13,7 +13,8 @@ use trail_base::{
 };
 use trail_runtime::{
     ApplicationContextFields, ApplicationContextObservation, ApplicationPresence, ApplicationPresenceExt,
-    ApplicationRunState, ApplicationSurface, ApplicationTarget, DeviceSessionConnection, SessionTeardownReport,
+    ApplicationRunState, ApplicationSelectionKey, ApplicationSurface, ApplicationTarget, DeviceSessionConnection,
+    SessionTeardownReport,
 };
 
 #[derive(Default)]
@@ -23,6 +24,7 @@ struct Script {
     pulls_read: usize,
     failing_pulls: usize,
     observer_requests: usize,
+    /// The observations in order; with none left the platform does not open one.
     streams: VecDeque<ApplicationContextObservationStream>,
 }
 
@@ -62,6 +64,21 @@ impl TestConnection {
     fn emit(&self, value: ApplicationContextObservation) {
         self.events.send(Ok(value));
     }
+
+    fn observer_requests(&self) -> usize {
+        self.script.lock().unwrap().observer_requests
+    }
+
+    /// One more observation after those already queued; the sender drives it.
+    fn enqueue_stream(&self) -> EventSender<TrailResult<ApplicationContextObservation>> {
+        let (events, stream) = event_stream(Buffering::Unbounded);
+        self.script.lock().unwrap().streams.push_back(stream);
+        events
+    }
+}
+
+fn link_lost() -> TrailError {
+    TrailError::new(TrailErrorCode::CapabilityUnavailable, "The device's service link failed.").retryable(true)
 }
 
 impl Capabilities for TestConnection {}
@@ -83,7 +100,7 @@ impl ApplicationContextConnection for TestConnection {
     async fn observe_application_context(&self) -> TrailResult<ApplicationContextObservationStream> {
         let mut script = self.script.lock().unwrap();
         script.observer_requests += 1;
-        Ok(script.streams.pop_front().expect("observed once"))
+        script.streams.pop_front().ok_or_else(link_lost)
     }
 
     async fn reconcile_application_context(&self) -> TrailResult<ApplicationContextObservation> {
@@ -315,6 +332,71 @@ async fn a_degraded_context_backs_off_to_its_ceiling_and_a_success_starts_over()
     f.clock.advance_to_sleep_until(now).await;
     f.clock.wait_for_sleep_until(now + 20).await;
     assert_eq!(f.context.snapshot().health, ApplicationContextHealth::PullOnly);
+    f.context.stop().await;
+}
+
+#[tokio::test]
+async fn an_observation_that_ends_is_opened_again_and_followed() {
+    let f = fixture(observation("app.first", 1, 1), 1_000, 20, 100);
+    let reopened = f.connection.enqueue_stream();
+    f.context.start().await.unwrap();
+
+    f.connection.events.send(Err(link_lost()));
+    until(|| f.context.snapshot().health == ApplicationContextHealth::PullOnly).await;
+    assert_eq!(f.context.snapshot().last_failure_code, Some(TrailErrorCode::CapabilityUnavailable));
+    assert_eq!(f.connection.observer_requests(), 1);
+
+    f.clock.advance_by(20);
+    until(|| f.connection.observer_requests() == 2).await;
+    reopened.send(Ok(observation("app.second", 1, 2)));
+    wait_for_observation(&f.context, "app.second", 2).await;
+    assert_eq!(f.context.snapshot().health, ApplicationContextHealth::Healthy);
+    f.context.stop().await;
+}
+
+#[tokio::test]
+async fn an_observation_that_does_not_open_again_is_retried_less_often_and_leaves_the_context_healthy() {
+    let f = fixture(observation("app.first", 1, 1), 1_000_000, 20, 100);
+    f.context.start().await.unwrap();
+    f.connection.events.send(Err(link_lost()));
+    until(|| f.context.snapshot().health == ApplicationContextHealth::PullOnly).await;
+    f.context.operation_snapshot(&ApplicationSelectionKey::Shared, None).await.unwrap();
+    assert_eq!(f.context.snapshot().health, ApplicationContextHealth::Healthy);
+
+    let requests = || f.connection.observer_requests();
+    for (opened, delay) in (1..).zip([20, 40, 80, 100, 100]) {
+        f.clock.advance_by(delay - 1);
+        tokio::task::yield_now().await;
+        assert_eq!(requests(), opened, "opened before {delay}");
+        f.clock.advance_by(1);
+        until(|| requests() == opened + 1).await;
+        assert_eq!(f.context.snapshot().health, ApplicationContextHealth::Healthy);
+    }
+
+    // One that stayed open and brought nothing may have missed a change: the context is read again,
+    // and the next one is not tried sooner.
+    let quiet = f.connection.enqueue_stream();
+    let opened = requests();
+    f.clock.advance_by(100);
+    until(|| requests() == opened + 1).await;
+    f.clock.advance_by(20);
+    quiet.send(Err(link_lost()));
+    until(|| f.context.snapshot().health == ApplicationContextHealth::PullOnly).await;
+    f.context.operation_snapshot(&ApplicationSelectionKey::Shared, None).await.unwrap();
+
+    // One that works and ends starts over at the first delay.
+    let working = f.connection.enqueue_stream();
+    f.clock.advance_by(99);
+    tokio::task::yield_now().await;
+    assert_eq!(requests(), opened + 1);
+    f.clock.advance_by(1);
+    working.send(Ok(observation("app.second", 1, 2)));
+    wait_for_observation(&f.context, "app.second", 2).await;
+    working.finish();
+    until(|| f.context.snapshot().health == ApplicationContextHealth::PullOnly).await;
+    let opened = requests();
+    f.clock.advance_by(20);
+    until(|| requests() == opened + 1).await;
     f.context.stop().await;
 }
 

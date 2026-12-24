@@ -160,7 +160,7 @@ impl DeviceSessionAccess {
         let snapshot = self.slot.capture_perception_snapshot(&request, &self.lease).await?;
         let reader = self.screen_reader_for_action(None).await?;
         if let Some(focus) = &focus {
-            focus.check()?;
+            focus.confirm().await?;
         }
         Ok(snapshot.reading(presence, reader))
     }

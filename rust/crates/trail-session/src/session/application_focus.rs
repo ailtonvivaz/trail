@@ -50,6 +50,27 @@ impl ApplicationFocus {
         .detail("observed", current.surface.diagnostic_value()))
     }
 
+    /// `check` for a point that may wait for one read of the context. A context whose reader
+    /// failed (a hiccup of the link) says nothing about the focus: it is read again first. A read
+    /// that does not answer either is `retryable`: nothing says the focus moved. A stopped context
+    /// ended with its Session: the operation's next use of the lease says so.
+    pub(crate) async fn confirm(&self) -> TrailResult<()> {
+        let Some(context) = &self.context else { return Ok(()) };
+        let health = || context.snapshot().health;
+        let read = match health() {
+            ApplicationContextHealth::Healthy => Ok(()),
+            _ => {
+                let requested = Some(self.identifier.as_str());
+                context.operation_snapshot(&ApplicationSelectionKey::Shared, requested).await.map(drop)
+            }
+        };
+        if health() == ApplicationContextHealth::Stopped {
+            return Ok(());
+        }
+        read.map_err(|error| error.retryable(true))?;
+        self.check()
+    }
+
     /// The focus an operation runs under, from the context's snapshot: `requested` when given,
     /// otherwise the selection (an action) or whatever is in front (a read).
     pub(crate) fn of(
@@ -192,9 +213,9 @@ impl SystemSurfaceCompletion {
                 }
             }
         };
-        app.check()?;
+        app.confirm().await?;
         let snapshot = read(PerceptionRequest::new(self.application_id.as_str())?).await?;
-        app.check()?;
+        app.confirm().await?;
         if ElementQueryResolver::system_overlay_owner(&snapshot).is_some() {
             return Err(Self::context_changed());
         }
