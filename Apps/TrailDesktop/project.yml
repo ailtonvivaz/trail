@@ -53,7 +53,7 @@ targets:
       - path: Resources
         buildPhase: resources
       # About › Acknowledgments: generated from THIRD_PARTY_LICENSES.txt by scripts/generate-credits.py,
-      # the same file Trail Remote bundles.
+      # the same file Trail Mobile bundles.
       - path: ../Shared/Acknowledgments.json
         buildPhase: resources
     dependencies:
@@ -162,7 +162,7 @@ targets:
         # any type left out with kDNSServiceErr_NoAuth (-65555), so a new type goes here in the same change:
         # - `_apple-mobdev2._tcp`, `_adb-tls-connect._tcp`: browsed after the user's Wi-Fi gesture
         #   (LocalNetworkIntent): iPhones and Wireless debugging phones;
-        # - `_trail._tcp`: announced while remote access is on (RemoteBonjourAdvertiser), so Trail Remote
+        # - `_trail._tcp`: announced while remote access is on (RemoteBonjourAdvertiser), so Trail Mobile
         #   finds this Mac.
         NSBonjourServices:
           - _apple-mobdev2._tcp

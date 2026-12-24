@@ -319,7 +319,7 @@ actor DaemonObservationChannelWireSession {
     private let connectionID: String
     private let resolveDevice: DeviceResolver
     private let logger: TrailLogger
-    /// Set when the listener names the client itself (Trail Remote): `observe.hello` cannot
+    /// Set when the listener names the client itself (Trail Mobile): `observe.hello` cannot
     /// claim another kind.
     private let forcedClientKind: String?
     private var client: ObservationClientIdentity

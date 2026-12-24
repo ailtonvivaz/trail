@@ -11,7 +11,7 @@ import simd
 import TrailClient
 
 /// Loads the 3D model a device is drawn on, in the finish asked for; nil when there is none here
-/// (the mirror stays 2D). Trail Desktop and Trail Remote each pass their own: the daemon serves the
+/// (the mirror stays 2D). Trail Desktop and Trail Mobile each pass their own: the daemon serves the
 /// iPhone Duo's (`DeviceModelLibrary`); the Pixel Fold's is built from the AVD skin on the Mac.
 public typealias FoldModelSource = @MainActor (
     _ model: FoldDeviceModel,

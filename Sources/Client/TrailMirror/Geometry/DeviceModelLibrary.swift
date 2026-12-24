@@ -3,7 +3,7 @@ import Foundation
 import TrailClient
 import TrailMedia
 
-/// The foldable's 3D model on a client that has no Xcode (Trail Remote): the Mac resolves it and
+/// The foldable's 3D model on a client that has no Xcode (Trail Mobile): the Mac resolves it and
 /// serves it in chunks (`resolveDeviceModel`); this keeps each model by its
 /// sha256, so a device seen before draws without downloading again, and offline.
 ///

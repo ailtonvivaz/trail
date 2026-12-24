@@ -3,7 +3,7 @@ import Foundation
 import Darwin
 #endif
 
-/// Which IPv4 addresses count as "the local network" for Trail Remote, shared by the Mac's
+/// Which IPv4 addresses count as "the local network" for remote access, shared by the Mac's
 /// listener and the device's pairing link so both sides draw the same line.
 ///
 /// A private address (RFC 1918) is local wherever it is. Some networks hand out addresses from a
@@ -76,7 +76,7 @@ public enum TrailRemoteLocalNetwork {
         }
     }
 
-    /// Whether `address` may serve as a Trail Remote address on its interface: a usable unicast
+    /// Whether `address` may serve as a remote access address on its interface: a usable unicast
     /// IPv4, not loopback, link-local (`169.254.x.x`), unspecified, multicast or broadcast.
     public static func isEligible(_ address: String) -> Bool {
         guard let value = ipv4(address) else { return false }

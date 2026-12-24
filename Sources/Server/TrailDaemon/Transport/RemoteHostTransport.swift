@@ -12,7 +12,7 @@ import NIOSSL
 import OpenAPIHummingbird
 import TrailRuntime
 
-/// A request on Trail Remote's listener keeps its connection, whose TLS layer holds the client
+/// A request on the remote listener keeps its connection, whose TLS layer holds the client
 /// certificate (if the device sent one).
 struct RemoteRequestContext: RequestContext {
     var coreContext: CoreRequestContextStorage
@@ -79,7 +79,7 @@ struct RemoteCallerMiddleware: RouterMiddleware {
     }
 }
 
-/// Trail Remote's listener: TLS on the local network (port fixed, default 7411), only while
+/// The remote listener: TLS on the local network (port fixed, default 7411), only while
 /// remote access is on. It serves the same handlers and streams as the loopback listener, behind
 /// the remote policy (`RemoteRequestSecurityPolicy`): paired clients by their certificate.
 ///

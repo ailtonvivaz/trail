@@ -18,7 +18,7 @@ extension ObservationTopicRegistry {
                     owner: try Self.regionalObserverOwner(operation: "regional.observe-changes")
                 )
             },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, _ -> Components.Schemas.RegionalSettingsResponse in
             let result = try await application.regionalSettings(
                 deviceID: deviceID,
@@ -34,7 +34,7 @@ extension ObservationTopicRegistry {
 
     private static func regionalObserverOwner(operation: String) throws -> SessionOwnerRequest {
         try SessionOwnerRequest(
-            clientKind: .unknown,
+            clientKind: .daemon,
             clientInstanceID: observerClientInstanceID,
             operation: operation,
             correlationID: "observation-regional"

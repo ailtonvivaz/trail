@@ -66,7 +66,7 @@ struct DaemonRequestGuard: ServerMiddleware {
     private static let fallbackErrorJSON = #"{"ok":false,"error":{"code":"internal","message":"The daemon could not encode its error response.","retryable":false,"correlationId":"wire-fallback","details":[],"causes":["internal"]}}"#
 
     private let state: DaemonRequestGuardState
-    /// Set for Trail Remote's listener: the remote policy replaces the loopback token check.
+    /// Set for the remote listener: the remote policy replaces the loopback token check.
     private let remotePolicy: RemoteRequestSecurityPolicy?
     private var acceptedVersions: ClosedRange<ProtocolVersion> {
         remotePolicy == nil ? DaemonWireProtocol.localVersions : DaemonWireProtocol.remoteVersions
@@ -85,7 +85,7 @@ struct DaemonRequestGuard: ServerMiddleware {
         self.logger = logger
     }
 
-    /// The guard of Trail Remote's listener (`RemoteRequestSecurityPolicy`).
+    /// The guard of the remote listener (`RemoteRequestSecurityPolicy`).
     init(
         remotePolicy: RemoteRequestSecurityPolicy,
         correlationGenerator: any DaemonCorrelationIDGenerating = UUIDDaemonCorrelationIDGenerator(),
@@ -222,7 +222,7 @@ let selectedVersion = try await authorize(request: request, operationID: operati
     }
 
     /// The version a refusal answers in. A client checks the version before it reads the error, so an
-    /// older Trail Remote that was forgotten must hear "unauthenticated" in the version it asked for.
+    /// older Trail Mobile that was forgotten must hear "unauthenticated" in the version it asked for.
     private func refusalVersion(for request: HTTPRequest) -> ProtocolVersion {
         do {
             return try DaemonWireProtocol.negotiate(

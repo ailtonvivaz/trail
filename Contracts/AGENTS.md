@@ -28,9 +28,9 @@ and consumes it. `README.md` here is the full reference of the protocol rules.
 ## Protocol rules
 
 - `/v0` pins the public major. `X-Trail-Protocol-Version` carries `major.minor`. On one Mac, client and daemon speak
-  only the same version and fail closed with `protocol_mismatch`. Trail Remote may be older: the remote listener speaks
+  only the same version and fail closed with `protocol_mismatch`. Trail Mobile may be older: the remote listener speaks
   `ProtocolVersion.minimum` to `current` and answers in the version asked for. Versions only go up.
-- Before changing anything Trail Remote reaches, classify it with "Compatibility with Trail Remote" in `README.md`.
+- Before changing anything Trail Mobile reaches, classify it with "Compatibility with Trail Mobile" in `README.md`.
   Adding never disconnects an older app; a change that breaks raises `minimum` and needs the maintainer's agreement.
 - `info.version` in `openapi.yaml`, `ProtocolVersion` in `Sources/Core/TrailRuntime/ProtocolVersion.swift` and
   `TrailProtocolVersion` in `Sources/Client/TrailClient/Models/TrailClientModels.swift` move together; the

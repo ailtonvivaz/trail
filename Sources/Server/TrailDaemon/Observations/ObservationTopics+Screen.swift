@@ -77,7 +77,7 @@ extension ObservationTopicRegistry {
                     return try await application.observeScreenContentChanges(deviceID: deviceID, owner: owner)
                 }
             },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { (deviceID: DeviceID, _: ObservationKey) async throws -> Components.Schemas.ProtectedScreenResponse in
             let observation = try await application.getProtectedScreen(
                 deviceID: deviceID,
@@ -138,7 +138,7 @@ extension ObservationTopicRegistry {
                     try await application.observeScreenContentChanges(deviceID: deviceID, owner: owner)
                 }
             },
-            recoveries: { application.deviceAvailabilityChanges() },
+            recoveries: { application.deviceReadingRecoveries() },
             read: { deviceID in
                 let probe = try await application.probeSession(
                     deviceID: deviceID,

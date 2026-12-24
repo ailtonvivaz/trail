@@ -1,6 +1,6 @@
 # Apps
 
-Trail Desktop (`TrailDesktop`, macOS) and Trail Remote (`TrailRemote`, iPhone/iPad). Both are clients of the daemon:
+Trail Desktop (`TrailDesktop`, macOS) and Trail Mobile (`TrailMobile`, iPhone/iPad). Both are clients of the daemon:
 product logic lives in the packages (`Sources/Core`, `Sources/Client`), the apps present it.
 
 ## Projects
@@ -10,7 +10,7 @@ product logic lives in the packages (`Sources/Core`, `Sources/Client`), the apps
 
   ```sh
   Apps/TrailDesktop/Scripts/generate-project.sh
-  Apps/TrailRemote/Scripts/generate-project.sh
+  Apps/TrailMobile/Scripts/generate-project.sh
   ```
 
   The scripts also write the local signing file and `Generated/*.xcconfig` (the version from `/VERSION` for both
@@ -66,7 +66,7 @@ product logic lives in the packages (`Sources/Core`, `Sources/Client`), the apps
   rendering, the accessibility tree, windows, app lifecycle. One hosted run at a time; they open a second Trail
   window. See the `write-tests` skill, `references/desktop-hosted.md`.
 - `Apps/TrailDesktop/Tests/LocalizationTests.swift` fails when a catalog key is missing in any language.
-- Trail Remote has no test target: its logic lives in `TrailAppUI` and `TrailClient`, tested there.
+- Trail Mobile has no test target: its logic lives in `TrailAppUI` and `TrailClient`, tested there.
 
 ## Visual changes
 

@@ -82,7 +82,7 @@ struct DaemonScreenStreamWireTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
-    @Test("A stream opened by an older remote app speaks that app's version")
+    @Test("A stream opened by an older Trail Mobile speaks that app's version")
     func olderVersionIsSpokenBack() async throws {
         let fixture = try Self.makeFixture(subscription: TestDaemonScreenStreamSubscription(codec: .h264))
         let wire = try DaemonScreenStreamWireSession(

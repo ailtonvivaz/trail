@@ -2808,7 +2808,7 @@ enum DaemonWireMapper {
     static func sessionClientKind(
         _ source: Components.Schemas.ClientKind,
     ) throws -> SessionClientKind {
-        // Through Trail Remote's listener the daemon names the client itself, whatever it claims.
+        // Through the remote listener the daemon names the client itself, whatever it claims.
         if DaemonRemoteRequest.caller != nil { return .remote }
         switch source {
         case .cli: return .cli

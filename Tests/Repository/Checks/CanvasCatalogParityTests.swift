@@ -9,7 +9,7 @@ import Testing
 struct CanvasCatalogParityTests {
     private static let languages = ["en", "pt-BR"]
 
-    @Test("every key TrailAppUI uses is in Desktop and Remote with equal en and pt-BR values")
+    @Test("every key TrailAppUI uses is in Desktop and Mobile with equal en and pt-BR values")
     func catalogsAgreeOnCanvasKeys() throws {
         let next = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -21,7 +21,7 @@ struct CanvasCatalogParityTests {
         #expect(keys.count > 20, "The scan found \(keys.count) keys; the recognizer is probably broken.")
 
         let desktop = try Self.strings(of: next.appendingPathComponent("Apps/TrailDesktop/Resources/Localizable.xcstrings"))
-        let remote = try Self.strings(of: next.appendingPathComponent("Apps/TrailRemote/Resources/Localizable.xcstrings"))
+        let mobile = try Self.strings(of: next.appendingPathComponent("Apps/TrailMobile/Resources/Localizable.xcstrings"))
 
         var violations: [String] = []
         for key in keys.sorted() {
@@ -29,17 +29,17 @@ struct CanvasCatalogParityTests {
                 violations.append("\(key): missing in Desktop")
                 continue
             }
-            guard let remoteKey = Self.catalogKey(for: key, in: remote) else {
-                violations.append("\(key): missing in Remote")
+            guard let mobileKey = Self.catalogKey(for: key, in: mobile) else {
+                violations.append("\(key): missing in Mobile")
                 continue
             }
             for language in Self.languages {
                 let desktopValue = Self.value(desktop[desktopKey], language: language)
-                let remoteValue = Self.value(remote[remoteKey], language: language)
-                if desktopValue == nil || remoteValue == nil {
-                    violations.append("\(key): no \(language) value (Desktop: \(desktopValue != nil), Remote: \(remoteValue != nil))")
-                } else if desktopValue != remoteValue {
-                    violations.append("\(key): \(language) differs (Desktop: \(desktopValue ?? ""), Remote: \(remoteValue ?? ""))")
+                let mobileValue = Self.value(mobile[mobileKey], language: language)
+                if desktopValue == nil || mobileValue == nil {
+                    violations.append("\(key): no \(language) value (Desktop: \(desktopValue != nil), Mobile: \(mobileValue != nil))")
+                } else if desktopValue != mobileValue {
+                    violations.append("\(key): \(language) differs (Desktop: \(desktopValue ?? ""), Mobile: \(mobileValue ?? ""))")
                 }
             }
         }

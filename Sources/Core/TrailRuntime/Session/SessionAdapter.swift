@@ -29,7 +29,7 @@ public protocol RuntimeShutdownPreparingConnection: DeviceSessionConnection {
 public extension SessionClientKind {
     /// Owners that read the perception tree and act on its elements, so a probe from them gets the
     /// full functional round-trip (on Android that is the Runner; the iOS ping proves the host
-    /// and never starts a Runner). The Desktop and Trail Remote only need the lease fence.
+    /// and never starts a Runner). The Desktop and Trail Mobile only need the lease fence.
     var drivesRunner: Bool {
         switch self {
         case .cli, .mcp: true

@@ -38,3 +38,6 @@ native/vendor/idevice/Cargo.lock
 
 # Local Apple team and bundle id prefix (see Apps/Signing.xcconfig).
 Signing.local.xcconfig
+
+# What an earlier checkout generated and built for the iPhone and iPad app, under its old folder.
+/Apps/TrailRemote/

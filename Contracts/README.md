@@ -45,9 +45,9 @@ Protocol:
 - on one Mac, client and daemon only speak the same version: any other fails closed with `protocol_mismatch`.
   A Trail that finds a daemon on another protocol replaces it or stops with an update instruction
   (`DaemonCoexistence`);
-- Trail Remote may be older than the Mac. The remote listener speaks every version from
+- Trail Mobile may be older than the Mac. The remote listener speaks every version from
   `ProtocolVersion.minimum` (**0.5**) to the current one; outside it, `protocol_mismatch` carries `requested`,
-  `supported` (the newest) and `minimum`. See [Compatibility with Trail Remote](#compatibility-with-trail-remote);
+  `supported` (the newest) and `minimum`. See [Compatibility with Trail Mobile](#compatibility-with-trail-mobile);
 - product and protocol versions only go up;
 - `/v0/device-presentations` opens Xcode 26's `Simulator.app`, never implicitly. Trail does not open
   Device Hub, because attaching it disconnects the device's HID surface and Trail's own mirror
@@ -332,7 +332,11 @@ Protocol:
   with a 15 s grace period) and four new `displayState` values (`opening`, `inUse`, `reconnecting`, `failed`). `POST /v0/device-uses` (`useDevice`) requests use of a connected physical device and answers `inUse` or `failed`
   (60 s: `device_not_ready` `reason=use_pending`, the request stays; disconnected: `reason=disconnected`; another Trail: `device_in_use`;
   virtual: `invalid_argument`). `POST /v0/device-use-releases` (`releaseDevice`) stops the use (accepts a disconnected device; the leases
-  of other clients end with `device_not_ready` `reason=use_stopped`) and returns `released`. `GET /v0/physical-device-preferences`
+  of other clients end with `device_not_ready` `reason=use_stopped`) and returns `released`. On a physical device nobody asked
+  to use, the apps (`desktop`, `remote`) and the daemon's own readings (observation topics, crash capture) open no Session: they
+  read through one a `cli` or `mcp` command already opened, or get `device_not_ready` `reason=not_in_use` (retryable; another
+  Trail: `device_in_use`), and never keep it from retiring. A topic with an unavailable reading reads again once a command or a
+  use request opens the device; `applicationContext` ends with the error, and its observer subscribes again. `GET /v0/physical-device-preferences`
   and `POST /v0/physical-device-preference-changes` read and change `turnOnWirelessWhenPlugged` (default off); the global topic
   `physicalDevicePreferences` pushes the current value and every change. `forgetDevice` refuses a device with a use request; `POST /v0/device-deletions` (`deleteDevice`) shuts down and erases a virtual device (physical → `invalid_argument`, another Trail → `device_in_use`, agent/CLI operation in progress → `device_in_use_by_this_trail`); the device list of `/v0/observations` pushes the result;
 - the quit settings: `GET /v0/quit-settings` (`getQuitSettings`) and
@@ -387,7 +391,7 @@ Protocol:
   through the Mac's model types, the SDK hardware profile for the AVD, `ro.product.marketname`/`ro.product.model`
   on physical Android). Absent when no catalog names the model; the client shows `hardwareModel`, never `name`.
 
-- remote access (Trail Remote on iPhone and iPad): `getRemoteAccess`,
+- remote access (Trail Mobile on iPhone and iPad): `getRemoteAccess`,
   `changeRemoteAccess`, `startRemotePairingSession`, `decideRemotePairing` and `revokeRemoteClient` only
   on the local listener; `submitRemotePairing` and `readRemotePairing` only on the remote listener (TLS, with or
   without a client certificate). The remote listener is separate from the local one (which stays loopback only), requires the
@@ -405,7 +409,7 @@ Protocol:
   has the active Xcode's V68.usdz (`usdz`); an Android Emulator foldable has the AVD skin artwork
   packaged by the daemon (`androidFoldArt`, `AndroidFoldArtPackage`), from which the client builds the model.
   No app reads Xcode or the Android SDK, only the daemon. The remote
-  listener (Trail Remote) allows `getScreenInfo`, `resolveDeviceModel` and `readDeviceModelAsset`. On the remote listener `/v0/observations` only advertises and accepts the topics `devices`, `fold`, `rotationLock`,
+  listener (Trail Mobile) allows `getScreenInfo`, `resolveDeviceModel` and `readDeviceModelAsset`. On the remote listener `/v0/observations` only advertises and accepts the topics `devices`, `fold`, `rotationLock`,
   `deviceArt`, `deviceDrivers`, `physicalDevicePreferences` and `scenarioRun`, and the client is always `remote`. A paired
   device follows a Scenario's Run and ends it (`cancelScenarioRun`); it never starts one, reads a file or learns where the
   Run is written (`runDirectory`), and it names the Run by `deviceId` only (`runId` is `forbidden`);
@@ -424,13 +428,13 @@ Protocol:
   `kind` (`qr` or `link`), `decideRemotePairing` accepts `code`, the status gains the approver's presence (`approver`) and
   the nearby pairing fields, and no longer carries the pairing window URL.
 - `PhysicalDeviceConnection.networkAddress` (`string`, optional): the physical iPhone/iPad's IP when the Mac
-  reaches it over the network (usbmuxd network entry); Trail Remote compares it with its own IPs so it does not list the device it
+  reaches it over the network (usbmuxd network entry); Trail Mobile compares it with its own IPs so it does not list the device it
   runs on;
 - `POST /v0/remote-pairing-shown-marks` (local listener only, same caller as the decision; body
   `{requestId}`; idempotent; unknown, expired or already decided request = `target_not_found`, like the decision) and `shown`
   (`boolean`, optional) in `RemotePairingOutcome` (what the device reads) and in `RemotePairingRequest` (the pending list).
   The Mac marks the request as shown when the approval is on the person's screen (notification delivered or approval
-  window open; the CLI when listing pending requests for a person). Trail Remote only shows the six-digit code after
+  window open; the CLI when listing pending requests for a person). Trail Mobile only shows the six-digit code after
   `shown=true`; nearby pairing: a request that expires only counts
   as a failure (pause after three) if it was shown, not merely revealed. MCP reads `shown` but does not mark it (an agent reading is not
   the person);
@@ -458,9 +462,9 @@ Protocol:
 - `/v0/host-readiness` runs only bounded/read-only probes of the
   configured adapters; activity keeps coming exclusively from `/v0/sessions`.
 
-## Compatibility with Trail Remote
+## Compatibility with Trail Mobile
 
-The Mac and Trail Remote update on different days, so the newer side adapts to the older one: a newer Mac answers in
+The Mac and Trail Mobile update on different days, so the newer side adapts to the older one: a newer Mac answers in
 the app's version, and a newer app asks again in the version an older Mac refused it with. This covers what the remote
 listener reaches (`RemoteRequestSecurityPolicy`): its operations, WebSocket channels and topics, and the schemas they
 use. Everything else is used on one Mac only and may change freely.

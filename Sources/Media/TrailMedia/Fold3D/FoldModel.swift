@@ -141,7 +141,7 @@ public enum FoldDeviceModel: String, Codable, CaseIterable, Hashable, Sendable {
     }
 
     /// Loads the model in the `shell` finish from `served`, the file the daemon served for it (a
-    /// client that reads no Xcode: Trail Desktop, Trail Remote); without one, or for a model the
+    /// client that reads no Xcode: Trail Desktop, Trail Mobile); without one, or for a model the
     /// daemon does not serve, from its own source on this Mac.
     public func load(shell: FoldShellColor, served: URL?) async throws -> (any FoldModel)? {
         if let served { return try await loadServed(from: served, shell: shell) }
@@ -149,7 +149,7 @@ public enum FoldDeviceModel: String, Codable, CaseIterable, Hashable, Sendable {
     }
 
     /// Loads the model in the `shell` finish from `served`, the file the daemon served for it
-    /// (`servedFormat`). The one path every client takes, Trail Desktop and Trail Remote alike.
+    /// (`servedFormat`). The one path every client takes, Trail Desktop and Trail Mobile alike.
     public func loadServed(from served: URL, shell: FoldShellColor) async throws -> any FoldModel {
         switch servedFormat {
         case .usdz:

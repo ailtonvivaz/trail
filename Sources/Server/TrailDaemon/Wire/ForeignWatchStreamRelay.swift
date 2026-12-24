@@ -4,7 +4,7 @@ import TrailLogging
 import TrailRuntime
 
 /// Relays a watch-only screen stream from another Trail's daemon on this Mac (`holder.dataHome`),
-/// so Trail Desktop and Trail Remote both watch a held device through their own daemon without
+/// so Trail Desktop and Trail Mobile both watch a held device through their own daemon without
 /// touching the holder's Session, leases, presence or control.
 ///
 /// Reads only what the holding daemon published (`registry-v1.json` + 0600 token); never starts,

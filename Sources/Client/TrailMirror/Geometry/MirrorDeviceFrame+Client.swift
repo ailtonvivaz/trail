@@ -2,7 +2,7 @@ import CoreGraphics
 import TrailClient
 import TrailMedia
 
-// TrailClient's wire values as the mirror draws them, for Trail Desktop and Trail Remote alike.
+// TrailClient's wire values as the mirror draws them, for Trail Desktop and Trail Mobile alike.
 
 extension MirrorScreenGeometry {
     public init(_ value: ScreenGeometry) {

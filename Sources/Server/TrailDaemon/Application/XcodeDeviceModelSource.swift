@@ -73,7 +73,7 @@ struct XcodeDeviceModelSource: DaemonDeviceModelSource {
 /// An Android Emulator fold's model is built by the client from its AVD skin art (the Android
 /// SDK's, or the art Trail downloaded): the daemon packs that art (`AndroidFoldArtPackage`) into
 /// `cacheDirectory` and serves the package as it serves the iPhone Duo's model, so every client
-/// (Trail Desktop and Trail Remote alike) draws it the same way.
+/// (Trail Desktop and Trail Mobile alike) draws it the same way.
 struct AndroidFoldArtModelSource: DaemonDeviceModelSource {
     private static let logger = TrailLogger(.daemon, "device-model")
     let cacheDirectory: URL

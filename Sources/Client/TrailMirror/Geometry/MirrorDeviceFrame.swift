@@ -73,7 +73,7 @@ public enum MirrorHardwareButton: String, Codable, Hashable, Sendable, CaseItera
     case action
     case cameraControl
 
-    /// Resolved in the app's own String Catalog (Trail Desktop, Trail Remote).
+    /// Resolved in the app's own String Catalog (Trail Desktop, Trail Mobile).
     public var localizedTitle: LocalizedStringResource {
         switch self {
         case .volumeUp: "device.button.volume_up"

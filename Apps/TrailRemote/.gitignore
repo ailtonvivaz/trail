@@ -1,5 +1,0 @@
-TrailRemote.xcodeproj/
-Generated/
-# Local xcodebuild -derivedDataPath folders (build, build-ab, ...).
-build/
-build-*/

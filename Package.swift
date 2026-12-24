@@ -509,7 +509,7 @@ var targets: [Target] = [
         dependencies: ["TrailToolCalls", "TrailAPITypes"],
         path: "Tests/Core/TrailToolCallsTests",
     ),
-    // The slice of the contract the Remote client uses (23 operations + the WebSocket payload schemas):
+    // The slice of the contract the remote client uses (23 operations + the WebSocket payload schemas):
     // types and client, compiled for iOS and macOS. Nothing depends on it yet.
     .target(
         name: "TrailCoreAPI",
@@ -690,7 +690,7 @@ var targets: [Target] = [
         ),
     )
     // The daemon's recorder of a physical device's live encoded screen stream into MP4 segments. Kept out
-    // of TrailMedia so the iOS app (Trail Remote), which links TrailMedia, does not link TrailRuntime.
+    // of TrailMedia so the iOS app (Trail Mobile), which links TrailMedia, does not link TrailRuntime.
     targets.append(
         .target(
             name: "TrailScreenRecording",
@@ -725,7 +725,7 @@ var targets: [Target] = [
     )
     products.append(.library(name: "TrailMirror", targets: ["TrailMirror"]))
     // The device mirror both clients show: stream decoding, screen geometry and the held device.
-    // Trail Desktop on the Mac and Trail Remote on iPhone and iPad (`Apps/TrailRemote`) share it.
+    // Trail Desktop on the Mac and Trail Mobile on iPhone and iPad (`Apps/TrailMobile`) share it.
     targets.append(
         .target(
             name: "TrailMirror",
@@ -1061,7 +1061,7 @@ let package = Package(
         // Running minimum, not the building one: we build with Xcode 27 and the macOS 27 SDK,
         // while the daemon, the CLI, the MCP and the Desktop run on macOS 26.3 and up.
         .macOS("26.3"),
-        // Trail on iPhone and iPad (`Apps/TrailRemote`) uses the client-side targets only:
+        // Trail on iPhone and iPad (`Apps/TrailMobile`) uses the client-side targets only:
         // TrailClient, TrailMedia, TrailMirror and TrailAppUI.
         .iOS(.v26),
     ],

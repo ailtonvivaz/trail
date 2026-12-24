@@ -1,5 +1,5 @@
 // Diagnostics export collects the Mac's logs, crash reports and daemon state: a host feature,
-// absent where the client has no subprocesses (Trail Remote on iPhone and iPad).
+// absent where the client has no subprocesses (Trail Mobile on iPhone and iPad).
 #if canImport(Subprocess)
 import Foundation
 import Subprocess

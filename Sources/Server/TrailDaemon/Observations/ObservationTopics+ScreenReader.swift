@@ -26,7 +26,7 @@ extension ObservationTopicRegistry {
                 )
             },
             recoveries: { [weak application] _ in
-                application?.deviceAvailabilityChanges() ?? AsyncStream { $0.finish() }
+                application?.deviceReadingRecoveries() ?? AsyncStream { $0.finish() }
             }
         ) { [weak application] deviceID, mark in
             guard let application else { throw CancellationError() }
@@ -66,7 +66,7 @@ extension ObservationTopicRegistry {
                 safetyInterval: .seconds(30),
                 pollsPhysicalDevice: false,
                 signals: { deviceID, _ in await application.observeScreenReaderStateChanges(deviceID: deviceID) },
-                recoveries: { application.deviceAvailabilityChanges() }
+                recoveries: { application.deviceReadingRecoveries() }
             ) { deviceID, _ -> Components.Schemas.ScreenReaderStateResponse in
                 let result = try await application.screenReaderState(
                     deviceID: deviceID,
@@ -98,7 +98,7 @@ extension ObservationTopicRegistry {
                     Self.voidSignal(speech),
                 ])
             },
-            recoveries: { application.deviceAvailabilityChanges() }
+            recoveries: { application.deviceReadingRecoveries() }
         ) { deviceID, _ -> Components.Schemas.ScreenReaderReadResponse in
             let result = try await application.screenReaderRead(
                 deviceID: deviceID,
@@ -174,7 +174,7 @@ extension ObservationTopicRegistry {
 
     static func screenReaderObserverOwner(operation: String) throws -> SessionOwnerRequest {
         try SessionOwnerRequest(
-            clientKind: .unknown,
+            clientKind: .daemon,
             clientInstanceID: observerClientInstanceID,
             operation: operation,
             correlationID: "observation-\(operation)"

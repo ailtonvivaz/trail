@@ -437,7 +437,7 @@ struct RemoteListenerTLSTests {
         #expect(try await anonymous.status("POST", "/v0/remote-pairings", body: oversized) == 413)
         #expect(try await anonymous.status("POST", "/v0/remote-pairings", body: "{}") != 413)
 
-        // Trail Remote may be older than this Mac: it is answered in the version it asked for.
+        // Trail Mobile may be older than this Mac: it is answered in the version it asked for.
         for version in ["0.5", "0.6"] {
             #expect(try await paired.answer("GET", "/v0/health", version: version) == .init(status: 200, version: version))
         }

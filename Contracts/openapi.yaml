@@ -4448,7 +4448,7 @@ paths:
     post:
       operationId: submitRemotePairing
       description: >-
-        Remote listener only (Trail Remote on iPhone and iPad), with or without a client certificate. A device asks to pair with the secret from the QR and a certificate signing request made with its Secure Enclave key. The request waits for the person at the Mac.
+        Remote listener only (Trail Mobile on iPhone and iPad), with or without a client certificate. A device asks to pair with the secret from the QR and a certificate signing request made with its Secure Enclave key. The request waits for the person at the Mac.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -4473,7 +4473,7 @@ paths:
     post:
       operationId: readRemotePairing
       description: >-
-        Remote listener only (Trail Remote on iPhone and iPad), with or without a client certificate. Where a pairing request stands; once allowed it carries the client certificate.
+        Remote listener only (Trail Mobile on iPhone and iPad), with or without a client certificate. Where a pairing request stands; once allowed it carries the client certificate.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -6004,7 +6004,7 @@ components:
           type: boolean
           description: >-
             Whether macOS denies Trail the Local Network while remote access is on: the Bonjour
-            announcement is refused, so Trail Remote cannot find this Mac until the person allows
+            announcement is refused, so Trail Mobile cannot find this Mac until the person allows
             Trail in System Settings › Privacy & Security › Local Network. Absent means false.
         pairingSession:
           $ref: "#/components/schemas/RemotePairingSession"

@@ -21,8 +21,8 @@ struct ScenarioStepWordingTests {
     @Test(
         "Every key a Scenario's steps, failures and controls use is in the catalog of each app that shows them, in every language",
         arguments: [
-            // Trail Remote has no window for a Run: it never words a failure.
-            ("TrailRemote", ["Scenario/ScenarioStepWording", "Scenario/ScenarioControlPill", "Scenario/ScenarioRunFollowing", "Device/DeviceCanvasModel"]),
+            // Trail Mobile has no window for a Run: it never words a failure.
+            ("TrailMobile", ["Scenario/ScenarioStepWording", "Scenario/ScenarioControlPill", "Scenario/ScenarioRunFollowing", "Device/DeviceCanvasModel"]),
             ("TrailDesktop", ["Scenario/ScenarioStepWording", "Scenario/ScenarioControlPill", "Scenario/ScenarioRunFollowing", "Device/DeviceCanvasModel", "Scenario/ScenarioFailureWording"]),
         ]
     )

@@ -4,7 +4,7 @@ import TrailLogging
 import dnssd
 #endif
 
-/// Announces the remote listener on the local network as `_trail._tcp`, so Trail Remote finds
+/// Announces the remote listener on the local network as `_trail._tcp`, so Trail Mobile finds
 /// this Mac without typing an address. Only while the listener is up: off means invisible.
 ///
 /// macOS answers a registration with `kDNSServiceErr_PolicyDenied` when Trail has no Local Network

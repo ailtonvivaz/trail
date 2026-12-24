@@ -25,7 +25,7 @@ extension ObservationTopicRegistry {
                     owner: try Self.rotationLockObserverOwner(operation: "device.rotation-lock.observe-changes")
                 )
             },
-            recoveries: { application.deviceAvailabilityChanges() },
+            recoveries: { application.deviceReadingRecoveries() },
             read: { deviceID in
                 let observation = try await application.getDeviceRotationLock(
                     deviceID: deviceID,

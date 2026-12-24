@@ -29,7 +29,7 @@ extension MirrorStreamHosting {
 }
 
 /// One device's live screen: opens the stream through its host, reconnects with backoff, feeds
-/// the display layer and sends input. Trail Desktop and Trail Remote share it; each app hosts the
+/// the display layer and sends input. Trail Desktop and Trail Mobile share it; each app hosts the
 /// display layer and words the states for its people.
 @MainActor
 @Observable
