@@ -168,16 +168,10 @@ fn browse(sender: &EventSender<IosBonjourBrowserEvent>, stop: &UnixStream) {
 }
 
 fn advertisement(key: &ServiceKey, record: &[u8]) -> Option<IosBonjourAdvertisement> {
-    let mut entries = txt_entries(record);
-    let identifier = entries.remove("identifier")?;
-    let auth_tags = entries.into_iter().filter(|(key, _)| key.starts_with("authTag")).map(|(_, value)| value).collect();
-    Some(IosBonjourAdvertisement {
-        name: key.name.clone(),
-        service_type: key.regtype.trim_end_matches('.').to_owned(),
-        domain: key.domain.clone(),
-        identifier,
-        auth_tags,
-    })
+    let mut advertisement = IosBonjourAdvertisement::from_txt(&key.name, txt_entries(record))?;
+    key.regtype.trim_end_matches('.').clone_into(&mut advertisement.service_type);
+    advertisement.domain.clone_from(&key.domain);
+    Some(advertisement)
 }
 
 /// Bonjour service -> host name (`DNSServiceResolve`) -> first IPv4 address. IPv6-only phones are out
