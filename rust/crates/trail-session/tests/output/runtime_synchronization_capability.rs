@@ -524,6 +524,35 @@ async fn a_visual_only_wait_whose_baseline_never_arrives_sends_nothing_and_keeps
     shutdown_and_expect_drained(&fixture).await;
 }
 
+#[tokio::test]
+async fn an_action_whose_screen_takes_longer_to_read_than_its_wait_sends_nothing_and_keeps_the_session() {
+    let fixture = fixture();
+    let mut fields = policy_fields(SynchronizationMode::Settled, 3_000);
+    fields.application_id = Some(APPLICATION_ID.to_owned());
+    let swipe = physical(action_id(9), upward_swipe(), policy(fields));
+    let tap = center_tap(action_id(10));
+    let perception = fixture.adapter.barrier(FakeSessionStage::Perception);
+    perception.close();
+
+    let action = tokio::spawn(with_access(&fixture, "slow-reading", move |access| {
+        let (swipe, tap) = (swipe.clone(), tap.clone());
+        async move {
+            let failure = access.perform_input(swipe).await.err();
+            // The same Session takes the next action.
+            Ok((failure, access.perform_input(tap).await?))
+        }
+    }));
+    perception.wait_for_arrivals(1).await;
+    fixture.clock.advance_by(milliseconds(3_000));
+    perception.open();
+    let (failure, receipt) = action.await.unwrap().unwrap();
+
+    assert_eq!(failure.map(|failure| failure.code), Some(TrailErrorCode::Timeout));
+    assert_eq!(receipt.outcome, InputOutcome::Performed);
+    assert_eq!(count(&fixture, FakeSessionStage::Input), 1);
+    shutdown_and_expect_drained(&fixture).await;
+}
+
 #[derive(Default)]
 struct ScriptState {
     index: usize,

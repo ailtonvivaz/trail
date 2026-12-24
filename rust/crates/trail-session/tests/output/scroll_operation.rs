@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use trail_base::{DeviceNamespace, TrailError, TrailResult};
@@ -121,10 +122,9 @@ fn fixture_sampling_pixels(samples_pixels: bool) -> Fixture {
         None,
     ));
     let harness = runtime_with(vec![adapter.clone()], 0).unwrap();
-    // Before the swipe Row 12 lies below the screen; the swipe carries it to the middle.
-    let before = list(0.0);
-    let after = list(120.0);
-    adapter.set_perception_sequence(vec![before.clone(), before, after], APPLICATION_ID);
+    // Before the swipe Row 12 lies below the screen; the swipe carries it to the middle. The
+    // screen is read once before it: the swipe settles against the reading it was decided on.
+    adapter.set_perception_sequence(vec![list(0.0), list(120.0)], APPLICATION_ID);
     Fixture { device, adapter, runtime: harness.runtime, clock: harness.clock }
 }
 
@@ -165,7 +165,8 @@ where
             () = fixture.clock.advance_to_sleep_until(milliseconds(wake)) => {}
         }
     }
-    task.await.unwrap().unwrap()
+    let ended = tokio::time::timeout(Duration::from_secs(10), task).await;
+    ended.expect("the settle ends on its third quiet read").unwrap().unwrap()
 }
 
 async fn scroll_to_the_row(access: DeviceSessionAccess) -> TrailResult<ScrollResult> {

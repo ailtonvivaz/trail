@@ -218,9 +218,14 @@ impl ScrollSurface for ScrollingList {
         Ok(self.snapshot())
     }
 
-    async fn swipe(&self, gesture: ScrollGesture) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
+    async fn swipe(
+        &self,
+        gesture: ScrollGesture,
+        before: &Arc<PerceptionSnapshot>,
+    ) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
         let max_offset = self.max_offset();
         let mut state = self.state.lock().unwrap();
+        assert_eq!(before.snapshot_id, format!("scroll-{}", state.reads), "a swipe is decided on the last reading");
         state.gestures.push(gesture);
         let on_a_key = self.keyboard && gesture.from.y * SCREEN_HEIGHT >= KEYBOARD_TOP;
         let delta = if on_a_key { 0.0 } else { (gesture.from.y - gesture.to.y) * SCREEN_HEIGHT };
@@ -278,7 +283,11 @@ impl ScrollSurface for PagingCarousel {
         Ok(build(CAROUSEL_APP, format!("carousel-{reads}"), reads, nodes))
     }
 
-    async fn swipe(&self, gesture: ScrollGesture) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
+    async fn swipe(
+        &self,
+        gesture: ScrollGesture,
+        _before: &Arc<PerceptionSnapshot>,
+    ) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
         let mut state = self.state.lock().unwrap();
         state.1.push(gesture);
         let delta = (gesture.from.x - gesture.to.x) * 100.0;
@@ -673,8 +682,12 @@ impl ScrollSurface for InterruptedList {
         self.list.read().await
     }
 
-    async fn swipe(&self, gesture: ScrollGesture) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
-        self.list.swipe(gesture).await
+    async fn swipe(
+        &self,
+        gesture: ScrollGesture,
+        before: &Arc<PerceptionSnapshot>,
+    ) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
+        self.list.swipe(gesture, before).await
     }
 
     async fn probe_coverage(&self, grounding: GroundedElement) -> TrailResult<Option<ElementCoverage>> {

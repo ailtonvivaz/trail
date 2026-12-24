@@ -125,7 +125,11 @@ impl ScrollSurface for SessionScrollSurface<'_> {
         Ok(Arc::new(screen))
     }
 
-    async fn swipe(&self, gesture: ScrollGesture) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
+    async fn swipe(
+        &self,
+        gesture: ScrollGesture,
+        before: &Arc<PerceptionSnapshot>,
+    ) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
         let request = InputActionRequest::new(
             uuid::Uuid::new_v4().to_string(),
             InputAction::Physical(PhysicalInputAction::Swipe {
@@ -138,7 +142,7 @@ impl ScrollSurface for SessionScrollSurface<'_> {
             None,
             true,
         )?;
-        let receipt = self.access.perform_scroll_swipe(request, self.focus).await?;
+        let receipt = self.access.perform_scroll_swipe(request, self.focus, before.clone()).await?;
         self.focus.check()?;
         let synchronization = receipt.synchronization.as_deref();
         self.last_swipe_changed.store(synchronization.is_some_and(|result| result.changed), Ordering::SeqCst);

@@ -43,7 +43,12 @@ pub trait ScrollSurface: Send + Sync {
     async fn read(&self) -> TrailResult<Arc<PerceptionSnapshot>>;
 
     /// Performs one swipe and returns the settled snapshot after it, when the completion read one.
-    async fn swipe(&self, gesture: ScrollGesture) -> TrailResult<Option<Arc<PerceptionSnapshot>>>;
+    /// `before` is the reading the swipe was decided on, which the completion compares with.
+    async fn swipe(
+        &self,
+        gesture: ScrollGesture,
+        before: &Arc<PerceptionSnapshot>,
+    ) -> TrailResult<Option<Arc<PerceptionSnapshot>>>;
 
     /// What answers a hit-test at the element's activation point; `None` when the surface cannot
     /// tell.
@@ -818,7 +823,7 @@ impl Run<'_> {
                 ("corrections", LogValue::public(self.state.corrections)),
             ],
         );
-        let settled = self.surface.swipe(gesture).await?;
+        let settled = self.surface.swipe(gesture, &snapshot).await?;
         self.state.swipes += 1;
         self.state.corrections += 1;
         self.state.container_id = Some(container.element_id.clone());
@@ -1067,7 +1072,7 @@ impl Run<'_> {
             let container_id = container.element_id.clone();
             self.state.last_fraction = self.state.next_fraction;
             self.state.next_fraction = ScrollEngine::PAGE_FRACTION;
-            let settled = self.surface.swipe(gesture).await?;
+            let settled = self.surface.swipe(gesture, &snapshot).await?;
             self.state.swipes += 1;
             self.state.container_id = Some(container_id);
             self.snapshot = match settled {
