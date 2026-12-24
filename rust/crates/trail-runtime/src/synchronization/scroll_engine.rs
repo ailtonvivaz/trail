@@ -54,9 +54,10 @@ pub trait ScrollSurface: Send + Sync {
     /// tell.
     async fn probe_coverage(&self, grounding: GroundedElement) -> TrailResult<Option<ElementCoverage>>;
 
-    /// Whether the screen changed during the wait of the last swipe, read when the accessibility
-    /// tree says it did not.
-    async fn swipe_changed_screen(&self) -> bool {
+    /// Whether the last swipe left the pixels different from how they were, read when the
+    /// accessibility tree says it moved nothing. A list that bounced at its end and came back did
+    /// not move.
+    async fn swipe_moved_pixels(&self) -> bool {
         false
     }
 }
@@ -834,8 +835,8 @@ impl Run<'_> {
         self.previous_frame = None;
         // A list whose accessibility tree does not follow its scroll (a virtualized list drawn by a
         // cross-platform toolkit) leaves the signature as it was while the pixels moved: when the
-        // swipe's own wait saw the screen change, the content moved.
-        if self.unchanged(&before, &self.snapshot) && !self.surface.swipe_changed_screen().await {
+        // swipe left the pixels different, the content moved.
+        if self.unchanged(&before, &self.snapshot) && !self.surface.swipe_moved_pixels().await {
             let second = self.read_fresh().await?;
             self.snapshot = second.clone();
             if self.unchanged(&before, &second) {
@@ -1085,8 +1086,8 @@ impl Run<'_> {
             // corroborates it, so a slow frame is not taken for the end. A list whose
             // accessibility tree does not follow its scroll (a virtualized list drawn by a
             // cross-platform toolkit) leaves the signature as it was while the pixels moved: when
-            // the swipe's own wait saw the screen change, the content moved.
-            if self.unchanged(&before, &self.snapshot) && !self.surface.swipe_changed_screen().await {
+            // the swipe left the pixels different, the content moved.
+            if self.unchanged(&before, &self.snapshot) && !self.surface.swipe_moved_pixels().await {
                 // The end is not proven by one band: a fixed bar over the first one would have
                 // eaten the finger. Try once through the central band before giving up.
                 if !self.state.tried_central_band {
