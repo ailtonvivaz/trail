@@ -12,18 +12,12 @@ use trail_runtime::{
 use crate::LOG;
 use crate::chrome_manifest::{ButtonAlign, ButtonAnchor, DeviceKitButton, ManifestButton, hardware_button_named};
 use crate::error::FrameResult;
+use crate::frame_resolving::IosHardwareButtonUsage;
 use crate::geometry::{RENDER_SCALE, signed_artwork_pixels};
 use crate::rendering::{IosDeviceFrameNineSlicePiece, IosDeviceFrameRaster, IosDeviceFrameRendering};
 
 /// Chrome points a button's well reaches past the cap's travel, for the rim drawn around it.
 const WELL_MARGIN_POINTS: f64 = 4.0;
-
-/// A hardware button's HID usage, as the DeviceKit chrome declares it (`usagePage`, `usage`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct IosHardwareButtonUsage {
-    pub page: u64,
-    pub code: u64,
-}
 
 /// Only `button` inputs: a `switch` (the ringer) holds a position and a `crown` turns, neither is
 /// a press. Home stays the Session's own `home` action.

@@ -17,7 +17,8 @@ use trail_runtime::{
     DeviceFrameOutputConnection as _, DeviceSessionConnection as _, ScreenOutputConnection as _, ScreenPixelSize,
 };
 
-use super::fakes::{FakeGeneration, PHONE, ready_values};
+use super::fake_generation::FakeGeneration;
+use super::fakes::{PHONE, ready_values};
 use crate::{IosDeviceSessionConnection, IosDeviceSessionParts};
 
 const MANIFEST: &str = r#"{

@@ -23,6 +23,8 @@ mod profile_expiry_policy;
 mod provisioning_profile;
 mod provisioning_profile_decoder;
 mod readiness_checks;
+mod system_bonjour;
+mod system_network_path_watch;
 #[cfg(test)]
 mod tests;
 mod usbmuxd_client;
@@ -47,6 +49,8 @@ pub use profile_expiry_policy::*;
 pub use provisioning_profile::*;
 pub use provisioning_profile_decoder::*;
 pub use readiness_checks::*;
+pub use system_bonjour::*;
+pub use system_network_path_watch::*;
 pub use usbmuxd_client::*;
 
 pub use trail_ios_device_contracts::{

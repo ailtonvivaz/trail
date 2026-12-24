@@ -9,12 +9,13 @@ use trail_logging::LogValue;
 use trail_runtime::HardwareButton;
 
 use crate::LOG;
-use crate::button_placement::{IosHardwareButtonUsage, hardware_button_usages};
+use crate::button_placement::hardware_button_usages;
 use crate::chrome_manifest::{
     DeviceKitButton, DeviceKitChromeManifest, DeviceKitRenderStrategy, is_safe_path_component,
 };
 use crate::device_type::{IosDeviceKitPlistReading, resource};
 use crate::error::{FrameResult, IosDeviceFrameResolutionError};
+use crate::frame_resolving::IosHardwareButtonUsage;
 use crate::geometry::DeviceFrameNativeRadii;
 use crate::resolver::on_render_queue;
 

@@ -15,7 +15,6 @@ use trail_logging::LogValue;
 use trail_runtime::{HardwareButton, PlatformDeviceFrame, ScreenGeometry};
 
 use crate::LOG;
-use crate::button_placement::IosHardwareButtonUsage;
 use crate::chrome_source::{
     DEVICE_KIT_CHROME_ROOT, DeviceDisplayProfile, DeviceKitFrameSource, chrome_identifier, display_profiles,
     log_unavailable, resolve_source, standardized,
@@ -23,6 +22,7 @@ use crate::chrome_source::{
 use crate::core_graphics_renderer::CoreGraphicsIosDeviceFrameRenderer;
 use crate::device_type::{FoundationIosDeviceKitPlistReader, IosDeviceKitPlistReading, IosDeviceTypeSource};
 use crate::frame_builder::{FrameRequest, build_frame};
+use crate::frame_resolving::{IosDeviceFrameResolving, IosHardwareButtonUsage};
 use crate::geometry::{chrome_volume_jobs_swapped, interface_rotation};
 use crate::rendering::IosDeviceFrameRendering;
 use crate::simulator_device_type_source::{IosSimulatorDeviceTypeSource, IosSimulatorPlistReader};
@@ -45,19 +45,6 @@ pub(crate) async fn on_render_queue<T: Send + 'static>(body: impl FnOnce() -> T 
             None
         }
     }
-}
-
-#[async_trait]
-pub trait IosDeviceFrameResolving: Send + Sync {
-    async fn resolve(&self, screen_geometry: &ScreenGeometry) -> TrailResult<Option<PlatformDeviceFrame>>;
-
-    /// The device's pressable hardware buttons and their HID usages, from its DeviceKit chrome, by
-    /// the job each does held as `screen_geometry` says (`None`: upright). Empty when the device
-    /// type has no DeviceKit chrome.
-    async fn hardware_buttons(
-        &self,
-        screen_geometry: Option<&ScreenGeometry>,
-    ) -> TrailResult<HashMap<HardwareButton, IosHardwareButtonUsage>>;
 }
 
 #[derive(Debug, Clone)]

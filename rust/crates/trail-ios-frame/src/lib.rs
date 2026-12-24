@@ -14,6 +14,7 @@ mod core_graphics_renderer;
 mod device_type;
 mod error;
 mod frame_builder;
+mod frame_resolving;
 mod geometry;
 mod model_device_type_source;
 mod native;
@@ -23,20 +24,20 @@ mod simulator_device_type_source;
 #[cfg(test)]
 mod tests;
 
-pub use button_placement::IosHardwareButtonUsage;
 pub use chrome_source::DEVICE_KIT_CHROME_ROOT;
 pub use core_graphics_renderer::{CoreGraphicsIosDeviceFrameRenderer, is_unused_placeholder_artwork};
 pub use device_type::{
     FoundationIosDeviceKitPlistReader, IosDeviceKitPlistReading, IosDeviceTypeBundle, IosDeviceTypeSource,
 };
 pub use error::IosDeviceFrameResolutionError;
+pub use frame_resolving::{IosDeviceFrameResolving, IosHardwareButtonUsage};
 pub use geometry::{DeviceFrameNativeRadii, volume_jobs_swapped};
 pub use model_device_type_source::IosModelDeviceTypeSource;
 pub use rendering::{
     IosDeviceFrameNineSliceComposition, IosDeviceFrameNineSlicePiece, IosDeviceFrameRaster, IosDeviceFrameRendering,
     IosDeviceFrameRotation,
 };
-pub use resolver::{IosDeviceFrameResolver, IosDeviceFrameResolving};
+pub use resolver::IosDeviceFrameResolver;
 pub use simulator_device_type_source::{IosSimulatorDeviceTypeSource, IosSimulatorPlistReader};
 
 /// The log of the device shell.
