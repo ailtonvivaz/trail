@@ -55,9 +55,13 @@ private final class FakeSessionBoundProvider: CrashEvidenceProvider, Sendable {
         })
     }
 
-    /// The platform's stream breaks under the open watch, and does not open the next `refusing` times.
-    func breakWatch(refusing count: Int = 0) {
+    /// The next `count` watches do not open.
+    func refuseWatches(_ count: Int) {
         refusals.withLock { $0 = count }
+    }
+
+    /// The platform's stream breaks under the open watch.
+    func breakWatch() {
         live.withLock { $0 }?.finish(throwing: TrailError(code: .hostTransportUnavailable, message: "The stream ended."))
     }
 
@@ -228,7 +232,8 @@ struct DaemonCrashMonitorPassiveTests {
         #expect(await moments.next() == .watched(sessionID: sessionID))
         #expect(await moments.next() == .history(sessionID: sessionID))
 
-        rig.provider.breakWatch(refusing: 1)
+        rig.provider.refuseWatches(1)
+        rig.provider.breakWatch()
         #expect(await moments.next() == .closed)
         await rig.clock.advance(toSleepUntil: rig.clock.now() + 1_000_000_000)
         #expect(await moments.next() == .refused(sessionID: sessionID))
@@ -236,8 +241,34 @@ struct DaemonCrashMonitorPassiveTests {
 
         #expect(await moments.next() == .watched(sessionID: sessionID))
         #expect(await moments.next() == .history(sessionID: sessionID))
+
+        // It held for a while: the next break waits the shortest time again.
+        rig.clock.advance(by: 30_000_000_000)
+        rig.provider.breakWatch()
+        #expect(await moments.next() == .closed)
+        await rig.clock.advance(toSleepUntil: rig.clock.now() + 1_000_000_000)
+        #expect(await moments.next() == .watched(sessionID: sessionID))
+        #expect(await moments.next() == .history(sessionID: sessionID))
         #expect(await rig.adapter.createCount() == 1)
         #expect(rig.lookups.count == 0)
+        await handle.close()
+        await rig.finish()
+    }
+
+    @Test("A watch that does not open at first is tried again on the same generation")
+    func refusedWatchIsTriedAgain() async throws {
+        let rig = try Rig.make()
+        rig.provider.refuseWatches(1)
+        var moments = rig.provider.moments.makeAsyncIterator()
+        await rig.monitor.watch(rig.device.deviceID)
+        let handle = try await rig.open("refused")
+        let sessionID = handle.access.sessionID
+        #expect(await moments.next() == .applications(sessionID: sessionID))
+        #expect(await moments.next() == .refused(sessionID: sessionID))
+        await rig.clock.advance(toSleepUntil: rig.clock.now() + 1_000_000_000)
+
+        #expect(await moments.next() == .watched(sessionID: sessionID))
+        #expect(await moments.next() == .history(sessionID: sessionID))
         await handle.close()
         await rig.finish()
     }

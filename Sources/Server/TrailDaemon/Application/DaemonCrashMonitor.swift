@@ -179,8 +179,9 @@ actor DaemonCrashMonitor {
     private let generations: GenerationsSource?
     private let configuration: CrashAssembler.Configuration
     private let clock: @Sendable () -> Date
-    /// Times the graces after an action and the wait of a read for its report. The deadline timer
-    /// and the reopen backoff stay on the host clock (`clock`, `Task.sleep`).
+    /// Times the graces after an action, the wait of a read for its report and the reopen of a
+    /// generation's watch. The deadline timer and the reopen of a watch outside a Session stay on
+    /// the host clock (`clock`, `Task.sleep`).
     private let graceClock: any RuntimeClock
     /// Evidence handled so far, history included: a signal that what was sent has been taken in.
     private(set) var ingestedEvidenceCount = 0
@@ -192,6 +193,8 @@ actor DaemonCrashMonitor {
     private var settleWaiters: [UUID: SettleWaiter] = [:]
     private var observers: [UUID: AsyncStream<CrashAssemblerChange>.Continuation] = [:]
     private var expiry: Task<Void, Never>?
+
+    private static let longestReopenBackoff: Duration = .seconds(30)
 
     /// How often crashes older than the retention are deleted while the daemon runs.
     static let expiryInterval: Duration = .seconds(3_600)
@@ -316,9 +319,8 @@ actor DaemonCrashMonitor {
     }
 
     /// One watch per Session generation: `.ready` opens it through the generation's passive
-    /// access, `.ending` closes it before the Session's teardown. A watch that never opened waits
-    /// for the next `.ready`; one that opened and broke is opened again until the generation ends.
-    /// Either way the history catches up.
+    /// access, `.ending` closes it before the Session's teardown. A watch that does not
+    /// open, or that breaks, is opened again until the generation ends; the history catches up.
     private func follow(
         _ events: AsyncStream<SessionGenerationEvent>,
         deviceID: DeviceID,
@@ -378,11 +380,12 @@ actor DaemonCrashMonitor {
         remember(installed, deviceID: deviceID)
         let target = CrashWatchTarget(deviceID: deviceID, applications: installed, session: access)
         var backoff: Duration = .seconds(1)
-        // Once it opened, the generation can be watched: a later failure to open is one more try.
-        var opened = false
         while !Task.isCancelled {
+            var openedAt: UInt64?
             do {
-                try await consume(deviceID: deviceID, provider: provider, target: target) { opened = true }
+                try await consume(deviceID: deviceID, provider: provider, target: target) {
+                    openedAt = graceClock.now()
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -391,14 +394,18 @@ actor DaemonCrashMonitor {
                     ["device": .public(deviceID), "generation": .public(access.generation), "error": .error(error)]
                 )
             }
-            guard opened else { return }
+            // Only a watch that held starts the backoff over: one that opens and breaks at once is
+            // as good as one that does not open.
+            if let openedAt, Duration.nanoseconds(graceClock.now() &- openedAt) >= Self.longestReopenBackoff {
+                backoff = .seconds(1)
+            }
             do {
                 try await sleep(backoff)
             } catch {
                 // The generation is ending, or the device is no longer watched.
                 return
             }
-            backoff = min(backoff * 2, .seconds(30))
+            backoff = min(backoff * 2, Self.longestReopenBackoff)
         }
     }
 
