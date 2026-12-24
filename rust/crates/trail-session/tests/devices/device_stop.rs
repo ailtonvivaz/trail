@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailErrorDetail};
+use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode};
 use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceLifecycleCoordinator, DeviceObservedState, DeviceStartResult,
     DeviceStopResult,
@@ -143,8 +143,9 @@ async fn stop_fences_admission_and_tears_down_the_session_before_the_provider() 
     assert!(runtime.session_snapshots().is_empty());
 }
 
+/// Turning it off ends whatever the Session left in it.
 #[tokio::test]
-async fn stop_reports_the_resource_that_could_not_prove_absence() {
+async fn a_virtual_device_turns_off_even_when_its_session_cannot_prove_absence() {
     let device = started_device("diagnosed-stop");
     let device_id = device.device_id.clone();
     let adapter = Arc::new(FakeSessionAdapter::new(vec![device]));
@@ -156,11 +157,9 @@ async fn stop_reports_the_resource_that_could_not_prove_absence() {
         FakeSessionStage::Shutdown,
     );
 
-    let error = runtime.stop_device(&device_id).await.unwrap_err();
-    assert_eq!(error.code, TrailErrorCode::RunnerUnavailable);
-    assert!(error.retryable);
-    assert_eq!(error.causes, [TrailErrorCode::Timeout]);
-    assert_eq!(error.details.first(), Some(&TrailErrorDetail::new("deviceId", device_id.as_str())));
-    assert!(error.details.iter().any(|detail| detail.key == "cleanupResource" && !detail.value.is_empty()));
-    assert!(error.details.contains(&TrailErrorDetail::new("cleanupCode", "timeout")));
+    let result = runtime.stop_device(&device_id).await.unwrap();
+
+    assert!(!result.already_stopped);
+    assert_eq!(result.device.observed_state, DeviceObservedState::Stopped);
+    assert!(runtime.session_snapshots().is_empty());
 }

@@ -4,11 +4,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use trail_android::command::mdns_overrides;
+use trail_android::emulator::avd::avd_folder;
+use trail_android::emulator::endpoint::{end_process, endpoint_for_avd, process_is_alive};
 use trail_android::log::DEVICE as LOG;
-use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_android::process_exit_waiter::wait_for_exit;
+use trail_base::{ContinuousRuntimeClock, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
 use trail_stream::SpawnLedger;
 
@@ -16,6 +20,7 @@ use crate::android_emulator_camera_scene::{
     AndroidAVDHome, AndroidEmulatorCameraScene, AndroidEmulatorEnvironmentFile,
 };
 use crate::android_emulator_host_sound::AndroidEmulatorHostSound;
+use crate::android_emulator_session_emulator_connection::emulator_discovery_directory;
 
 /// How an Emulator boot starts: from the AVD's saved quickboot snapshot, or from a power-on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -49,7 +54,17 @@ pub trait AndroidEmulatorLaunching: Send + Sync {
         let _ = avd_name;
         None
     }
+
+    /// Ends the Emulator process running `avd_name` by force, whoever started it, when it is still
+    /// there after `grace`. `false` when no process had to be ended.
+    async fn end_process(&self, avd_name: &str, grace: Duration) -> bool {
+        let _ = (avd_name, grace);
+        false
+    }
 }
+
+/// How long a process ended by force may take to go.
+const FORCED_EXIT_LIMIT: Duration = Duration::from_secs(10);
 
 /// Starts the Emulator as a child of this process in a process group of its own, so it keeps
 /// running when the daemon stops or its terminal goes away: the next daemon finds it again through
@@ -186,6 +201,38 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
 
     async fn process_identifier(&self, avd_name: &str) -> Option<u32> {
         self.process_identifiers.lock().unwrap_or_else(PoisonError::into_inner).get(avd_name).copied()
+    }
+
+    async fn end_process(&self, avd_name: &str, grace: Duration) -> bool {
+        let Some(directory) = emulator_discovery_directory() else { return false };
+        let Some(running) = endpoint_for_avd(avd_name, &directory, &process_is_alive) else { return false };
+        // An AVD of the same name under another AVD home is someone else's.
+        let folder = avd_folder(avd_name, &self.avd_home);
+        if running.avd_directory.is_some_and(|other| !same_folder(&other, &folder)) {
+            return false;
+        }
+        let clock = ContinuousRuntimeClock;
+        if wait_for_exit(running.process_id, grace, &clock).await {
+            return false;
+        }
+        let ended =
+            end_process(running.process_id) && wait_for_exit(running.process_id, FORCED_EXIT_LIMIT, &clock).await;
+        LOG.warning(
+            "Android Emulator process ended by force",
+            &[
+                ("avd", LogValue::private(avd_name)),
+                ("pid", LogValue::public(running.process_id)),
+                ("ended", LogValue::public(ended)),
+            ],
+        );
+        ended
+    }
+}
+
+fn same_folder(one: &Path, other: &Path) -> bool {
+    match (one.canonicalize(), other.canonicalize()) {
+        (Ok(one), Ok(other)) => one == other,
+        _ => one == other,
     }
 }
 

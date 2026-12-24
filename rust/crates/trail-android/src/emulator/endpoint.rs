@@ -84,6 +84,22 @@ pub fn process_is_alive(pid: u32) -> bool {
     trail_host::identity::process_start_identity(pid).is_some()
 }
 
+/// Ends the Emulator process `pid` by force; `false` when it is gone or is not an Emulator. A
+/// discovery file outlives a crash and its pid may since name any other program, so the program's
+/// name is checked first.
+pub fn end_process(pid: u32) -> bool {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let pid = Pid::from_u32(pid);
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
+    system.process(pid).is_some_and(|process| is_emulator_program(&process.name().to_string_lossy()) && process.kill())
+}
+
+/// `emulator` starts the program that runs the device, `qemu-system-<architecture>`.
+fn is_emulator_program(name: &str) -> bool {
+    name.starts_with("qemu-system-") || name == "emulator" || name == "emulator.exe"
+}
+
 /// The endpoint of the live Emulator running `avd_name`, `None` when none is running. A file left
 /// behind by a crashed Emulator names a dead process and is skipped.
 pub fn endpoint_for_avd(avd_name: &str, directory: &Path, is_alive: &dyn Fn(u32) -> bool) -> Option<ControlEndpoint> {
@@ -170,4 +186,20 @@ pub fn tokenize(line: &str) -> Vec<String> {
         tokens.push(token);
     }
     tokens
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_emulator_is_ended_by_its_pid() {
+        for name in ["qemu-system-x86_64.exe", "qemu-system-x86", "qemu-system-aarch64-headless", "emulator.exe"] {
+            assert!(is_emulator_program(name), "{name}");
+        }
+        assert!(!is_emulator_program("explorer.exe"));
+        // This test's own process, as a reused pid would be.
+        assert!(!end_process(std::process::id()));
+        assert!(process_is_alive(std::process::id()));
+    }
 }
