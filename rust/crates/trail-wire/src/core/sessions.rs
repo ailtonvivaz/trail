@@ -92,7 +92,7 @@ fn claim(source: &SessionClaimSnapshot) -> api::SessionClaim {
 
 /// The kind a client says it is. `daemon` is the daemon's own and never accepted from a client.
 ///
-/// `through_remote` is true for a request that arrived at Trail Remote's listener: the daemon
+/// `through_remote` is true for a request that arrived at the remote listener: the daemon
 /// names that client itself, whatever it claims.
 pub fn session_client_kind(source: api::ClientKind, through_remote: bool) -> TrailResult<SessionClientKind> {
     if through_remote {

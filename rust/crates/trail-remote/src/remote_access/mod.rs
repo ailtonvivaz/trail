@@ -1,4 +1,4 @@
-//! Trail Remote's access to the daemon: its identity, the paired clients, pairing, the local
+//! Remote access to the daemon: its identity, the paired clients, pairing, the local
 //! network the listener serves and its announcement.
 
 pub mod daemon_remote_identity;

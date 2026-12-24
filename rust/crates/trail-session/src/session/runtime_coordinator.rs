@@ -26,8 +26,8 @@ use trail_device::{
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     CleanupFailure, DeviceShellFrameProvider, DeviceUsage, DeviceUsageState, PlatformDeviceFrame,
-    RuntimeShutdownReport, ScreenReaderState, SessionClientKind, SessionLifecycleState, SessionOperationKind,
-    SessionOwnerRequest, SessionSnapshot, SessionUsageFacts, SessionUsagePhase,
+    RuntimeShutdownReport, ScreenReaderState, SessionClientKind, SessionClientKindExt, SessionLifecycleState,
+    SessionOperationKind, SessionOwnerRequest, SessionSnapshot, SessionUsageFacts, SessionUsagePhase,
 };
 use trail_stream::{NoopRuntimeLifecycleEventSink, RuntimeLifecycleEventSink, RuntimeLifecycleTerminalReason};
 
@@ -47,6 +47,9 @@ use super::slot_task::deadline_unless_cancelled;
 use super::{DeviceRecovery, RuntimePolicy, SessionAdapter};
 
 static LOG: Logger = Logger::new(Area::Runtime, "session");
+
+/// The operation of the lease the use request holds.
+const USE_OPERATION: &str = "device.use";
 
 /// The adapter of a device in a lifecycle transition, and its slot when the transition took it out.
 type AdmittedTransition = (Arc<dyn SessionAdapter>, Option<Arc<SessionSlot>>);
@@ -167,6 +170,8 @@ pub struct RuntimeCoordinator {
     device_availability: Arc<DeviceAvailabilitySignal>,
     /// A tick when a use request or its state changed (`usage_changes`).
     usage_hub: Arc<UsageChangeHub>,
+    /// A tick when someone opened a physical device on purpose (`session_openings`).
+    session_opening_hub: UsageChangeHub,
 }
 
 impl fmt::Debug for RuntimeCoordinator {
@@ -243,6 +248,7 @@ impl RuntimeCoordinator {
             usage_keeper: Mutex::new(None),
             device_availability: Arc::new(DeviceAvailabilitySignal::default()),
             usage_hub: Arc::new(UsageChangeHub::new()),
+            session_opening_hub: UsageChangeHub::new(),
         }))
     }
 
@@ -864,6 +870,14 @@ impl RuntimeCoordinator {
         self.usage_hub.stream()
     }
 
+    /// A signal each time a directed command or a use request opened the Session of a physical
+    /// device: what a passive reader was refused (`reason=not_in_use`) may answer now. A Session a
+    /// passive reader itself brought back is not signaled, so a reading that fails never causes
+    /// the next one. Ends when the Runtime shuts down.
+    pub fn session_openings(&self) -> EventStream<()> {
+        self.session_opening_hub.stream()
+    }
+
     /// Tells the keeper a device may be reachable again (the device catalog or a holder changed),
     /// so a reconnecting device tries at once instead of at its next interval.
     pub fn note_device_availability(&self) {
@@ -947,7 +961,7 @@ impl RuntimeCoordinator {
                 SessionOwnerRequest::new(
                     SessionClientKind::Daemon,
                     format!("daemon-{daemon_boot_id}"),
-                    "device.use",
+                    USE_OPERATION,
                     id_generator.make_id("correlation"),
                     None,
                 )
@@ -979,6 +993,10 @@ impl RuntimeCoordinator {
 
     /// Opens a lease. When the adapter proves the started device needs a restart
     /// (`DeviceRecovery`), the device is restarted once and the open is retried once.
+    ///
+    /// On a physical device nobody asked to use, an owner that only reads used devices
+    /// (`SessionClientKindExt::opens_only_used_devices`) gets a lease on the Session already open,
+    /// or `device_not_ready` (`reason=not_in_use`): nothing opens on its account.
     pub async fn open_session(&self, device_id: &DeviceId, owner: &SessionOwnerRequest) -> TrailResult<SessionHandle> {
         match self.open_session_once(device_id, owner).await {
             Err(error) if DeviceRecovery::requires_restart(&error) => {
@@ -999,9 +1017,20 @@ impl RuntimeCoordinator {
             let device_id = device_id.clone();
             OnDrop::new(move || control.cancel_opening(&device_id, &reservation))
         });
-        let grant = slot.open(owner).await;
-        let grant = match grant {
-            Ok(grant) => grant,
+        // Whoever opens a physical device on purpose (a directed command, the use request) tells
+        // `session_openings` when it created the Session.
+        let on_purpose = !owner.client_kind.opens_only_used_devices()
+            || (owner.client_kind == SessionClientKind::Daemon && owner.operation == USE_OPERATION);
+        let announces = on_purpose
+            && device_id.namespace().environment() == DeviceEnvironment::Physical
+            && slot.usage_facts().phase != SessionUsagePhase::Ready;
+        let grant = match slot.open(owner).await {
+            Ok(grant) => {
+                if announces {
+                    self.session_opening_hub.notify();
+                }
+                grant
+            }
             Err(error) => {
                 drop(cancelled_open);
                 return Err(error);
@@ -1302,6 +1331,7 @@ impl RuntimeCoordinator {
         self.device_control.stop();
         self.generation_hub.finish();
         self.usage_hub.finish();
+        self.session_opening_hub.finish();
         self.admission().phase = AdmissionPhase::Closed;
         report
     }

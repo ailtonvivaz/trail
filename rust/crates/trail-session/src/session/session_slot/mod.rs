@@ -471,6 +471,16 @@ impl SessionSlot {
     pub(crate) fn set_usage_requested(&self, requested: bool) {
         let mut state = self.lock();
         state.usage_requested = requested;
+        // The leases left are passive from here on: the generation is idle from now.
+        let idles = !requested
+            && state.phase == Phase::Ready
+            && state
+                .ready
+                .as_ref()
+                .is_some_and(|context| context.idle_since.is_none() && !self.has_retaining_lease(&state, context));
+        if idles && let Some(context) = state.ready.as_mut() {
+            context.idle_since = Some(self.clock.now());
+        }
         if !requested
             && state.phase == Phase::Vacant
             && state.ownership.is_some()

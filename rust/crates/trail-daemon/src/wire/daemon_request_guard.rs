@@ -48,7 +48,7 @@ struct GuardState {
 /// Which listener the guard stands in front of.
 enum GuardPolicy {
     Loopback(Mutex<GuardState>),
-    /// Trail Remote's listener: the remote policy replaces the loopback host and token checks.
+    /// The remote listener: the remote policy replaces the loopback host and token checks.
     Remote(RemoteRequestSecurityPolicy),
 }
 
@@ -82,7 +82,7 @@ impl DaemonRequestGuard {
         Self { policy: GuardPolicy::Loopback(Mutex::new(state)), correlation_generator, logger }
     }
 
-    /// The guard of Trail Remote's listener.
+    /// The guard of the remote listener.
     pub fn remote(policy: RemoteRequestSecurityPolicy, logger: Logger) -> Self {
         let correlation_generator = Arc::new(UuidDaemonCorrelationIdGenerator);
         Self { policy: GuardPolicy::Remote(policy), correlation_generator, logger }
@@ -107,7 +107,7 @@ impl DaemonRequestGuard {
     }
 
     /// The version a refusal answers in. A client checks the version before it reads the error, so
-    /// an older Trail Remote that was forgotten must hear `unauthenticated` in the version it asked
+    /// an older Trail Mobile that was forgotten must hear `unauthenticated` in the version it asked
     /// for.
     fn refusal_version(&self, headers: &HeaderMap) -> ProtocolVersion {
         let requested = header_value(headers, DaemonWireHeaders::PROTOCOL_VERSION);

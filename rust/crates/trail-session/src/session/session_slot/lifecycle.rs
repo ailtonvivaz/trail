@@ -9,8 +9,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use trail_application::{ApplicationContextConnection, SessionApplicationContext};
 use trail_base::{
-    OnDrop, RuntimeDeadlineOutcome, SharedClock, TrailError, TrailErrorCode, TrailResult, capability_of,
-    runtime_deadline, with_runtime_deadline,
+    DeviceEnvironment, OnDrop, RuntimeDeadlineOutcome, SharedClock, TrailError, TrailErrorCode, TrailResult,
+    capability_of, runtime_deadline, with_runtime_deadline,
 };
 use trail_device::{
     DeviceDisconnection, DeviceObservedState, DeviceRestoreCoordinator, DeviceRestoreKey, DeviceRestoreLifetime,
@@ -20,8 +20,9 @@ use trail_logging::LogValue;
 use trail_runtime::{
     ApplicationSelectionKey, CleanupFailure, ConfirmableEffect, ConfirmationRequest, ConfirmationScope,
     DeviceSessionConnection, GenerationToken, RuntimeShutdownPreparingConnection, SessionCallConfirmation,
-    SessionClaimKind, SessionConnectionContext, SessionContextBindingConnection, SessionHealth, SessionOwnerRequest,
-    SessionOwnerSnapshot, SessionPingReceipt, SessionPingScope, SessionTeardownReport,
+    SessionClaimKind, SessionClientKind, SessionClientKindExt, SessionConnectionContext,
+    SessionContextBindingConnection, SessionHealth, SessionOwnerRequest, SessionOwnerSnapshot, SessionPingReceipt,
+    SessionPingScope, SessionTeardownReport,
 };
 use trail_stream::{
     RuntimeLifecycleOwnerContext, RuntimeLifecycleTerminal, RuntimeLifecycleTerminalReason, RuntimeLifecycleTransition,
@@ -325,6 +326,10 @@ impl SessionSlot {
     /// generation, which verifies and installs the Runner again. Nothing of the caller's operation
     /// ran yet, so this holds for reads and actions alike. Once per open: a fence that fails on the
     /// new generation too is the caller's error.
+    ///
+    /// A passive owner (`is_passive`) only joins a ready generation: it never creates one, so it
+    /// never takes the device from whoever has it, never starts a Runner and never brings back a
+    /// generation that lost its own.
     pub(crate) async fn open(&self, owner: &SessionOwnerRequest) -> TrailResult<LeaseGrant> {
         let mut reopened_after_runner_loss = false;
         loop {
@@ -332,6 +337,9 @@ impl SessionSlot {
                 let mut state = self.lock();
                 if state.shutdown_requested {
                     return Err(no_longer_admitting());
+                }
+                if !matches!(state.phase, Phase::Ready | Phase::Closed) && self.is_passive(&state, owner.client_kind) {
+                    return Err(self.not_in_use_error(&state));
                 }
                 match state.phase {
                     Phase::Vacant => {
@@ -375,6 +383,12 @@ impl SessionSlot {
                     Ok(grant) => return Ok(grant),
                     Err(ReadyFenceFailure::Failed(error)) => return Err(error),
                     Err(ReadyFenceFailure::RetiredGeneration(failure)) => {
+                        {
+                            let state = self.lock();
+                            if self.is_passive(&state, owner.client_kind) {
+                                return Err(self.not_in_use_error(&state));
+                            }
+                        }
                         if reopened_after_runner_loss {
                             return Err(failure);
                         }
@@ -390,6 +404,32 @@ impl SessionSlot {
                 },
             }
         }
+    }
+
+    /// Whether an owner of `kind` may only read this device through a generation someone else
+    /// opened: a physical device nobody asked to use. A use request lifts it for everyone.
+    pub(super) fn is_passive(&self, state: &SlotState, kind: SessionClientKind) -> bool {
+        !state.usage_requested
+            && kind.opens_only_used_devices()
+            && self.device_id.namespace().environment() == DeviceEnvironment::Physical
+    }
+
+    /// Whether a lease keeps the ready generation from retiring for idleness.
+    pub(super) fn has_retaining_lease(&self, state: &SlotState, context: &ReadyContext) -> bool {
+        context.leases.values().any(|lease| !self.is_passive(state, lease.owner.client_kind))
+    }
+
+    /// What a passive owner hears when there is no generation to read through.
+    fn not_in_use_error(&self, state: &SlotState) -> TrailError {
+        if state.ownership.is_none()
+            && let Some(holder) = self.ownership_registry.foreign_holder(&self.device_id)
+        {
+            return holder.in_use_error(&self.device_id, None);
+        }
+        TrailError::new(TrailErrorCode::DeviceNotReady, "Trail is not using this device.")
+            .retryable(true)
+            .detail("deviceId", self.device_id.as_str())
+            .detail("reason", "not_in_use")
     }
 
     /// Joins the creation of the next generation, starting it on a vacant slot.
@@ -857,7 +897,8 @@ impl SessionSlot {
             grants.push((waiter.sender, identity));
         }
 
-        let idle_since = if leases.is_empty() { Some(self.clock.now()) } else { None };
+        let retained = leases.values().any(|lease| !self.is_passive(&state, lease.owner.client_kind));
+        let idle_since = if retained { None } else { Some(self.clock.now()) };
         state.ready = Some(ReadyContext {
             token: token.clone(),
             connection,
@@ -991,9 +1032,12 @@ impl SessionSlot {
             lease_id: lease_id.clone(),
         };
         let record = LeaseRecord { lease_id: lease_id.clone(), owner: owner_snapshot };
+        let passive = self.is_passive(&state, owner.client_kind);
         if let Some(context) = state.ready.as_mut() {
             context.leases.insert(lease_id.clone(), record.clone());
-            context.idle_since = None;
+            if !passive {
+                context.idle_since = None;
+            }
         }
         drop(state);
         self.record_lease_change(SessionLeaseChangeKind::Acquired, &record, acquired_at);
@@ -1048,6 +1092,10 @@ impl SessionSlot {
         };
 
         let released_at = self.clock.now();
+        // A passive lease ending is no activity: the idle time counts from the last one that
+        // retains.
+        let retained = state.ready.as_ref().is_some_and(|context| self.has_retaining_lease(state, context));
+        let released_retained = !self.is_passive(state, released_lease.owner.client_kind);
         let Some(context) = state.ready.as_mut() else { return };
         let mut owned_claims: Vec<ClaimRecord> =
             context.claims.values().filter(|claim| claim.lease_id == lease.lease_id).cloned().collect();
@@ -1065,7 +1113,7 @@ impl SessionSlot {
         for operation in &owned_operations {
             context.long_operations.remove(&operation.operation_id);
         }
-        if context.leases.is_empty() {
+        if !retained && (context.idle_since.is_none() || released_retained) {
             context.idle_since = Some(released_at);
         }
         let token = context.token.clone();
@@ -1365,9 +1413,13 @@ impl SessionSlot {
 
     pub(crate) fn retire_if_idle(&self, now: u64) {
         let mut state = self.lock();
+        // Work in flight on a passive lease ends before the generation does.
         let idle = state.phase == Phase::Ready
+            && state.finite_operation_leases.is_empty()
             && state.ready.as_ref().is_some_and(|context| {
-                context.leases.is_empty()
+                !self.has_retaining_lease(&state, context)
+                    && context.claims.is_empty()
+                    && context.long_operations.is_empty()
                     && context.idle_since.is_some_and(|idle_since| {
                         now >= idle_since && now - idle_since >= self.policy.idle_retention_nanoseconds
                     })

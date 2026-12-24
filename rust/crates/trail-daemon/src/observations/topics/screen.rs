@@ -151,7 +151,7 @@ impl ScreenTree {
 
 fn recoveries(application: &Application) -> OpenRecoveries {
     let application = application.clone();
-    Arc::new(move || application.device_availability_changes())
+    Arc::new(move || application.device_reading_recoveries())
 }
 
 fn reading<Value, Reading>(

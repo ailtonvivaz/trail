@@ -60,7 +60,7 @@ where
             let signals = signals(opening.clone(), device_id, key);
             Box::pin(async move { signals.await.map_err(ObservationFailure::from) })
         }),
-        Arc::new(move || recovering.device_availability_changes()),
+        Arc::new(move || recovering.device_reading_recoveries()),
         Arc::new(move |device_id, key| {
             let read = read(reading.clone(), device_id, key);
             Box::pin(async move { read.await.map_err(ObservationFailure::from) })

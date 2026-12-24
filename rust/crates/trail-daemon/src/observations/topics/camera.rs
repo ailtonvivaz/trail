@@ -46,7 +46,7 @@ async fn host_catalog(
     device_id: DeviceId,
     _key: ObservationKey,
 ) -> TrailResult<api::HostCameraCatalogResponse> {
-    let owner = observer(SessionClientKind::Unknown, "tools.camera.host-catalog")?;
+    let owner = observer(SessionClientKind::Daemon, "tools.camera.host-catalog")?;
     let result = application.list_host_cameras(&device_id, &owner).await?;
     trail_wire::host_camera_catalog(
         &result.device_id,

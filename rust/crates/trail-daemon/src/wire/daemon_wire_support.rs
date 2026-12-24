@@ -110,7 +110,7 @@ impl DaemonWireProtocol {
     pub const CURRENT: ProtocolVersion = ProtocolVersion::CURRENT;
     /// The loopback listener: app, command line and daemon ship together.
     pub const LOCAL_VERSIONS: RangeInclusive<ProtocolVersion> = ProtocolVersion::CURRENT..=ProtocolVersion::CURRENT;
-    /// The remote listener: Trail Remote may be older than this computer's Trail.
+    /// The remote listener: Trail Mobile may be older than this computer's Trail.
     pub const REMOTE_VERSIONS: RangeInclusive<ProtocolVersion> = ProtocolVersion::MINIMUM..=ProtocolVersion::CURRENT;
 
     pub fn current_text() -> String {

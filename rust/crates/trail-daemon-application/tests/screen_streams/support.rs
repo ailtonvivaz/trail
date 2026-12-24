@@ -3,6 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio::sync::Notify;
@@ -173,7 +174,8 @@ impl Fixture {
 
     /// Lets the daemon wait out its next pause between two attempts.
     pub async fn wait_out_a_pause(&self) {
-        self.clock.wait_for_pending_sleeps(1).await;
+        let paused = tokio::time::timeout(Duration::from_secs(10), self.clock.wait_for_pending_sleeps(1));
+        paused.await.expect("the daemon tries again");
         self.clock.advance_by(PAUSE_NANOSECONDS);
     }
 

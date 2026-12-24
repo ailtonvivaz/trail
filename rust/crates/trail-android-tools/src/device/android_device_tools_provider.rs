@@ -22,7 +22,7 @@ use crate::screen_reader::AndroidScreenReaderRestoreStore;
 
 const PROVIDER_ID: &str = "android-device-tools";
 
-/// Where a crash watch, which runs outside any Session, finds the device's adb route.
+/// Where a crash watch, which holds no lease, finds the device's adb route.
 pub type AndroidCrashInstances =
     Arc<dyn Fn(DeviceId) -> BoxFuture<'static, TrailResult<AndroidRunningInstance>> + Send + Sync>;
 
@@ -90,6 +90,10 @@ impl AndroidToolsPlatform for AndroidDevicePlatform {
     /// A physical phone is the person's own: clipboard and accessibility changes ask first and are
     /// undone by the restore ledger.
     fn guards_device_changes(&self) -> bool {
+        true
+    }
+
+    fn watches_crashes_through_session(&self) -> bool {
         true
     }
 

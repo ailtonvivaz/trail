@@ -1,4 +1,4 @@
-//! Trail Remote's operations: the local ones turn access on and off, pair and revoke (Desktop,
+//! The remote access operations: the local ones turn access on and off, pair and revoke (Desktop,
 //! CLI, MCP); the remote ones let a device pair through the remote listener (nearby pairing, the
 //! QR/link split and approver presence included).
 

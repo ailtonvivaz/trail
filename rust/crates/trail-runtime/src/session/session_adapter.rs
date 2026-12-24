@@ -30,7 +30,7 @@ pub trait RuntimeShutdownPreparingConnection: DeviceSessionConnection {
 pub trait SessionClientKindRunner {
     /// Owners that read the perception tree and act on its elements, so a probe from them gets the
     /// full functional round-trip (on Android that is the Runner; the iOS ping proves the host and
-    /// never starts a Runner). The Desktop and Trail Remote only need the lease fence.
+    /// never starts a Runner). The Desktop and Trail Mobile only need the lease fence.
     fn drives_runner(&self) -> bool;
 }
 

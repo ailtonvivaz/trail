@@ -7,7 +7,7 @@ use std::time::Duration;
 use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_application::DaemonApplication;
 use trail_diagnostics::{AppDataLimits, AppDataListSourcesRequest, AppDataReadContentRequest, AppDataReadTableRequest};
-use trail_runtime::SessionClientKind::{Daemon, Unknown};
+use trail_runtime::SessionClientKind::Daemon;
 use trail_runtime::SessionOwnerRequest;
 
 use super::device_topic::{
@@ -147,7 +147,7 @@ where
 }
 
 fn app_data_observer(topic: &str) -> TrailResult<SessionOwnerRequest> {
-    observer_for(Unknown, &format!("tools.appData.{topic}"), "observation-tools.appData")
+    observer_for(Daemon, &format!("tools.appData.{topic}"), "observation-tools.appData")
 }
 
 /// A key without a device, with a parameter the topic does not take or without an application

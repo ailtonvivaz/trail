@@ -1,4 +1,4 @@
-//! Announces the remote listener on the local network as `_trail._tcp`, so Trail Remote finds this
+//! Announces the remote listener on the local network as `_trail._tcp`, so Trail Mobile finds this
 //! Mac without typing an address. Only while the listener is up: off means invisible.
 //!
 //! macOS refuses multicast to Trail when it has no Local Network permission (the person denied it,

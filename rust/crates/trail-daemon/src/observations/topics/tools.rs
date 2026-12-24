@@ -10,7 +10,7 @@ use trail_api as api;
 use trail_base::{DeviceId, DeviceNamespace, EventStream, TrailError, TrailErrorCode, TrailResult, merged_signals};
 use trail_daemon_application::DaemonApplication;
 use trail_diagnostics::PerformanceSampleRequest;
-use trail_runtime::SessionClientKind::{Daemon, Unknown};
+use trail_runtime::SessionClientKind::Daemon;
 use trail_tools::{AccessibilitySettingsReadMode, PermissionContract};
 
 use super::device_topic::{
@@ -267,11 +267,11 @@ pub(super) fn regional(application: &Arc<DaemonApplication>) -> ObservationTopic
         "regional",
         SAFETY_INTERVAL,
         |application, device_id, _| async move {
-            let owner = observer_for(Unknown, "regional.observe-changes", REGIONAL)?;
+            let owner = observer_for(Daemon, "regional.observe-changes", REGIONAL)?;
             Ok(application.observe_regional_changes(&device_id, &owner))
         },
         |application, device_id, _| async move {
-            let owner = observer_for(Unknown, "regional.get", REGIONAL)?;
+            let owner = observer_for(Daemon, "regional.get", REGIONAL)?;
             let settings = application.regional_settings(&device_id, &owner).await?;
             trail_wire::regional_settings_response(&settings, CORRELATION, VERSION)
         },

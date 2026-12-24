@@ -19,6 +19,7 @@ trail-react-native = { path = "../trail-react-native" }
 trail-runtime = { path = "../trail-runtime" }
 trail-session = { path = "../trail-session" }
 trail-tools = { path = "../trail-tools" }
+trail-application.workspace = true
 trail-base.workspace = true
 trail-device.workspace = true
 trail-host.workspace = true

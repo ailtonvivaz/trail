@@ -11,7 +11,7 @@ impl DeviceControlCommand {
     pub fn command() -> Command {
         Command::new("control")
             .about("Show or release exclusive agent control of a device.")
-            .discussion("At most one agent (CLI or MCP client) controls a device at a time. `get` shows which agent currently holds control, or that the device is free. `release` clears an active agent's control reservation immediately (the CLI twin of Take Over in Trail Desktop and Trail Remote) without locking the device for humans.")
+            .discussion("At most one agent (CLI or MCP client) controls a device at a time. `get` shows which agent currently holds control, or that the device is free. `release` clears an active agent's control reservation immediately (the CLI twin of Take Over in Trail Desktop and Trail Mobile) without locking the device for humans.")
             .subcommand(DeviceControlGetCommand::command())
             .subcommand(DeviceControlReleaseCommand::command())
             .default_subcommand("get")

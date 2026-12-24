@@ -3,7 +3,9 @@
 use trail_android::AndroidClipboardRestore;
 use trail_base::{DeviceNamespace, TrailErrorCode};
 use trail_device::{DeviceRestoreKey, DeviceRestoreLifetime};
+use trail_diagnostics::{CrashEvidenceProvider, CrashWatchTarget};
 use trail_runtime::SessionCallConfirmation;
+use trail_session::SessionGenerationEvent;
 use trail_tools::{
     AccessibilitySettingKey, AccessibilityToolProvider, ClipboardToolProvider, ToolCapabilityAvailability,
     ToolCapabilityId, ToolCapabilityStatus, ToolProvider,
@@ -39,6 +41,29 @@ async fn the_catalog_offers_the_shared_tools_and_none_of_the_emulator_only_ones(
         assert!(!ids.contains(&id), "{id:?}");
     }
     assert_eq!(capability(&catalog, Clipboard).status, ToolCapabilityStatus::Ready);
+}
+
+#[tokio::test]
+async fn the_crash_watch_follows_the_session_the_phone_has_and_reads_the_apps_through_it() {
+    let fixture = DeviceFixture::open().await;
+    let device_id = fixture.context().device_id().clone();
+    assert!(fixture.provider.requires_session());
+
+    let error = fixture
+        .provider
+        .installed_applications(&CrashWatchTarget::new(device_id.clone(), Vec::new(), None))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::DeviceNotReady);
+
+    let Some(SessionGenerationEvent::Ready(session)) = fixture.runtime.session_generations(&device_id).next().await
+    else {
+        panic!("expected the live generation");
+    };
+    let target = CrashWatchTarget::new(device_id, Vec::new(), Some(session));
+    let applications = fixture.provider.installed_applications(&target).await.unwrap();
+    let ids: Vec<&str> = applications.iter().map(|application| application.application_id.as_str()).collect();
+    assert_eq!(ids, ["com.example.app"]);
 }
 
 #[tokio::test]
@@ -135,7 +160,7 @@ async fn a_route_that_reports_another_boot_fails_as_device_changed() {
 fn the_provider_serves_the_physical_android_namespace() {
     let provider = phone_provider(Some("/test/adb"), FakeAdb::new());
 
-    assert_eq!(provider.namespace(), DeviceNamespace::AndroidDevice);
+    assert_eq!(ToolProvider::namespace(&provider), DeviceNamespace::AndroidDevice);
     assert_eq!(ToolProvider::provider_id(&provider), "android-device-tools");
 }
 

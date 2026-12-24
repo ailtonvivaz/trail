@@ -93,7 +93,7 @@ async fn a_crash_from_before_a_change_of_time_zone_is_not_reported_again() {
     provider.log_follower = log.clone();
     provider.clock = clock.clone();
     let device_id = DeviceId::new(DeviceNamespace::AndroidEmulator, AVD).unwrap();
-    let mut watch = provider.watch(&CrashWatchTarget::<()>::new(device_id, Vec::new(), None)).await.unwrap();
+    let mut watch = provider.watch(&CrashWatchTarget::new(device_id, Vec::new(), None)).await.unwrap();
 
     *adb.state.lock().unwrap() =
         Dropbox { zone: "+0900", entries: vec![(1, "2026-11-07 14:00:31"), (2, "2026-11-07 14:10:00")] };

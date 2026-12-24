@@ -12,7 +12,7 @@ use super::session_lease_change::{SessionLeaseChange, SessionLeaseChangeKind, Se
 
 /// The single agent (CLI or MCP client) currently holding exclusive control of a device.
 ///
-/// Desktop and Trail Remote represent the same human and never hold an agent control reservation.
+/// Desktop and Trail Mobile represent the same human and never hold an agent control reservation.
 /// While an agent holds control, competing agents receive `device_control_conflict` until the
 /// reservation expires after inactivity or the human releases control (Take Over).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

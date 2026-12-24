@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::FutureExt;
 use trail_base::{Capabilities, DeviceId, DeviceNamespace, SharedClock, TrailError, TrailErrorCode, TrailResult};
 use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoveryProvider, DeviceObservedState, DeviceRestartResult,
@@ -16,7 +17,9 @@ use trail_runtime::{
     SessionLifecycleState, SessionOperationKind, SessionOwnerRequest, SessionSetupFailure, SessionTeardownReport,
 };
 use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter, FakeSessionStage, FakeStageFault};
-use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter};
+use trail_session::{
+    RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter, SessionHandle,
+};
 
 use crate::ownership_registry::RecordingOwnershipRegistry;
 use crate::support::owner;
@@ -470,6 +473,136 @@ async fn a_virtual_device_is_not_used_on_demand_its_use_is_a_clients_long_lease(
     runtime.retire_idle_sessions();
     eventually(async || runtime.session_snapshots().is_empty()).await;
     assert!(registry.owns(&device_id));
+    runtime.shutdown().await;
+}
+
+// Passive owners: the daemon's own reads and the apps.
+
+fn owner_of(kind: SessionClientKind, operation: &str) -> SessionOwnerRequest {
+    owner(kind, "usage-tests", operation, &format!("correlation-{operation}"))
+}
+
+fn daemon_owner(operation: &str) -> SessionOwnerRequest {
+    owner_of(SessionClientKind::Daemon, operation)
+}
+
+fn reason(error: &TrailError) -> Option<&str> {
+    error.details.iter().find(|detail| detail.key == "reason").map(|detail| detail.value.as_str())
+}
+
+impl Fixture {
+    async fn open(&self, owner: &SessionOwnerRequest) -> SessionHandle {
+        self.runtime.open_session(&self.device_id, owner).await.unwrap()
+    }
+
+    async fn open_error(&self, owner: &SessionOwnerRequest) -> TrailError {
+        self.runtime.open_session(&self.device_id, owner).await.expect_err("the Session does not open")
+    }
+}
+
+#[tokio::test]
+async fn a_passive_owner_never_opens_a_physical_device_nobody_uses() {
+    for kind in [SessionClientKind::Desktop, SessionClientKind::Remote, SessionClientKind::Daemon] {
+        let fixture = Fixture::new();
+
+        let error = fixture.open_error(&owner_of(kind, "read")).await;
+
+        assert_eq!((error.code, error.retryable), (TrailErrorCode::DeviceNotReady, true));
+        assert_eq!(reason(&error), Some("not_in_use"));
+        assert_eq!(fixture.adapter.create_count(), 0);
+        assert!(!fixture.owns());
+        fixture.runtime.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_passive_owner_is_told_which_trail_holds_the_device() {
+    let fixture = Fixture::new();
+    fixture.registry.set_foreign_holder(&fixture.device_id);
+
+    let error = fixture.open_error(&daemon_owner("read")).await;
+
+    assert_eq!(error.code, TrailErrorCode::DeviceInUse);
+    assert_eq!(fixture.adapter.create_count(), 0);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_runner_lost_under_a_passive_owner_brings_back_no_new_generation() {
+    let fixture = Fixture::new();
+    fixture.open(&cli_owner("tap")).await.close();
+    let gone = TrailError::new(TrailErrorCode::RunnerUnavailable, "The Runner is gone.").retryable(true);
+    fixture.adapter.set_fault(Some(FakeStageFault::new(gone)), FakeSessionStage::Ping);
+
+    let error = fixture.open_error(&daemon_owner("read")).await;
+
+    assert_eq!(reason(&error), Some("not_in_use"));
+    fixture.wait_for_no_session().await;
+    assert_eq!(fixture.adapter.create_count(), 1);
+    assert!(!fixture.owns());
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_passive_lease_keeps_no_session_it_retires_when_the_last_directed_command_is_idle() {
+    let fixture = Fixture::new();
+    let command = fixture.open(&cli_owner("tap")).await;
+    let reader = fixture.open(&daemon_owner("observe")).await;
+    assert_eq!(reader.access().session_id(), command.access().session_id());
+
+    // While the command holds its lease nothing retires.
+    fixture.clock.advance_by(100);
+    fixture.runtime.retire_idle_sessions();
+    command.access().ping().await.unwrap();
+
+    command.close();
+    fixture.clock.advance_by(9);
+    // A reader that comes and goes is no activity: the idle time still counts from the command.
+    fixture.open(&daemon_owner("visit")).await.close();
+    fixture.clock.advance_by(1);
+    fixture.runtime.retire_idle_sessions();
+
+    fixture.wait_for_no_session().await;
+    assert!(!fixture.owns());
+    reader.close();
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn opening_on_purpose_signals_the_refused_readers_and_a_refused_reader_signals_nothing() {
+    let fixture = Fixture::new();
+    let mut openings = fixture.runtime.session_openings();
+    let _ = fixture.open_error(&daemon_owner("read")).await;
+    assert!(openings.next().now_or_never().is_none());
+
+    let handle = fixture.open(&cli_owner("tap")).await;
+    assert_eq!(openings.next().now_or_never(), Some(Some(())));
+
+    // The Session is open: neither another command nor a reader opens it again.
+    fixture.open(&cli_owner("tap")).await.close();
+    fixture.open(&daemon_owner("read")).await.close();
+    assert!(openings.next().now_or_never().is_none());
+    handle.close();
+    fixture.runtime.shutdown().await;
+    assert_eq!(openings.next().await, None);
+}
+
+#[tokio::test]
+async fn a_virtual_device_still_opens_for_the_apps_and_their_lease_keeps_it() {
+    let device = make_simulator();
+    let device_id = device.device_id.clone();
+    let adapter = Arc::new(FakeSessionAdapter::new(vec![device]));
+    let clock = Arc::new(FakeRuntimeClock::new(0));
+    let runtime =
+        runtime_over("daemon-usage-virtual-passive", adapter.clone(), clock.clone(), RecordingOwnershipRegistry::new());
+
+    let handle = runtime.open_session(&device_id, &owner_of(SessionClientKind::Desktop, "mirror")).await.unwrap();
+    clock.advance_by(100);
+    runtime.retire_idle_sessions();
+
+    handle.access().ping().await.unwrap();
+    assert_eq!(adapter.create_count(), 1);
+    handle.close();
     runtime.shutdown().await;
 }
 

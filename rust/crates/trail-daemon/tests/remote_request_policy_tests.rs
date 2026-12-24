@@ -1,4 +1,4 @@
-//! What Trail Remote's listener admits, by operation, path and observation topic.
+//! What the remote listener admits, by operation, path and observation topic.
 
 use std::collections::HashSet;
 use std::time::SystemTime;

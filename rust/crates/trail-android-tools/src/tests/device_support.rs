@@ -1,11 +1,15 @@
 //! A Session over a fake physical Android connection and the physical provider on it.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use trail_android::{AndroidRunningInstance, AndroidToolsTargetConnection};
 use trail_android_device::{AndroidMockLocationConnection, AndroidMockLocationRestore};
 use trail_android_runner::AndroidRunnerClipboardToolsConnection;
+use trail_application::{
+    ApplicationConnection, ApplicationDetails, ApplicationIcon, ApplicationLaunchOptions, InstalledApplication,
+};
 use trail_base::{Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
 use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoveryProvider, DeviceObservedState, DeviceRestoreEntry,
@@ -89,6 +93,61 @@ impl AndroidMockLocationConnection for FakePhone {
     }
 }
 
+fn unused<T>() -> TrailResult<T> {
+    Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "The phone does not serve it."))
+}
+
+#[async_trait]
+impl ApplicationConnection for FakePhone {
+    async fn list_installed_applications(&self) -> TrailResult<Vec<InstalledApplication>> {
+        Ok(vec![InstalledApplication::new("com.example.app", "Example App", false, None, None, None)?])
+    }
+
+    async fn application_icon(&self, _: &str) -> TrailResult<ApplicationIcon> {
+        unused()
+    }
+
+    async fn install_application(&self, _: &Path) -> TrailResult<Option<String>> {
+        unused()
+    }
+
+    async fn uninstall_application(&self, _: &str) -> TrailResult<()> {
+        unused()
+    }
+
+    async fn launch_application(&self, _: &str, _: ApplicationLaunchOptions) -> TrailResult<()> {
+        unused()
+    }
+
+    async fn activate_application(&self, _: &str) -> TrailResult<()> {
+        unused()
+    }
+
+    async fn terminate_application(&self, _: &str) -> TrailResult<()> {
+        unused()
+    }
+
+    async fn reset_application(&self, _: &str) -> TrailResult<()> {
+        unused()
+    }
+
+    async fn application_details(&self, _: &str, _: bool) -> TrailResult<ApplicationDetails> {
+        unused()
+    }
+
+    async fn clear_application_data(&self, _: &str) -> TrailResult<()> {
+        unused()
+    }
+
+    async fn export_application(&self, _: &str, _: &Path) -> TrailResult<Vec<PathBuf>> {
+        unused()
+    }
+
+    async fn open_application_url(&self, _: &str) -> TrailResult<()> {
+        unused()
+    }
+}
+
 /// The restore itself is covered by the connection's own tests; the Tool only has to record.
 #[async_trait]
 impl DeviceRestoring for FakePhone {
@@ -102,6 +161,7 @@ impl Capabilities for FakePhone {
         request.offer::<dyn AndroidToolsTargetConnection>(|| self.clone());
         request.offer::<dyn AndroidRunnerClipboardToolsConnection>(|| self.clone());
         request.offer::<dyn AndroidMockLocationConnection>(|| self.clone());
+        request.offer::<dyn ApplicationConnection>(|| self.clone());
         request.offer::<dyn DeviceRestoring>(|| self.clone());
     }
 }
@@ -199,8 +259,8 @@ pub(super) fn phone_provider(adb_path: Option<&str>, adb: Arc<FakeAdb>) -> Andro
 }
 
 pub(super) struct DeviceFixture {
-    /// Kept so the Session lives as long as the test holds it.
-    pub _runtime: Arc<RuntimeCoordinator>,
+    /// The Session lives as long as the test holds it.
+    pub runtime: Arc<RuntimeCoordinator>,
     pub handle: SessionHandle,
     pub provider: AndroidDeviceToolsProvider,
     pub adb: Arc<FakeAdb>,
@@ -246,7 +306,7 @@ impl DeviceFixture {
         let (runtime, handle) = open_session(DeviceDescriptor::new(init).unwrap(), phone.clone(), ledger.clone()).await;
         let adb = FakeAdb::new();
         let provider = phone_provider(adb_path, adb.clone());
-        Self { _runtime: runtime, handle, provider, adb, phone, ledger }
+        Self { runtime, handle, provider, adb, phone, ledger }
     }
 
     pub(super) fn context(&self) -> ToolSessionContext {

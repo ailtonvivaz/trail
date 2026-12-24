@@ -33,7 +33,7 @@ pub(crate) fn disable_remote_access() -> Tool {
         name: "disable_remote_access".into(),
         title: "Disable Remote Access".into(),
         description: concat!(
-            "Turns off Trail Remote: paired iPhones and iPads stop using ",
+            "Turns off remote access: paired iPhones and iPads stop using ",
             this_host!(),
             "'s devices. Returns the status after. Ask the person first."
         )
@@ -64,7 +64,7 @@ pub(crate) fn enable_remote_access() -> Tool {
         name: "enable_remote_access".into(),
         title: "Enable Remote Access".into(),
         description: concat!(
-            "Turns on Trail Remote: paired iPhones and iPads can use ",
+            "Turns on remote access: paired iPhones and iPads can use ",
             this_host!(),
             "'s devices over the local network. It stays on after a restart. Returns the status after. Needs the \
              user's yes: pass confirm: true only after they agreed."
@@ -83,7 +83,7 @@ pub(crate) fn pair_remote_client() -> Tool {
     Tool {
         name: "pair_remote_client".into(),
         title: "Pair Remote Client".into(),
-        description: "Pairs an iPhone or iPad with Trail Remote. open_link makes a one-time link (pairingSession.pairingUrl) to open on that device only; it holds a secret. allow lets a waiting device in: requestId from get_remote_access and the six-digit code that device shows, read from its screen or told by the person. resume_nearby accepts nearby requests again after refused ones paused them. Returns the status after. open_link and allow need the user's yes: pass confirm: true only after they agreed.".into(),
+        description: "Pairs an iPhone or iPad with Trail Mobile. open_link makes a one-time link (pairingSession.pairingUrl) to open on that device only; it holds a secret. allow lets a waiting device in: requestId from get_remote_access and the six-digit code that device shows, read from its screen or told by the person. resume_nearby accepts nearby requests again after refused ones paused them. Returns the status after. open_link and allow need the user's yes: pass confirm: true only after they agreed.".into(),
         input_schema: schema::root_one_of(vec![
             schema::object(&[("operation", schema::constant_string("open_link"))], &["operation"]),
             schema::object(
@@ -357,7 +357,7 @@ fn summary(status: &TrailRemoteAccessStatus) -> String {
     if status.local_network_denied {
         parts.push(
             concat!(
-                "macOS denies Trail the Local Network, so Trail Remote cannot find ",
+                "macOS denies Trail the Local Network, so Trail Mobile cannot find ",
                 this_host!(),
                 "; \
              the person must allow Trail in System Settings › Privacy & Security › Local Network"

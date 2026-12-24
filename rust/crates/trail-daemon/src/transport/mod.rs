@@ -1,4 +1,4 @@
-//! The daemon's listeners: loopback, and Trail Remote's on the local network.
+//! The daemon's listeners: loopback, and the remote one on the local network.
 
 mod contract_routes;
 mod daemon_call_confirmation_middleware;

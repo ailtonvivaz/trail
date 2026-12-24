@@ -6,7 +6,7 @@ use std::time::Duration;
 use trail_api as api;
 use trail_base::{DeviceId, EventStream, TrailResult};
 use trail_daemon_application::DaemonApplication;
-use trail_runtime::SessionClientKind::Unknown;
+use trail_runtime::SessionClientKind::Daemon;
 
 use super::device_topic::{SAFETY_INTERVAL, device_topic, keyed_topic, observer};
 use super::{CORRELATION, VERSION, global_state, refuse_parameters, signaled_feed, state_topic};
@@ -38,7 +38,7 @@ async fn location_changes(
     device_id: DeviceId,
     _key: ObservationKey,
 ) -> TrailResult<EventStream<()>> {
-    let owner = observer(Unknown, "tools.location.observe-changes")?;
+    let owner = observer(Daemon, "tools.location.observe-changes")?;
     Ok(application.observe_location_changes(&device_id, &owner))
 }
 
@@ -47,7 +47,7 @@ async fn location_state(
     device_id: DeviceId,
     _key: ObservationKey,
 ) -> TrailResult<api::LocationReadbackResponse> {
-    let owner = observer(Unknown, "tools.location.current")?;
+    let owner = observer(Daemon, "tools.location.current")?;
     let result = application.current_location(&device_id, &owner).await?;
     trail_wire::location_readback(&result, CORRELATION, VERSION)
 }

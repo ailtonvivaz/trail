@@ -35,7 +35,7 @@ crate::wire_enum! {
         Cli => "cli",
         Desktop => "desktop",
         Mcp => "mcp",
-        // Trail Remote on iPhone or iPad.
+        // Trail Mobile on iPhone or iPad.
         Remote => "remote",
         Test => "test",
         Unknown => "unknown",

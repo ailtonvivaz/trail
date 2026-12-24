@@ -1,4 +1,4 @@
-//! Trail Remote's listener over TLS: who is admitted, the caps on a request's body, revocation and
+//! The remote listener over TLS: who is admitted, the caps on a request's body, revocation and
 //! a port that is taken.
 
 use std::collections::HashSet;
@@ -45,7 +45,7 @@ async fn off_by_default_and_on_it_needs_a_paired_certificate_and_refuses_origins
     let small = fixture.send(None, "POST", "/v0/remote-pairings", None, Some("{}")).await.unwrap();
     assert_ne!(small.status, 413);
 
-    // Trail Remote may be older than this Trail: it is answered in the version it asked for.
+    // Trail Mobile may be older than this Trail: it is answered in the version it asked for.
     let health = async |version: &str| {
         let answer = fixture.send_speaking(version, Some(&paired), "GET", "/v0/health", None, None).await.unwrap();
         (answer.status, answer.version.clone(), answer.json())

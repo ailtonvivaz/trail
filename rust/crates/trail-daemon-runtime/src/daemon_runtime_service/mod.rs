@@ -390,6 +390,12 @@ impl DaemonRuntimeService {
     pub fn device_availability_changes(&self) -> EventStream<()> {
         merged_signals(vec![self.runtime.holder_changes(), self.host_catalog_signal.changes(None)])
     }
+
+    /// `device_availability_changes`, or a physical device someone began to use: the readings that
+    /// open nothing by themselves may answer now.
+    pub fn device_reading_recoveries(&self) -> EventStream<()> {
+        merged_signals(vec![self.device_availability_changes(), self.runtime.session_openings()])
+    }
 }
 
 fn discover_with(runtime: &Arc<RuntimeCoordinator>) -> DiscoverDevices {

@@ -6,7 +6,7 @@ use trail_base::{Buffering, EventStream, OwnedTask, event_stream, merged_signals
 use trail_daemon_application::DaemonApplication;
 use trail_daemon_operations::screen_reader_read_response;
 use trail_daemon_runtime::ScreenReaderStateChange;
-use trail_runtime::SessionClientKind::Unknown;
+use trail_runtime::SessionClientKind::Daemon;
 use trail_stream::ObservationTopicClass;
 
 use super::device_topic::{SAFETY_INTERVAL, device_topic, keyed_topic, observer};
@@ -22,7 +22,7 @@ pub(super) fn speech_follower(application: &Arc<DaemonApplication>) -> DaemonScr
     let (signaling, recovering, reading) =
         (Arc::downgrade(application), Arc::downgrade(application), Arc::downgrade(application));
     let recoveries = move || match recovering.upgrade() {
-        Some(application) => application.device_availability_changes(),
+        Some(application) => application.device_reading_recoveries(),
         None => {
             let (sender, over) = event_stream(Buffering::Newest(1));
             sender.finish();
@@ -36,7 +36,7 @@ pub(super) fn speech_follower(application: &Arc<DaemonApplication>) -> DaemonScr
                 let application = signaling.upgrade();
                 Box::pin(async move {
                     let application = application.ok_or(ObservationFailure::Cancelled)?;
-                    let owner = observer(Unknown, "tools.screenReader.speech.observe-changes")?;
+                    let owner = observer(Daemon, "tools.screenReader.speech.observe-changes")?;
                     Ok(application.screen_reader_speech_signals(&device_id, &owner).await?)
                 })
             }),
@@ -44,7 +44,7 @@ pub(super) fn speech_follower(application: &Arc<DaemonApplication>) -> DaemonScr
                 let application = reading.upgrade();
                 Box::pin(async move {
                     let application = application.ok_or(ObservationFailure::Cancelled)?;
-                    let owner = observer(Unknown, "tools.screenReader.speech.read")?;
+                    let owner = observer(Daemon, "tools.screenReader.speech.read")?;
                     Ok(application.screen_reader_speech(&device_id, mark.as_ref(), &owner).await?)
                 })
             }),
@@ -65,7 +65,7 @@ pub(super) fn screen_reader(application: &Arc<DaemonApplication>) -> Observation
             SAFETY_INTERVAL,
             |application, device_id, _| async move { Ok(application.observe_screen_reader_state_changes(&device_id).await) },
             |application, device_id, _| async move {
-                let owner = observer(Unknown, "tools.screenReader.state")?;
+                let owner = observer(Daemon, "tools.screenReader.state")?;
                 let unchanged = ScreenReaderStateChange::default();
                 let state = application.screen_reader_state(&device_id, unchanged, &owner).await?;
                 trail_wire::screen_reader_state_response(&state, CORRELATION, VERSION)
@@ -95,7 +95,7 @@ pub(super) fn screen_reader_cursor(
                 async move { Ok(merged_signals(vec![application.screen_reader_changes(&device_id), spoken])) }
             },
             |application, device_id, _| async move {
-                let owner = observer(Unknown, "tools.screenReader.cursor.read")?;
+                let owner = observer(Daemon, "tools.screenReader.cursor.read")?;
                 let read = application.screen_reader_read(&device_id, "cursor", None, &owner).await?;
                 screen_reader_read_response(&read, CORRELATION, VERSION)
             },

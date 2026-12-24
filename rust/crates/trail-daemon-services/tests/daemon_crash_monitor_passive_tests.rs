@@ -1,8 +1,8 @@
 //! The crash watch of a platform whose evidence lives behind a Session generation: it follows the
 //! generations and never opens a Session.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use async_trait::async_trait;
@@ -10,7 +10,10 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use trail_application::InstalledApplication;
 use trail_base::testing::FakeRuntimeClock;
-use trail_base::{Buffering, DeviceId, DeviceNamespace, TrailResult, event_stream};
+use trail_base::{
+    Buffering, DeviceId, DeviceNamespace, EventSender, RuntimeClock, TrailError, TrailErrorCode, TrailResult,
+    event_stream,
+};
 use trail_daemon_services::{DaemonCrashMonitor, DaemonCrashStore};
 use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
 use trail_diagnostics::{
@@ -26,6 +29,7 @@ use trail_session::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Moment {
     Watched(String),
+    Refused(String),
     History(String),
     Applications(String),
     Closed,
@@ -34,6 +38,21 @@ enum Moment {
 struct SessionBoundProvider {
     moments: mpsc::UnboundedSender<Moment>,
     applications: Vec<InstalledApplication>,
+    live: Mutex<Option<EventSender<TrailResult<CrashEvidence>>>>,
+    /// How many of the next watches do not open.
+    refusals: AtomicUsize,
+}
+
+fn stream_error() -> TrailError {
+    TrailError::new(TrailErrorCode::HostTransportUnavailable, "The stream is not available.")
+}
+
+impl SessionBoundProvider {
+    /// The platform's stream breaks under the open watch.
+    fn break_watch(&self) {
+        let source = self.live.lock().unwrap().take().expect("a watch is open");
+        source.send(Err(stream_error()));
+    }
 }
 
 fn session_of(target: &CrashWatchTarget<PassiveSessionAccess>) -> String {
@@ -59,8 +78,13 @@ impl CrashEvidenceProvider<PassiveSessionAccess> for SessionBoundProvider {
     }
 
     async fn watch(&self, target: &CrashWatchTarget<PassiveSessionAccess>) -> TrailResult<CrashEvidenceSubscription> {
+        if self.refusals.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+            let _ = self.moments.send(Moment::Refused(session_of(target)));
+            return Err(stream_error());
+        }
         let _ = self.moments.send(Moment::Watched(session_of(target)));
         let (source, events) = event_stream::<TrailResult<CrashEvidence>>(Buffering::Unbounded);
+        *self.live.lock().unwrap() = Some(source.clone());
         let moments = self.moments.clone();
         Ok(CrashEvidenceSubscription::new(events, move || {
             let (source, moments) = (source.clone(), moments.clone());
@@ -81,6 +105,7 @@ struct Rig {
     device_id: DeviceId,
     adapter: Arc<FakeSessionAdapter>,
     clock: Arc<FakeRuntimeClock>,
+    provider: Arc<SessionBoundProvider>,
     runtime: Arc<RuntimeCoordinator>,
     monitor: DaemonCrashMonitor,
     moments: mpsc::UnboundedReceiver<Moment>,
@@ -107,13 +132,18 @@ impl Rig {
         configuration.id_generator = Arc::new(FakeIdGenerator::new());
         let runtime = RuntimeCoordinator::new(configuration).unwrap();
         let (sender, moments) = mpsc::unbounded_channel();
-        let provider = Arc::new(SessionBoundProvider { moments: sender, applications });
+        let provider = Arc::new(SessionBoundProvider {
+            moments: sender,
+            applications,
+            live: Mutex::default(),
+            refusals: AtomicUsize::new(0),
+        });
         let lookups = Arc::new(AtomicUsize::new(0));
         let directory = TempDir::new().unwrap();
         let (counted, generations) = (lookups.clone(), runtime.clone());
         let monitor = DaemonCrashMonitor::with(
             DaemonCrashStore::new(directory.path()),
-            vec![provider],
+            vec![provider.clone()],
             // The daemon's own lookup opens a Session: for a Session-bound platform it never runs.
             Arc::new(move |_| {
                 counted.fetch_add(1, Ordering::SeqCst);
@@ -121,10 +151,10 @@ impl Rig {
             }),
             CrashAssemblerConfiguration::default(),
             SystemTime::now,
-            Arc::new(FakeRuntimeClock::new(0)),
+            clock.clone(),
             Some(Arc::new(move |device_id| generations.session_generations(&device_id))),
         );
-        Self { device_id, adapter, clock, runtime, monitor, moments, lookups, _directory: directory }
+        Self { device_id, adapter, clock, provider, runtime, monitor, moments, lookups, _directory: directory }
     }
 
     async fn open(&self, suffix: &str) -> SessionHandle {
@@ -146,6 +176,14 @@ impl Rig {
     /// The watch of a new generation: the apps, the watch and then the history.
     async fn expect_opening(&mut self, session_id: &str) {
         assert_eq!(self.next().await, Moment::Applications(session_id.to_owned()));
+        self.expect_watch(session_id).await;
+    }
+
+    async fn advance_to_reopen(&self, seconds: u64) {
+        self.clock.advance_to_sleep_until(self.clock.now() + seconds * 1_000_000_000).await;
+    }
+
+    async fn expect_watch(&mut self, session_id: &str) {
         assert_eq!(self.next().await, Moment::Watched(session_id.to_owned()));
         assert_eq!(self.next().await, Moment::History(session_id.to_owned()));
     }
@@ -216,6 +254,35 @@ async fn a_new_generation_reopens_the_watch_and_reads_the_history_again() {
     assert_eq!(rig.lookups.load(Ordering::SeqCst), 0);
 
     second.close();
+    rig.finish().await;
+}
+
+#[tokio::test]
+async fn a_watch_that_breaks_is_opened_again_on_the_same_generation_until_it_holds() {
+    let mut rig = Rig::new(Vec::new());
+    rig.monitor.watch(&rig.device_id);
+    let handle = rig.open("broken").await;
+    let session_id = handle.access().session_id().to_owned();
+    rig.expect_opening(&session_id).await;
+
+    rig.provider.refusals.store(1, Ordering::SeqCst);
+    rig.provider.break_watch();
+    assert_eq!(rig.next().await, Moment::Closed);
+    rig.advance_to_reopen(1).await;
+    assert_eq!(rig.next().await, Moment::Refused(session_id.clone()));
+    rig.advance_to_reopen(2).await;
+    rig.expect_watch(&session_id).await;
+
+    // It held for a while: the next break waits the shortest time again.
+    rig.clock.advance_by(30_000_000_000);
+    rig.provider.break_watch();
+    assert_eq!(rig.next().await, Moment::Closed);
+    rig.advance_to_reopen(1).await;
+    rig.expect_watch(&session_id).await;
+    assert_eq!(rig.adapter.create_count(), 1);
+    assert_eq!(rig.lookups.load(Ordering::SeqCst), 0);
+
+    handle.close();
     rig.finish().await;
 }
 

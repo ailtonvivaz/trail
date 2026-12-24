@@ -90,7 +90,14 @@ pub trait AndroidToolsPlatform: Send + Sync + Sized + 'static {
         context: &ToolSessionContext,
     ) -> TrailResult<()>;
 
-    /// The running instance of a device for a crash watch, which runs outside any Session.
+    /// `true` where crashes are watched only through the Session the device already has: a phone is
+    /// the person's own, and the watch never opens one. What died in between enters through the
+    /// history.
+    fn watches_crashes_through_session(&self) -> bool {
+        false
+    }
+
+    /// The running instance of a device for a crash watch, which holds no lease.
     async fn crash_watch_instance(&self, device_id: &DeviceId) -> TrailResult<AndroidRunningInstance>;
 
     /// The platform's capability catalog.

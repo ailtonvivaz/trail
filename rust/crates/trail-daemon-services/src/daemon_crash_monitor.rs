@@ -34,6 +34,8 @@ use crate::daemon_crash_store::{DaemonCrashExport, DaemonCrashFilter, DaemonCras
 
 static LOG: Logger = Logger::new(Area::Daemon, "crashes");
 
+const LONGEST_REOPEN_BACKOFF: Duration = Duration::from_secs(30);
+
 /// A finished action that may have killed its app: after acting it found the app gone (its
 /// synchronization failed because the app was not running or not in front). A signal crash on
 /// iOS keeps the process suspended while the system writes the report, so the screen reads
@@ -160,9 +162,10 @@ struct Inner {
     generations: Option<CrashGenerationsSource>,
     configuration: CrashAssemblerConfiguration,
     now: Now,
-    /// Times the deadline timer, the reopen backoff and the expiry.
+    /// Times the deadline timer, the reopen of a watch outside a Session and the expiry.
     host_clock: SharedClock,
-    /// Times the graces after an action and the wait of a read for its report.
+    /// Times the graces after an action, the wait of a read for its report and the reopen of a
+    /// generation's watch.
     grace_clock: SharedClock,
     /// Evidence handled so far, history included, and whether the monitor shut down.
     ingested: watch::Sender<(u64, bool)>,
@@ -276,8 +279,7 @@ impl DaemonCrashMonitor {
         let known = inner.store.known_system_report_ids(device_id);
         let assembler =
             CrashAssembler::new(device_id.clone(), inner.configuration, known, Arc::new(DaemonCrashStore::make_id));
-        // Evidence behind a Session generation (a physical iPhone): follow the Runtime's
-        // generations. No Session of our own, no retry loop, no lease.
+        // A physical device: follow the Runtime's generations. No Session of our own, no lease.
         let events = if provider.requires_session() {
             let Some(generations) = &inner.generations else {
                 LOG.debug(
@@ -765,13 +767,13 @@ impl Inner {
                 () = stop.cancelled() => return,
                 () = self.host_clock.sleep_for(backoff) => {}
             }
-            backoff = (backoff * 2).min(Duration::from_secs(30));
+            backoff = (backoff * 2).min(LONGEST_REOPEN_BACKOFF);
         }
     }
 
     /// One watch per Session generation: `Ready` opens it through the generation's passive
-    /// access, `Ending` closes it before the Session's teardown. The device's own failure ends
-    /// the watch of that generation only: the next `Ready` reopens it (the history catches up).
+    /// access, `Ending` closes it before the Session's teardown. A watch that does not open, or
+    /// that breaks, is opened again until the generation ends; the history catches up.
     async fn follow(
         self: Arc<Self>,
         mut events: EventStream<SessionGenerationEvent>,
@@ -872,15 +874,34 @@ impl Inner {
         self.remember(&installed, &device_id);
         let generation = access.generation();
         let target = CrashWatchTarget::new(device_id.clone(), installed, Some(access));
-        if let Err(error) = self.consume(&device_id, &provider, &target, &stop, &mut || {}).await {
-            LOG.debug(
-                "Crash watch of a Session generation ended",
-                &[
-                    ("device", LogValue::public(device_id.clone())),
-                    ("generation", LogValue::public(generation)),
-                    ("error", LogValue::error(&error)),
-                ],
-            );
+        let mut backoff = Duration::from_secs(1);
+        while !stop.is_cancelled() {
+            let mut opened_at = None;
+            let ended = self
+                .consume(&device_id, &provider, &target, &stop, &mut || opened_at = Some(self.grace_clock.now()))
+                .await;
+            if let Err(error) = ended {
+                LOG.debug(
+                    "Crash watch of a Session generation ended",
+                    &[
+                        ("device", LogValue::public(device_id.clone())),
+                        ("generation", LogValue::public(generation)),
+                        ("error", LogValue::error(&error)),
+                    ],
+                );
+            }
+            // Only a watch that held starts the backoff over: one that opens and breaks at once is
+            // as good as one that does not open.
+            let held = opened_at.map(|at| Duration::from_nanos(self.grace_clock.now().saturating_sub(at)));
+            if held.is_some_and(|held| held >= LONGEST_REOPEN_BACKOFF) {
+                backoff = Duration::from_secs(1);
+            }
+            tokio::select! {
+                // The generation is ending, or the device is no longer watched.
+                () = stop.cancelled() => return,
+                () = self.grace_clock.sleep_for(backoff) => {}
+            }
+            backoff = (backoff * 2).min(LONGEST_REOPEN_BACKOFF);
         }
     }
 

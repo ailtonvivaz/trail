@@ -1,4 +1,4 @@
-//! The daemon's HTTP/1.1 server, on loopback and on Trail Remote's listener: REST operations through the request guard, and
+//! The daemon's HTTP/1.1 server, on loopback and on the remote listener: REST operations through the request guard, and
 //! WebSocket upgrades for the channels. A request outside the contract answers `404` with an empty
 //! body; an operation the daemon does not serve answers `503 capability_unavailable` after the
 //! guard. Every routed response names the server `Trail`.
@@ -196,11 +196,11 @@ pub(super) struct ServerShared {
     pub(super) stopping: watch::Receiver<bool>,
     /// Every live connection holds a clone; the listener has stopped once none is left.
     pub(super) connections: mpsc::Sender<()>,
-    /// Set on Trail Remote's listener.
+    /// Set on the remote listener.
     pub(super) remote: Option<Arc<RemoteServing>>,
 }
 
-/// What Trail Remote's listener asks about its clients.
+/// What the remote listener asks about its clients.
 pub(super) struct RemoteServing {
     pub(super) service: Arc<RemoteAccessService>,
     /// The open WebSockets of each paired client.
@@ -235,7 +235,7 @@ impl RemoteServing {
     }
 }
 
-/// The other end of one connection to Trail Remote's listener.
+/// The other end of one connection to the remote listener.
 pub(super) struct RemotePeer {
     /// The client certificate TLS verified, DER; a device that is pairing has none.
     certificate: Option<Vec<u8>>,
@@ -264,7 +264,7 @@ impl RemotePeer {
     }
 }
 
-/// A request's body: still arriving on loopback; already read, under a cap, on Trail Remote's
+/// A request's body: still arriving on loopback; already read, under a cap, on the remote
 /// listener.
 enum RequestBody {
     Arriving(Incoming),
@@ -516,7 +516,7 @@ async fn serve_connection(stream: TcpStream, shared: Arc<ServerShared>) {
     drop(open);
 }
 
-/// Serves the requests of one connection to Trail Remote's listener, whose TLS handshake is done.
+/// Serves the requests of one connection to the remote listener, whose TLS handshake is done.
 /// It closes when the first request takes too long or the connection stays idle.
 pub(super) async fn serve_remote_stream<S>(stream: S, shared: Arc<ServerShared>, peer: Arc<RemotePeer>)
 where
@@ -555,7 +555,7 @@ where
     drop(open);
 }
 
-/// The body of a request to Trail Remote's listener, read before anything looks at the request: the
+/// The body of a request to the remote listener, read before anything looks at the request: the
 /// pairing operations answer devices nobody has paired yet, so it has a cap (`413`) and a deadline
 /// (`408`).
 async fn read_remote_body(
@@ -1294,7 +1294,7 @@ async fn run_observation_connection<S>(
         }),
         WEB_SOCKET_LOG,
     );
-    // Through Trail Remote's listener the daemon names the client itself.
+    // Through the remote listener the daemon names the client itself.
     options.forced_client_kind = through_remote.then(|| SessionClientKind::Remote.as_str().to_owned());
     let session = match DaemonObservationChannelWireSession::new(options) {
         Ok(session) => session,

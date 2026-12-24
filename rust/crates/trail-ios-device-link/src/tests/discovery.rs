@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::future::FutureExt;
-use trail_base::{Buffering, EventSender, EventStream, TrailResult, event_stream};
+use trail_base::testing::FakeRuntimeClock;
+use trail_base::{Buffering, EventSender, EventStream, RuntimeClock, TrailResult, event_stream};
 use trail_device::{DeviceTransport, LocalNetworkIntent};
 
 use super::fake_usbmuxd::{FakeMuxDevice, FakeUsbMuxdServer};
@@ -311,6 +312,15 @@ impl Rig {
     }
 
     fn with(known: &[&str], retry_delay: Duration) -> Self {
+        Self::adjusted(known, |dependencies| dependencies.retry_delay = Arc::new(move |_| retry_delay))
+    }
+
+    /// The product's own waits, on `clock`.
+    fn on(clock: &Arc<FakeRuntimeClock>) -> Self {
+        Self::adjusted(&[PHONE], |dependencies| dependencies.clock = clock.clone())
+    }
+
+    fn adjusted(known: &[&str], adjust: impl FnOnce(&mut IosNetworkDiscoveryDependencies)) -> Self {
         let browser = Arc::new(FakeBrowser::default());
         let resolver = Arc::new(FakeResolver::default());
         let transport = Arc::new(FakeTransport::default());
@@ -332,8 +342,8 @@ impl Rig {
             async move { known }.boxed()
         });
         dependencies.heartbeat_lease = lease.clone();
-        dependencies.retry_delay = Arc::new(move |_| retry_delay);
         dependencies.browser_restart_delay = Arc::new(|_| Duration::from_millis(10));
+        adjust(&mut dependencies);
         let discovery = IosNetworkDiscovery::new(dependencies);
         let changes = Arc::new(Changes::default());
         Self { browser, resolver, transport, pair_records, lease, path_watch, changes, discovery }
@@ -373,6 +383,20 @@ impl Rig {
         self.start().await;
         self.added(advertisement(IDENTIFIER));
         assert!(eventually(|| self.transport.opened() == 1).await);
+    }
+
+    /// The phone answers its heartbeat and the connection dies at once.
+    fn die_young(&self, index: usize) {
+        self.transport.handle(index).alive();
+        self.transport.handle(index).lost("connection");
+    }
+
+    /// Waits until the discovery took in every browser event so far: a stranger behind them makes it
+    /// read the records again.
+    async fn settle_browser(&self, identifier: &str) {
+        let reads = self.pair_records.reads();
+        self.added(advertisement_of("Other", identifier, "ffffffff-ffff-ffff-ffff-ffffffffffff"));
+        assert!(eventually(|| self.pair_records.reads() > reads).await);
     }
 
     fn added(&self, advertisement: IosBonjourAdvertisement) {
@@ -455,6 +479,63 @@ async fn a_lost_heartbeat_is_retried_only_while_the_phone_stays_advertised() {
     rig.transport.handle(1).lost("timeout");
     pause(200).await;
     assert_eq!(rig.transport.opened(), 2);
+    rig.discovery.stop().await;
+}
+
+const SECOND: u64 = 1_000_000_000;
+
+#[tokio::test]
+async fn connections_that_die_young_wait_longer_each_time_and_a_stable_one_starts_over() {
+    let clock = Arc::new(FakeRuntimeClock::new(0));
+    let rig = Rig::on(&clock);
+    rig.start_and_open().await;
+
+    for (index, wait) in [5, 10, 20, 40, 60, 60].into_iter().enumerate() {
+        rig.die_young(index);
+        let due = clock.now() + wait * SECOND;
+        clock.wait_for_sleep_until(due).await;
+        if index > 0 {
+            // It comes back on Bonjour at once: the wait stands.
+            rig.changed(advertisement(IDENTIFIER));
+            rig.settle_browser(&format!("stranger-{index}")).await;
+        }
+        assert_eq!(rig.transport.opened(), index + 1);
+        clock.advance_to(due);
+        assert!(eventually(|| rig.transport.opened() == index + 2).await);
+    }
+
+    rig.transport.handle(6).alive();
+    assert!(eventually(|| rig.events().len() == 13).await);
+    clock.advance_by(30 * SECOND);
+    rig.transport.handle(6).lost("timeout");
+    clock.advance_to_sleep_until(clock.now() + 5 * SECOND).await;
+    assert!(eventually(|| rig.transport.opened() == 8).await);
+    rig.discovery.stop().await;
+}
+
+#[tokio::test]
+async fn a_phone_that_takes_its_advertisement_away_between_short_connections_waits_all_the_same() {
+    let clock = Arc::new(FakeRuntimeClock::new(0));
+    let rig = Rig::on(&clock);
+    rig.start_and_open().await;
+
+    rig.die_young(0);
+    clock.wait_for_sleep_until(clock.now() + 5 * SECOND).await;
+    // The first one may be a phone that slept and woke up: it is taken at once.
+    rig.removed();
+    rig.added(advertisement(IDENTIFIER));
+    assert!(eventually(|| rig.transport.opened() == 2).await);
+
+    rig.die_young(1);
+    let due = clock.now() + 10 * SECOND;
+    clock.wait_for_sleep_until(due).await;
+    rig.removed();
+    rig.added(advertisement(IDENTIFIER));
+    rig.settle_browser("stranger").await;
+    assert_eq!(rig.transport.opened(), 2);
+
+    clock.advance_to(due);
+    assert!(eventually(|| rig.transport.opened() == 3).await);
     rig.discovery.stop().await;
 }
 

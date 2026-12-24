@@ -152,6 +152,7 @@ impl Client {
         let mut capture = if self.video { full_video() } else { full_image() };
         if self.without_frame {
             capture.frame = None;
+            capture.foldable = false;
         }
         capture
     }

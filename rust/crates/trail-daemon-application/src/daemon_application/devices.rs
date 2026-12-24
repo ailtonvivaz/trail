@@ -84,6 +84,11 @@ impl DaemonApplication {
         self.runtime.device_availability_changes()
     }
 
+    /// A signal each time an unavailable device reading may answer.
+    pub fn device_reading_recoveries(&self) -> EventStream<()> {
+        self.runtime.device_reading_recoveries()
+    }
+
     pub async fn resolve_device_selector(&self, selector: &str, scope: DeviceSelectionScope) -> TrailResult<DeviceId> {
         self.require_admission()?;
         self.runtime.resolve_device_selector(selector, scope).await

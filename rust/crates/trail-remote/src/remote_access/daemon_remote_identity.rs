@@ -1,4 +1,4 @@
-//! Who this daemon is to a paired iPhone or iPad (Trail Remote): a private certificate authority
+//! Who this daemon is to a paired iPhone or iPad (Trail Mobile): a private certificate authority
 //! that stays the same across restarts and builds, the server certificate the remote listener
 //! presents, and the client certificates it issues at pairing. A client pins the authority by
 //! `fingerprint` (from the pairing QR) and authenticates with a certificate this authority issued

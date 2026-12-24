@@ -260,3 +260,18 @@ async fn speech_sends_nothing_until_the_reader_says_something() {
     let mut phrases = daemon.subscribe(daemon.of_device("screenReaderSpeech")).await.unwrap();
     phrases.assert_quiet(Duration::from_millis(100)).await;
 }
+
+/// The fake phone has no regional provider, so each reading is a failure; its code tells how far it
+/// got.
+#[tokio::test(start_paused = true)]
+async fn a_topic_opens_nothing_on_a_phone_nobody_uses_and_reads_again_once_a_command_opened_it() {
+    let daemon = Daemon::with_phone();
+    let mut regional = daemon.subscribe(daemon.of_device("regional")).await.unwrap();
+    assert!(regional.next().await.to_string().contains("not_in_use"));
+    assert_eq!(daemon.adapter.create_count(), 0);
+
+    let _hold = daemon.application.open_session_hold("connection", &daemon.device_id, &owner()).await.unwrap();
+
+    regional.next_where(|value| !value.to_string().contains("not_in_use")).await;
+    assert_eq!(daemon.adapter.create_count(), 1);
+}

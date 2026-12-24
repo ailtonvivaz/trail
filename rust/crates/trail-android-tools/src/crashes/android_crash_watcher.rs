@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
@@ -15,6 +16,7 @@ use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use trail_android::command::{AndroidCommand, CommandRunner, SharedCommandRunner};
 use trail_android::{AndroidLogLineSource, AndroidLogSourceEvent, command_failure};
+use trail_application::{ApplicationConnection, InstalledApplication};
 use trail_base::{
     Buffering, DeviceNamespace, EventSender, SharedClock, TrailError, TrailErrorCode, TrailResult, event_stream,
     monotonic_deadline,
@@ -24,6 +26,7 @@ use trail_diagnostics::{
     CrashWatchTarget, LogBackfillLimits, LogEntry, LogFollowLimits,
 };
 use trail_logging::LogValue;
+use trail_session::PassiveSessionAccess;
 
 use super::android_dropbox_parser::LOG;
 use super::{AndroidCrashLogReader, AndroidDropboxParser};
@@ -280,12 +283,38 @@ pub(crate) fn time_zone(offset: &str) -> Option<FixedOffset> {
 }
 
 #[async_trait]
-impl<P: AndroidToolsPlatform, S: Send + Sync + 'static> CrashEvidenceProvider<S> for AndroidToolsBacking<P> {
+impl<P: AndroidToolsPlatform> CrashEvidenceProvider<PassiveSessionAccess> for AndroidToolsBacking<P> {
     fn namespace(&self) -> DeviceNamespace {
         self.platform.namespace()
     }
 
-    async fn watch(&self, target: &CrashWatchTarget<S>) -> TrailResult<CrashEvidenceSubscription> {
+    fn requires_session(&self) -> bool {
+        self.platform.watches_crashes_through_session()
+    }
+
+    async fn installed_applications(
+        &self,
+        target: &CrashWatchTarget<PassiveSessionAccess>,
+    ) -> TrailResult<Vec<InstalledApplication>> {
+        if !self.requires_session() {
+            return Ok(Vec::new());
+        }
+        let session = target.session.as_ref().ok_or_else(|| {
+            TrailError::new(
+                TrailErrorCode::DeviceNotReady,
+                "The crash watch of a physical Android device needs its Session.",
+            )
+            .retryable(true)
+            .detail("deviceId", target.device_id.as_str())
+        })?;
+        session
+            .with_platform_connection(|connection: Arc<dyn ApplicationConnection>| async move {
+                connection.list_installed_applications().await
+            })
+            .await
+    }
+
+    async fn watch(&self, target: &CrashWatchTarget<PassiveSessionAccess>) -> TrailResult<CrashEvidenceSubscription> {
         let (target, cutoff) = self.crash_target(target).await?;
         // Reports already in dropbox are history, read by `history`.
         let seen_reports =
@@ -320,7 +349,7 @@ impl<P: AndroidToolsPlatform, S: Send + Sync + 'static> CrashEvidenceProvider<S>
         }))
     }
 
-    async fn history(&self, target: &CrashWatchTarget<S>) -> TrailResult<Vec<CrashSystemReport>> {
+    async fn history(&self, target: &CrashWatchTarget<PassiveSessionAccess>) -> TrailResult<Vec<CrashSystemReport>> {
         let (target, _) = self.crash_target(target).await?;
         let mut reports = target.dropbox_reports(None).await?;
         // Trail's own helpers are restarted by the Runtime: never the user's crashes, live or old.
@@ -334,7 +363,7 @@ impl<P: AndroidToolsPlatform, S: Send + Sync + 'static> CrashEvidenceProvider<S>
 }
 
 impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
-    async fn crash_target<S>(&self, target: &CrashWatchTarget<S>) -> TrailResult<(Target, String)> {
+    async fn crash_target(&self, target: &CrashWatchTarget<PassiveSessionAccess>) -> TrailResult<(Target, String)> {
         let device_id = &target.device_id;
         let adb_path = self
             .adb_executable_path

@@ -1,5 +1,5 @@
 //! Relays a watch-only screen stream from another Trail's daemon on this computer, so Trail
-//! Desktop and Trail Remote both watch a held device through their own daemon without touching the
+//! Desktop and Trail Mobile both watch a held device through their own daemon without touching the
 //! holder's Session, leases, presence or control.
 //!
 //! Reads only what the holding daemon published (its registry and its token); never starts,

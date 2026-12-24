@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Version of the daemon protocol: the `ProtocolVersion` schema, and `major.minor` as text.
 ///
-/// On one computer, client and daemon speak only the same version. Trail Remote updates on its own
+/// On one computer, client and daemon speak only the same version. Trail Mobile updates on its own
 /// schedule, so the remote listener speaks every version from [`Self::MINIMUM`] to
 /// [`Self::CURRENT`], whichever the app asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -20,7 +20,7 @@ impl ProtocolVersion {
     pub const CURRENT: Self = Self { major: 0, minor: 6 };
 
     /// The oldest version the remote listener still speaks. It goes up only with a change that
-    /// breaks what Trail Remote reaches; a change that only adds leaves it alone.
+    /// breaks what Trail Mobile reaches; a change that only adds leaves it alone.
     pub const MINIMUM: Self = Self { major: 0, minor: 5 };
 }
 

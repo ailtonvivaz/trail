@@ -76,13 +76,13 @@ pub struct DaemonComposition {
     pub operations: Arc<dyn DaemonOperations>,
     /// What one `/v0/observations` connection serves: the daemon's hub and its topics.
     pub observation_channel: DaemonObservationChannelContext,
-    /// Trail Remote's access: off by default, a separate TLS listener with its own policy when the
+    /// Remote access: off by default, a separate TLS listener with its own policy when the
     /// user turns it on. `None` for a daemon assembled without it.
     pub remote_access: Option<RemoteAccess>,
     _background: Vec<OwnedTask<()>>,
 }
 
-/// Trail Remote's listener and the service that turns it on.
+/// The remote listener and the service that turns it on.
 #[derive(Clone)]
 pub struct RemoteAccess {
     pub service: Arc<RemoteAccessService>,
@@ -350,7 +350,7 @@ impl DaemonComposition {
         Self::assemble_with_remote(configuration, ios, None, background).await
     }
 
-    /// [`Self::assemble_with_ios`] with Trail Remote's access, whose listener serves the same
+    /// [`Self::assemble_with_ios`] with remote access, whose listener serves the same
     /// operations and observations.
     pub async fn assemble_with_remote(
         mut configuration: DaemonApplicationConfiguration,

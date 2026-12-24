@@ -1,4 +1,4 @@
-//! Trail Remote's listener: TLS on the local network (port fixed, default 7411), only while remote
+//! The remote listener: TLS on the local network (port fixed, default 7411), only while remote
 //! access is on. It serves the same operations and streams as the loopback listener, behind the
 //! remote policy (`RemoteRequestSecurityPolicy`): paired clients by their certificate.
 //!

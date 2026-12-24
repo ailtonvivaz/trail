@@ -4,8 +4,9 @@
 //! (the pair record's `HostID`, read from usbmuxd on demand); a match registers the phone's IP with
 //! the library and opens its heartbeat. The heartbeat is the presence: alive reports the phone on the
 //! network with its IP, lost reports it gone and the discovery tries again while the phone is still
-//! advertised (bounded backoff; a phone asleep answers `SleepyTime`). Bonjour never says a phone left
-//! in time, so an advertisement that disappears does not end an alive phone.
+//! advertised (bounded backoff; a phone asleep answers `SleepyTime`). A connection that dies young
+//! counts as a failure: only one that lasted `stable_connection` starts the backoff over. Bonjour
+//! never says a phone left in time, so an advertisement that disappears does not end an alive phone.
 //!
 //! All state is behind one lock that is never held across an await: after each await the code checks
 //! again that what it was working on still stands. Events arrive on streams (order kept); closing a
@@ -19,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use futures_util::future::{BoxFuture, FutureExt};
-use trail_base::OwnedTask;
+use trail_base::{ContinuousRuntimeClock, OwnedTask, SharedClock};
 use trail_ios_device_contracts::IosDeviceUdid;
 use trail_logging::{Area, LogValue, Logger};
 
@@ -32,7 +33,7 @@ use crate::locked;
 use crate::network_heartbeat_lease::{IosNetworkHeartbeatLease, UnsharedIosNetworkHeartbeatLease};
 use crate::pairing_auth_tag::IosPairingAuthTag;
 use crate::usbmuxd_client::{IosPairRecord, IosPairRecordReading};
-use connection::{Device, Phase};
+use connection::{ConnectionHistory, Device, Phase, SHORT_CONNECTIONS_BEFORE_WAITING};
 
 static LOG: Logger = Logger::new(Area::Ios, "device-network-discovery");
 
@@ -67,6 +68,10 @@ pub struct IosNetworkDiscoveryDependencies {
     pub retry_delay: IosRetryDelay,
     pub browser_restart_delay: IosRetryDelay,
     pub path_watcher: Arc<dyn IosLocalNetworkPathWatching>,
+    /// How long a heartbeat has to live to count as a good one.
+    pub stable_connection: Duration,
+    /// Times the life of a heartbeat and the retries.
+    pub clock: SharedClock,
 }
 
 impl IosNetworkDiscoveryDependencies {
@@ -106,6 +111,8 @@ impl IosNetworkDiscoveryDependencies {
             retry_delay: Arc::new(IosNetworkDiscovery::default_retry_delay),
             browser_restart_delay: Arc::new(IosNetworkDiscovery::default_browser_restart_delay),
             path_watcher,
+            stable_connection: IosNetworkDiscovery::DEFAULT_STABLE_CONNECTION,
+            clock: Arc::new(ContinuousRuntimeClock),
         }
     }
 }
@@ -197,6 +204,9 @@ impl IosNetworkDiscovery {
             }),
         }
     }
+
+    /// How long a heartbeat has to live to count as a good one.
+    pub const DEFAULT_STABLE_CONNECTION: Duration = Duration::from_secs(30);
 
     /// 5 s, 10 s, 20 s, 40 s, then 60 s while the phone stays advertised.
     pub fn default_retry_delay(failures: u32) -> Duration {
@@ -413,6 +423,10 @@ impl Inner {
             .filter(|(udid, device)| {
                 matches!(device.phase, Phase::Waiting | Phase::Deferred)
                     && device.advertisement == name
+                    // A phone that comes and goes takes its advertisement with it: dropping it here
+                    // would forget how often it did. Its scheduled retry drops it when it is still
+                    // gone by then.
+                    && (device.retry.is_none() || device.short_connections == 0)
                     && !state
                         .advertisements
                         .values()
@@ -532,12 +546,20 @@ impl Inner {
         };
         let job = {
             let mut state = self.state();
-            let failures = match state.devices.get(&udid) {
+            let history = match state.devices.get_mut(&udid) {
                 Some(device) if !matches!(device.phase, Phase::Waiting | Phase::Deferred) => return,
-                Some(device) => device.failures,
-                None => 0,
+                // A phone that comes and goes advertises itself every time: its retry is already
+                // scheduled and picks up the new advertisement.
+                Some(device)
+                    if device.retry.is_some() && device.short_connections >= SHORT_CONNECTIONS_BEFORE_WAITING =>
+                {
+                    device.advertisement.clone_from(&advertisement.name);
+                    return;
+                }
+                Some(device) => device.history(),
+                None => ConnectionHistory::default(),
             };
-            self.begin_connect(&mut state, &udid, &advertisement.name, failures)
+            self.begin_connect(&mut state, &udid, &advertisement.name, history)
         };
         self.finish_connect(job).await;
     }

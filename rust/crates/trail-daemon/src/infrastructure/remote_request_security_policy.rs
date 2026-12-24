@@ -1,9 +1,9 @@
-//! What Trail Remote's listener admits.
+//! What the remote listener admits.
 
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_remote::DaemonRemoteRequestCaller;
 
-/// What Trail Remote's listener admits. A browser never reaches it (any `Origin` is refused); a
+/// What the remote listener admits. A browser never reaches it (any `Origin` is refused); a
 /// device without a paired client certificate may only pair; a paired device may only list and run
 /// devices, use a physical one (and turn on its Wi-Fi connection), watch them, mirror them and drive
 /// them as the mirror does (touches, buttons and turns ride the stream; a foldable's pose and its

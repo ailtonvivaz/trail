@@ -15,7 +15,7 @@ use trail_wire::ResponseHeaders;
 #[derive(Clone)]
 pub struct OperationServices {
     pub application: Arc<DaemonApplication>,
-    /// Trail Remote's access to this daemon; `None` when it has none.
+    /// Remote access to this daemon; `None` when it has none.
     pub remote_access: Option<Arc<RemoteAccessService>>,
 }
 
@@ -31,7 +31,7 @@ pub struct OperationRequest {
     pub protocol_version: ProtocolVersion,
     /// The display name of the client, already sanitized.
     pub client_name: Option<String>,
-    /// The request came through Trail Remote's listener: the daemon names that client itself,
+    /// The request came through the remote listener: the daemon names that client itself,
     /// whatever it claims.
     pub through_remote: bool,
 }

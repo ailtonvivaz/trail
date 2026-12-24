@@ -666,7 +666,8 @@ struct HubState {
     next_id: u64,
 }
 
-/// A change signal for any number of observers, each holding at most one pending tick.
+/// A payload-free change signal (`RuntimeCoordinator::usage_changes`, `session_openings`) for any
+/// number of observers, each holding at most one pending tick.
 #[derive(Default)]
 pub(crate) struct UsageChangeHub {
     state: Arc<Mutex<HubState>>,

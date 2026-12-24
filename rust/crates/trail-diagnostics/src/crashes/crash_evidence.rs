@@ -264,9 +264,8 @@ pub struct CrashWatchTarget<S> {
     pub device_id: DeviceId,
     /// Installed apps with their bundle path, so a process can be named by its app.
     pub applications: Vec<InstalledApplication>,
-    /// The passive access to the device's Session generation, for a provider whose evidence
-    /// only exists behind the device's own channel (a physical iPhone's process list and crash
-    /// reports travel its tunnel). It holds no lease and is valid for one generation. Simulator and
+    /// The passive access to the device's Session generation, for a provider that reads only
+    /// through it (a physical device). It holds no lease and is valid for one generation. Simulator and
     /// emulator providers ignore it. Not part of the target's identity.
     pub session: Option<S>,
 }
@@ -303,8 +302,8 @@ pub trait CrashEvidenceProvider<S: Send + Sync + 'static>: Send + Sync {
     /// Every system report of this device the platform still keeps, oldest first.
     async fn history(&self, target: &CrashWatchTarget<S>) -> TrailResult<Vec<CrashSystemReport>>;
 
-    /// Whether the evidence only exists behind a Session generation (a physical iPhone). The
-    /// monitor then follows the device's Session generations instead of watching on its own: it
+    /// Whether the evidence is read only while a Session generation lives: a physical device,
+    /// which Trail touches only while someone uses it through Trail. The monitor then follows the device's Session generations instead of watching on its own: it
     /// opens `watch`/`history` with `CrashWatchTarget::session` on each ready generation, closes
     /// when it ends, and never opens, keeps or extends a Session.
     fn requires_session(&self) -> bool {

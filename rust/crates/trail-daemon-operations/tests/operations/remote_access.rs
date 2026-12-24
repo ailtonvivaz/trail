@@ -1,4 +1,4 @@
-//! Trail Remote's operations: the local ones turn access on, pair and revoke, the remote ones let a
+//! The remote access operations: the local ones turn access on, pair and revoke, the remote ones let a
 //! device pair and renew. No listener: who sent a request is set as the listener sets it.
 
 use std::sync::Arc;

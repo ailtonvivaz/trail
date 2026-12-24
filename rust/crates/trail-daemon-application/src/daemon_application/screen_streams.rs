@@ -120,7 +120,7 @@ impl DaemonApplication {
 
     /// Watches the screen of a Session of `device_id` and keeps following the device
     /// ([`FollowingWatchStream`]): when another Trail on this computer holds it, relays a
-    /// watch-only stream from that daemon (so Trail Desktop and Trail Remote both work through
+    /// watch-only stream from that daemon (so Trail Desktop and Trail Mobile both work through
     /// their own daemon); otherwise watches this daemon's own Session passively.
     async fn watch_screen_stream(&self, device_id: &DeviceId) -> TrailResult<ScreenStream> {
         let stretches = WatchStretches {

@@ -1070,7 +1070,7 @@ async fn read_speech(
 ) -> TrailResult<trail_tools::ScreenReaderSpeechResult> {
     let application = application.upgrade().ok_or_else(cancelled)?;
     let owner = SessionOwnerRequest::new(
-        SessionClientKind::Unknown,
+        SessionClientKind::Daemon,
         OBSERVER_CLIENT_INSTANCE_ID,
         "tools.screenReader.speech.read",
         "observation-tools.screenReader.speech.read",

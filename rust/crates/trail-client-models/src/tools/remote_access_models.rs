@@ -1,4 +1,4 @@
-//! Trail Remote's access to this Mac's daemon, as the Desktop, the CLI and the MCP read it.
+//! Remote access to this Mac's daemon, as the Desktop, the CLI and the MCP read it.
 
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ pub struct TrailRemoteAccessStatus {
     pub enabled: bool,
     /// Whether the remote listener accepts connections now.
     pub listening: bool,
-    /// Whether macOS denies Trail the Local Network while remote access is on: Trail Remote cannot
+    /// Whether macOS denies Trail the Local Network while remote access is on: Trail Mobile cannot
     /// find this Mac until the person allows Trail in System Settings › Privacy & Security › Local Network.
     #[serde(rename = "localNetworkDenied", default)]
     pub local_network_denied: bool,

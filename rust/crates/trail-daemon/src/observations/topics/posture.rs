@@ -6,7 +6,7 @@ use std::time::Duration;
 use trail_api as api;
 use trail_base::{DeviceId, DeviceNamespace, EventStream, TrailResult, merged_signals};
 use trail_daemon_application::DaemonApplication;
-use trail_runtime::SessionClientKind::{Daemon, Unknown};
+use trail_runtime::SessionClientKind::Daemon;
 
 use super::device_topic::{SAFETY_INTERVAL, device_topic, keyed_topic, observer};
 use super::{CORRELATION, VERSION, refuse_parameters};
@@ -108,13 +108,13 @@ pub(super) fn screen_geometry(application: &Arc<DaemonApplication>) -> Observati
             "screenGeometry",
             SAFETY_INTERVAL,
             |application, device_id, _| async move {
-                let owner = observer(Unknown, "device.screen-geometry.observe-changes")?;
+                let owner = observer(Daemon, "device.screen-geometry.observe-changes")?;
                 Ok(application.observe_screen_geometry_changes(&device_id, &owner))
             },
             move |application, device_id, _| {
                 let memory = memory.clone();
                 async move {
-                    let owner = observer(Unknown, "device.screen-geometry.read")?;
+                    let owner = observer(Daemon, "device.screen-geometry.read")?;
                     let info = application.get_screen_info(&device_id, &owner).await?;
                     Ok(memory.settle(trail_wire::screen_info(&info, CORRELATION, VERSION)?))
                 }

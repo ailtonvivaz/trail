@@ -1,4 +1,4 @@
-//! What a connection to Trail Remote's listener must keep to: how many there may be, in all and per
+//! What a connection to the remote listener must keep to: how many there may be, in all and per
 //! source, and how long a stalled one may stay.
 
 use std::collections::HashMap;

@@ -55,7 +55,7 @@ impl Opening {
     }
 
     /// The message with the device under the id the other process knows it by. A client that came
-    /// through Trail Remote's listener is named here: the other process only sees loopback.
+    /// through the remote listener is named here: the other process only sees loopback.
     fn addressed_to(mut self, device: &str, through_remote: bool) -> String {
         self.message["deviceId"] = Value::from(device);
         if through_remote && let Some(kind) = self.message.get_mut("clientKind") {

@@ -36,6 +36,11 @@ pub trait SessionClientKindExt {
     /// Whether an owner of this kind is a client someone runs (CLI, MCP, another Desktop), as
     /// opposed to the daemon's own work or a test.
     fn is_presence(&self) -> bool;
+    /// Whether an owner of this kind only reads a physical device the person asked to use: the
+    /// daemon's own work, and the apps, where using a device is an explicit gesture. It may read
+    /// through a Session someone else opened, but never opens one and never keeps one from
+    /// retiring. A CLI or MCP command names its device, so it opens it.
+    fn opens_only_used_devices(&self) -> bool;
     /// Whether an owner of this kind participates in single-agent exclusive device control.
     /// Desktop and Remote represent the same human and never reserve exclusive agent control.
     fn is_agent_control_client(&self) -> bool;
@@ -46,6 +51,13 @@ impl SessionClientKindExt for SessionClientKind {
         match self {
             Self::Cli | Self::Desktop | Self::Mcp | Self::Remote => true,
             Self::Test | Self::Unknown | Self::Daemon => false,
+        }
+    }
+
+    fn opens_only_used_devices(&self) -> bool {
+        match self {
+            Self::Desktop | Self::Remote | Self::Daemon => true,
+            Self::Cli | Self::Mcp | Self::Test | Self::Unknown => false,
         }
     }
 

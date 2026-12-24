@@ -1,4 +1,4 @@
-//! A daemon with Trail Remote's access over an empty Runtime: the real TLS listener, on loopback,
+//! A daemon with remote access over an empty Runtime: the real TLS listener, on loopback,
 //! with the addresses and the network's changes driven by the test.
 #![allow(dead_code)]
 

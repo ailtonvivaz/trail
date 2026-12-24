@@ -221,6 +221,7 @@ async fn the_daemon_stops_only_after_a_stream_that_was_opening() {
 #[tokio::test]
 async fn a_physical_iphone_reopens_through_the_usb_switch_its_first_capture_starts() {
     let fixture = Arc::new(Fixture::on(DeviceNamespace::IosDevice, Subscription::delivering([])));
+    fixture.application.use_device(&fixture.device_id).await.unwrap();
     fixture.adapter.set_fault(Some(FakeStageFault::new(stale())), FakeSessionStage::Stream);
     let opening = tokio::spawn({
         let fixture = fixture.clone();
@@ -239,6 +240,7 @@ async fn a_physical_iphone_reopens_through_the_usb_switch_its_first_capture_star
 #[tokio::test]
 async fn the_usb_switch_has_a_limit_and_belongs_to_physical_iphones() {
     let physical = Arc::new(Fixture::on(DeviceNamespace::IosDevice, Subscription::delivering([])));
+    physical.application.use_device(&physical.device_id).await.unwrap();
     physical.adapter.set_fault(Some(FakeStageFault::new(stale())), FakeSessionStage::Stream);
     let opening = tokio::spawn({
         let physical = physical.clone();

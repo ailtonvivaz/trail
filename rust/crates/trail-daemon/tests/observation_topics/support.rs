@@ -12,7 +12,10 @@ use trail_daemon::observations::{
 use trail_daemon::wire::ObservationFailure;
 use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration};
 use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
-use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, PlatformSetupProvider};
+use trail_device::{
+    DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, DeviceTransport, PhysicalDeviceConnection,
+    PlatformSetupProvider,
+};
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 use trail_session::testing::{FakeFoldFixture, FakeIdGenerator, FakeOutputFixture, FakeSessionAdapter};
 use trail_tools::{MicrophoneProvider, ToolProvider};
@@ -54,6 +57,18 @@ impl Daemon {
         })
     }
 
+    /// A daemon with a physical iPhone nobody uses.
+    pub fn with_phone() -> Self {
+        let id = DeviceId::new(DeviceNamespace::IosDevice, "00008150-001A2B3C4D5E6F70").unwrap();
+        let mut phone = DeviceDescriptorInit::new(id, "Topic phone", "iOS Test", DeviceObservedState::Started, 1);
+        phone.boot_identity = Some("topic-boot".to_owned());
+        phone.physical_connection = Some(
+            PhysicalDeviceConnection::new([DeviceTransport::Usb], DeviceTransport::Usb, "iPhone18,1", None, None)
+                .unwrap(),
+        );
+        Self::over("fake-ios-device", phone, None, None, Vec::new(), |_| {})
+    }
+
     fn build(
         output: Option<FakeOutputFixture>,
         fold: Option<Arc<FakeFoldFixture>>,
@@ -70,11 +85,23 @@ impl Daemon {
     ) -> Self {
         let device_id = DeviceId::new(DeviceNamespace::IosSimulator, "topic-device").unwrap();
         let mut device =
-            DeviceDescriptorInit::new(device_id.clone(), "Topic iPhone", "iOS Test", DeviceObservedState::Started, 1);
+            DeviceDescriptorInit::new(device_id, "Topic iPhone", "iOS Test", DeviceObservedState::Started, 1);
         device.boot_identity = Some("topic-boot".to_owned());
+        Self::over("fake-ios-simulator", device, output, fold, tools, adjust)
+    }
+
+    fn over(
+        adapter_id: &str,
+        device: DeviceDescriptorInit,
+        output: Option<FakeOutputFixture>,
+        fold: Option<Arc<FakeFoldFixture>>,
+        tools: Vec<Arc<dyn ToolProvider>>,
+        adjust: impl FnOnce(&mut DaemonApplicationConfiguration),
+    ) -> Self {
+        let device_id = device.device_id.clone();
         let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
-            "fake-ios-simulator",
-            DeviceNamespace::IosSimulator,
+            adapter_id,
+            device_id.namespace(),
             vec![DeviceDescriptor::new(device).unwrap()],
             output,
             None,

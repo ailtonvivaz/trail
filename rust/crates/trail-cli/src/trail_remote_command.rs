@@ -8,7 +8,7 @@ use trail_client_models::{TrailRemoteAccessStatus, TrailRemoteNearbyPairingState
 use crate::environment::{CommandEnvironment, RemoteAccessAction};
 use crate::*;
 
-/// `trail remote …`: Trail Remote's access to this Mac, the same actions as the Desktop's
+/// `trail remote …`: remote access to this Mac, the same actions as the Desktop's
 /// Settings and the MCP tool (`TrailRemoteAccessAction`).
 pub struct RemoteCommand;
 

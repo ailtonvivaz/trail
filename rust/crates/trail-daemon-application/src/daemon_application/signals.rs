@@ -64,7 +64,7 @@ impl DaemonApplication {
             async move {
                 let application = Self::alive(&me)?;
                 let owner = SessionOwnerRequest::new(
-                    SessionClientKind::Unknown,
+                    SessionClientKind::Daemon,
                     OBSERVER_CLIENT_INSTANCE_ID,
                     "settings.observe-changes",
                     "observation-settings",

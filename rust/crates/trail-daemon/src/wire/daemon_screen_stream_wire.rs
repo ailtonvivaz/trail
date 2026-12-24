@@ -141,7 +141,7 @@ pub struct DaemonScreenStreamWireSessionOptions {
     pub selected_version: ProtocolVersion,
     /// `X-Trail-Client-Name` of the upgrade; the stream's owner carries it.
     pub client_name: Option<String>,
-    /// Whether the connection came through Trail Remote's listener, which names the client itself.
+    /// Whether the connection came through the remote listener, which names the client itself.
     pub through_remote: bool,
     pub maximum_message_bytes: usize,
     pub logger: Logger,
