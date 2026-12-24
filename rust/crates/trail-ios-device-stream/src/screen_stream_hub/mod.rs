@@ -38,6 +38,9 @@ pub type IosDeviceHevcConfigure = Arc<
 pub type IosDeviceStreamOpening =
     Pin<Box<dyn Future<Output = Result<Arc<dyn IosDeviceStream>, IosDeviceMediaFailure>> + Send>>;
 
+/// Told how long the device may drop off USB while it switches its USB configuration.
+pub type IosDeviceUsbModeTransition = Arc<dyn Fn(Duration) + Send + Sync>;
+
 /// Present on iOS earlier than 27 (no `displayservice`): captures upright frames over USB.
 pub type IosDeviceCmioStreamOpener = Arc<dyn Fn(IosDeviceStreamEventHandler) -> IosDeviceStreamOpening + Send + Sync>;
 

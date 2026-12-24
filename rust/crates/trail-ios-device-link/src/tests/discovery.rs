@@ -319,18 +319,21 @@ impl Rig {
         let path_watch = Arc::new(FakePathWatch::default());
         pair_records.set(PHONE, HOST_ID);
         locked(&resolver.addresses).insert("iPhone".to_owned(), ADDRESS.to_owned());
-        let mut dependencies = IosNetworkDiscoveryDependencies::new(transport.clone(), pair_records.clone());
+        let mut dependencies = IosNetworkDiscoveryDependencies::with_network(
+            transport.clone(),
+            pair_records.clone(),
+            browser.clone(),
+            resolver.clone(),
+            path_watch.clone(),
+        );
         let known: Vec<String> = known.iter().map(|udid| (*udid).to_owned()).collect();
         dependencies.known_udids = Arc::new(move || {
             let known = known.clone();
             async move { known }.boxed()
         });
-        dependencies.browser = browser.clone();
-        dependencies.resolver = resolver.clone();
         dependencies.heartbeat_lease = lease.clone();
         dependencies.retry_delay = Arc::new(move |_| retry_delay);
         dependencies.browser_restart_delay = Arc::new(|_| Duration::from_millis(10));
-        dependencies.path_watcher = path_watch.clone();
         let discovery = IosNetworkDiscovery::new(dependencies);
         let changes = Arc::new(Changes::default());
         Self { browser, resolver, transport, pair_records, lease, path_watch, changes, discovery }

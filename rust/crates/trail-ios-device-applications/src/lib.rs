@@ -3,7 +3,7 @@
 //!
 //! The application policy, the book of installed artifacts, the Session binding and the app details
 //! model are in `trail-ios-device-contracts`.
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 mod application_context_provider;
 mod application_errors;

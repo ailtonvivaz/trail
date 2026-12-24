@@ -3,7 +3,7 @@
 //! performance of `trail-ios-device-diagnostics` into one tool provider.
 //!
 //! A physical device is only served from a Mac, so the crate is empty elsewhere.
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 mod accessibility;
 mod change_guard;

@@ -61,15 +61,17 @@ tokio.workspace = true
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 uuid.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
-trail-fold-drawing.workspace = true
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFRunLoop"] }
-trail-ios-accessibility.workspace = true
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 trail-ios-device.workspace = true
 trail-ios-device-contracts.workspace = true
 trail-ios-device-idevice.workspace = true
 trail-ios-device-link.workspace = true
 trail-ios-device-tools.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+trail-fold-drawing.workspace = true
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFRunLoop"] }
+trail-ios-accessibility.workspace = true
 trail-ios-hooks.workspace = true
 trail-ios-microphone.workspace = true
 trail-ios-profile.workspace = true

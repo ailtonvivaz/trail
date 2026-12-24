@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+#[cfg(target_os = "macos")]
 use crate::native;
+#[cfg(not(target_os = "macos"))]
+use crate::portable as native;
 
 static RESOLVED: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Mutex::default);
 

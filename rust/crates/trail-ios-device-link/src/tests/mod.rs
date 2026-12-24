@@ -1,6 +1,7 @@
 mod descriptor;
 mod discovery;
 mod fake_usbmuxd;
+#[cfg(target_os = "macos")]
 mod frame;
 mod pairing;
 mod provisioning;

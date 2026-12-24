@@ -24,11 +24,10 @@ use trail_ios_device_contracts::IosDeviceUdid;
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::bonjour_browsing::{
-    IosBonjourAdvertisement, IosBonjourBrowserEvent, IosBonjourBrowserState, IosBonjourBrowsing, IosDnsServiceResolver,
-    IosNwBonjourBrowser, IosServiceResolving,
+    IosBonjourAdvertisement, IosBonjourBrowserEvent, IosBonjourBrowserState, IosBonjourBrowsing, IosServiceResolving,
 };
 use crate::direct_network_transport::IosDirectNetworkTransport;
-use crate::local_network_path_watch::{IosLocalNetworkPathWatching, IosNwLocalNetworkPathWatch};
+use crate::local_network_path_watch::IosLocalNetworkPathWatching;
 use crate::locked;
 use crate::network_heartbeat_lease::{IosNetworkHeartbeatLease, UnsharedIosNetworkHeartbeatLease};
 use crate::pairing_auth_tag::IosPairingAuthTag;
@@ -72,19 +71,37 @@ pub struct IosNetworkDiscoveryDependencies {
 
 impl IosNetworkDiscoveryDependencies {
     /// The system's browser, resolver and path watch, no other Trail and no known phone.
+    #[cfg(target_os = "macos")]
     pub fn new(transport: Arc<dyn IosDirectNetworkTransport>, pair_records: Arc<dyn IosPairRecordReading>) -> Self {
+        Self::with_network(
+            transport,
+            pair_records,
+            Arc::new(crate::IosNwBonjourBrowser::new()),
+            Arc::new(crate::IosDnsServiceResolver),
+            Arc::new(crate::IosNwLocalNetworkPathWatch),
+        )
+    }
+
+    /// No other Trail and no known phone.
+    pub fn with_network(
+        transport: Arc<dyn IosDirectNetworkTransport>,
+        pair_records: Arc<dyn IosPairRecordReading>,
+        browser: Arc<dyn IosBonjourBrowsing>,
+        resolver: Arc<dyn IosServiceResolving>,
+        path_watcher: Arc<dyn IosLocalNetworkPathWatching>,
+    ) -> Self {
         let none: IosUdidList = Arc::new(|| async { Vec::new() }.boxed());
         Self {
             transport,
             pair_records,
             known_udids: none.clone(),
             paired_udids: none,
-            browser: Arc::new(IosNwBonjourBrowser::new()),
-            resolver: Arc::new(IosDnsServiceResolver),
+            browser,
+            resolver,
             heartbeat_lease: Arc::new(UnsharedIosNetworkHeartbeatLease),
             retry_delay: Arc::new(IosNetworkDiscovery::default_retry_delay),
             browser_restart_delay: Arc::new(IosNetworkDiscovery::default_browser_restart_delay),
-            path_watcher: Arc::new(IosNwLocalNetworkPathWatch),
+            path_watcher,
         }
     }
 }

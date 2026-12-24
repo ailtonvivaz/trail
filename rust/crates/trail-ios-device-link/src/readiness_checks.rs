@@ -66,6 +66,15 @@ pub struct IosDeviceReadinessChecks {
 
 impl IosDeviceReadinessChecks {
     pub const USBMUXD_CODE: &'static str = "usbmuxd";
+    #[cfg(target_os = "macos")]
+    const USBMUXD_UNAVAILABLE: &'static str = "usbmuxd did not answer; without it the Mac sees no iPhone.";
+    #[cfg(not(target_os = "macos"))]
+    const USBMUXD_UNAVAILABLE: &'static str =
+        "usbmuxd did not answer; without it this computer sees no iPhone. Install the usbmuxd package.";
+    #[cfg(target_os = "macos")]
+    const DISK_IMAGE_MISSING: &'static str = "The developer disk image is not mounted. Open Xcode with the iPhone connected so it mounts it; Trail does not mount it.";
+    #[cfg(not(target_os = "macos"))]
+    const DISK_IMAGE_MISSING: &'static str = "The developer disk image is not mounted, and Trail does not mount it. Xcode on a Mac does, and it stays until the iPhone restarts.";
     pub const LIBRARY_CODE: &'static str = "idevice_library";
     pub const PAIRING_CODE: &'static str = "pairing";
     pub const OS_VERSION_CODE: &'static str = "os_version";
@@ -147,11 +156,7 @@ impl IosDeviceReadinessChecks {
         ReadinessCheck::new(
             Self::USBMUXD_CODE,
             ReadinessCheckStatus::Blocked,
-            Some(SafeDiagnostic::new(
-                "usbmuxd_unavailable",
-                "usbmuxd did not answer; without it the Mac sees no iPhone.",
-                Vec::new(),
-            )),
+            Some(SafeDiagnostic::new("usbmuxd_unavailable", Self::USBMUXD_UNAVAILABLE, Vec::new())),
         )
     }
 
@@ -376,7 +381,7 @@ impl IosDeviceReadinessChecks {
                 ReadinessCheckStatus::Blocked,
                 Some(SafeDiagnostic::new(
                     PhysicalDeviceDiagnostic::DeveloperDiskImageMissing.as_str(),
-                    "The developer disk image is not mounted. Open Xcode with the iPhone connected so it mounts it; Trail does not mount it.",
+                    Self::DISK_IMAGE_MISSING,
                     Vec::new(),
                 )),
             ),

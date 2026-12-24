@@ -272,3 +272,18 @@ async fn an_expected_usb_reenumeration_absorbs_a_brief_detach_and_expires_on_a_r
     assert!(gone);
     monitor.stop();
 }
+
+#[tokio::test]
+async fn a_usbmuxd_that_only_runs_with_a_device_lists_none_while_it_is_off() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("usbmuxd").to_string_lossy().into_owned();
+    // A finished usbmuxd leaves its socket behind.
+    for leaves_socket in [false, true] {
+        if leaves_socket {
+            drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+        }
+        let always_on = UsbMuxdClient::new(path.clone());
+        assert!(is_transport_error(&always_on.list_devices().await.unwrap_err()));
+        assert_eq!(always_on.runs_only_with_devices(true).list_devices().await.unwrap(), Vec::new());
+    }
+}
