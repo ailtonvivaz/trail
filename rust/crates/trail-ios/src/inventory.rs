@@ -1,10 +1,10 @@
 //! The iOS devices as the provider last listed them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use trail_api as api;
-use trail_base::{ChangeSignal, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{ChangeSignal, DeviceId, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult};
 use trail_client::observations::{TrailObservationTopic, TrailObserved};
 use trail_client::wire::ForwardedRequest;
 use trail_device::DeviceDescriptor;
@@ -129,13 +129,22 @@ impl IosInventory {
 
     /// `list` as the daemon chooses among devices. A device this build cannot read is left out.
     pub fn descriptors(list: &api::DeviceListResponse) -> Vec<DeviceDescriptor> {
-        let readable = |device: &api::DeviceDescriptor| match descriptor(device) {
-            Ok(descriptor) => Some(descriptor),
-            Err(error) => {
-                LOG.warning("An iOS device was left out", &[("error", LogValue::error(&error))]);
-                None
-            }
-        };
         list.devices.iter().filter_map(readable).collect()
+    }
+
+    /// The physical devices of `list` somebody asked the provider to use.
+    pub fn in_use(list: &api::DeviceListResponse) -> HashSet<DeviceId> {
+        let asked = |device: &&api::DeviceDescriptor| device.usage.as_ref().is_some_and(|usage| usage.requested);
+        list.devices.iter().filter(asked).filter_map(readable).map(|device| device.device_id).collect()
+    }
+}
+
+fn readable(device: &api::DeviceDescriptor) -> Option<DeviceDescriptor> {
+    match descriptor(device) {
+        Ok(descriptor) => Some(descriptor),
+        Err(error) => {
+            LOG.warning("An iOS device was left out", &[("error", LogValue::error(&error))]);
+            None
+        }
     }
 }

@@ -1,7 +1,6 @@
 //! What this daemon is made of: the platforms it drives, the Runtime over them and the application
 //! that serves both.
 
-use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -388,9 +387,7 @@ fn follow_usage(runtime: Arc<DaemonRuntimeService>, wireless_on_plug: Arc<Wirele
     let mut changes = runtime.usage_changes();
     OwnedTask::spawn(async move {
         loop {
-            let usage = runtime.device_usage().into_iter();
-            let used: HashSet<_> = usage.filter(|(_, usage)| usage.requested).map(|(device_id, _)| device_id).collect();
-            wireless_on_plug.set_owned(used);
+            wireless_on_plug.set_owned(runtime.devices_in_use());
             if changes.next().await.is_none() {
                 return;
             }

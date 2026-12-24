@@ -213,6 +213,17 @@ fn errors_met_while_driving_say_what_to_do_next() {
 }
 
 #[test]
+fn an_ambiguous_device_names_its_candidates() {
+    let failed = error(
+        TrailClientErrorCode::DeviceAmbiguous,
+        &[("candidateCount", "2"), ("candidate", "ios-simulator:a"), ("candidate", "ios-simulator:b")],
+    );
+    let details = payload(&failure(failed, "tap")).details.unwrap();
+    assert_eq!(details["candidate"], "ios-simulator:a, ios-simulator:b");
+    assert_eq!(details["candidateCount"], "2");
+}
+
+#[test]
 fn the_app_in_front_crosses_the_boundary_and_the_message_names_it() {
     let failed = error(
         TrailClientErrorCode::ApplicationNotForeground,

@@ -1,7 +1,7 @@
 //! The provider over a scripted process: when it starts, what is sent again and what never is, and
 //! how its answers join the daemon's.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,11 +11,11 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use trail_api::{self as api, ProtocolVersion};
-use trail_base::{TrailError, TrailErrorCode};
+use trail_base::{DeviceId, TrailError, TrailErrorCode};
 use trail_client::lifecycle::{DaemonRegistry, LoadedDaemonState, TrailClientDaemonLifecycle};
 use trail_client::wire::{DaemonEndpoint, ForwardedRequest};
 use trail_client::{DaemonStatus, TrailClientError, TrailClientResult};
-use trail_ios::{IosProvider, IosProviderCall, IosProviderConfiguration, TOPICS};
+use trail_ios::{IosInventory, IosProvider, IosProviderCall, IosProviderConfiguration, TOPICS};
 
 /// A process that answers each request with the next reply; `None` closes the connection instead.
 struct Process {
@@ -294,6 +294,23 @@ fn a_merged_list_has_each_device_once_in_order_with_a_reference_of_its_own() {
     assert!(merged.devices.iter().all(|device| device.reference != "old"));
     let codes: Vec<&str> = merged.diagnostics.iter().map(|diagnostic| diagnostic.code.as_str()).collect();
     assert_eq!(codes, ["a"]);
+}
+
+#[test]
+fn a_phone_is_in_use_once_the_provider_was_asked_for_it() {
+    let phone = |id: &str, requested: bool| {
+        let mut phone = device(id, "Test iPhone");
+        phone["environment"] = json!("physical");
+        phone["bootIdentity"] = json!("boot");
+        phone["physicalConnection"] =
+            json!({ "transports": ["usb"], "activeTransport": "usb", "hardwareModel": "iPhone18,1" });
+        phone["usage"] = json!({ "state": "free", "requested": requested, "activeOperations": 1, "clients": [] });
+        phone
+    };
+    let (idle, used) = (phone("ios-device:idle", false), phone("ios-device:used", true));
+    let devices = list(json!({ "devices": [device("ios-simulator:A", "Phone"), idle, used] }));
+    assert_eq!(IosInventory::descriptors(&devices).len(), 3);
+    assert_eq!(IosInventory::in_use(&devices), HashSet::from([DeviceId::parse("ios-device:used").unwrap()]));
 }
 
 #[test]

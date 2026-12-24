@@ -705,7 +705,7 @@ async fn perform_asking_person(
                 return Err(failure);
             }
             asked_device = true;
-            let Some(chosen) = human.choose_device(&definition.tool, &arguments).await? else {
+            let Some(chosen) = human.choose_device(&definition.tool, error, &arguments).await? else {
                 return Err(failure);
             };
             note = Some(joined(note, chosen.note()));

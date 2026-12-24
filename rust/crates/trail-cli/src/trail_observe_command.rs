@@ -469,7 +469,7 @@ impl ObserveCommand {
         let layers = self.validate_read_options()?;
         let (once, json) = (self.once, self.json);
         let observe = environment.observe();
-        // Same selection as every device command: --device, TRAIL_DEVICE, else the started device;
+        // Same selection as every device command: --device, TRAIL_DEVICE, else the device in use;
         // the daemon resolves the selector on the channel.
         let device =
             if self.topic.is_global() { String::new() } else { select_device(self.device.as_deref(), environment)? };

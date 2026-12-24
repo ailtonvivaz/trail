@@ -33,6 +33,22 @@ fn each_surface_names_the_next_step_in_its_own_vocabulary() {
 }
 
 #[test]
+fn when_only_idle_phones_are_on_the_next_step_is_to_name_one() {
+    let idle = error(Code::DeviceNotFound, &[("reason", "not_in_use")]);
+    assert_eq!(
+        cli(&idle).as_deref(),
+        Some(
+            "The only devices on are physical ones nobody is using, and this call named none. List them with trail \
+             devices list, ask the user which one if it is not clear, and call again with --device."
+        )
+    );
+    let text = mcp(&idle).unwrap();
+    assert!(text.contains("list_devices") && text.contains("its deviceId"), "{text}");
+    // Nothing on at all, or a name that matches nothing, is another matter.
+    assert_eq!(cli(&error(Code::DeviceNotFound, &[])), None);
+}
+
+#[test]
 fn the_reason_detail_picks_the_guidance_and_the_daemon_text_never_leaks() {
     let locked = error(Code::DeviceNotReady, &[("reason", "device_locked")]);
     let text = cli(&locked).unwrap();

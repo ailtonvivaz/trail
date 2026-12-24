@@ -5,7 +5,7 @@ description: Use Trail to open and navigate an iOS or Android app, inspect its s
 
 # Trail
 
-1. Choose the requested device from `trail devices list` or `list_devices`. Ask if ambiguous. The daemon remembers the device from `TRAIL_DEVICE` or the only started one. Use `--device` or `deviceId` to override it for one call.
+1. Choose the requested device from `trail devices list` or `list_devices`. Ask if ambiguous. The daemon remembers the device from `TRAIL_DEVICE` or the only one in use. Use `--device` or `deviceId` to override it for one call.
 2. Check selection and focus with `trail app context` or `get_app` (operation `context`). If needed, use `trail app launch com.example.app` or `launch_app` with the actual app ID. Read the focused surface with `trail snapshot` or `snapshot`. Element actions, scroll and waits expect the selected app in focus, or use the focused app if none is selected.
 3. Act once on a unique target. For `e12 button "Details"` in this client’s latest snapshot on this device, use `trail tap @e12 --completion change` or `tap` with `{"query":"@e12","completion":{"mode":"change"}}`. Plain CLI `e12` is literal. For repeated steps prefer a stable accessibility identifier. Resolve duplicates by role and surrounding content. Never guess a point.
 4. Check the resulting `screen` for the expected outcome. A tap can dismiss the keyboard without submitting a form. Wait for a specific landmark with `wait_for_element`. An incomplete read cannot prove absence.

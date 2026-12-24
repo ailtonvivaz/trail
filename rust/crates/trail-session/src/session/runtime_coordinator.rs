@@ -864,6 +864,12 @@ impl RuntimeCoordinator {
         result
     }
 
+    /// The physical devices somebody asked to use, whatever became of it. One that a short command
+    /// opened is not among them.
+    pub fn devices_in_use(&self) -> HashSet<DeviceId> {
+        self.usage_keeper_if_created().map(|keeper| keeper.entries().into_keys().collect()).unwrap_or_default()
+    }
+
     /// A signal each time a use request or its state changed (`device_usage` answers what it is
     /// now). Ends when the Runtime shuts down.
     pub fn usage_changes(&self) -> EventStream<()> {

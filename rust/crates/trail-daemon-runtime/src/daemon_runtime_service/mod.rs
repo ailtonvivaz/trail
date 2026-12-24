@@ -240,7 +240,10 @@ impl DaemonRuntimeService {
             let tracker = tracker.clone();
             async move { tracker.snapshot().await }.boxed()
         });
-        let device_catalog = Arc::new(DeviceCatalog::new(discover).choosing_among(foreign_devices));
+        let device_catalog = Arc::new(DeviceCatalog::new(discover).choosing_among(foreign_devices).knowing_use({
+            let runtime = runtime.clone();
+            Arc::new(move || runtime.devices_in_use())
+        }));
         let (catalog, forgotten) = (device_catalog.clone(), known_device_changes.clone());
         let device_observation_source = DaemonDeviceObservationSource::new(
             Arc::new(move || {

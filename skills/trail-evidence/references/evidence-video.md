@@ -1,6 +1,6 @@
 # Record and recover a video
 
-The MCP tools are in the `capture` toolset. Check for an existing recording. One video can run per device. Pin the device with `--device` or `deviceId`. With one started device, start a silent recording only if needed.
+The MCP tools are in the `capture` toolset. Check for an existing recording. One video can run per device. Pin the device with `--device` or `deviceId`. With one device in use, start a silent recording only if needed.
 
 ```sh
 trail capture video start --app com.example.app --device-sound off --json

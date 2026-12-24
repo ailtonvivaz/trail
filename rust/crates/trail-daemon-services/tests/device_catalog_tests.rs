@@ -1,13 +1,14 @@
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::{Semaphore, watch};
 use async_trait::async_trait;
+use tokio::sync::{Semaphore, watch};
 use trail_base::{DeviceId, DeviceNamespace, DevicePlatform, TrailErrorCode};
 use trail_daemon_services::{DeviceCatalog, DiscoverDevices, ForeignDeviceInventory};
 use trail_device::{
-    DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceObservedState, DeviceReferenceCatalog,
-    DeviceSelectionScope,
+    AUTOMATIC_SELECTOR, DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceObservedState,
+    DeviceReferenceCatalog, DeviceSelectionScope, testing,
 };
 
 const SCOPE: DeviceSelectionScope = DeviceSelectionScope::Started;
@@ -150,8 +151,7 @@ async fn canonical_short_name_platform_and_automatic_selectors_resolve_server_si
     let reference =
         DeviceReferenceCatalog::default().references(std::slice::from_ref(&only)).unwrap()[&only.device_id].clone();
 
-    let selectors =
-        [only.device_id.as_str(), &reference[..4], only.name.as_str(), "ios", DeviceCatalog::AUTOMATIC_SELECTOR];
+    let selectors = [only.device_id.as_str(), &reference[..4], only.name.as_str(), "ios", AUTOMATIC_SELECTOR];
     for selector in selectors {
         assert_eq!(catalog.resolve(selector, SCOPE).await.unwrap(), only, "{selector}");
     }
@@ -233,6 +233,7 @@ struct Foreign {
     listed: Mutex<Option<Vec<DeviceDescriptor>>>,
     actual: Vec<DeviceDescriptor>,
     refreshes: AtomicU64,
+    in_use: Mutex<HashSet<DeviceId>>,
 }
 
 #[async_trait]
@@ -249,6 +250,10 @@ impl ForeignDeviceInventory for Foreign {
         self.refreshes.fetch_add(1, Ordering::SeqCst);
         *self.listed.lock().unwrap() = Some(self.actual.clone());
         self.actual.clone()
+    }
+
+    fn in_use(&self) -> HashSet<DeviceId> {
+        self.in_use.lock().unwrap().clone()
     }
 }
 
@@ -289,8 +294,32 @@ async fn a_name_and_the_sole_started_device_are_chosen_among_both_sides() {
     assert_eq!(catalog.resolve("iPhone 17", SCOPE).await.unwrap(), phone);
     resident.replace(&[&pixel]);
     assert_eq!(catalog.resolve("Pixel", SCOPE).await.unwrap(), pixel);
-    let error = catalog.resolve(DeviceCatalog::AUTOMATIC_SELECTOR, SCOPE).await.unwrap_err();
+    let error = catalog.resolve(AUTOMATIC_SELECTOR, SCOPE).await.unwrap_err();
     assert_eq!(error.code, TrailErrorCode::DeviceAmbiguous);
     // The client keeps the device it was given.
     assert_eq!(catalog.resolve(session, SCOPE).await.unwrap(), phone);
+}
+
+#[tokio::test]
+async fn a_phone_becomes_a_choice_the_moment_somebody_asks_for_it_on_either_side() {
+    let started = DeviceObservedState::Started;
+    let pixel = testing::device(DeviceNamespace::AndroidDevice, "TESTSERIAL01", "Pixel 9", started);
+    let iphone = testing::device(DeviceNamespace::IosDevice, "one", "Test iPhone", started);
+    let resident = Resident::default();
+    resident.replace(&[&pixel]);
+    let foreign = Arc::new(Foreign { actual: vec![iphone.clone()], ..Foreign::default() });
+    let own_use: Arc<Mutex<HashSet<DeviceId>>> = Arc::default();
+    let catalog = resident.catalog().choosing_among(Some(foreign.clone())).knowing_use({
+        let own_use = own_use.clone();
+        Arc::new(move || own_use.lock().unwrap().clone())
+    });
+
+    let refused = catalog.resolve(AUTOMATIC_SELECTOR, SCOPE).await.unwrap_err();
+    assert_eq!((refused.code, refused.detail_value("reason")), (TrailErrorCode::DeviceNotFound, Some("not_in_use")));
+
+    own_use.lock().unwrap().insert(pixel.device_id.clone());
+    assert_eq!(catalog.resolve(AUTOMATIC_SELECTOR, SCOPE).await.unwrap(), pixel);
+    own_use.lock().unwrap().clear();
+    foreign.in_use.lock().unwrap().insert(iphone.device_id.clone());
+    assert_eq!(catalog.resolve(AUTOMATIC_SELECTOR, SCOPE).await.unwrap(), iphone);
 }

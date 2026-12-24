@@ -482,11 +482,13 @@ impl TrailMcpHumanInput {
         Ok(Some(DaemonConfirmation::Refused(no_yes(answer, summary))))
     }
 
-    /// After `device_ambiguous` on a call that named no device: asks which device and gives the
-    /// arguments to call again with, or `None` when nothing can be asked or nobody chose one.
+    /// After `device_ambiguous` on a call that named no device: asks which of the candidates the
+    /// daemon names and gives the arguments to call again with, or `None` when nothing can be asked
+    /// or nobody chose one.
     pub async fn choose_device(
         &self,
         tool: &Tool,
+        error: &TrailClientError,
         arguments: &Map<String, Value>,
     ) -> Result<Option<DeviceChoice>, ToolFailure> {
         let Some(client) = &self.client else {
@@ -498,18 +500,17 @@ impl TrailMcpHumanInput {
         {
             return Ok(None);
         }
+        let is_candidate = |device: &&Value| {
+            let id = device_text(device, "deviceId");
+            error.details.iter().any(|detail| detail.key == "candidate" && detail.value == id)
+        };
         let list = structured(&client.devices().await?)?;
-        let started: Vec<&Value> = list
-            .get("devices")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|device| device_text(device, "observedState") == "started")
-            .collect();
-        if started.len() <= 1 {
+        let candidates: Vec<&Value> =
+            list.get("devices").and_then(Value::as_array).into_iter().flatten().filter(is_candidate).collect();
+        if candidates.len() <= 1 {
             return Ok(None);
         }
-        let choices: Vec<Value> = started
+        let choices: Vec<Value> = candidates
             .iter()
             .map(|device| json!({ "const": device_text(device, "deviceId"), "title": device_label(device) }))
             .collect();
@@ -532,7 +533,7 @@ impl TrailMcpHumanInput {
         let Some(device_id) = answer.content.get("deviceId").and_then(Value::as_str) else {
             return Ok(None);
         };
-        let Some(device) = started.iter().find(|device| device_text(device, "deviceId") == device_id) else {
+        let Some(device) = candidates.iter().find(|device| device_text(device, "deviceId") == device_id) else {
             return Ok(None);
         };
         let mut arguments = arguments.clone();

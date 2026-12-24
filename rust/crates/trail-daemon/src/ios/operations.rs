@@ -14,8 +14,7 @@ use trail_base::{DeviceId, TrailErrorCode, TrailResult};
 use trail_client::wire::{DaemonSocket, ForwardedAnswer, ForwardedRequest};
 use trail_daemon_application::DaemonApplication;
 use trail_daemon_operations::{OperationBody, OperationFailure, OperationReply, OperationRequest, OperationResult};
-use trail_daemon_services::DeviceCatalog;
-use trail_device::DeviceSelectionScope;
+use trail_device::{DeviceSelectionScope, session_default};
 use trail_ios::{IosInventory, IosProviderCall, is_ios};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::SessionCallConfirmation;
@@ -412,7 +411,7 @@ impl IosOperations {
     /// The canonical id when `selector` names an iOS device, listed or not: what it left behind
     /// outlives it.
     async fn ios_device(&self, selector: &str) -> TrailResult<Option<String>> {
-        let named = DeviceCatalog::session_default(selector)?.unwrap_or(selector);
+        let named = session_default(selector)?.unwrap_or(selector);
         let device_id = match DeviceId::parse(named) {
             Ok(device_id) => device_id,
             Err(_) => match self.select(selector, Selection::Started).await {

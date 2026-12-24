@@ -259,6 +259,13 @@ impl TrailClientErrorGuidance {
                  {device_selection}."
             ));
         }
+        if code == Code::DeviceNotFound && detail("reason") == Some("not_in_use") {
+            return Some(format!(
+                "The only devices on are physical ones nobody is using, and this call named none. List \
+                 them with {list_devices}, ask the user which one if it is not clear, and call again with \
+                 {device_selection}."
+            ));
+        }
         if let Some(wireless) = detail("diagnostic").and_then(|d| Self::wireless_guidance(d, surface)) {
             return Some(wireless);
         }

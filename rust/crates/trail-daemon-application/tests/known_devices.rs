@@ -8,10 +8,10 @@ use trail_base::{DeviceId, DeviceNamespace, TrailErrorCode};
 use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
 use trail_daemon_services::FileKnownDeviceStore;
 use trail_device::{
-    DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceHolder, DeviceObservedState,
-    DeviceSelectionScope, DeviceTransport, HostReadinessEvidence, HostReadinessProbe, HostReadinessStatus,
-    InMemoryKnownDeviceStore, KnownDevice, KnownDeviceMerge, KnownDeviceMergeInput, KnownDeviceMergeResult,
-    KnownDeviceStore, PhysicalDeviceConnection, PhysicalDeviceDiagnostic,
+    AUTOMATIC_SELECTOR, DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceHolder,
+    DeviceObservedState, DeviceSelectionScope, DeviceTransport, HostReadinessEvidence, HostReadinessProbe,
+    HostReadinessStatus, InMemoryKnownDeviceStore, KnownDevice, KnownDeviceMerge, KnownDeviceMergeInput,
+    KnownDeviceMergeResult, KnownDeviceStore, PhysicalDeviceConnection, PhysicalDeviceDiagnostic,
 };
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter};
@@ -116,6 +116,26 @@ async fn a_selector_that_resolves_to_a_disconnected_device_fails_device_not_read
     assert_eq!(rig.service.resolve_known_device_selector(phone_id().as_str()).await.unwrap(), phone_id());
     // A name selector in the started scope matches nothing: the device is not started.
     rig.service.resolve_device_selector("Test iPhone", DeviceSelectionScope::Started).await.unwrap_err();
+}
+
+#[tokio::test]
+async fn a_call_that_names_no_device_goes_to_a_phone_only_while_it_is_in_use() {
+    let rig = rig(memory(), vec![phone()], vec![simulator()]);
+    let chosen = || rig.service.resolve_device_selector(AUTOMATIC_SELECTOR, DeviceSelectionScope::Started);
+    let simulator_id = simulator().device_id;
+    assert_eq!(chosen().await.unwrap(), simulator_id);
+
+    // A command that names the phone opens it, and that is not using it.
+    let owner = SessionOwnerRequest::new(SessionClientKind::Cli, "cli", "screenshot", "c", None).unwrap();
+    let opened = rig.service.open_session(&phone_id(), &owner).await.unwrap();
+    assert_eq!(chosen().await.unwrap(), simulator_id);
+    opened.handle.close();
+
+    rig.service.use_device(&phone_id()).await.unwrap();
+    assert_eq!(chosen().await.unwrap_err().code, TrailErrorCode::DeviceAmbiguous);
+
+    assert!(rig.service.release_device(&phone_id()).await);
+    assert_eq!(chosen().await.unwrap(), simulator_id);
 }
 
 fn record(native_id: &str, name: &str) -> KnownDevice {

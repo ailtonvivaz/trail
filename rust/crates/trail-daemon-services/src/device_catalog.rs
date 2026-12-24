@@ -1,20 +1,24 @@
 //! Process-resident discovery catalog. Known selectors stay on the hot path; an explicit device
 //! listing, a miss, or invalidation is the reconciliation boundary.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
-use trail_base::{DeviceId, DevicePlatform, TrailError, TrailErrorCode, TrailResult, run_to_completion};
+use trail_base::{DeviceId, DevicePlatform, TrailResult, run_to_completion};
 use trail_device::{
-    DeviceDescriptor, DeviceDiscoverySnapshot, DeviceObservedState, DeviceReferenceCatalog, DeviceSelectionScope,
+    DeviceDescriptor, DeviceDiscoverySnapshot, DeviceReferenceCatalog, DeviceSelectionScope, resolve_device_selector,
+    should_refresh_inventory,
 };
 
 use crate::known_device_tracker::DiscoverDevices;
 
 type Refresh = Shared<BoxFuture<'static, DeviceDiscoverySnapshot>>;
+
+/// The physical devices somebody asked to use, as they are now.
+pub type DevicesInUse = Arc<dyn Fn() -> HashSet<DeviceId> + Send + Sync>;
 
 #[derive(Default)]
 struct State {
@@ -39,6 +43,9 @@ pub trait ForeignDeviceInventory: Send + Sync {
 
     /// Lists them now; empty when they cannot be listed.
     async fn refresh(&self) -> Vec<DeviceDescriptor>;
+
+    /// The physical ones somebody asked to use, as last listed.
+    fn in_use(&self) -> HashSet<DeviceId>;
 }
 
 /// Where the device a selector names can be, so a canonical id never waits for the other side.
@@ -56,24 +63,31 @@ pub struct DeviceCatalog {
     discover: DiscoverDevices,
     references: DeviceReferenceCatalog,
     foreign: Option<Arc<dyn ForeignDeviceInventory>>,
+    in_use: DevicesInUse,
     state: Arc<Mutex<State>>,
 }
 
 impl DeviceCatalog {
-    pub const AUTOMATIC_SELECTOR: &'static str = "@started";
-
     pub fn new(discover: DiscoverDevices) -> Self {
         Self::with_references(discover, DeviceReferenceCatalog::default())
     }
 
     pub fn with_references(discover: DiscoverDevices, references: DeviceReferenceCatalog) -> Self {
-        Self { discover, references, foreign: None, state: Arc::default() }
+        Self { discover, references, foreign: None, in_use: Arc::new(HashSet::new), state: Arc::default() }
     }
 
     /// Selectors also choose among the devices of `foreign`.
     #[must_use]
     pub fn choosing_among(mut self, foreign: Option<Arc<dyn ForeignDeviceInventory>>) -> Self {
         self.foreign = foreign;
+        self
+    }
+
+    /// Who says which physical devices are in use: the others are never chosen for a call that names
+    /// no device.
+    #[must_use]
+    pub fn knowing_use(mut self, in_use: DevicesInUse) -> Self {
+        self.in_use = in_use;
         self
     }
 
@@ -119,9 +133,7 @@ impl DeviceCatalog {
         if let Some(known) = self.known(reach) {
             return match self.resolve_in(selector, scope, &known) {
                 // Reconcile only on a miss. Known devices never pay for discovery.
-                Err(error)
-                    if matches!(error.code, TrailErrorCode::DeviceNotFound | TrailErrorCode::DeviceAmbiguous) =>
-                {
+                Err(error) if should_refresh_inventory(&error) => {
                     let fresh = self.discovered(reach, true).await;
                     self.resolve_in(selector, scope, &fresh)
                 }
@@ -167,62 +179,18 @@ impl DeviceCatalog {
         devices
     }
 
-    /// The default device a `@session:<client>:<selector>` selector binds, `None` for any other.
-    pub fn session_default(selector: &str) -> TrailResult<Option<&str>> {
-        if !selector.starts_with("@session:") {
-            return Ok(None);
-        }
-        let parts: Vec<&str> = selector.splitn(3, ':').collect();
-        match parts[..] {
-            [_, session, default]
-                if !session.is_empty() && !default.is_empty() && !default.starts_with("@session:") =>
-            {
-                Ok(Some(default))
-            }
-            _ => Err(TrailError::new(TrailErrorCode::InvalidArgument, "Invalid session device selector.")),
-        }
-    }
-
     fn resolve_in(
         &self,
         selector: &str,
         scope: DeviceSelectionScope,
         devices: &[DeviceDescriptor],
     ) -> TrailResult<DeviceDescriptor> {
-        if let Some(session_default) = Self::session_default(selector)? {
-            let bound = lock(&self.state).bindings.get(selector).cloned();
-            if let Some(bound) = bound {
-                let Some(device) = devices.iter().find(|device| device.device_id == bound) else {
-                    return Err(TrailError::new(
-                        TrailErrorCode::DeviceNotFound,
-                        "The device for this session is unavailable. Reconnect it or specify another device.",
-                    )
-                    .detail("deviceId", bound.as_str()));
-                };
-                return self.references.resolve(bound.as_str(), std::slice::from_ref(device), scope).cloned();
-            }
-            let device = self.resolve_in(session_default, scope, devices)?;
-            lock(&self.state).bindings.insert(selector.to_owned(), device.device_id.clone());
-            return Ok(device);
+        let mut in_use = (self.in_use)();
+        if let Some(foreign) = &self.foreign {
+            in_use.extend(foreign.in_use());
         }
-        if selector == Self::AUTOMATIC_SELECTOR {
-            let started: Vec<&DeviceDescriptor> =
-                devices.iter().filter(|device| device.observed_state == DeviceObservedState::Started).collect();
-            let Some(only) = started.first() else {
-                return Err(TrailError::new(TrailErrorCode::DeviceNotFound, "No started device is available.")
-                    .detail("selectionSource", "sole_started"));
-            };
-            if started.len() != 1 {
-                return Err(TrailError::new(
-                    TrailErrorCode::DeviceAmbiguous,
-                    "More than one started device is available.",
-                )
-                .detail("selectionSource", "sole_started")
-                .detail("candidateCount", started.len().to_string()));
-            }
-            return Ok((*only).clone());
-        }
-        self.references.resolve(selector, devices, scope).cloned()
+        let bindings = &mut lock(&self.state).bindings;
+        resolve_device_selector(selector, scope, devices, &in_use, &self.references, bindings).cloned()
     }
 
     /// Later reads discover again. A discovery already in flight is left to finish: its waiters

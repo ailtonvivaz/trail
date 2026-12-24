@@ -43,6 +43,8 @@ pub const AGENT_DETAIL_KEYS: &[&str] = &[
     "exportId",
     "trafficId",
     "candidateCount",
+    // device_ambiguous: the deviceId of each device the call could mean.
+    "candidate",
     "count",
     "minimum",
     "maximum",

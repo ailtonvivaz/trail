@@ -204,7 +204,8 @@ fn daemon(recorder: &Recorder, devices: &'static [&'static str], asks: bool) -> 
                 let device = request.device_id;
                 recorder.read(|state| state.waited_on.push(device.clone()));
                 if device == "@started" && device_count > 1 {
-                    return Err(TrailClientError::new(TrailClientErrorCode::DeviceAmbiguous, "More than one device."));
+                    let error = TrailClientError::new(TrailClientErrorCode::DeviceAmbiguous, "More than one device.");
+                    return Err(error.detail("candidate", "ios:one").detail("candidate", "ios:two"));
                 }
                 Err(TrailClientError::new(TrailClientErrorCode::Timeout, "The screen did not settle."))
             }
@@ -214,7 +215,8 @@ fn daemon(recorder: &Recorder, devices: &'static [&'static str], asks: bool) -> 
 }
 
 const ONE: &[&str] = &["ios:one"];
-const TWO: &[&str] = &["ios:one", "ios:two"];
+/// All started; the daemon names the first two when it cannot choose.
+const SEVERAL: &[&str] = &["ios:one", "ios:two", "ios:idle"];
 
 async fn unattended(recorder: &Recorder, asks: bool) -> Server {
     Server::start(daemon(recorder, ONE, asks), None).await
@@ -411,8 +413,16 @@ async fn a_question_closed_without_a_choice_changes_nothing_and_sends_the_agent_
 #[tokio::test]
 async fn an_ambiguous_device_is_asked_once_and_the_call_runs_again_on_the_chosen_one() {
     let recorder = Recorder::default();
-    let person = answering(&recorder, json!({ "deviceId": "ios:two" }));
-    let mut server = Server::eliciting(daemon(&recorder, TWO, false), person).await;
+    let person: Person = Box::new({
+        let recorder = recorder.clone();
+        move |params| {
+            let offered = params["requestedSchema"]["properties"]["deviceId"]["oneOf"].as_array().unwrap();
+            let offered = offered.iter().map(|choice| choice["const"].as_str().unwrap().to_owned());
+            recorder.read(|state| state.questions.extend(offered));
+            json!({ "action": "accept", "content": { "deviceId": "ios:two" } })
+        }
+    });
+    let mut server = Server::eliciting(daemon(&recorder, SEVERAL, false), person).await;
     let result = server.call("wait_for_settled", json!({ "applicationId": "com.example.app" })).await;
     // The chosen device's wait times out: the decision rides inside the failure's JSON.
     let payload = result.error();
@@ -424,14 +434,14 @@ async fn an_ambiguous_device_is_asked_once_and_the_call_runs_again_on_the_chosen
     );
     recorder.read(|state| {
         assert_eq!(state.waited_on, ["@started", "ios:two"]);
-        assert_eq!(state.questions.len(), 1);
+        assert_eq!(state.questions, ["ios:one", "ios:two"]);
     });
 }
 
 #[tokio::test]
 async fn without_elicitation_an_ambiguous_device_says_how_to_name_one() {
     let recorder = Recorder::default();
-    let mut server = Server::start(daemon(&recorder, TWO, false), None).await;
+    let mut server = Server::start(daemon(&recorder, SEVERAL, false), None).await;
     let result = server.call("wait_for_settled", json!({ "applicationId": "com.example.app" })).await;
     assert!(result.is_error());
     assert!(result.text().contains("list_devices"), "{}", result.text());

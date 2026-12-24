@@ -26,6 +26,8 @@ const SAFE_ERROR_DETAIL_KEYS: &[&str] = &[
     "y",
     "applicationId",
     "candidateCount",
+    // device_ambiguous: the canonical id of each device it could be, as the device list gives them.
+    "candidate",
     "cause",
     // scroll failures (target_not_found, target_not_actionable, scroll_container_not_found,
     // timeout): swipes spent, the direction of the last one and the scrolled container.

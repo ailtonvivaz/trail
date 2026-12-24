@@ -1,4 +1,4 @@
-Trail drives iOS and Android apps. Use list_devices and get_app (operation context) to check the device, selected app and focus. The daemon remembers the device resolved from TRAIL_DEVICE or the only started device for this client. Use deviceId to override it for one call.
+Trail drives iOS and Android apps. Use list_devices and get_app (operation context) to check the device, selected app and focus. For this client the daemon remembers the device resolved from TRAIL_DEVICE or the only one in use. Use deviceId to override it for one call.
 
 Use launch_app if needed. snapshot follows focus. Element actions, scroll and waits expect the selected app in focus. Without a selection they use the focused app. After an app switch, check context and snapshot again, then select the new app or name it for one call.
 

@@ -315,7 +315,10 @@ async fn asks_which_device_when_the_daemon_finds_several() {
         if arguments.contains_key("deviceId") {
             result::success("Done.", json!({}), Vec::new())
         } else {
-            Err(ToolFailure::Client(TrailClientError::new(TrailClientErrorCode::DeviceAmbiguous, "")))
+            let error = TrailClientError::new(TrailClientErrorCode::DeviceAmbiguous, "")
+                .detail("candidate", "ios-simulator:a")
+                .detail("candidate", "ios-simulator:b");
+            Err(ToolFailure::Client(error))
         }
     });
     let (mut connection, _) = following(&["all"], client, script);

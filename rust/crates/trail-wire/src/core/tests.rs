@@ -1,15 +1,16 @@
 use super::*;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use time::OffsetDateTime;
 use trail_api::ProtocolVersion;
 use trail_application::{ApplicationDetails, InstalledApplication};
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
 use trail_device::{
-    DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceHolder, DeviceObservedState, DevicePlatform,
-    DevicePose, HostPlatformSetup, HostPlatformSetupReason, HostReadinessProbe, HostReadinessReport,
-    PhysicalDevicePairing, PhysicalDevicePairingDiagnostic, PhysicalDevicePairingMethod, PhysicalDevicePairingState,
-    PhysicalDevicePairingTicket,
+    AUTOMATIC_SELECTOR, DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceHolder,
+    DeviceObservedState, DevicePlatform, DevicePose, DeviceReferenceCatalog, DeviceSelectionScope, HostPlatformSetup,
+    HostPlatformSetupReason, HostReadinessProbe, HostReadinessReport, PhysicalDevicePairing,
+    PhysicalDevicePairingDiagnostic, PhysicalDevicePairingMethod, PhysicalDevicePairingState,
+    PhysicalDevicePairingTicket, resolve_device_selector,
 };
 use trail_runtime::{
     AgentPerceptionProjector, PerceptionProvenance, PerceptionRequest, PerceptionRole, PerceptionSnapshot,
@@ -243,6 +244,27 @@ fn only_listed_detail_keys_leave_the_daemon() {
         ..TrailError::new(TrailErrorCode::Internal, "m")
     };
     assert!(wire_details(&unlisted).is_empty());
+}
+
+#[test]
+fn a_refusal_to_choose_among_devices_names_them() {
+    let started = |native: &str| {
+        trail_device::testing::device(DeviceNamespace::IosSimulator, native, "iPhone 17", DeviceObservedState::Started)
+    };
+    let devices = [started("b"), started("a")];
+    for selector in [AUTOMATIC_SELECTOR, "iPhone 17", "ios"] {
+        let refused = resolve_device_selector(
+            selector,
+            DeviceSelectionScope::Started,
+            &devices,
+            &HashSet::new(),
+            &DeviceReferenceCatalog::default(),
+            &mut HashMap::new(),
+        )
+        .expect_err(selector);
+        let candidates = [("candidateCount", "2"), ("candidate", "ios-simulator:a"), ("candidate", "ios-simulator:b")];
+        assert_eq!(wire_details(&refused), pairs(&candidates), "{selector}");
+    }
 }
 
 #[test]

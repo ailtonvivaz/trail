@@ -4,8 +4,7 @@ use std::time::Duration;
 
 use trail_api as api;
 use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
-use trail_daemon_services::DeviceCatalog;
-use trail_device::DeviceSelectionScope;
+use trail_device::{DeviceSelectionScope, session_default};
 
 use super::operations;
 use crate::call::Call;
@@ -98,7 +97,7 @@ async fn delete(call: Call) -> OperationResult {
 /// a device that is gone are still there.
 async fn crash_device(call: &Call, selector: Option<&str>) -> TrailResult<Option<DeviceId>> {
     let Some(selector) = selector else { return Ok(None) };
-    let named = DeviceCatalog::session_default(selector)?.unwrap_or(selector);
+    let named = session_default(selector)?.unwrap_or(selector);
     if let Ok(device_id) = DeviceId::parse(named) {
         return Ok(Some(device_id));
     }

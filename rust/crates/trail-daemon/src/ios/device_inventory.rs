@@ -1,9 +1,10 @@
 //! The iOS devices a selector may choose among.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use trail_base::DevicePlatform;
+use trail_base::{DeviceId, DevicePlatform};
 use trail_daemon_services::ForeignDeviceInventory;
 use trail_device::DeviceDescriptor;
 use trail_ios::{IosInventory, IosProviderCall};
@@ -33,5 +34,9 @@ impl ForeignDeviceInventory for SelectableIosDevices {
                 Vec::new()
             }
         }
+    }
+
+    fn in_use(&self) -> HashSet<DeviceId> {
+        self.inventory.latest().map(|list| IosInventory::in_use(&list)).unwrap_or_default()
     }
 }

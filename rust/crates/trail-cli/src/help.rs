@@ -1,7 +1,7 @@
 //! Help texts many arguments share.
 
 pub const JSON: &str = "Emit one stable JSON result envelope.";
-pub const DEVICE: &str = "Device ID, short reference, exact name, or unique platform. Overrides the session default (TRAIL_DEVICE or the only started device) for this call.";
+pub const DEVICE: &str = "Device ID, short reference, exact name, or unique platform. Overrides the session default (TRAIL_DEVICE or the only device in use) for this call.";
 pub const DEVICE_SELECTOR: &str = "Device ID, short reference, exact name, or unique platform.";
 pub const CONFIRM: &str = "Confirm the effect on the device. Without it the command stops and says what it would do.";
 pub const APPLICATION_IDENTIFIER: &str = "Application identifier.";

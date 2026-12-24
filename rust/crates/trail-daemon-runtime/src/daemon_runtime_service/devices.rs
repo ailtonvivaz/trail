@@ -1,6 +1,6 @@
 //! Choosing a device, turning it on and off, using it and letting it go.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use trail_base::this_host;
@@ -186,8 +186,7 @@ impl DaemonRuntimeService {
             .detail("environment", device.environment.as_str()));
         }
         let has_session = self.runtime.session_snapshots().iter().any(|session| session.device_id == *device_id);
-        let usage_requested = self.runtime.device_usage().get(device_id).is_some_and(|usage| usage.requested);
-        if has_session || usage_requested {
+        if has_session || self.runtime.devices_in_use().contains(device_id) {
             return Err(TrailError::new(
                 TrailErrorCode::DeviceInUseByThisTrail,
                 "This Trail is using the device. Stop using it first (trail devices release), then forget it.",
@@ -277,6 +276,11 @@ impl DaemonRuntimeService {
     /// The use axis of every device with a Session slot or a request (memory only).
     pub fn device_usage(&self) -> HashMap<DeviceId, DeviceUsage> {
         self.runtime.device_usage()
+    }
+
+    /// The physical devices somebody asked to use (memory only).
+    pub fn devices_in_use(&self) -> HashSet<DeviceId> {
+        self.runtime.devices_in_use()
     }
 
     /// A signal each time a use request or its state changed.
