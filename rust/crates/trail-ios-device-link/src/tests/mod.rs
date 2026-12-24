@@ -3,6 +3,8 @@ mod discovery;
 mod fake_usbmuxd;
 #[cfg(target_os = "macos")]
 mod frame;
+#[cfg(not(target_os = "macos"))]
+mod network_browser;
 mod pairing;
 mod provisioning;
 mod readiness;

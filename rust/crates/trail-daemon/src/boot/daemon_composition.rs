@@ -171,9 +171,7 @@ impl DaemonComposition {
                 clock: clock.clone(),
                 wireless_on_plug: wireless_on_plug.clone(),
                 local_network: local_network.clone(),
-                #[cfg(target_os = "macos")]
                 ownership: ownership.clone(),
-                #[cfg(target_os = "macos")]
                 shared_devices: shared_ios_devices.clone(),
             })
         });

@@ -5,7 +5,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use trail_base::SharedClock;
-#[cfg(target_os = "macos")]
 use trail_daemon_services::{FileDeviceOwnershipRegistry, SharedIosDeviceList};
 use trail_device::{LocalNetworkIntent, WirelessOnPlugPolicy};
 use trail_ios_device::{IosDeviceAdapter, IosDeviceAdapterParts};
@@ -25,9 +24,7 @@ pub(super) struct IosDevicePlatformParts<'a> {
     pub(super) clock: SharedClock,
     pub(super) wireless_on_plug: Arc<WirelessOnPlugPolicy>,
     pub(super) local_network: Arc<LocalNetworkIntent>,
-    #[cfg(target_os = "macos")]
     pub(super) ownership: Arc<FileDeviceOwnershipRegistry>,
-    #[cfg(target_os = "macos")]
     pub(super) shared_devices: Arc<SharedIosDeviceList>,
 }
 
@@ -35,16 +32,13 @@ impl IosDevicePlatform {
     pub(super) fn new(parts: IosDevicePlatformParts<'_>) -> Self {
         let data_directory = parts.data_directory;
         // usbmuxd is the presence signal of the cable; iPhones on Wi-Fi come from Bonjour, the pair
-        // record and a heartbeat, on a Mac.
-        #[cfg(target_os = "macos")]
-        let network = Some(super::ios_device_network::discovery(data_directory, parts.shared_devices, parts.ownership));
-        #[cfg(not(target_os = "macos"))]
-        let network = None;
+        // record and a heartbeat.
+        let network = super::ios_device_network::discovery(data_directory, parts.shared_devices, parts.ownership);
         let presence = IosDevicePresenceMonitor::new(
             UsbMuxdClient::default(),
             IosDevicePresenceMonitor::DEFAULT_RECONNECT_DELAY,
             IosDevicePresenceMonitor::DEFAULT_USB_REENUMERATION_GRACE,
-            network,
+            Some(network),
             parts.local_network,
         );
         let lockdown = Arc::new(IdeviceLockdownReader);

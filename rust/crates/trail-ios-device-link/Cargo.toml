@@ -10,6 +10,7 @@ publish.workspace = true
 trail-application.workspace = true
 trail-base.workspace = true
 trail-device.workspace = true
+trail-host.workspace = true
 trail-ios-device-contracts.workspace = true
 trail-ios-frame.workspace = true
 trail-logging.workspace = true
@@ -31,12 +32,14 @@ libc = "0.2"
 security-framework = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 # The CMS envelope of a provisioning profile.
 cms = "0.2"
 
 [dev-dependencies]
 trail-test-features.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

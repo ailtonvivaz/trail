@@ -284,6 +284,48 @@ async fn a_usbmuxd_that_only_runs_with_a_device_lists_none_while_it_is_off() {
         }
         let always_on = UsbMuxdClient::new(path.clone());
         assert!(is_transport_error(&always_on.list_devices().await.unwrap_err()));
-        assert_eq!(always_on.runs_only_with_devices(true).list_devices().await.unwrap(), Vec::new());
+        let only_with_devices = always_on.runs_only_with_devices(directory.path());
+        assert_eq!(only_with_devices.list_devices().await.unwrap(), Vec::new());
     }
+}
+
+#[tokio::test]
+async fn a_usbmuxd_that_is_off_still_has_its_pair_records() {
+    let directory = tempfile::tempdir().unwrap();
+    let write = |name: &str, key: &str, value: &str| {
+        let mut record = plist::Dictionary::new();
+        record.insert(key.to_owned(), value.into());
+        plist::Value::Dictionary(record).to_file_xml(directory.path().join(name)).unwrap();
+    };
+    write(&format!("{PHONE}.plist"), "HostID", "HOST-1");
+    write("SystemConfiguration.plist", "SystemBUID", "BUID-1");
+    let socket = directory.path().join("usbmuxd").to_string_lossy().into_owned();
+    let client = UsbMuxdClient::new(socket).runs_only_with_devices(directory.path());
+
+    assert_eq!(client.paired_udids(), [PHONE]);
+    let record = client.read_pair_record(PHONE).await.unwrap().unwrap();
+    assert_eq!(record.host_id, "HOST-1");
+    assert_eq!(record.data, std::fs::read(directory.path().join(format!("{PHONE}.plist"))).unwrap());
+    assert_eq!(client.read_pair_record(OTHER).await.unwrap(), None);
+    assert_eq!(client.read_pair_record("SystemConfiguration").await.unwrap(), None);
+
+    write(&format!("{OTHER}.plist"), "HostCertificate", "x");
+    assert!(is_transport_error(&client.read_pair_record(OTHER).await.unwrap_err()));
+}
+
+#[tokio::test]
+async fn a_usbmuxd_that_starts_with_the_first_cable_is_noticed_when_its_socket_appears() {
+    let directory = FakeUsbMuxdServer::directory();
+    let client = UsbMuxdClient::new(FakeUsbMuxdServer::path_in(&directory)).runs_only_with_devices(directory.path());
+    // No retry on a timer within this test.
+    let retry = Duration::from_secs(3600);
+    let intent = Arc::new(LocalNetworkIntent::default());
+    let monitor = IosDevicePresenceMonitor::new(client, retry, Duration::ZERO, None, intent);
+    let mut signals = monitor.changes();
+    assert_eq!(monitor.current_devices().await.unwrap(), []);
+
+    let _server = FakeUsbMuxdServer::start_in(directory, vec![FakeMuxDevice::usb(1, PHONE)]);
+    signals.next().await;
+    assert_eq!(udids(&monitor.current_devices().await.unwrap()), [PHONE]);
+    monitor.stop();
 }

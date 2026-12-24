@@ -456,7 +456,7 @@ async fn listen_loop(weak: Weak<Inner>) {
         if let Some(inner) = weak.upgrade() {
             inner.state().publish(IosDeviceRegistry::clear);
         }
-        tokio::time::sleep(delay).await;
+        client.wait_until_back(delay).await;
     }
 }
 

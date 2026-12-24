@@ -12,6 +12,14 @@ pub struct IosNetworkLossExplanation;
 
 impl IosNetworkLossExplanation {
     pub const LOCAL_NETWORK_SETTINGS_PATH: &'static str = "System Settings › Privacy & Security › Local Network";
+    #[cfg(target_os = "macos")]
+    const HEARTBEAT_REFUSED: &'static str = "The iPhone refused this Mac's heartbeat; reconnect it by cable once.";
+    #[cfg(not(target_os = "macos"))]
+    const HEARTBEAT_REFUSED: &'static str = "The iPhone refused this computer's heartbeat; reconnect it by cable once.";
+    #[cfg(target_os = "macos")]
+    const LOCAL_NETWORK_UNKNOWN: &'static str = "macOS has not said yet whether Trail may use the Local Network.";
+    #[cfg(not(target_os = "macos"))]
+    const LOCAL_NETWORK_UNKNOWN: &'static str = "Trail is not looking for iPhones on the local network yet.";
 
     /// `None` when there is nothing to add to the plain `device_disconnected` diagnostic.
     pub fn diagnostic(
@@ -46,7 +54,7 @@ impl IosNetworkLossExplanation {
             "sleepy" => "The iPhone is asleep; wake it or connect the cable.",
             "connection" => "The Wi-Fi connection to the iPhone dropped.",
             "unreachable" => "The iPhone is not reachable on this network.",
-            "refused" => "The iPhone refused this Mac's heartbeat; reconnect it by cable once.",
+            "refused" => Self::HEARTBEAT_REFUSED,
             "unresolved" => "The iPhone advertised itself on Wi-Fi but its address did not resolve.",
             "endpoint" => "The iPhone's Wi-Fi address could not be used.",
             "open" => "Trail could not open a Wi-Fi connection to the iPhone.",
@@ -64,11 +72,7 @@ impl IosNetworkLossExplanation {
             Some(IosLocalNetworkAccess::Unknown) => ReadinessCheck::new(
                 code,
                 ReadinessCheckStatus::Unknown,
-                Some(SafeDiagnostic::new(
-                    "local_network_unknown",
-                    "macOS has not said yet whether Trail may use the Local Network.",
-                    Vec::new(),
-                )),
+                Some(SafeDiagnostic::new("local_network_unknown", Self::LOCAL_NETWORK_UNKNOWN, Vec::new())),
             )?,
             Some(IosLocalNetworkAccess::Denied) => ReadinessCheck::new(
                 code,
