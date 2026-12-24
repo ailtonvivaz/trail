@@ -261,13 +261,14 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                         controlsRaised = false
                     }
                 }
-                // Follows who controls the device while the canvas is shown.
-                .task(id: ObjectIdentifier(model)) { await model.presence.follow() }
+                // Follows who controls the device while the canvas is shown, unless the model does.
+                .task(id: ObjectIdentifier(model)) {
+                    guard !model.followsPresenceItself else { return }
+                    await model.presence.follow()
+                }
                 .task(id: model.canvasStream?.state.acceptsInput == true ? ObjectIdentifier(model) : nil) {
-                    let device = model.canvasDevice
-                    guard device.platform == .ios, !device.isPhysical,
-                          let stream = model.canvasStream, stream.state.acceptsInput else { return }
-                    await model.presence.followTouchRestriction(version: device.runtimeVersion, touches: stream.remoteTouches)
+                    guard !model.followsPresenceItself, let touches = model.readerRestrictedTouches else { return }
+                    await model.presence.followTouchRestriction(version: model.canvasDevice.runtimeVersion, touches: touches)
                 }
                 // Every toast, in one place: right above the controls, never over them.
                 .overlay(alignment: .top) {

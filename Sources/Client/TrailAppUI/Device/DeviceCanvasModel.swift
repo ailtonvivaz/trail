@@ -118,6 +118,9 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
     var deviceFrame: DeviceFrameController { get }
     /// Who else uses the device: the ring around it and the presence pill.
     var presence: DevicePresenceController { get }
+    /// True when the model tells `presence` when to follow (`setFollowing`), from what its app
+    /// knows of the mirror on screen. Otherwise the canvas follows for as long as SwiftUI shows it.
+    var followsPresenceItself: Bool { get }
     /// The other Trail on this Mac whose screen of this device shows, watch-only, as the person
     /// tells it apart; nil when not watching. The bottom pill names it and offers Take Over
     /// (`DeviceCanvasAction.surface(.takeOver)`).
@@ -221,4 +224,15 @@ extension DeviceCanvasModel {
 extension TrailScenarioRun {
     /// How the Run ended, as a symbol.
     var systemImage: String { verdict == "passed" ? "checkmark.circle" : verdict == "cancelled" ? "stop.circle" : "xmark.circle" }
+}
+
+extension DeviceCanvasModel {
+    public var followsPresenceItself: Bool { false }
+
+    /// The touches a screen reader restriction mutes: those of a live iOS simulator's screen.
+    public var readerRestrictedTouches: MirrorRemoteTouches? {
+        guard canvasDevice.platform == .ios, !canvasDevice.isPhysical,
+              let stream = canvasStream, stream.state.acceptsInput else { return nil }
+        return stream.remoteTouches
+    }
 }
