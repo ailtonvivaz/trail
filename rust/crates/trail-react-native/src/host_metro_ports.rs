@@ -22,6 +22,19 @@ pub trait ListeningSockets: Send + Sync {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemListeningSockets;
 
+fn process_name(process: listeners::Process) -> String {
+    // Linux reports the thread name in /proc/<pid>/stat. Node can set it to
+    // MainThread, so identify the runtime by the executable when available.
+    #[cfg(target_os = "linux")]
+    if let Some(executable) = std::path::Path::new(&process.path).file_name().and_then(|s| s.to_str())
+        && HostMetroPorts::SERVER_PROCESS_NAMES.contains(&executable)
+    {
+        return executable.to_owned();
+    }
+    let name = process.name;
+    name.strip_suffix(".exe").map(str::to_owned).unwrap_or(name)
+}
+
 impl ListeningSockets for SystemListeningSockets {
     fn listening(&self) -> Vec<ListeningProcess> {
         let sockets = match listeners::get_all() {
@@ -38,9 +51,9 @@ impl ListeningSockets for SystemListeningSockets {
                 socket.protocol == listeners::Protocol::TCP && socket.state == listeners::SocketState::Listen
             })
             .map(|socket| {
-                let name = socket.process.name;
-                let name = name.strip_suffix(".exe").map(str::to_owned).unwrap_or(name);
-                ListeningProcess { pid: socket.process.pid, name, port: socket.socket.port() }
+                let pid = socket.process.pid;
+                let name = process_name(socket.process);
+                ListeningProcess { pid, name, port: socket.socket.port() }
             })
             .collect()
     }
@@ -99,5 +112,20 @@ impl HostMetroPorts {
             .filter(|socket| socket.port > 0 && process_names.contains(&socket.name.as_str()))
             .map(|socket| socket.port)
             .collect()
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metro_uses_the_executable_when_node_renames_its_main_thread() {
+        let name =
+            |path: &str| process_name(listeners::Process { pid: 1, name: "MainThread".into(), path: path.into() });
+        assert_eq!(name("/usr/bin/node"), "node");
+        assert_eq!(name("/usr/bin/bun"), "bun");
+        assert_eq!(name("/usr/bin/python"), "MainThread");
+        assert_eq!(name(""), "MainThread");
     }
 }
