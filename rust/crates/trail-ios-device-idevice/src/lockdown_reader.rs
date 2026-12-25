@@ -4,9 +4,9 @@
 use async_trait::async_trait;
 use trail_device::DeviceTransport;
 use trail_ios_device_link::{
-    IosDdiStatus, IosDdiStatusJson, IosDdiStatusReading, IosLockdownFailure, IosLockdownJson, IosLockdownReading,
-    IosLockdownValues, IosWirelessEnabling, IosWirelessState, IosWirelessStateReading, IosWirelessSwitches,
-    IosWirelessSwitchesJson,
+    IosDdiStatus, IosDdiStatusJson, IosDdiStatusReading, IosDeviceRestarting, IosLockdownFailure, IosLockdownJson,
+    IosLockdownReading, IosLockdownValues, IosRestartJson, IosWirelessEnabling, IosWirelessState,
+    IosWirelessStateReading, IosWirelessSwitches, IosWirelessSwitchesJson,
 };
 
 use crate::serial::blocking;
@@ -46,6 +46,13 @@ impl IosLockdownReading for IdeviceLockdownReader {
         transport: DeviceTransport,
     ) -> Result<IosLockdownValues, IosLockdownFailure> {
         IosLockdownJson::decode(&Self::read(udid, transport, native::lockdown_values_json).await?)
+    }
+}
+
+#[async_trait]
+impl IosDeviceRestarting for IdeviceLockdownReader {
+    async fn restart(&self, udid: &str, transport: DeviceTransport) -> Result<(), IosLockdownFailure> {
+        IosRestartJson::decode(&Self::read(udid, transport, native::restart_json).await?)
     }
 }
 

@@ -18,7 +18,7 @@ pub(crate) use generation::{GenerationHandler, NativeGeneration};
 pub(crate) use host::{
     NativePresence, PRESENCE_EVENT_ALIVE, PRESENCE_EVENT_LOST, PresenceHandler, abi_version, clear_direct_endpoint,
     ddi_status_json, lockdown_display_json, lockdown_enable_wifi_json, lockdown_regional_json,
-    lockdown_regional_set_json, lockdown_values_json, set_direct_endpoint,
+    lockdown_regional_set_json, lockdown_values_json, restart_json, set_direct_endpoint,
 };
 pub(crate) use media::{AudioHandler, NativeAudio, NativeStream, StreamHandler};
 pub(crate) use tools::ChannelOpening;

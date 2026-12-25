@@ -198,3 +198,13 @@ fn the_ddi_status_json_decodes_status_and_failure_kinds() {
     assert_eq!(IosDdiStatusJson::decode(locked), Err(IosLockdownFailure::Locked("m".to_owned())));
     assert!(IosDdiStatusJson::decode(b"nope").is_err());
 }
+
+#[test]
+fn restart_needs_a_positive_reply_from_the_device() {
+    use crate::IosRestartJson;
+    assert_eq!(IosRestartJson::decode(br#"{"ok":true}"#), Ok(()));
+    let locked = br#"{"ok":false,"error":{"kind":"locked","message":"locked"}}"#;
+    assert!(matches!(IosRestartJson::decode(locked), Err(IosLockdownFailure::Locked(_))));
+    assert!(IosRestartJson::decode(br#"{"ok":false}"#).is_err());
+    assert!(IosRestartJson::decode(b"").is_err());
+}

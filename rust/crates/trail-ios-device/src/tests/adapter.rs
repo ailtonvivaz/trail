@@ -180,3 +180,56 @@ async fn the_catalog_signals_an_attach_without_any_lockdown_read() {
     assert_eq!(lockdown.reads(), 0);
     adapter.shutdown_adapter().await;
 }
+
+#[tokio::test]
+async fn physical_restart_waits_for_a_new_boot_and_sends_one_request() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use trail_device::DeviceTransport;
+    use trail_ios_device_link::IosDeviceRestarting;
+
+    struct Relay(AtomicUsize);
+    #[async_trait::async_trait]
+    impl IosDeviceRestarting for Relay {
+        async fn restart(&self, udid: &str, transport: DeviceTransport) -> Result<(), IosLockdownFailure> {
+            assert_eq!(udid, PHONE);
+            assert_eq!(transport, DeviceTransport::Usb);
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    let server = FakeUsbMuxd::new(&[(1, PHONE)]);
+    let boot = |id: &str| IosLockdownValues { boot_session_id: Some(id.into()), ..ready_values() };
+    let lockdown = FakeLockdown::new(Ok(boot("first")));
+    let relay = Arc::new(Relay(AtomicUsize::new(0)));
+    let adapter = adapter(&server, lockdown.clone(), clock(), |parts| parts.restarter = Some(relay.clone()));
+    let target = phone_id();
+    adapter.check_restart(&target).unwrap();
+    let request = adapter.restart_device(&target);
+    tokio::pin!(request);
+    let replug = async {
+        while lockdown.reads() < 2 || server.listener_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+        server.detach(1);
+        wait_for(&adapter, |devices| devices.is_empty()).await;
+        server.attach(2, PHONE);
+        wait_for(&adapter, |devices| state_of(devices) == Some(DeviceObservedState::Started)).await;
+        server.detach(2);
+        wait_for(&adapter, |devices| devices.is_empty()).await;
+        lockdown.answer(Err(IosLockdownFailure::Locked("locked".into())));
+        server.attach(3, PHONE);
+        wait_for(&adapter, |devices| state_of(devices) == Some(DeviceObservedState::Unavailable)).await;
+    };
+    tokio::select! {
+        result = &mut request => panic!("the phone has not returned yet: {result:?}"),
+        () = replug => {}
+        () = tokio::time::sleep(Duration::from_secs(6)) => panic!("no restart request"),
+    }
+    lockdown.answer(Ok(boot("second")));
+    server.pair(3);
+    let result = tokio::time::timeout(Duration::from_secs(4), request).await.unwrap().unwrap();
+    assert_eq!(result.device.boot_identity.as_deref(), Some("second"));
+    assert!(!result.was_stopped);
+    assert_eq!(relay.0.load(Ordering::SeqCst), 1);
+    adapter.shutdown_adapter().await;
+}

@@ -43,6 +43,7 @@ impl IosDevicePlatform {
         );
         let lockdown = Arc::new(IdeviceLockdownReader);
         let mut adapter = IosDeviceAdapterParts::new(lockdown.clone(), Arc::new(IdeviceGenerationOpener));
+        adapter.restarter = Some(lockdown.clone());
         adapter.wireless = Some(lockdown.clone());
         adapter.ddi_status = Some(lockdown.clone());
         adapter.wireless_state = Some(lockdown);

@@ -19,6 +19,12 @@ pub(crate) fn lockdown_values_json(udid: &str, transport: u32) -> Option<Vec<u8>
     take_string(unsafe { library::trail_idevice_lockdown_values_json(udid.as_ptr(), transport) })
 }
 
+pub(crate) fn restart_json(udid: &str, transport: u32) -> Option<Vec<u8>> {
+    let udid = c_text(udid);
+    // SAFETY: the C string lives across the synchronous call.
+    take_string(unsafe { library::trail_idevice_restart_json(udid.as_ptr(), transport) })
+}
+
 pub(crate) fn lockdown_enable_wifi_json(udid: &str, transport: u32) -> Option<Vec<u8>> {
     let udid = c_text(udid);
     // SAFETY: a C string alive across the call.

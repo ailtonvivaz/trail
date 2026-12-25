@@ -7,7 +7,7 @@ use crate::native;
 pub struct TrailIdeviceLibrary;
 
 impl TrailIdeviceLibrary {
-    pub const EXPECTED_ABI_VERSION: u32 = 20;
+    pub const EXPECTED_ABI_VERSION: u32 = 21;
 
     /// The `transport` argument of the library's UDID-based calls: 0 = USB, 1 = network.
     pub(crate) fn transport_code(transport: DeviceTransport) -> u32 {

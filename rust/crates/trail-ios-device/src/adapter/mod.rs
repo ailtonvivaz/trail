@@ -3,6 +3,7 @@
 //! signals. A Session is one tunnel generation, opened over USB when the cable is there and over
 //! the network otherwise. Physical devices are never started or stopped by Trail.
 
+mod restart;
 mod session;
 mod wireless;
 
@@ -18,17 +19,19 @@ use trail_base::{
     OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult, event_stream,
 };
 use trail_device::{
-    DeviceDescriptor, DeviceDiscoveryProvider, DeviceObservedState, DeviceTransport, HostReadinessEvidence,
-    HostReadinessProbe, PhysicalDeviceDeferredPresenceReporting, PhysicalDeviceDisconnectionExplaining,
-    PhysicalDeviceWirelessUsing, ReadinessCheckStatus, SafeDiagnostic, WirelessOnPlugPolicy,
+    DeviceDescriptor, DeviceDiscoveryProvider, DeviceObservedState, DeviceRestartResult, DeviceTransport,
+    HostReadinessEvidence, HostReadinessProbe, PhysicalDeviceDeferredPresenceReporting,
+    PhysicalDeviceDisconnectionExplaining, PhysicalDeviceWirelessUsing, ReadinessCheckStatus, SafeDiagnostic,
+    WirelessOnPlugPolicy,
 };
 use trail_ios_device_contracts::{
     IosDeviceGeneration, IosDeviceGenerationOpening, IosDeviceHostInstalling, IosDeviceSlowLinkTracker,
 };
 use trail_ios_device_link::{
     IosDdiStatusReading, IosDeviceDescriptorMapper, IosDeviceFrameResolvers, IosDevicePresenceMonitor,
-    IosDeviceReadinessChecks, IosLibraryAbiReader, IosLockdownFailure, IosLockdownOutcome, IosLockdownReading,
-    IosNetworkLossExplanation, IosPresentDevice, IosWirelessEnabling, IosWirelessStateReading, UsbMuxdClient,
+    IosDeviceReadinessChecks, IosDeviceRestarting, IosLibraryAbiReader, IosLockdownFailure, IosLockdownOutcome,
+    IosLockdownReading, IosNetworkLossExplanation, IosPresentDevice, IosWirelessEnabling, IosWirelessStateReading,
+    UsbMuxdClient,
 };
 use trail_ios_shared::IosSignalBroadcast;
 use trail_logging::{Area, LogValue, Logger};
@@ -56,6 +59,7 @@ impl PhysicalDeviceVoiceOver {
 pub struct IosDeviceAdapterParts {
     pub lockdown: Arc<dyn IosLockdownReading>,
     pub generations: Arc<dyn IosDeviceGenerationOpening>,
+    pub restarter: Option<Arc<dyn IosDeviceRestarting>>,
     pub wireless: Option<Arc<dyn IosWirelessEnabling>>,
     pub ddi_status: Option<Arc<dyn IosDdiStatusReading>>,
     pub wireless_state: Option<Arc<dyn IosWirelessStateReading>>,
@@ -77,6 +81,7 @@ impl IosDeviceAdapterParts {
         Self {
             lockdown,
             generations,
+            restarter: None,
             wireless: None,
             ddi_status: None,
             wireless_state: None,
@@ -360,8 +365,11 @@ impl SessionAdapter for IosDeviceAdapter {
     }
 
     fn check_restart(&self, device_id: &DeviceId) -> TrailResult<()> {
-        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "Trail cannot restart a physical iPhone.")
-            .detail("deviceId", device_id.as_str()))
+        self.restarter(device_id).map(|_| ())
+    }
+
+    async fn restart_device(&self, device_id: &DeviceId) -> TrailResult<DeviceRestartResult> {
+        self.restart(device_id).await
     }
 
     async fn probe_host_readiness(&self) -> TrailResult<HostReadinessProbe> {

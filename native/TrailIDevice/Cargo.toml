@@ -17,6 +17,7 @@ idevice = { path = "../vendor/idevice", default-features = false, features = [
   "usbmuxd",
   "tcp",
   "heartbeat",
+  "diagnostics_relay",
   "pair",
   "core_device_proxy",
   "tunnel_tcp_stack",

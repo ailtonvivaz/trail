@@ -155,6 +155,30 @@ fn envelope<'a, T: Deserialize<'a>>(data: &'a [u8], not_understood: &str) -> Res
     serde_json::from_slice(data).map_err(|_| IosLockdownFailure::Other(not_understood.to_owned()))
 }
 
+/// A single request to Diagnostics Relay. Acceptance does not establish that the device has returned.
+#[async_trait]
+pub trait IosDeviceRestarting: Send + Sync {
+    async fn restart(&self, udid: &str, transport: DeviceTransport) -> Result<(), IosLockdownFailure>;
+}
+
+pub struct IosRestartJson;
+
+impl IosRestartJson {
+    pub fn decode(data: &[u8]) -> Result<(), IosLockdownFailure> {
+        #[derive(Deserialize)]
+        struct Envelope {
+            ok: bool,
+            error: Option<Failure>,
+        }
+        let reply: Envelope = envelope(data, "The restart reply was not understood.")?;
+        if reply.ok && reply.error.is_none() {
+            Ok(())
+        } else {
+            Err(failure(reply.error, "The device did not accept the restart."))
+        }
+    }
+}
+
 /// The JSON the device library returns for the lockdown values.
 pub struct IosLockdownJson;
 

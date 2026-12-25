@@ -21,6 +21,7 @@ fn freeing_a_null_string_is_a_no_op_and_a_null_udid_returns_null() {
     // SAFETY: the ABI accepts null for each of these.
     unsafe {
         library::trail_idevice_string_free(std::ptr::null_mut());
+        assert!(take_string(library::trail_idevice_restart_json(std::ptr::null(), 0)).is_none());
         library::trail_idevice_presence_close(std::ptr::null_mut());
         assert!(take_string(library::trail_idevice_lockdown_values_json(std::ptr::null(), 0)).is_none());
     }

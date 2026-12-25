@@ -23,6 +23,7 @@ mod media;
 mod partial_file;
 mod presence;
 mod regional;
+mod restart;
 mod regional_watch;
 mod remote_ax;
 mod tools;
@@ -44,6 +45,7 @@ pub use logs::*;
 pub use media::*;
 pub use presence::*;
 pub use regional::*;
+pub use restart::*;
 pub use regional_watch::*;
 pub use remote_ax::*;
 pub use tools::*;
@@ -54,7 +56,7 @@ pub use tools_location::*;
 pub use tools_perf::*;
 
 /// Version of this library's interface; `trail-ios-device-idevice` refuses to run against a different one.
-pub const TRAIL_IDEVICE_ABI_VERSION: u32 = 20;
+pub const TRAIL_IDEVICE_ABI_VERSION: u32 = 21;
 
 /// The interface version this library implements.
 #[unsafe(no_mangle)]
