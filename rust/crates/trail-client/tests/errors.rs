@@ -129,6 +129,16 @@ fn a_capability_a_physical_device_lacks_says_why_and_not_to_retry() {
 }
 
 #[test]
+fn log_archive_export_points_to_a_physical_iphone_on_both_surfaces() {
+    let refused =
+        error(Code::CapabilityUnavailable, &[("reason", "physical_unsupported"), ("capability", "logArchiveExport")]);
+    for (surface, list) in [(Surface::CLI, "trail devices list"), (Surface::MCP, "list_devices")] {
+        let expected = format!("Exporting a log archive requires a physical iPhone. Use {list} to find one.");
+        assert_eq!(refused.guidance(&surface), Some(expected));
+    }
+}
+
+#[test]
 fn a_refused_screen_reader_cursor_move_points_at_next_and_previous() {
     let refused = error(
         Code::CapabilityUnavailable,

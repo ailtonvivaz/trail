@@ -282,6 +282,11 @@ impl TrailClientErrorGuidance {
             "physical_unsupported" => {
                 // Permanent for the device.
                 let capability = detail("capability");
+                if capability == Some("logArchiveExport") {
+                    return Some(format!(
+                        "Exporting a log archive requires a physical iPhone. Use {list_devices} to find one."
+                    ));
+                }
                 if capability == Some("network") {
                     return Some(format!(
                         "Trail does not intercept network traffic on a physical Android device: Android's proxy \
