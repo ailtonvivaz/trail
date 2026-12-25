@@ -222,16 +222,14 @@ fn normalized(frame: ScreenRect, viewport: ScreenRect) -> TrailResult<Normalized
     )
 }
 
-/// The system biometric sheet among the scanned nodes, by identifier only. Its glyph names the
-/// modality (`touchid`, measured on iOS 27.2 with the label "Touch Id"); any LocalAuthentication
-/// element alone still means a prompt is up, of a modality the scan did not reach. The brand inside
-/// the sheet's localized text ("Use o Touch ID para continuar…") is never read: text is the
-/// device's language, not a signal. A scan that lands only on the sheet's text, missing both the
-/// glyph and every LocalAuthentication identifier, reports no prompt.
+/// A sensor glyph identifies the modality. An identifier or owner from the authentication
+/// service identifies the prompt even when it exposes only static text. Neither localized
+/// labels nor the app's own copy of the system wording are evidence of a prompt.
 pub(crate) fn biometric_prompt(nodes: &[AccessibilityNode]) -> Option<(BiometricModality, &AccessibilityNode)> {
     nodes.iter().find_map(|node| biometric_modality(node).map(|modality| (modality, node))).or_else(|| {
         let authentication = |node: &&AccessibilityNode| {
-            node.identifier.as_deref().is_some_and(|id| id.starts_with("com.apple.localauthentication."))
+            node.application_id.as_deref() == Some("com.apple.LocalAuthenticationUIService")
+                || node.identifier.as_deref().is_some_and(|id| id.starts_with("com.apple.localauthentication."))
         };
         nodes.iter().find(authentication).map(|node| (BiometricModality::Unknown, node))
     })

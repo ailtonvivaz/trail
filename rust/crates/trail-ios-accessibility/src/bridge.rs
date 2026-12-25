@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use trail_base::{TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
-use trail_ios_input::IosAccessibilityFieldWriting;
+use trail_ios_input::{IosAccessibilityFieldWriting, IosSimulatorProcessIdentity};
 use trail_ios_toolchain::native::{DynamicLibrary, IosSimulatorPrivateFrameworks, PlatformObject, pooled};
 use trail_ios_toolchain::{IosSimulatorToolchainError, IosSimulatorToolchainResolver};
 use trail_logging::LogValue;
@@ -448,7 +448,30 @@ impl IosSimulatorAccessibilityInspecting for IosSimulatorAccessibilityBridge {
         points_in_screen_points: &[ScreenPoint],
         geometry: ScreenGeometry,
     ) -> TrailResult<Vec<Option<AccessibilityNode>>> {
-        self.hit_test_nodes(device_udid, points_in_screen_points, geometry, IosAccessibilityTreeView::Assistive).await
+        // Resolve each guest process once, after releasing the host translation lock.
+        // Misses occupy a slot just like hits, so each result still matches its scan point.
+        let hits = self
+            .hit_test_view(
+                device_udid,
+                points_in_screen_points,
+                geometry,
+                IosAccessibilityTreeView::Assistive,
+                |element| Ok(element.process_id),
+            )
+            .await?;
+        let processes: Vec<_> = hits.iter().map(|hit| hit.as_ref().and_then(|(_, pid)| *pid)).collect();
+        let owners =
+            IosSimulatorProcessIdentity::application_ids(&processes, IosSimulatorProcessIdentity::bundle_identifier);
+        Ok(hits
+            .into_iter()
+            .zip(owners)
+            .map(|(hit, owner)| {
+                hit.map(|(mut node, _)| {
+                    node.application_id = owner;
+                    node
+                })
+            })
+            .collect())
     }
 
     async fn perception_hit_test(
