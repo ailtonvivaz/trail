@@ -54,6 +54,17 @@ pub(super) fn failed(cause: impl std::fmt::Display) -> TrailError {
         .detail("cause", cause.to_string())
 }
 
+/// OpenH264 accepts up to 3840 by 2160 in either orientation. Scale before drawing so
+/// the picture, captions and encoded track all use the same even dimensions.
+pub(super) fn video_size((width, height): (usize, usize)) -> (usize, usize) {
+    let scale = (3840.0 / width.max(height) as f64).min(2160.0 / width.min(height) as f64);
+    if scale >= 1.0 {
+        return (width, height);
+    }
+    let side = |pixels: usize| ((pixels as f64 * scale / 2.0).round() as usize).max(1) * 2;
+    (side(width), side(height))
+}
+
 impl Output {
     /// `size` has even sides.
     pub(crate) fn create(file: &Path, size: (usize, usize), bit_rate: usize) -> TrailResult<Self> {
@@ -139,6 +150,16 @@ mod tests {
     use super::*;
 
     const SIZE: (usize, usize) = (160, 96);
+
+    #[test]
+    fn video_fits_the_encoder_in_either_orientation_without_upscaling() {
+        assert_eq!(video_size((2880, 2880)), (2160, 2160));
+        assert_eq!(video_size((2304, 2880)), (2160, 2700));
+        assert_eq!(video_size((2880, 2304)), (2700, 2160));
+        assert_eq!(video_size((4320, 2160)), (3840, 1920));
+        assert_eq!(video_size((1080, 2424)), (1080, 2424));
+        assert_eq!(video_size((2160, 3840)), (2160, 3840));
+    }
 
     fn gray() -> Picture {
         Picture::from_opaque(SIZE.0, SIZE.1, [128, 128, 128, 255].repeat(SIZE.0 * SIZE.1)).unwrap()

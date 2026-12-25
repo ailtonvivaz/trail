@@ -92,13 +92,24 @@ impl CaptureFrameRenderer {
         duration_nanoseconds: u64,
         captions: &[VideoCaption],
     ) -> Self {
+        let canvas = Self::canvas_size(art, &timeline, &style, duration_nanoseconds);
+        Self::with_canvas(art, timeline, style, canvas, captions)
+    }
+
+    /// Draws directly at the output size chosen for the encoder.
+    pub fn with_canvas(
+        art: &DeviceShellArt,
+        timeline: VideoTimeline,
+        style: CaptureStyle,
+        canvas: CGSize,
+        captions: &[VideoCaption],
+    ) -> Self {
         let display = rect(
             art.display_rect.origin.x,
             art.size.height - (art.display_rect.origin.y + art.display_rect.size.height),
             art.display_rect.size.width,
             art.display_rect.size.height,
         );
-        let canvas = Self::canvas_size(art, &timeline, &style, duration_nanoseconds);
         let bounds = rect(0.0, 0.0, canvas.width, canvas.height);
         pooled(|| {
             let backdrop = match style.background {

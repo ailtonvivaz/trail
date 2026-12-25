@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use trail_daemon_services::{CaptureVideoSegment, CaptureVideoSource, DaemonVideoCodec};
 use trail_logging::LogValue;
-use trail_media_drawing::{CaptureFrameRenderer, Picture, ScreenSource, VideoCaption};
+use trail_media_drawing::{CGSize, CaptureFrameRenderer, Picture, ScreenSource, VideoCaption};
 use trail_runtime::VideoTimeMap;
 
 use super::explained;
@@ -20,6 +20,11 @@ use crate::export_queue::Cancellation;
 
 const FRAMES_PER_SECOND: u64 = 30;
 const NOT_DRAWN: &str = "a picture was not drawn";
+
+pub(crate) fn video_canvas(canvas: CGSize) -> CGSize {
+    let (width, height) = super::output::video_size((canvas.width as usize, canvas.height as usize));
+    CGSize { width: width as f64, height: height as f64 }
+}
 
 fn pictures(video: &CaptureVideoSource) -> Result<Pictures, String> {
     let side = |side: i64| usize::try_from(side).unwrap_or(0);

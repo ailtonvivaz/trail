@@ -60,6 +60,7 @@ pub(crate) fn write(
     }
     check_media(export.codec, segments.iter().map(|segment| export.directory.join(&segment.file)))?;
 
+    let canvas = super::output::video_size(canvas);
     let duration = map.map_or(source_duration, |map| map.output_duration());
     let mut captions: Vec<VideoCaption> = export.captions.iter().map(VideoCaption::from).collect();
     if let Some(map) = map {

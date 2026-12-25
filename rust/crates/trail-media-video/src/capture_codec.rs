@@ -103,7 +103,10 @@ fn export_in_shell(
     let Some(duration) = video.duration_milliseconds else { return Err(internal(movie::NO_MEDIA)) };
     let captions: Vec<VideoCaption> = video.captions.iter().map(VideoCaption::from).collect();
     let timeline = VideoTimeline::read(&video.folder.join(&video.timeline_file));
-    let renderer = CaptureFrameRenderer::new(&art, timeline, style, duration.saturating_mul(1_000_000), &captions);
+    let canvas = CaptureFrameRenderer::canvas_size(&art, &timeline, &style, duration.saturating_mul(1_000_000));
+    #[cfg(not(target_os = "macos"))]
+    let canvas = framed::video_canvas(canvas);
+    let renderer = CaptureFrameRenderer::with_canvas(&art, timeline, style, canvas, &captions);
     framed::export(video, renderer, codec, file, progress, cancellation).map_err(|reason| {
         if reason == movie::NO_MEDIA { internal(reason) } else { internal(format!("The export failed: {reason}")) }
     })?;
