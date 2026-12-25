@@ -74,6 +74,26 @@ impl AndroidRuntimePermissionParser {
         permissions
     }
 
+    /// Android can omit a permission from the user's runtime section until it has a grant or flags.
+    /// Only consider mapped declarations for apps that use runtime permissions.
+    fn missing_declarations<'a>(output: &'a str, runtime: &[AndroidRuntimePermission]) -> Vec<&'a str> {
+        let target_sdk =
+            output.split_whitespace().find_map(|word| word.strip_prefix("targetSdk=")?.parse::<u32>().ok());
+        if !matches!(target_sdk, Some(23..)) {
+            return Vec::new();
+        }
+
+        let mut lines = output.lines().map(str::trim);
+        if !lines.any(|line| line == "requested permissions:") {
+            return Vec::new();
+        }
+        let mut seen: HashSet<&str> = runtime.iter().map(|permission| permission.name.as_str()).collect();
+        lines
+            .take_while(|line| Self::is_safe_native_name(line))
+            .filter(|name| native_permission_kind(name).is_some() && seen.insert(*name))
+            .collect()
+    }
+
     /// The one status a permission group reads as.
     pub fn fold(kind: PermissionKind, permissions: &[AndroidRuntimePermission]) -> PermissionStatus {
         if kind == PermissionKind::Location {
@@ -317,9 +337,32 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
                 8 * 1024 * 1024,
             )
             .await?;
-        self.verify_environment_boot_fence(instance, "permissions.list", context).await?;
         let runtime = AndroidRuntimePermissionParser.parse(&result.standard_output);
-        if runtime.is_empty() {
+        let missing = AndroidRuntimePermissionParser::missing_declarations(&result.standard_output, &runtime);
+        let mut declared = Vec::new();
+        if !missing.is_empty() {
+            // A manifest can name permissions that do not exist on this Android version.
+            // Without -g the package manager can return only ungrouped permissions.
+            let dangerous = self
+                .run_permission_adb(
+                    &["pm", "list", "permissions", "-d", "-g"],
+                    "permissions.list",
+                    instance,
+                    context,
+                    PERMISSION_OUTPUT_LIMIT,
+                )
+                .await?;
+            let supported: HashSet<_> =
+                dangerous.standard_output.lines().filter_map(|line| line.trim().strip_prefix("permission:")).collect();
+            declared.extend(
+                missing
+                    .into_iter()
+                    .filter(|name| supported.contains(name))
+                    .map(|name| AndroidRuntimePermission::new(name, false, "")),
+            );
+        }
+        self.verify_environment_boot_fence(instance, "permissions.list", context).await?;
+        if runtime.is_empty() && declared.is_empty() {
             return Ok(Catalog {
                 payload: AppPermissionsProviderPayload::new(
                     bundle_id,
@@ -336,7 +379,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
 
         let mut groups: HashMap<PermissionKind, Vec<AndroidRuntimePermission>> = HashMap::new();
         let mut unknown = Vec::new();
-        for permission in &runtime {
+        for permission in runtime.iter().chain(&declared) {
             match native_permission_kind(&permission.name) {
                 Some(kind) => groups.entry(kind).or_default().push(permission.clone()),
                 None => unknown.push(permission.clone()),

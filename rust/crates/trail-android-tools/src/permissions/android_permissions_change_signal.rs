@@ -11,7 +11,7 @@ static LOG: Logger = Logger::new(Area::Android, "environment");
 
 #[async_trait]
 impl<P: AndroidToolsPlatform> PermissionsChangeObserving for AndroidToolsBacking<P> {
-    /// One read is one `adb shell dumpsys package`. The Runner's permission listener signals every
+    /// Each read queries the package manager. The Runner's permission listener signals every
     /// grant and revoke (a `pm grant` from a shell included), so this is only a net.
     fn permissions_safety_interval(&self) -> Duration {
         Duration::from_secs(30)

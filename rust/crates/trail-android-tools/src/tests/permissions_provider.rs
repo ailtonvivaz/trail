@@ -172,6 +172,74 @@ async fn unknown_native_permissions_stay_independent_read_only_entries() {
     );
 }
 
+const FRESH_INSTALL: &str = "    versionCode=1 minSdk=26 targetSdk=35
+    requested permissions:
+      android.permission.INTERNET
+      android.permission.ACCESS_FINE_LOCATION
+      android.permission.ACCESS_COARSE_LOCATION
+      android.permission.ACCESS_BACKGROUND_LOCATION
+      android.permission.CAMERA
+      android.permission.READ_MEDIA_IMAGES
+    install permissions:
+      android.permission.INTERNET: granted=true
+    User 0: installed=true
+      runtime permissions:
+        android.permission.ACCESS_BACKGROUND_LOCATION: granted=false, flags=[ RESTRICTION_INSTALLER_EXEMPT]";
+
+#[tokio::test]
+async fn fresh_install_includes_only_requested_runtime_permissions_available_on_the_device() {
+    let adb = adb_with(&[FRESH_INSTALL]);
+    adb.script(
+        on_device(&["shell", "pm", "list", "permissions", "-d", "-g"]),
+        [output(
+            "Dangerous Permissions:
+
+group:android.permission-group.CAMERA
+  permission:android.permission.CAMERA
+
+group:android.permission-group.LOCATION
+  permission:android.permission.ACCESS_FINE_LOCATION
+  permission:android.permission.ACCESS_COARSE_LOCATION
+  permission:android.permission.ACCESS_BACKGROUND_LOCATION
+
+group:android.permission-group.MICROPHONE
+  permission:android.permission.RECORD_AUDIO",
+        )],
+    );
+    let session = Session::open().await;
+    let payload = provider(adb).list_permissions(APP, &session.context()).await.unwrap();
+
+    assert_eq!(payload.permissions.len(), 2);
+    let of = |kind| payload.permissions.iter().find(|permission| permission.kind == kind).unwrap();
+    assert_eq!(of(PermissionKind::Camera).status, PermissionStatus::NotDetermined);
+    let location = of(PermissionKind::Location);
+    assert_eq!(location.native_identifiers.len(), 3);
+    assert!(location.settable_statuses.contains(&PermissionStatus::GrantedApproximate));
+}
+
+#[tokio::test]
+async fn fresh_install_can_grant_a_camera_with_no_runtime_entry() {
+    let declared = "    versionCode=1 targetSdk=35
+    requested permissions:
+      android.permission.CAMERA
+    install permissions:
+      android.permission.INTERNET: granted=true";
+    let after = format!("{declared}\n{}", camera(true, "USER_SET"));
+    let adb = adb_with(&[declared, &after]);
+    let list = on_device(&["shell", "pm", "list", "permissions", "-d", "-g"]);
+    adb.script(list.clone(), [output("permission:android.permission.CAMERA\n")]);
+    let session = Session::open().await;
+
+    let payload = provider(adb.clone())
+        .set_permission(APP, PermissionKind::Camera, PermissionStatus::Granted, &session.context())
+        .await
+        .unwrap();
+
+    assert_eq!(payload.permissions[0].status, PermissionStatus::Granted);
+    assert_eq!(adb.count(&pm(&["grant", "android.permission.CAMERA"])), 1);
+    assert_eq!(adb.count(&list), 1);
+}
+
 #[tokio::test]
 async fn grant_runs_pm_grant_and_confirms_the_catalog() {
     let adb = adb_with(&[&camera(false, "USER_FIXED"), &camera(true, "USER_SET")]);
