@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_ios_device_accessibility::{
     IosDeviceAccessibilityHitReading, IosDeviceAccessibilityPerceptionMapper, IosDeviceAccessibilityTreeConnection,
-    IosDeviceAccessibilityTreeNode, IosDeviceAccessibilityTreeReading, IosDeviceAxFrame, IosDeviceAxNode,
-    IosDeviceAxWalk,
+    IosDeviceAccessibilityTreeNode, IosDeviceAccessibilityTreeReading, IosDeviceApplicationProcessLookup,
+    IosDeviceAxFrame, IosDeviceAxNode, IosDeviceAxWalk,
 };
 use trail_ios_shared::{IosAccessibilityRoles, IosAutomationElementType};
 use trail_logging::{Area, LogValue, Logger};
@@ -27,7 +27,7 @@ impl IosDeviceAccessibilityTreeConnection for IosDeviceSessionConnection {
     ) -> TrailResult<IosDeviceAccessibilityTreeReading> {
         let mut candidates = self.resolve_accessibility_applications(application_id).await?.into_iter();
         let mut application = candidates.next().ok_or_else(no_application)?;
-        let walk = match (self.read_application_tree(&application).await, candidates.next()) {
+        let (reading, owner) = match (self.read_front_surface(&application, false).await, candidates.next()) {
             // The Home screen's tree is SpringBoard's; if the phone does not vend it, the selected
             // app answers. A device that is not ready (locked) says so as it is: the selected app
             // would hide it.
@@ -37,13 +37,14 @@ impl IosDeviceAccessibilityTreeConnection for IosDeviceSessionConnection {
                     &[("error", LogValue::error(&error))],
                 );
                 application = selected;
-                self.read_application_tree(&application).await?
+                self.read_front_surface(&application, false).await?
             }
             (walk, _) => walk?,
         };
+        let walk = reading.walk;
         let geometry = self.tree_geometry(walk.nodes.first().and_then(|root| root.frame)).await?;
         Ok(IosDeviceAccessibilityTreeReading {
-            application_id: application,
+            application_id: owner.map(str::to_owned).unwrap_or(application),
             geometry,
             nodes: IosDeviceAccessibilityTreeMapper::nodes(&walk)?,
             truncation_reason: walk.truncation.map(|truncation| truncation.as_str().to_owned()),
@@ -58,7 +59,11 @@ impl IosDeviceAccessibilityTreeConnection for IosDeviceSessionConnection {
         let pid = self.resolve_pid(&application, &lookup).await?;
         // The point is in the screen geometry's space, which is the UI's (turned when it draws
         // sideways): the phone's hit test speaks the UI's points.
-        let Some(space) = self.element_space(Some(&application)).await? else {
+        let space = match self.element_space(None).await? {
+            Some(space) => Some(space),
+            None => self.element_space(Some(&application)).await?,
+        };
+        let Some(space) = space else {
             return Err(TrailError::new(
                 TrailErrorCode::ApplicationNotForeground,
                 "The application's orientation could not be read; retry with the application in front.",
@@ -79,7 +84,13 @@ impl IosDeviceAccessibilityTreeConnection for IosDeviceSessionConnection {
         Ok(IosDeviceAccessibilityHitReading {
             geometry,
             node: Some(IosDeviceAccessibilityTreeMapper::node(&hit, 0)?),
-            application_id: (hit.object.pid == i64::from(pid)).then_some(application),
+            application_id: if hit.object.pid == i64::from(pid) {
+                Some(application)
+            } else if lookup.listed_springboard() == Some(hit.object.pid) {
+                Some(IosDeviceApplicationProcessLookup::SPRING_BOARD.to_owned())
+            } else {
+                None
+            },
         })
     }
 }

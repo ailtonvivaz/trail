@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_device::DeviceLockErrors;
 use trail_ios_device_accessibility::{
-    IosDeviceAccessibilityPerceptionMapper, IosDeviceAxCoordinates, IosDeviceAxError, IosDeviceAxFrame,
-    IosDeviceAxNode, IosDeviceAxReadError, IosDeviceAxWalk,
+    IosDeviceAccessibilityPerceptionMapper, IosDeviceApplicationProcessLookup, IosDeviceAxCoordinates,
+    IosDeviceAxError, IosDeviceAxFrame, IosDeviceAxNode, IosDeviceAxReadError, IosDeviceAxWalk,
 };
 use trail_ios_shared::{
     IosAccessibilityActivation, IosAccessibilityCandidate, IosAccessibilityTextFocus, IosFieldEditor, IosFocusMiss,
@@ -65,6 +65,16 @@ impl IosDeviceSessionConnection {
     ) -> TrailResult<Option<IosDeviceElementSpace>> {
         let geometry = self.current_screen_geometry().await?;
         let held = geometry.device_physical_orientation.unwrap_or(DevicePhysicalOrientation::Portrait);
+        // The tree already established the screen's point grid. Asking the covered app
+        // again here can block the very tap that would dismiss a system dialog.
+        let grid = *locked(&self.ui_grid);
+        let system_front = locked(&self.tree_outline).root(IosDeviceApplicationProcessLookup::SPRING_BOARD).is_some();
+        if (application_id.is_none() || system_front)
+            && let Some(ui_viewport) = grid.and_then(|grid| grid.viewport_for(&geometry))
+        {
+            self.require_readable_accessibility().await?;
+            return Ok(Some(IosDeviceElementSpace { ui_viewport, held, scale: geometry.scale }));
+        }
         let mut viewport = geometry.viewport_in_screen_points;
         let root = match application_id {
             Some(application_id) => self.application_root_frame(application_id).await?,

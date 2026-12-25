@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use trail_ios_device_accessibility::testing::FakeRemoteAxElement;
+use trail_ios_device_accessibility::{IosDeviceAccessibilityTreeConnection as _, IosDeviceApplicationProcessLookup};
 use trail_ios_device_contracts::IosDeviceForegroundProcess;
 use trail_ios_shared::IosAutomationElementType;
 use trail_runtime::{
@@ -83,6 +84,47 @@ async fn read(phone: &FakePhone) -> PlatformPerceptionObservation {
 
 fn texts(screen: &PlatformPerceptionObservation) -> Vec<&str> {
     screen.nodes.iter().filter_map(|node| node.label.as_deref()).collect()
+}
+
+#[tokio::test]
+async fn a_system_dialog_is_read_before_the_covered_application_and_leaves_with_its_buttons() {
+    use IosAutomationElementType as Type;
+    let phone = browser();
+    let system = 51;
+    phone.services.script.lock().unwrap().foreground.push(IosDeviceForegroundProcess {
+        real_app_name: "/System/Library/CoreServices/SpringBoard.app/SpringBoard".to_owned(),
+        is_application: false,
+        ..IosDeviceForegroundProcess::new(system)
+    });
+    let owner = IosDeviceApplicationProcessLookup::SPRING_BOARD;
+    phone.ax.set_app_root(10, Some(i64::from(system)));
+    phone.ax.add(
+        10,
+        FakeRemoteAxElement { children: vec![11, 12, 13], ..drawn(Type::Application, "", (0.0, 0.0, 402.0, 874.0)) },
+    );
+    phone.ax.add(11, drawn(Type::StaticText, "Allow Example App to paste?", (60.0, 330.0, 280.0, 40.0)));
+    phone.ax.add(12, drawn(Type::Button, "Allow Paste", (60.0, 500.0, 280.0, 48.0)));
+    phone.ax.add(13, drawn(Type::Button, "Don't Allow Paste", (60.0, 550.0, 280.0, 48.0)));
+    for id in 10..=13 {
+        phone.ax.set_owner(id, i64::from(system));
+    }
+    // Only a button answers, away from the middle. Reading the app first would fail.
+    phone.ax.set_hit(Some(Arc::new(|_, y| (500.0..548.0).contains(&y).then_some(12))));
+    phone.ax.update(ROOT, |root| root.is_visible = false);
+    let screen = read(&phone).await;
+    assert_eq!(screen.nodes[0].system_owner.as_deref(), Some(owner));
+    assert_eq!(texts(&screen), ["Allow Example App to paste?", "Allow Paste", "Don't Allow Paste"]);
+    let tree = phone.connection.read_accessibility_tree(Some(APP)).await.unwrap();
+    assert_eq!(tree.application_id, owner);
+    assert_eq!(tree.nodes.iter().filter_map(|node| node.label.as_deref()).collect::<Vec<_>>(), texts(&screen));
+    // A hit from a disappearing dialog can outlive its contents.
+    phone.ax.update(10, |root| root.children.clear());
+    phone.ax.update(ROOT, |root| root.is_visible = true);
+    assert_eq!(texts(&read(&phone).await), ["Tab"]);
+    phone.ax.set_hit(None);
+    let tree = phone.connection.read_accessibility_tree(Some(APP)).await.unwrap();
+    assert_eq!(tree.application_id, APP);
+    phone.connection.shutdown().await;
 }
 
 #[tokio::test]

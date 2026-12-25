@@ -654,6 +654,10 @@ impl SessionAdapter for TransientReconnectAdapter {
         self.base.stop_device(device_id).await
     }
 
+    fn check_restart(&self, _device_id: &DeviceId) -> TrailResult<()> {
+        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "Restart is unavailable."))
+    }
+
     async fn restart_device(&self, device_id: &DeviceId) -> TrailResult<DeviceRestartResult> {
         self.base.restart_device(device_id).await
     }
@@ -690,6 +694,24 @@ impl SessionAdapter for TransientReconnectAdapter {
     async fn shutdown_adapter(&self) -> Vec<CleanupFailure> {
         self.base.shutdown_adapter().await
     }
+}
+
+#[tokio::test]
+async fn an_unsupported_restart_preserves_the_active_session_and_device_ownership() {
+    let device = make_physical();
+    let device_id = device.device_id.clone();
+    let adapter =
+        Arc::new(TransientReconnectAdapter { base: physical_adapter(device), expecting: AtomicBool::new(false) });
+    let registry = RecordingOwnershipRegistry::new();
+    let runtime = runtime_over("daemon-use", adapter, Arc::new(FakeRuntimeClock::new(0)), registry.clone());
+    let handle = runtime.open_session(&device_id, &cli_owner("hold")).await.unwrap();
+
+    let error = runtime.restart_device(&device_id).await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert!(registry.owns(&device_id));
+    handle.access().ping().await.unwrap();
+    handle.close();
+    runtime.shutdown().await;
 }
 
 #[tokio::test]

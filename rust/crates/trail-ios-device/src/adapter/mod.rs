@@ -359,6 +359,11 @@ impl SessionAdapter for IosDeviceAdapter {
         DeviceNamespace::IosDevice
     }
 
+    fn check_restart(&self, device_id: &DeviceId) -> TrailResult<()> {
+        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "Trail cannot restart a physical iPhone.")
+            .detail("deviceId", device_id.as_str()))
+    }
+
     async fn probe_host_readiness(&self) -> TrailResult<HostReadinessProbe> {
         let checks = self.readiness_checks();
         let host_checks = checks.host_checks().await?;

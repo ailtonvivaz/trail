@@ -16,7 +16,7 @@ use trail_ios_device_applications::{IosDeviceApplicationContextProvider, IosDevi
 use trail_ios_device_contracts::{IosDeviceLaunchedProcess, IosDeviceProcessStart};
 use trail_runtime::ApplicationContextObservation;
 
-use super::IosDeviceSessionConnection;
+use super::{IosDeviceSessionConnection, locked};
 
 fn tools_unavailable() -> TrailError {
     TrailError::new(TrailErrorCode::CapabilityUnavailable, "This physical device session has no device tools.")
@@ -70,6 +70,14 @@ impl IosDeviceSessionConnection {
         }
     }
 
+    /// A cancelled install or reset may already have replaced the bundle on the phone.
+    fn installations_changed(&self) {
+        if let Some(lookup) = &self.process_lookup {
+            lookup.installations_changed();
+        }
+        *locked(&self.tree_outline) = Default::default();
+    }
+
     /// Launches or activates. Delivered or not, the action may have started a process: the cues go
     /// out either way, also when the caller gives up.
     async fn start_process(&self, application_id: &str, options: Option<&ApplicationLaunchOptions>) -> TrailResult<()> {
@@ -100,11 +108,13 @@ impl ApplicationConnection for IosDeviceSessionConnection {
     }
 
     async fn install_application(&self, bundle: &Path) -> TrailResult<Option<String>> {
+        let _refresh = OnDrop::new(|| self.installations_changed());
         self.admitted(None)?.install_application(bundle).await
     }
 
     async fn uninstall_application(&self, application_id: &str) -> TrailResult<()> {
         let _activity = OnDrop::new(|| self.activity.fire());
+        let _refresh = OnDrop::new(|| self.installations_changed());
         self.admitted(None)?.uninstall_application(application_id).await
     }
 
@@ -129,6 +139,7 @@ impl ApplicationConnection for IosDeviceSessionConnection {
 
     async fn reset_application(&self, application_id: &str) -> TrailResult<()> {
         let _activity = OnDrop::new(|| self.activity.fire());
+        let _refresh = OnDrop::new(|| self.installations_changed());
         self.admitted(None)?.reset_application(application_id).await
     }
 

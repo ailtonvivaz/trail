@@ -96,6 +96,11 @@ pub trait SessionAdapter: DeviceDiscoveryProvider {
         .detail("deviceId", device_id.as_str()))
     }
 
+    /// Reject an unsupported restart before the daemon drains streams or retires the Session.
+    fn check_restart(&self, _device_id: &DeviceId) -> TrailResult<()> {
+        Ok(())
+    }
+
     /// Restarts a virtual device after the Runtime has fenced and retired its Session. A stopped
     /// device is only started (`was_stopped`). The default stops and starts it again; an adapter
     /// with a native guest reboot overrides it.

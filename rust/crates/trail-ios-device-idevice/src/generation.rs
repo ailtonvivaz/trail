@@ -69,6 +69,7 @@ impl IosDeviceGenerationOpening for IdeviceGenerationOpener {
         };
         Ok(Arc::new(IdeviceGeneration {
             native: Arc::new(native),
+            owner: tokio::runtime::Handle::current(),
             info,
             udid,
             display: Mutex::new(None),
@@ -81,6 +82,7 @@ impl IosDeviceGenerationOpening for IdeviceGenerationOpener {
 /// seconds never holds up a touch. `close` waits for both before the handle is freed.
 pub struct IdeviceGeneration {
     pub(crate) native: Arc<NativeGeneration>,
+    pub(crate) owner: tokio::runtime::Handle,
     pub(crate) info: IosDeviceGenerationInfo,
     pub(crate) udid: String,
     /// The screen size, read once per generation.

@@ -144,6 +144,7 @@ impl DaemonApplication {
     /// a stop: no stream, hold or observation survives the reboot.
     pub async fn restart_device(&self, device_id: &DeviceId) -> TrailResult<DaemonDeviceRestartResult> {
         self.require_admission()?;
+        self.runtime.check_restart(device_id)?;
         let keeps_session = self.runtime.restart_keeps_session(device_id);
         let crashes = self.crashes.clone();
         self.transition_device(device_id, "restart", keeps_session, |runtime, device_id| async move {

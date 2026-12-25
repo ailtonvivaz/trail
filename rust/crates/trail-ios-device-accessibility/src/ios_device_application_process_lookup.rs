@@ -145,6 +145,14 @@ impl IosDeviceApplicationProcessLookup {
         self.lock().listed.iter().filter_map(web).collect()
     }
 
+    /// Only a hit owned by the system process identified in the device's process list
+    /// permits reading its tree over an application.
+    pub fn listed_springboard(&self) -> Option<i64> {
+        self.lock().listed.iter().find_map(|(&pid, &surface)| {
+            (surface == Some(IosDeviceForeignAccessibilitySurface::SpringBoard)).then_some(pid)
+        })
+    }
+
     fn keep(&self, processes: &[IosDeviceForegroundProcess]) {
         let kind = |process: &IosDeviceForegroundProcess| {
             (i64::from(process.pid), IosDeviceForeignAccessibilitySurface::drawn_by(process))
@@ -155,5 +163,11 @@ impl IosDeviceApplicationProcessLookup {
     /// Drops the kept pid of an application (its process ended or the read of it failed).
     pub fn forget(&self, bundle_identifier: &str) {
         self.lock().known.remove(bundle_identifier);
+    }
+
+    /// iOS gives a replacement bundle a new container. Neither an executable path nor a
+    /// process matched against the old installation identifies the new one.
+    pub fn installations_changed(&self) {
+        *self.lock() = State::default();
     }
 }

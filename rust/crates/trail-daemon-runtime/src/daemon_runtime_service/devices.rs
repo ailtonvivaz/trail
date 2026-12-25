@@ -101,6 +101,10 @@ impl DaemonRuntimeService {
         Ok(DaemonDeviceStopResult { device, reference, already_stopped: result.already_stopped })
     }
 
+    pub fn check_restart(&self, device_id: &DeviceId) -> TrailResult<()> {
+        self.runtime.check_restart(device_id)
+    }
+
     /// Whether a restart of the device keeps its Session (and so its stream) alive.
     pub fn restart_keeps_session(&self, device_id: &DeviceId) -> bool {
         self.runtime.restart_keeps_session(device_id)

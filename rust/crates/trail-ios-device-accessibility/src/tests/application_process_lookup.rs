@@ -3,10 +3,33 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use trail_ios_device_contracts::IosDeviceForegroundProcess;
+use trail_ios_device_contracts::{IosDeviceForegroundProcess, IosDeviceInstalledApp};
 
 use crate::testing::FakeDeviceServices;
 use crate::{IosDeviceApplicationProcessLookup, IosDeviceForeignAccessibilitySurface};
+
+#[tokio::test]
+async fn reinstalling_an_app_replaces_its_bundle_path_and_process() {
+    let services = Arc::new(FakeDeviceServices::default());
+    let app = "com.example.app";
+    let install = |bundle: &str, pid| {
+        let mut script = services.script.lock().unwrap();
+        script.installed = vec![IosDeviceInstalledApp::new(app, "Example App", bundle)];
+        script.foreground = vec![IosDeviceForegroundProcess {
+            real_app_name: format!("{bundle}/Example"),
+            ..IosDeviceForegroundProcess::new(pid)
+        }];
+    };
+    let lookup = IosDeviceApplicationProcessLookup::new(
+        services.clone(),
+        Arc::new(|path, bundle| path.is_some_and(|path| path.starts_with(bundle))),
+    );
+    install("/first/Example.app", 11);
+    assert_eq!(lookup.process_id(app).await.unwrap(), Some(11));
+    install("/second/Example.app", 12);
+    lookup.installations_changed();
+    assert_eq!(lookup.process_id(app).await.unwrap(), Some(12));
+}
 
 #[tokio::test]
 async fn the_home_screen_is_found_by_its_executable_and_an_app_that_is_not_installed_is_not() {

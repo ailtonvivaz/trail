@@ -89,9 +89,12 @@ impl IosDeviceTreeOutline {
 #[async_trait]
 impl PerceptionOutputConnection for IosDeviceSessionConnection {
     async fn capture_perception(&self, request: &PerceptionRequest) -> TrailResult<PlatformPerceptionObservation> {
-        let reading = self.read_application(&request.application_id, IosDeviceAxWalkLimits::default(), true).await?;
+        let (reading, system) = self.read_front_surface(&request.application_id, true).await?;
         let geometry = self.tree_geometry(reading.walk.nodes.first().and_then(|root| root.frame)).await?;
-        if let Some((overlay, owner)) = self.read_system_overlay(&reading, geometry.viewport_in_screen_points).await? {
+        if system.is_none()
+            && let Some((overlay, owner)) =
+                self.read_system_overlay(&reading, geometry.viewport_in_screen_points).await?
+        {
             return IosDeviceAccessibilityPerceptionMapper::observation(
                 &overlay,
                 &request.application_id,
@@ -99,7 +102,7 @@ impl PerceptionOutputConnection for IosDeviceSessionConnection {
                 owner,
             );
         }
-        IosDeviceAccessibilityPerceptionMapper::observation(&reading.walk, &request.application_id, geometry, None)
+        IosDeviceAccessibilityPerceptionMapper::observation(&reading.walk, &request.application_id, geometry, system)
     }
 }
 
@@ -158,6 +161,58 @@ fn overlay_probes(walk: &IosDeviceAxWalk, area: &IosDeviceAxFrame, web_frames: &
 }
 
 impl IosDeviceSessionConnection {
+    /// An app waiting for a system decision can block its own AX root request. Ask the
+    /// display first, without sending anything to the app. A dialog can have a gap at
+    /// its center, so include points above and below it in the same request batch.
+    pub(super) async fn read_front_surface(
+        &self,
+        application_id: &str,
+        probing: bool,
+    ) -> TrailResult<(IosDeviceApplicationReading, Option<&'static str>)> {
+        let (remote_ax, lookup) = self.require_readable_accessibility().await?;
+        let pid = self.resolve_pid(application_id, &lookup).await?;
+        if let Some(system) = lookup.listed_springboard().filter(|&system| system != i64::from(pid))
+            && let Some(space) = self.element_space(None).await?
+        {
+            let area = space.ui_viewport;
+            let points = [0.5, 0.4, 0.6]
+                .map(|y| self.hit_test_point(area.x + area.width / 2.0, area.y + area.height * y, &space));
+            let hits = remote_ax
+                .with_reader(|reader| async move { reader.hit_objects(&points).await })
+                .await
+                .map_err(|error| self.accessibility_error(error))?;
+            if hits.iter().flatten().any(|hit| hit.pid == system)
+                && let Some(walk) = self.system_walk(&remote_ax, system).await?
+            {
+                let owner = IosDeviceApplicationProcessLookup::SPRING_BOARD;
+                *locked(&self.tree_outline) = IosDeviceTreeOutline::new(owner, &walk);
+                return Ok((IosDeviceApplicationReading { walk, hits: Vec::new() }, Some(owner)));
+            }
+        }
+        let reading = self.read_application(application_id, IosDeviceAxWalkLimits::default(), probing).await?;
+        Ok((reading, None))
+    }
+
+    async fn system_walk(
+        &self,
+        remote_ax: &IosDeviceRemoteAxSession,
+        pid: i64,
+    ) -> TrailResult<Option<IosDeviceAxWalk>> {
+        let surface = remote_ax
+            .with_reader(|reader| async move {
+                let root = reader.application_root(pid).await?;
+                let allowed = HashSet::from([pid]);
+                reader.walk(root, &allowed, IosDeviceAxWalkLimits::default(), None).await
+            })
+            .await
+            .map_err(|error| self.accessibility_error(error))?;
+        if !surface.nodes.iter().skip(1).any(|node| node.is_visible) {
+            return Ok(None);
+        }
+        LOG.debug("SpringBoard surface over the application", &[("nodes", LogValue::public(surface.nodes.len()))]);
+        Ok(Some(surface))
+    }
+
     /// The walk to report instead of `walk`, and the system application that owns it; `None` when
     /// `walk` stands (no root, or SpringBoard drew nothing readable).
     async fn read_system_overlay(
@@ -233,22 +288,8 @@ impl IosDeviceSessionConnection {
                     return Ok(Some((sampled, None)));
                 }
                 Some(IosDeviceForeignAccessibilitySurface::SpringBoard) if index == 0 => {
-                    let surface = remote_ax
-                        .with_reader(|reader| async move {
-                            let root = reader.application_root(object.pid).await?;
-                            let allowed = HashSet::from([object.pid]);
-                            reader.walk(root, &allowed, IosDeviceAxWalkLimits::default(), None).await
-                        })
-                        .await
-                        .map_err(|error| self.accessibility_error(error))?;
-                    if surface.nodes.len() <= 1 {
-                        return Ok(None);
-                    }
-                    LOG.debug(
-                        "SpringBoard surface over the application",
-                        &[("nodes", LogValue::public(surface.nodes.len()))],
-                    );
-                    return Ok(Some((surface, Some(IosDeviceApplicationProcessLookup::SPRING_BOARD))));
+                    let surface = self.system_walk(&remote_ax, object.pid).await?;
+                    return Ok(surface.map(|walk| (walk, Some(IosDeviceApplicationProcessLookup::SPRING_BOARD))));
                 }
                 _ => {}
             }
@@ -289,10 +330,6 @@ impl IosDeviceSessionConnection {
                 Err(self.not_ready("The device is still preparing; retry shortly.", "device_preparing"))
             }
         }
-    }
-
-    pub(super) async fn read_application_tree(&self, application_id: &str) -> TrailResult<IosDeviceAxWalk> {
-        Ok(self.read_application(application_id, IosDeviceAxWalkLimits::default(), false).await?.walk)
     }
 
     /// `probing` also hit tests the application's screen, for something drawn over it.
@@ -478,9 +515,9 @@ impl ScreenContentChangeObserving for IosDeviceSessionConnection {
             let mut last_failure = None;
             while let Some(connection) = connection.upgrade() {
                 if let Some(application_id) = connection.session_binding.selected_application_id().await {
-                    match connection.read_application_tree(&application_id).await {
-                        Ok(walk) => {
-                            let signature = signature(&walk);
+                    match connection.read_front_surface(&application_id, false).await {
+                        Ok((reading, _)) => {
+                            let signature = signature(&reading.walk);
                             if last.is_some_and(|last| last != signature) {
                                 changes.send(());
                             }

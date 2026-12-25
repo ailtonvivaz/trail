@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use trail_base::testing::FakeRuntimeClock;
-use trail_base::{DeviceId, DeviceNamespace};
+use trail_base::{DeviceId, DeviceNamespace, TrailErrorCode};
 use trail_device::{DeviceDescriptor, DeviceDiscoveryProvider as _, DeviceObservedState, PhysicalDeviceDiagnostic};
 use trail_ios_device_link::{IosLockdownFailure, IosLockdownValues};
 use trail_session::SessionAdapter as _;
@@ -42,6 +42,17 @@ async fn wait_for(adapter: &IosDeviceAdapter, ready: impl Fn(&[DeviceDescriptor]
 
 fn state_of(devices: &[DeviceDescriptor]) -> Option<DeviceObservedState> {
     devices.first().map(|device| device.observed_state)
+}
+
+#[tokio::test]
+async fn restart_is_rejected_before_opening_a_connection_to_the_phone() {
+    let server = FakeUsbMuxd::new(&[(1, PHONE)]);
+    let lockdown = FakeLockdown::new(Ok(ready_values()));
+    let adapter = adapter(&server, lockdown.clone(), clock(), |_| {});
+    let error = adapter.check_restart(&phone_id()).unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(lockdown.reads(), 0);
+    adapter.shutdown_adapter().await;
 }
 
 #[tokio::test]

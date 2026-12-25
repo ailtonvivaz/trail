@@ -577,6 +577,14 @@ impl RuntimeCoordinator {
             .await
     }
 
+    /// Check the adapter before any client of the Session prepares for a reboot.
+    pub fn check_restart(&self, device_id: &DeviceId) -> TrailResult<()> {
+        self.adapters
+            .get(&device_id.namespace())
+            .ok_or_else(|| no_adapter_for_namespace(device_id))?
+            .check_restart(device_id)
+    }
+
     /// Whether `restart_device` would keep the device's Session (a ready Session whose platform
     /// restarts inside it), so a caller keeps what rides that Session (the screen stream).
     pub fn restart_keeps_session(&self, device_id: &DeviceId) -> bool {
@@ -589,6 +597,7 @@ impl RuntimeCoordinator {
     /// the Session slot is fenced and retired first, then the adapter restarts the device. It
     /// serializes with start/stop of the same device; new Sessions wait out the transition.
     pub async fn restart_device(&self, device_id: &DeviceId) -> TrailResult<DeviceRestartResult> {
+        self.check_restart(device_id)?;
         let coordinator = self.arc();
         let target = device_id.clone();
         self.device_lifecycle

@@ -86,8 +86,8 @@ pub struct IosDeviceAccessibilityTreeReading {
 pub struct IosDeviceAccessibilityHitReading {
     pub geometry: ScreenGeometry,
     pub node: Option<IosDeviceAccessibilityTreeNode>,
-    /// The application the element belongs to when it is the app's own process; `None` for another
-    /// process.
+    /// The selected application or SpringBoard when it owns the hit. Other processes
+    /// have no known application identifier.
     pub application_id: Option<String>,
 }
 

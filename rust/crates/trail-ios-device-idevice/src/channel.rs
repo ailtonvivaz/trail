@@ -16,13 +16,27 @@ use crate::services::{closed_failure, silent_failure};
 
 struct IdeviceChannel {
     native: Arc<NativeChannel>,
+    owner: tokio::runtime::Handle,
+}
+
+/// A callback can request a close on the tunnel's runtime. That runtime must finish before the
+/// generation releases its write lock, which the channel close needs for reading.
+pub(crate) async fn close_on_owner<T: Send + 'static>(
+    owner: &tokio::runtime::Handle,
+    close: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, IosDeviceServiceFailure> {
+    match owner.spawn_blocking(close).await {
+        Ok(value) => Ok(value),
+        Err(error) if error.is_cancelled() => Err(closed_failure()),
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
 }
 
 #[async_trait]
 impl IosDeviceChannel for IdeviceChannel {
     async fn close(&self) -> Result<(), IosDeviceServiceFailure> {
         let native = self.native.clone();
-        match blocking(move || native.close()).await {
+        match close_on_owner(&self.owner, move || native.close()).await? {
             // Closed already: nothing left to end.
             None => Ok(()),
             Some(None) => Err(silent_failure()),
@@ -50,7 +64,7 @@ impl IdeviceGeneration {
         });
         let native = self.native.clone();
         let (channel, json) = blocking(move || open(&native, handler)).await.ok_or_else(closed_failure)?;
-        let channel = channel.map(|channel| IdeviceChannel { native: Arc::new(channel) });
+        let channel = channel.map(|channel| IdeviceChannel { native: Arc::new(channel), owner: self.owner.clone() });
         let decoded = match json {
             Some(json) => IosDeviceServicesJson::decode_ack(&json),
             None => Err(silent_failure()),
