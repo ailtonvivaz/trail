@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use trail_android_stream::{H264Picture, h264_picture_failure};
 use trail_base::TrailResult;
 
-use crate::color::Bgra;
+use crate::color::{Order, Source};
 
 /// One picture encodes while the next is filled and the last one waits for a key frame request.
 const KEPT_PICTURES: usize = 3;
@@ -24,15 +24,6 @@ impl PicturePool {
         let pixels = Arc::new(Pixels { bytes, width, height, pool: self.clone() });
         MemoryPicture { pixels, submitted: AtomicBool::new(false) }
     }
-
-    /// A picture `fill` writes whole, for a caller that encodes on its own thread.
-    pub(crate) fn filled(self: &Arc<Self>, width: usize, height: usize, fill: impl FnOnce(&mut [u8])) -> Pixels {
-        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner).pop();
-        let mut bytes = kept.unwrap_or_default();
-        bytes.resize(width * 4 * height, 0);
-        fill(&mut bytes);
-        Pixels { bytes, width, height, pool: self.clone() }
-    }
 }
 
 /// The pixels, shared with the encoder's thread while it reads them.
@@ -45,8 +36,9 @@ pub(crate) struct Pixels {
 
 impl Pixels {
     /// The part an encoder takes: without an odd last column or row.
-    pub(crate) fn even_part(&self) -> Bgra<'_> {
-        Bgra { bytes: &self.bytes, stride: self.width * 4, width: self.width & !1, height: self.height & !1 }
+    pub(crate) fn even_part(&self) -> Source<'_> {
+        let (width, height) = (self.width & !1, self.height & !1);
+        Source { bytes: &self.bytes, order: Order::Bgra, stride: self.width * 4, width, height }
     }
 }
 

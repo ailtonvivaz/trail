@@ -13,6 +13,8 @@ use trail_daemon_services::CaptureStyle;
 use crate::capture_style::{padding, ratio, touch_color};
 use crate::device_shell_art::DeviceShellArt;
 use crate::native::{Bitmap, Color, Layer, Picture, pooled};
+#[cfg(not(target_os = "macos"))]
+use crate::native::{FrameCanvas, PixelArea, Shell};
 use crate::video_caption::VideoCaption;
 use crate::video_caption_strips::VideoCaptionStrips;
 use crate::video_timeline::VideoTimeline;
@@ -67,21 +69,6 @@ pub struct CaptureFrameRenderer {
     timeline: VideoTimeline,
     style: CaptureStyle,
     captions: Option<VideoCaptionStrips>,
-    #[cfg(not(target_os = "macos"))]
-    stage: std::sync::Mutex<Option<Stage>>,
-}
-
-/// What stays the same from one picture to the next while the device is held at `angle`: the
-/// processor draws it once, on the canvas.
-#[cfg(not(target_os = "macos"))]
-#[derive(Clone)]
-struct Stage {
-    angle: f64,
-    placement: CGAffineTransform,
-    /// The backdrop with the shell under the screen.
-    behind: Layer,
-    mask: Option<Layer>,
-    over: Option<Layer>,
 }
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> CGRect {
@@ -129,8 +116,6 @@ impl CaptureFrameRenderer {
                 captions: VideoCaptionStrips::new(captions, canvas),
                 timeline,
                 style,
-                #[cfg(not(target_os = "macos"))]
-                stage: std::sync::Mutex::default(),
             }
         })
     }
@@ -184,6 +169,7 @@ impl CaptureFrameRenderer {
         CGSize { width: (padded.width * cap / 2.0).round() * 2.0, height: (padded.height * cap / 2.0).round() * 2.0 }
     }
 
+    #[cfg(target_os = "macos")]
     fn bounds(&self) -> CGRect {
         rect(0.0, 0.0, self.canvas.width, self.canvas.height)
     }
@@ -242,44 +228,8 @@ impl CaptureFrameRenderer {
         device.downsampled(self.placement(self.timeline.held_angle(t))).over(&self.backdrop)
     }
 
-    /// The device with its screen at `t`, on the canvas. Each part is taken to the canvas before
-    /// they meet, so a picture costs what changed on it and not the whole device again.
-    #[cfg(not(target_os = "macos"))]
-    fn device(&self, screen: Option<ScreenSource<'_>>, t: u64) -> Layer {
-        let stage = self.stage(self.timeline.held_angle(t));
-        let (panel, touches) = self.panel(screen, t);
-        let mut panel = panel.downsampled(stage.placement);
-        if let Some(touches) = touches {
-            panel = touches.downsampled(stage.placement).over(&panel);
-        }
-        let device = match &stage.mask {
-            Some(mask) => panel.masked(mask).over(&stage.behind),
-            None => stage.behind,
-        };
-        match &stage.over {
-            Some(over) => over.over(&device),
-            None => device,
-        }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn stage(&self, angle: f64) -> Stage {
-        let mut kept = self.stage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(stage) = kept.as_ref().filter(|stage| stage.angle == angle) {
-            return stage.clone();
-        }
-        let placement = self.placement(angle);
-        let stage = Stage {
-            angle,
-            placement,
-            behind: self.under.downsampled(placement).over(&self.backdrop),
-            mask: self.mask.downsampled(placement).flattened(),
-            over: self.over.downsampled(placement).flattened(),
-        };
-        kept.insert(stage).clone()
-    }
-
     /// The picture at `t`, cropped to the canvas.
+    #[cfg(target_os = "macos")]
     fn layer(&self, screen: Option<ScreenSource<'_>>, t: u64) -> Layer {
         let picture = self.device(screen, t).cropped(self.bounds());
         match &self.captions {
@@ -289,8 +239,34 @@ impl CaptureFrameRenderer {
     }
 
     /// The picture at `t` from the decoded screen; `None` draws the screen black.
+    #[cfg(target_os = "macos")]
     pub fn picture(&self, screen: Option<ScreenSource<'_>>, t: u64) -> Option<Picture> {
         pooled(|| self.layer(screen, t).picture(self.bounds()))
+    }
+
+    /// The picture at `t` from the decoded screen; `None` draws the screen black.
+    #[cfg(not(target_os = "macos"))]
+    pub fn picture(&self, screen: Option<ScreenSource<'_>>, t: u64) -> Option<Picture> {
+        let mut canvas = self.empty_canvas()?;
+        self.draw(&mut canvas, screen, t)?;
+        Some(canvas.into_picture())
+    }
+
+    /// What [`CaptureFrameRenderer::draw`] draws a video's pictures on.
+    #[cfg(not(target_os = "macos"))]
+    pub fn empty_canvas(&self) -> Option<FrameCanvas> {
+        FrameCanvas::new(self.canvas)
+    }
+
+    /// Draws the picture at `t` over the last one on `canvas`, which changes only where the areas
+    /// returned say. `None` when it could not be drawn.
+    #[cfg(not(target_os = "macos"))]
+    pub fn draw(&self, canvas: &mut FrameCanvas, screen: Option<ScreenSource<'_>>, t: u64) -> Option<Vec<PixelArea>> {
+        let shell = Shell { under: &self.under, mask: &self.mask, over: &self.over, backdrop: &self.backdrop };
+        let placement = self.placement(self.timeline.held_angle(t));
+        let (screen, touches) = self.panel(screen, t);
+        let caption = self.captions.as_ref().and_then(|captions| captions.strip(t as f64 / 1e9));
+        canvas.draw(&shell, placement, &screen, touches.as_ref(), caption.as_deref())
     }
 
     /// Draws the picture at `t` into a 32BGRA buffer of the canvas's size.

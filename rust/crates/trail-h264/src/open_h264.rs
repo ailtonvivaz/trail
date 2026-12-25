@@ -20,7 +20,7 @@ pub(crate) struct OpenH264Engine {
     /// The library reads its configuration with the first frame; a change before it is a new
     /// encoder.
     started: bool,
-    /// The three planes, one after the other.
+    /// The memory of the three planes of a frame, one after the other.
     planes: Vec<u8>,
 }
 
@@ -54,26 +54,18 @@ fn encoder(configuration: &H264EncoderConfiguration) -> TrailResult<Encoder> {
     })
 }
 
-impl Engine for OpenH264Engine {
-    fn encode(
+impl OpenH264Engine {
+    /// Encodes a picture in 4:2:0, its three planes one after the other.
+    pub(crate) fn encode_planes(
         &mut self,
-        pixels: &Pixels,
+        planes: &[u8],
+        (width, height): (usize, usize),
         frame_index: u64,
         force_keyframe: bool,
         output: &mut Vec<u8>,
     ) -> TrailResult<()> {
-        let picture = pixels.even_part();
-        let (width, height) = (picture.width, picture.height);
-        let (luma_size, chroma_size) = (width * height, width * height / 4);
-        self.planes.resize(luma_size + chroma_size * 2, 0);
-        {
-            let (luma, chroma) = self.planes.split_at_mut(luma_size);
-            let (cb, cr) = chroma.split_at_mut(chroma_size);
-            let chroma = Chroma::Planar { cb, cr, stride: width / 2 };
-            convert(picture, &mut Planes { luma, luma_stride: width, chroma, width, height });
-        }
-        let (luma, chroma) = self.planes.split_at(luma_size);
-        let (cb, cr) = chroma.split_at(chroma_size);
+        let (luma, chroma) = planes.split_at(width * height);
+        let (cb, cr) = chroma.split_at(width * height / 4);
         let source = YUVSlices::new((luma, cb, cr), (width, height), (width, width / 2, width / 2));
 
         // The first frame is an IDR picture by itself.
@@ -88,6 +80,29 @@ impl Engine for OpenH264Engine {
         encoded.write_vec(output);
         self.started = true;
         Ok(())
+    }
+}
+
+impl Engine for OpenH264Engine {
+    fn encode(
+        &mut self,
+        pixels: &Pixels,
+        frame_index: u64,
+        force_keyframe: bool,
+        output: &mut Vec<u8>,
+    ) -> TrailResult<()> {
+        let picture = pixels.even_part();
+        let (width, height) = (picture.width, picture.height);
+        let (luma_size, chroma_size) = (width * height, width * height / 4);
+        let mut all = std::mem::take(&mut self.planes);
+        all.resize(luma_size + chroma_size * 2, 0);
+        let (luma, chroma) = all.split_at_mut(luma_size);
+        let (cb, cr) = chroma.split_at_mut(chroma_size);
+        let chroma = Chroma::Planar { cb, cr, stride: width / 2 };
+        convert(picture, &mut Planes { luma, luma_stride: width, chroma, width, height });
+        let encoded = self.encode_planes(&all, (width, height), frame_index, force_keyframe, output);
+        self.planes = all;
+        encoded
     }
 
     fn change_bit_rate(&mut self, average_bit_rate: u32) -> TrailResult<()> {

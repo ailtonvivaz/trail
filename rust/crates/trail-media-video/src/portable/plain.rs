@@ -74,20 +74,23 @@ pub(crate) fn write(
     let mut pictures = Pictures::of(segments.collect()).map_err(internal)?;
     let changes = strips.as_ref().map(VideoCaptionStrips::changes).unwrap_or_default();
     let events = events(&pictures, map, &changes, duration);
+    let turns: Vec<i64> = pictures.shown().iter().map(|picture| timeline.quarter_turns(picture.at)).collect();
 
     // About 8 Mbps for a phone screen; the screen's flat areas need far less.
     let mut output = Output::create(&export.file, canvas, (canvas.0 * canvas.1 * 3).max(2_000_000))?;
-    for &(at, index) in &events {
-        if cancellation.is_cancelled() {
-            return Err(internal("The export was cancelled."));
+    pictures.decoding(events.iter().map(|(_, index)| *index).collect(), |mut decoded| {
+        for &(at, index) in &events {
+            if cancellation.is_cancelled() {
+                return Err(internal("The export was cancelled."));
+            }
+            let screen = decoded.picture(index).map_err(internal)?;
+            let drawn = drawn(&screen, turns[index], canvas, strips.as_ref(), at as f64 / 1e9)
+                .ok_or_else(|| internal("A video frame could not be drawn."))?;
+            output.write_whole(&drawn, at)?;
+            (export.progress)(at as f64 / duration.max(1) as f64);
         }
-        let screen = pictures.picture(index).map_err(internal)?;
-        let turns = timeline.quarter_turns(pictures.shown()[index].at);
-        let drawn = drawn(&screen, turns, canvas, strips.as_ref(), at as f64 / 1e9)
-            .ok_or_else(|| internal("A video frame could not be drawn."))?;
-        output.write(&drawn, at)?;
-        (export.progress)(at as f64 / duration.max(1) as f64);
-    }
+        Ok(())
+    })?;
     let captions = strips.as_ref().map_or(&[][..], VideoCaptionStrips::captions);
     output.finish(duration, sound, map, captions)?;
     Ok(Written { size: canvas, frames: events.len() as u64, duration_nanoseconds: duration })

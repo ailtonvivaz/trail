@@ -234,7 +234,7 @@ pub(crate) fn compose(
             current = Some((index, picture));
         }
         let (_, picture) = current.as_ref().ok_or(CameraVideoFailure::InvalidSource("source_has_no_video"))?;
-        output.write(picture, at).map_err(failed)?;
+        output.write_whole(picture, at).map_err(failed)?;
         at += frame;
     }
     output.finish(end, None, None, &[]).map_err(failed)

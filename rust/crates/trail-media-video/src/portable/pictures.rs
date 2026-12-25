@@ -2,6 +2,7 @@
 //! on screen until the next. A stretch nobody recorded holds the last picture before it.
 
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, sync_channel};
 
 use trail_base::TrailError;
 use trail_h264::H264FileDecoder;
@@ -14,6 +15,8 @@ use super::movie::NO_MEDIA;
 /// The Mac's writer rounds a picture's time to 1/600 s: one this close before its segment's start
 /// is the segment's first. Those before it are a black placeholder.
 const ROUNDING: u64 = 1_666_667;
+/// How many pictures are decoded ahead of the drawing.
+const AHEAD: usize = 2;
 
 pub(crate) struct Segment {
     pub file: PathBuf,
@@ -46,6 +49,24 @@ pub(crate) struct Pictures {
     shown: Vec<Shown>,
     open: Option<Open>,
     current: Option<(usize, Picture)>,
+}
+
+/// Pictures being decoded on a thread of their own, while those before them are drawn.
+pub(crate) struct Decoded {
+    pictures: Receiver<Result<Picture, String>>,
+    current: Option<(usize, Picture)>,
+}
+
+impl Decoded {
+    /// The picture at `index`, the next in the order they were asked for or the last one again.
+    pub(crate) fn picture(&mut self, index: usize) -> Result<Picture, String> {
+        if let Some((_, picture)) = self.current.as_ref().filter(|(current, _)| *current == index) {
+            return Ok(picture.clone());
+        }
+        let picture = self.pictures.recv().unwrap_or_else(|_| Err(NO_MEDIA.to_owned()))?;
+        self.current = Some((index, picture.clone()));
+        Ok(picture)
+    }
 }
 
 fn unreadable(error: impl std::fmt::Display) -> String {
@@ -92,6 +113,25 @@ impl Pictures {
     /// Which picture is on screen at `t`.
     pub(crate) fn index_at(&self, t: u64) -> usize {
         self.shown.partition_point(|picture| picture.at <= t).saturating_sub(1)
+    }
+
+    /// Runs `draw` while the pictures it takes, those at `indexes` and in that order, are decoded.
+    pub(crate) fn decoding<T>(&mut self, mut indexes: Vec<usize>, draw: impl FnOnce(Decoded) -> T) -> T {
+        indexes.dedup();
+        let (sender, pictures) = sync_channel(AHEAD);
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                for index in indexes {
+                    let picture = self.picture(index);
+                    let ends = picture.is_err();
+                    // Nobody takes it when the drawing stopped.
+                    if sender.send(picture).is_err() || ends {
+                        break;
+                    }
+                }
+            });
+            draw(Decoded { pictures, current: None })
+        })
     }
 
     /// Decodes the picture at `index`. Ask for them in order: going back starts its segment again.
@@ -170,5 +210,22 @@ mod tests {
         assert!(gray(0) < 60 && gray(3 * SECOND) < 60 && gray(5 * SECOND) > 200);
         // Going back reads the segment again.
         assert!(gray(SECOND) < 60);
+        let ahead = |mut decoded: Decoded| [0, 3, 3, 4].map(|index| decoded.picture(index).unwrap().pixels()[0]);
+        let grays = pictures.decoding(vec![0, 3, 3, 4], ahead);
+        assert!(grays[..3].iter().all(|gray| *gray < 60) && grays[3] > 200);
+        // A drawing that stops early leaves nobody waiting.
+        pictures.decoding(vec![0, 1, 2, 3, 4, 5], |mut decoded| decoded.picture(0).unwrap());
+    }
+
+    #[test]
+    fn a_picture_that_does_not_decode_fails_where_it_is_drawn() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("0001.mp4");
+        write_movie(&file, (160, 96), [40, 40, 40, 255], &[0.0, 0.5], None);
+        let segment = Segment { file: file.clone(), start_nanoseconds: 0, visible: (160, 96) };
+        let mut pictures = Pictures::of(vec![segment]).unwrap();
+        std::fs::remove_file(file).unwrap();
+        let outcome = pictures.decoding(vec![0, 1], |mut decoded| decoded.picture(0).map(|_| ()));
+        assert!(outcome.is_err());
     }
 }

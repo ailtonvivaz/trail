@@ -1,8 +1,6 @@
 //! H.264 for files: one picture in, one out, on the caller's thread. The processor does both, so a
 //! file comes out the same on every computer.
 
-use std::sync::Arc;
-
 use bytes::Bytes;
 use openh264::OpenH264API;
 use openh264::decoder::{DecodedYUV, Decoder, DecoderConfig, Flush};
@@ -11,9 +9,10 @@ use trail_android_stream::{AndroidH264AnnexBConverter, H264EncoderConfiguration}
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_screen_recording::{EncodedVideoColors, H264DecoderParameters};
 
+use crate::file_picture::FilePicture;
 use crate::open_h264::OpenH264Engine;
-use crate::picture::PicturePool;
-use crate::worker::{Engine, encoder_failure};
+use crate::scroll_search;
+use crate::worker::encoder_failure;
 
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
 /// The clock the encoder shares its bits on.
@@ -30,9 +29,9 @@ pub struct EncodedPicture {
 pub struct H264FileEncoder {
     engine: OpenH264Engine,
     converter: AndroidH264AnnexBConverter,
-    pool: Arc<PicturePool>,
     size: (usize, usize),
     encoded: Vec<u8>,
+    pictures: usize,
 }
 
 impl H264FileEncoder {
@@ -46,22 +45,23 @@ impl H264FileEncoder {
         Ok(Self {
             engine: OpenH264Engine::open(&configuration)?,
             converter: AndroidH264AnnexBConverter::default(),
-            pool: Arc::default(),
             size,
             encoded: Vec::new(),
+            pictures: 0,
         })
     }
 
-    /// Encodes RGBA pixels, rows top-down and back to back; opacity is not looked at.
-    pub fn encode(&mut self, rgba: &[u8], at_nanoseconds: u64) -> TrailResult<EncodedPicture> {
-        let picture = self.pool.filled(self.size.0, self.size.1, |bgra| {
-            for (target, source) in bgra.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
-                target.copy_from_slice(&[source[2], source[1], source[0], source[3]]);
-            }
-        });
+    /// Encodes a picture of the file's size, and may leave marks nobody sees in it.
+    pub fn encode(&mut self, picture: &mut FilePicture, at_nanoseconds: u64) -> TrailResult<EncodedPicture> {
+        let (width, height) = self.size;
+        if (picture.width, picture.height) != self.size {
+            return Err(encoder_failure("A picture of the file has another size."));
+        }
+        scroll_search::shorten(&mut picture.planes[..width * height], width, height, self.pictures);
+        self.pictures += 1;
         let index = u64::try_from(u128::from(at_nanoseconds) * u128::from(RATE) / 1_000_000_000).unwrap_or(u64::MAX);
         self.encoded.clear();
-        self.engine.encode(&picture, index, false, &mut self.encoded)?;
+        self.engine.encode_planes(&picture.planes, self.size, index, false, &mut self.encoded)?;
         let unit = self.converter.convert_access_unit(&self.encoded).map_err(|error| {
             encoder_failure("The H.264 encoder answered an access unit Trail cannot read.")
                 .detail("reason", error.to_string())
@@ -180,15 +180,27 @@ fn colored(picture: &DecodedYUV<'_>, colors: EncodedVideoColors, halved: bool) -
     let mut rgba = vec![255; width * height * 4];
     let strides = picture.strides();
     let (luma, cb, cr) = (picture.y(), picture.u(), picture.v());
-    for (y, row) in rgba.chunks_exact_mut(width * 4).enumerate() {
-        let luma = &luma[y * strides.0..][..width];
-        let cb = &cb[y / 2 * strides.1..][..width.div_ceil(2)];
-        let cr = &cr[y / 2 * strides.2..][..width.div_ceil(2)];
-        for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
-            pixel[..3].copy_from_slice(&weights.color(luma[x], cb[x / 2], cr[x / 2]));
+    // Two rows share their chroma, and so do two pixels of each.
+    let chroma_width = width.div_ceil(2);
+    let (mut wide_cb, mut wide_cr) = (vec![0; chroma_width * 2], vec![0; chroma_width * 2]);
+    for (pair, rows) in rgba.chunks_mut(width * 4 * 2).enumerate() {
+        widened(&cb[pair * strides.1..][..chroma_width], &mut wide_cb);
+        widened(&cr[pair * strides.2..][..chroma_width], &mut wide_cr);
+        for (row, pixels) in rows.chunks_exact_mut(width * 4).enumerate() {
+            let luma = &luma[(pair * 2 + row) * strides.0..][..width];
+            for (((pixel, &luma), &cb), &cr) in pixels.chunks_exact_mut(4).zip(luma).zip(&wide_cb).zip(&wide_cr) {
+                let [red, green, blue] = weights.color(luma, cb, cr);
+                pixel.copy_from_slice(&[red, green, blue, 255]);
+            }
         }
     }
     DecodedPicture { width, height, rgba }
+}
+
+fn widened(from: &[u8], to: &mut [u8]) {
+    for (pair, &value) in to.chunks_exact_mut(2).zip(from) {
+        pair.copy_from_slice(&[value, value]);
+    }
 }
 
 /// One pixel for every two by two: the average of their luma with the chroma they share.
@@ -245,15 +257,15 @@ impl Weights {
         }
     }
 
+    /// Nothing here overflows. Saying so lets a build that checks for it do several pixels at once
+    /// too.
     fn color(&self, luma: u8, cb: u8, cr: u8) -> [u8; 3] {
-        let luma = (i32::from(luma) - self.black) * self.luma + (1 << 15);
+        let luma = i32::from(luma).wrapping_sub(self.black).wrapping_mul(self.luma).wrapping_add(1 << 15);
         let (cb, cr) = (i32::from(cb) - 128, i32::from(cr) - 128);
         let byte = |value: i32| (value >> 16).clamp(0, 255) as u8;
-        [
-            byte(luma + self.red_cr * cr),
-            byte(luma + self.green_cb * cb + self.green_cr * cr),
-            byte(luma + self.blue_cb * cb),
-        ]
+        let (red, blue) = (self.red_cr.wrapping_mul(cr), self.blue_cb.wrapping_mul(cb));
+        let green = self.green_cb.wrapping_mul(cb).wrapping_add(self.green_cr.wrapping_mul(cr));
+        [byte(luma.wrapping_add(red)), byte(luma.wrapping_add(green)), byte(luma.wrapping_add(blue))]
     }
 }
 
@@ -268,6 +280,12 @@ mod tests {
 
     fn color(index: u64) -> [u8; 3] {
         [[200, 40, 40], [40, 180, 60], [50, 60, 210], [230, 230, 230], [20, 20, 20]][index as usize % 5]
+    }
+
+    fn filled([red, green, blue]: [u8; 3]) -> FilePicture {
+        let mut picture = FilePicture::new(SIZE.0, SIZE.1);
+        picture.paint(&[red, green, blue, 255].repeat(SIZE.0 * SIZE.1), 0..SIZE.0, 0..SIZE.1);
+        picture
     }
 
     fn assert_color(picture: &DecodedPicture, index: u64) {
@@ -299,9 +317,7 @@ mod tests {
         let mut encoder = H264FileEncoder::open(SIZE, 2_000_000).unwrap();
         let (mut configuration, mut units) = (None, Vec::new());
         for index in 0..12 {
-            let [red, green, blue] = color(index);
-            let pixels = [red, green, blue, 255].repeat(SIZE.0 * SIZE.1);
-            let picture = encoder.encode(&pixels, index * 100_000_000).unwrap();
+            let picture = encoder.encode(&mut filled(color(index)), index * 100_000_000).unwrap();
             assert!(picture.is_keyframe || index > 0);
             configuration = configuration.or(picture.configuration);
             units.push(picture.payload);
@@ -311,9 +327,7 @@ mod tests {
 
     #[test]
     fn a_halved_picture_keeps_its_colors() {
-        let [red, green, blue] = color(1);
-        let pixels = [red, green, blue, 255].repeat(SIZE.0 * SIZE.1);
-        let written = H264FileEncoder::open(SIZE, 2_000_000).unwrap().encode(&pixels, 0).unwrap();
+        let written = H264FileEncoder::open(SIZE, 2_000_000).unwrap().encode(&mut filled(color(1)), 0).unwrap();
         let mut decoder = H264FileDecoder::open(&written.configuration.unwrap()).unwrap().halved(true);
         let early = decoder.decode(&written.payload, 0).unwrap();
         let picture = early.or_else(|| decoder.finish(0).unwrap()).unwrap();

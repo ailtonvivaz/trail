@@ -10,6 +10,7 @@
 //! - [`DeviceShellArt::render`] once per export, then [`CaptureFrameRenderer::new`].
 //! - [`CaptureFrameRenderer::render_to_buffer`] draws into a 32BGRA pixel buffer of
 //!   [`CaptureFrameRenderer::canvas`] size; [`CaptureFrameRenderer::picture`] returns a picture.
+//!   Off the Mac, `CaptureFrameRenderer::draw` draws each picture over the last one.
 //! - [`PlainFrameRenderer`] does the same for the raw screen with captions.
 //! - [`VideoCaptionStrips::changes`] are the times at which the drawn caption changes;
 //!   [`CaptureFrameRenderer::caption_parts`] is what a subtitle track says.
@@ -46,6 +47,8 @@ pub use device_shell_art::DeviceShellArt;
 pub use geometry::{CGPoint, CGRect, CGSize};
 pub use media_vocabulary::{FoldPanel, FoldPoseName, ScreenContentRotation, ScreenVisionEffect};
 pub use native::{Bitmap, Color, Picture};
+#[cfg(not(target_os = "macos"))]
+pub use native::{FrameCanvas, PixelArea};
 #[cfg(target_os = "macos")]
 pub use objc2_core_foundation::CFRetained;
 #[cfg(target_os = "macos")]

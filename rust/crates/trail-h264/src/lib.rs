@@ -7,13 +7,16 @@
 mod color;
 mod factory;
 mod file;
+mod file_picture;
 #[cfg(windows)]
 mod media_foundation;
 mod open_h264;
 mod picture;
+mod scroll_search;
 #[cfg(target_os = "linux")]
 mod vaapi;
 mod worker;
 
 pub use factory::{H264Backend, SystemH264EncoderFactory};
 pub use file::{DecodedPicture, EncodedPicture, H264FileDecoder, H264FileEncoder};
+pub use file_picture::FilePicture;

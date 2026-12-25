@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
-use tiny_skia::{BlendMode, Pixmap, PremultipliedColorU8};
+use tiny_skia::{BlendMode, Pixmap};
 
 use super::bitmap::{Color, place};
+use super::frame_canvas::PixelArea;
 use super::picture::Picture;
 use crate::geometry::{CGAffineTransform, CGPoint, CGRect, CGSize};
 use crate::video_caption_strips::VideoCaptionStrips;
@@ -60,6 +61,11 @@ fn moved(area: CGRect, transform: CGAffineTransform) -> CGRect {
     CGRect { origin, size }
 }
 
+/// A layer's space (y up) to the pixels of `area` (y down).
+fn down(area: CGRect) -> CGAffineTransform {
+    CGAffineTransform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, tx: -area.origin.x, ty: area.origin.y + area.size.height }
+}
+
 impl Layer {
     pub(crate) fn of(picture: &Picture) -> Self {
         Self::placed(picture.shared(), 0.0, 0.0)
@@ -105,22 +111,77 @@ impl Layer {
         Self { content, area: self.area.map(|area| moved(area, transform)) }
     }
 
-    /// Every picture drawn smaller is averaged down.
-    pub(crate) fn downsampled(&self, transform: CGAffineTransform) -> Self {
-        self.transformed(transform)
+    /// Its pixels and what takes them to those of `area`. `None` for a color and for a picture that
+    /// does not show whole.
+    pub(super) fn placed_on(&self, area: CGRect) -> Option<(&Pixmap, CGAffineTransform)> {
+        match &self.content {
+            Content::Pixels { pixels, placement } if !self.is_cut(pixels, *placement) => {
+                Some((pixels, placement.then(down(area))))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether some of `pixels` is outside where the layer shows.
+    fn is_cut(&self, pixels: &Pixmap, placement: CGAffineTransform) -> bool {
+        let whole = CGRect {
+            origin: CGPoint { x: 0.0, y: 0.0 },
+            size: CGSize { width: f64::from(pixels.width()), height: f64::from(pixels.height()) },
+        };
+        let all = moved(whole, placement);
+        self.area.is_some_and(|own| {
+            own.origin.x > all.origin.x + 1e-6
+                || own.origin.y > all.origin.y + 1e-6
+                || own.origin.x + own.size.width < all.origin.x + all.size.width - 1e-6
+                || own.origin.y + own.size.height < all.origin.y + all.size.height - 1e-6
+        })
+    }
+
+    /// The whole pixels it is on, in a picture of `width` by `height`.
+    pub(super) fn covered(&self, width: usize, height: usize) -> PixelArea {
+        let area = outward(self.extent());
+        let within = |value: f64, end: usize| value.clamp(0.0, end as f64) as usize;
+        let top = height as f64 - (area.origin.y + area.size.height);
+        PixelArea {
+            columns: within(area.origin.x, width)..within(area.origin.x + area.size.width, width),
+            rows: within(top, height)..within(top + area.size.height, height),
+        }
+    }
+
+    /// The same image without the transparent pixels around what shows. `None` when nothing does.
+    pub(super) fn trimmed(&self) -> Option<Self> {
+        /// Transparent pixels left on each side, for the edges to be drawn the same at any size.
+        const MARGIN: usize = 2;
+        let Content::Pixels { pixels, placement } = &self.content else { return Some(self.clone()) };
+        let width = pixels.width() as usize;
+        let shows = |pixel: &tiny_skia::PremultipliedColorU8| pixel.alpha() > 0;
+        let (mut left, mut right, mut top, mut bottom) = (width, 0, usize::MAX, 0);
+        for (row, line) in pixels.pixels().chunks_exact(width).enumerate() {
+            if let Some(first) = line.iter().position(shows) {
+                left = left.min(first);
+                right = right.max(line.iter().rposition(shows).unwrap_or(first) + 1);
+                (top, bottom) = (top.min(row), row + 1);
+            }
+        }
+        if left >= right {
+            return None;
+        }
+        let (left, top) = (left.saturating_sub(MARGIN), top.saturating_sub(MARGIN));
+        let (right, bottom) = ((right + MARGIN).min(width), (bottom + MARGIN).min(pixels.height() as usize));
+        let part = CGRect {
+            origin: CGPoint { x: left as f64, y: top as f64 },
+            size: CGSize { width: (right - left) as f64, height: (bottom - top) as f64 },
+        };
+        let within = CGAffineTransform { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: left as f64, ty: top as f64 };
+        let placement = within.then(*placement);
+        let pixels = Picture::sharing(pixels.clone()).cropped(part)?.shared();
+        let size = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: part.size };
+        Some(Self { content: Content::Pixels { pixels, placement }, area: Some(moved(size, placement)) })
     }
 
     /// Draws what shows inside `area` (whole pixels) on `target`, which covers it.
-    fn draw(&self, target: &mut Pixmap, area: CGRect) {
-        // The layer's space to the target's pixels.
-        let down = CGAffineTransform {
-            a: 1.0,
-            b: 0.0,
-            c: 0.0,
-            d: -1.0,
-            tx: -area.origin.x,
-            ty: area.origin.y + area.size.height,
-        };
+    pub(super) fn draw(&self, target: &mut Pixmap, area: CGRect) {
+        let down = down(area);
         match &self.content {
             Content::Color(color) => {
                 let shown = moved(self.area.map_or(area, |own| intersection(own, area)), down);
@@ -139,50 +200,30 @@ impl Layer {
                 target.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
             }
             Content::Pixels { pixels, placement } => {
-                let whole = CGRect {
-                    origin: CGPoint { x: 0.0, y: 0.0 },
-                    size: CGSize { width: f64::from(pixels.width()), height: f64::from(pixels.height()) },
-                };
-                let all = moved(whole, *placement);
-                let own = self.area.unwrap_or(all);
-                let cut = own.origin.x > all.origin.x + 1e-6
-                    || own.origin.y > all.origin.y + 1e-6
-                    || own.origin.x + own.size.width < all.origin.x + all.size.width - 1e-6
-                    || own.origin.y + own.size.height < all.origin.y + all.size.height - 1e-6;
-                let clip = cut
-                    .then(|| {
-                        let mut mask = tiny_skia::Mask::new(target.width(), target.height())?;
-                        let shown = moved(own, down);
-                        let rect = tiny_skia::Rect::from_xywh(
-                            shown.origin.x as f32,
-                            shown.origin.y as f32,
-                            shown.size.width as f32,
-                            shown.size.height as f32,
-                        )?;
-                        let path = tiny_skia::PathBuilder::from_rect(rect);
-                        mask.fill_path(&path, tiny_skia::FillRule::Winding, true, tiny_skia::Transform::identity());
-                        Some(mask)
-                    })
-                    .flatten();
+                let own = self.area.filter(|_| self.is_cut(pixels, *placement));
+                let clip = own.and_then(|own| {
+                    let mut mask = tiny_skia::Mask::new(target.width(), target.height())?;
+                    let shown = moved(own, down);
+                    let rect = tiny_skia::Rect::from_xywh(
+                        shown.origin.x as f32,
+                        shown.origin.y as f32,
+                        shown.size.width as f32,
+                        shown.size.height as f32,
+                    )?;
+                    let path = tiny_skia::PathBuilder::from_rect(rect);
+                    mask.fill_path(&path, tiny_skia::FillRule::Winding, true, tiny_skia::Transform::identity());
+                    Some(mask)
+                });
                 place(target, pixels, placement.then(down), BlendMode::SourceOver, clip.as_ref());
             }
         }
     }
 
     /// This layer's pixels over `area`, transparent where it does not show.
-    fn drawn(&self, area: CGRect) -> Option<Pixmap> {
+    pub(super) fn drawn(&self, area: CGRect) -> Option<Pixmap> {
         let mut target = Pixmap::new(area.size.width as u32, area.size.height as u32)?;
         self.draw(&mut target, area);
         Some(target)
-    }
-
-    /// This image drawn once over whole pixels, so drawing it again costs no more than copying it.
-    /// `None` when nothing of it shows.
-    pub(crate) fn flattened(&self) -> Option<Self> {
-        let area = outward(self.extent());
-        let pixels = self.drawn(area)?;
-        let shows = pixels.pixels().iter().any(|pixel| pixel.alpha() > 0);
-        shows.then(|| Self::placed(Arc::new(pixels), area.origin.x, area.origin.y))
     }
 
     pub(crate) fn picture(&self, area: CGRect) -> Option<Picture> {
@@ -207,28 +248,6 @@ impl Layer {
         };
         let Some(mut target) = below.drawn(area) else { return self.clone() };
         self.draw(&mut target, area);
-        Self::placed(Arc::new(target), area.origin.x, area.origin.y)
-    }
-
-    /// What `mask` (gray) shows of this image, transparent elsewhere.
-    pub(crate) fn masked(&self, mask: &Layer) -> Self {
-        let area = outward(intersection(self.area.unwrap_or_else(|| mask.extent()), mask.extent()));
-        let (Some(mut target), Some(mask)) = (self.drawn(area), mask.drawn(area)) else { return Self::clear() };
-        for (pixel, shown) in target.pixels_mut().iter_mut().zip(mask.pixels()) {
-            let share = u32::from(shown.red());
-            if share == 255 {
-                continue;
-            }
-            let part = |value: u8| ((u32::from(value) * share + 127) / 255) as u8;
-            // Every channel shrinks by the same share, so none passes the opacity.
-            *pixel = PremultipliedColorU8::from_rgba(
-                part(pixel.red()),
-                part(pixel.green()),
-                part(pixel.blue()),
-                part(pixel.alpha()),
-            )
-            .unwrap_or(PremultipliedColorU8::TRANSPARENT);
-        }
         Self::placed(Arc::new(target), area.origin.x, area.origin.y)
     }
 

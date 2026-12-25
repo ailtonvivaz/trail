@@ -5,14 +5,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
-use trail_h264::H264FileEncoder;
+use trail_h264::{FilePicture, H264FileEncoder};
 use trail_logging::LogValue;
-use trail_media_drawing::{Picture, VideoCaption};
+use trail_media_drawing::{Picture, PixelArea, VideoCaption};
 use trail_media_sound::write_edited_sound;
 use trail_runtime::VideoTimeMap;
-use trail_screen_recording::{Companion, EncodedScreenVideoTrack, TimedText, join_tracks, write_texts};
-use trail_stream::ScreenStreamCodec;
+use trail_screen_recording::{Companion, TimedText, join_tracks, write_texts};
 
+use super::encoding::Encoding;
 use crate::LOG;
 use crate::caption_timeline::timeline;
 
@@ -25,6 +25,12 @@ pub(crate) struct Sound {
 /// The files a movie is put together from, gone with it.
 struct Parts(PathBuf);
 
+impl Parts {
+    fn pictures(&self) -> PathBuf {
+        self.0.join("pictures.mp4")
+    }
+}
+
 impl Drop for Parts {
     fn drop(&mut self) {
         if let Err(error) = std::fs::remove_dir_all(&self.0) {
@@ -35,14 +41,15 @@ impl Drop for Parts {
 
 pub(crate) struct Output {
     file: PathBuf,
-    parts: Parts,
     size: (usize, usize),
-    encoder: H264FileEncoder,
-    /// Opened by the first picture, which carries the decoder's configuration.
-    track: Option<EncodedScreenVideoTrack>,
+    /// The last picture written.
+    picture: FilePicture,
+    /// Closes its file before `parts` removes the folder it is in.
+    encoding: Encoding,
+    parts: Parts,
 }
 
-fn failed(cause: impl std::fmt::Display) -> TrailError {
+pub(super) fn failed(cause: impl std::fmt::Display) -> TrailError {
     TrailError::new(TrailErrorCode::Internal, "The export file could not be written.")
         .detail("cause", cause.to_string())
 }
@@ -54,31 +61,27 @@ impl Output {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let folder = file.with_file_name(format!(".{name}.parts"));
         std::fs::create_dir_all(&folder).map_err(failed)?;
-        Ok(Self { file: file.to_path_buf(), parts: Parts(folder), size, encoder, track: None })
+        let parts = Parts(folder);
+        let encoding = Encoding::start(encoder, parts.pictures())?;
+        Ok(Self { file: file.to_path_buf(), size, picture: FilePicture::new(size.0, size.1), encoding, parts })
+    }
+
+    /// The picture at `at` nanoseconds: the last one, with the pixels of `rgba` in the `changed`
+    /// areas. `rgba` is a whole picture of the output's size, its rows top-down and back to back.
+    pub(crate) fn write(&mut self, rgba: &[u8], changed: &[PixelArea], at: u64) -> TrailResult<()> {
+        if rgba.len() != self.size.0 * self.size.1 * 4 {
+            return Err(failed("a picture has another size"));
+        }
+        for PixelArea { columns, rows } in changed {
+            self.picture.paint(rgba, columns.clone(), rows.clone());
+        }
+        self.encoding.add(&self.picture, at)
     }
 
     /// `picture`, of the output's size, comes on screen at `at` nanoseconds.
-    pub(crate) fn write(&mut self, picture: &Picture, at: u64) -> TrailResult<()> {
-        if (picture.width(), picture.height()) != self.size {
-            return Err(failed("a picture has another size"));
-        }
-        let encoded = self.encoder.encode(picture.pixels(), at)?;
-        let track = match &mut self.track {
-            Some(track) => track,
-            None => {
-                let configuration = encoded.configuration.ok_or_else(|| failed("the first picture is not a key"))?;
-                let path = self.parts.0.join("pictures.mp4");
-                self.track.insert(EncodedScreenVideoTrack::new(
-                    path,
-                    ScreenStreamCodec::H264,
-                    configuration,
-                    None,
-                    0,
-                    None,
-                )?)
-            }
-        };
-        track.append(encoded.payload, encoded.is_keyframe, at).map_or(Ok(()), Err)
+    pub(crate) fn write_whole(&mut self, picture: &Picture, at: u64) -> TrailResult<()> {
+        let whole = PixelArea { columns: 0..self.size.0, rows: 0..self.size.1 };
+        self.write(picture.pixels(), &[whole], at)
     }
 
     /// Closes the movie at `duration`. A sound that cannot be read, or captions that cannot be
@@ -90,7 +93,7 @@ impl Output {
         time_map: Option<&VideoTimeMap>,
         captions: &[VideoCaption],
     ) -> TrailResult<()> {
-        let track = self.track.take().ok_or_else(|| failed(super::movie::NO_MEDIA))?;
+        let track = self.encoding.finish()?.ok_or_else(|| failed(super::movie::NO_MEDIA))?;
         track.finish(duration);
         let folder = &self.parts.0;
         let sound = sound.and_then(|sound| {
@@ -108,7 +111,7 @@ impl Output {
                 .is_ok();
         let sound = sound.as_ref().map(|it| Companion { file: &it.file, start_nanoseconds: it.start_nanoseconds });
         let captions = has_captions.then_some(Companion { file: &texts, start_nanoseconds: 0 });
-        let pictures = folder.join("pictures.mp4");
+        let pictures = self.parts.pictures();
         let all: Vec<Companion<'_>> = sound.into_iter().chain(captions).collect();
         let joined = join_tracks(&pictures, &all, &self.file).or_else(|error| {
             if sound.is_none() {
@@ -129,4 +132,37 @@ fn write_captions(captions: &[VideoCaption], duration: u64, size: (usize, usize)
         .collect();
     let side = |side: usize| u16::try_from(side).unwrap_or(u16::MAX);
     write_texts(&texts, (side(size.0), side(size.1)), file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: (usize, usize) = (160, 96);
+
+    fn gray() -> Picture {
+        Picture::from_opaque(SIZE.0, SIZE.1, [128, 128, 128, 255].repeat(SIZE.0 * SIZE.1)).unwrap()
+    }
+
+    #[test]
+    fn an_abandoned_movie_leaves_nothing_behind() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut output = Output::create(&folder.path().join("video.mp4"), SIZE, 1_000_000).unwrap();
+        for at in 0..3 {
+            output.write_whole(&gray(), at * 100_000_000).unwrap();
+        }
+        drop(output);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_written_fails_the_movie() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut output = Output::create(&folder.path().join("video.mp4"), SIZE, 1_000_000).unwrap();
+        std::fs::remove_dir_all(&output.parts.0).unwrap();
+        // The failure is the first picture's; it comes with one of those that follow.
+        let outcome = (0..10).try_for_each(|index| output.write_whole(&gray(), index * 100_000_000));
+        assert!(outcome.is_err());
+        assert!(output.finish(1_000_000_000, None, None, &[]).is_err());
+    }
 }

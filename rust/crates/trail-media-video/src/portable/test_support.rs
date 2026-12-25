@@ -18,7 +18,7 @@ pub(crate) fn write_movie(file: &Path, size: (usize, usize), bgra: [u8; 4], time
     let picture = Picture::from_opaque(size.0, size.1, pixels).unwrap();
     let mut output = Output::create(file, size, 1_000_000).unwrap();
     for time in times {
-        output.write(&picture, nanoseconds(*time)).unwrap();
+        output.write_whole(&picture, nanoseconds(*time)).unwrap();
     }
     let end = end.or(times.last().copied()).unwrap_or(0.0);
     output.finish(nanoseconds(end), None, None, &[]).unwrap();

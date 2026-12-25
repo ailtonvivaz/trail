@@ -1,8 +1,9 @@
 //! What `native` is on the Mac, on the processor: recorded H.264 is decoded, drawn and encoded
-//! again one picture at a time, so memory stays flat.
+//! again a few pictures at a time, so memory stays flat.
 
 pub(crate) mod asset;
 pub(crate) mod camera;
+mod encoding;
 pub(crate) mod framed;
 pub(crate) mod movie;
 mod output;

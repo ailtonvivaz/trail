@@ -3,6 +3,7 @@
 //! Graphics.
 
 mod bitmap;
+mod frame_canvas;
 mod layer;
 mod picture;
 mod text;
@@ -10,6 +11,8 @@ mod upright;
 
 pub use bitmap::{Bitmap, Color};
 pub(crate) use bitmap::{Blend, Path};
+pub(crate) use frame_canvas::Shell;
+pub use frame_canvas::{FrameCanvas, PixelArea};
 pub(crate) use layer::Layer;
 pub use picture::Picture;
 pub(crate) use text::{Font, Line, Typesetter, line_break_ends};
