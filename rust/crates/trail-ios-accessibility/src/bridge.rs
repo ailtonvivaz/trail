@@ -245,7 +245,7 @@ impl IosSimulatorAccessibilityBridge {
             let display_id = hit_test_display_id(&geometry);
             // Declared first so the elements are released while the lock is still held.
             let mut host = lock_host();
-            let mut captures = Captures::new(IosAccessibilityTreeView::Assistive, app_own_role_description);
+            let mut captures = Captures::new(IosAccessibilityTreeView::Assistive, geometry, app_own_role_description);
             captures.navigation_probe = *NAVIGATION_PROBE;
             hit_test_batch::perform(
                 &points,
@@ -309,7 +309,7 @@ fn read_tree<R>(
     let translator = host.translator(resolver)?;
     clear_translator_cache(&translator);
     // The view decides the attributes read, the walk and the filtering.
-    let mut captures = Captures::new(view, app_own_role_description);
+    let mut captures = Captures::new(view, geometry, app_own_role_description);
     captures.navigation_probe = *NAVIGATION_PROBE;
 
     let mut root = resolve_root(&translator, &device, view)?.ok_or_else(|| {

@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_ios_shared::{IosAccessibilityRawValue, IosAccessibilityRoles, IosAccessibilitySemanticFlags};
 use trail_logging::{Area, LogValue, Logger};
-use trail_runtime::{ScreenPoint, ScreenRect};
+use trail_runtime::{ScreenGeometry, ScreenPoint, ScreenRect};
 use trail_tools::{AccessibilityNode, AccessibilityNodeInit, accessibility_limits};
 
+use crate::hit_geometry::upright_frame;
 use crate::tree_view::IosAccessibilityTreeView;
 
 pub(crate) static TREE_LOG: Logger = Logger::new(Area::Ios, "accessibility.tree");
@@ -116,6 +117,7 @@ pub(crate) type AppRoleDescription = fn(Option<&str>, Option<&str>, Option<&str>
 
 /// The elements of one read and what each answered, so an element is asked once.
 pub(crate) struct Captures<E> {
+    geometry: ScreenGeometry,
     pub view: IosAccessibilityTreeView,
     pub elements: HashMap<usize, CapturedElement<E>>,
     pub requests: CaptureRequests,
@@ -126,8 +128,13 @@ pub(crate) struct Captures<E> {
 }
 
 impl<E: Clone> Captures<E> {
-    pub fn new(view: IosAccessibilityTreeView, app_role_description: AppRoleDescription) -> Self {
+    pub fn new(
+        view: IosAccessibilityTreeView,
+        geometry: ScreenGeometry,
+        app_role_description: AppRoleDescription,
+    ) -> Self {
         Self {
+            geometry,
             view,
             elements: HashMap::new(),
             requests: CaptureRequests::default(),
@@ -222,7 +229,9 @@ impl<E: Clone> Captures<E> {
             subrole.as_deref(),
         );
         let frame = match attributes.get("AXFrame") {
-            Some(&AxValue::Rect { x, y, width, height }) => ScreenRect::new(x, y, width, height).ok(),
+            Some(&AxValue::Rect { x, y, width, height }) => ScreenRect::new(x, y, width, height)
+                .ok()
+                .map(|frame| upright_frame(role.as_deref(), frame, &self.geometry)),
             _ => None,
         };
         let activation_point = match attributes.get("AXActivationPoint") {
