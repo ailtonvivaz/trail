@@ -35,7 +35,7 @@ fn swap(path: &Path, data: &[u8], reaches_disk: bool) -> io::Result<()> {
         if reaches_disk {
             file.sync_all()?;
         }
-        std::fs::rename(&temporary, path)
+        trail_host::replace_file(&temporary, path)
     })();
     if written.is_err()
         && let Err(error) = std::fs::remove_file(&temporary)

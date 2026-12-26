@@ -121,7 +121,7 @@ pub fn write_private_file(path: &Path, contents: &[u8]) -> Result<()> {
         file.sync_all().map_err(|e| HostError::io("sync state file", &temporary, e))?;
         // Windows does not rename a file this process still has open.
         drop(file);
-        std::fs::rename(&temporary, path).map_err(|e| HostError::io("publish state file", path, e))
+        crate::replace_file(&temporary, path).map_err(|e| HostError::io("publish state file", path, e))
     })();
     if result.is_err()
         && let Err(error) = std::fs::remove_file(&temporary)

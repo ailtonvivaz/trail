@@ -356,7 +356,7 @@ fn copy_export(source: &Path, destination: &Path, force: bool) -> Result<(), Tra
     }
     let staging = destination.with_file_name(format!(".trail-export-{}.tmp", uuid::Uuid::new_v4()));
     let published = std::fs::copy(source, &staging).and_then(|_| {
-        if force { std::fs::rename(&staging, destination) } else { std::fs::hard_link(&staging, destination) }
+        if force { trail_host::replace_file(&staging, destination) } else { std::fs::hard_link(&staging, destination) }
     });
     if let Err(error) = std::fs::remove_file(&staging)
         && error.kind() != std::io::ErrorKind::NotFound

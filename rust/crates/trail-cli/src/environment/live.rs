@@ -1817,7 +1817,11 @@ impl CommandEnvironment for LiveEnvironment {
 fn write_output(data: &[u8], destination: &Path, overwrite: bool) -> std::io::Result<()> {
     let staging = destination.with_file_name(format!(".trail-screenshot-{}.tmp", Uuid::new_v4()));
     let written = std::fs::write(&staging, data).and_then(|()| {
-        if overwrite { std::fs::rename(&staging, destination) } else { std::fs::hard_link(&staging, destination) }
+        if overwrite {
+            trail_host::replace_file(&staging, destination)
+        } else {
+            std::fs::hard_link(&staging, destination)
+        }
     });
     if let Err(error) = std::fs::remove_file(&staging)
         && error.kind() != std::io::ErrorKind::NotFound

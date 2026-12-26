@@ -15,6 +15,7 @@ mod daemon_process_identity;
 mod daemon_secure_file;
 pub mod directory_watch;
 mod file_identity;
+mod file_replacement;
 mod host_facts;
 pub mod identity;
 pub mod lock;
@@ -35,6 +36,7 @@ pub use daemon_process_identity::*;
 pub use daemon_secure_file::*;
 pub use directory_watch::{DirectoryWatch, DirectoryWatchEvent};
 pub use file_identity::{FileIdentity, file_identity, open_file_identity};
+pub use file_replacement::replace_file;
 pub use host_facts::{
     computer_name, daemon_transport_available, has_gpu, local_host_name, operating_system_version_string,
 };
