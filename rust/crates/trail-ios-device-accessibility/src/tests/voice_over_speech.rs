@@ -6,14 +6,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use futures_util::FutureExt;
 use trail_ios_device_contracts::*;
-use trail_ios_shared::VoiceOverPhrase;
+use trail_ios_shared::{IosSignalBroadcast, VoiceOverPhrase};
 
 use crate::testing::FakeDeviceServices;
 use crate::*;
 
 const VOT_PATH: &str = "/private/var/containers/Bundle/Application/ABC/VoiceOverTouch.app/vot";
 const SPEECH_LINE: &str = "SEND req:[0x7c6d113c60] OutputRequest:\nAction: 'Sound'\nAction: 'Heading'";
+const CURSOR_LINE: &str = "Will set element: VOTElement 0x7c { <AXUIElement: 0x7d> } Camera, not_determined {{26, 244}, {288, 49}} com.example.app";
 
 #[derive(Default)]
 struct Channel {
@@ -95,6 +97,7 @@ impl IosDeviceLogServices for FakeLogs {
 }
 
 struct Rig {
+    switches: Arc<IosSignalBroadcast>,
     speech: IosDeviceVoiceOverSpeech,
     services: Arc<FakeDeviceServices>,
     logs: Arc<FakeLogs>,
@@ -103,13 +106,18 @@ struct Rig {
 fn rig(processes: Vec<IosDeviceProcess>) -> Rig {
     let services = Arc::new(FakeDeviceServices::with_processes(processes));
     let logs = Arc::new(FakeLogs::default());
-    let (listing, logging) = (services.clone(), logs.clone());
+    let switches = Arc::new(IosSignalBroadcast::new());
+    let (listing, logging, switching) = (services.clone(), logs.clone(), switches.clone());
     let speech = IosDeviceVoiceOverSpeech::new(
         "test-device",
         Arc::new(move || Ok(listing.clone() as Arc<dyn IosDeviceServices>)),
         Arc::new(move || Ok(logging.clone() as Arc<dyn IosDeviceLogServices>)),
+        Arc::new(move || {
+            let stream = switching.subscribe();
+            async move { stream }.boxed()
+        }),
     );
-    Rig { speech, services, logs }
+    Rig { switches, speech, services, logs }
 }
 
 fn process(pid: u32, executable: &str) -> IosDeviceProcess {
@@ -190,6 +198,27 @@ async fn an_ended_stream_signals_and_the_next_start_reopens_it_with_a_fresh_pid(
 
     rig.logs.push(&[SPEECH_LINE]);
     assert!(eventually(|| rig.speech.speech(None).0.len() == 2).await);
+    rig.speech.close().await;
+}
+
+/// The device never ends the stream of a `vot` that exited: it only goes silent.
+#[tokio::test]
+async fn switching_voiceover_ends_the_silent_stream_and_the_next_start_reads_the_new_process() {
+    let rig = rig(vec![vot()]);
+    rig.speech.start().await.unwrap();
+    rig.logs.push(&[SPEECH_LINE, CURSOR_LINE]);
+    assert!(eventually(|| rig.speech.speech(None).0.len() == 2 && rig.speech.cursor().is_some()).await);
+    let mut changes = rig.speech.changes();
+    rig.switches.signal();
+    changes.next().await;
+    assert!(eventually(|| rig.logs.first_close_count() == 1).await);
+    assert!(rig.speech.cursor().is_none(), "the cursor of a reader that is gone");
+
+    rig.services.script.lock().unwrap().processes = vec![process(9001, VOT_PATH)];
+    rig.speech.start().await.unwrap();
+    assert_eq!(rig.logs.pids(), [Some(4242), Some(9001)]);
+    rig.logs.push(&[SPEECH_LINE]);
+    assert!(eventually(|| rig.speech.speech(None).0.len() == 4).await);
     rig.speech.close().await;
 }
 

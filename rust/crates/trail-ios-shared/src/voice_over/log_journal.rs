@@ -211,8 +211,8 @@ impl VoiceOverLogJournal {
     }
 
     /// The source's stream ended (VoiceOver went off, the stream failed, or its format was
-    /// unknown): what was held is published, pending notes and cursors are dropped (a new `vot`
-    /// starts over), and subscribers wake so a receipt wait or an observer reads again and reopens.
+    /// unknown): what was held is published, the cursor and the pending notes are dropped (a new
+    /// `vot` starts over), and subscribers wake so a receipt wait or an observer reads again and reopens.
     pub fn source_ended(&self) {
         {
             let mut state = self.shared.lock();
@@ -221,6 +221,7 @@ impl VoiceOverLogJournal {
             }
             publish(&mut state);
             state.pending_notes.clear();
+            state.cursor = None;
             state.unpaired_cursor = None;
             state.waiting_requests.clear();
             state.speaking_request = None;

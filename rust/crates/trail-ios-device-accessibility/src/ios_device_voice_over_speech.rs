@@ -7,6 +7,9 @@
 //! the lines to the platform-neutral `VoiceOverLogJournal`, which the iOS Simulator reader feeds the
 //! same way. The journal keeps the phrases, announcements, cursor, marks and origin; the process
 //! list is read once per open.
+//!
+//! The device does not end the stream when `vot` exits: it goes silent for good. So VoiceOver's
+//! switch ends it here, and the next `start` opens the stream of the new `vot`.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -25,6 +28,8 @@ use trail_ios_shared::{
     VoiceOverSpeechReading,
 };
 use trail_logging::{Area, LogValue, Logger};
+
+use crate::IosDeviceVoiceOverObservation;
 
 static LOG: Logger = Logger::new(Area::Ios, "voiceover-speech");
 
@@ -74,12 +79,17 @@ pub type IosDeviceVoiceOverServices =
 pub type IosDeviceVoiceOverLogs =
     Arc<dyn Fn() -> Result<Arc<dyn IosDeviceLogServices>, IosDeviceServiceFailure> + Send + Sync>;
 
+/// One signal every time VoiceOver was switched on or off, or whether it is on became unknown.
+pub type IosDeviceVoiceOverSwitches = Arc<dyn Fn() -> BoxFuture<'static, EventStream<()>> + Send + Sync>;
+
 type Opening = Shared<BoxFuture<'static, Result<(), IosDeviceVoiceOverSpeechFailure>>>;
 
 #[derive(Default)]
 struct State {
     channel: Option<Arc<dyn IosDeviceChannel>>,
     consumer: Option<OwnedTask<()>>,
+    /// Ends the stream when VoiceOver is switched.
+    switch_watch: Option<OwnedTask<()>>,
     opening: Option<Opening>,
     stream_token: u64,
     closed: bool,
@@ -89,6 +99,7 @@ struct Inner {
     device: String,
     services: IosDeviceVoiceOverServices,
     logs: IosDeviceVoiceOverLogs,
+    switches: IosDeviceVoiceOverSwitches,
     /// What the stream said; shared with the simulator's reader.
     journal: VoiceOverLogJournal,
     state: Mutex<State>,
@@ -102,7 +113,12 @@ impl IosDeviceVoiceOverSpeech {
     /// The executable suffix of VoiceOver's process.
     pub const VOT_EXECUTABLE_SUFFIX: &'static str = "VoiceOverTouch.app/vot";
 
-    pub fn new(device: impl Into<String>, services: IosDeviceVoiceOverServices, logs: IosDeviceVoiceOverLogs) -> Self {
+    pub fn new(
+        device: impl Into<String>,
+        services: IosDeviceVoiceOverServices,
+        logs: IosDeviceVoiceOverLogs,
+        switches: IosDeviceVoiceOverSwitches,
+    ) -> Self {
         let device = device.into();
         Self {
             inner: Arc::new(Inner {
@@ -110,6 +126,7 @@ impl IosDeviceVoiceOverSpeech {
                 device,
                 services,
                 logs,
+                switches,
                 state: Mutex::new(State::default()),
             }),
         }
@@ -118,10 +135,19 @@ impl IosDeviceVoiceOverSpeech {
     /// The reader of this connection's generation, created on first use over its device and log
     /// services. Captures the services, not the connection: no cycle.
     pub fn attached(connection: &dyn IosDeviceStateToolsConnection) -> Arc<Self> {
+        let observation = IosDeviceVoiceOverObservation::attached(connection);
         connection.attachments().value(|| {
             let services = connection.device_services();
             let logs = connection.log_services();
-            Self::new(connection.udid(), Arc::new(move || services.clone()), Arc::new(move || logs.clone()))
+            Self::new(
+                connection.udid(),
+                Arc::new(move || services.clone()),
+                Arc::new(move || logs.clone()),
+                Arc::new(move || {
+                    let observation = observation.clone();
+                    async move { observation.changes().await }.boxed()
+                }),
+            )
         })
     }
 
@@ -190,12 +216,12 @@ impl IosDeviceVoiceOverSpeech {
     /// Ends the stream and every `changes` stream. The connection's teardown calls it before the
     /// tunnel closes.
     pub async fn close(&self) {
-        let (consumer, channel) = {
+        let (tasks, channel) = {
             let mut state = self.inner.lock();
             state.closed = true;
-            (state.consumer.take(), state.channel.take())
+            ((state.consumer.take(), state.switch_watch.take()), state.channel.take())
         };
-        drop(consumer);
+        drop(tasks);
         self.inner.journal.finish();
         if let Some(channel) = channel {
             self.inner.close_channel(channel, "the reader closed").await;
@@ -222,6 +248,8 @@ impl Inner {
     }
 
     async fn open_stream(self: &Arc<Self>) -> Result<(), IosDeviceVoiceOverSpeechFailure> {
+        // Before `vot` is looked up: a switch from here on makes the process found the wrong one.
+        let mut switches = (self.switches)().await;
         let listed = async {
             let processes = (self.services)()?.running_processes().await?;
             Ok::<_, IosDeviceServiceFailure>((processes, (self.logs)()?))
@@ -285,6 +313,14 @@ impl Inner {
                         inner.ingest(event, token).await;
                     }
                 }));
+                let inner = Arc::downgrade(self);
+                state.switch_watch = Some(OwnedTask::spawn(async move {
+                    if switches.next().await.is_some()
+                        && let Some(inner) = inner.upgrade()
+                    {
+                        inner.end_after_switch(token).await;
+                    }
+                }));
             }
             state.closed
         };
@@ -292,6 +328,30 @@ impl Inner {
             self.close_channel(opened, "the reader closed while opening").await;
         }
         Ok(())
+    }
+
+    /// VoiceOver was switched, so the `vot` this stream reads is gone.
+    async fn end_after_switch(&self, token: u64) {
+        let (consumer, watch, channel) = {
+            let mut state = self.lock();
+            if token != state.stream_token || state.closed {
+                return;
+            }
+            // What the old stream still delivers is ignored.
+            state.stream_token += 1;
+            (state.consumer.take(), state.switch_watch.take(), state.channel.take())
+        };
+        LOG.debug(
+            "VoiceOver was switched; the next start opens the log stream again",
+            &[("device", LogValue::id(&self.device))],
+        );
+        drop(consumer);
+        self.journal.source_ended();
+        if let Some(channel) = channel {
+            self.close_channel(channel, "VoiceOver was switched").await;
+        }
+        // Dropped last: it stops the task this runs on.
+        drop(watch);
     }
 
     async fn ingest(&self, event: IosDeviceChannelEvent, token: u64) {
@@ -333,6 +393,7 @@ impl Inner {
                 let consumer = {
                     let mut state = self.lock();
                     state.channel = None;
+                    state.switch_watch = None;
                     state.consumer.take()
                 };
                 self.journal.source_ended();
@@ -358,7 +419,10 @@ impl Inner {
         let (consumer, channel) = {
             let mut state = self.lock();
             match state.channel.take() {
-                Some(channel) => (state.consumer.take(), Some(channel)),
+                Some(channel) => {
+                    state.switch_watch = None;
+                    (state.consumer.take(), Some(channel))
+                }
                 None => (None, None),
             }
         };
