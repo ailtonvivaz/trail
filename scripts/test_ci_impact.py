@@ -42,6 +42,8 @@ class ImpactTests(unittest.TestCase):
             ("scripts/build-rust.sh", ci.plan(["rust"])),
             (".github/workflows/packages.yml", ci.plan(["tools"])),
             ("scripts/install.sh", ci.plan(["tools"])),
+            ("scripts/generate-icons.swift", ci.plan(["tools"])),
+            ("Design/Icons/usb.svg", ci.plan(["tools"])),
             ("Sources/Core/CLAUDE.md", ci.plan(["guides"])),
             ("rust/AGENTS.md", ci.plan(["guides"])),
             ("scripts/check-agents-md.sh", ci.plan(["guides"])),

@@ -12,6 +12,7 @@ TOOL_FILES = {
     "scripts/bench-ab.py", "scripts/benchmark-cli-e2e.py",
     "scripts/test_bench_ab.py", "scripts/test_benchmark_cli_e2e.py",
     "scripts/test_ci_listener_smoke.py",
+    "scripts/generate-icons.swift", "scripts/test_icons.py",
     "scripts/verification/perf/perf-result.schema.json",
 }
 # How Trail is packaged and published. packages.yml rehearses it: the tests of the product read none of it.
@@ -108,7 +109,7 @@ def select(paths, graph=None):
                 jobs.add("repository")
         elif path in ("scripts/xcstrings.py", "scripts/test_xcstrings.py"):
             jobs.update(("catalogs", "tools"))
-        elif path in TOOL_FILES or path in PACKAGING or path.startswith(".claude/skills/localize-ui-text/scripts/lochness/"):
+        elif path in TOOL_FILES or path in PACKAGING or path.startswith(("Design/Icons/", ".claude/skills/localize-ui-text/scripts/lochness/")):
             jobs.add("tools")
         elif path == "scripts/ci-listener-smoke.sh":
             jobs.update(("tools", "rust"))
