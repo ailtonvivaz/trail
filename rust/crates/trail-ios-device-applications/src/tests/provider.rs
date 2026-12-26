@@ -309,13 +309,12 @@ async fn terminate_refuses_an_app_not_under_test_and_an_app_not_running_is_alrea
 
 #[tokio::test]
 async fn uninstall_needs_the_app_under_test_and_a_confirmation_and_confirms_by_listing() {
-    let kept = harness(script(&["com.example.app"], Vec::new()));
-    // The fake lists the same apps after the uninstall: the device did not remove it.
+    let kept = harness(Script { keeps_uninstalled: true, ..script(&["com.example.app"], Vec::new()) });
     let error = kept.provider.uninstall_application("com.example.app").await.unwrap_err();
     assert_eq!(error.code, TrailErrorCode::ActionOutcomeUnknown);
     assert_eq!(*kept.notes.confirmed.lock().unwrap(), [ConfirmableEffect::APPLICATION_UNINSTALL]);
 
-    let removed = harness(script(&[], Vec::new()));
+    let removed = harness(script(&["com.example.app"], Vec::new()));
     removed.provider.uninstall_application("com.example.app").await.unwrap();
 
     let uninstall = Call::Uninstall("com.example.app".into());
@@ -328,6 +327,15 @@ async fn uninstall_needs_the_app_under_test_and_a_confirmation_and_confirms_by_l
     let error = unconfirmed.provider.uninstall_application("com.example.app").await.unwrap_err();
     assert_eq!(error.code, TrailErrorCode::ConfirmationRequired);
     assert!(!unconfirmed.fake.calls().contains(&uninstall));
+}
+
+#[tokio::test]
+async fn uninstalling_an_app_that_is_not_there_says_so_before_asking_the_person() {
+    let absent = harness(script(&["com.other"], Vec::new()));
+    let error = absent.provider.uninstall_application("com.example.app").await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::ApplicationNotInstalled);
+    assert!(absent.notes.confirmed.lock().unwrap().is_empty());
+    assert!(!absent.fake.calls().contains(&Call::Uninstall("com.example.app".into())));
 }
 
 #[tokio::test]

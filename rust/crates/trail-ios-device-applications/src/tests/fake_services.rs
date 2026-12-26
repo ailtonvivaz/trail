@@ -33,6 +33,8 @@ pub(crate) enum Call {
 #[derive(Clone)]
 pub(crate) struct Script {
     pub(crate) apps: Vec<IosDeviceInstalledApp>,
+    /// An uninstall is accepted and the app stays in the list.
+    pub(crate) keeps_uninstalled: bool,
     pub(crate) processes: Vec<IosDeviceProcess>,
     pub(crate) foreground_processes: Vec<IosDeviceForegroundProcess>,
     /// `None` = the app is not installed: refused.
@@ -46,6 +48,7 @@ impl Default for Script {
     fn default() -> Self {
         Self {
             apps: Vec::new(),
+            keeps_uninstalled: false,
             processes: Vec::new(),
             foreground_processes: Vec::new(),
             details: None,
@@ -147,7 +150,9 @@ impl IosDeviceServices for FakeServices {
     }
 
     async fn uninstall_app(&self, bundle_identifier: &str) -> Result<(), IosDeviceServiceFailure> {
-        self.record(Call::Uninstall(bundle_identifier.into()))?;
+        if !self.record(Call::Uninstall(bundle_identifier.into()))?.keeps_uninstalled {
+            self.update(|script| script.apps.retain(|app| app.bundle_identifier != bundle_identifier));
+        }
         Ok(())
     }
 

@@ -222,7 +222,7 @@ impl<R: ReadWrite> CoreDeviceServiceClient<R> {
                 // see why a feature invocation was rejected.
                 warn!("XPC response did not have an output: {res:?}");
                 return match res.get("CoreDevice.error") {
-                    Some(e) => Err(CoreDeviceError::DeviceError(format!("{e:?}")).into()),
+                    Some(e) => Err(CoreDeviceError::refusal(e).into()),
                     None => Err(CoreDeviceError::MissingField("CoreDevice.output").into()),
                 };
             }
@@ -258,14 +258,14 @@ fn parse_stream_response(response: plist::Value) -> Result<StreamingResponse, Id
         Some(_) => return Err(CoreDeviceError::MalformedField("sideChannelStatus").into()),
         None => {
             return match response.get("CoreDevice.error") {
-                Some(error) => Err(CoreDeviceError::DeviceError(format!("{error:?}")).into()),
+                Some(error) => Err(CoreDeviceError::refusal(error).into()),
                 None => Err(CoreDeviceError::MissingField("sideChannelStatus").into()),
             };
         }
     };
 
     if let Some(error) = status.remove("receivedError") {
-        return Err(CoreDeviceError::DeviceError(format!("{error:?}")).into());
+        return Err(CoreDeviceError::refusal(&error).into());
     }
     if status.contains_key("finishStreaming") {
         return Ok(StreamingResponse::Finished);

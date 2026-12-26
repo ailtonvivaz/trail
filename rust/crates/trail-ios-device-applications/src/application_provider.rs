@@ -288,6 +288,9 @@ impl IosDeviceApplicationProvider {
     /// Confirmation and app-under-test rules.
     pub async fn uninstall_application(&self, application_id: &str) -> TrailResult<()> {
         self.require_under_test(application_id, "uninstall").await?;
+        if self.bundle_path(application_id).await?.is_none() {
+            return Err(not_installed(application_id));
+        }
         self.confirm(
             ConfirmableEffect::APPLICATION_UNINSTALL,
             application_id,
