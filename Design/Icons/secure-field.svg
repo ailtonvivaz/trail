@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="screen" data-level="3" data-color="gray" fill="#8e8e93" fill-rule="evenodd" fill-opacity=".28" d="M4.2 4.6L15.8 4.6C17.456 4.6 18.8 5.944 18.8 7.6L18.8 12.4C18.8 14.056 17.456 15.4 15.8 15.4L4.2 15.4C2.544 15.4 1.2 14.056 1.2 12.4L1.2 7.6C1.2 5.944 2.544 4.6 4.2 4.6Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M4.2 4.6L15.8 4.6C17.456 4.6 18.8 5.944 18.8 7.6L18.8 12.4C18.8 14.056 17.456 15.4 15.8 15.4L4.2 15.4C2.544 15.4 1.2 14.056 1.2 12.4L1.2 7.6C1.2 5.944 2.544 4.6 4.2 4.6Z"/>
+    <path data-role="solid" data-level="1" data-color="label" fill="#1d1d1f" fill-rule="evenodd" d="M6.95 10C6.95 10.635 6.435 11.15 5.8 11.15C5.165 11.15 4.65 10.635 4.65 10C4.65 9.365 5.165 8.85 5.8 8.85C6.435 8.85 6.95 9.365 6.95 10Z"/>
+    <path data-role="solid" data-level="1" data-color="label" fill="#1d1d1f" fill-rule="evenodd" d="M11.15 10C11.15 10.635 10.635 11.15 10 11.15C9.365 11.15 8.85 10.635 8.85 10C8.85 9.365 9.365 8.85 10 8.85C10.635 8.85 11.15 9.365 11.15 10Z"/>
+    <path data-role="solid" data-level="1" data-color="label" fill="#1d1d1f" fill-rule="evenodd" d="M15.35 10C15.35 10.635 14.835 11.15 14.2 11.15C13.565 11.15 13.05 10.635 13.05 10C13.05 9.365 13.565 8.85 14.2 8.85C14.835 8.85 15.35 9.365 15.35 10Z"/>
+  </g>
+</svg>
