@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use trail_android::command::{SharedCommandRunner, SubprocessRunner};
-use trail_android::emulator::EmulatorInstanceResolver;
+use trail_android::emulator::{EmulatorInstanceResolver, SilentEmulators};
 use trail_android::tooling::{
     HostEnvironment, HostToolOverrides, HostToolResolution, HostToolResolutionError, HostToolResolver,
     LocalHostToolFileSystem,
@@ -101,7 +101,9 @@ impl AndroidEmulatorPlatform {
             camera_registry,
             fingerprint_pacer: AndroidFingerprintPacer::default(),
             configuration,
-            instance_resolver: adb.as_ref().map(|adb| EmulatorInstanceResolver::new(adb, command_runner.clone())),
+            instance_resolver: adb.as_ref().map(|adb| {
+                EmulatorInstanceResolver::new(adb, command_runner.clone()).with_silent(SilentEmulators::process())
+            }),
             network: adb.as_ref().map(|adb| {
                 let timeout = AndroidToolsPolicy::default().command_timeout;
                 Arc::new(AndroidNetworkCoordinator::new(adb, command_runner.clone(), timeout))

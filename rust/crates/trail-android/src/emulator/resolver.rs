@@ -12,6 +12,7 @@ use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode};
 use super::discovery::{
     AdbDeviceRecord, BootCompletion, boot_completion, parse_adb_devices, parse_avd_name, parse_boot_identity,
 };
+use super::silent::SilentEmulators;
 use crate::command::{AndroidCommand, CommandRunner};
 use crate::running_instance::AndroidRunningInstance;
 
@@ -23,6 +24,7 @@ pub struct EmulatorInstanceResolver<R> {
     adb_path: PathBuf,
     runner: R,
     command_timeout: Duration,
+    silent: SilentEmulators,
 }
 
 fn avd_name_of(device_id: &DeviceId) -> Result<&str, TrailError> {
@@ -55,11 +57,22 @@ fn transport_unavailable(message: &str, source: &str, serial: Option<&str>) -> T
 
 impl<R: CommandRunner> EmulatorInstanceResolver<R> {
     pub fn new(adb_path: impl Into<PathBuf>, runner: R) -> Self {
-        Self { adb_path: adb_path.into(), runner, command_timeout: DEFAULT_COMMAND_TIMEOUT }
+        Self {
+            adb_path: adb_path.into(),
+            runner,
+            command_timeout: DEFAULT_COMMAND_TIMEOUT,
+            silent: SilentEmulators::default(),
+        }
     }
 
     pub fn with_command_timeout(mut self, timeout: Duration) -> Self {
         self.command_timeout = timeout;
+        self
+    }
+
+    /// Shares the Emulators known to be silent: they are named without asking them.
+    pub fn with_silent(mut self, silent: SilentEmulators) -> Self {
+        self.silent = silent;
         self
     }
 
@@ -195,7 +208,9 @@ impl<R: CommandRunner> EmulatorInstanceResolver<R> {
     }
 
     async fn avd_name_output(&self, serial: &str) -> Result<String, TrailError> {
-        self.execute(&["-s", serial, "emu", "avd", "name"], "adb emu avd name", Some(serial)).await
+        let arguments = ["-s", serial, "emu", "avd", "name"];
+        let asked = self.execute(&arguments, "adb emu avd name", Some(serial));
+        self.silent.ask(serial, asked).await.unwrap_or_else(Ok)
     }
 
     async fn execute(&self, arguments: &[&str], source: &str, serial: Option<&str>) -> Result<String, TrailError> {

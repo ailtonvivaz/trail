@@ -10,6 +10,7 @@ use trail_android::emulator::discovery::*;
 use trail_android::emulator::endpoint::*;
 use trail_android::emulator::profiles::*;
 use trail_android::emulator::resolver::*;
+use trail_android::emulator::silent::SilentEmulators;
 use trail_android::tooling::*;
 use trail_base::{DeviceEnvironment, DeviceId, DeviceNamespace, DevicePlatform, TrailError, TrailErrorCode};
 use trail_device::{DeviceDescriptor, DeviceObservedState, SessionReadiness};
@@ -297,6 +298,81 @@ async fn a_failed_per_device_probe_remains_diagnostic_without_hiding_healthy_dev
     assert_eq!(broken.observed_state, DeviceObservedState::Transitioning);
     assert_eq!(broken.session_readiness, SessionReadiness::Failed);
     assert_eq!(code(broken), Some("android_boot_readiness_unavailable"));
+}
+
+/// Two running Emulators, where the one at `emulator-5554` never answers.
+struct OneNeverAnswers {
+    script: Script,
+    asked: tokio::sync::Notify,
+}
+
+impl OneNeverAnswers {
+    fn new() -> Self {
+        let script = Script::new(&[
+            ("emulator -list-avds", Some("Pixel_Saving\nPixel_Ready\n")),
+            ("adb devices -l", Some("List of devices attached\nemulator-5554 device\nemulator-5556 device\n")),
+            ("adb -s emulator-5556 emu avd name", Some("Pixel_Ready\nOK\n")),
+            ("adb -s emulator-5556 shell getprop sys.boot_completed", Some("1\n")),
+            ("adb -s emulator-5556 shell cat /proc/sys/kernel/random/boot_id", Some(BOOT_ID_UPPER)),
+        ]);
+        Self { script, asked: tokio::sync::Notify::new() }
+    }
+}
+
+impl CommandRunner for &OneNeverAnswers {
+    async fn run(&self, command: AndroidCommand, timeout: Duration) -> Result<CommandResult, CommandError> {
+        if command.arguments.iter().any(|argument| argument == "emulator-5554") {
+            self.asked.notify_one();
+            return std::future::pending().await;
+        }
+        self.script.run(command, timeout).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_emulator_that_cannot_answer_does_not_hold_the_others() {
+    for silent_before_the_question in [true, false] {
+        let runner = OneNeverAnswers::new();
+        let silent = SilentEmulators::default();
+        let tools = HostToolResolution { adb: tool(HostTool::Adb), emulator: tool(HostTool::Emulator) };
+        let discovery = EmulatorDiscovery::new(tools, &runner, "/nonexistent/avd".into())
+            .with_installed_check(|_, _| true)
+            .with_silent(silent.clone());
+        let silencing = async {
+            if !silent_before_the_question {
+                runner.asked.notified().await;
+            }
+            silent.silence("emulator-5554", "Pixel_Saving")
+        };
+
+        let listed = async { tokio::join!(biased; silencing, discovery.discover(7)) };
+        let (_silent, devices) = tokio::time::timeout(Duration::from_secs(60), listed).await.unwrap();
+
+        let devices = devices.unwrap();
+        let states: Vec<_> =
+            devices.iter().map(|device| (device.name.as_str(), device.observed_state, code(device))).collect();
+        assert_eq!(
+            states,
+            [
+                ("Pixel_Ready", DeviceObservedState::Started, None),
+                ("Pixel_Saving", DeviceObservedState::Transitioning, None),
+            ]
+        );
+        let resolver = EmulatorInstanceResolver::new("adb", &runner).with_silent(silent.clone());
+        let ready = DeviceId::new(DeviceNamespace::AndroidEmulator, "Pixel_Ready").unwrap();
+        let resolved = tokio::time::timeout(Duration::from_secs(60), resolver.resolve(&ready, None)).await.unwrap();
+        assert_eq!(resolved.unwrap().serial, "emulator-5556");
+    }
+}
+
+#[tokio::test]
+async fn an_emulator_answers_again_once_it_is_no_longer_silent() {
+    let silent = SilentEmulators::default();
+    let silence = silent.silence("emulator-5554", "Pixel");
+    assert_eq!(silent.ask("emulator-5554", async { 1 }).await, Err("Pixel".to_owned()));
+    assert_eq!(silent.ask("emulator-5556", async { 1 }).await, Ok(1));
+    drop(silence);
+    assert_eq!(silent.ask("emulator-5554", async { 1 }).await, Ok(1));
 }
 
 #[tokio::test]

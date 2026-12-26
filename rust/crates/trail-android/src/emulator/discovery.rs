@@ -16,6 +16,7 @@ use trail_device::{
 
 use super::avd;
 use super::profiles::DeviceProfileCatalog;
+use super::silent::SilentEmulators;
 use crate::command::{AndroidCommand, CommandRunner};
 use crate::tooling::HostToolResolution;
 
@@ -126,6 +127,7 @@ pub struct EmulatorDiscovery<R> {
     process_alive: AvdPredicate,
     is_installed: AvdPredicate,
     profiles: Arc<DeviceProfileCatalog>,
+    silent: SilentEmulators,
 }
 
 struct Observation {
@@ -186,6 +188,7 @@ impl<R: CommandRunner> EmulatorDiscovery<R> {
             process_alive: Box::new(avd::is_running),
             is_installed: Box::new(avd::is_installed),
             profiles: Arc::default(),
+            silent: SilentEmulators::default(),
         }
     }
 
@@ -198,6 +201,12 @@ impl<R: CommandRunner> EmulatorDiscovery<R> {
     /// Replaces the check for an AVD's folder.
     pub fn with_installed_check(mut self, check: impl Fn(&str, &Path) -> bool + Send + Sync + 'static) -> Self {
         self.is_installed = Box::new(check);
+        self
+    }
+
+    /// Shares the Emulators known to be silent: they are in transition, and nothing waits for them.
+    pub fn with_silent(mut self, silent: SilentEmulators) -> Self {
+        self.silent = silent;
         self
     }
 
@@ -225,47 +234,18 @@ impl<R: CommandRunner> EmulatorDiscovery<R> {
         let mut uncorrelated = Vec::new();
         for device in parse_adb_devices(&adb_output)? {
             let serial = device.serial.as_str();
-            let name_result = self.probe(&["-s", serial, "emu", "avd", "name"]).await;
-            let Some(avd_name) = name_result.as_ref().ok().and_then(|output| parse_avd_name(output)) else {
-                let diagnostic = probe_diagnostic(
-                    "android_avd_name_unavailable",
-                    "The Android Emulator instance could not be correlated to an AVD.",
-                    "adb emu avd name",
-                    serial,
-                    &name_result,
-                );
-                uncorrelated.push(self.descriptor(serial, serial.to_owned(), State::unavailable(diagnostic), now)?);
-                continue;
+            let (avd_name, descriptor) = match self.silent.ask(serial, self.observe(&device, now)).await {
+                Ok(observed) => observed?,
+                Err(avd_name) => {
+                    let state = State::new(DeviceObservedState::Transitioning, SessionReadiness::Probing);
+                    let descriptor = self.descriptor(&avd_name, self.display_name(&avd_name), state, now)?;
+                    (Some(avd_name), descriptor)
+                }
             };
-
-            let descriptor = if device.has_conflicting_states() {
-                let diagnostic = diagnostic(
-                    "android_adb_state_conflict",
-                    "ADB reported conflicting states for the same Android Emulator.",
-                    &[("serial", serial), ("states", &device.states.join(","))],
-                );
-                self.descriptor(&avd_name, self.display_name(&avd_name), State::unavailable(diagnostic), now)?
-            } else if device.sole_state() != Some("device") {
-                // `offline` while the emulator process runs is a boot or a reboot in progress
-                // (adb sees the transport before adbd answers): transitioning, not unavailable.
-                let booting =
-                    device.sole_state() == Some("offline") && (self.process_alive)(&avd_name, &self.avd_directory);
-                let diagnostic = diagnostic(
-                    "android_adb_device_unavailable",
-                    "The Android Emulator is visible to ADB but unavailable.",
-                    &[("serial", serial), ("state", device.sole_state().unwrap_or("unknown"))],
-                );
-                let state = if booting {
-                    State::new(DeviceObservedState::Transitioning, SessionReadiness::Probing).diagnosed(diagnostic)
-                } else {
-                    State::unavailable(diagnostic)
-                };
-                self.descriptor(&avd_name, avd_name.clone(), state, now)?
-            } else {
-                let state = self.probe_started(serial).await;
-                self.descriptor(&avd_name, self.display_name(&avd_name), state, now)?
-            };
-            correlated.push(Observation { avd_name, serial: device.serial, descriptor });
+            match avd_name {
+                Some(avd_name) => correlated.push(Observation { avd_name, serial: device.serial, descriptor }),
+                None => uncorrelated.push(descriptor),
+            }
         }
 
         let mut devices = self.merge(correlated, &installed, now)?;
@@ -275,6 +255,51 @@ impl<R: CommandRunner> EmulatorDiscovery<R> {
             self.name_models(&mut devices).await;
         }
         Ok(devices)
+    }
+
+    /// The AVD one running Emulator says it is, `None` when it does not, and its state.
+    async fn observe(&self, device: &AdbDeviceRecord, now: u64) -> TrailResult<(Option<String>, DeviceDescriptor)> {
+        let serial = device.serial.as_str();
+        let name_result = self.probe(&["-s", serial, "emu", "avd", "name"]).await;
+        let Some(avd_name) = name_result.as_ref().ok().and_then(|output| parse_avd_name(output)) else {
+            let diagnostic = probe_diagnostic(
+                "android_avd_name_unavailable",
+                "The Android Emulator instance could not be correlated to an AVD.",
+                "adb emu avd name",
+                serial,
+                &name_result,
+            );
+            return Ok((None, self.descriptor(serial, serial.to_owned(), State::unavailable(diagnostic), now)?));
+        };
+
+        let descriptor = if device.has_conflicting_states() {
+            let diagnostic = diagnostic(
+                "android_adb_state_conflict",
+                "ADB reported conflicting states for the same Android Emulator.",
+                &[("serial", serial), ("states", &device.states.join(","))],
+            );
+            self.descriptor(&avd_name, self.display_name(&avd_name), State::unavailable(diagnostic), now)?
+        } else if device.sole_state() != Some("device") {
+            // `offline` while the emulator process runs is a boot or a reboot in progress
+            // (adb sees the transport before adbd answers): transitioning, not unavailable.
+            let booting =
+                device.sole_state() == Some("offline") && (self.process_alive)(&avd_name, &self.avd_directory);
+            let diagnostic = diagnostic(
+                "android_adb_device_unavailable",
+                "The Android Emulator is visible to ADB but unavailable.",
+                &[("serial", serial), ("state", device.sole_state().unwrap_or("unknown"))],
+            );
+            let state = if booting {
+                State::new(DeviceObservedState::Transitioning, SessionReadiness::Probing).diagnosed(diagnostic)
+            } else {
+                State::unavailable(diagnostic)
+            };
+            self.descriptor(&avd_name, avd_name.clone(), state, now)?
+        } else {
+            let state = self.probe_started(serial).await;
+            self.descriptor(&avd_name, self.display_name(&avd_name), state, now)?
+        };
+        Ok((Some(avd_name), descriptor))
     }
 
     /// The AVD's hardware profile named as the SDK (or the user's own profile) names it.
