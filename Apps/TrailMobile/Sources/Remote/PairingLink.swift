@@ -2,7 +2,7 @@ import Foundation
 import TrailClient
 import TrailRemotePairing
 
-/// What the Mac's pairing QR carries:
+/// What the computer's pairing QR carries:
 /// `https://gettrail.dev/pair#v=1&id&fp&h&p&s&k&n` (`RemoteAccessService.pairingURL` on the daemon;
 /// every field in the fragment, so the secret never reaches a server) or the older
 /// `trail://pair?v=1&…` (`TrailPairingLinkFormat`).
@@ -10,7 +10,7 @@ struct PairingLink: Equatable, Sendable {
     let daemonID: String
     /// SHA-256 of the daemon's authority certificate: the TLS pin.
     let fingerprint: String
-    /// The Mac's local network addresses, in the order the Mac lists them.
+    /// The computer's local network addresses, in the order advertised.
     let hosts: [String]
     let port: Int
     let sessionID: String
@@ -40,7 +40,7 @@ struct PairingLink: Equatable, Sendable {
         self.port = port
         self.sessionID = sessionID
         self.secret = secret
-        macName = String((value("n") ?? "Mac").prefix(64))
+        macName = String((value("n") ?? String(localized: "presence.kind.desktop")).prefix(64))
     }
 
     /// Only addresses on the local network: a link must never point the app at the internet. An

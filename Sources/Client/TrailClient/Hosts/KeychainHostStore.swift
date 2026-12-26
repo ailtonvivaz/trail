@@ -72,7 +72,7 @@ public struct KeychainHostStore: HostStore {
     /// the label; the old ones are removed by value, never by label.
     public func storeCertificate(_ der: Data, daemonID: String) throws {
         guard let certificate = SecCertificateCreateWithData(nil, der as CFData) else {
-            throw HostStoreError(step: "the Mac's certificate is not DER", status: nil)
+            throw HostStoreError(step: "the computer's certificate is not DER", status: nil)
         }
         var previous: CFTypeRef?
         var listing = Self.certificateQuery(daemonID: daemonID)

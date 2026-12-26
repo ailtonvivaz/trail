@@ -101,7 +101,7 @@ public actor HostDirectory {
         guard let existing = try store.records().first(where: { $0.daemonID == daemonID }),
               existing.fingerprint != fingerprint.lowercased()
         else { return }
-        Self.logger.debug("Pairing refused: the Mac's authority changed.", ["host": .id(daemonID)])
+        Self.logger.debug("Pairing refused: the computer's authority changed.", ["host": .id(daemonID)])
         throw HostDirectoryError.authorityChanged(daemonID: daemonID)
     }
 

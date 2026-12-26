@@ -76,7 +76,7 @@ struct RemoteDeviceService: DeviceServicing {
 
 /// The controllers' services while the Mac has no client to ask: nothing is read or changed.
 struct UnconnectedDeviceService: DeviceServicing {
-    private static let unavailable = TrailClientError(code: .capabilityUnavailable, message: "No connection to the Mac.")
+    private static let unavailable = TrailClientError(code: .capabilityUnavailable, message: "No connection to the computer.")
 
     func observeScenarioRun(
         deviceID _: String

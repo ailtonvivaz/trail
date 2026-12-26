@@ -86,7 +86,7 @@ public enum TrailRemotePairingDecision {
                 try await Task.sleep(for: pollInterval)
             case .allowed:
                 guard let certificate = outcome.certificateDER, let clientID = outcome.clientID else {
-                    throw TrailClientError(code: .protocolMismatch, message: "The Mac allowed without a certificate.")
+                    throw TrailClientError(code: .protocolMismatch, message: "The computer approved pairing without returning a certificate.")
                 }
                 allowed = Allowed(certificateDER: certificate, clientID: clientID)
             case .refused:

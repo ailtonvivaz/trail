@@ -1,7 +1,7 @@
 name: TrailMobile
 
-# Trail on iPhone and iPad: a client of the Trail running on a Mac.
-# Live against the paired Mac's daemon; DEBUG keeps sample States for the layouts.
+# Trail Mobile connects to the paired computer's daemon.
+# DEBUG keeps sample States for the layouts.
 
 options:
   bundleIdPrefix: app.vivaz.trail
@@ -77,14 +77,14 @@ targets:
           - zh-Hans
         LSApplicationCategoryType: public.app-category.developer-tools
         # Export compliance: only exempt encryption — TLS from the system (Security/URLSession)
-        # and CryptoKit signatures that authenticate the pairing with the Mac.
+        # and CryptoKit signatures that authenticate the pairing with the computer.
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
-        # Reaching the Mac's Trail on the local network (and finding it by Bonjour, F2).
-        NSLocalNetworkUsageDescription: Trail connects to Trail on your Mac to mirror and control its devices.
+        # Permission messages are localized in Resources/InfoPlist.xcstrings.
+        NSLocalNetworkUsageDescription: Trail Mobile connects to Trail Desktop on your local network to mirror and control devices on your computer.
         NSBonjourServices:
           - _trail._tcp
-        NSCameraUsageDescription: Trail reads the pairing code Trail on your Mac shows.
+        NSCameraUsageDescription: Trail Mobile uses the camera to scan the pairing code in Trail Desktop.
         # The older pairing QR (trail://pair?…); the current one is the universal link https://gettrail.dev/pair#…
         CFBundleURLTypes:
           - CFBundleURLName: app.vivaz.Trail.pairing

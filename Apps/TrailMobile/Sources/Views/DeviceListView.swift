@@ -267,7 +267,7 @@ struct NoMacView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("host.none.title", systemImage: "macbook.and.iphone")
+            Label("host.none.title", systemImage: "desktopcomputer")
         } description: {
             Text("host.none.detail")
         } actions: {

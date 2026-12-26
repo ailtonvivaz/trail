@@ -376,19 +376,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Can’t Reach the Mac"
+            "value": "Can’t Reach the Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sem conexão com o Mac"
+            "value": "Sem conexão com o computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法连接Mac"
+            "value": "无法连接电脑"
           }
         }
       }
@@ -468,19 +468,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confirm on the Mac"
+            "value": "Confirm on Your Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confirme no Mac"
+            "value": "Confirme no computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在Mac上确认"
+            "value": "在电脑上确认"
           }
         }
       }
@@ -491,19 +491,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The code may have expired. Show a new one in Trail on the Mac and scan again."
+            "value": "The code may have expired. Show a new code in Trail Desktop and scan it again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O código pode ter expirado. Mostre um novo no Trail do Mac e escaneie novamente."
+            "value": "O código pode ter expirado. Mostre um novo código no Trail Desktop e escaneie novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "代码可能已过期。请在Mac上的Trail中显示新代码，然后重新扫描。"
+            "value": "代码可能已过期。请在Trail Desktop中显示新代码，然后重新扫描。"
           }
         }
       }
@@ -537,19 +537,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Macs Nearby"
+            "value": "Nearby Computers"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Macs por Perto"
+            "value": "Computadores por perto"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "附近的Mac"
+            "value": "附近的电脑"
           }
         }
       }
@@ -560,19 +560,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Don’t have Trail on your Mac?"
+            "value": "Need Trail Desktop?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não tem o Trail no Mac?"
+            "value": "Precisa do Trail Desktop?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac上还没有Trail？"
+            "value": "需要Trail Desktop吗？"
           }
         }
       }
@@ -583,19 +583,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Send the download link to your Mac"
+            "value": "Send the download link to your computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Envie o link de download para o seu Mac"
+            "value": "Envie o link de download para o seu computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将下载链接发送到你的Mac"
+            "value": "将下载链接发送到你的电脑"
           }
         }
       }
@@ -629,19 +629,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connect to a Mac"
+            "value": "Connect to a Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conectar a um Mac"
+            "value": "Conectar a um computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接Mac"
+            "value": "连接电脑"
           }
         }
       }
@@ -652,19 +652,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Forget This Mac"
+            "value": "Forget This Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esquecer Este Mac"
+            "value": "Esquecer este computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "忽略这台Mac"
+            "value": "忽略这台电脑"
           }
         }
       }
@@ -675,19 +675,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You’ll need to pair again to use this Mac."
+            "value": "You’ll need to pair again to use this computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Você vai precisar emparelhar novamente para usar este Mac."
+            "value": "Você vai precisar emparelhar novamente para usar este computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你需要重新配对才能使用这台Mac。"
+            "value": "你需要重新配对才能使用这台电脑。"
           }
         }
       }
@@ -1204,19 +1204,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Allow on the Mac only if it shows this same code."
+            "value": "Allow the request on your computer only if the codes match."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permita no Mac só se ele mostrar este mesmo código."
+            "value": "Autorize o pedido no computador só se os códigos forem iguais."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅当Mac显示相同的代码时才允许。"
+            "value": "仅当两个代码一致时才在电脑上允许此请求。"
           }
         }
       }
@@ -1319,19 +1319,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This Mac isn’t connected. Try again once it is."
+            "value": "This computer isn’t connected. Try again when it reconnects."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este Mac não está conectado. Tente novamente quando estiver."
+            "value": "Este computador está desconectado. Tente novamente quando ele se reconectar."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台Mac未连接。连接后再试一次。"
+            "value": "这台电脑未连接。请在重新连接后再试。"
           }
         }
       }
@@ -1549,19 +1549,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Macs"
+            "value": "Computers"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Macs"
+            "value": "Computadores"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac"
+            "value": "电脑"
           }
         }
       }
@@ -1572,19 +1572,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connect Another Mac"
+            "value": "Connect to Another Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conectar Outro Mac"
+            "value": "Conectar a outro computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接另一台Mac"
+            "value": "连接另一台电脑"
           }
         }
       }
@@ -1917,19 +1917,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail on the Mac didn’t answer. Check that it’s open and remote access is on."
+            "value": "Trail Desktop didn’t respond. Check that it’s open and remote access is on."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Trail do Mac não respondeu. Confira se está aberto e com o acesso remoto ativado."
+            "value": "O Trail Desktop não respondeu. Confira se está aberto e com o acesso remoto ativado."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac上的Trail没有响应。请检查它是否已打开，以及远程访问是否已打开。"
+            "value": "Trail Desktop没有响应。请检查它是否已打开并已启用远程访问。"
           }
         }
       }
@@ -1940,19 +1940,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Mac isn’t on this network. Check that it’s awake and on the same Wi-Fi network."
+            "value": "This computer isn’t on the network. Check that it’s awake and connected to the same Wi-Fi network."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Mac não está nesta rede. Confira se ele está acordado e na mesma rede Wi-Fi."
+            "value": "Este computador não está na rede. Confira se está fora do repouso e conectado à mesma rede Wi-Fi."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac不在此网络上。请检查它是否已唤醒并连接到同一Wi-Fi网络。"
+            "value": "这台电脑不在此网络上。请检查它是否已唤醒并连接到同一Wi-Fi网络。"
           }
         }
       }
@@ -1986,19 +1986,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update Trail on the Mac and this app, then try again."
+            "value": "Update Trail Desktop and Trail Mobile, then try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualize o Trail no Mac e este app, depois tente novamente."
+            "value": "Atualize o Trail Desktop e o Trail Mobile e tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请更新Mac上的Trail和此App，然后重试。"
+            "value": "请更新Trail Desktop和Trail Mobile，然后重试。"
           }
         }
       }
@@ -2009,19 +2009,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Mac Forgot This %@"
+            "value": "The Computer Forgot This %@"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Mac esqueceu este %@"
+            "value": "O computador esqueceu este %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac已忽略这台%@"
+            "value": "电脑已忽略这台%@"
           }
         }
       }
@@ -2055,19 +2055,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "None of your Macs answered. Check that they’re awake, on this network, and running Trail."
+            "value": "None of your computers responded. Check that they’re awake, on this network, and running Trail Desktop."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhum dos seus Macs respondeu. Confira se estão acordados, nesta rede e com o Trail aberto."
+            "value": "Nenhum dos seus computadores respondeu. Confira se estão fora do repouso, nesta rede e com o Trail Desktop aberto."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的Mac均无响应。请检查它们是否已唤醒、在此网络上并正在运行Trail。"
+            "value": "你的电脑均无响应。请检查它们是否已唤醒、连接到此网络并正在运行Trail Desktop。"
           }
         }
       }
@@ -2101,19 +2101,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You opened a pairing link. Continue only if you copied it from Trail on this Mac."
+            "value": "Continue only if you copied this pairing link from Trail Desktop on that computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Você abriu um link de emparelhamento. Continue só se você o copiou do Trail neste Mac."
+            "value": "Continue só se você copiou este link de emparelhamento do Trail Desktop nesse computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你打开了一个配对链接。仅当它是从这台Mac上的Trail拷贝的时才继续。"
+            "value": "仅当此配对链接是你从那台电脑上的Trail Desktop拷贝的，才可继续。"
           }
         }
       }
@@ -2147,19 +2147,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Contacting the Mac…"
+            "value": "Contacting the computer…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entrando em Contato com o Mac…"
+            "value": "Entrando em contato com o computador…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在联系Mac…"
+            "value": "正在联系电脑…"
           }
         }
       }
@@ -2170,19 +2170,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Waiting for the Mac…"
+            "value": "Waiting for the computer…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esperando o Mac…"
+            "value": "Aguardando o computador…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在等待Mac…"
+            "value": "正在等待电脑…"
           }
         }
       }
@@ -2222,7 +2222,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os dispositivos desse Mac já estão na lista."
+            "value": "Os dispositivos já estão na lista."
           }
         },
         "zh-Hans": {
@@ -2262,19 +2262,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connect Your Mac"
+            "value": "Connect to Your Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conecte seu Mac"
+            "value": "Conecte seu computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接你的Mac"
+            "value": "连接你的电脑"
           }
         }
       }
@@ -2285,19 +2285,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connect Another Mac"
+            "value": "Connect to Another Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conecte outro Mac"
+            "value": "Conecte outro computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接另一台Mac"
+            "value": "连接另一台电脑"
           }
         }
       }
@@ -2308,19 +2308,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use the simulators, emulators, and devices on your Mac from here: see the screen, touch, and type."
+            "value": "View and control your computer’s simulators, emulators, and connected devices from here."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use daqui os simuladores, emuladores e dispositivos do seu Mac: veja a tela, toque e digite."
+            "value": "Veja e controle daqui os simuladores, emuladores e dispositivos conectados ao seu computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在这里使用Mac上的模拟器和设备：查看屏幕、触摸和输入。"
+            "value": "在这里查看和控制电脑上的模拟器以及连接到电脑的设备。"
           }
         }
       }
@@ -2331,19 +2331,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Looking for Macs on this network…"
+            "value": "Looking for computers on this network…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Procurando Macs nesta rede…"
+            "value": "Procurando computadores nesta rede…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在此网络上查找Mac…"
+            "value": "正在此网络上查找电脑…"
           }
         }
       }
@@ -2354,19 +2354,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Trail on this Mac to pair"
+            "value": "Open Trail Desktop or scan the QR code"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra o Trail neste Mac para emparelhar"
+            "value": "Abra o Trail Desktop ou escaneie o QR Code"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在这台Mac上打开Trail以配对"
+            "value": "打开Trail Desktop或扫描二维码"
           }
         }
       }
@@ -2377,19 +2377,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Trail on the Mac."
+            "value": "Open Trail Desktop on your computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra o Trail no Mac."
+            "value": "Abra o Trail Desktop no computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在Mac上打开Trail。"
+            "value": "在电脑上打开Trail Desktop。"
           }
         }
       }
@@ -2469,19 +2469,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on Local Network to connect to your Mac."
+            "value": "Turn on Local Network to connect to your computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ative a Rede Local para se conectar ao seu Mac."
+            "value": "Ative a Rede Local para se conectar ao computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开“本地网络”以连接你的Mac。"
+            "value": "打开“本地网络”以连接你的电脑。"
           }
         }
       }
@@ -2584,19 +2584,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Trail on the Mac"
+            "value": "Open Trail Desktop"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra o Trail no Mac"
+            "value": "Abra o Trail Desktop"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在Mac上打开Trail"
+            "value": "打开Trail Desktop"
           }
         }
       }
@@ -2607,19 +2607,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail must be open on the Mac to approve this %@. Open it and try again."
+            "value": "To approve this %@, open Trail Desktop on your computer and try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Trail precisa estar aberto no Mac para aprovar este %@. Abra-o e tente novamente."
+            "value": "Para autorizar este %@, abra o Trail Desktop no computador e tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac上的Trail必须处于打开状态才能批准这台%@。请打开Trail，然后重试。"
+            "value": "要批准这台%@，请在电脑上打开Trail Desktop，然后重试。"
           }
         }
       }
@@ -2630,19 +2630,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Mac Is Busy"
+            "value": "Computer Busy"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Mac está ocupado"
+            "value": "Computador ocupado"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac正忙"
+            "value": "电脑正忙"
           }
         }
       }
@@ -2653,19 +2653,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Another iPhone or iPad is pairing with this Mac. Wait a moment and try again."
+            "value": "Another device is pairing with this computer. Wait a moment and try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Outro iPhone ou iPad está emparelhando com este Mac. Espere um instante e tente novamente."
+            "value": "Outro dispositivo está emparelhando com este computador. Aguarde um instante e tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "另一台iPhone或iPad正在与这台Mac配对。请稍候再试。"
+            "value": "另一台设备正在与这台电脑配对。请稍候再试。"
           }
         }
       }
@@ -2699,19 +2699,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wait a few minutes, or scan the QR code on the Mac."
+            "value": "Wait a few minutes or scan the QR code on your computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Espere alguns minutos ou escaneie o QR code no Mac."
+            "value": "Aguarde alguns minutos ou escaneie o QR Code no computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请等待几分钟，或扫描Mac上的二维码。"
+            "value": "请等待几分钟，或扫描电脑上的二维码。"
           }
         }
       }
@@ -2745,19 +2745,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Resume it in Trail on the Mac, or scan its QR code."
+            "value": "Resume nearby requests in Trail Desktop or scan the QR code on your computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retome no Trail do Mac ou escaneie o QR code dele."
+            "value": "Retome os pedidos de dispositivos próximos no Trail Desktop ou escaneie o QR Code no computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请在Mac上的Trail中恢复，或扫描它的二维码。"
+            "value": "请在Trail Desktop中恢复接收附近设备的请求，或扫描电脑上的二维码。"
           }
         }
       }
@@ -2791,19 +2791,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "On the Mac, turn on remote access in Trail’s Settings › Remote Access."
+            "value": "In Trail Desktop, go to Settings › Remote Access and turn on remote access."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Mac, ative o acesso remoto em Ajustes › Acesso remoto do Trail."
+            "value": "No Trail Desktop, ative o acesso remoto em Ajustes › Acesso remoto."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在Mac上，前往Trail的“设置” › “远程访问”，打开远程访问。"
+            "value": "在Trail Desktop中，前往“设置” › “远程访问”，打开远程访问。"
           }
         }
       }
@@ -2837,19 +2837,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Mac didn’t allow this %@."
+            "value": "The computer didn’t allow this %@."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Mac não permitiu este %@."
+            "value": "O computador não autorizou este %@."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac未允许这台%@。"
+            "value": "电脑未允许这台%@。"
           }
         }
       }
@@ -2883,19 +2883,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No one confirmed it on the Mac in time. Try again."
+            "value": "No one approved the request on the computer in time. Try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ninguém confirmou no Mac a tempo. Tente novamente."
+            "value": "Ninguém autorizou o pedido no computador a tempo. Tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有人及时在Mac上确认。请重试。"
+            "value": "没有人及时在电脑上批准此请求。请重试。"
           }
         }
       }
@@ -2906,19 +2906,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn’t Verify This Mac"
+            "value": "Couldn’t Verify This Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível verificar este Mac"
+            "value": "Não foi possível verificar este computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法验证这台Mac"
+            "value": "无法验证这台电脑"
           }
         }
       }
@@ -2929,19 +2929,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Another device on this network may be posing as this Mac. Try again, or pair with its QR code."
+            "value": "Another device on this network may be posing as your computer. Try again or scan the QR code in Trail Desktop."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Outro dispositivo nesta rede pode estar se passando por este Mac. Tente novamente ou emparelhe pelo QR code."
+            "value": "Outro dispositivo nesta rede pode estar se passando pelo seu computador. Tente novamente ou escaneie o QR Code no Trail Desktop."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此网络上的另一台设备可能在冒充这台Mac。请重试，或通过它的二维码配对。"
+            "value": "此网络上的另一台设备可能在冒充你的电脑。请重试或扫描Trail Desktop中的二维码。"
           }
         }
       }
@@ -3067,19 +3067,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The codes did not match, so nothing was saved. Someone else on this network may be posing as the Mac."
+            "value": "The codes didn’t match, so nothing was saved. Someone on this network may be posing as your computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os códigos não eram iguais, então nada foi salvo. Outra pessoa nesta rede pode estar se passando pelo Mac."
+            "value": "Os códigos eram diferentes e nada foi salvo. Alguém nesta rede pode estar se passando pelo seu computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "代码不一致，因此未保存任何内容。此网络上的其他人可能在冒充这台Mac。"
+            "value": "代码不一致，因此未保存任何内容。此网络上可能有人在冒充你的电脑。"
           }
         }
       }
@@ -4101,19 +4101,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trust this Mac on the device"
+            "value": "Trust this computer on the device"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confie neste Mac no dispositivo"
+            "value": "Confie neste computador no dispositivo"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在设备上信任这台Mac"
+            "value": "在设备上信任这台电脑"
           }
         }
       }
@@ -5406,19 +5406,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Can’t find your Mac?"
+            "value": "Can’t find your computer?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não achou seu Mac?"
+            "value": "Não encontrou seu computador?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "找不到你的Mac？"
+            "value": "找不到你的电脑？"
           }
         }
       }
@@ -5429,19 +5429,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "On the Mac, turn on remote access in Trail’s Settings › Remote Access."
+            "value": "In Trail Desktop, go to Settings › Remote Access and turn on remote access."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Mac, ative o acesso remoto em Ajustes › Acesso remoto do Trail."
+            "value": "No Trail Desktop, ative o acesso remoto em Ajustes › Acesso remoto."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在Mac上，前往Trail的“设置” › “远程访问”，打开远程访问。"
+            "value": "在Trail Desktop中，前往“设置” › “远程访问”，打开远程访问。"
           }
         }
       }
@@ -5567,19 +5567,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac"
+            "value": "Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac"
+            "value": "Computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac"
+            "value": "电脑"
           }
         }
       }
@@ -5590,19 +5590,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All Macs"
+            "value": "All Computers"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todos os Macs"
+            "value": "Todos os computadores"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "所有Mac"
+            "value": "所有电脑"
           }
         }
       }
@@ -5682,19 +5682,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Create a simulator or emulator on your Mac, or connect a device."
+            "value": "Create a simulator or emulator on your computer, or connect a device to it."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crie um simulador ou emulador no Mac ou conecte um dispositivo."
+            "value": "Crie um simulador ou emulador no computador ou conecte um dispositivo a ele."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在Mac上创建模拟器，或连接设备。"
+            "value": "在电脑上创建模拟器，或将设备连接到电脑。"
           }
         }
       }
@@ -6073,19 +6073,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The device wasn’t found. Keep its pairing screen open, on the same Wi-Fi network as this Mac."
+            "value": "The device wasn’t found. Keep its pairing screen open and connect it to the same Wi-Fi network as your computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O dispositivo não foi encontrado. Mantenha a tela de pareamento aberta, na mesma rede Wi-Fi deste Mac."
+            "value": "O dispositivo não foi encontrado. Mantenha a tela de pareamento aberta e conecte o dispositivo à mesma rede Wi-Fi do computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未找到设备。请保持其配对屏幕打开，并与这台Mac连接同一Wi-Fi网络。"
+            "value": "未找到设备。请保持设备的配对屏幕打开，并将设备连接到与电脑相同的Wi-Fi网络。"
           }
         }
       }
@@ -6234,19 +6234,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Make sure the device and this Mac are on the same Wi-Fi network."
+            "value": "Make sure the device and your computer are on the same Wi-Fi network."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confira se o dispositivo e este Mac estão na mesma rede Wi-Fi."
+            "value": "Confira se o dispositivo e o computador estão na mesma rede Wi-Fi."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请确保设备和这台Mac连接同一Wi-Fi网络。"
+            "value": "请确保设备和电脑连接到同一Wi-Fi网络。"
           }
         }
       }
@@ -6257,19 +6257,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Mac Connected"
+            "value": "No Computer Connected"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhum Mac Conectado"
+            "value": "Nenhum computador conectado"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未连接Mac"
+            "value": "未连接电脑"
           }
         }
       }
@@ -6280,19 +6280,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connect a Mac to use its devices from here."
+            "value": "Connect to a computer to use its devices from here."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conecte um Mac para usar os dispositivos dele daqui."
+            "value": "Conecte-se a um computador para usar os dispositivos dele daqui."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接一台Mac，即可在这里使用它的设备。"
+            "value": "连接一台电脑，即可在这里使用它的设备。"
           }
         }
       }
@@ -6303,19 +6303,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connect a Mac"
+            "value": "Connect to a Computer"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conectar um Mac"
+            "value": "Conectar a um computador"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接Mac"
+            "value": "连接电脑"
           }
         }
       }
@@ -7039,19 +7039,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The other Trail on this Mac didn’t answer. Quit it, then take the device over again."
+            "value": "The other copy of Trail on this computer didn’t respond. Quit it, then take over the device again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O outro Trail neste Mac não respondeu. Feche-o e assuma o dispositivo novamente."
+            "value": "A outra cópia do Trail neste computador não respondeu. Feche-a e assuma o dispositivo novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台Mac上的另一个Trail没有响应。请退出它，然后重新接管设备。"
+            "value": "这台电脑上的另一个Trail没有响应。请退出它，然后重新接管设备。"
           }
         }
       }
@@ -7062,19 +7062,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Another Trail on this Mac is using this device."
+            "value": "Another copy of Trail on this computer is using this device."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Outro Trail neste Mac está usando este dispositivo."
+            "value": "Outra cópia do Trail neste computador está usando este dispositivo."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台Mac上的另一个Trail正在使用此设备。"
+            "value": "这台电脑上的另一个Trail正在使用此设备。"
           }
         }
       }
@@ -11829,19 +11829,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The export may still be running. Check the capture-exports folder on the Mac running Trail before exporting again."
+            "value": "The export may still be running. Check the capture-exports folder on the computer running Trail before exporting again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A exportação ainda pode estar em andamento. Antes de exportar de novo, confira a pasta capture-exports no Mac que executa o Trail."
+            "value": "A exportação ainda pode estar em andamento. Antes de exportar de novo, confira a pasta capture-exports no computador que executa o Trail."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导出可能仍在进行。再次导出前，请检查运行 Trail 的 Mac 上的 capture-exports 文件夹。"
+            "value": "导出可能仍在进行。再次导出前，请检查运行Trail的电脑上的capture-exports文件夹。"
           }
         }
       }
@@ -11898,19 +11898,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mute this device on the Mac. Videos are recorded as usual."
+            "value": "Mute this device on the computer. Videos are recorded as usual."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Silenciar este dispositivo no Mac. A gravação de vídeos não muda."
+            "value": "Silenciar este dispositivo no computador. A gravação de vídeos não muda."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Mac 上将此设备静音。视频录制不受影响。"
+            "value": "在电脑上将此设备静音。视频录制不受影响。"
           }
         }
       }
@@ -11921,19 +11921,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muted on this Mac. Click to unmute."
+            "value": "Muted on the computer. Tap to unmute."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sem som neste Mac. Clique para reativar o som."
+            "value": "Sem som no computador. Toque para reativar o som."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已在此 Mac 上静音。点按以取消静音。"
+            "value": "已在电脑上静音。轻点以取消静音。"
           }
         }
       }

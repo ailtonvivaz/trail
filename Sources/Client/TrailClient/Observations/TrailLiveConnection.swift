@@ -319,7 +319,7 @@ actor TrailLiveConnection {
             guard try await renegotiate(endpoint) else { return (error, true) }
             return (TrailClientError(
                 code: .daemonUnavailable,
-                message: "The Mac changed its Trail version; reconnecting.",
+                message: "The computer's Trail version changed. Reconnecting.",
                 retryable: true
             ), false)
         } catch {
