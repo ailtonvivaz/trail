@@ -313,7 +313,21 @@ impl AndroidApplicationProvider {
         }
         .await;
         match outcome {
-            Ok(()) => Ok(application_id),
+            Ok(()) => {
+                // A cold boot after an unresponsive Emulator stops has only the guest disk.
+                // Flush package writes before the caller can launch the newly installed app.
+                if self.device_id.as_ref().is_some_and(|id| id.namespace() == DeviceNamespace::AndroidEmulator) {
+                    let sync = vec!["shell".to_owned(), "sync".to_owned()];
+                    if let Err(error) = self
+                        .successful_adb(sync, "install-sync", Duration::from_secs(5), COMMAND_OUTPUT_LIMIT_BYTES)
+                        .await
+                    {
+                        // The package manager already confirmed the install. Do not invite a retry.
+                        LOG.debug("android_emulator_install_sync_failed", &[("error", LogValue::error(&error))]);
+                    }
+                }
+                Ok(application_id)
+            }
             // The package named in the APK is the one the remediation is about.
             Err(error) => Err(match application_id {
                 Some(id) if error.details.iter().any(|detail| detail.key == "adbCode") => {

@@ -421,15 +421,46 @@ async fn a_failed_inventory_probe_does_not_return_a_partial_application_list() {
 async fn installs_a_regular_local_apk_with_replace_semantics_and_the_longer_deadline() {
     let apk = artifact("apk", false);
     let arguments = install("0", &apk.path);
-    let executor = Executor::new([ok(arguments.clone(), "Performing Streamed Install\nSuccess\n")]);
+    let sync = adb(&["shell", "sync"]);
+    let executor =
+        Executor::new([ok(arguments.clone(), "Performing Streamed Install\nSuccess\n"), ok(sync.clone(), "")]);
 
     provider(&executor).install_application(&apk.path).await.unwrap();
 
+    assert_eq!(executor.arguments(), [arguments.clone(), sync]);
     let (command, timeout) = executor.invocations().remove(0);
     assert_eq!(command.executable, Path::new(ADB_PATH));
     assert_eq!(command.arguments, arguments);
     assert_eq!(command.output_limit_bytes, COMMAND_OUTPUT_LIMIT);
     assert_eq!(timeout, INSTALL_TIMEOUT);
+}
+
+#[tokio::test]
+async fn an_emulator_sync_failure_preserves_the_install_receipt_without_retrying() {
+    let directory = tempfile::tempdir().unwrap();
+    let apk = write_apk(directory.path(), "com.example.app", true);
+    let arguments = install("0", &apk);
+    let sync = adb(&["shell", "sync"]);
+    let executor = Executor::new([ok(arguments.clone(), "Success\n"), failed(sync.clone(), "", "device offline")]);
+
+    let package = provider(&executor).install_application(&apk).await.unwrap();
+
+    assert_eq!(package.as_deref(), Some("com.example.app"));
+    assert_eq!(executor.arguments(), [arguments, sync]);
+    assert!(executor.invocations()[1].1 < COMMAND_TIMEOUT);
+}
+
+#[tokio::test]
+async fn a_physical_install_leaves_writeback_to_android() {
+    let apk = artifact("apk", false);
+    let arguments = install("0", &apk.path);
+    let executor = Executor::new([ok(arguments.clone(), "Success\n")]);
+    let device_id = DeviceId::new(DeviceNamespace::AndroidDevice, "TESTSERIAL01").unwrap();
+    let phone = AndroidApplicationProvider::new(ADB_PATH, SERIAL, Some(device_id), executor.clone());
+
+    phone.install_application(&apk.path).await.unwrap();
+
+    assert_eq!(executor.arguments(), [arguments]);
 }
 
 #[tokio::test]
@@ -439,6 +470,7 @@ async fn a_secondary_current_user_is_named_in_the_package_and_activity_commands_
     let executor = Executor::with_user(
         [
             ok(install_arguments.clone(), "Success\n"),
+            ok(adb(&["shell", "sync"]), ""),
             ok(adb(&["shell", "am", "force-stop", "--user", "150", SAMPLE]), ""),
             ok(adb(&["shell", "pm", "path", "--user", "150", SAMPLE]), INSTALLED_PACKAGE_PATH),
         ],
@@ -740,7 +772,10 @@ async fn install_failures_carry_the_package_managers_code_a_reason_and_a_remedia
 async fn install_resolves_the_package_id_from_the_apk_so_a_launch_can_follow() {
     let directory = tempfile::tempdir().unwrap();
     let apk = write_apk(directory.path(), "com.example.fromapk", true);
-    let executor = Executor::new([ok(install("0", &apk), "Performing Streamed Install\nSuccess\n")]);
+    let executor = Executor::new([
+        ok(install("0", &apk), "Performing Streamed Install\nSuccess\n"),
+        ok(adb(&["shell", "sync"]), ""),
+    ]);
 
     let application_id = provider(&executor).install_application(&apk).await.unwrap();
 
@@ -935,15 +970,18 @@ async fn an_incremental_install_that_ends_with_its_time_is_confirmed() {
     // What adb prints for an APK with its `.idsig` beside it.
     let apk = artifact("apk", false);
     let arguments = install("0", &apk.path);
-    let executor = Executor::new([ok_with_stderr(
-        arguments.clone(),
-        "Serving...\nPerforming Incremental Install\nSuccess\nInstall command complete in 746 ms\n",
-        "All files should be loaded. Notifying the device.\n",
-    )]);
+    let executor = Executor::new([
+        ok_with_stderr(
+            arguments.clone(),
+            "Serving...\nPerforming Incremental Install\nSuccess\nInstall command complete in 746 ms\n",
+            "All files should be loaded. Notifying the device.\n",
+        ),
+        ok(adb(&["shell", "sync"]), ""),
+    ]);
 
     provider(&executor).install_application(&apk.path).await.unwrap();
 
-    assert_eq!(executor.arguments(), [arguments]);
+    assert_eq!(executor.arguments(), [arguments, adb(&["shell", "sync"])]);
 }
 
 #[tokio::test]
@@ -958,6 +996,7 @@ async fn install_reports_a_failure_even_when_adb_exits_well_and_prints_more_afte
         let error = failure(provider(&executor).install_application(&apk.path).await);
 
         assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable, "{stdout}");
+        assert_eq!(executor.arguments(), [install("0", &apk.path)]);
     }
 }
 
