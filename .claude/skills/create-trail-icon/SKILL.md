@@ -59,7 +59,7 @@ Keep candidates in a folder outside the repo. For a new idea make two or three t
 - **It is not one of ours turned around.** Say how it differs from its closest neighbor at 16 pt, or pick another idea.
 - **It fills the grid:** 18.35 tall or 19.2 wide. `python3 .claude/skills/create-trail-icon/scripts/fill_grid.py a.svg` does it without
   changing the stroke; join icons that share a body with `+`. The grid wins over Apple's size: larger than
-  Apple's symbol is fine. When ours comes out smaller, `data-size` (`1.2`) enlarges it on Apple platforms only, up to Apple's width and height.
+  Apple's symbol is fine. When ours comes out smaller, `data-size` (`1.2`) enlarges it with the same stroke, up to Apple's width and height. Never enlarge it in the app: that thickens the stroke.
 
 Read wrong before, so avoid: a dot or square inside a lens ("stop"), a plus-shaped pad ("medical"), a box between `<` and `>`
 ("code"), an arrow into a box ("log in"), a dashed outline ("disabled"), a pointer over a screen ("inspect"), a bubble with an
