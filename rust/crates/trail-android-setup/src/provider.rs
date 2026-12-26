@@ -15,6 +15,7 @@ use trail_device::{
     PlatformSetupRunFailure, PlatformSetupRunInput, PlatformSetupStatus, PlatformSetupStepKind,
 };
 use trail_logging::{Area, LogValue, Logger};
+use trail_setup_download::file_size;
 
 use crate::avd_writer::{AndroidAVDSpec, AndroidAVDWriteError, AndroidAVDWriter, AndroidSkinFetcher, default_avd_home};
 use crate::detector::{
@@ -23,9 +24,7 @@ use crate::detector::{
 };
 use crate::device_models::{AndroidDeviceModel, AndroidDeviceModels};
 use crate::disk::system_free_disk_bytes;
-use crate::downloader::{
-    AndroidPackageDownloadError, AndroidPackageDownloader, PackageDownload, ReqwestTransport, file_size,
-};
+use crate::downloader::{AndroidPackageDownloadError, AndroidPackageDownloader, PackageDownload, ReqwestTransport};
 use crate::files;
 use crate::host_adb::{AndroidLooseAdbHealth, host_adb_presence, host_adb_watch_folders};
 use crate::installer::{AndroidPackageInstallError, AndroidPackageInstaller, sanitize};
@@ -308,7 +307,7 @@ impl AndroidPlatformSetupProvider {
         let download = PackageDownload {
             url: archive.url.clone(),
             expected_size: archive.size_bytes,
-            expected_sha1: archive.sha1.clone(),
+            expected_sha1: Some(archive.sha1.clone()),
             partial_path: temp.join(format!("{stem}.zip.part")),
             destination_path: temp.join(format!("{stem}.zip")),
         };

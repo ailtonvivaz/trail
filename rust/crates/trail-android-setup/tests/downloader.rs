@@ -86,7 +86,7 @@ impl Fixture {
         PackageDownload {
             url: Url::parse("https://dl.google.com/android/repository/platform-tools_r1-macosx.zip").unwrap(),
             expected_size: self.data.len() as i64,
-            expected_sha1: sha1_hex(&self.data),
+            expected_sha1: Some(sha1_hex(&self.data)),
             partial_path: self.partial.clone(),
             destination_path: self.destination.clone(),
         }
@@ -181,7 +181,7 @@ async fn a_416_to_a_range_request_deletes_the_partial_and_restarts_from_zero() {
 async fn a_sha1_mismatch_is_an_integrity_failure_and_deletes_the_partial() {
     let fixture = Fixture::new();
     let transport = FakeTransport::new(&fixture.data, &[Behavior::default()]);
-    let request = PackageDownload { expected_sha1: "0".repeat(40), ..fixture.request() };
+    let request = PackageDownload { expected_sha1: Some("0".repeat(40)), ..fixture.request() };
     let error = fixture.run(&transport, request).await.unwrap_err();
     assert_eq!(error.failure_class_name(), "integrity");
     assert_eq!(fixture.partial_size(), None);

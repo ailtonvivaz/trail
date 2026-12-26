@@ -15,6 +15,7 @@ trail-base.workspace = true
 trail-device = { path = "../trail-device" }
 trail-host.workspace = true
 trail-logging.workspace = true
+trail-setup-download.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 serde.workspace = true
@@ -27,7 +28,6 @@ flate2 = "1"
 httpdate = "1"
 quick-xml = "0.38"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "stream", "macos-system-configuration"] }
-sha1 = "0.10"
 sysinfo = { version = "0.38", default-features = false, features = ["disk"] }
 tar = { version = "0.4", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
@@ -35,4 +35,5 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 [dev-dependencies]
 trail-test-features.workspace = true
 tempfile.workspace = true
+sha1 = "0.10"
 trail-base = { workspace = true, features = ["testing"] }

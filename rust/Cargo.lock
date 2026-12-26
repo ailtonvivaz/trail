@@ -4599,6 +4599,7 @@ dependencies = [
  "trail-device",
  "trail-host",
  "trail-logging",
+ "trail-setup-download",
  "trail-test-features",
  "uuid",
  "zip",
@@ -6180,6 +6181,20 @@ dependencies = [
  "trail-test-features",
  "unicode-normalization",
  "uuid",
+]
+
+[[package]]
+name = "trail-setup-download"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "reqwest",
+ "sha1",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "trail-logging",
 ]
 
 [[package]]
