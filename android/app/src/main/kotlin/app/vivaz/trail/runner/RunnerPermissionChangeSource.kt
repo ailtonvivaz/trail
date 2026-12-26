@@ -1,6 +1,5 @@
 package app.vivaz.trail.runner
 
-import android.app.UiAutomation
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
@@ -20,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class RunnerPermissionChangeSource(
   private val context: Context,
-  private val automation: UiAutomation,
+  private val permissions: RunnerShellPermissions,
 ) {
   private var listener: Any? = null
   /** The listener runs on the main thread, where no socket may be written: the push goes out on
@@ -63,7 +62,7 @@ internal class RunnerPermissionChangeSource(
       }
       null
     }
-    withObservePermission {
+    permissions.withObserver {
       PackageManager::class.java
         .getMethod("addOnPermissionsChangeListener", listenerType)
         .invoke(packageManager, proxy)
@@ -80,7 +79,7 @@ internal class RunnerPermissionChangeSource(
     listener = null
     try {
       val listenerType = Class.forName("android.content.pm.PackageManager\$OnPermissionsChangedListener")
-      withObservePermission {
+      permissions.withObserver {
         PackageManager::class.java
           .getMethod("removeOnPermissionsChangeListener", listenerType)
           .invoke(context.packageManager, registered)
@@ -92,18 +91,8 @@ internal class RunnerPermissionChangeSource(
     }
   }
 
-  private fun withObservePermission(block: () -> Unit) {
-    automation.adoptShellPermissionIdentity(OBSERVE_GRANT_REVOKE_PERMISSIONS)
-    try {
-      block()
-    } finally {
-      automation.dropShellPermissionIdentity()
-    }
-  }
-
   companion object {
     private const val LOG_TAG = "TrailRunnerPermissions"
     private const val THROTTLE_MILLISECONDS = 100L
-    private const val OBSERVE_GRANT_REVOKE_PERMISSIONS = "android.permission.OBSERVE_GRANT_REVOKE_PERMISSIONS"
   }
 }
