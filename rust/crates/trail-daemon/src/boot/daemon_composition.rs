@@ -37,7 +37,7 @@ use trail_device::{
 };
 use trail_host::paths::{
     TrailPaths, adb_server_record_file, current_executable, device_owners_directory, shared_ios_device_list_file,
-    user_home,
+    system_volume, user_home,
 };
 use trail_ios::{IosProvider, IosProviderConfiguration};
 use trail_logging::{Area, LogValue, Logger};
@@ -309,8 +309,8 @@ impl DaemonComposition {
         }
         application.platform_setup_network = Some(Arc::new(SystemNetworkMonitor));
         application.platform_setup_disk_space = Arc::new(|| {
-            let volume = Path::new("/");
-            system_free_disk_bytes(volume)
+            let volume = system_volume();
+            system_free_disk_bytes(&volume)
                 .map(|free_bytes| HostDiskSpace { free_bytes, volume: volume.display().to_string() })
         });
         application.stream_clock = clock.clone();

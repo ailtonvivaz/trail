@@ -255,9 +255,29 @@ pub fn user_home() -> Option<PathBuf> {
     std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
+/// The root of the volume the system runs from. On Windows it names the drive: a bare `/` there is
+/// the drive this process happens to be in.
+pub fn system_volume() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let drive = std::env::var("SystemDrive").ok().filter(|drive| !drive.is_empty());
+        PathBuf::from(format!("{}\\", drive.as_deref().unwrap_or("C:")))
+    }
+    #[cfg(not(windows))]
+    PathBuf::from("/")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_system_volume_is_an_absolute_root_whatever_the_current_folder() {
+        let volume = system_volume();
+        assert!(volume.is_absolute(), "{}", volume.display());
+        assert_eq!(volume.parent(), None);
+        assert!(volume.exists());
+    }
 
     /// `path` as this host makes it absolute: a Windows path starts at a drive.
     fn absolute(path: &str) -> PathBuf {
