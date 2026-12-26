@@ -27,7 +27,7 @@ static LOG: Logger = Logger::new(Area::Ios, "device.doctor");
 const USB_SERVICE_MISSING: &str = "Apple's USB service is not installed; without it this computer sees no iPhone. Install Apple Devices from the Microsoft Store, or iTunes with its Apple Mobile Device Support, which a silent install leaves out.";
 const USB_SERVICE_STOPPED: &str = "Apple Mobile Device Service is stopped; without it this computer sees no iPhone. Start it in the Services app, or restart the computer.";
 const USB_SERVICE_SILENT: &str = "Apple Mobile Device Service is running but did not answer; without it this computer sees no iPhone. Restart it in the Services app, then unplug the iPhone and plug it in again.";
-const USB_DRIVER_MISSING: &str = "An iPhone or iPad is plugged in, but Windows is not using Apple's driver for it, so Trail cannot see it. Install Apple Devices from the Microsoft Store, or iTunes, then unplug it and plug it in again.";
+const USB_DRIVER_MISSING: &str = "An iPhone or iPad is plugged in, but Windows is not using Apple's driver for it, so Trail cannot see it. Windows Update brings that driver: let it finish, or look in its optional updates, then unplug the device and plug it in again.";
 const DEVICE_UNTRUSTED: &str =
     "The device does not trust this computer yet. Unlock it, plug it in with a cable and tap Trust.";
 
@@ -180,11 +180,9 @@ impl IosDeviceReadinessChecks {
             None => None,
         };
         let usbmuxd = self.usbmuxd_check(support.and_then(|support| support.service)).await?;
-        let service_missing = usbmuxd.status == ReadinessCheckStatus::Blocked
-            && support.is_some_and(|support| support.service == Some(IosUsbService::Missing));
         let mut checks = vec![usbmuxd];
-        // What installs the service brings the driver too: one thing to do, said once.
-        if support.is_some_and(|support| support.device_without_driver) && !service_missing {
+        // Said beside the service: Windows Update brings the driver, Apple's installer the service.
+        if support.is_some_and(|support| support.device_without_driver) {
             checks.push(ReadinessCheck::new(
                 Self::USB_DRIVER_CODE,
                 ReadinessCheckStatus::Attention,

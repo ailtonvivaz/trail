@@ -350,8 +350,8 @@ async fn on_windows_each_missing_part_says_its_own_fix() {
         (true, Some(Running), false, &[]),
         (true, Some(Running), true, &["apple_usb_driver_missing"]),
         (false, Some(Missing), false, &["apple_usb_service_missing"]),
-        // One install brings both.
-        (false, Some(Missing), true, &["apple_usb_service_missing"]),
+        // They come from different places.
+        (false, Some(Missing), true, &["apple_usb_service_missing", "apple_usb_driver_missing"]),
         (false, Some(Stopped), false, &["apple_usb_service_stopped"]),
         (false, Some(Stopped), true, &["apple_usb_service_stopped", "apple_usb_driver_missing"]),
         (false, Some(Running), false, &["usbmuxd_unavailable"]),

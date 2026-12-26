@@ -31,7 +31,7 @@ impl IosWindowsUsbSupport {
     }
 }
 
-/// Windows gives an iPhone its own driver for cameras until Apple's is installed.
+/// Windows gives an iPhone its own driver for cameras until Windows Update brings Apple's.
 fn lacks_driver(device: &UsbDevice) -> bool {
     device.vendor == APPLE
         && MOBILE_DEVICES.contains(&device.product)
