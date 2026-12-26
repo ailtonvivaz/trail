@@ -501,6 +501,15 @@ func symbol(_ drawing: Drawing) -> String {
         default: "system\(color.capitalized)Color"
         }
     }
+    // Nothing may stick out around a part in front: its cut has to cover all of it, at every weight.
+    for (weight, parts) in masters(1) {
+        for (cut, part) in zip(parts, parts.dropFirst()) where cut.role == .cut && cut.part == nil && part.role == .line && part.guides.isEmpty {
+            let left = cgPath(part.area).normalized(using: .winding).subtracting(cgPath(cut.area).normalized(using: .winding)).boundingBoxOfPath
+            guard left.isNull || min(left.width, left.height) < 0.05 else {
+                fail("\(drawing.name): at \(weight.name), a part sticks out of the cut under it, which leaves a sliver of what is behind")
+            }
+        }
+    }
     var styles = "", signatures: Set<String> = []
     let layers = masters(1)[0].1, name = "trail.\(drawing.name)"
     for (i, part) in layers.enumerated() {
