@@ -892,6 +892,14 @@ async fn open_url_delegates_an_action_view_intent_with_structured_argv() {
 
 #[tokio::test]
 async fn a_url_with_shell_syntax_reaches_the_device_shell_as_one_quoted_word() {
+    let shell = if cfg!(windows) {
+        // Git for Windows ships a POSIX shell outside the default Windows search path.
+        let git = std::process::Command::new("git").args(["var", "GIT_SHELL_PATH"]).output().unwrap();
+        assert!(git.status.success(), "Git for Windows could not locate its shell");
+        PathBuf::from(String::from_utf8(git.stdout).unwrap().trim())
+    } else {
+        PathBuf::from("/bin/sh")
+    };
     for url in [
         "sample://p?a=1&b=2",
         "sample://p?x=1;reboot",
@@ -909,8 +917,8 @@ async fn a_url_with_shell_syntax_reaches_the_device_shell_as_one_quoted_word() {
         let word = executor.arguments().remove(0).pop().unwrap();
         assert_eq!(word, AndroidShell::quote(url));
         // A POSIX shell reads exactly this word back, whatever it holds.
-        let output =
-            std::process::Command::new("/bin/sh").arg("-c").arg(format!("printf '%s' {word}")).output().unwrap();
+        let output = std::process::Command::new(&shell).arg("-c").arg(format!("printf '%s' {word}")).output().unwrap();
+        assert!(output.status.success());
         assert_eq!(String::from_utf8(output.stdout).unwrap(), url);
     }
 }
