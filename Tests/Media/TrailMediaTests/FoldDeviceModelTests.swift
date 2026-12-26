@@ -5,6 +5,38 @@ import Testing
 /// Which 3D model a device is drawn on, and how its pictures turn onto that model's panels.
 @Suite("Fold device model")
 struct FoldDeviceModelTests {
+    @Test("One Android display records both screens at stream resolution, including a return to the inner panel")
+    func foldVideoSharedDisplay() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let events = """
+        {"t":0,"kind":"geometry","geometry":{"display":{"panelCount":2,"posture":"unfolded","nativePixelSize":{"width":2076,"height":2152}}}}
+        {"t":1,"kind":"geometry","geometry":{"display":{"panelCount":2,"posture":"folded","nativePixelSize":{"width":1080,"height":2424}}}}
+        """
+        try events.write(to: file, atomically: true, encoding: .utf8)
+        let timeline = VideoTimeline.read(file)
+        try FileManager.default.removeItem(at: file)
+        let segments: [VideoSource.Segment] = [
+            .init(file: "3.mp4", panel: "panel-0", startMilliseconds: 200, width: 1600, height: 1542),
+            .init(file: "1.mp4", panel: "panel-0", startMilliseconds: 0, width: 1542, height: 1600),
+            .init(file: "2.mp4", panel: "panel-0", startMilliseconds: 100, width: 712, height: 1600),
+            .init(file: "other.mp4", panel: "panel-0", startMilliseconds: 300, width: 900, height: 1600),
+        ]
+        #expect(timeline.segments(segments, on: .inner).map(\.file) == ["1.mp4", "3.mp4"])
+        #expect(timeline.segments(segments, on: .cover).map(\.file) == ["2.mp4"])
+    }
+
+    @Test("Native and rotated Duo pictures stay on their own panels")
+    func foldVideoNativePanels() {
+        var timeline = VideoTimeline.still(panel: .inner, contentRotation: 1, holding: "portrait", hingeAngle: 180)
+        timeline.nativeSizes = [.inner: (2007, 2853), .cover: (1398, 2034)]
+        let segments: [VideoSource.Segment] = [
+            .init(file: "inner.mp4", panel: "panel-3", startMilliseconds: 0, width: 2853, height: 2007),
+            .init(file: "cover.mp4", panel: "panel-1", startMilliseconds: 100, width: 1398, height: 2034),
+        ]
+        #expect(timeline.segments(segments, on: .inner) == [segments[0]])
+        #expect(timeline.segments(segments, on: .cover) == [segments[1]])
+    }
+
     @Test("The hardware model picks the 3D model; any other device has none (2D, never an approximation)")
     func hardwareModelMapping() {
         #expect(FoldDeviceModel(hardwareModel: "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo") == .iPhoneDuo)

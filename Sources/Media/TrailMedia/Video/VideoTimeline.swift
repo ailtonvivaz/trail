@@ -61,8 +61,17 @@ public struct VideoTimeline: Sendable {
     public var lits: [Lit] = []
     public var hinges: [Hinge] = []
     public var views: [View] = []
-    /// Each recorded panel (`panel-N`) and the fold panel it is, told by its buffer's shape.
-    public var panels: [String: FoldPanel] = [:]
+    var nativeSizes: [FoldPanel: (width: Int, height: Int)] = [:]
+
+    /// Android switches both screens through one logical display. Match each segment by
+    /// its shape, including a scaled or quarter-turned picture, just as the mirror does.
+    func segments(_ segments: [VideoSource.Segment], on panel: FoldPanel) -> [VideoSource.Segment] {
+        guard let size = nativeSizes[panel] else { return [] }
+        return segments.filter { segment in
+            FoldPresentation.frame(width: segment.width, height: segment.height, pictures: size.width, size.height)
+                || FoldPresentation.frame(width: segment.height, height: segment.width, pictures: size.width, size.height)
+        }.sorted { $0.startMilliseconds < $1.startMilliseconds }
+    }
 
     public static func read(_ url: URL) -> VideoTimeline {
         let text: String
@@ -75,7 +84,6 @@ public struct VideoTimeline: Sendable {
         var lits: [Lit] = []
         var hinges: [Hinge] = []
         var views: [View] = []
-        var segments: [(panel: String, width: Int, height: Int)] = []
         var nativeSizes: [FoldPanel: (width: Int, height: Int)] = [:]
         let decoder = JSONDecoder()
         var holds: [Hold] = []
@@ -114,10 +122,6 @@ public struct VideoTimeline: Sendable {
                 }
             case "fold":
                 if let degrees = event.hingeAngleDegrees { hinges.append(Hinge(t: event.t, degrees: degrees)) }
-            case "segment":
-                if let panel = event.panel, let size = event.pixelSize {
-                    segments.append((panel, size.width, size.height))
-                }
             case "action":
                 guard let action = event.action else { continue }
                 actions.append(Action(
@@ -131,18 +135,11 @@ public struct VideoTimeline: Sendable {
                 continue
             }
         }
-        var panels: [String: FoldPanel] = [:]
-        for segment in segments {
-            panels[segment.panel] = nativeSizes.first { _, size in
-                (size.width == segment.width && size.height == segment.height)
-                    || (size.width == segment.height && size.height == segment.width)
-            }?.key
-        }
         var timeline = VideoTimeline(holds: holds, uprights: uprights, actions: actions, foldable: foldable)
         timeline.lits = lits
         timeline.hinges = hinges
         timeline.views = views.sorted { $0.t < $1.t }
-        timeline.panels = panels
+        timeline.nativeSizes = nativeSizes
         return timeline
     }
 
@@ -271,7 +268,5 @@ public struct VideoTimeline: Sendable {
         let hingeAngleDegrees: Double?
         let rotation: [Double]?
         let foldTurnShare: Double?
-        let panel: String?
-        let pixelSize: Geometry.Display.Size?
     }
 }

@@ -56,6 +56,14 @@ public enum FoldVideoExporter {
             alpha: 1
         )
 
+        var cursors: [(panel: FoldPanel, cursor: PanelCursor)] = []
+        for panel in [FoldPanel.inner, .cover] {
+            let segments = timeline.segments(video.segments, on: panel)
+            guard !segments.isEmpty else { continue }
+            cursors.append((panel, try await PanelCursor(folder: folder, segments: segments)))
+        }
+        guard !cursors.isEmpty else { throw FramedVideoExporter.Failure.noMedia }
+
         let canvas = canvasSize(style: style, longSide: longSide)
         let captions = VideoCaptionStrips(captions: video.captions, canvas: canvas)
         var camera: FoldCamera?
@@ -108,11 +116,6 @@ public enum FoldVideoExporter {
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, renderer.metalDevice, nil, &textureCache)
         guard let textureCache else { throw FramedVideoExporter.Failure.writer("texture cache") }
 
-        var cursors: [(panel: FoldPanel, cursor: PanelCursor)] = []
-        for (name, panel) in timeline.panels.sorted(by: { $0.key < $1.key }) {
-            let segments = video.segments.filter { $0.panel == name }.sorted { $0.startMilliseconds < $1.startMilliseconds }
-            cursors.append((panel, try await PanelCursor(folder: folder, segments: segments)))
-        }
         var poser = Poser(timeline: timeline)
         let ticks = max(1, Int((Double(outputDuration) / 1e9 * Double(framesPerSecond)).rounded(.up)))
         do {
@@ -204,30 +207,27 @@ public enum FoldVideoExporter {
         let timeline = VideoTimeline.read(video.timelineURL)
         var poser = Poser(timeline: timeline)
         // The first real picture of the lit panel, just after its segment starts.
-        let lit = timeline.lit(at: 0)
-        let litName = timeline.panels.first { $0.value == lit?.panel }?.key
-        let start = video.segments.filter { $0.panel == litName }.map(\.startMilliseconds).min() ?? 0
+        guard let panel = timeline.lit(at: 0)?.panel else { return nil }
+        let segments = timeline.segments(video.segments, on: panel)
+        guard let start = segments.first?.startMilliseconds else { return nil }
         let t = UInt64(start + 50) * 1_000_000
         renderer.apply(poser.pose(at: t))
         renderer.blank(.inner)
         renderer.blank(.cover)
         do {
-            for (name, panel) in timeline.panels where panel == lit?.panel {
-                let segments = video.segments.filter { $0.panel == name }.sorted { $0.startMilliseconds < $1.startMilliseconds }
-                var cursor = try await PanelCursor(folder: folder, segments: segments)
-                guard let (frame, _) = try cursor.frame(at: t) else { continue }
-                renderer.show(
-                    frame,
-                    on: panel,
-                    rotation: FoldPresentation.pictureRotation(
-                        panel: panel,
-                        width: CVPixelBufferGetWidth(frame),
-                        height: CVPixelBufferGetHeight(frame),
-                        reportedContentRotation: timeline.contentRotation(of: panel, at: t),
-                        device: renderer.model.device
-                    )
+            var cursor = try await PanelCursor(folder: folder, segments: segments)
+            guard let (frame, _) = try cursor.frame(at: t, holdingFirst: true) else { return nil }
+            renderer.show(
+                frame,
+                on: panel,
+                rotation: FoldPresentation.pictureRotation(
+                    panel: panel,
+                    width: CVPixelBufferGetWidth(frame),
+                    height: CVPixelBufferGetHeight(frame),
+                    reportedContentRotation: timeline.contentRotation(of: panel, at: t),
+                    device: renderer.model.device
                 )
-            }
+            )
             return try await renderer.image(side: side, padding: side / 40)
         } catch {
             MediaLog.render.debug("Video 3D still not drawn error=\(error: error)")
