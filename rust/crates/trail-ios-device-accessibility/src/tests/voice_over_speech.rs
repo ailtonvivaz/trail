@@ -17,6 +17,9 @@ const VOT_PATH: &str = "/private/var/containers/Bundle/Application/ABC/VoiceOver
 const SPEECH_LINE: &str = "SEND req:[0x7c6d113c60] OutputRequest:\nAction: 'Sound'\nAction: 'Heading'";
 const CURSOR_LINE: &str = "Will set element: VOTElement 0x7c { <AXUIElement: 0x7d> } Camera, not_determined {{26, 244}, {288, 49}} com.example.app";
 
+/// When the pushed lines were written, by the device's clock.
+const LINE_TIME: Duration = Duration::from_secs(1_700_000_000);
+
 #[derive(Default)]
 struct Channel {
     closes: AtomicUsize,
@@ -54,12 +57,17 @@ impl FakeLogs {
     }
 
     fn push(&self, messages: &[&str]) {
+        self.push_at(LINE_TIME, messages);
+    }
+
+    /// Lines the device wrote at `written`, by its own clock.
+    fn push_at(&self, written: Duration, messages: &[&str]) {
         let entries = messages
             .iter()
             .map(|message| IosDeviceLogEntry {
                 pid: 100,
                 thread_id: 0,
-                timestamp_micros: 1_700_000_000_000_000,
+                timestamp_micros: written.as_micros() as i64,
                 level: "info".into(),
                 process: "vot".into(),
                 process_path: String::new(),
@@ -101,13 +109,16 @@ struct Rig {
     speech: IosDeviceVoiceOverSpeech,
     services: Arc<FakeDeviceServices>,
     logs: Arc<FakeLogs>,
+    /// This computer's time since 1970.
+    now: Arc<Mutex<Duration>>,
 }
 
 fn rig(processes: Vec<IosDeviceProcess>) -> Rig {
     let services = Arc::new(FakeDeviceServices::with_processes(processes));
     let logs = Arc::new(FakeLogs::default());
     let switches = Arc::new(IosSignalBroadcast::new());
-    let (listing, logging, switching) = (services.clone(), logs.clone(), switches.clone());
+    let now = Arc::new(Mutex::new(LINE_TIME));
+    let (listing, logging, switching, clock) = (services.clone(), logs.clone(), switches.clone(), now.clone());
     let speech = IosDeviceVoiceOverSpeech::new(
         "test-device",
         Arc::new(move || Ok(listing.clone() as Arc<dyn IosDeviceServices>)),
@@ -116,8 +127,9 @@ fn rig(processes: Vec<IosDeviceProcess>) -> Rig {
             let stream = switching.subscribe();
             async move { stream }.boxed()
         }),
+        Arc::new(move || UNIX_EPOCH + *clock.lock().unwrap()),
     );
-    Rig { switches, speech, services, logs }
+    Rig { switches, speech, services, logs, now }
 }
 
 fn process(pid: u32, executable: &str) -> IosDeviceProcess {
@@ -267,4 +279,33 @@ async fn close_finishes_changes() {
     let mut changes = rig.speech.changes();
     rig.speech.close().await;
     assert!(changes.next().await.is_none());
+}
+
+/// The times of what was heard, since the lines' own time by this computer's clock.
+fn heard(rig: &Rig) -> Vec<i64> {
+    let since = |time: SystemTime| {
+        let time = time.duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
+        time - LINE_TIME.as_millis() as i64
+    };
+    rig.speech.speech(None).0.iter().map(|phrase| since(phrase.time)).collect()
+}
+
+#[tokio::test]
+async fn what_is_heard_is_in_this_computers_time_whatever_the_devices_clock_says() {
+    let milliseconds = Duration::from_millis;
+    for (ahead, behind) in [(2_500, 0), (0, 90_000)] {
+        let rig = rig(vec![vot()]);
+        let device = |host: u64| LINE_TIME + milliseconds(host + ahead) - milliseconds(behind);
+        rig.speech.start().await.unwrap();
+        // The first line takes 400 ms to arrive, the second 20 ms: the second tells the clocks apart.
+        *rig.now.lock().unwrap() = LINE_TIME + milliseconds(400);
+        rig.logs.push_at(device(0), &[CURSOR_LINE, SPEECH_LINE]);
+        assert!(eventually(|| rig.speech.speech(None).0.len() == 2).await);
+        *rig.now.lock().unwrap() = LINE_TIME + milliseconds(1_020);
+        rig.logs.push_at(device(1_000), &["SEND req:[0x7c6d113c61] OutputRequest:\nAction: 'Button'"]);
+        assert!(eventually(|| rig.speech.speech(None).0.len() == 3).await);
+        assert_eq!(heard(&rig), [20, 20, 1_020]);
+        assert_eq!(rig.speech.cursor().unwrap().time, UNIX_EPOCH + LINE_TIME + milliseconds(20));
+        rig.speech.close().await;
+    }
 }

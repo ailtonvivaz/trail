@@ -8,6 +8,9 @@
 //! same way. The journal keeps the phrases, announcements, cursor, marks and origin; the process
 //! list is read once per open.
 //!
+//! The lines carry the device's clock, which may be seconds away from this computer's. What the
+//! reader hands out is in this computer's time, the one a video's timeline is in.
+//!
 //! The device does not end the stream when `vot` exits: it goes silent for good. So VoiceOver's
 //! switch ends it here, and the next `start` opens the stream of the new `vot`.
 
@@ -79,6 +82,9 @@ pub type IosDeviceVoiceOverServices =
 pub type IosDeviceVoiceOverLogs =
     Arc<dyn Fn() -> Result<Arc<dyn IosDeviceLogServices>, IosDeviceServiceFailure> + Send + Sync>;
 
+/// This computer's wall clock.
+pub type IosDeviceVoiceOverClock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
+
 /// One signal every time VoiceOver was switched on or off, or whether it is on became unknown.
 pub type IosDeviceVoiceOverSwitches = Arc<dyn Fn() -> BoxFuture<'static, EventStream<()>> + Send + Sync>;
 
@@ -92,6 +98,7 @@ struct State {
     switch_watch: Option<OwnedTask<()>>,
     opening: Option<Opening>,
     stream_token: u64,
+    device_clock: DeviceClock,
     closed: bool,
 }
 
@@ -100,6 +107,7 @@ struct Inner {
     services: IosDeviceVoiceOverServices,
     logs: IosDeviceVoiceOverLogs,
     switches: IosDeviceVoiceOverSwitches,
+    clock: IosDeviceVoiceOverClock,
     /// What the stream said; shared with the simulator's reader.
     journal: VoiceOverLogJournal,
     state: Mutex<State>,
@@ -118,6 +126,7 @@ impl IosDeviceVoiceOverSpeech {
         services: IosDeviceVoiceOverServices,
         logs: IosDeviceVoiceOverLogs,
         switches: IosDeviceVoiceOverSwitches,
+        clock: IosDeviceVoiceOverClock,
     ) -> Self {
         let device = device.into();
         Self {
@@ -127,6 +136,7 @@ impl IosDeviceVoiceOverSpeech {
                 services,
                 logs,
                 switches,
+                clock,
                 state: Mutex::new(State::default()),
             }),
         }
@@ -147,6 +157,7 @@ impl IosDeviceVoiceOverSpeech {
                     let observation = observation.clone();
                     async move { observation.changes().await }.boxed()
                 }),
+                Arc::new(SystemTime::now),
             )
         })
     }
@@ -193,18 +204,32 @@ impl IosDeviceVoiceOverSpeech {
     /// The phrases after `mark` (all kept ones for `None`) and the mark to read from next (the
     /// largest issued; `mark` itself when nothing is newer).
     pub fn speech(&self, mark: Option<u64>) -> (Vec<VoiceOverPhrase>, u64) {
-        self.inner.journal.speech(mark)
+        let (mut phrases, next) = self.inner.journal.speech(mark);
+        let clock = self.inner.lock().device_clock;
+        for phrase in &mut phrases {
+            phrase.time = clock.host_time(phrase.time);
+            phrase.started_at = phrase.started_at.map(|time| clock.host_time(time));
+            phrase.ended_at = phrase.ended_at.map(|time| clock.host_time(time));
+        }
+        (phrases, next)
     }
 
     /// The announcements apps posted after `mark` (all kept ones for `None`) and the mark to read
     /// from next; the same meaning as `speech`, with its own marks.
     pub fn announcements(&self, mark: Option<u64>) -> (Vec<VoiceOverAnnouncement>, u64) {
-        self.inner.journal.announcements(mark)
+        let (mut announcements, next) = self.inner.journal.announcements(mark);
+        let clock = self.inner.lock().device_clock;
+        for announcement in &mut announcements {
+            announcement.time = clock.host_time(announcement.time);
+        }
+        (announcements, next)
     }
 
     /// The last element VoiceOver focused since the stream opened; `None` when none was seen.
     pub fn cursor(&self) -> Option<VoiceOverCursor> {
-        self.inner.journal.cursor()
+        let mut cursor = self.inner.journal.cursor()?;
+        cursor.time = self.inner.lock().device_clock.host_time(cursor.time);
+        Some(cursor)
     }
 
     /// One signal per phrase batch, announcement or new cursor, and when the stream ended. Finishes
@@ -282,9 +307,10 @@ impl Inner {
         // The callback runs on the generation's thread and must not block: it only queues, in order,
         // for the consumer.
         let (sender, mut stream) = event_stream(Buffering::Unbounded);
+        let clock = self.clock.clone();
         let events: IosDeviceChannelEventHandler = Arc::new(move |event| {
             let ended = matches!(event, IosDeviceChannelEvent::Ended(_));
-            sender.send(event);
+            sender.send((clock(), event));
             if ended {
                 sender.finish();
             }
@@ -308,9 +334,9 @@ impl Inner {
                 state.channel = Some(opened.clone());
                 let inner: Weak<Self> = Arc::downgrade(self);
                 state.consumer = Some(OwnedTask::spawn(async move {
-                    while let Some(event) = stream.next().await {
+                    while let Some((arrived, event)) = stream.next().await {
                         let Some(inner) = inner.upgrade() else { return };
-                        inner.ingest(event, token).await;
+                        inner.ingest(event, arrived, token).await;
                     }
                 }));
                 let inner = Arc::downgrade(self);
@@ -354,7 +380,7 @@ impl Inner {
         drop(watch);
     }
 
-    async fn ingest(&self, event: IosDeviceChannelEvent, token: u64) {
+    async fn ingest(&self, event: IosDeviceChannelEvent, arrived: SystemTime, token: u64) {
         {
             let state = self.lock();
             if token != state.stream_token || state.closed {
@@ -369,6 +395,10 @@ impl Inner {
                             "VoiceOver speech reader lost log entries",
                             &[("device", LogValue::id(&self.device)), ("dropped", LogValue::public(batch.dropped))],
                         );
+                    }
+                    // Before the lines: whoever reads what they say finds it in this computer's time.
+                    if let Some(newest) = batch.entries.iter().map(|entry| entry.timestamp_micros).max() {
+                        self.lock().device_clock.observe(token, newest, arrived);
                     }
                     self.apply(batch).await;
                 }
@@ -445,6 +475,35 @@ impl Inner {
                 ],
             );
         }
+    }
+}
+
+/// How far the device's clock is ahead of this computer's, from the lines of one stream. A line
+/// arrives some time after it was written, so the one that arrived fastest is the closest measure.
+#[derive(Debug, Clone, Copy, Default)]
+struct DeviceClock {
+    stream: u64,
+    ahead_micros: Option<i64>,
+}
+
+impl DeviceClock {
+    fn observe(&mut self, stream: u64, written_micros: i64, arrived: SystemTime) {
+        let Some(arrived) =
+            arrived.duration_since(UNIX_EPOCH).ok().and_then(|span| i64::try_from(span.as_micros()).ok())
+        else {
+            return;
+        };
+        let ahead = written_micros.saturating_sub(arrived);
+        // The device's clock may be set between two streams: each one measures again.
+        let known = self.ahead_micros.filter(|_| self.stream == stream);
+        *self = Self { stream, ahead_micros: Some(known.map_or(ahead, |known| known.max(ahead))) };
+    }
+
+    fn host_time(&self, time: SystemTime) -> SystemTime {
+        let ahead = self.ahead_micros.unwrap_or(0);
+        let span = Duration::from_micros(ahead.unsigned_abs());
+        let moved = if ahead < 0 { time.checked_add(span) } else { time.checked_sub(span) };
+        moved.unwrap_or(time)
     }
 }
 
