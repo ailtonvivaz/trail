@@ -132,7 +132,7 @@
     "e74ed9a753612436773b31c5fccacdb4e32501c9a4209fced63d8245d6485678  Design/Icons/Generated/Android/drawable/trail_restart.xml",
     "3eb9c294495541664e484c938d2931a70b390aa68c3aab1e73c5424b23c723e7  Design/Icons/Generated/Android/drawable/trail_rotate_landscape_left.xml",
     "74e424bcaf05c31519d12ee2ca9f5bb28e5514dc88225f954cb8c14cbda0e2e2  Design/Icons/Generated/Android/drawable/trail_rotate_landscape_right.xml",
-    "3d0f3dededc8436c93d0f305b780192b70884ca58c01df2a13e5e3199fad480f  Design/Icons/Generated/Android/drawable/trail_rotate_left.xml",
+    "80d6c47fae08c316c0cf5977f0e8f48dcce5fcdeb18fa9b2e42d8b26dbf25f66  Design/Icons/Generated/Android/drawable/trail_rotate_left.xml",
     "1e99e31cd173eb5e17e49f86bcf18b2a62e65066eefc266d7b1841cc7bb7f7b1  Design/Icons/Generated/Android/drawable/trail_rotate_portrait.xml",
     "329b55606ec3253e777e9f270a0e93b2127fddaa2e7cd390c8a3644a86dbbeb0  Design/Icons/Generated/Android/drawable/trail_rotate_portrait_down.xml",
     "6e92741201673d9ea452230feebf8fe1ccd9ab344221f7d4b0c40ededa8dcaa6  Design/Icons/Generated/Android/drawable/trail_rotation_lock.xml",
@@ -405,7 +405,7 @@
     "514bf78523dbd4fc42c1086e7b1205f272b3bf82eb0b5ed1801d03611df4090f  Design/Icons/Generated/Apple/Symbols.xcassets/trail.rotate-landscape-right.symbolset/Contents.json",
     "3d01efed37894f367b134b7520dcfee947015e1a09126a46500ef9b6238d573f  Design/Icons/Generated/Apple/Symbols.xcassets/trail.rotate-landscape-right.symbolset/trail.rotate-landscape-right.svg",
     "f1a4870cc0edb8e2571ed1866cefd77ee2708701959f4b3f7b59be00ebb543ec  Design/Icons/Generated/Apple/Symbols.xcassets/trail.rotate-left.symbolset/Contents.json",
-    "ddc7f3d84a9ec066109588d9025f4f5276ce3096814b32765bbe7e30371127b7  Design/Icons/Generated/Apple/Symbols.xcassets/trail.rotate-left.symbolset/trail.rotate-left.svg",
+    "2b54fc3590ff9e64b8ba91f4c1e4c1c690b404004a09b494608e4cd9a18a740c  Design/Icons/Generated/Apple/Symbols.xcassets/trail.rotate-left.symbolset/trail.rotate-left.svg",
     "48c1d8c8a5c6af178e33bd666b99bfd87c9d43cba0c05e09e58fd7e4aef86edb  Design/Icons/Generated/Apple/Symbols.xcassets/trail.rotate-portrait-down.symbolset/Contents.json",
     "be4c02e23a8e0966aabfc520cdffe71f8541dd0f756374bb002ed2d422753985  Design/Icons/Generated/Apple/Symbols.xcassets/trail.rotate-portrait-down.symbolset/trail.rotate-portrait-down.svg",
     "a381f3c238f559b6495c4661cf337a3733dba5f9e3cc982d80e419221e42e2ef  Design/Icons/Generated/Apple/Symbols.xcassets/trail.rotate-portrait.symbolset/Contents.json",
@@ -503,7 +503,7 @@
     "3cbdf5a6b716ea84879e5e18960c292f7814811b9323bc59ba9eeda463415bb8  Design/Icons/Generated/Apple/Symbols.xcassets/trail.window.symbolset/Contents.json",
     "9d7930851f78d348a9f1194bf7b1cd15e118f5d38e83f4705f3d1e070bac24d7  Design/Icons/Generated/Apple/Symbols.xcassets/trail.window.symbolset/trail.window.svg",
     "ec14d85e9e4de9a30e918d6d74620014a256b7cdca3344d5acc70e5b469a79b5  Design/Icons/Generated/Apple/TrailIcons.swift",
-    "9f400ed168ef3840934c9ca173bd4cab34ba7c13067da2dfffa8957699d427f3  Design/Icons/Generated/Web/trail-icons.svg"
+    "25fe54d44d258ff1b2ce89c69ab88562c45160e64945eb479d2002eb00b54a58  Design/Icons/Generated/Web/trail-icons.svg"
   ],
   "sources" : [
     "981d6bac786edb604ca0f9819e5a56ecec9e0e4fdd73af4b71d006fa88284e6f  Design/Icons/access-alert.svg",
@@ -717,7 +717,7 @@
     "c22af7049e8634fc89388e3547c62b4134634654e4ebbd30f7e64094f42c877d  Design/Icons/return.svg",
     "9ab5e00ded4f9e8fe392af3028793fe61796190d51a298e953f05e1e4c1b5986  Design/Icons/rotate-landscape-left.svg",
     "1b138f17d3413f499ef9ad820f8a9b2e9e5fdb0ea76ec49ee0fed99c34fcb316  Design/Icons/rotate-landscape-right.svg",
-    "e310d5a87d45e5bc110d48e5a201db82c53ea39716f27b820ec6e4c0ec30f174  Design/Icons/rotate-left.svg",
+    "616f53bd1c3a9461999214289d6b85e6701b29beeac67da9b5a23e81e5c7e847  Design/Icons/rotate-left.svg",
     "bc070f897484c64e0ad4d64697c1f9ded263001c87d7c6d694a7425449071e40  Design/Icons/rotate-portrait-down.svg",
     "3984aa981d5a9011167d26fef62de231feaa0a781673f1a2a0e2d019a912b004  Design/Icons/rotate-portrait.svg",
     "4d8e07a3bc25e1faceea9e5649a42a2bc0f5118014851cc4e6f4b1d02a334126  Design/Icons/rotation-lock.svg",
