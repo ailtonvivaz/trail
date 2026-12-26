@@ -36,6 +36,8 @@ fn writes_the_exact_files_with_a_skin() {
     let writer = AndroidAVDWriter::new(home.path());
     let name = writer.write(&spec(Some(PathBuf::from("/sdk/skins/pixel_9/")))).unwrap();
     assert_eq!(name, "Trail_Pixel_9");
+    // The host's own separators, as the emulator reads them there.
+    let skin: PathBuf = Path::new("/sdk/skins/pixel_9").components().collect();
     let folder = home.path().join("Trail_Pixel_9.avd");
     assert_eq!(
         read(&home.path().join("Trail_Pixel_9.ini")),
@@ -74,6 +76,7 @@ skin.name=pixel_9
 skin.path=/sdk/skins/pixel_9
 showDeviceFrame=yes
 "
+        .replace("/sdk/skins/pixel_9", &skin.display().to_string())
     );
     assert!(!names_in(home.path()).iter().any(|name| name.starts_with('.')));
 }
