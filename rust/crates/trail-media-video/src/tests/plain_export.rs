@@ -185,9 +185,17 @@ async fn a_video_this_host_cannot_decode_exports_as_it_was_recorded_and_no_other
     assert_eq!((copy.width, copy.height, copy.frames, copy.codec), (159, 320, Some(2), Some(DaemonVideoCodec::Hevc)));
     assert_eq!(std::fs::read(folder.path().join("copy.mp4")).unwrap(), bytes);
 
-    let said = vec![caption("OK", 0, 1_000_000_000)];
-    for (codec, captions) in [(DaemonVideoCodec::H264, Vec::new()), (DaemonVideoCodec::Hevc, said)] {
-        let refused = export(codec, captions, "other.mp4").await.unwrap_err();
+    // What was said goes in a subtitle track beside the same pictures.
+    let said = vec![caption("Settings, Heading", 0, 1_000_000_000)];
+    let captioned = export(DaemonVideoCodec::Hevc, said.clone(), "captioned.mp4").await.unwrap();
+    assert_eq!((captioned.width, captioned.height, captioned.frames, captioned.captions), (159, 320, Some(2), true));
+    assert_eq!(test_support::track_kinds(&folder.path().join("captioned.mp4")), ["sbtl", "vide"]);
+    let written = std::fs::read(folder.path().join("captioned.mp4")).unwrap();
+    let holds = |part: &[u8]| written.windows(part.len()).any(|window| window == part);
+    assert!(holds(&bytes) && holds(b"Settings, Heading"));
+
+    for captions in [Vec::new(), said] {
+        let refused = export(DaemonVideoCodec::H264, captions, "other.mp4").await.unwrap_err();
         assert_eq!(refused.code, TrailErrorCode::CapabilityUnavailable);
         assert!(refused.message.contains("codec hevc"), "{}", refused.message);
     }

@@ -605,7 +605,7 @@ public struct CaptureExport: Codable, Hashable, Sendable {
     public let codec: CaptureCodec?
     public let durationMilliseconds: Int?
     public let frames: Int?
-    /// True when the video shows the screen reader's speech, drawn and as a subtitle track.
+    /// True when the video carries the screen reader's speech as a subtitle track.
     public let captions: Bool?
 
     public init(

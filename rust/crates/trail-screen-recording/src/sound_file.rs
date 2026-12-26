@@ -135,12 +135,6 @@ fn descriptor(configuration: &[u8]) -> Vec<u8> {
     result
 }
 
-/// Writes `video` with `sound` beside its pictures into `file`: both tracks as they are. The sound
-/// starts `sound_start_nanoseconds` into the video. Returns the file's length.
-pub fn join_sound(video: &Path, sound: &Path, sound_start_nanoseconds: u64, file: &Path) -> io::Result<u64> {
-    join_tracks(video, &[Companion { file: sound, start_nanoseconds: sound_start_nanoseconds }], file)
-}
-
 /// A file with one track that plays along a video.
 #[derive(Debug, Clone, Copy)]
 pub struct Companion<'a> {
@@ -428,7 +422,12 @@ mod tests {
         let path = |name| folder.path().join(name);
         write(&path("first.mp4"), &[b"pictures", b"more"], 48_000);
         write(&path("sound.m4a"), &[b"sound"], 48_000);
-        let length = join_sound(&path("first.mp4"), &path("sound.m4a"), 500_000_000, &path("joined.mp4")).unwrap();
+        let length = join_tracks(
+            &path("first.mp4"),
+            &[Companion { file: &path("sound.m4a"), start_nanoseconds: 500_000_000 }],
+            &path("joined.mp4"),
+        )
+        .unwrap();
 
         let file = std::fs::read(path("joined.mp4")).unwrap();
         assert_eq!(length, file.len() as u64);
@@ -452,7 +451,15 @@ mod tests {
         let whole = std::fs::read(path("sound.m4a")).unwrap();
         for length in [0, 20, whole.len() - 1] {
             std::fs::write(path("cut.mp4"), &whole[..length]).unwrap();
-            assert!(join_sound(&path("cut.mp4"), &path("sound.m4a"), 0, &path("joined.mp4")).is_err(), "{length}");
+            assert!(
+                join_tracks(
+                    &path("cut.mp4"),
+                    &[Companion { file: &path("sound.m4a"), start_nanoseconds: 0 }],
+                    &path("joined.mp4")
+                )
+                .is_err(),
+                "{length}"
+            );
         }
     }
 }

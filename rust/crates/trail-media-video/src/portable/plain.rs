@@ -1,13 +1,13 @@
 //! The reading and writing of an unframed export. One that asks for nothing the recording does not
-//! have is the recording itself, with no loss.
+//! have is the recording itself, with no loss. Captions are drawn on the pictures and go in a subtitle
+//! track; over pictures this computer does not decode, only in the track.
 
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
-use trail_daemon_services::PlainVideoExport;
+use trail_daemon_services::{DaemonVideoCodec, PlainVideoExport};
 use trail_media_drawing::{Bitmap, CGPoint, CGRect, CGSize, Picture, VideoCaption, VideoCaptionStrips, rotated};
 use trail_runtime::{ScreenVideoSegment, ScreenVideoSound};
-use trail_screen_recording::join_sound;
 
-use super::output::{Output, Sound};
+use super::output::{Output, Sound, copy_with};
 use super::pictures::{Pictures, Segment};
 use super::{check_media, recorded_codec};
 use crate::export_queue::Cancellation;
@@ -41,21 +41,21 @@ pub(crate) fn write(
     let map = export.time_map.as_ref();
     if let [segment] = segments
         && map.is_none()
-        && export.captions.is_empty()
         && timeline.turns.iter().all(|turn| turn.quarter_turns == 0)
+        && (export.captions.is_empty() || export.codec == DaemonVideoCodec::Hevc)
         && recorded_codec(&export.directory.join(&segment.file))? == export.codec
     {
         let recorded = export.directory.join(&segment.file);
-        let copied = match &sound {
-            Some(sound) => join_sound(&recorded, &sound.file, sound.start_nanoseconds, &export.file),
-            None => std::fs::copy(&recorded, &export.file),
-        };
-        copied.map_err(|error| {
+        let size = (side(segment.pixel_size.width), side(segment.pixel_size.height));
+        let captions: Vec<VideoCaption> = export.captions.iter().map(VideoCaption::from).collect();
+        // The same parts a long caption is drawn in.
+        let strips = VideoCaptionStrips::new(&captions, CGSize { width: size.0 as f64, height: size.1 as f64 });
+        let captions = strips.as_ref().map_or(&[][..], VideoCaptionStrips::captions);
+        copy_with(&recorded, sound.as_ref(), captions, source_duration, size, &export.file).map_err(|error| {
             TrailError::new(TrailErrorCode::HostTransportUnavailable, "The recorded video could not be copied.")
                 .retryable(true)
                 .detail("cause", error.to_string())
         })?;
-        let size = (side(segment.pixel_size.width), side(segment.pixel_size.height));
         return Ok(Written { size, frames: segment.frames, duration_nanoseconds: source_duration });
     }
     check_media(export.codec, segments.iter().map(|segment| export.directory.join(&segment.file)))?;

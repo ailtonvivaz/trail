@@ -31,6 +31,20 @@ impl Parts {
     }
 }
 
+impl Parts {
+    /// Beside `file`, the movie they become.
+    fn of(file: &Path) -> io::Result<Self> {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let folder = file.with_file_name(format!(".{name}.parts"));
+        std::fs::create_dir_all(&folder)?;
+        Ok(Self(folder))
+    }
+
+    fn captions(&self) -> PathBuf {
+        self.0.join("captions.mp4")
+    }
+}
+
 impl Drop for Parts {
     fn drop(&mut self) {
         if let Err(error) = std::fs::remove_dir_all(&self.0) {
@@ -69,10 +83,7 @@ impl Output {
     /// `size` has even sides.
     pub(crate) fn create(file: &Path, size: (usize, usize), bit_rate: usize) -> TrailResult<Self> {
         let encoder = H264FileEncoder::open(size, bit_rate)?;
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let folder = file.with_file_name(format!(".{name}.parts"));
-        std::fs::create_dir_all(&folder).map_err(failed)?;
-        let parts = Parts(folder);
+        let parts = Parts::of(file).map_err(failed)?;
         let encoding = Encoding::start(encoder, parts.pictures())?;
         Ok(Self { file: file.to_path_buf(), size, picture: FilePicture::new(size.0, size.1), encoding, parts })
     }
@@ -115,7 +126,7 @@ impl Output {
                 .ok()
                 .map(|()| Sound { file: edited, start_nanoseconds: 0 })
         });
-        let texts = folder.join("captions.mp4");
+        let texts = self.parts.captions();
         let has_captions = !captions.is_empty()
             && write_captions(captions, duration, self.size, &texts)
                 .inspect_err(|error| LOG.debug("Video export without captions", &[("error", LogValue::error(error))]))
@@ -134,6 +145,30 @@ impl Output {
         });
         joined.map(|_| ()).map_err(failed)
     }
+}
+
+/// `recorded` as it is into `file`, with its sound and `captions` in a subtitle track. Captions that
+/// cannot be written fail it: nothing else shows them.
+pub(super) fn copy_with(
+    recorded: &Path,
+    sound: Option<&Sound>,
+    captions: &[VideoCaption],
+    duration: u64,
+    size: (usize, usize),
+    file: &Path,
+) -> io::Result<()> {
+    if sound.is_none() && captions.is_empty() {
+        return std::fs::copy(recorded, file).map(|_| ());
+    }
+    let parts = Parts::of(file)?;
+    let texts = parts.captions();
+    if !captions.is_empty() {
+        write_captions(captions, duration, size, &texts)?;
+    }
+    let sound = sound.map(|it| Companion { file: &it.file, start_nanoseconds: it.start_nanoseconds });
+    let captions = (!captions.is_empty()).then_some(Companion { file: &texts, start_nanoseconds: 0 });
+    let companions: Vec<Companion<'_>> = sound.into_iter().chain(captions).collect();
+    join_tracks(recorded, &companions, file).map(|_| ())
 }
 
 fn write_captions(captions: &[VideoCaption], duration: u64, size: (usize, usize), file: &Path) -> io::Result<()> {

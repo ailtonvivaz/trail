@@ -494,7 +494,7 @@ pub struct CaptureExport {
     pub duration_milliseconds: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frames: Option<i64>,
-    /// True when the video shows the screen reader's speech, drawn and as a subtitle track.
+    /// True when the video carries the screen reader's speech as a subtitle track.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub captions: Option<bool>,
 }

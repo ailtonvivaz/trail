@@ -351,7 +351,7 @@ pub struct DaemonCaptureExport {
     pub duration_nanoseconds: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frames: Option<u64>,
-    /// True when the video shows the screen reader's speech, drawn and as a subtitle track.
+    /// True when the video carries the screen reader's speech as a subtitle track.
     pub captions: bool,
     #[serde(rename = "exportID", default, skip_serializing_if = "Option::is_none")]
     pub export_id: Option<String>,

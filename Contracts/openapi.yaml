@@ -10671,7 +10671,7 @@ components:
         frames: { type: integer, minimum: 0 }
         captions:
           type: boolean
-          description: True when the video shows the screen reader's speech, drawn and as a subtitle track.
+          description: True when the video carries the screen reader's speech as a subtitle track. It is drawn too, except on HEVC this computer does not decode.
         exportId:
           type: string
           description: Identifies the export in the capture's recent receipts.
