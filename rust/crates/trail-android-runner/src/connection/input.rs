@@ -199,9 +199,14 @@ impl InputConnection for AndroidRunnerConnection {
     }
 }
 
-/// The Runner waits up to this long for a tapped field to take focus before typing; a slow host must
-/// not run out the action's deadline.
-const FOCUS_HANDOFF_DEADLINE_MILLISECONDS: u64 = 5000;
+/// UiAutomation can wait for a window transition both before DOWN and after UP. Each
+/// synchronization can take five seconds even when Android accepts the touch.
+const TOUCH_SYNC_MILLISECONDS: u64 = 2 * 5_000;
+const TOUCH_DEADLINE_MILLISECONDS: u64 = 2_000 + TOUCH_SYNC_MILLISECONDS;
+const DOUBLE_TAP_DEADLINE_MILLISECONDS: u64 = 3_000 + 2 * TOUCH_SYNC_MILLISECONDS;
+
+/// A directed edit can tap the field, then wait up to five seconds for focus.
+const FOCUS_HANDOFF_DEADLINE_MILLISECONDS: u64 = 5_000 + TOUCH_SYNC_MILLISECONDS;
 
 /// A fill's clear: select-all and one delete, or the key fallback for a long value.
 const FILL_CLEAR_DEADLINE_MILLISECONDS: u64 = 10000;
@@ -216,27 +221,30 @@ pub(super) fn action_deadline(action: &PlatformInputAction, base: Duration) -> D
     use PlatformElementInputAction as Element;
     let milliseconds = match action {
         PlatformInputAction::Physical(physical) => match physical {
-            Physical::Tap { .. }
-            | Physical::PressKey { .. }
+            Physical::Tap { .. } => TOUCH_DEADLINE_MILLISECONDS,
+            Physical::PressKey { .. }
             | Physical::Home
             | Physical::Back { .. }
             | Physical::AppSwitcher
             | Physical::Shake => 2000,
-            Physical::DoubleTap { .. } => 3000,
-            Physical::LongPress { duration, .. } | Physical::Swipe { duration, .. } => duration.milliseconds + 2000,
+            Physical::DoubleTap { .. } => DOUBLE_TAP_DEADLINE_MILLISECONDS,
+            Physical::LongPress { duration, .. } | Physical::Swipe { duration, .. } => {
+                duration.milliseconds + TOUCH_DEADLINE_MILLISECONDS
+            }
             Physical::Drag { hold_duration, move_duration, .. } => {
-                hold_duration.milliseconds + move_duration.milliseconds + 2000
+                hold_duration.milliseconds + move_duration.milliseconds + TOUCH_DEADLINE_MILLISECONDS
             }
             Physical::PressButton { hold, .. } => hold.milliseconds + 2000,
             Physical::MultiTouch(gesture) => {
-                gesture.duration().map_or(MultiTouchGesture::TAP_HOLD_MILLISECONDS, |d| d.milliseconds) + 2000
+                gesture.duration().map_or(MultiTouchGesture::TAP_HOLD_MILLISECONDS, |d| d.milliseconds)
+                    + TOUCH_DEADLINE_MILLISECONDS
             }
             Physical::TypeFocused { text } => text_deadline_milliseconds(text),
         },
         PlatformInputAction::Element(element) => match element {
-            Element::Tap { .. } => 2000,
-            Element::DoubleTap { .. } => 3000,
-            Element::LongPress { duration, .. } => duration.milliseconds + 2000,
+            Element::Tap { .. } => TOUCH_DEADLINE_MILLISECONDS,
+            Element::DoubleTap { .. } => DOUBLE_TAP_DEADLINE_MILLISECONDS,
+            Element::LongPress { duration, .. } => duration.milliseconds + TOUCH_DEADLINE_MILLISECONDS,
             Element::Type { text, .. } => {
                 text_deadline_milliseconds(text).saturating_add(FOCUS_HANDOFF_DEADLINE_MILLISECONDS)
             }

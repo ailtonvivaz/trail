@@ -240,16 +240,26 @@ impl Peer for Runner {
 }
 
 fn performed(instance: String, request: AndroidRunnerActionRequestPayload) -> AndroidRunnerActionPerformedPayload {
-    let method = serde_json::to_value(InputResolutionMethod::ExplicitPoint).expect("method");
-    // A physical touch is acknowledged with the point it was asked for.
-    let resolution = request.point.clone().map(|point| AndroidRunnerActionResolutionPayload {
-        method: method.as_str().expect("string").into(),
-        target: None,
-        point: Some(point),
-        end_point: request.end_point.clone(),
-        frame_in_screen_points: None,
-        geometry: Some(geometry()),
-    });
+    let resolution = if let Some(target) = request.target {
+        Some(AndroidRunnerActionResolutionPayload {
+            method: "nativeElement".into(),
+            target: Some(target),
+            point: None,
+            end_point: None,
+            frame_in_screen_points: Some(rect(10.0, 20.0, 80.0, 44.0)),
+            geometry: None,
+        })
+    } else {
+        let method = serde_json::to_value(InputResolutionMethod::ExplicitPoint).expect("method");
+        request.point.map(|point| AndroidRunnerActionResolutionPayload {
+            method: method.as_str().expect("string").into(),
+            target: None,
+            point: Some(point),
+            end_point: request.end_point,
+            frame_in_screen_points: None,
+            geometry: Some(geometry()),
+        })
+    };
     AndroidRunnerActionPerformedPayload {
         runner_instance_id: instance,
         action_id: request.action_id,
@@ -727,7 +737,7 @@ async fn an_uncertain_action_fences_queued_mutations() {
     let (fixture, connection) = connected(Options { action: ActionAnswer::Silent, ..Default::default() }).await;
     let first = perform(&connection, home());
     fixture.runner.wait_until(|counts| counts.action == 1).await;
-    // Its own deadline (5 s + 12 s) outlasts the first action's, so the fence ends it.
+    // Its own deadline outlasts the first action's, so the fence ends it.
     let queued = perform(&connection, long_press(10_000));
     fixture.clock.wait_for_pending_sleeps(2).await;
     fixture.clock.advance_by(7 * SECOND);
@@ -755,6 +765,53 @@ async fn action_deadlines_cover_long_presses_and_text() {
     }
     assert_eq!(fixture.runner.counts().action, 2);
     assert_warm(&fixture, &connection).await;
+}
+
+#[tokio::test]
+async fn touch_deadline_allows_window_transitions_without_sending_a_second_tap() {
+    let (fixture, connection) = connected(Options { action: ActionAnswer::Blocked, ..Default::default() }).await;
+    let tap =
+        element_tap(ElementTargetSelectors { accessibility_identifier: Some("details".into()), ..Default::default() });
+    let performing = perform(&connection, tap);
+    fixture.runner.wait_until(|counts| counts.action == 1).await;
+    fixture.clock.wait_for_pending_sleeps(1).await;
+
+    // Android can wait for a window transition on both DOWN and UP.
+    fixture.clock.advance_by(11 * SECOND);
+    settle().await;
+    fixture.runner.action_release.add_permits(1);
+    let result = performing.await.expect("joined").expect("acknowledged");
+    assert_eq!(result.resolution.unwrap().method, InputResolutionMethod::NativeElement);
+    assert_eq!(fixture.runner.counts().action, 1);
+    assert_warm(&fixture, &connection).await;
+}
+
+#[tokio::test]
+async fn touch_deadline_allows_both_presses_of_a_double_tap() {
+    let (fixture, connection) = connected(Options { action: ActionAnswer::Blocked, ..Default::default() }).await;
+    let point = NormalizedPoint::new(0.5, 0.5).expect("point");
+    let performing = perform(&connection, physical('f', PhysicalInputAction::DoubleTap { point }));
+    fixture.runner.wait_until(|counts| counts.action == 1).await;
+    fixture.clock.wait_for_pending_sleeps(1).await;
+    fixture.clock.advance_by(21 * SECOND);
+    settle().await;
+    fixture.runner.action_release.add_permits(1);
+    performing.await.expect("joined").expect("acknowledged");
+    assert_eq!(fixture.runner.counts().action, 1);
+    assert_warm(&fixture, &connection).await;
+}
+
+#[tokio::test]
+async fn touch_deadline_still_fences_the_connection_when_the_reply_is_lost() {
+    let (fixture, connection) = connected(Options { action: ActionAnswer::Silent, ..Default::default() }).await;
+    let performing = perform(&connection, missing_element_tap());
+    fixture.runner.wait_until(|counts| counts.action == 1).await;
+    fixture.clock.wait_for_pending_sleeps(1).await;
+    fixture.clock.advance_by(17 * SECOND);
+    let error = performing.await.expect("joined").expect_err("missing reply");
+    assert_eq!(error.code, TrailErrorCode::ActionOutcomeUnknown);
+    assert_eq!(connection.ping().await.unwrap_err().code, TrailErrorCode::RunnerUnavailable);
+    assert_eq!(fixture.runner.counts().action, 1);
 }
 
 #[tokio::test]
