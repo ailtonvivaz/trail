@@ -325,6 +325,23 @@ async fn start_does_not_save_snapshot() {
     assert_eq!(forced_launcher.calls(), vec!["emulator|Pixel_API_36|cold"]);
 }
 
+/// An Emulator that closes on its own ends the start at once, not at the boot deadline.
+#[tokio::test]
+async fn start_ends_when_the_emulator_closes_on_its_own() {
+    let clock = Arc::new(FakeRuntimeClock::new(0));
+    let fixture = fixture(StartProviderCommandExecutor::new(true, usize::MAX, &[]), clock, |parts| {
+        parts.emulator_launcher = Some(Arc::new(ClosingEmulatorLauncher));
+    });
+
+    // The clock never moves: a start that waited would hang.
+    let device = pixel();
+    let start = tokio::time::timeout(Duration::from_secs(10), fixture.adapter.start_device(&device));
+    let error = start.await.expect("the start waited for a guest that will not come").unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::HostTransportUnavailable);
+    assert_eq!(error.detail_value("reason"), Some("emulator_exited"));
+}
+
 /// Start waits for the launcher to be the resumed activity before returning.
 #[tokio::test]
 async fn start_waits_for_launcher() {
@@ -986,6 +1003,20 @@ impl AndroidEmulatorLaunching for EndingEmulatorLauncher {
 
     async fn end_process(&self, _avd_name: &str, _grace: Duration) -> bool {
         self.0.state.lock().unwrap().stopped = true;
+        true
+    }
+}
+
+/// Its Emulator closes as soon as it starts.
+struct ClosingEmulatorLauncher;
+
+#[async_trait]
+impl AndroidEmulatorLaunching for ClosingEmulatorLauncher {
+    async fn launch(&self, _: &Path, _: &str, _: bool) -> trail_base::TrailResult<AndroidEmulatorBootMode> {
+        Ok(AndroidEmulatorBootMode::Cold)
+    }
+
+    async fn closed_early(&self, _avd_name: &str) -> bool {
         true
     }
 }

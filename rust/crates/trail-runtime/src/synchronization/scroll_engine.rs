@@ -126,8 +126,11 @@ impl ScrollEngine {
     pub const MINIMUM_FRACTION: f64 = 0.1;
     /// Turns back after an overshoot before giving up.
     pub const MAXIMUM_OVERSHOOT_REVERSALS: u32 = 4;
-    /// Slow enough to carry little momentum.
-    pub const SWIPE_MILLISECONDS: u64 = 350;
+    /// Slow enough to carry little momentum, which is what keeps `PAGE_FRACTION`'s overlap. Measured on
+    /// a physical Android phone: at 350 ms the list went 46% past the finger, more than a whole page, and
+    /// rows between two pages were never seen; at 700 ms, 8%. The list also stops sooner, so the slower
+    /// swipe costs about 0.2 s a page.
+    pub const SWIPE_MILLISECONDS: u64 = 700;
     /// Share of a scroller's visible height left out at its top and at its bottom by the second
     /// try of a swipe that moved nothing.
     pub const CENTRAL_BAND_TOP_INSET: f64 = 0.25;
@@ -431,6 +434,46 @@ impl ScrollEngine {
     pub fn can_move(container: &PerceptionElement, direction: ScrollDirection) -> bool {
         let flag = if direction.is_forward() { container.can_scroll_forward } else { container.can_scroll_backward };
         flag != Some(false)
+    }
+
+    /// The scroller that goes on when `container` cannot move in `direction`: the largest one inside
+    /// it, or around it, that the platform says can. A screen whose title collapses is a scroller
+    /// around the list, at its end as soon as the title is gone while the list still has rows. One
+    /// much smaller than `container` (a carousel in a row) is not what scrolls the screen.
+    pub fn nested_scroller<'s>(
+        container: &PerceptionElement,
+        snapshot: &'s PerceptionSnapshot,
+        direction: ScrollDirection,
+    ) -> Option<&'s PerceptionElement> {
+        let viewport = &snapshot.geometry.viewport_in_screen_points;
+        let by_id = elements_by_id(snapshot);
+        let is_inside = |element: &PerceptionElement, outer: &str| {
+            let mut parent_id = element.parent_element_id.as_deref();
+            while let Some(id) = parent_id {
+                if id == outer {
+                    return true;
+                }
+                parent_id = by_id.get(id).and_then(|parent| parent.parent_element_id.as_deref());
+            }
+            false
+        };
+        let least = visible_area(&container.frame_in_screen_points, viewport) / 2.0;
+        first_greatest(
+            snapshot
+                .elements
+                .iter()
+                .filter(|element| {
+                    let flag =
+                        if direction.is_forward() { element.can_scroll_forward } else { element.can_scroll_backward };
+                    flag == Some(true)
+                        && Self::is_scrollable(element)
+                        && (is_inside(element, &container.element_id) || is_inside(container, &element.element_id))
+                })
+                .map(|element| (element, visible_area(&element.frame_in_screen_points, viewport)))
+                .filter(|(_, area)| *area > 0.0 && *area >= least),
+            |(_, area)| *area,
+        )
+        .map(|(element, _)| element)
     }
 
     /// The container's frame less what the keyboard covers of its bottom: a finger that starts on a
@@ -1017,7 +1060,7 @@ impl Run<'_> {
             }
 
             let target = target.map(|position| &snapshot.elements[position]);
-            let Some(container) = self.state.container(&snapshot, target)? else {
+            let Some(mut container) = self.state.container(&snapshot, target)? else {
                 let message = if self.request.within.is_none() {
                     "Nothing on screen scrolls; Trail does not swipe blind. Name the container with `within`."
                 } else {
@@ -1031,6 +1074,14 @@ impl Run<'_> {
                 self.state.direction_from_target = target.is_some();
             }
             let direction = self.state.direction.unwrap_or(ScrollDirection::Down);
+
+            if !ScrollEngine::can_move(container, direction)
+                && self.request.within.is_none()
+                && let Some(nested) = ScrollEngine::nested_scroller(container, &snapshot, direction)
+            {
+                self.state.container_stable_id = Some(nested.stable_id.clone());
+                container = nested;
+            }
 
             // Android tells the end before any swipe: the container drops the scroll action. A list
             // that never exposes the action (a virtualized calendar drawn by a cross-platform

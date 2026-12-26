@@ -520,6 +520,18 @@ impl AndroidEmulatorAdapter {
                 }
                 return Ok(DeviceStartResult { device: observed.clone(), already_started: false });
             }
+            if boot_mode.is_some()
+                && !Self::boot_in_flight(observed.as_ref())
+                && self.emulator_launcher.closed_early(device_id.native_identifier()).await
+            {
+                return Err(TrailError::new(
+                    TrailErrorCode::HostTransportUnavailable,
+                    "The Android Emulator closed before Android started.",
+                )
+                .retryable(true)
+                .detail("reason", "emulator_exited")
+                .detail("deviceId", device_id.as_str()));
+            }
             // Anchor both deadlines to the launch so a stuck guest cannot renew its wait.
             deadline = match (boot_mode, self.configuration.cold_boot_timeout_nanoseconds) {
                 (Some(AndroidEmulatorBootMode::Cold), Some(timeout)) if Self::boot_in_flight(observed.as_ref()) => {
