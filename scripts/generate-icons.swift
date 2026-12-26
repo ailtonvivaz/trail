@@ -303,9 +303,11 @@ struct Weight {
 
     static let regular = Weight(name: "Regular", line: 1)
     static let thin = Weight(name: "Thin", line: 0.66, towards: (\.thin, 1))
+    /// The regular master of the symbols: they are drawn larger, and this keeps their stroke as wide as Apple's.
+    static let symbol = Weight(name: "Regular", line: 0.9, towards: (\.thin, 0.3))
     /// The system draws thin 15% of the way from ultralight to regular, so this master is what makes thin match `thin`.
-    static let ultralight = Weight(name: "Ultralight", line: 0.6, towards: (\.thin, 1 / 0.85))
-    static let black = Weight(name: "Black", line: 1.9, solid: 1.5, dot: 1.25, gap: 0.8, towards: (\.black, 1))
+    static let ultralight = Weight(name: "Ultralight", line: 0.618, towards: (\.thin, 1.1235))
+    static let black = Weight(name: "Black", line: 1.8, solid: 1.5, dot: 1.25, gap: 0.8, towards: (\.black, 1))
 }
 
 /// The drawing's layers at a weight, each as a region to fill with the nonzero rule.
@@ -337,9 +339,10 @@ func regions(_ drawing: Drawing, _ weight: Weight) -> [(layer: Layer, area: Outl
 
 // MARK: - SF Symbols
 
-/// Template units (100 pt) per grid unit at the medium scale, and the two scales drawn. The system interpolates the
+/// Template units (100 pt) per grid unit at the medium scale, which gives the drawings the height of Apple's symbols,
+/// and the two scales drawn. The system interpolates the
 /// weights of a scale from its masters; without the medium ones it derives them from the small and thins the strokes.
-let symbolScale: CGFloat = 5.2
+let symbolScale: CGFloat = 5.65
 let bands: [(name: String, center: CGFloat, scale: CGFloat)] = [("S", (696 + 625.541) / 2, 0.7727), ("M", (1126 + 1055.54) / 2, 1)]
 
 func number(_ value: CGFloat, _ digits: Int) -> String {
@@ -368,7 +371,7 @@ func commands(_ path: CGPath, digits: Int) -> String {
 
 func symbol(_ drawing: Drawing) -> String {
     struct Part { var role: Role; var level: Int; var color: String; var area: Outline }
-    let masters = [Weight.ultralight, .regular, .black].map { weight -> (Weight, [Part]) in
+    let masters = [Weight.ultralight, .symbol, .black].map { weight -> (Weight, [Part]) in
         var parts: [Part] = []
         for (layer, area) in regions(drawing, weight) {
             let role: Role = layer.role == .solid ? .line : layer.role
