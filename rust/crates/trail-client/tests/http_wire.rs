@@ -327,6 +327,28 @@ async fn a_silent_daemon_times_out_on_the_injected_clock() {
     assert!(daemon.received()[1].body.contains("export-1"));
 }
 
+/// The Windows emulator can still be starting when a regular long request expires.
+#[cfg(windows)]
+#[tokio::test]
+async fn cold_start_receives_the_full_guest_boot_budget() {
+    let daemon = FakeDaemon::start([Reply::Silent]).await;
+    let clock = Arc::new(FakeRuntimeClock::new(0));
+    let wire = daemon.wire().with_clock(clock.clone());
+    let request =
+        trail_api::DeviceStartRequest { device_id: "android-emulator:Pixel_API_36".to_owned(), cold_boot: None };
+    let elapse = async {
+        daemon.wait_for_requests(1).await;
+        clock.wait_for_pending_sleeps(1).await;
+        clock.advance_by(600_000_000_000);
+        assert_eq!(clock.pending_sleeps(), 1);
+        clock.advance_by(60_000_000_000);
+        assert_eq!(clock.pending_sleeps(), 0);
+    };
+    let (result, ()) = tokio::join!(wire.start_device(&request), elapse);
+    assert_eq!(result.unwrap_err().code, Code::DaemonUnavailable);
+    assert_eq!(daemon.received().len(), 1);
+}
+
 /// A wait may last the whole ordinary budget: its request outlives that, so the daemon's own
 /// "timed out" answer arrives.
 #[tokio::test]

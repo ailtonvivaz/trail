@@ -18,6 +18,9 @@ pub struct AndroidEmulatorConfiguration {
     pub packaged_artifact_directory: PathBuf,
     pub guest_port: u16,
     pub boot_timeout_nanoseconds: u64,
+    /// Total time a cold guest may spend booting once visible. Discovery and snapshot
+    /// restores keep the normal deadline.
+    pub cold_boot_timeout_nanoseconds: Option<u64>,
     pub boot_poll_interval_nanoseconds: u64,
     /// How long a start or restart waits, after boot completes, for the launcher to be in front
     /// (capped by the boot deadline). A guest that never shows it (a setup wizard, a lock screen
@@ -49,6 +52,9 @@ impl AndroidEmulatorConfiguration {
             packaged_artifact_directory: standardized(packaged_artifact_directory.as_ref()),
             guest_port: 38_173,
             boot_timeout_nanoseconds: 180_000_000_000,
+            // A Windows emulator using software rendering can spend several minutes
+            // preparing Android on its first power-on.
+            cold_boot_timeout_nanoseconds: cfg!(windows).then_some(600_000_000_000),
             boot_poll_interval_nanoseconds: 500_000_000,
             launcher_settle_timeout_nanoseconds: 20_000_000_000,
             guest_answer_timeout_nanoseconds: 20_000_000_000,

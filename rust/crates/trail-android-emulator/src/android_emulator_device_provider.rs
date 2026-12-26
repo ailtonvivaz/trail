@@ -492,7 +492,9 @@ impl AndroidEmulatorAdapter {
             );
         }
 
-        let deadline = self.clock.now().saturating_add(self.configuration.boot_timeout_nanoseconds);
+        let started = self.clock.now();
+        let discovery_deadline = started.saturating_add(self.configuration.boot_timeout_nanoseconds);
+        let mut deadline = discovery_deadline;
         let change_waiter = self.change_waiter();
         let _stop_waiter = OnDrop::new(|| {
             if let Some(waiter) = &change_waiter {
@@ -518,6 +520,13 @@ impl AndroidEmulatorAdapter {
                 }
                 return Ok(DeviceStartResult { device: observed.clone(), already_started: false });
             }
+            // Anchor both deadlines to the launch so a stuck guest cannot renew its wait.
+            deadline = match (boot_mode, self.configuration.cold_boot_timeout_nanoseconds) {
+                (Some(AndroidEmulatorBootMode::Cold), Some(timeout)) if Self::boot_in_flight(observed.as_ref()) => {
+                    discovery_deadline.max(started.saturating_add(timeout))
+                }
+                _ => discovery_deadline,
+            };
             self.await_boot_progress(observed.as_ref(), change_waiter.as_ref()).await;
         }
 
@@ -1038,13 +1047,8 @@ impl AndroidEmulatorAdapter {
         observed: Option<&DeviceDescriptor>,
         change_waiter: Option<&AndroidDeviceChangeWaiter>,
     ) {
-        let boot_in_flight = observed.is_some_and(|device| {
-            device.observed_state == DeviceObservedState::Transitioning
-                || (device.observed_state == DeviceObservedState::Started
-                    && device.session_readiness != SessionReadiness::Ready)
-        });
         if let Some(change_waiter) = change_waiter
-            && !boot_in_flight
+            && !Self::boot_in_flight(observed)
         {
             change_waiter
                 .wait(Duration::from_nanos(self.configuration.device_change_safety_interval_nanoseconds))
@@ -1052,6 +1056,14 @@ impl AndroidEmulatorAdapter {
             return;
         }
         self.clock.sleep_for(Duration::from_nanos(self.configuration.boot_poll_interval_nanoseconds)).await;
+    }
+
+    fn boot_in_flight(observed: Option<&DeviceDescriptor>) -> bool {
+        observed.is_some_and(|device| {
+            device.observed_state == DeviceObservedState::Transitioning
+                || (device.observed_state == DeviceObservedState::Started
+                    && device.session_readiness != SessionReadiness::Ready)
+        })
     }
 
     /// `sys.boot_completed` is not "usable": the launcher resumes a moment later, and an app

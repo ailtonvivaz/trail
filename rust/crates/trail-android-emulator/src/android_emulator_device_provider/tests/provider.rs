@@ -272,6 +272,30 @@ async fn starts_stopped_avd() {
     assert_eq!(launcher.calls(), vec!["emulator|Pixel_API_36"]);
 }
 
+/// A cold Windows guest can spend several minutes setting up Android after it appears.
+#[tokio::test]
+async fn cold_start_only_extends_the_wait_for_a_visible_booting_guest() {
+    use AndroidEmulatorBootMode::{Cold, Snapshot};
+    for (mode, absent, booting, succeeds) in
+        [(Snapshot, 1, 4, false), (Cold, 5, 0, false), (Cold, 1, 8, false), (Cold, 1, 4, cfg!(windows))]
+    {
+        let guest = StartProviderCommandExecutor::new(true, absent, &[]);
+        guest.state.lock().unwrap().booting_reads = booting;
+        let launcher = RecordingEmulatorLauncher::new(mode, true);
+        let fixture = fixture(guest, Arc::new(AutoAdvancingClock::default()), |parts| {
+            parts.configuration.boot_poll_interval_nanoseconds = 100_000_000_000;
+            parts.emulator_launcher = Some(launcher.clone());
+        });
+        let result = fixture.adapter.start_device(&pixel()).await;
+        if succeeds {
+            assert_eq!(result.unwrap().device.session_readiness, SessionReadiness::Ready);
+        } else {
+            assert_eq!(result.unwrap_err().code, TrailErrorCode::Timeout);
+        }
+        assert_eq!(launcher.calls(), vec!["emulator|Pixel_API_36"]);
+    }
+}
+
 /// A start never saves the quickboot snapshot: only the stop does.
 #[tokio::test]
 async fn start_does_not_save_snapshot() {
@@ -812,6 +836,7 @@ impl CommandRunner for ProviderCommandExecutor {
 
 struct StartState {
     device_list_count: usize,
+    booting_reads: usize,
     /// Resumed-activity reads still to answer, in order; the last one repeats. Empty: the guest
     /// answers nothing the settle probe can read.
     resumed_packages: Vec<String>,
@@ -833,6 +858,7 @@ impl StartProviderCommandExecutor {
             stopped_device_lists,
             state: Mutex::new(StartState {
                 device_list_count: 0,
+                booting_reads: 0,
                 resumed_packages: resumed_packages.iter().map(|package| (*package).to_owned()).collect(),
                 resumed_reads: 0,
                 snapshot_saves: 0,
@@ -889,6 +915,10 @@ impl CommandRunner for StartProviderCommandExecutor {
                 }
             }
             ["-s", "emulator-5554", "emu", "avd", "name"] => output("Pixel_API_36\nOK\n"),
+            ["-s", "emulator-5554", "shell", "getprop", "sys.boot_completed"] if state.booting_reads > 0 => {
+                state.booting_reads -= 1;
+                output("0\n")
+            }
             ["-s", "emulator-5554", "shell", "getprop", "sys.boot_completed"] => output("1\n"),
             ["-s", "emulator-5554", "shell", "cat", "/proc/sys/kernel/random/boot_id"] => {
                 output(&format!("{BOOT_ID}\n"))

@@ -195,7 +195,12 @@ impl DaemonWire {
             })?),
             None => None,
         };
-        let budget = self.timeout.unwrap_or(if request.long { LONG_REQUEST_TIMEOUT } else { REQUEST_TIMEOUT });
+        let budget = self.timeout.unwrap_or(match request.operation {
+            // Leave room for the answer after the Windows emulator's ten-minute cold boot.
+            "startDevice" if cfg!(windows) => Duration::from_secs(660),
+            _ if request.long => LONG_REQUEST_TIMEOUT,
+            _ => REQUEST_TIMEOUT,
+        });
         let export_id = (request.operation == "exportCapture").then(|| body.as_deref().and_then(export_id));
         let outcome = tokio::select! {
             biased;
