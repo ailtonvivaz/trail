@@ -88,6 +88,24 @@ fn a_foldable_without_its_model_names_the_repair_that_downloads_it() {
 }
 
 #[test]
+fn an_emulator_that_closed_on_its_own_points_to_its_log() {
+    let closed = error(Code::HostTransportUnavailable, &[("reason", "emulator_exited")]);
+    let text = cli(&closed).unwrap();
+    assert!(text.contains("trail-emulator.log") && text.ends_with("then repeat this command."), "{text}");
+    assert!(mcp(&closed).unwrap().ends_with("then repeat this tool."));
+}
+
+#[test]
+fn a_device_someone_else_uses_says_how_to_ask_for_it() {
+    let other = error(Code::DeviceInUse, &[]);
+    assert!(mcp(&other).unwrap().contains("take_over_device (toolset device, with confirm: true)"));
+    assert!(cli(&other).unwrap().contains("trail devices take-over --confirm"));
+    let own = error(Code::DeviceInUseByThisTrail, &[]);
+    assert!(mcp(&own).unwrap().contains("release_device (toolset device, with confirm: true)"));
+    assert!(cli(&own).unwrap().contains("trail devices release --confirm"));
+}
+
+#[test]
 fn what_a_device_does_not_have_is_said_even_without_a_reason() {
     let unnamed = error(Code::CapabilityUnavailable, &[("capability", "rotationLock")]);
     let no_hinge = error(Code::CapabilityUnavailable, &[("reason", "device_not_foldable")]);
@@ -217,13 +235,15 @@ fn an_unconfirmed_export_points_to_a_read_on_each_surface() {
     assert!(text.contains("export ID"));
 }
 
-const LOOP_CODES: [Code; 6] = [
+const LOOP_CODES: [Code; 8] = [
     Code::TargetNotFound,
     Code::TargetAmbiguous,
     Code::RunnerUnavailable,
     Code::Timeout,
     Code::ActionOutcomeUnknown,
     Code::DaemonUnavailable,
+    Code::DeviceInUse,
+    Code::DeviceInUseByThisTrail,
 ];
 
 #[test]

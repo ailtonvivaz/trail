@@ -34,6 +34,10 @@ pub struct Surface {
     pub search_places: &'static str,
     /// The surface's way to release another agent's exclusive device control.
     pub release_device_control: &'static str,
+    /// The surface's way to take a device over from another Trail on this computer.
+    pub take_over_device: &'static str,
+    /// The surface's way to stop using a device.
+    pub release_device: &'static str,
     pub read_capture: &'static str,
     /// The surface's way to download an Android device's art.
     pub repair_frame: &'static str,
@@ -57,6 +61,8 @@ impl Surface {
         set_screen_reader: "set_screen_reader (toolset screen-reader, which set_toolsets turns on)",
         search_places: "get_location (operation search)",
         release_device_control: "release_device_control (toolset device, with confirm: true)",
+        take_over_device: "take_over_device (toolset device, with confirm: true)",
+        release_device: "release_device (toolset device, with confirm: true)",
         read_capture: "get_capture",
         repair_frame: "repair_device_frame (apply: true; toolset device, which set_toolsets turns on)",
     };
@@ -77,6 +83,8 @@ impl Surface {
         set_screen_reader: "trail screen-reader",
         search_places: "trail location search",
         release_device_control: "trail devices control release --confirm",
+        take_over_device: "trail devices take-over --confirm",
+        release_device: "trail devices release --confirm",
         read_capture: "trail capture show",
         repair_frame: "trail devices frame repair --apply",
     };
@@ -107,6 +115,8 @@ impl TrailClientErrorGuidance {
             set_screen_reader,
             search_places,
             release_device_control,
+            take_over_device: _,
+            release_device: _,
             read_capture,
             repair_frame,
         } = *surface;
@@ -322,6 +332,11 @@ impl TrailClientErrorGuidance {
                      Do not retry {call} on this device."
                 ))
             }
+            "emulator_exited" => Some(format!(
+                "The Android Emulator closed before Android started. What it said is in trail-emulator.log, in \
+                 the AVD's folder; for example, a full disk or a missing system image. Fix that, then \
+                 repeat {call}."
+            )),
             "model_unavailable" => Some(format!(
                 "This computer does not have the 3D model of this foldable. For an Android one, {repair_frame} downloads \
                  its art and writes the emulator's configuration: ask the user first, then repeat {call}."
@@ -419,7 +434,7 @@ impl TrailClientErrorGuidance {
     /// The errors an agent meets while driving a screen. Each has its own text and next step, never the
     /// generic message; every text stays under 300 bytes.
     pub fn loop_guidance(code: Code, surface: &Surface) -> Option<String> {
-        let Surface { snapshot, list_devices, release_device_control, .. } = *surface;
+        let Surface { snapshot, list_devices, release_device_control, take_over_device, release_device, .. } = *surface;
         match code {
             Code::TargetNotFound => Some(format!(
                 "Nothing on this screen matches that target. Read {snapshot} and use the \
@@ -448,6 +463,14 @@ impl TrailClientErrorGuidance {
             Code::DeviceControlConflict => Some(format!(
                 "Another agent currently controls this device. Wait for it to finish, or ask the \
                  user before releasing control with {release_device_control}."
+            )),
+            Code::DeviceInUse => Some(format!(
+                "Another Trail on this computer is using this device. Use another one from {list_devices}, \
+                 or ask the user before taking it over with {take_over_device}."
+            )),
+            Code::DeviceInUseByThisTrail => Some(format!(
+                "An agent, a command or an app of this Trail is using this device. Wait for it to finish, \
+                 or ask the user before stopping it with {release_device}."
             )),
             _ => None,
         }

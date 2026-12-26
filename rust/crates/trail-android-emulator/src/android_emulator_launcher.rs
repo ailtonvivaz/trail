@@ -1,6 +1,6 @@
 //! Starting the Emulator process, and the quickboot snapshot Trail keeps per AVD.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -55,6 +55,14 @@ pub trait AndroidEmulatorLaunching: Send + Sync {
         None
     }
 
+    /// Whether the last Emulator this launcher started for `avd_name` closed on its own, with no other
+    /// Emulator running that AVD now. Lets a start end at once instead of waiting for a guest that
+    /// will not come.
+    async fn closed_early(&self, avd_name: &str) -> bool {
+        let _ = avd_name;
+        false
+    }
+
     /// Ends the Emulator process running `avd_name` by force, whoever started it, when it is still
     /// there after `grace`. `false` when no process had to be ended.
     async fn end_process(&self, avd_name: &str, grace: Duration) -> bool {
@@ -71,6 +79,8 @@ const FORCED_EXIT_LIMIT: Duration = Duration::from_secs(10);
 /// adb and the Emulator's discovery file.
 pub struct LocalAndroidEmulatorLauncher {
     process_identifiers: Arc<Mutex<HashMap<String, u32>>>,
+    /// The AVDs whose last Emulator is gone, until the next launch.
+    exited: Arc<Mutex<HashSet<String>>>,
     avd_home: PathBuf,
     sound_owner: Option<String>,
 }
@@ -83,7 +93,12 @@ impl Default for LocalAndroidEmulatorLauncher {
 
 impl LocalAndroidEmulatorLauncher {
     pub fn new(avd_home: impl Into<PathBuf>) -> Self {
-        Self { process_identifiers: Arc::default(), avd_home: avd_home.into(), sound_owner: None }
+        Self {
+            process_identifiers: Arc::default(),
+            exited: Arc::default(),
+            avd_home: avd_home.into(),
+            sound_owner: None,
+        }
     }
 
     /// Names the Trail that plays the sound of the Emulators this launcher starts
@@ -102,13 +117,20 @@ impl LocalAndroidEmulatorLauncher {
             .ok()
     }
 
-    fn remove(process_identifiers: &Mutex<HashMap<String, u32>>, avd_name: &str, process_identifier: Option<u32>) {
+    /// `true` when `process_identifier` was still the AVD's last Emulator.
+    fn remove(
+        process_identifiers: &Mutex<HashMap<String, u32>>,
+        avd_name: &str,
+        process_identifier: Option<u32>,
+    ) -> bool {
         let mut identifiers = process_identifiers.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(process_identifier) = process_identifier
             && identifiers.get(avd_name) == Some(&process_identifier)
         {
             identifiers.remove(avd_name);
+            return true;
         }
+        false
     }
 }
 
@@ -172,6 +194,7 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
             .detail("avd", avd_name)
         })?;
         let process_identifier = child.id();
+        self.exited.lock().unwrap_or_else(PoisonError::into_inner).remove(avd_name);
         if let Some(process_identifier) = process_identifier {
             self.process_identifiers
                 .lock()
@@ -181,12 +204,23 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
         // Reaps the process when it exits and forgets its pid; dropped with the runtime, which
         // leaves the Emulator running.
         let identifiers = self.process_identifiers.clone();
+        let exited = self.exited.clone();
         let name = avd_name.to_owned();
         tokio::spawn(async move {
-            if let Err(error) = child.wait().await {
-                LOG.debug("Emulator process exit not observed", &[("error", LogValue::private(error))]);
+            match child.wait().await {
+                Ok(status) => LOG.notice(
+                    "Android Emulator process ended",
+                    &[("avd", LogValue::private(&name)), ("status", LogValue::public(status.code().unwrap_or(-1)))],
+                ),
+                Err(error) => {
+                    LOG.debug("Emulator process exit not observed", &[("error", LogValue::private(error))]);
+                    Self::remove(&identifiers, &name, process_identifier);
+                    return;
+                }
             }
-            Self::remove(&identifiers, &name, process_identifier);
+            if Self::remove(&identifiers, &name, process_identifier) {
+                exited.lock().unwrap_or_else(PoisonError::into_inner).insert(name);
+            }
         });
         Ok(boot_mode)
     }
@@ -201,6 +235,15 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
 
     async fn process_identifier(&self, avd_name: &str) -> Option<u32> {
         self.process_identifiers.lock().unwrap_or_else(PoisonError::into_inner).get(avd_name).copied()
+    }
+
+    async fn closed_early(&self, avd_name: &str) -> bool {
+        if !self.exited.lock().unwrap_or_else(PoisonError::into_inner).contains(avd_name) {
+            return false;
+        }
+        // An Emulator refuses an AVD that another one already runs: that one is still coming up.
+        emulator_discovery_directory()
+            .is_none_or(|directory| endpoint_for_avd(avd_name, &directory, &process_is_alive).is_none())
     }
 
     async fn end_process(&self, avd_name: &str, grace: Duration) -> bool {
