@@ -33,10 +33,10 @@ product logic lives in the daemon (`rust/crates`), what the apps share in the pa
   component.
 - No new visual styles. No hardcoded colors, spacing or radii; use the semantic system colors and the values the
   components already use. No colored side borders as state accents.
-- **Icons**: only navigation and plain actions (back, search, close, more, add, trash, share, filter) are the system's
-  own symbols. Everything else (a device, its connection, its buttons, who uses it, its controls, sound and windows, an
+- **Icons**: only common ideas (back, search, add, trash, share), marked `data-system` in `Design/Icons`, are the system's own
+  symbols. Everything else (a device, its connection, its buttons, who uses it, its controls, sound and windows, an
   inspector area, a scenario, a sign such as success, error, power or stop) uses the icons in `Design/Icons`, the same
-  in every client. If one is missing, draw it there (`Design/Icons/README.md`) instead of borrowing the closest system
+  in every client. If one is missing, draw it there (`create-trail-icon` skill) instead of borrowing the closest system
   symbol. SF Symbols are licensed only for apps on Apple platforms: never use one on the web, Windows or Android.
 - **A switch whose change waits on the daemon is pending until it lands**: `PendingToggle` (or `PendingSwitch` in a
   `SettingsRow`), moved to the person's value at once with the spinner, and disabled until the change finishes. A

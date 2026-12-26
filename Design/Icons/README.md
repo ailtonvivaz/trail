@@ -1,6 +1,7 @@
 # Trail icons
 
-One drawing per icon, original to Trail. Every platform's format is generated from it.
+One drawing per icon, original to Trail. Every platform's format is generated from it. How to draw a new one: the
+`create-trail-icon` skill.
 
 ```sh
 swift scripts/generate-icons.swift   # on a Mac, about two seconds
