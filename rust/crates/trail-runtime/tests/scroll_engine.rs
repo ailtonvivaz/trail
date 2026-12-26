@@ -771,3 +771,53 @@ async fn a_read_that_cannot_recover_ends_the_scroll_at_once() {
     assert_eq!(list.scroll().await.unwrap_err().code, TrailErrorCode::CapabilityUnavailable);
     assert_eq!(list.failures.load(Ordering::SeqCst), 1);
 }
+
+/// A screen being left for another: the first read is still of the old one, further down its list.
+struct ArrivingScreen {
+    list: ScrollingList,
+    reads_before_arrival: AtomicUsize,
+}
+
+#[async_trait]
+impl ScrollSurface for ArrivingScreen {
+    async fn read(&self) -> TrailResult<Arc<PerceptionSnapshot>> {
+        if self
+            .reads_before_arrival
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+            .is_err()
+        {
+            self.list.state.lock().unwrap().offset = 0.0;
+        }
+        self.list.read().await
+    }
+
+    async fn swipe(
+        &self,
+        gesture: ScrollGesture,
+        before: &Arc<PerceptionSnapshot>,
+    ) -> TrailResult<Option<Arc<PerceptionSnapshot>>> {
+        self.list.swipe(gesture, before).await
+    }
+
+    async fn probe_coverage(&self, grounding: GroundedElement) -> TrailResult<Option<ElementCoverage>> {
+        self.list.probe_coverage(grounding).await
+    }
+}
+
+#[tokio::test]
+async fn a_scroll_asked_right_after_a_tap_does_not_swipe_past_what_the_new_screen_shows() {
+    let screen = ArrivingScreen {
+        list: ScrollingList::new(40, Mode::Android).offset(400.0),
+        reads_before_arrival: AtomicUsize::new(1),
+    };
+    let request = scroll_request(
+        Some(actionable("Row 2")),
+        ScrollDirection::Auto,
+        ScrollRequest::DEFAULT_MAX_SWIPES,
+        ScrollRequest::DEFAULT_TIMEOUT_MILLISECONDS,
+    )
+    .unwrap();
+    let result = run_on(&screen, &request, LIST_APP, 5_000_000_000).await.unwrap();
+    assert_eq!(result.element.map(|element| element.state), Some(ElementWaitState::Actionable));
+    assert_eq!(screen.list.gestures(), []);
+}
