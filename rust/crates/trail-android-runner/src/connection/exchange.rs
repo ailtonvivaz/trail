@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 use trail_base::{TrailError, TrailErrorCode, TrailResult, monotonic_deadline};
 use trail_logging::LogValue;
 use trail_runtime::SessionComponentFailure;
@@ -19,6 +19,8 @@ struct Dispatch {
     /// The monotonic time the exchange reached the Runner, once it has.
     started_at: Option<u64>,
     abandoned_before_dispatch: bool,
+    /// Allocated only when an in-flight input outlasts the usual queue window.
+    waiting_for_dispatch: Option<Arc<Notify>>,
 }
 
 /// Whether an exchange reached the Runner, decided atomically against its caller giving up.
@@ -42,7 +44,22 @@ impl DispatchState {
             return false;
         }
         dispatch.started_at = Some(now);
+        let started = dispatch.waiting_for_dispatch.take();
+        drop(dispatch);
+        if let Some(started) = started {
+            started.notify_one();
+        }
         true
+    }
+
+    fn notify_on_dispatch(&self) -> Option<Arc<Notify>> {
+        let mut dispatch = self.lock();
+        if dispatch.started_at.is_some() || dispatch.abandoned_before_dispatch {
+            return None;
+        }
+        let started = Arc::new(Notify::new());
+        dispatch.waiting_for_dispatch = Some(started.clone());
+        Some(started)
     }
 
     /// Gives up on a queued exchange: true when no byte was sent and none ever will be; false when
@@ -131,10 +148,9 @@ impl Inner {
 impl AndroidRunnerConnection {
     /// Runs one exchange under the gate.
     ///
-    /// The caller waits at most the response timeout for an exchange still queued, and an exchange
-    /// dispatched near the end of that wait gets the whole timeout from its dispatch, so the longest
-    /// wait is the time spent queued plus one response window. What happens to an exchange the
-    /// caller stops waiting for depends on how far it got:
+    /// A queued exchange waits one response window. If an input still holds the gate at that
+    /// point, it can wait up to that input's deadline. The Runner always gets a full response
+    /// window from dispatch. What happens when the caller stops waiting depends on how far it got:
     /// - still queued behind another exchange: it is withdrawn before any byte is sent, and the
     ///   caller gets a timeout marked as an abandoned Runner read (nothing was torn down);
     /// - dispatched and `drains_late_response` (reads): the Runner is answering, just slowly (an app
@@ -240,6 +256,18 @@ impl AndroidRunnerConnection {
 /// dispatch. Time spent queued is not the Runner failing to answer. A queued exchange is withdrawn.
 async fn response_deadline(inner: &Inner, dispatch: &DispatchState, deadline: u64, timeout: Duration) {
     inner.clock.sleep_until(deadline).await;
+    // An input can legitimately hold the channel longer than a read or a ping. Wait for
+    // admission behind that input only, without lending its remaining time to the response.
+    let input_deadline = inner.state().input_deadline;
+    if let Some(until) = input_deadline
+        && until > deadline
+        && let Some(started) = dispatch.notify_on_dispatch()
+    {
+        tokio::select! {
+            () = started.notified() => {}
+            () = inner.clock.sleep_until(until) => {}
+        }
+    }
     if dispatch.abandon_if_not_started() {
         return;
     }

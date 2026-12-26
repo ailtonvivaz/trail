@@ -99,6 +99,8 @@ impl Default for AndroidRunnerConnectionOptions {
 pub(crate) struct State {
     journal_timebase: AndroidRunnerJournalTimebase,
     mutation_outcome_uncertain: bool,
+    /// Only the input holding the request gate can extend a queued exchange's wait.
+    input_deadline: Option<u64>,
     cached_clipboard_tools_support: Option<AndroidRunnerClipboardToolsSupport>,
     cached_regional_tools_support: Option<bool>,
     /// The lists do not change while the device is up, so one read per connection serves them all.

@@ -709,8 +709,8 @@ async fn a_lost_action_acknowledgement_becomes_unknown_and_closes() {
     let performing = perform(&connection, action);
     fixture.runner.wait_until(|counts| counts.action == 1).await;
     fixture.clock.wait_for_pending_sleeps(1).await;
-    // The default 5 s response timeout plus the 2 s home allowance.
-    fixture.clock.advance_by(7 * SECOND);
+    // Response timeout, key dispatch and both window synchronizations.
+    fixture.clock.advance_by(17 * SECOND);
     let error = performing.await.expect("joined").expect_err("unknown");
     assert_eq!(error.code, TrailErrorCode::ActionOutcomeUnknown);
     assert_eq!(error.detail_value("actionId"), Some(action_id.as_str()));
@@ -740,7 +740,7 @@ async fn an_uncertain_action_fences_queued_mutations() {
     // Its own deadline outlasts the first action's, so the fence ends it.
     let queued = perform(&connection, long_press(10_000));
     fixture.clock.wait_for_pending_sleeps(2).await;
-    fixture.clock.advance_by(7 * SECOND);
+    fixture.clock.advance_by(17 * SECOND);
     let first = first.await.expect("joined").expect_err("unknown");
     assert_eq!(first.code, TrailErrorCode::ActionOutcomeUnknown);
     let queued = queued.await.expect("joined").expect_err("fenced");
@@ -765,6 +765,24 @@ async fn action_deadlines_cover_long_presses_and_text() {
     }
     assert_eq!(fixture.runner.counts().action, 2);
     assert_warm(&fixture, &connection).await;
+}
+
+#[tokio::test]
+async fn key_deadlines_cover_window_transitions_without_dispatching_twice() {
+    let key = PhysicalInputAction::PressKey { key: trail_runtime::InputKey::ArrowLeft, modifiers: Default::default() };
+    let back = PhysicalInputAction::Back { best_effort: false };
+    for action in [PhysicalInputAction::Home, back, PhysicalInputAction::AppSwitcher, key] {
+        let (fixture, connection) = connected(Options { action: ActionAnswer::Blocked, ..Default::default() }).await;
+        let performing = perform(&connection, physical('e', action));
+        fixture.runner.wait_until(|counts| counts.action == 1).await;
+        fixture.clock.wait_for_pending_sleeps(1).await;
+        fixture.clock.advance_by(11 * SECOND);
+        settle().await;
+        fixture.runner.action_release.add_permits(1);
+        performing.await.expect("joined").expect("acknowledged");
+        assert_eq!(fixture.runner.counts().action, 1);
+        assert_warm(&fixture, &connection).await;
+    }
 }
 
 #[tokio::test]
@@ -894,10 +912,10 @@ async fn an_action_queued_behind_a_slow_read_keeps_its_whole_deadline() {
     let options = Options { block_screen: true, action: ActionAnswer::Blocked, ..Default::default() };
     let (fixture, connection) = connected(options).await;
     abandon_a_screen_read(&fixture, &connection).await;
-    // Home's deadline is 7 s; the action waits in the queue for 6.9 s of it.
+    // Home waits for all but 100 ms of its 17 s queue window.
     let performing = perform(&connection, home());
-    fixture.clock.wait_for_sleep_until(12 * SECOND).await;
-    fixture.clock.advance_by(6_900_000_000);
+    fixture.clock.wait_for_sleep_until(22 * SECOND).await;
+    fixture.clock.advance_by(16_900_000_000);
     fixture.runner.screen_release.add_permits(1);
     fixture.runner.wait_until(|counts| counts.action == 1).await;
     // Past the deadline counted from the call, inside the one counted from dispatch.
@@ -905,6 +923,91 @@ async fn an_action_queued_behind_a_slow_read_keeps_its_whole_deadline() {
     fixture.runner.action_release.add_permits(1);
     performing.await.expect("joined").expect("performed");
     assert_eq!(fixture.closes(), (0, 0));
+}
+
+#[tokio::test]
+async fn ping_queued_behind_input_waits_for_the_acknowledgement() {
+    let (fixture, connection) = connected(Options { action: ActionAnswer::Blocked, ..Default::default() }).await;
+    let input = perform(&connection, long_press(250));
+    fixture.runner.wait_until(|counts| counts.action == 1).await;
+    let probe = ping(&connection);
+    fixture.clock.wait_for_sleep_until(5 * SECOND).await;
+    fixture.clock.advance_by(11 * SECOND);
+    settle().await;
+    assert!(!probe.is_finished());
+    assert_eq!(fixture.runner.counts().ping, 1);
+
+    fixture.runner.action_release.add_permits(1);
+    input.await.expect("joined").expect("input");
+    probe.await.expect("joined").expect("pong");
+    assert_eq!(fixture.runner.counts().ping, 2);
+    assert_eq!(fixture.runner.counts().action, 1);
+    assert_eq!(fixture.closes(), (0, 0));
+}
+
+#[tokio::test]
+async fn a_read_behind_input_still_times_out_from_its_own_dispatch() {
+    let options = Options { block_screen: true, action: ActionAnswer::Blocked, ..Default::default() };
+    let (fixture, connection) = connected(options).await;
+    let input = perform(&connection, long_press(250));
+    fixture.runner.wait_until(|counts| counts.action == 1).await;
+    let read = screen(&connection);
+    fixture.clock.wait_for_sleep_until(5 * SECOND).await;
+    fixture.clock.advance_by(6 * SECOND);
+    settle().await;
+    assert!(!read.is_finished());
+
+    fixture.runner.action_release.add_permits(1);
+    input.await.expect("joined").expect("input");
+    fixture.runner.wait_until(|counts| counts.screen == 1).await;
+    fixture.clock.wait_for_sleep_until(11 * SECOND).await;
+    fixture.clock.advance_by(5 * SECOND);
+    let error = read.await.expect("joined").expect_err("timeout");
+    assert_eq!(error.code, TrailErrorCode::Timeout);
+    assert!(error.spares_session());
+    fixture.runner.screen_release.add_permits(1);
+    assert_warm(&fixture, &connection).await;
+}
+
+#[tokio::test]
+async fn a_ping_queued_behind_an_uncertain_action_never_reaches_the_runner() {
+    let (fixture, connection) = connected(Options { action: ActionAnswer::Silent, ..Default::default() }).await;
+    let input = perform(&connection, missing_element_tap());
+    fixture.runner.wait_until(|counts| counts.action == 1).await;
+    let probe = ping(&connection);
+    fixture.clock.wait_for_sleep_until(5 * SECOND).await;
+    fixture.clock.advance_by(6 * SECOND);
+    settle().await;
+    assert!(!probe.is_finished());
+    fixture.clock.advance_by(11 * SECOND);
+    let error = input.await.expect("joined").expect_err("unknown outcome");
+    assert_eq!(error.code, TrailErrorCode::ActionOutcomeUnknown);
+    assert!(probe.await.expect("joined").is_err());
+    assert_eq!(fixture.runner.counts().ping, 1);
+    assert_eq!(fixture.runner.counts().action, 1);
+    fixture.socket_closed().await;
+}
+
+#[tokio::test]
+async fn a_long_text_request_does_not_lend_its_entire_deadline_to_a_ping() {
+    let (fixture, connection) = connected(Options { action: ActionAnswer::Blocked, ..Default::default() }).await;
+    let action = physical('e', PhysicalInputAction::TypeFocused { text: "a".repeat(200) });
+    let input = perform(&connection, action);
+    fixture.runner.wait_until(|counts| counts.action == 1).await;
+    let probe = ping(&connection);
+    fixture.clock.wait_for_sleep_until(5 * SECOND).await;
+    fixture.clock.advance_by(6 * SECOND);
+    settle().await;
+    fixture.clock.advance_by(19 * SECOND);
+    settle().await;
+    assert!(probe.is_finished());
+    let error = probe.await.expect("joined").expect_err("withdrew the queued probe");
+    assert_eq!(error.code, TrailErrorCode::Timeout);
+    assert!(error.is_abandoned_runner_read() && error.spares_session());
+    assert_eq!(fixture.runner.counts().ping, 1);
+    fixture.runner.action_release.add_permits(1);
+    input.await.expect("joined").expect("input");
+    assert_warm(&fixture, &connection).await;
 }
 
 #[tokio::test]

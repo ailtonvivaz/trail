@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio::sync::oneshot;
-use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::{
     InputConnection, InteractivePointerEvent, MultiTouchGesture, PhysicalInputAction, PlatformActionResult,
     PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest,
@@ -101,13 +101,22 @@ impl AndroidRunnerConnection {
                 }
                 // From here on the transport may have accepted mutation bytes. No failure beyond
                 // this fence is retryable by this generation.
-                let result = with_android_runner_timeout(
-                    mutation.window,
-                    operation,
-                    inner.clock.as_ref(),
-                    exchange(inner.clone()),
-                )
-                .await;
+                let result = {
+                    // A long hold or a large text must not block other requests for its entire
+                    // deadline. Allow at most the window waits of a double tap.
+                    let limit =
+                        inner.response_timeout.saturating_add(Duration::from_millis(2 * WINDOW_SYNC_MILLISECONDS));
+                    let window = mutation.window.min(limit);
+                    inner.state().input_deadline = Some(android_runner_deadline(window, inner.clock.as_ref()));
+                    let _clear = OnDrop::new(|| inner.state().input_deadline = None);
+                    with_android_runner_timeout(
+                        mutation.window,
+                        operation,
+                        inner.clock.as_ref(),
+                        exchange(inner.clone()),
+                    )
+                    .await
+                };
                 let error = match result {
                     Ok(value) => return Ok(value),
                     Err(AndroidRunnerError::Trail(error)) if is_runner_rejection(&error, mutation.rejections) => {
@@ -199,14 +208,14 @@ impl InputConnection for AndroidRunnerConnection {
     }
 }
 
-/// UiAutomation can wait for a window transition both before DOWN and after UP. Each
-/// synchronization can take five seconds even when Android accepts the touch.
-const TOUCH_SYNC_MILLISECONDS: u64 = 2 * 5_000;
-const TOUCH_DEADLINE_MILLISECONDS: u64 = 2_000 + TOUCH_SYNC_MILLISECONDS;
-const DOUBLE_TAP_DEADLINE_MILLISECONDS: u64 = 3_000 + 2 * TOUCH_SYNC_MILLISECONDS;
+/// UiAutomation synchronizes injected key and touch events with window transitions.
+/// Allow for both ends of a press, even when the device accepts the input.
+const WINDOW_SYNC_MILLISECONDS: u64 = 2 * 5_000;
+const PRESS_DEADLINE_MILLISECONDS: u64 = 2_000 + WINDOW_SYNC_MILLISECONDS;
+const DOUBLE_TAP_DEADLINE_MILLISECONDS: u64 = 3_000 + 2 * WINDOW_SYNC_MILLISECONDS;
 
 /// A directed edit can tap the field, then wait up to five seconds for focus.
-const FOCUS_HANDOFF_DEADLINE_MILLISECONDS: u64 = 5_000 + TOUCH_SYNC_MILLISECONDS;
+const FOCUS_HANDOFF_DEADLINE_MILLISECONDS: u64 = 5_000 + WINDOW_SYNC_MILLISECONDS;
 
 /// A fill's clear: select-all and one delete, or the key fallback for a long value.
 const FILL_CLEAR_DEADLINE_MILLISECONDS: u64 = 10000;
@@ -221,30 +230,30 @@ pub(super) fn action_deadline(action: &PlatformInputAction, base: Duration) -> D
     use PlatformElementInputAction as Element;
     let milliseconds = match action {
         PlatformInputAction::Physical(physical) => match physical {
-            Physical::Tap { .. } => TOUCH_DEADLINE_MILLISECONDS,
-            Physical::PressKey { .. }
+            Physical::Tap { .. }
+            | Physical::PressKey { .. }
             | Physical::Home
             | Physical::Back { .. }
-            | Physical::AppSwitcher
-            | Physical::Shake => 2000,
+            | Physical::AppSwitcher => PRESS_DEADLINE_MILLISECONDS,
+            Physical::Shake => 2000,
             Physical::DoubleTap { .. } => DOUBLE_TAP_DEADLINE_MILLISECONDS,
             Physical::LongPress { duration, .. } | Physical::Swipe { duration, .. } => {
-                duration.milliseconds + TOUCH_DEADLINE_MILLISECONDS
+                duration.milliseconds + PRESS_DEADLINE_MILLISECONDS
             }
             Physical::Drag { hold_duration, move_duration, .. } => {
-                hold_duration.milliseconds + move_duration.milliseconds + TOUCH_DEADLINE_MILLISECONDS
+                hold_duration.milliseconds + move_duration.milliseconds + PRESS_DEADLINE_MILLISECONDS
             }
             Physical::PressButton { hold, .. } => hold.milliseconds + 2000,
             Physical::MultiTouch(gesture) => {
                 gesture.duration().map_or(MultiTouchGesture::TAP_HOLD_MILLISECONDS, |d| d.milliseconds)
-                    + TOUCH_DEADLINE_MILLISECONDS
+                    + PRESS_DEADLINE_MILLISECONDS
             }
             Physical::TypeFocused { text } => text_deadline_milliseconds(text),
         },
         PlatformInputAction::Element(element) => match element {
-            Element::Tap { .. } => TOUCH_DEADLINE_MILLISECONDS,
+            Element::Tap { .. } => PRESS_DEADLINE_MILLISECONDS,
             Element::DoubleTap { .. } => DOUBLE_TAP_DEADLINE_MILLISECONDS,
-            Element::LongPress { duration, .. } => duration.milliseconds + TOUCH_DEADLINE_MILLISECONDS,
+            Element::LongPress { duration, .. } => duration.milliseconds + PRESS_DEADLINE_MILLISECONDS,
             Element::Type { text, .. } => {
                 text_deadline_milliseconds(text).saturating_add(FOCUS_HANDOFF_DEADLINE_MILLISECONDS)
             }
