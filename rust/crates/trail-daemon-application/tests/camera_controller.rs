@@ -74,7 +74,7 @@ struct ProbeState {
     next_clear_failure: Option<TrailError>,
     next_clear_waits_for_restart: bool,
     next_set_is_pending: bool,
-    release_leaves_source_active: bool,
+    next_active_release: Option<CameraTransactionDisposition>,
     subscribers: Vec<(DeviceSessionAccess, EventSender<CameraRuntimeHealthResult>)>,
 }
 
@@ -131,7 +131,7 @@ impl Probe {
                 next_clear_failure: None,
                 next_clear_waits_for_restart: false,
                 next_set_is_pending: false,
-                release_leaves_source_active: false,
+                next_active_release: None,
                 subscribers: Vec::new(),
             }),
             producer_events,
@@ -270,9 +270,9 @@ impl CameraBackend for Probe {
         self.release_gate.pass().await;
         let mut state = self.state();
         let previous = state.runtime.clone();
-        if state.release_leaves_source_active {
+        if let Some(disposition) = state.next_active_release.take() {
             let mut result = mutation(CameraMutationOperation::ReleaseRuntime, previous, state.runtime.clone(), access);
-            result.report.disposition = CameraTransactionDisposition::Unchanged;
+            result.report.disposition = disposition;
             return Ok(result);
         }
         let source = previous.active_source.clone().or_else(|| previous.pending_source.clone());
@@ -480,20 +480,27 @@ async fn a_video_swap_reuses_one_lease_release_detaches_and_restart_reacquires()
 
 #[tokio::test]
 async fn camera_release_detaches_an_unchanged_android_emulator_scene() {
-    let fixture = Fixture::for_device("emulator", DeviceNamespace::AndroidEmulator, false);
-    let active = fixture.set(&video("/tmp/scene.mp4"), "scene").await.unwrap().report.current;
-    fixture.expect_lease_count(1);
-    fixture.backend.state().release_leaves_source_active = true;
+    for scene in [video("/tmp/scene.mp4"), webcam("webcam0")] {
+        let fixture = Fixture::for_device("emulator", DeviceNamespace::AndroidEmulator, false);
+        let active = fixture.set(&scene, "scene").await.unwrap().report.current;
+        fixture.expect_lease_count(0);
+        fixture.backend.state().next_active_release = Some(CameraTransactionDisposition::Unchanged);
 
-    let result = fixture.controller.release_runtime(&fixture.device_id, owner("release"), None).await.unwrap();
+        let result = fixture.controller.release_runtime(&fixture.device_id, owner("release"), None).await.unwrap();
 
-    assert_eq!(result.report.current, active);
-    assert_eq!(result.report.disposition, CameraTransactionDisposition::Unchanged);
-    assert_eq!(fixture.published(), (CameraRuntimeState::Active, true));
-    assert!(fixture.ownership().is_some());
-    assert!(!fixture.retained());
-    fixture.expect_lease_count(0);
-    fixture.finish().await;
+        assert_eq!(result.report.current, active);
+        assert_eq!(result.report.current.active_source, Some(scene));
+        assert_eq!(result.report.disposition, CameraTransactionDisposition::Unchanged);
+        assert_eq!(fixture.published(), (CameraRuntimeState::Active, true));
+        assert!(fixture.ownership().is_some());
+        assert!(!fixture.retained());
+        fixture.expect_lease_count(0);
+
+        fixture.controller.clear(&fixture.device_id, owner("clear"), None).await.unwrap();
+        assert_eq!(fixture.ownership(), None);
+        fixture.expect_lease_count(0);
+        fixture.finish().await;
+    }
 }
 
 #[tokio::test]
@@ -501,7 +508,7 @@ async fn camera_release_rejects_a_host_producer_that_is_still_active() {
     let fixture = Fixture::new("producer");
     fixture.set(&video("/tmp/scene.mov"), "scene").await.unwrap();
     let ownership = fixture.ownership();
-    fixture.backend.state().release_leaves_source_active = true;
+    fixture.backend.state().next_active_release = Some(CameraTransactionDisposition::Unchanged);
 
     let error = fixture.controller.release_runtime(&fixture.device_id, owner("release"), None).await.unwrap_err();
 
@@ -509,6 +516,52 @@ async fn camera_release_rejects_a_host_producer_that_is_still_active() {
     assert_eq!(fixture.ownership(), ownership);
     assert!(fixture.retained());
     fixture.expect_lease_count(1);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn camera_release_rejects_a_committed_active_emulator_scene() {
+    let fixture = Fixture::for_device("emulator", DeviceNamespace::AndroidEmulator, false);
+    fixture.set(&webcam("webcam0"), "scene").await.unwrap();
+    fixture.backend.state().next_active_release = Some(CameraTransactionDisposition::Committed);
+    let ownership = fixture.ownership().unwrap();
+
+    let error = fixture.controller.release_runtime(&fixture.device_id, owner("release"), None).await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::Internal);
+    assert_eq!(fixture.ownership(), Some(ownership));
+    fixture.expect_lease_count(0);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn camera_lease_ends_when_the_android_video_becomes_active() {
+    let fixture = Fixture::for_device("emulator-video", DeviceNamespace::AndroidEmulator, false);
+    let source = video("/tmp/clip.mp4");
+    fixture.backend.state().next_set_is_pending = true;
+    fixture.set(&source, "emulator-video").await.unwrap();
+    fixture.expect_lease_count(1);
+
+    let controller = &fixture.controller;
+    let device = &fixture.device_id;
+    let confirmed = controller.confirm_active(device, owner("confirm"), None).await.unwrap();
+    assert_eq!(confirmed.runtime.active_source, Some(source.clone()));
+    fixture.expect_lease_count(0);
+    let restarted = controller.restart_runtime(device, owner("restart"), None).await.unwrap();
+    assert_eq!(restarted.report.current.active_source, Some(source));
+    fixture.expect_lease_count(0);
+    controller.clear(device, owner("clear"), None).await.unwrap();
+    assert_eq!(fixture.ownership(), None);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn camera_lease_is_unnecessary_for_a_restored_android_video() {
+    let fixture = Fixture::for_device("emulator-restored", DeviceNamespace::AndroidEmulator, false);
+    let scene = snapshot(CameraRuntimeState::Active, Some(video("/tmp/clip.mp4")), None, None);
+    fixture.backend.seed(scene.clone());
+    let state = fixture.controller.observed_state(&fixture.device_id, owner("read")).await.unwrap();
+    assert_eq!(state.runtime, scene);
+    fixture.expect_lease_count(0);
     fixture.finish().await;
 }
 

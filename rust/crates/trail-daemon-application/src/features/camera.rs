@@ -1,7 +1,7 @@
 //! The process-wide owner of Camera intent and its Runtime Session lease.
 //!
-//! Video, webcam and pending intent retain exactly one Session handle. A committed static image
-//! may detach because it has no producer. Releasing the runtime is the explicit terminal for a
+//! Host producers and pending intent retain exactly one Session handle. Static images and
+//! active Android Emulator scenes may detach. Releasing the runtime is the explicit terminal for a
 //! producer lease: it keeps the provider's intent as detached state, while restarting reacquires
 //! the lease when a producer is needed. Clear, cancellation and daemon shutdown all converge on
 //! the same idempotent provider cleanup.
@@ -20,8 +20,8 @@ use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{SessionCallConfirmation, SessionOwnerRequest};
 use trail_session::DeviceSessionAccess;
 use trail_tools::{
-    CameraActivationConfirmationResult, CameraMutationResult, CameraRuntimeHealthResult, CameraRuntimeSnapshot,
-    CameraRuntimeState, CameraSourceKind, CameraSourceSelection, CameraTransactionDisposition,
+    CameraActivationConfirmationResult, CameraMutationOperation, CameraMutationResult, CameraRuntimeHealthResult,
+    CameraRuntimeSnapshot, CameraRuntimeState, CameraSourceKind, CameraSourceSelection, CameraTransactionDisposition,
 };
 
 use crate::{DaemonFeature, DeviceTransition, ShutdownStage};
@@ -543,11 +543,10 @@ impl DaemonCameraController {
                         "The Camera confirmation belongs to a stale Session generation.",
                     )
                 },
-                // A confirmed still image has no producer: its lease goes.
                 |result| {
                     result.confirmed
                         && result.runtime.state == CameraRuntimeState::Active
-                        && result.runtime.active_source.as_ref().is_some_and(|s| s.kind == CameraSourceKind::Image)
+                        && !requires_retained_lease(&result.device_id, &result.runtime, None)
                 },
                 |_| false,
             )
@@ -601,7 +600,9 @@ impl DaemonCameraController {
                     )
                 },
                 |_| false,
-                move |result| adopts_restored_source && requires_retained_lease(&result.runtime, None),
+                move |result| {
+                    adopts_restored_source && requires_retained_lease(&result.device_id, &result.runtime, None)
+                },
             )
             .await
         })
@@ -697,7 +698,8 @@ impl DaemonCameraController {
 
         let ownership = CameraLeaseOwnership::of(&session);
         let current = &result.report.current;
-        let retains = matches!(completion, Completion::SourceDriven(kind) if requires_retained_lease(current, kind));
+        let retains =
+            matches!(completion, Completion::SourceDriven(kind) if requires_retained_lease(device_id, current, kind));
         if retains {
             let intent = Stable::Retained(Retained { session: session.clone(), owner, ownership });
             self.finish_transition(device_id, transition.id, Some(intent), None);
@@ -838,7 +840,7 @@ impl DaemonCameraController {
             match stable {
                 Stable::Retained(intent) => intent,
                 Stable::Detached { ownership, .. } => {
-                    // A detached still image owns no producer or Session: stopping the device is
+                    // A detached source owns no producer or Session: stopping the device is
                     // its terminal, and no Session may be opened after the Runtime fence.
                     state.entries.remove(device_id);
                     self.reconcile_watch(&mut state, device_id);
@@ -1157,7 +1159,7 @@ impl DaemonCameraController {
                 };
                 self.publish(&mut state, gone);
             }
-            // A reboot ends the Session of a retained lease as a stop does. A detached still image
+            // A reboot ends the Session of a retained lease as a stop does. A detached source
             // owns no Session and keeps its intent over a reboot.
             if code == Self::DEVICE_STOPPED_CODE || state.retained(&device_id).is_some() {
                 self.release_lease_of_ended_session(&mut state, &device_id, code);
@@ -1383,7 +1385,20 @@ fn failed_runtime(previous: Option<CameraRuntimeSnapshot>, diagnostic: SafeDiagn
     runtime
 }
 
-fn requires_retained_lease(runtime: &CameraRuntimeSnapshot, requested: Option<CameraSourceKind>) -> bool {
+/// The Android Emulator owns its active scene, including video playback and webcam capture.
+/// No host producer needs a Session once the scene is live.
+fn emulator_owns_scene(device_id: &DeviceId, runtime: &CameraRuntimeSnapshot) -> bool {
+    device_id.namespace() == DeviceNamespace::AndroidEmulator
+        && runtime.state == CameraRuntimeState::Active
+        && runtime.pending_source.is_none()
+        && runtime.active_source.is_some()
+}
+
+fn requires_retained_lease(
+    device_id: &DeviceId,
+    runtime: &CameraRuntimeSnapshot,
+    requested: Option<CameraSourceKind>,
+) -> bool {
     if runtime.state == CameraRuntimeState::Off {
         return false;
     }
@@ -1391,7 +1406,7 @@ fn requires_retained_lease(runtime: &CameraRuntimeSnapshot, requested: Option<Ca
         return true;
     }
     let kind = requested.or_else(|| runtime.active_source.as_ref().map(|source| source.kind));
-    kind != Some(CameraSourceKind::Image)
+    kind != Some(CameraSourceKind::Image) && !emulator_owns_scene(device_id, runtime)
 }
 
 fn require_ownership(
@@ -1426,6 +1441,16 @@ fn require_same_session(
     Err(TrailError::new(TrailErrorCode::SessionStale, message))
 }
 
+fn released_emulator_scene(result: &CameraMutationResult) -> bool {
+    let report = &result.report;
+    emulator_owns_scene(&result.device_id, &report.current)
+        && report.operation == CameraMutationOperation::ReleaseRuntime
+        && report.disposition == CameraTransactionDisposition::Unchanged
+        && report.failure.is_none()
+        && report.rollback_failure.is_none()
+        && report.current == report.previous
+}
+
 fn require_completion(result: &CameraMutationResult, completion: Completion) -> TrailResult<()> {
     let current = &result.report.current;
     match completion {
@@ -1443,16 +1468,9 @@ fn require_completion(result: &CameraMutationResult, completion: Completion) -> 
                 ));
             }
         }
-        Completion::DetachWhenConfigured if current.state == CameraRuntimeState::Active => {
-            // The Android Emulator owns its scene. Releasing the Session leaves the scene in
-            // place because there is no host producer to stop.
-            if result.device_id.namespace() == DeviceNamespace::AndroidEmulator
-                && result.report.disposition == CameraTransactionDisposition::Unchanged
-                && result.report.previous == *current
-                && current.active_source.is_some()
-            {
-                return Ok(());
-            }
+        Completion::DetachWhenConfigured
+            if current.state == CameraRuntimeState::Active && !released_emulator_scene(result) =>
+        {
             return Err(TrailError::new(
                 TrailErrorCode::Internal,
                 "Camera release returned with a producer still active.",
