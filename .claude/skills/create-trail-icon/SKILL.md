@@ -27,8 +27,11 @@ who has the device, `use` and `take-over` are the actions; `stop-using` says tou
 2. Look at the SF Symbol for the idea, then Material and Lucide
    (`https://cdn.jsdelivr.net/npm/@material-symbols/svg-400/outlined/<name>.svg`,
    `https://cdn.jsdelivr.net/npm/lucide-static/icons/<name>.svg`). Name what they share.
-3. **Keep the picture people already know**: same subject, same pose, same finish as the SF Symbol. Leave it only when Trail
-   means something else, and say why.
+3. **Ask if the SF Symbol shows this thing, here, or is a generic stand-in.** Apps often borrow the nearest symbol: a mouse pointer
+   for a button on a touch screen, two squares for a group, a padlock for a password field.
+   - It shows the thing (camera, wrench and screwdriver, tortoise): **keep the picture people know**, same subject, pose and finish.
+   - It is generic: do not redraw it. Draw what the thing looks like where it is used: a button is a capsule with its label, a
+     switch is one switch, a password field is a field with dots.
    Check in the code every place that uses the symbol: one symbol often stands for two ideas.
 4. **Draw your own geometry.** Never trace, export or copy a path from an SF Symbol: its license covers only apps on Apple
    platforms. Face ID and Touch ID are Apple's marks: draw a generic face and fingerprint.
