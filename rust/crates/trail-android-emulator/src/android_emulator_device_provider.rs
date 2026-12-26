@@ -14,6 +14,7 @@ use trail_android::command::{
 };
 use trail_android::emulator::discovery::EmulatorDiscovery;
 use trail_android::emulator::resolver::EmulatorInstanceResolver;
+use trail_android::emulator::silent::SilentEmulators;
 use trail_android::log::{DEVICE as LOG, DEVICE_FRAME, SCREEN_READER};
 use trail_android::tooling::{
     HostEnvironment, HostToolOverrides, HostToolResolution, HostToolResolver, HostToolSource, LocalHostToolFileSystem,
@@ -152,6 +153,8 @@ pub struct AndroidEmulatorAdapterParts {
     /// [`AndroidAVDHome::directory`].
     pub avd_directory: PathBuf,
     pub avd_is_installed: Option<AndroidAVDInstalledCheck>,
+    /// The Emulators that cannot answer while this adapter saves or turns them off.
+    pub silent_emulators: SilentEmulators,
     pub encoder_factory: Arc<dyn H264EncoderFactory>,
     /// Writes the sound of a recording; a host without it says the sound could not be captured.
     pub sounds: Arc<dyn ScreenVideoSoundFiles>,
@@ -187,6 +190,7 @@ impl AndroidEmulatorAdapterParts {
             device_changes: None,
             avd_directory: AndroidAVDHome::directory(),
             avd_is_installed: None,
+            silent_emulators: SilentEmulators::default(),
             encoder_factory: Arc::new(UnavailableH264EncoderFactory),
             sounds: Arc::new(UnavailableScreenVideoSoundFiles),
             command_runner,
@@ -208,6 +212,7 @@ pub struct AndroidEmulatorAdapter {
     command_runner: SharedCommandRunner,
     discovery: Option<EmulatorDiscovery<SharedCommandRunner>>,
     instance_resolver: Option<Arc<EmulatorInstanceResolver<SharedCommandRunner>>>,
+    silent_emulators: SilentEmulators,
     artifact_materializer: Arc<dyn AndroidRunnerArtifactMaterializing>,
     installer: Arc<dyn AndroidRunnerInstalling>,
     process_supervisor: Arc<AndroidRunnerProcessSupervisor>,
@@ -315,13 +320,15 @@ impl AndroidEmulatorAdapter {
         parts.encoder_factory = host.encoder_factory;
         parts.sounds = host.sounds;
         parts.emulator_launcher = host.emulator_launcher;
+        parts.silent_emulators = SilentEmulators::process();
         Self::from_parts(parts)
     }
 
     pub fn from_parts(parts: AndroidEmulatorAdapterParts) -> Arc<Self> {
         let avd_directory = parts.avd_directory;
         let discovery = parts.tools.clone().map(|tools| {
-            let discovery = EmulatorDiscovery::new(tools, parts.command_runner.clone(), avd_directory.clone());
+            let discovery = EmulatorDiscovery::new(tools, parts.command_runner.clone(), avd_directory.clone())
+                .with_silent(parts.silent_emulators.clone());
             match parts.avd_is_installed.clone() {
                 Some(avd_is_installed) => {
                     discovery.with_installed_check(move |name, directory| avd_is_installed(name, directory))
@@ -330,7 +337,8 @@ impl AndroidEmulatorAdapter {
             }
         });
         let instance_resolver = parts.tools.as_ref().map(|tools| {
-            Arc::new(EmulatorInstanceResolver::new(&tools.adb.executable_path, parts.command_runner.clone()))
+            let resolver = EmulatorInstanceResolver::new(&tools.adb.executable_path, parts.command_runner.clone());
+            Arc::new(resolver.with_silent(parts.silent_emulators.clone()))
         });
         let art_store = AndroidDeviceArtStore::with(
             &parts.configuration.data_directory,
@@ -363,6 +371,7 @@ impl AndroidEmulatorAdapter {
             command_runner: parts.command_runner,
             discovery,
             instance_resolver,
+            silent_emulators: parts.silent_emulators,
             artifact_materializer: parts.artifact_materializer,
             installer: parts.installer,
             process_supervisor: parts.process_supervisor,
@@ -644,6 +653,8 @@ impl AndroidEmulatorAdapter {
         let avd_name = device_id.native_identifier();
         let saved: TrailResult<bool> = async {
             let serial = instance_resolver.resolve_lifecycle_serial(device_id).await?;
+            // The guest and the console stop until the snapshot is on disk.
+            let _silent = self.silent_emulators.silence(&serial, avd_name);
             let command = self
                 .command_runner
                 .run(
@@ -776,8 +787,10 @@ impl AndroidEmulatorAdapter {
         // (a second quit, a guest that powered itself off): the wait below confirms it. Any other
         // refusal is retried once, then reported with adb's own status and output.
         let mut attempt = 0;
-        loop {
+        // Told to go, it answers nothing until its process ends.
+        let _silent = loop {
             attempt += 1;
+            let silent = self.silent_emulators.silence(&serial, device_id.native_identifier());
             let command = self
                 .command_runner
                 .run(
@@ -787,8 +800,9 @@ impl AndroidEmulatorAdapter {
                 .await
                 .map_err(|error| command_failure(&error, "android-emulator-kill"))?;
             if command.termination.succeeded() {
-                break;
+                break Some(silent);
             }
+            drop(silent);
             let status = Self::describe(command.termination);
             LOG.warning(
                 "Android Emulator shutdown command failed",
@@ -808,7 +822,7 @@ impl AndroidEmulatorAdapter {
             // Still refused after a retry while the state is changing: the Emulator is on its way
             // down, and the wait below says whether it got there.
             if refreshed.observed_state == DeviceObservedState::Transitioning && attempt >= 2 {
-                break;
+                break None;
             }
             if attempt >= 2 {
                 return Err(TrailError::new(
@@ -821,7 +835,7 @@ impl AndroidEmulatorAdapter {
                 .detail("adbStatus", status));
             }
             self.clock.sleep_for(Duration::from_nanos(self.configuration.stop_poll_interval_nanoseconds)).await;
-        }
+        };
 
         let deadline = self.clock.now().saturating_add(self.configuration.stop_timeout_nanoseconds);
         // An Emulator this daemon launched has a known pid: wait for its exit instead of polling.

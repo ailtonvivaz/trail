@@ -325,6 +325,52 @@ async fn start_does_not_save_snapshot() {
     assert_eq!(forced_launcher.calls(), vec!["emulator|Pixel_API_36|cold"]);
 }
 
+/// An Emulator that answers nothing from the moment it saves its snapshot until `saved`.
+struct SavingProviderCommandExecutor {
+    guest: Arc<StopProviderCommandExecutor>,
+    saving: tokio::sync::watch::Sender<bool>,
+    saved: tokio::sync::Notify,
+}
+
+impl CommandRunner for SavingProviderCommandExecutor {
+    async fn run(&self, command: AndroidCommand, timeout: Duration) -> Result<CommandResult, CommandError> {
+        if command.arguments == snapshot_save() {
+            self.saving.send_replace(true);
+            self.saved.notified().await;
+            self.saving.send_replace(false);
+        } else if command.arguments.first().is_some_and(|argument| argument == "-s") {
+            self.saving.subscribe().wait_for(|saving| !saving).await.unwrap();
+        }
+        self.guest.run(command, timeout).await
+    }
+}
+
+/// Listing the devices never waits for an Emulator that saves its state to turn off.
+#[tokio::test(start_paused = true)]
+async fn listing_does_not_wait_for_an_emulator_that_saves_its_state() {
+    let executor = Arc::new(SavingProviderCommandExecutor {
+        guest: StopProviderCommandExecutor::new(true, &[]),
+        saving: tokio::sync::watch::Sender::new(false),
+        saved: tokio::sync::Notify::new(),
+    });
+    let fixture = fixture(executor.clone(), Arc::new(AutoAdvancingClock::default()), |_| {});
+    let mut saving = executor.saving.subscribe();
+    let listing = async {
+        saving.wait_for(|saving| *saving).await.unwrap();
+        let listed = tokio::time::timeout(Duration::from_secs(60), fixture.adapter.discover_devices()).await;
+        executor.saved.notify_one();
+        listed
+    };
+
+    let device_id = pixel();
+    let (stopped, listed) = tokio::join!(fixture.adapter.stop_device(&device_id), listing);
+
+    let devices = listed.expect("the list waited for the Emulator").unwrap();
+    let states: Vec<_> = devices.iter().map(|device| (device.device_id.clone(), device.observed_state)).collect();
+    assert_eq!(states, [(device_id.clone(), DeviceObservedState::Transitioning)]);
+    assert_eq!(stopped.unwrap().device.observed_state, DeviceObservedState::Stopped);
+}
+
 /// An Emulator that closes on its own ends the start at once, not at the boot deadline.
 #[tokio::test]
 async fn start_ends_when_the_emulator_closes_on_its_own() {
