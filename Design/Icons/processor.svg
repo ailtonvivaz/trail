@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="screen" data-level="3" data-color="blue" fill="#007aff" fill-rule="evenodd" fill-opacity=".28" d="M5.213 3.771L14.787 3.771C15.582 3.771 16.229 4.418 16.229 5.213L16.229 14.787C16.229 15.582 15.582 16.229 14.787 16.229L5.213 16.229C4.418 16.229 3.771 15.582 3.771 14.787L3.771 5.213C3.771 4.418 4.418 3.771 5.213 3.771Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M5.213 3.771L14.787 3.771C15.582 3.771 16.229 4.418 16.229 5.213L16.229 14.787C16.229 15.582 15.582 16.229 14.787 16.229L5.213 16.229C4.418 16.229 3.771 15.582 3.771 14.787L3.771 5.213C3.771 4.418 4.418 3.771 5.213 3.771Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M8.06 7.244L11.94 7.244C12.391 7.244 12.756 7.609 12.756 8.06L12.756 11.94C12.756 12.391 12.391 12.756 11.94 12.756L8.06 12.756C7.609 12.756 7.244 12.391 7.244 11.94L7.244 8.06C7.244 7.609 7.609 7.244 8.06 7.244Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M6.733 3.568L6.733 1.525"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M6.733 16.432L6.733 18.475"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M10 3.568L10 1.525"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M10 16.432L10 18.475"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M13.267 3.568L13.267 1.525"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M13.267 16.432L13.267 18.475"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M3.568 6.733L1.525 6.733"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M16.432 6.733L18.475 6.733"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M3.568 10L1.525 10"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M16.432 10L18.475 10"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M3.568 13.267L1.525 13.267"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M16.432 13.267L18.475 13.267"/>
+  </g>
+</svg>

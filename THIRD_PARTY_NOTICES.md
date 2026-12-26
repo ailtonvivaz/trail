@@ -91,3 +91,9 @@ not repeat it.
 (<https://github.com/ronyfadel/lochness>, commit `6c39fa580980122b6b34736dceaa44d6feac532d`), licensed under the
 MIT License (`LICENSE` in that folder). It is a development tool for translating the apps and is not part of
 Trail's builds.
+
+## React logo
+
+`Design/Icons/react-native.svg` follows the React logo (<https://github.com/facebook/react>, MIT License, Copyright (c) Meta
+Platforms, Inc. and affiliates), with a heavier stroke so it reads at small sizes. It marks apps built with React Native. React
+and its logo are trademarks of Meta; Trail is not affiliated with Meta.

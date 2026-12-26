@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="line" data-level="1" data-color="blue" fill="none" stroke="#007aff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" d="M18.975 10C18.975 11.893 14.956 13.427 10 13.427C5.044 13.427 1.025 11.893 1.025 10C1.025 8.107 5.044 6.573 10 6.573C14.956 6.573 18.975 8.107 18.975 10Z"/>
+    <path data-role="line" data-level="1" data-color="blue" fill="none" stroke="#007aff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" d="M14.487 17.772C12.849 18.719 9.51 16.006 7.032 11.713C4.554 7.421 3.873 3.174 5.513 2.228C7.151 1.281 10.49 3.994 12.968 8.287C15.446 12.579 16.127 16.826 14.487 17.772Z"/>
+    <path data-role="line" data-level="1" data-color="blue" fill="none" stroke="#007aff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" d="M5.513 17.772C3.873 16.826 4.554 12.579 7.032 8.287C9.51 3.994 12.849 1.281 14.487 2.228C16.127 3.174 15.446 7.421 12.968 11.713C10.49 16.006 7.151 18.719 5.513 17.772Z"/>
+    <path data-role="solid" data-level="1" data-color="blue" fill="#007aff" fill-rule="evenodd" d="M11.672 10C11.672 10.924 10.924 11.672 10 11.672C9.076 11.672 8.328 10.924 8.328 10C8.328 9.076 9.076 8.328 10 8.328C10.924 8.328 11.672 9.076 11.672 10Z"/>
+  </g>
+</svg>

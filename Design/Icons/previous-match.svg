@@ -1,0 +1,6 @@
+<svg data-system="chevron.up.2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M4.4 9.2L10 3.8L15.6 9.2"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M4.4 16.2L10 10.8L15.6 16.2"/>
+  </g>
+</svg>

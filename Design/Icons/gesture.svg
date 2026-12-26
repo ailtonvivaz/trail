@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="screen" data-level="3" data-color="blue" fill="#007aff" fill-rule="evenodd" fill-opacity=".28" d="M9.566 12.01L7.702 5.511C7.468 4.697 7.938 3.849 8.751 3.615C9.566 3.382 10.413 3.852 10.646 4.665L11.927 9.134L16.54 8.946C17.392 8.9 18.133 9.528 18.226 10.377L18.613 15.421C18.683 16.24 18.174 16.997 17.389 17.239L13.226 18.432C12.637 18.607 12.001 18.478 11.529 18.088L6.593 14.29C5.947 13.838 5.79 12.948 6.242 12.302C6.695 11.658 7.584 11.5 8.23 11.953L9.828 12.923Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.333" stroke-linecap="round" stroke-linejoin="round" d="M9.566 12.01L7.702 5.511C7.468 4.697 7.938 3.849 8.751 3.615C9.566 3.382 10.413 3.852 10.646 4.665L11.927 9.134L16.54 8.946C17.392 8.9 18.133 9.528 18.226 10.377L18.613 15.421C18.683 16.24 18.174 16.997 17.389 17.239L13.226 18.432C12.637 18.607 12.001 18.478 11.529 18.088L6.593 14.29C5.947 13.838 5.79 12.948 6.242 12.302C6.695 11.658 7.584 11.5 8.23 11.953L9.828 12.923Z"/>
+    <path data-role="line" data-level="2" data-color="blue" fill="none" stroke="#007aff" stroke-width="1.333" stroke-linecap="round" stroke-linejoin="round" d="M1.381 10.577C1.381 6.351 3.282 3.182 6.452 1.492"/>
+  </g>
+</svg>

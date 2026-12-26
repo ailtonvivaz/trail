@@ -697,6 +697,8 @@ var sources = ["scripts/generate-icons.swift": hash(try Data(contentsOf: URL(fil
 for drawing in drawings { sources["Design/Icons/\(drawing.name).svg"] = hash(try Data(contentsOf: source.appending(path: "\(drawing.name).svg"))) }
 let encoder = JSONEncoder()
 encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-let manifest = try encoder.encode(["sources": sources, "generated": files.mapValues { hash(Data($0.utf8)) }])
+/// The hash comes first, as in `shasum`: a name such as `key.svg` before a hash looks like a secret to a scanner.
+func lines(_ hashes: [String: String]) -> [String] { hashes.sorted { $0.key < $1.key }.map { "\($0.value)  \($0.key)" } }
+let manifest = try encoder.encode(["sources": lines(sources), "generated": lines(files.mapValues { hash(Data($0.utf8)) })])
 try (manifest + Data("\n".utf8)).write(to: folder.appending(path: "manifest.json"))
 print("\(drawings.count) drawings, \(files.count) files in \(generated)")

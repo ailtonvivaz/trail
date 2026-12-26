@@ -47,7 +47,8 @@ class IconTests(unittest.TestCase):
     maxDiff = None
 
     def setUp(self):
-        self.manifest = json.loads((GENERATED / "manifest.json").read_text())
+        manifest = json.loads((GENERATED / "manifest.json").read_text())
+        self.manifest = {part: {path: value for value, path in (line.split("  ", 1) for line in lines)} for part, lines in manifest.items()}
 
     def test_generated_from_the_current_drawings(self):
         expected = [ROOT / "scripts/generate-icons.swift", *ICONS.glob("*.svg")]

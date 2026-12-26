@@ -1,0 +1,9 @@
+<svg data-size="1.16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="solid" data-level="1" data-color="red" fill="#ff3b30" fill-rule="evenodd" d="M12.052 10C12.052 11.134 11.134 12.052 10 12.052C8.866 12.052 7.948 11.134 7.948 10C7.948 8.866 8.866 7.948 10 7.948C11.134 7.948 12.052 8.866 12.052 10Z"/>
+    <path data-role="line" data-level="2" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M13.564 6.309C14.566 7.275 15.131 8.608 15.131 10C15.131 11.392 14.566 12.725 13.564 13.691"/>
+    <path data-role="line" data-level="2" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M6.436 13.691C5.434 12.725 4.869 11.392 4.869 10C4.869 8.608 5.434 7.275 6.436 6.309"/>
+    <path data-role="line" data-level="2" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M16.558 4.094C19.581 7.452 19.581 12.548 16.558 15.906"/>
+    <path data-role="line" data-level="2" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M3.442 15.906C0.419 12.548 0.419 7.452 3.442 4.094"/>
+  </g>
+</svg>
