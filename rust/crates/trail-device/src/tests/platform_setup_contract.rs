@@ -105,6 +105,9 @@ fn raw_values_are_stable_snake_case_codes() {
             "device_missing",
             "tools_missing",
             "tools_outdated",
+            "apple_usb_service_missing",
+            "apple_usb_service_stopped",
+            "administrator_unreachable",
         ]
     );
     assert_eq!(PlatformSetupFailureClass::Integrity.as_str(), "integrity");

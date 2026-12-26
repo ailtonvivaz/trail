@@ -28,6 +28,9 @@ crate::wire_enum! {
         DeviceMissing => "device_missing",
         ToolsMissing => "tools_missing",
         ToolsOutdated => "tools_outdated",
+        AppleUsbServiceMissing => "apple_usb_service_missing",
+        AppleUsbServiceStopped => "apple_usb_service_stopped",
+        AdministratorUnreachable => "administrator_unreachable",
     }
 }
 

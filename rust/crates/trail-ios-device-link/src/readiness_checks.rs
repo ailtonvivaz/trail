@@ -52,8 +52,8 @@ pub enum IosUsbService {
 pub struct IosWindowsUsbSupport {
     /// `None` when Windows did not say.
     pub service: Option<IosUsbService>,
-    /// An iPhone or iPad is plugged in and Windows did not give it Apple's driver.
-    pub device_without_driver: bool,
+    /// Whether Windows gave each iPhone and iPad plugged in Apple's driver; `None` with none there.
+    pub device_driver: Option<bool>,
 }
 
 pub type IosWindowsUsbSupportReader = Arc<dyn Fn() -> IosWindowsUsbSupport + Send + Sync>;
@@ -182,7 +182,7 @@ impl IosDeviceReadinessChecks {
         let usbmuxd = self.usbmuxd_check(support.and_then(|support| support.service)).await?;
         let mut checks = vec![usbmuxd];
         // Said beside the service: Windows Update brings the driver, Apple's installer the service.
-        if support.is_some_and(|support| support.device_without_driver) {
+        if support.is_some_and(|support| support.device_driver == Some(false)) {
             checks.push(ReadinessCheck::new(
                 Self::USB_DRIVER_CODE,
                 ReadinessCheckStatus::Attention,

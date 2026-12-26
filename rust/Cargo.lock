@@ -4876,6 +4876,7 @@ dependencies = [
  "trail-ios-device-contracts",
  "trail-ios-device-idevice",
  "trail-ios-device-link",
+ "trail-ios-device-setup",
  "trail-ios-device-tools",
  "trail-ios-hooks",
  "trail-ios-microphone",
@@ -5409,6 +5410,24 @@ dependencies = [
  "trail-ios-frame",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
+ "trail-windows",
+]
+
+[[package]]
+name = "trail-ios-device-setup"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "reqwest",
+ "tempfile",
+ "tokio",
+ "trail-base",
+ "trail-device",
+ "trail-ios-device-link",
+ "trail-logging",
+ "trail-setup-download",
  "trail-test-features",
  "trail-windows",
 ]

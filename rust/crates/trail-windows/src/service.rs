@@ -42,10 +42,10 @@ pub fn service_state(name: &str) -> io::Result<ServiceState> {
     Ok(if status.dwCurrentState == SERVICE_RUNNING { ServiceState::Running } else { ServiceState::Stopped })
 }
 
-struct Handle(SC_HANDLE);
+pub(crate) struct Handle(pub(crate) SC_HANDLE);
 
 impl Handle {
-    fn new(handle: SC_HANDLE) -> io::Result<Self> {
+    pub(crate) fn new(handle: SC_HANDLE) -> io::Result<Self> {
         if handle.is_null() { Err(io::Error::last_os_error()) } else { Ok(Self(handle)) }
     }
 }

@@ -162,7 +162,7 @@ private struct Builder {
                 "xcode_needs_first_launch", detail,
                 .init(title: "platform_setup.action.open_xcode", action: .openXcode)
             )
-        case .macOSUnsupported:
+        case .macOSUnsupported, .appleUSBServiceMissing, .appleUSBServiceStopped, .administratorUnreachable:
             return nil
         case .runtimeMissing:
             return runtimeMissing()

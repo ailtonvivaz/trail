@@ -7,8 +7,8 @@ use trail_base::THIS_HOST;
 use trail_client::Refusal;
 use trail_client::{TrailClientError, TrailClientErrorCode, TrailObserved, TrailProgress};
 use trail_client_models::{
-    DevicePlatform, TrailPlatformSetupCatalog, TrailPlatformSetupFailureClass, TrailPlatformSetupJob,
-    TrailPlatformSetupOutcome, TrailPlatformSetupSnapshot, TrailPlatformSetupStatus,
+    DevicePlatform, TrailPlatformSetupCatalog, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass,
+    TrailPlatformSetupJob, TrailPlatformSetupOutcome, TrailPlatformSetupSnapshot, TrailPlatformSetupStatus,
 };
 
 use crate::environment::{CommandEnvironment, Events};
@@ -23,15 +23,15 @@ arg_enum! {
 }
 
 /// `trail setup`: what each platform needs before it has a device (iOS: the Simulator runtime and a
-/// simulator) and the daemon-owned job that gets it there. The same document and the same rules as
+/// simulator, or on Windows Apple's USB service) and the daemon-owned job that gets it there. The same document and the same rules as
 /// the Desktop's platform row and the MCP's `get_platform_setup`, `start_platform_setup` and `cancel_platform_setup` tools.
 pub struct SetupCommand;
 
 impl SetupCommand {
     pub fn command() -> Command {
         Command::new("setup")
-            .about("See what each platform needs and set it up: download the iOS Simulator runtime and create a simulator.")
-            .discussion("With no subcommand, prints one line per platform. `start` runs the platform's plan as a job owned by the Trail daemon: it keeps going if this command stops, if you close the Desktop or press ⌘Q; only quitting Trail completely stops it. Starting downloads gigabytes, so it needs --confirm; without it the command prints what it would do and stops. Starting while a job runs for that platform joins the job. Trail never installs or updates Xcode.")
+            .about("See what each platform needs and set it up: on a Mac, the iOS Simulator runtime and a simulator; on Windows, Apple's USB service for a real iPhone.")
+            .discussion("With no subcommand, prints one line per platform. `start` runs the platform's plan as a job owned by the Trail daemon: it keeps going if this command stops, if you close the Desktop or press ⌘Q; only quitting Trail completely stops it. Starting downloads gigabytes, so it needs --confirm; without it the command prints what it would do and stops. Starting while a job runs for that platform joins the job. Trail never installs or updates Xcode. On Windows, iOS is a real iPhone: `trail setup start ios --accept-license apple-itunes --confirm` downloads iTunes from Apple and installs only its USB service; Windows may ask for an administrator.")
             .subcommand(SetupStatusCommand::command())
             .subcommand(SetupStartCommand::command())
             .subcommand(SetupCancelCommand::command())
@@ -149,7 +149,7 @@ arguments! {
 impl SetupStartCommand {
     pub fn command() -> Command {
         Command::new("start")
-            .about("Run the platform's setup plan (iOS: download the Simulator runtime, create a simulator).")
+            .about("Run the platform's setup plan (iOS on a Mac: download the Simulator runtime, create a simulator; on Windows: install Apple's USB service).")
             .discussion("Needs --confirm: the plan downloads gigabytes. Without it the command prints the steps, the download size and the disk space it needs, and exits non-zero. Without --detach it follows the job until it ends and exits 0 only when it succeeded; Ctrl-C detaches, the job keeps running in the daemon (`trail setup cancel ios` stops it). --model picks the simulator's device type (a CoreSimulator device type ID); the default is the newest iPhone Pro the runtime supports. --build picks another runtime build. --model, --build or --api (the system, see `trail setup catalog`) and --name add one more device of that combination, even when the platform is ready; the system downloads first when it is not installed.")
             .parses::<Self>()
     }
@@ -299,8 +299,12 @@ struct SetupStartResult<'a> {
 
 /// The error a finished, unsuccessful job exits with: the failure phrase, retryable when trying
 /// again can help.
-fn setup_failure(job: &TrailPlatformSetupJob, platform: DevicePlatform) -> TrailClientError {
-    let message = trail_setup_formatting::finished(job, platform);
+fn setup_failure(
+    job: &TrailPlatformSetupJob,
+    platform: DevicePlatform,
+    entry: &TrailPlatformSetupEntry,
+) -> TrailClientError {
+    let message = trail_setup_formatting::finished(job, platform, Some(entry));
     match job.outcome {
         Some(TrailPlatformSetupOutcome::Cancelled {}) => {
             TrailClientError::new(TrailClientErrorCode::Cancelled, message)
@@ -318,11 +322,11 @@ fn setup_failure(job: &TrailPlatformSetupJob, platform: DevicePlatform) -> Trail
 }
 
 enum SetupFollowResult {
-    Finished(Box<TrailPlatformSetupJob>),
+    Finished(Box<(TrailPlatformSetupJob, TrailPlatformSetupEntry)>),
     /// The person interrupted; the job goes on.
     Detached,
     /// The daemon cleared the finished job once detection read the platform ready: success.
-    ClearedReady,
+    ClearedReady(Box<TrailPlatformSetupEntry>),
     /// The snapshot no longer carries the job and the platform is not ready.
     Lost,
 }
@@ -345,10 +349,14 @@ async fn follow_setup_job(
                 let Some(job) = entry.job.as_ref().filter(|job| job.id == job_id) else {
                     // The daemon clears a finished job once detection reads the platform ready.
                     let ready = entry.job.is_none() && entry.status == TrailPlatformSetupStatus::Ready;
-                    return Ok(if ready { SetupFollowResult::ClearedReady } else { SetupFollowResult::Lost });
+                    return Ok(if ready {
+                        SetupFollowResult::ClearedReady(Box::new(entry.clone()))
+                    } else {
+                        SetupFollowResult::Lost
+                    });
                 };
                 if job.outcome.is_some() {
-                    return Ok(SetupFollowResult::Finished(Box::new(job.clone())));
+                    return Ok(SetupFollowResult::Finished(Box::new((job.clone(), entry.clone()))));
                 }
                 TrailProgress::note(&trail_setup_formatting::progress(job, Some(entry))).await;
             }
@@ -385,10 +393,11 @@ async fn follow_started_setup(
     let result = with_stage_progress(environment, json, &stage, follow).await?;
     let (shown, human) = match &result {
         SetupFollowResult::Finished(finished) => {
+            let (finished, entry) = finished.as_ref();
             if !matches!(finished.outcome, Some(TrailPlatformSetupOutcome::Succeeded {})) {
-                return Err(setup_failure(finished, platform).into());
+                return Err(setup_failure(finished, platform, entry).into());
             }
-            (finished.as_ref(), trail_setup_formatting::finished(finished, platform))
+            (finished, trail_setup_formatting::finished(finished, platform, Some(entry)))
         }
         SetupFollowResult::Detached => (
             job,
@@ -397,7 +406,7 @@ async fn follow_started_setup(
                 platform.as_str()
             ),
         ),
-        SetupFollowResult::ClearedReady => (job, format!("{name} is ready.")),
+        SetupFollowResult::ClearedReady(entry) => (job, trail_setup_formatting::finished_ready(platform, entry)),
         SetupFollowResult::Lost => {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::Internal,

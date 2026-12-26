@@ -88,6 +88,7 @@ trail-linux-sound.workspace = true
 trail-sound-files.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+trail-ios-device-setup.workspace = true
 trail-windows-sound.workspace = true
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]

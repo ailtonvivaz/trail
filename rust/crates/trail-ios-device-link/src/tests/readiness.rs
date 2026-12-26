@@ -359,7 +359,7 @@ async fn on_windows_each_missing_part_says_its_own_fix() {
     ];
     for (answers, service, device_without_driver, expected) in cases {
         let probe = if answers { probe_answering() } else { silent.clone() };
-        let support = crate::IosWindowsUsbSupport { service, device_without_driver };
+        let support = crate::IosWindowsUsbSupport { service, device_driver: Some(!device_without_driver) };
         let checks = doctor(probe).windows_usb_support(Arc::new(move || support)).host_checks().await.unwrap();
         let said: Vec<&str> =
             checks.iter().filter_map(|check| check.diagnostic.as_ref()).map(|found| found.code.as_str()).collect();

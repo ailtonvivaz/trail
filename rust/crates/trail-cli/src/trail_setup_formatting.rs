@@ -10,6 +10,9 @@ use trail_client_models::{
 };
 
 pub(crate) const XCODE_FALLBACK: &str = "You can also get it in Xcode › Settings › Components.";
+/// The components of an iPhone's setup on Windows.
+const APPLE_USB_SERVICE: &str = "apple-usb-service";
+const APPLE_USB_DRIVER: &str = "apple-usb-driver";
 
 /// `8.3 GB`, `12 GB`, `512 MB`: decimal units, one decimal only below 10, as Apple sizes downloads.
 pub(crate) fn bytes(value: i64) -> String {
@@ -62,7 +65,7 @@ pub(crate) fn failure_phrase(failure: TrailPlatformSetupFailureClass) -> &'stati
         TrailPlatformSetupFailureClass::Timeout => "Apple's server didn't respond.",
         TrailPlatformSetupFailureClass::Disk => "Not enough space to install.",
         TrailPlatformSetupFailureClass::Tool => "The installer reported an error.",
-        TrailPlatformSetupFailureClass::Integrity => "The download didn't match its checksum.",
+        TrailPlatformSetupFailureClass::Integrity => "The download didn't match its checksum or signature.",
         TrailPlatformSetupFailureClass::Unknown => "Something went wrong.",
     }
 }
@@ -81,6 +84,9 @@ pub(crate) fn progress(job: &TrailPlatformSetupJob, entry: Option<&TrailPlatform
         }
         TrailPlatformSetupPhase::WaitingNetwork => "Waiting for network.".to_owned(),
         TrailPlatformSetupPhase::Stalled => "Taking longer than usual.".to_owned(),
+        TrailPlatformSetupPhase::Installing if entry.is_some_and(sets_up_a_real_iphone) => {
+            "Installing… Windows may ask for an administrator.".to_owned()
+        }
         TrailPlatformSetupPhase::Installing => "Installing…".to_owned(),
         TrailPlatformSetupPhase::Creating => {
             let device = entry.and_then(|entry| entry.device.as_ref()).map(|device| device.name.as_str());
@@ -102,19 +108,42 @@ fn bytes_without_unit_if_shared(done: i64, total: i64) -> String {
         .map_or_else(|| done_text.clone(), str::to_owned)
 }
 
+/// Whether iOS here is an iPhone on a cable (Windows), not a simulator.
+fn sets_up_a_real_iphone(entry: &TrailPlatformSetupEntry) -> bool {
+    entry.components.iter().any(|component| component.id == APPLE_USB_SERVICE)
+}
+
+/// The service runs; what is left is the person's to do.
+fn real_iphone_ready(entry: &TrailPlatformSetupEntry) -> &'static str {
+    match entry.components.iter().find(|component| component.id == APPLE_USB_DRIVER).map(|driver| driver.installed) {
+        // Seen through Apple's driver already.
+        Some(true) => "Apple's USB service is ready.",
+        Some(false) => {
+            "Apple's USB service is ready, but Windows is not using Apple's driver for the iPhone yet. Let Windows Update finish, then unplug the iPhone and plug it in again."
+        }
+        None => "Apple's USB service is ready. Plug in the iPhone, unlock it and tap Trust.",
+    }
+}
+
+/// A failure, with the other way to get a Simulator runtime once it happened twice.
+fn failure_text(
+    failure: TrailPlatformSetupFailureClass,
+    job: &TrailPlatformSetupJob,
+    entry: Option<&TrailPlatformSetupEntry>,
+) -> String {
+    let phrase = failure_phrase(failure);
+    if job.consecutive_failures >= 2 && !entry.is_some_and(sets_up_a_real_iphone) {
+        return format!("{phrase} {XCODE_FALLBACK}");
+    }
+    phrase.to_owned()
+}
+
 /// The state of one platform as a single sentence (no platform name).
 pub(crate) fn state(entry: &TrailPlatformSetupEntry) -> String {
     if let Some(job) = &entry.job {
         match job.outcome {
             None => return progress(job, Some(entry)),
-            Some(TrailPlatformSetupOutcome::Failed { class }) => {
-                let phrase = failure_phrase(class);
-                return if job.consecutive_failures >= 2 {
-                    format!("{phrase} {XCODE_FALLBACK}")
-                } else {
-                    phrase.to_owned()
-                };
-            }
+            Some(TrailPlatformSetupOutcome::Failed { class }) => return failure_text(class, job, Some(entry)),
             Some(TrailPlatformSetupOutcome::Interrupted {}) => {
                 return "Stopped when Trail quit. Starts over.".to_owned();
             }
@@ -128,6 +157,7 @@ fn state_from_status(entry: &TrailPlatformSetupEntry) -> String {
     let toolchain = entry.toolchain.as_ref().map(|toolchain| format!("{} {}", toolchain.name, toolchain.version));
     match entry.status {
         TrailPlatformSetupStatus::Checking => "Checking…".to_owned(),
+        TrailPlatformSetupStatus::Ready if sets_up_a_real_iphone(entry) => real_iphone_ready(entry).to_owned(),
         TrailPlatformSetupStatus::Ready => {
             let mut parts = Vec::new();
             parts.extend(toolchain);
@@ -159,6 +189,15 @@ fn reason_text(entry: &TrailPlatformSetupEntry, toolchain: Option<String>) -> St
         ),
         Some(TrailPlatformSetupReason::MacOsUnsupported) => {
             "This macOS version can't run the Xcode Trail needs.".to_owned()
+        }
+        Some(TrailPlatformSetupReason::AppleUsbServiceMissing) => {
+            "Needs Apple's USB service to reach an iPhone.".to_owned()
+        }
+        Some(TrailPlatformSetupReason::AppleUsbServiceStopped) => {
+            "Apple's USB service is stopped. Trail needs it to reach an iPhone.".to_owned()
+        }
+        Some(TrailPlatformSetupReason::AdministratorUnreachable) => {
+            "Needs an administrator, and Windows has no desktop to ask on.".to_owned()
         }
         Some(TrailPlatformSetupReason::ToolsMissing) => "Needs the Android tools.".to_owned(),
         Some(TrailPlatformSetupReason::ToolsOutdated) => "The Android tools need an update.".to_owned(),
@@ -313,21 +352,33 @@ pub(crate) fn plan_size_text(plan: &[TrailPlatformSetupStep]) -> Option<String> 
     Some(text)
 }
 
+/// Said as the setup ends: the service does not notice an iPhone that was there before it.
+const REAL_IPHONE_FINISHED: &str = "Apple's USB service is ready. Plug in the iPhone, or unplug it and plug it in again if it already is, then unlock it and tap Trust.";
+
 /// The final sentence of a finished job.
-pub(crate) fn finished(job: &TrailPlatformSetupJob, platform: DevicePlatform) -> String {
+pub(crate) fn finished(
+    job: &TrailPlatformSetupJob,
+    platform: DevicePlatform,
+    entry: Option<&TrailPlatformSetupEntry>,
+) -> String {
     match job.outcome {
+        Some(TrailPlatformSetupOutcome::Succeeded {}) if entry.is_some_and(sets_up_a_real_iphone) => {
+            REAL_IPHONE_FINISHED.to_owned()
+        }
         Some(TrailPlatformSetupOutcome::Succeeded {}) => format!("{} is ready.", platform_name(platform)),
         Some(TrailPlatformSetupOutcome::Cancelled {}) => "Cancelled.".to_owned(),
-        Some(TrailPlatformSetupOutcome::Failed { class }) => {
-            if job.consecutive_failures >= 2 {
-                format!("{} {XCODE_FALLBACK}", failure_phrase(class))
-            } else {
-                failure_phrase(class).to_owned()
-            }
-        }
+        Some(TrailPlatformSetupOutcome::Failed { class }) => failure_text(class, job, entry),
         Some(TrailPlatformSetupOutcome::Interrupted {}) => "Stopped when Trail quit. Starts over.".to_owned(),
-        None => progress(job, None),
+        None => progress(job, entry),
     }
+}
+
+/// The final sentence when the daemon already cleared the finished job.
+pub(crate) fn finished_ready(platform: DevicePlatform, entry: &TrailPlatformSetupEntry) -> String {
+    if sets_up_a_real_iphone(entry) {
+        return REAL_IPHONE_FINISHED.to_owned();
+    }
+    format!("{} is ready.", platform_name(platform))
 }
 
 /// The `trail observe platformSetup` / `trail setup watch` line.

@@ -779,6 +779,23 @@ fn the_summary_names_the_download_and_peak_or_the_device_created() {
         PlatformSetupService::confirmation_summary(&[step(CreateDevice)], IOS, Some("iPhone 18 Pro")),
         "Setting up iOS creates a simulator: iPhone 18 Pro."
     );
+    let of_apple = |kind, download_bytes| PlatformSetupStep {
+        download_bytes,
+        component: Some("apple-usb-service".to_owned()),
+        ..step(kind)
+    };
+    assert_eq!(
+        PlatformSetupService::confirmation_summary(
+            &[of_apple(Download, Some(203_000_000)), of_apple(Install, None)],
+            IOS,
+            None
+        ),
+        "Setting up iOS downloads 203 MB from Apple and installs Apple Mobile Device Support. Windows may ask for an administrator."
+    );
+    assert_eq!(
+        PlatformSetupService::confirmation_summary(&[of_apple(Install, None)], IOS, None),
+        "Setting up iOS starts Apple Mobile Device Service. Windows may ask for an administrator."
+    );
 }
 
 #[tokio::test]

@@ -40,6 +40,8 @@ use trail_host::paths::{
     system_volume, user_home,
 };
 use trail_ios::{IosProvider, IosProviderConfiguration};
+#[cfg(windows)]
+use trail_ios_device_setup::{IosDevicePlatformSetupProvider, IosDeviceSetupParts};
 use trail_logging::{Area, LogValue, Logger};
 use trail_remote::{RemoteAccessService, RemoteAccessServiceOptions, RemoteListenerControlling};
 use trail_screen_recording::ScreenVideoSoundFiles;
@@ -253,6 +255,12 @@ impl DaemonComposition {
             ObservationPollExceptions::ALL.iter().map(ObservationPollExceptionEntry::report).collect();
         application.crash_evidence_providers = platforms.crash_evidence_providers;
         application.platform_setup_providers = vec![android_platform_setup(data_directory, platforms.emulator)];
+        #[cfg(windows)]
+        {
+            let folder = TrailPaths::new(data_directory).cache().join("apple-usb-service");
+            let setup = IosDevicePlatformSetupProvider::new(IosDeviceSetupParts::new(folder));
+            application.platform_setup_providers.insert(0, Arc::new(setup));
+        }
         #[cfg(target_os = "macos")]
         {
             application.system_audio = ios_platform::system_audio();

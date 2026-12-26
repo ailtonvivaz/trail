@@ -23,8 +23,8 @@ use trail_base::{ChangeSignal, DevicePlatform, EventStream, OwnedTask, TrailErro
 use trail_device::{
     HostDiskSpace, PlatformSetupBlock, PlatformSetupEntry, PlatformSetupFailureClass, PlatformSetupJobState,
     PlatformSetupLicense, PlatformSetupOutcome, PlatformSetupPhase, PlatformSetupProgress, PlatformSetupProgressSink,
-    PlatformSetupProvider, PlatformSetupRunFailure, PlatformSetupRunInput, PlatformSetupSnapshot, PlatformSetupStatus,
-    PlatformSetupStep, PlatformSetupStepKind,
+    PlatformSetupProvider, PlatformSetupReason, PlatformSetupRunFailure, PlatformSetupRunInput, PlatformSetupSnapshot,
+    PlatformSetupStatus, PlatformSetupStep, PlatformSetupStepKind,
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::ConfirmationScope;
@@ -387,12 +387,14 @@ impl PlatformSetupService {
         for step in plan {
             match &step.blocked_by {
                 Some(PlatformSetupBlock::Toolchain { reason }) => {
-                    return Err(TrailError::new(
-                        TrailErrorCode::CapabilityUnavailable,
-                        "The platform's tools are not ready for setup.",
-                    )
-                    .detail("platform", platform.as_str())
-                    .detail("reason", reason.as_str()));
+                    let message = if *reason == PlatformSetupReason::AdministratorUnreachable {
+                        "This setup needs an administrator, and Trail runs where Windows can ask nobody. Run `trail daemon stop`, then start the setup from a terminal opened on the computer itself."
+                    } else {
+                        "The platform's tools are not ready for setup."
+                    };
+                    return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, message)
+                        .detail("platform", platform.as_str())
+                        .detail("reason", reason.as_str()));
                 }
                 Some(PlatformSetupBlock::DeviceInUse { device_id }) => {
                     return Err(TrailError::new(
@@ -497,6 +499,14 @@ impl PlatformSetupService {
             DevicePlatform::Android => "Android",
         };
         let download: i64 = plan.iter().filter_map(|step| step.download_bytes).sum();
+        if plan.iter().any(|step| step.component.as_deref() == Some("apple-usb-service")) {
+            let effect = if download > 0 {
+                format!("downloads {} from Apple and installs Apple Mobile Device Support", size_text(download))
+            } else {
+                "starts Apple Mobile Device Service".to_owned()
+            };
+            return format!("Setting up {name} {effect}. Windows may ask for an administrator.");
+        }
         if download <= 0 {
             let creates_only = matches!(plan, [step] if step.kind == PlatformSetupStepKind::CreateDevice);
             if let Some(device) = device.filter(|_| creates_only) {

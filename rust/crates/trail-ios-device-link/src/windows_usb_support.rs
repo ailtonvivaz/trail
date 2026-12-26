@@ -7,14 +7,16 @@ use crate::readiness_checks::{IosUsbService, IosWindowsUsbSupport};
 
 static LOG: Logger = Logger::new(Area::Ios, "device.doctor");
 
-const SERVICE: &str = "Apple Mobile Device Service";
 const APPLE: u16 = 0x05AC;
 /// iPhones, iPads and iPods as they are when switched on. Apple's keyboards and mice are outside it.
 const MOBILE_DEVICES: std::ops::RangeInclusive<u16> = 0x1290..=0x12AF;
 
 impl IosWindowsUsbSupport {
+    /// The service's own name, by which Windows starts and stops it.
+    pub const SERVICE: &str = "Apple Mobile Device Service";
+
     pub fn read() -> Self {
-        let service = match service_state(SERVICE) {
+        let service = match service_state(Self::SERVICE) {
             Ok(ServiceState::Missing) => Some(IosUsbService::Missing),
             Ok(ServiceState::Stopped) => Some(IosUsbService::Stopped),
             Ok(ServiceState::Running) => Some(IosUsbService::Running),
@@ -27,15 +29,16 @@ impl IosWindowsUsbSupport {
             LOG.debug("the USB devices could not be listed", &[("error", LogValue::error(&error))]);
             Vec::new()
         });
-        Self { service, device_without_driver: devices.iter().any(lacks_driver) }
+        let drivers: Vec<bool> = devices.iter().filter_map(has_apples_driver).collect();
+        Self { service, device_driver: (!drivers.is_empty()).then(|| drivers.iter().all(|has| *has)) }
     }
 }
 
-/// Windows gives an iPhone its own driver for cameras until Windows Update brings Apple's.
-fn lacks_driver(device: &UsbDevice) -> bool {
-    device.vendor == APPLE
-        && MOBILE_DEVICES.contains(&device.product)
-        && !device.driver_provider.as_deref().is_some_and(|provider| provider.starts_with("Apple"))
+/// `None` for what is not a mobile device of Apple. Windows gives an iPhone its own driver for
+/// cameras until Windows Update brings Apple's.
+fn has_apples_driver(device: &UsbDevice) -> Option<bool> {
+    (device.vendor == APPLE && MOBILE_DEVICES.contains(&device.product))
+        .then(|| device.driver_provider.as_deref().is_some_and(|provider| provider.starts_with("Apple")))
 }
 
 #[cfg(test)]
@@ -48,11 +51,11 @@ mod tests {
 
     #[test]
     fn only_a_mobile_device_of_apple_needs_apples_driver() {
-        assert!(lacks_driver(&device(APPLE, 0x12A8, Some("Microsoft"))));
-        assert!(lacks_driver(&device(APPLE, 0x12AB, None)));
-        assert!(!lacks_driver(&device(APPLE, 0x12A8, Some("Apple, Inc."))));
+        assert_eq!(has_apples_driver(&device(APPLE, 0x12A8, Some("Microsoft"))), Some(false));
+        assert_eq!(has_apples_driver(&device(APPLE, 0x12AB, None)), Some(false));
+        assert_eq!(has_apples_driver(&device(APPLE, 0x12A8, Some("Apple, Inc."))), Some(true));
         // A keyboard, and a phone of another maker.
-        assert!(!lacks_driver(&device(APPLE, 0x024F, Some("Microsoft"))));
-        assert!(!lacks_driver(&device(0x18D1, 0x12A8, Some("Microsoft"))));
+        assert_eq!(has_apples_driver(&device(APPLE, 0x024F, Some("Microsoft"))), None);
+        assert_eq!(has_apples_driver(&device(0x18D1, 0x12A8, Some("Microsoft"))), None);
     }
 }

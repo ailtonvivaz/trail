@@ -389,6 +389,48 @@ async fn the_snapshot_lists_each_component_with_its_version_and_path_from_the_sa
     assert_eq!(status_lines(snapshot(vec![bare])).await, ["iOS     Ready.", "iOS runtime  installed", FREE_DISK]);
 }
 
+/// iOS on Windows: an iPhone on a cable, whose pieces are Apple's service and driver.
+fn real_iphone(
+    service: bool,
+    driver: Option<bool>,
+    reason: Option<TrailPlatformSetupReason>,
+) -> TrailPlatformSetupEntry {
+    let status = if reason.is_none() { TrailPlatformSetupStatus::Ready } else { TrailPlatformSetupStatus::NeedsAction };
+    let component =
+        |id: &str, installed| TrailPlatformComponent { id: id.to_owned(), installed, version: None, path: None };
+    let mut entry = bare_entry(DevicePlatform::Ios, status, reason);
+    entry.components.push(component("apple-usb-service", service));
+    entry.components.extend(driver.map(|installed| component("apple-usb-driver", installed)));
+    entry
+}
+
+#[tokio::test]
+async fn an_iphone_on_windows_reads_what_is_left_for_the_person() {
+    use TrailPlatformSetupReason::{AppleUsbServiceMissing, AppleUsbServiceStopped};
+    for (entry, text) in [
+        (real_iphone(false, None, Some(AppleUsbServiceMissing)), "Needs Apple's USB service to reach an iPhone."),
+        (
+            real_iphone(true, None, Some(AppleUsbServiceStopped)),
+            "Apple's USB service is stopped. Trail needs it to reach an iPhone.",
+        ),
+        (real_iphone(true, None, None), "Apple's USB service is ready. Plug in the iPhone, unlock it and tap Trust."),
+        (real_iphone(true, Some(true), None), "Apple's USB service is ready."),
+        (
+            real_iphone(true, Some(false), None),
+            "Apple's USB service is ready, but Windows is not using Apple's driver for the iPhone yet. Let Windows Update finish, then unplug the iPhone and plug it in again.",
+        ),
+    ] {
+        assert_eq!(state_line(entry).await, text);
+    }
+}
+
+#[tokio::test]
+async fn an_iphone_on_windows_that_fails_twice_is_not_sent_to_xcode() {
+    let mut entry = real_iphone(false, None, Some(TrailPlatformSetupReason::AppleUsbServiceMissing));
+    entry.job = Some(failed(TrailPlatformSetupFailureClass::Integrity, 2));
+    assert_eq!(state_line(entry).await, "The download didn't match its checksum or signature.");
+}
+
 #[tokio::test]
 async fn sizes_read_in_decimal_units() {
     for (bytes, text) in

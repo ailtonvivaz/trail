@@ -22,6 +22,10 @@ public enum TrailPlatformSetupReason: String, Codable, Hashable, Sendable, CaseI
     case deviceMissing = "device_missing"
     case toolsMissing = "tools_missing"
     case toolsOutdated = "tools_outdated"
+    // An iPhone by cable on Windows: never this Mac's own setup.
+    case appleUSBServiceMissing = "apple_usb_service_missing"
+    case appleUSBServiceStopped = "apple_usb_service_stopped"
+    case administratorUnreachable = "administrator_unreachable"
 }
 
 public enum TrailPlatformSetupStepKind: String, Codable, Hashable, Sendable, CaseIterable {

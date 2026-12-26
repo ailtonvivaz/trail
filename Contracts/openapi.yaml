@@ -4773,6 +4773,9 @@ components:
         - device_missing
         - tools_missing
         - tools_outdated
+        - apple_usb_service_missing
+        - apple_usb_service_stopped
+        - administrator_unreachable
     PlatformSetupStepKind:
       type: string
       enum: [download, install, create_device]
@@ -4803,7 +4806,7 @@ components:
       required: [id, installed]
       properties:
         id:
-          description: A stable code (`xcode`, `runtime`, `platform-tools`, `emulator`), never text.
+          description: A stable code (`xcode`, `runtime`, `platform-tools`, `emulator`, `apple-usb-service`, `apple-usb-driver`), never text.
           type: string
           minLength: 1
         installed: { type: boolean }

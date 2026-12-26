@@ -76,6 +76,7 @@ trail-media-drawing = { path = "crates/trail-media-drawing" }
 trail-ios-profile = { path = "crates/trail-ios-profile" }
 trail-ios-device = { path = "crates/trail-ios-device" }
 trail-ios-device-contracts = { path = "crates/trail-ios-device-contracts" }
+trail-ios-device-setup = { path = "crates/trail-ios-device-setup" }
 trail-ios-device-stream = { path = "crates/trail-ios-device-stream" }
 trail-ios-device-accessibility = { path = "crates/trail-ios-device-accessibility" }
 trail-ios-device-applications = { path = "crates/trail-ios-device-applications" }

@@ -47,6 +47,11 @@ string_enum! {
         /// The tools are there but older than the system to set up needs (an emulator below the
         /// system image's dependency).
         ToolsOutdated = "tools_outdated",
+        /// Windows has no Apple Mobile Device Service, which reaches an iPhone by cable.
+        AppleUsbServiceMissing = "apple_usb_service_missing",
+        AppleUsbServiceStopped = "apple_usb_service_stopped",
+        /// A step needs an administrator and Trail runs where Windows can ask nobody.
+        AdministratorUnreachable = "administrator_unreachable",
     }
 }
 
@@ -91,7 +96,8 @@ pub struct PlatformDeviceFact {
 }
 
 /// One piece the platform needs, with where it is on this host: `xcode` and `runtime` on iOS,
-/// `platform-tools` (the adb) and `emulator` on Android. The id is a stable code, not text.
+/// `platform-tools` (the adb) and `emulator` on Android, `apple-usb-service` and `apple-usb-driver`
+/// for an iPhone on Windows. The id is a stable code, not text.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PlatformComponentFact {
     pub id: String,
@@ -322,7 +328,7 @@ pub struct PlatformSetupEntry {
     pub plan: Vec<PlatformSetupStep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<PlatformSetupJobState>,
-    /// Licenses the plan needs accepted; empty when none (iOS).
+    /// Licenses the plan needs accepted; empty when none (iOS on a Mac).
     pub licenses: Vec<PlatformSetupLicense>,
     /// The models and systems a new device can be made from; `None` while the toolchain is missing.
     #[serde(skip_serializing_if = "Option::is_none")]

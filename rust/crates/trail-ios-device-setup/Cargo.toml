@@ -1,0 +1,27 @@
+[package]
+name = "trail-ios-device-setup"
+description = "Gives Windows the Apple service that reaches an iPhone by cable."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Everything here is for Windows: other hosts build an empty library.
+[target.'cfg(windows)'.dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-device-link.workspace = true
+trail-logging.workspace = true
+trail-setup-download.workspace = true
+trail-windows.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2"] }
+tokio.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tempfile.workspace = true

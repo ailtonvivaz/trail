@@ -67,6 +67,9 @@ fn setup_reason(source: PlatformSetupReason) -> api::PlatformSetupReason {
         From::DeviceMissing => To::DeviceMissing,
         From::ToolsMissing => To::ToolsMissing,
         From::ToolsOutdated => To::ToolsOutdated,
+        From::AppleUsbServiceMissing => To::AppleUsbServiceMissing,
+        From::AppleUsbServiceStopped => To::AppleUsbServiceStopped,
+        From::AdministratorUnreachable => To::AdministratorUnreachable,
     }
 }
 
