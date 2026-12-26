@@ -74,6 +74,7 @@ struct ProbeState {
     next_clear_failure: Option<TrailError>,
     next_clear_waits_for_restart: bool,
     next_set_is_pending: bool,
+    release_leaves_source_active: bool,
     subscribers: Vec<(DeviceSessionAccess, EventSender<CameraRuntimeHealthResult>)>,
 }
 
@@ -130,6 +131,7 @@ impl Probe {
                 next_clear_failure: None,
                 next_clear_waits_for_restart: false,
                 next_set_is_pending: false,
+                release_leaves_source_active: false,
                 subscribers: Vec::new(),
             }),
             producer_events,
@@ -268,6 +270,11 @@ impl CameraBackend for Probe {
         self.release_gate.pass().await;
         let mut state = self.state();
         let previous = state.runtime.clone();
+        if state.release_leaves_source_active {
+            let mut result = mutation(CameraMutationOperation::ReleaseRuntime, previous, state.runtime.clone(), access);
+            result.report.disposition = CameraTransactionDisposition::Unchanged;
+            return Ok(result);
+        }
         let source = previous.active_source.clone().or_else(|| previous.pending_source.clone());
         let next = if source.is_none() { CameraRuntimeState::Off } else { CameraRuntimeState::Pending };
         state.runtime = snapshot(next, None, source, None);
@@ -311,7 +318,13 @@ struct Fixture {
 }
 
 fn descriptor(device_id: &DeviceId, state: DeviceObservedState, boot: Option<&str>) -> DeviceDescriptor {
-    let mut device = DeviceDescriptorInit::new(device_id.clone(), "Camera iPhone", "iOS Test", state, 1);
+    let mut device = DeviceDescriptorInit::new(
+        device_id.clone(),
+        "Camera device",
+        device_id.namespace().platform().as_str(),
+        state,
+        1,
+    );
     device.boot_identity = boot.map(str::to_owned);
     DeviceDescriptor::new(device).unwrap()
 }
@@ -322,10 +335,14 @@ impl Fixture {
     }
 
     fn with_producer_events(suffix: &str, producer_events: bool) -> Self {
-        let device_id = DeviceId::new(DeviceNamespace::IosSimulator, format!("camera-controller-{suffix}")).unwrap();
+        Self::for_device(suffix, DeviceNamespace::IosSimulator, producer_events)
+    }
+
+    fn for_device(suffix: &str, namespace: DeviceNamespace, producer_events: bool) -> Self {
+        let device_id = DeviceId::new(namespace, format!("camera-controller-{suffix}")).unwrap();
         let boot = format!("camera-boot-{suffix}");
         let device = descriptor(&device_id, DeviceObservedState::Started, Some(&boot));
-        let adapter = Arc::new(FakeSessionAdapter::new(vec![device]));
+        let adapter = Arc::new(FakeSessionAdapter::with_fixtures("camera", namespace, vec![device], None, None, None));
         let mut configuration =
             DaemonRuntimeServiceConfiguration::new(format!("daemon-camera-{suffix}"), vec![adapter]);
         configuration.clock = Arc::new(FakeRuntimeClock::new(0));
@@ -458,6 +475,40 @@ async fn a_video_swap_reuses_one_lease_release_detaches_and_restart_reacquires()
     controller.clear(&device, owner("clear"), Some(&detached)).await.unwrap();
     assert_eq!(fixture.ownership(), None);
     fixture.expect_lease_count(0);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn camera_release_detaches_an_unchanged_android_emulator_scene() {
+    let fixture = Fixture::for_device("emulator", DeviceNamespace::AndroidEmulator, false);
+    let active = fixture.set(&video("/tmp/scene.mp4"), "scene").await.unwrap().report.current;
+    fixture.expect_lease_count(1);
+    fixture.backend.state().release_leaves_source_active = true;
+
+    let result = fixture.controller.release_runtime(&fixture.device_id, owner("release"), None).await.unwrap();
+
+    assert_eq!(result.report.current, active);
+    assert_eq!(result.report.disposition, CameraTransactionDisposition::Unchanged);
+    assert_eq!(fixture.published(), (CameraRuntimeState::Active, true));
+    assert!(fixture.ownership().is_some());
+    assert!(!fixture.retained());
+    fixture.expect_lease_count(0);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn camera_release_rejects_a_host_producer_that_is_still_active() {
+    let fixture = Fixture::new("producer");
+    fixture.set(&video("/tmp/scene.mov"), "scene").await.unwrap();
+    let ownership = fixture.ownership();
+    fixture.backend.state().release_leaves_source_active = true;
+
+    let error = fixture.controller.release_runtime(&fixture.device_id, owner("release"), None).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::Internal);
+    assert_eq!(fixture.ownership(), ownership);
+    assert!(fixture.retained());
+    fixture.expect_lease_count(1);
     fixture.finish().await;
 }
 

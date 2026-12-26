@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use async_trait::async_trait;
 use tokio::sync::{oneshot, watch};
-use trail_base::{DeviceId, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{DeviceId, DeviceNamespace, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_runtime::{DaemonDeviceStateBoard, DaemonRuntimeService};
 use trail_daemon_services::OpenedSession;
 use trail_device::{DeviceDiscoverySnapshot, DeviceObservedState, DiagnosticField, SafeDiagnostic};
@@ -21,7 +21,7 @@ use trail_runtime::{SessionCallConfirmation, SessionOwnerRequest};
 use trail_session::DeviceSessionAccess;
 use trail_tools::{
     CameraActivationConfirmationResult, CameraMutationResult, CameraRuntimeHealthResult, CameraRuntimeSnapshot,
-    CameraRuntimeState, CameraSourceKind, CameraSourceSelection,
+    CameraRuntimeState, CameraSourceKind, CameraSourceSelection, CameraTransactionDisposition,
 };
 
 use crate::{DaemonFeature, DeviceTransition, ShutdownStage};
@@ -1444,6 +1444,15 @@ fn require_completion(result: &CameraMutationResult, completion: Completion) -> 
             }
         }
         Completion::DetachWhenConfigured if current.state == CameraRuntimeState::Active => {
+            // The Android Emulator owns its scene. Releasing the Session leaves the scene in
+            // place because there is no host producer to stop.
+            if result.device_id.namespace() == DeviceNamespace::AndroidEmulator
+                && result.report.disposition == CameraTransactionDisposition::Unchanged
+                && result.report.previous == *current
+                && current.active_source.is_some()
+            {
+                return Ok(());
+            }
             return Err(TrailError::new(
                 TrailErrorCode::Internal,
                 "Camera release returned with a producer still active.",
