@@ -14,7 +14,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
-use trail_client::{TrailActionBatchStep, TrailActionBatchVariables};
+use trail_client::{TrailActionBatchStep, TrailActionBatchVariables, TrailClientErrorCode};
 use trail_client_models::{
     ActionBatchBrief, ElementAssertionBrief, ElementWaitUntil, PerceptionFormat, TrailActionBatchResult,
     TrailActionBatchStepVerdict,
@@ -101,8 +101,17 @@ impl LastBatch {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    fn set(&self, id: &str) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(id.to_owned());
+    /// Names the batch about to run and answers the one it replaces.
+    fn set(&self, id: &str) -> Option<String> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).replace(id.to_owned())
+    }
+
+    /// Puts `previous` back after the daemon refused `refused`, unless another batch began meanwhile.
+    fn restore(&self, refused: &str, previous: Option<String>) {
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.as_deref() == Some(refused) {
+            *last = previous;
+        }
     }
 }
 
@@ -120,8 +129,17 @@ async fn run_steps(context: ToolContext, arguments: ToolArguments, last: LastBat
     let secrets = TrailActionBatchVariables::resolve(&steps, &BTreeMap::new(), &|name| (context.environment)(name))?;
     let device = context.device(arguments.device_id.as_deref())?;
     let batch = uuid::Uuid::new_v4().to_string();
-    last.set(&batch);
-    let result = context.client.run_action_batch(&device, &steps, &secrets, &batch, true).await?;
+    // Named before it runs: a cancelled batch can still be read.
+    let previous = last.set(&batch);
+    let result = match context.client.run_action_batch(&device, &steps, &secrets, &batch, true).await {
+        Ok(result) => result,
+        Err(error) => {
+            if error.code == TrailClientErrorCode::InvalidArgument {
+                last.restore(&batch, previous);
+            }
+            return Err(error.into());
+        }
+    };
     if let Some(synchronization) = &result.synchronization {
         context.observations.record_synchronization(synchronization, Some(&device));
     }

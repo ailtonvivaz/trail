@@ -1,6 +1,7 @@
 //! `run_batch`, `get_batch` and `assert_element`.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 use trail_base::TrailErrorDetail;
@@ -83,6 +84,44 @@ async fn get_batch_without_an_id_reads_the_batch_started_last_even_a_cancelled_o
     let groups: Vec<usize> = read.split('-').map(str::len).collect();
     assert_eq!(groups, [8, 4, 4, 4, 12]);
     assert!(read.chars().all(|c| c == '-' || c.is_ascii_digit() || ('a'..='f').contains(&c)), "{read}");
+}
+
+#[tokio::test]
+async fn a_refused_batch_does_not_take_the_place_of_the_one_that_ran() {
+    let refuse = Arc::new(AtomicBool::new(true));
+    let refused = refuse.clone();
+    let daemon = FakeDaemon::new(Handlers {
+        run_action_batch: Some(Box::new(move |_| {
+            if refused.load(Ordering::SeqCst) {
+                return Err(TrailClientError::new(TrailClientErrorCode::InvalidArgument, "Nothing ran."));
+            }
+            Ok(batch_result())
+        })),
+        read_action_batch: Some(Box::new(|_| {
+            Ok(model(json!({ "result": serde_json::to_value(batch_result()).unwrap(), "steps": [] })))
+        })),
+        ..Handlers::default()
+    });
+    let mut server = server(daemon.clone(), &[]).await;
+    let steps = json!({ "steps": [{ "go_home": {} }] });
+
+    server.call("run_batch", steps.clone()).await.error();
+    server.call("get_batch", json!({})).await.error();
+    assert_eq!(daemon.invocations().len(), 1, "no batch ran, so the daemon is not asked for one");
+
+    refuse.store(false, Ordering::SeqCst);
+    server.call("run_batch", steps.clone()).await.output();
+    refuse.store(true, Ordering::SeqCst);
+    server.call("run_batch", steps).await.error();
+    server.call("get_batch", json!({})).await.output();
+
+    let invocations = daemon.invocations();
+    let [_, Invocation::RunActionBatch { batch_id: ran, .. }, _, Invocation::ReadActionBatch { batch_id: read }] =
+        &invocations[..]
+    else {
+        panic!("{invocations:?}");
+    };
+    assert_eq!(read, ran);
 }
 
 #[tokio::test]
