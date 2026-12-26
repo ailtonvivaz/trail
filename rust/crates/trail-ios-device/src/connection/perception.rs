@@ -89,6 +89,12 @@ impl IosDeviceTreeOutline {
 #[async_trait]
 impl PerceptionOutputConnection for IosDeviceSessionConnection {
     async fn capture_perception(&self, request: &PerceptionRequest) -> TrailResult<PlatformPerceptionObservation> {
+        self.reading_past_a_freeze(|| self.read_perception(request)).await
+    }
+}
+
+impl IosDeviceSessionConnection {
+    async fn read_perception(&self, request: &PerceptionRequest) -> TrailResult<PlatformPerceptionObservation> {
         let (reading, system) = self.read_front_surface(&request.application_id, true).await?;
         let geometry = self.tree_geometry(reading.walk.nodes.first().and_then(|root| root.frame)).await?;
         if system.is_none()

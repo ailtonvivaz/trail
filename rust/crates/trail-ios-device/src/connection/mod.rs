@@ -17,6 +17,7 @@ mod applications;
 mod capabilities;
 mod element_access;
 mod element_input;
+mod frozen_accessibility;
 mod geometry;
 mod going_home;
 mod input;
@@ -186,6 +187,7 @@ pub struct IosDeviceSessionConnection {
     /// The interface's point grid as the last tree read found it.
     ui_grid: Mutex<Option<geometry::IosDeviceUiGrid>>,
     tree_outline: Mutex<perception::IosDeviceTreeOutline>,
+    frozen_accessibility: frozen_accessibility::IosDeviceFrozenAccessibility,
 }
 
 impl IosDeviceSessionConnection {
@@ -309,6 +311,7 @@ impl IosDeviceSessionConnection {
             voice_over_gesture_down: Mutex::default(),
             ui_grid: Mutex::default(),
             tree_outline: Mutex::default(),
+            frozen_accessibility: Default::default(),
         })
     }
 

@@ -7,6 +7,7 @@ mod fake_phone;
 mod fakes;
 #[cfg(target_os = "macos")]
 mod frame;
+mod frozen_accessibility;
 mod orientation_watch;
 mod perception;
 mod wireless;

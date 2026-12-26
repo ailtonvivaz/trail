@@ -25,6 +25,16 @@ impl IosDeviceAccessibilityTreeConnection for IosDeviceSessionConnection {
         &self,
         application_id: Option<&str>,
     ) -> TrailResult<IosDeviceAccessibilityTreeReading> {
+        self.reading_past_a_freeze(|| self.read_tree(application_id)).await
+    }
+
+    async fn accessibility_hit_test(&self, point: NormalizedPoint) -> TrailResult<IosDeviceAccessibilityHitReading> {
+        self.reading_past_a_freeze(|| self.hit_test_front_surface(point)).await
+    }
+}
+
+impl IosDeviceSessionConnection {
+    async fn read_tree(&self, application_id: Option<&str>) -> TrailResult<IosDeviceAccessibilityTreeReading> {
         let mut candidates = self.resolve_accessibility_applications(application_id).await?.into_iter();
         let mut application = candidates.next().ok_or_else(no_application)?;
         let (reading, owner) = match (self.read_front_surface(&application, false).await, candidates.next()) {
@@ -52,7 +62,7 @@ impl IosDeviceAccessibilityTreeConnection for IosDeviceSessionConnection {
         })
     }
 
-    async fn accessibility_hit_test(&self, point: NormalizedPoint) -> TrailResult<IosDeviceAccessibilityHitReading> {
+    async fn hit_test_front_surface(&self, point: NormalizedPoint) -> TrailResult<IosDeviceAccessibilityHitReading> {
         let application =
             self.resolve_accessibility_applications(None).await?.into_iter().next().ok_or_else(no_application)?;
         let (remote_ax, lookup) = self.require_readable_accessibility().await?;
