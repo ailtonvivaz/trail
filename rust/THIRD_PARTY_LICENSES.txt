@@ -26,16 +26,13 @@ system only says so.
 * asn1-rs 0.7.2 - MIT - Copyright (c) 2017 Pierre Chifflier
 * asn1-rs-derive 0.6.0 - MIT - Copyright (c) 2017 Pierre Chifflier
 * asn1-rs-impl 0.2.0 - MIT - Pierre Chifflier (crate authors; no copyright line in the package)
-* async-compression 0.4.54 - MIT - Copyright (c) 2018 the rustasync developers (Linux, macOS only)
-* async-stream 0.3.6 - MIT - Copyright (c) 2019 Carl Lerche; Copyright (c) 2018 David Tolnay (Linux,
-  macOS only)
+* async-compression 0.4.54 - MIT - Copyright (c) 2018 the rustasync developers
+* async-stream 0.3.6 - MIT - Copyright (c) 2019 Carl Lerche; Copyright (c) 2018 David Tolnay
 * async-stream-impl 0.3.6 - MIT - Copyright (c) 2019 Carl Lerche; Copyright (c) 2018 David Tolnay
-  (Linux, macOS only)
 * async-trait 0.1.92 - MIT - David Tolnay (crate authors; no copyright line in the package)
-* async_zip 0.0.18 - MIT - Copyright (c) 2021 Harry; Copyright (c) 2023 Cognite AS (Linux, macOS
-  only)
+* async_zip 0.0.18 - MIT - Copyright (c) 2021 Harry; Copyright (c) 2023 Cognite AS
 * atomic-waker 1.1.2 - MIT - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
-* aws-lc-rs 1.20.0 - ISC - Copyright Amazon.com, Inc. or its affiliates. (Linux, macOS only)
+* aws-lc-rs 1.20.0 - ISC - Copyright Amazon.com, Inc. or its affiliates.
 * aws-lc-sys 0.48.0 - ISC AND Apache-2.0 AND MIT AND BSD-3-Clause - Copyright Amazon.com, Inc. or
   its affiliates. All Rights Reserved.; Copyright (c) 2014-2024 Google Inc.; Copyright (c) 2025-2026
   Google Inc.; Copyright (c) 1998-2011 The OpenSSL Project. All rights reserved.; Copyright (c)
@@ -43,13 +40,13 @@ system only says so.
   project authors.; Copyright (c) The mldsa-native project authors.; Copyright (c) 2015-2020 the
   fiat-crypto authors.; Copyright (C) 2017 - 2025, Stephan Mueller <smueller@chronox.de>.; Copyright
   2008 Google Inc.; Copyright (c) The Go Authors. All rights reserved.; Copyright (c) 2015-2020 the
-  fiat-crypto authors (Linux, macOS only)
+  fiat-crypto authors
 * base16ct 0.2.0 - MIT - Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com);
   Copyright (c) 2022 The RustCrypto Project Developers
 * base64 0.22.1 - MIT - Copyright (c) 2015 Alice Maz
 * base64 0.23.1 - MIT - Copyright (c) 2025 Alice Maz, Marshall Pierce
 * base64ct 1.8.3 - MIT - Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com);
-  Copyright (c) 2021-2025 The RustCrypto Project Developers (Linux, macOS only)
+  Copyright (c) 2021-2025 The RustCrypto Project Developers
 * bitflags 1.3.2 - MIT - Copyright (c) 2014 The Rust Project Developers
 * bitflags 2.13.2 - MIT - Copyright (c) 2014 The Rust Project Developers
 * block-buffer 0.10.4 - MIT - Copyright (c) 2018-2019 The RustCrypto Project Developers
@@ -61,17 +58,16 @@ system only says so.
 * byteorder-lite 0.1.0 - MIT - Copyright (c) 2015 Andrew Gallant
 * bytes 1.12.2 - MIT - Copyright (c) 2018 Carl Lerche
 * cfg-if 1.0.5 - MIT - Copyright (c) 2014 Alex Crichton
-* chacha20 0.10.2 - MIT - Copyright (c) 2019-2026 The RustCrypto Project Developers (Linux, macOS
-  only)
+* chacha20 0.10.2 - MIT - Copyright (c) 2019-2026 The RustCrypto Project Developers
 * chrono 0.4.46 - MIT - Copyright (c) 2014, Kang Seonghoon.
 * chrono-tz 0.10.4 - MIT - Copyright (c) 2016-2024 Benjamin Sago & the chronotope maintainers;
   Copyright 2016 Djzin
 * claxon 0.4.3 - Apache-2.0 - Ruud van Asseldonk (crate authors; no copyright line in the package)
   (Linux, Windows only)
-* cms 0.2.3 - MIT - RustCrypto Developers (crate authors; no copyright line in the package) (Linux
-  only)
-* compression-codecs 0.4.49 - MIT - Copyright (c) 2018 the rustasync developers (Linux, macOS only)
-* compression-core 0.4.34 - MIT - Copyright (c) 2018 the rustasync developers (Linux, macOS only)
+* cms 0.2.3 - MIT - RustCrypto Developers (crate authors; no copyright line in the package) (Linux,
+  Windows only)
+* compression-codecs 0.4.49 - MIT - Copyright (c) 2018 the rustasync developers
+* compression-core 0.4.34 - MIT - Copyright (c) 2018 the rustasync developers
 * const-oid 0.9.6 - MIT - Copyright (c) 2020-2022 The RustCrypto Project Developers
 * constant_time_eq 0.6.2 - MIT-0 - Cesar Eduardo Barros (crate authors; no copyright line in the
   package)
@@ -83,7 +79,8 @@ system only says so.
   (https://github.com/rsms/inter); Copyright 2012 Google Inc. All Rights Reserved. (Linux, Windows
   only)
 * cpufeatures 0.2.17 - MIT - Copyright (c) 2020-2025 The RustCrypto Project Developers
-* cpufeatures 0.3.2 - MIT - Copyright (c) 2020-2026 The RustCrypto Project Developers (Linux only)
+* cpufeatures 0.3.2 - MIT - Copyright (c) 2020-2026 The RustCrypto Project Developers (Linux,
+  Windows only)
 * crc32fast 1.5.6 - MIT - Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
 * crypto-bigint 0.5.5 - MIT - Copyright (c) 2021 The RustCrypto Project Developers
 * crypto-common 0.1.7 - MIT - Copyright (c) 2021 RustCrypto Developers
@@ -91,8 +88,7 @@ system only says so.
   Inc.
 * der 0.7.10 - MIT - Copyright (c) 2020-2023 The RustCrypto Project Developers
 * der-parser 10.0.0 - MIT - Copyright (c) 2017 Pierre Chifflier
-* der_derive 0.7.3 - MIT - Copyright (c) 2020-2022 The RustCrypto Project Developers (Linux, macOS
-  only)
+* der_derive 0.7.3 - MIT - Copyright (c) 2020-2022 The RustCrypto Project Developers
 * deranged 0.5.9 - MIT - Copyright (c) 2024 Jacob Pratt et al.
 * digest 0.10.7 - MIT - Copyright (c) 2017 Artyom Pavlov
 * dispatch2 0.3.1 - MIT - Mads Marquart, Mary (crate authors; no copyright line in the package)
@@ -115,7 +111,6 @@ system only says so.
 * file-id 0.2.3 - MIT - Copyright (c) 2023 Notify Contributors
 * filetime 0.2.30 - MIT - Copyright (c) 2014 Alex Crichton
 * flagset 0.4.7 - Apache-2.0 - Nathaniel McCallum (crate authors; no copyright line in the package)
-  (Linux, macOS only)
 * flate2 1.1.11 - MIT - Copyright (c) 2014-2026 Alex Crichton
 * flume 0.12.0 - MIT - Joshua Barretto (crate authors; no copyright line in the package)
 * fnv 1.0.7 - MIT - Copyright (c) 2017 Contributors
@@ -133,7 +128,6 @@ system only says so.
   Authors
 * futures-io 0.3.34 - MIT - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 * futures-lite 2.7.0 - MIT - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
-  (Linux, macOS only)
 * futures-macro 0.3.34 - MIT - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio
   Authors
 * futures-sink 0.3.34 - MIT - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
@@ -172,8 +166,7 @@ system only says so.
 * icu_properties 2.4.0 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
 * icu_properties_data 2.4.0 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
 * icu_provider 2.4.0 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
-* idevice 0.1.68 - MIT - Copyright (c) 2026 Javier Soto; Copyright 2026 Jackson Coxson (Linux, macOS
-  only)
+* idevice 0.1.68 - MIT - Copyright (c) 2026 Javier Soto; Copyright 2026 Jackson Coxson
 * idna 1.1.0 - MIT - Copyright (c) 2013-2025 The rust-url developers
 * idna_adapter 1.2.2 - MIT - Copyright (c) The rust-url developers
 * if-addrs 0.15.0 - MIT - Copyright 2018 MaidSafe.net limited.; Copyright 2020 messense
@@ -192,7 +185,7 @@ system only says so.
 * jiff-core 0.1.8 - MIT - Copyright (c) 2015 Andrew Gallant
 * jiff-tzdb 0.1.10 - MIT - Copyright (c) 2015 Andrew Gallant (Windows only)
 * jiff-tzdb-platform 0.1.3 - MIT - Copyright (c) 2015 Andrew Gallant (Windows only)
-* jktcp 0.1.8 - MIT - Copyright (c) 2026 Jackson Coxson (Linux, macOS only)
+* jktcp 0.1.8 - MIT - Copyright (c) 2026 Jackson Coxson
 * kqueue 1.2.1 - MIT - Copyright (c) 2016 William Orr <will@worrbase.com> (macOS only)
 * kqueue-sys 1.1.2 - MIT - Copyright (c) 2016 William Orr <will@worrbase.com> (macOS only)
 * lazy_static 1.5.1 - MIT - Marvin Löbel (crate authors; no copyright line in the package)
@@ -213,7 +206,7 @@ system only says so.
 * lock_api 0.4.14 - MIT - Copyright (c) 2016 The Rust Project Developers
 * log 0.4.35 - MIT - Copyright (c) 2014 The Rust Project Developers
 * md-5 0.10.6 - MIT - Copyright (c) 2006-2009 Graydon Hoare; Copyright (c) 2009-2013 Mozilla
-  Foundation; Copyright (c) 2016 Artyom Pavlov (Linux, macOS only)
+  Foundation; Copyright (c) 2016 Artyom Pavlov
 * mdns-sd 0.23.1 - MIT - Copyright (c) 2021-2022, Han Xu, keepsimple@gmail.com
 * memchr 2.8.4 - MIT - Copyright (c) 2015 Andrew Gallant
 * memmap2 0.9.12 - MIT - Copyright (c) 2020 Yevhenii Reizner; Copyright (c) 2015 Dan Burkert (Linux,
@@ -245,14 +238,13 @@ system only says so.
   line in the package)
 * notify-types 2.2.0 - MIT - Copyright (c) 2023 Notify Contributors
 * ns-keyed-archive 0.1.5 - MIT - Jackson Coxson (crate authors; no copyright line in the package)
-  (Linux, macOS only)
-* nskeyedarchiver_converter 0.1.3 - MIT - Copyright (c) 2024 Michael Wright (Linux, macOS only)
+* nskeyedarchiver_converter 0.1.3 - MIT - Copyright (c) 2024 Michael Wright
 * ntapi 0.4.3 - MIT - MSxDOS (crate authors; no copyright line in the package) (Windows only)
 * num-bigint 0.4.8 - MIT - Copyright (c) 2014 The Rust Project Developers
-* num-bigint-dig 0.8.6 - MIT - Copyright (c) 2014 The Rust Project Developers (Linux, macOS only)
+* num-bigint-dig 0.8.6 - MIT - Copyright (c) 2014 The Rust Project Developers
 * num-conv 0.2.2 - MIT - Copyright (c) Jacob Pratt
 * num-integer 0.1.47 - MIT - Copyright (c) 2014 The Rust Project Developers
-* num-iter 0.1.46 - MIT - Copyright (c) 2014 The Rust Project Developers (Linux, macOS only)
+* num-iter 0.1.46 - MIT - Copyright (c) 2014 The Rust Project Developers
 * num-traits 0.2.19 - MIT - Copyright (c) 2014 The Rust Project Developers
 * objc2 0.6.5 - MIT - Mads Marquart (crate authors; no copyright line in the package) (macOS only)
 * objc2-audio-toolbox 0.3.2 - MIT - the authors of https://github.com/madsmtm/objc2 (crate authors;
@@ -310,9 +302,9 @@ system only says so.
 * openssl-probe 0.2.2 - MIT - Copyright (c) 2014 Alex Crichton (Linux only)
 * oslog 0.2.0 - MIT - Copyright (c) 2020 Steven Joruk (macOS only)
 * p256 0.13.2 - MIT - Copyright (c) 2020-2023 RustCrypto Developers
-* parking 2.2.1 - MIT - Copyright 2014-2020 The Rust Project Developers (Linux, macOS only)
+* parking 2.2.1 - MIT - Copyright 2014-2020 The Rust Project Developers
 * paste 1.0.15 - MIT - David Tolnay (crate authors; no copyright line in the package) (Linux only)
-* pem-rfc7468 0.7.0 - MIT - Copyright (c) 2021 The RustCrypto Project Developers (Linux, macOS only)
+* pem-rfc7468 0.7.0 - MIT - Copyright (c) 2021 The RustCrypto Project Developers
 * percent-encoding 2.3.2 - MIT - Copyright (c) 2013-2025 The rust-url developers
 * phf 0.12.1 - MIT - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 * phf_shared 0.12.1 - MIT - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
@@ -322,11 +314,10 @@ system only says so.
   authors; no copyright line in the package)
 * pin-project-lite 0.2.19 - MIT - the authors of https://github.com/taiki-e/pin-project-lite (crate
   authors; no copyright line in the package)
-* pkcs1 0.7.5 - MIT - Copyright (c) 2021-2023 The RustCrypto Project Developers (Linux, macOS only)
-* pkcs8 0.10.2 - MIT - Copyright (c) 2020-2023 The RustCrypto Project Developers (Linux, macOS only)
+* pkcs1 0.7.5 - MIT - Copyright (c) 2021-2023 The RustCrypto Project Developers
+* pkcs8 0.10.2 - MIT - Copyright (c) 2020-2023 The RustCrypto Project Developers
 * plist 1.11.0 - MIT - Copyright (c) 2015 Edward Barnard
-* plist-macro 0.1.6 - MIT - Jackson Coxson (crate authors; no copyright line in the package) (Linux,
-  macOS only)
+* plist-macro 0.1.6 - MIT - Jackson Coxson (crate authors; no copyright line in the package)
 * png 0.17.16 - MIT - Copyright (c) 2015 nwin
 * png 0.18.1 - MIT - Copyright (c) 2015 nwin
 * potential_utf 0.1.6 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
@@ -347,16 +338,16 @@ system only says so.
 * quick-xml 0.42.0 - MIT - Copyright (c) 2016 Johann Tuffe
 * quote 1.0.47 - MIT - David Tolnay (crate authors; no copyright line in the package)
 * rand 0.10.5 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust
-  Project Developers (Linux, macOS only)
+  Project Developers
 * rand 0.8.8 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust
-  Project Developers (Linux, macOS only)
+  Project Developers
 * rand 0.9.5 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust
   Project Developers
 * rand_chacha 0.3.1 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The
-  Rust Project Developers (Linux, macOS only)
+  Rust Project Developers
 * rand_chacha 0.9.0 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The
   Rust Project Developers
-* rand_core 0.10.1 - MIT - Copyright (c) 2018-2026 The Rand Project Developers (Linux, macOS only)
+* rand_core 0.10.1 - MIT - Copyright (c) 2018-2026 The Rand Project Developers
 * rand_core 0.6.4 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust
   Project Developers
 * rand_core 0.9.5 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust
@@ -375,7 +366,7 @@ system only says so.
 * roxmltree 0.21.3 - MIT - Copyright (c) 2018 Yevhenii Reizner (Linux only)
 * rpassword 7.5.5 - Apache-2.0 - Conrad Kleinespel (crate authors; no copyright line in the package)
 * rsa 0.9.10 - MIT - RustCrypto Developers, dignifiedquire (crate authors; no copyright line in the
-  package) (Linux, macOS only)
+  package)
 * rtnetlink 0.20.0 - MIT - Corentin Henry (crate authors; no copyright line in the package) (Linux
   only)
 * rtoolbox 0.0.6 - Apache-2.0 - Conrad Kleinespel (crate authors; no copyright line in the package)
@@ -515,7 +506,7 @@ system only says so.
   Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
 * walkdir 2.5.1 - MIT - Copyright (c) 2015 Andrew Gallant
 * want 0.3.2 - MIT - Copyright (c) 2018-2019 Sean McArthur
-* web-time 1.1.0 - MIT - Copyright (c) 2023 dAxpeDDa (Linux, macOS only)
+* web-time 1.1.0 - MIT - Copyright (c) 2023 dAxpeDDa
 * wide 1.8.0 - MIT - Copyright (c) 2020 Daniel "Lokathor" Gee (Linux, Windows only)
 * winapi 0.3.9 - MIT - Copyright (c) 2015-2018 The winapi-rs Developers (Windows only)
 * winapi-util 0.1.11 - MIT - Copyright (c) 2017 Andrew Gallant (Windows only)
@@ -540,7 +531,7 @@ system only says so.
 * windows-threading 0.2.1 - MIT - Copyright (c) Microsoft Corporation. (Windows only)
 * windows_x86_64_msvc 0.53.1 - MIT - Copyright (c) Microsoft Corporation. (Windows only)
 * writeable 0.6.4 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
-* x509-cert 0.2.5 - MIT - Copyright (c) 2021 The RustCrypto Project Developers (Linux, macOS only)
+* x509-cert 0.2.5 - MIT - Copyright (c) 2021 The RustCrypto Project Developers
 * x509-parser 0.18.1 - MIT - Copyright (c) 2017 Pierre Chifflier
 * yaml-rust2 0.10.4 - MIT - Copyright (c) 2015 Chen Yuheng; Copyright (c) 2023 Ethiraric
 * yazi 0.2.2 - MIT - Copyright (c) 2020 Chad Brokaw (Linux, Windows only)
