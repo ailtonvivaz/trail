@@ -21,8 +21,7 @@ shows, and evidence of the result. Copy this checklist into your notes:
 ## 1. Build your own Trail
 
 ```sh
-swift build --package-path Executables
-BIN="$(swift build --package-path Executables --show-bin-path)"
+BIN="$(scripts/build-rust.sh | tail -1)"
 "$BIN/trail" --version
 ```
 

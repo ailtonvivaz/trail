@@ -1,0 +1,37 @@
+[package]
+name = "trail-windows-sound"
+description = "Sound on Windows: plays an Emulator on one of the computer's outputs and records its microphone, through WASAPI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true
+
+# Everything here is for Windows: other hosts build an empty library.
+[target.'cfg(windows)'.dependencies]
+trail-logging.workspace = true
+trail-sound-output.workspace = true
+trail-tools.workspace = true
+trail-windows.workspace = true
+windows = { version = "0.62", features = [
+    "Devices_Enumeration",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+# What `implement` writes its code against.
+windows-core = "0.62"
+
+[target.'cfg(windows)'.dev-dependencies]
+trail-android-tools.workspace = true

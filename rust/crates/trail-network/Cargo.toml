@@ -1,0 +1,48 @@
+[package]
+name = "trail-network"
+description = "Capturing, changing and exporting an app's network traffic."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+trail-host.workspace = true
+trail-logging.workspace = true
+trail-react-native.workspace = true
+# The certificate encoders are shared with remote access.
+trail-remote.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+time.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+bytes = "1"
+getrandom.workspace = true
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+# The capture proxy's TLS and keys: ring as the one crypto provider, so no C toolchain beyond ring's own.
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The operating system decides which servers an intercepted app may trust upstream.
+rustls-platform-verifier = "0.7"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
+[target.'cfg(windows)'.dependencies]
+trail-windows.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,44 @@
+[package]
+name = "trail-ios-device"
+description = "The physical iPhone and iPad provider: discovery, and a Session over one tunnel generation."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+trail-application.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-device-accessibility.workspace = true
+trail-ios-device-applications.workspace = true
+trail-ios-device-contracts.workspace = true
+trail-ios-device-link.workspace = true
+trail-ios-device-stream.workspace = true
+trail-ios-frame.workspace = true
+trail-ios-shared.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-screen-recording.workspace = true
+trail-session.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]
+plist = "1"
+tempfile.workspace = true
+uuid.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util", "net", "io-util"] }
+trail-base = { workspace = true, features = ["testing"] }
+trail-ios-device-accessibility = { workspace = true, features = ["testing"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true

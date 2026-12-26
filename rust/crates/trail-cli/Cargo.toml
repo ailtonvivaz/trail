@@ -1,0 +1,39 @@
+[package]
+name = "trail-cli"
+description = "The trail command line: every command's definition, checks and output."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "trail"
+path = "src/main.rs"
+
+[dependencies]
+trail-api.workspace = true
+trail-args.workspace = true
+trail-base.workspace = true
+trail-client.workspace = true
+trail-client-models.workspace = true
+trail-host.workspace = true
+trail-logging.workspace = true
+trail-mcp = { path = "../trail-mcp" }
+trail-support-export.workspace = true
+async-trait.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures-util.workspace = true
+rpassword = "7"
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+tokio = { workspace = true, features = ["test-util"] }

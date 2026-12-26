@@ -5,7 +5,7 @@
 //! is added to the running video's client session (`CoreDeviceSystemAudio`, mode 6) and stopped by name on
 //! its own, leaving the video running.
 //!
-//! Mechanism lives here, policy in Swift (read the status, clean our own orphans, refuse
+//! Mechanism lives here, policy in the daemon (read the status, clean our own orphans, refuse
 //! another client's streams). Everything runs on the generation's thread and its current-thread
 //! runtime, beside the tunnel: the display-service XPC link is driven inline by the generation's
 //! media actor (`run_media`), a future the serve loop polls beside its other work; the RTP receive loop is a task spawned on that same runtime.
@@ -382,7 +382,7 @@ enum Stop {
     /// The status has no list of streams (a shape not seen): nothing can be told apart, so nothing is stopped.
     /// Unlike iphone-cli, which trusts `stopAll` here, Trail never sends it blind (it could end
     /// Device Hub's or another client's stream); the session dies by its device-side timeout and stays in
-    /// Swift's orphan marker.
+    /// the daemon's orphan marker.
     Unlisted,
     /// They are still listed after `stopAll`, or `others` streams of other sessions run, which `stopAll`
     /// would end too: the recorder's video, the input session's audio, or another client's screen view.
@@ -494,7 +494,7 @@ fn status_json(status: &MediaStatus) -> String {
 // ---------------------------------------------------------------------------------------------
 // Receive path
 
-/// The stream callback and its context, moved to the receive task. The context is Swift's: it stays
+/// The stream callback and its context, moved to the receive task. The context is the caller's: it stays
 /// valid until `trail_idevice_stream_close` returns, which ends the task first.
 #[derive(Clone, Copy)]
 pub(crate) struct StreamSink {
@@ -519,7 +519,7 @@ impl StreamSink {
     }
 }
 
-/// State shared between the Swift-facing handle and the receive task.
+/// State shared between the caller-facing handle and the receive task.
 pub(crate) struct StreamShared {
     keyframe: Notify,
 }
@@ -767,7 +767,8 @@ async fn receive_loop(udp: UdpSocketHandle, mut state: ReceiveState, sink: Strea
 // Sound receive path
 
 /// The host's uptime clock in nanoseconds: `mach_absolute_time` converted, not counting sleep. The same clock
-/// Swift stamps audio with (`ScreenAudioHostTime`).
+/// The daemon stamps audio with (`ScreenAudioHostTime`).
+#[cfg(target_vendor = "apple")]
 fn host_uptime_nanoseconds() -> u64 {
     // `CLOCK_UPTIME_RAW` in <time.h> (`clockid_t` is a C enum).
     const CLOCK_UPTIME_RAW: u32 = 8;
@@ -775,6 +776,25 @@ fn host_uptime_nanoseconds() -> u64 {
         fn clock_gettime_nsec_np(clock_id: u32) -> u64;
     }
     unsafe { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
+}
+
+/// The host's uptime clock in nanoseconds: `CLOCK_MONOTONIC`, which does not count sleep. The same clock
+/// the recordings use off Apple's systems.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+fn host_uptime_nanoseconds() -> u64 {
+    const CLOCK_MONOTONIC: i32 = 1;
+    #[repr(C)]
+    struct TimeSpec {
+        seconds: i64,
+        nanoseconds: i64,
+    }
+    unsafe extern "C" {
+        fn clock_gettime(clock: i32, time: *mut TimeSpec) -> i32;
+    }
+    let mut time = TimeSpec { seconds: 0, nanoseconds: 0 };
+    // The clock always exists and the pointer is a live local.
+    unsafe { clock_gettime(CLOCK_MONOTONIC, &mut time) };
+    (time.seconds as u64) * 1_000_000_000 + time.nanoseconds as u64
 }
 
 /// Nanoseconds of `packets` sound packets.
@@ -789,7 +809,7 @@ pub(crate) struct AudioSink {
     context: *mut c_void,
 }
 
-// SAFETY: as for `StreamSink`: the context is only handed back to the callback, and Swift keeps it alive and
+// SAFETY: as for `StreamSink`: the context is only handed back to the callback, and the daemon keeps it alive and
 // thread-safe until `trail_idevice_audio_close` returns.
 unsafe impl Send for AudioSink {}
 unsafe impl Sync for AudioSink {}
@@ -1050,7 +1070,7 @@ struct ActiveAudio {
 }
 
 /// Ends a sound receive task whose stream goes away with the video (closed, generation closing, tunnel
-/// gone) and tells Swift: its own close was not called, so one last callback is still allowed.
+/// gone) and tells the daemon: its own close was not called, so one last callback is still allowed.
 async fn end_audio_with_video(audio: ActiveAudio, reason: &str) {
     end_task(audio.task).await;
     audio.sink.text(AUDIO_EVENT_ENDED, reason);
@@ -1126,7 +1146,7 @@ impl MediaHost {
     }
 
     /// Answers a command with `failure` because the tunnel is gone. A close still ends the receive task
-    /// so no callback fires after Swift's close returns.
+    /// so no callback fires after the daemon's close returns.
     pub(crate) async fn reject(&mut self, command: MediaCommand, failure: Failure) {
         let failure = Probed::gone(failure);
         match command {
@@ -1149,7 +1169,7 @@ impl MediaHost {
                 let _ = reply.send(Err(failure));
             }
             MediaCommand::CloseAudio { id, reply } => {
-                // No callback may fire after Swift's close returns, even with no stop possible.
+                // No callback may fire after the daemon's close returns, even with no stop possible.
                 if let Some(audio) = self.active.as_mut().and_then(|active| active.audio.take_if(|audio| audio.id == id)) {
                     end_task(audio.task).await;
                 }
@@ -1482,7 +1502,7 @@ fn find_answer(value: &plist::Value, depth: usize) -> Option<Vec<u8>> {
 // ---------------------------------------------------------------------------------------------
 // C ABI
 
-/// Opaque handle Swift holds for the open stream of one generation.
+/// Opaque handle the daemon holds for the open stream of one generation.
 pub struct TrailIDeviceStream {
     id: u64,
     shared: Arc<StreamShared>,
@@ -1678,7 +1698,7 @@ pub unsafe extern "C" fn trail_idevice_stream_close(stream: *mut TrailIDeviceStr
     write_json(out_json, simple_json(&result));
 }
 
-/// Opaque handle Swift holds for the sound stream beside an open screen stream.
+/// Opaque handle the daemon holds for the sound stream beside an open screen stream.
 pub struct TrailIDeviceAudio {
     id: u64,
     requests: mpsc::WeakUnboundedSender<Request>,

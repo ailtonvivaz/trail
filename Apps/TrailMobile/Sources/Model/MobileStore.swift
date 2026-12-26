@@ -77,10 +77,10 @@ final class MobileStore {
         self.keychain = keychain
         do {
             if let migrated = try keychain.migrateLegacyRecord() {
-                Self.log.notice("Paired Mac migrated to the host list host=\(migrated.daemonID, privacy: .hash)")
+                Self.log.notice("Paired computer migrated to the host list host=\(migrated.daemonID, privacy: .hash)")
             }
         } catch {
-            Self.log.error("The paired Mac could not be migrated: \(error: error)")
+            Self.log.error("The paired computer could not be migrated: \(error: error)")
         }
         directory = HostDirectory(store: keychain)
         catalog = HostedCatalog(directory: directory, clientKind: .remote)
@@ -302,7 +302,7 @@ final class MobileStore {
             return
         }
         // The Mac is up: only this device's mirror opens again, not the whole connection.
-        Self.log.debug("Retry of the device's mirror, the Mac is up device=\(device.id.stringValue, privacy: .hash)")
+        Self.log.debug("Retry of the device's mirror, the computer is up device=\(device.id.stringValue, privacy: .hash)")
         workspace(for: device).showScreen()
     }
 
@@ -598,7 +598,7 @@ final class MobileStore {
             do {
                 try await directory.forget(id: host.id)
             } catch {
-                Self.log.error("Forgetting a Mac failed host=\(host.id, privacy: .hash): \(error: error)")
+                Self.log.error("Forgetting a computer failed host=\(host.id, privacy: .hash): \(error: error)")
                 self?.lastError = String(localized: TrailErrorWording.message(for: error))
             }
             guard let self else { return }
@@ -813,7 +813,7 @@ final class MobileStore {
             }
             // The Mac computed the code from the same secret and key; a mismatch is not our Mac.
             guard ticket.confirmationCode == expectedCode else {
-                throw TrailClientError(code: .forbidden, message: "The Mac's confirmation code does not match.")
+                throw TrailClientError(code: .forbidden, message: "The computer's confirmation code does not match.")
             }
             // A QR is allowed at once and has no code; a link's code is compared on both screens.
             let compares = ticket.kind != .qr
@@ -841,7 +841,7 @@ final class MobileStore {
             )
             return (record, allowed.certificateDER)
         }
-        throw lastError ?? TrailClientError(code: .daemonUnavailable, message: "No address of the Mac answered.")
+        throw lastError ?? TrailClientError(code: .daemonUnavailable, message: "No address of the computer answered.")
     }
 
     /// Nearby pairing: connects trusting the Mac's authority on first use, commits both sides'
@@ -1147,7 +1147,7 @@ final class MobileStore {
         }
         #endif
         guard let client = hostClient(for: device) else {
-            Self.log.error("Device action dropped: no connection to the Mac device=\(device.id.stringValue, privacy: .hash)")
+            Self.log.error("Device action dropped: no connection to the computer device=\(device.id.stringValue, privacy: .hash)")
             lastError = String(localized: "error.mac_not_connected")
             return
         }
@@ -1274,15 +1274,15 @@ final class MobileStore {
         var title: String {
             switch self {
             case .pairingSearching: "Pairing: searching"
-            case .pairingFound: "Pairing: Macs found"
+            case .pairingFound: "Pairing: computers found"
             case .pairingLink: "Pairing: Link"
-            case .pairingAwaitingConfirmation: "Pairing: confirm on Mac"
+            case .pairingAwaitingConfirmation: "Pairing: confirm on computer"
             case .pairingAwaitingNoCode: "Pairing: sending request"
             case .pairingCodeConfirmed: "Pairing: code confirmed"
             case .pairingPaired: "Pairing: Paired"
             case .pairingFailed: "Pairing failed"
             case .pairingNearbyFailed: "Pairing failed (nearby)"
-            case .pairingFailedBusy: "Pairing failed: Mac busy"
+            case .pairingFailedBusy: "Pairing failed: computer busy"
             case .pairingFailedRateLimited: "Pairing failed: too many attempts"
             case .pairingFailedPaused: "Pairing failed: paused"
             case .pairingFailedRemoteAccessOff: "Pairing failed: remote access off"
@@ -1292,21 +1292,21 @@ final class MobileStore {
             case .pairingFailedCodesDeclined: "Pairing failed: codes differ"
             case .localNetworkNotAsked: "Local Network: Not Asked"
             case .localNetworkDenied: "Local Network: Off"
-            case .nearbyMac: "Mac Nearby"
+            case .nearbyMac: "Computer Nearby"
             case .live: "Live"
             case .noSelection: "No device selected"
-            case .macWithoutDevices: "Mac without devices"
+            case .macWithoutDevices: "Computer without devices"
             case .searchNoResults: "Search: no results"
             case .filterIOS: "Filter: iOS only"
             case .manyDevices: "Many devices"
-            case .twoMacs: "Two Macs"
-            case .twoMacsOneDown: "Two Macs: one unreachable"
-            case .twoMacsOneReconnecting: "Two Macs: one reconnecting"
-            case .allMacsDown: "All Macs unreachable"
-            case .macUnreachable: "Mac: Trail Not Answering"
-            case .macAwayFromNetwork: "Mac Away From Network"
-            case .macIncompatible: "Mac Needs an Update"
-            case .macRevoked: "Mac Forgot This Device"
+            case .twoMacs: "Two Computers"
+            case .twoMacsOneDown: "Two Computers: one unreachable"
+            case .twoMacsOneReconnecting: "Two Computers: one reconnecting"
+            case .allMacsDown: "All Computers Unreachable"
+            case .macUnreachable: "Computer: Trail Not Answering"
+            case .macAwayFromNetwork: "Computer Away from Network"
+            case .macIncompatible: "Computer Needs an Update"
+            case .macRevoked: "Computer Forgot This Device"
             case .connecting: "Connecting"
             case .reconnecting: "Reconnecting"
             case .deviceOff: "Device off"

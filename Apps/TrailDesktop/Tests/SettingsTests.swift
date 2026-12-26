@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import TrailClient
-import TrailMCP
+import TrailAgentSetup
 @testable import TrailDesktop
 
 @Suite("Desktop Settings")

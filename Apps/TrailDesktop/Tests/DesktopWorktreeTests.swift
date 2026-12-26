@@ -12,13 +12,13 @@ struct DesktopWorktreeTests {
         #expect(DesktopWorktree.appBundlePath(containing: "/usr/local/bin/traild") == nil)
     }
 
-    @Test("A SwiftPM daemon names the worktree that holds Executables/.build")
-    func swiftPM() {
-        #expect(DesktopWorktree.swiftPMWorktree(
-            ofExecutable: "/Users/me/orca/workspaces/Trail/screen-reader/Executables/.build/arm64-apple-macosx/debug/traild"
+    @Test("A cargo build of the daemon names the worktree that holds rust/target")
+    func cargo() {
+        #expect(DesktopWorktree.cargoWorktree(
+            ofExecutable: "/Users/me/worktrees/screen-reader/rust/target/debug/traild"
         ) == "screen-reader")
-        #expect(DesktopWorktree.swiftPMWorktree(ofExecutable: "/opt/trail/.build/debug/traild") == nil)
-        #expect(DesktopWorktree.swiftPMWorktree(ofExecutable: "/w/a/.build/debug/traild") == nil)
+        #expect(DesktopWorktree.cargoWorktree(ofExecutable: "/opt/trail/target/debug/traild") == nil)
+        #expect(DesktopWorktree.cargoWorktree(ofExecutable: "/w/a/target/debug/traild") == nil)
         #expect(DesktopWorktree.name(ofExecutable: "/Applications/Trail.app/Contents/MacOS/traild") == nil)
     }
 

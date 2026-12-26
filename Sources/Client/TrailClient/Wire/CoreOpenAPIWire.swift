@@ -629,7 +629,7 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
                 try validateMetadata(GeneratedModelMapper.metadata(body.metadata))
                 guard let commitment = Data(base64Encoded: body.commitment),
                       commitment.count == TrailRemotePairingSAS.fingerprintLength
-                else { throw TrailClientError(code: .protocolMismatch, message: "The Mac's commitment is malformed.") }
+                else { throw TrailClientError(code: .protocolMismatch, message: "The computer's commitment is malformed.") }
                 return TrailNearbyPairingTicket(
                     requestID: body.requestId,
                     daemonID: body.daemonId,
@@ -658,7 +658,7 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
                 try validateMetadata(GeneratedModelMapper.metadata(body.metadata))
                 guard let nonce = Data(base64Encoded: body.macNonce),
                       nonce.count == TrailRemotePairingSAS.nonceLength
-                else { throw TrailClientError(code: .protocolMismatch, message: "The Mac's nonce is malformed.") }
+                else { throw TrailClientError(code: .protocolMismatch, message: "The computer's nonce is malformed.") }
                 return nonce
             case let .default(_, response):
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)

@@ -1,6 +1,6 @@
 //! Raw byte channel to the phone's `remoteAXService` (accessibility audit, X-1): connects the RSD service in a task
-//! of the generation's runtime and pumps bytes both ways. Mechanism only; DTX, NSKeyedArchive and AXP are Swift's
-//!. The service name is fixed here: Swift cannot ask for another service through this channel.
+//! of the generation's runtime and pumps bytes both ways. Mechanism only; DTX, NSKeyedArchive and AXP are the daemon's
+//!. The service name is fixed here: the daemon cannot ask for another service through this channel.
 //!
 //! Callbacks run on the generation thread and never block: the reader forwards each block it read, the write
 //! queue is bounded (1 MiB, full = `backpressure`) and drained by the pump. After `trail_idevice_byte_channel_close`
@@ -47,7 +47,7 @@ pub const BYTE_EVENT_ISSUE: i32 = 3;
 pub type TrailIDeviceByteCallback =
     Option<unsafe extern "C" fn(context: *mut c_void, kind: i32, bytes: *const u8, len: usize)>;
 
-/// The callback and its context, moved to the pump task. The context is Swift's: it stays valid until
+/// The callback and its context, moved to the pump task. The context is the caller's: it stays valid until
 /// `trail_idevice_byte_channel_close` returns (or until a failed open returns).
 #[derive(Clone, Copy)]
 pub(crate) struct ByteSink {
@@ -89,7 +89,7 @@ struct Queue {
     queued: usize,
 }
 
-/// State shared between the Swift-facing handle and the pump task.
+/// State shared between the caller-facing handle and the pump task.
 pub(crate) struct ByteShared {
     closed: AtomicBool,
     queue: Mutex<Queue>,
@@ -295,7 +295,7 @@ impl RemoteAxHost {
     }
 }
 
-/// Opaque handle Swift holds for one remote-AX byte channel.
+/// Opaque handle the daemon holds for one remote-AX byte channel.
 pub struct TrailIDeviceByteChannel {
     shared: Arc<ByteShared>,
     // Keeps the generation thread's request queue from being kept alive by this handle.

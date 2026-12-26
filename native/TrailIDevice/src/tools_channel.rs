@@ -1,6 +1,6 @@
 //! Shared plumbing of the T2 tools (location, clipboard, accessibility settings, performance): connecting a
 //! typed RSD service inside the tools actor, and the C-ABI side of opening an event channel. Mechanism only; the
-//! policy (confirmation, restoring what a tool changed) lives in Swift.
+//! policy (confirmation, restoring what a tool changed) lives in the daemon.
 
 use std::ffi::{c_char, c_void};
 use std::sync::Arc;

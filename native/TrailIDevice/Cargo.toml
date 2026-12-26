@@ -4,11 +4,10 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "MIT"
-description = "Trail's C ABI over the vendored idevice crate (physical iPhone transport, I1)."
+description = "Trail's physical iPhone transport over the vendored idevice crate."
 
 [lib]
 name = "trail_idevice"
-crate-type = ["staticlib"]
 
 [dependencies]
 # Only what the I1 slices use: usbmuxd + lockdown + CoreDeviceProxy tunnel + RSD + display stream + HID
@@ -18,6 +17,7 @@ idevice = { path = "../vendor/idevice", default-features = false, features = [
   "usbmuxd",
   "tcp",
   "heartbeat",
+  "diagnostics_relay",
   "pair",
   "core_device_proxy",
   "tunnel_tcp_stack",

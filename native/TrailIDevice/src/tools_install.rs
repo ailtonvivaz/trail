@@ -8,7 +8,7 @@
 //! iPhone 15 Pro).
 //!
 //! All run in the tools actor (`ToolOp::Install` / `ToolOp::AppDetails` / `ToolOp::Apps`), so they never starve pings. Policy (the
-//! host-side profile precheck, what may be installed, remembering the artifact for reset) lives in Swift; this
+//! host-side profile precheck, what may be installed, remembering the artifact for reset) lives in the daemon; this
 //! file is mechanism. Nothing here unlocks the device or signs anything.
 
 use std::ffi::c_char;
@@ -31,8 +31,8 @@ const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// Budget of one install: the upload of a large `.ipa` over Wi-Fi plus the device's own install.
 const INSTALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// How an install error is told to Swift. The installation proxy's own refusal (`ErrorDescription`: a signature,
-/// a profile, a device not listed) is `refused`, so Swift maps it to its diagnostics; the rest is classified like
+/// How an install error is told to the daemon. The installation proxy's own refusal (`ErrorDescription`: a signature,
+/// a profile, a device not listed) is `refused`, so the daemon maps it to its diagnostics; the rest is classified like
 /// every other tool error.
 fn install_failure(error: &IdeviceError) -> Failure {
     match error {

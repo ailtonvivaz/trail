@@ -5,7 +5,7 @@
 //! The simulation lives only while the DVT connection that set it stays open, so its state is a handle
 //! (`TrailIDeviceLocationSimulation`): `open` connects and sets the first position, `set` moves it, `close` clears
 //! the simulation on the device and drops the connection. Whether the device also clears it by itself when the
-//! connection drops is not established, so Swift never relies on it: it records the simulation in the
+//! connection drops is not established, so the daemon never relies on it: it records the simulation in the
 //! restore ledger before opening and clears it at the end of the Session or, after a daemon crash, at the
 //! next acquisition through `trail_idevice_generation_location_clear_json` (a standalone clear, no handle).
 //!
@@ -13,7 +13,7 @@
 //! time. A handle freed without `close` (a bug) makes the task clear the simulation, best effort, before it ends;
 //! a generation that closes first aborts the task, which is why the ledger exists.
 //! Coordinates are validated here (finite, latitude -90...90, longitude -180...180); policy (confirmation, what to
-//! restore) lives in Swift.
+//! restore) lives in the daemon.
 
 use std::ffi::c_char;
 
@@ -169,7 +169,7 @@ pub(crate) async fn clear_once(
 // ---------------------------------------------------------------------------------------------
 // C ABI
 
-/// Opaque handle Swift holds for one location simulation of a generation.
+/// Opaque handle the daemon holds for one location simulation of a generation.
 pub struct TrailIDeviceLocationSimulation {
     id: u64,
     commands: mpsc::UnboundedSender<LocationCommand>,
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn trail_idevice_location_simulation_set(
 
 /// Clears the simulation on the device, ends its task and frees the handle (do not use or close it again, whatever
 /// the answer). `*out_json` is `{"ok":true,"error":null}` when the device confirmed the clear, otherwise an error
-/// (the simulation may then still be set: Swift keeps its ledger entry and retries with
+/// (the simulation may then still be set: the daemon keeps its ledger entry and retries with
 /// `trail_idevice_generation_location_clear_json`). Blocks (bounded to ~15 s). NULL is a no-op.
 ///
 /// # Safety

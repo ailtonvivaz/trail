@@ -1,0 +1,38 @@
+[package]
+name = "trail-android-setup"
+description = "Installs the Android SDK packages and writes an AVD without Java or Android Studio."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+trail-android.workspace = true
+trail-base.workspace = true
+trail-device = { path = "../trail-device" }
+trail-host.workspace = true
+trail-logging.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+flate2 = "1"
+httpdate = "1"
+quick-xml = "0.38"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "stream", "macos-system-configuration"] }
+sha1 = "0.10"
+sysinfo = { version = "0.38", default-features = false, features = ["disk"] }
+tar = { version = "0.4", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }

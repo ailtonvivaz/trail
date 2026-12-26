@@ -35,7 +35,7 @@ struct R1ArchitectureContractTests {
         let packages = captures(#"(?m)^\s+package:\s*(\S+)\s*$"#, in: contract)
             .compactMap(\.first)
         #expect(packages == [package, package], "Android must reserve one package identity.")
-        #expect(contract.contains("publicOwner: TrailAndroidEmulator"))
+        #expect(contract.contains("publicOwner: trail-android-runner"))
         #expect(contract.contains("forbiddenInR6E:"))
         #expect(contract.contains("- placeholder-adapter"))
         #expect(contract.contains("- placeholder-apk"))
@@ -51,25 +51,8 @@ struct R1ArchitectureContractTests {
         #expect(contract.contains("- android-tools"))
         #expect(contract.contains("source: android/Protocol/runner-protocol.yaml"))
 
-        let adapterDirectory = repository.url("Sources/Platforms/Android/TrailAndroidEmulator")
-        let adapterSources = try repository.swiftFiles(under: adapterDirectory)
-        #expect(
-            !adapterSources.isEmpty,
-            "R6-E must contain a real TrailAndroidEmulator Session adapter."
-        )
-        let adapterSource = try adapterSources
-            .map { try String(contentsOf: $0, encoding: .utf8) }
-            .joined(separator: "\n")
-        #expect(
-            adapterSource.contains("SessionAdapter"),
-            "TrailAndroidEmulator must provide real Session lifecycle in R6-D."
-        )
-        #expect(
-            adapterSource.contains("ScreenOutputConnection")
-                && adapterSource.contains("PerceptionOutputConnection")
-                && adapterSource.contains("InputConnection"),
-            "TrailAndroidEmulator must expose the portable R2 Output and R3 Input capabilities in R6-E."
-        )
+        let adapter = try repository.read("rust/crates/trail-android-emulator/src/lib.rs")
+        #expect(!adapter.isEmpty, "The Android provider owns the Runner's Session.")
 
         let runnerDirectory = repository.url("android")
         #expect(
@@ -92,61 +75,20 @@ struct R1ArchitectureContractTests {
             runnerSources.isEmpty,
             "The Android Runner is Kotlin/Gradle and must not contain a parallel Swift target."
         )
-        let manifest = try repository.read("Package.swift")
-        #expect(manifest.contains("name: \"TrailAndroidEmulator\""))
-        #expect(
-            !manifest.contains("name: \"TrailRunnerAndroid\""),
-            "The Kotlin Android Runner must not become a SwiftPM target."
-        )
     }
 
-    @Test("TrailRuntime imports only portable implementation-neutral modules")
-    func runtimeImportBoundary() throws {
-        let repository = ContractRepository(testFilePath: #filePath)
-        let runtimeDirectory = repository.url("Sources/Core/TrailRuntime")
-        let files = try repository.swiftFiles(under: runtimeDirectory)
-        let allowed: Set<String> = [
-            "Crypto", "DequeModule", "Foundation", "Synchronization", "TrailLogging",
-            // Pure geometry on Foundation alone: the one fingertip layout the CLI/MCP and the Desktop mirror share.
-            "TrailGestureGeometry",
-            // Video clocks and the still-stretch rule on the standard library alone, shared by the recorder,
-            // the exporter and playback.
-            "TrailVideoTiming",
-        ]
-        var violations: [String] = []
-
-        for file in files {
-            let source = try String(contentsOf: file, encoding: .utf8)
-            for (lineIndex, line) in source.split(
-                separator: "\n",
-                omittingEmptySubsequences: false
-            ).enumerated() {
-                guard let module = importedModule(in: String(line)), !allowed.contains(module)
-                else { continue }
-                violations.append("\(file.lastPathComponent):\(lineIndex + 1) imports \(module)")
-            }
-        }
-
-        #expect(!files.isEmpty, "TrailRuntime source discovery returned no files.")
-        let violationReport = violations.joined(separator: "\n")
-        #expect(
-            violations.isEmpty,
-            "TrailRuntime imported platform/Runner technology:\n\(violationReport)"
-        )
-    }
-
-    @Test("Public protocol cannot drift across OpenAPI, Runtime, and Client")
+    @Test("Public protocol cannot drift across OpenAPI, the daemon and the apps' client")
     func publicProtocolDoesNotDrift() throws {
         let repository = ContractRepository(testFilePath: #filePath)
         let openAPI = try repository.read("Contracts/openapi.yaml")
-        let runtime = try repository.read("Sources/Core/TrailRuntime/ProtocolVersion.swift")
+        let runtime = try repository.read("rust/crates/trail-api/src/version.rs")
         let client = try repository.read("Sources/Client/TrailClient/Models/TrailClientModels.swift")
         let openAPIVersion = try version(
             pattern: #"(?m)^\s+version:\s*([0-9_]+)\.([0-9_]+)\.[0-9_]+\s*$"#,
             in: openAPI
         )
         let runtimeVersion = try version(
-            pattern: #"ProtocolVersion\s*\(major:\s*([0-9_]+),\s*minor:\s*([0-9_]+)\)"#,
+            pattern: #"const CURRENT: Self = Self \{ major: ([0-9_]+), minor: ([0-9_]+) \}"#,
             in: runtime
         )
         let clientVersion = try version(
@@ -158,7 +100,7 @@ struct R1ArchitectureContractTests {
         #expect(clientVersion == openAPIVersion)
 
         let minimum = try version(
-            pattern: #"static let minimum = ProtocolVersion\s*\(major:\s*([0-9_]+),\s*minor:\s*([0-9_]+)\)"#,
+            pattern: #"const MINIMUM: Self = Self \{ major: ([0-9_]+), minor: ([0-9_]+) \}"#,
             in: runtime
         )
         let contractMinimum = try version(
@@ -171,6 +113,17 @@ struct R1ArchitectureContractTests {
         )
         #expect(minimum == contractMinimum)
         #expect(clientMinimum == contractMinimum)
+    }
+
+    @Test("The daemon, the command line and the apps carry the version in VERSION")
+    func oneProductVersion() throws {
+        let repository = ContractRepository(testFilePath: #filePath)
+        let version = try repository.read("VERSION").trimmingCharacters(in: .whitespacesAndNewlines)
+        let hint: Comment = "Run scripts/sync-version.sh."
+        #expect(try capture(#"(?m)^version = "([^"]+)"$"#, in: repository.read("rust/Cargo.toml")) == version, hint)
+        #expect(try capture(#"name = "trail-cli"\nversion = "([^"]+)""#, in: repository.read("rust/Cargo.lock")) == version, hint)
+        let swift = try repository.read("Sources/Core/TrailInstallation/TrailProductVersion+Current.swift")
+        #expect(try capture(#"TrailProductVersion\("([^"]+)"\)"#, in: swift) == version, hint)
     }
 }
 
@@ -239,13 +192,4 @@ private func integer(_ source: String) throws -> Int {
 private func version(pattern: String, in source: String) throws -> ContractVersion {
     let values = try #require(captures(pattern, in: source).first)
     return ContractVersion(major: try integer(values[0]), minor: try integer(values[1]))
-}
-
-private func importedModule(in line: String) -> String? {
-    let trimmed = line.trimmingCharacters(in: .whitespaces)
-    guard !trimmed.hasPrefix("//") else { return nil }
-    let tokens = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" })
-    guard let index = tokens.firstIndex(of: "import"), tokens.indices.contains(index + 1)
-    else { return nil }
-    return tokens[index + 1].split(whereSeparator: { $0 == "." || $0 == ";" }).first.map(String.init)
 }

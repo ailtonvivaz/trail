@@ -1,6 +1,5 @@
 package app.vivaz.trail.runner
 
-import android.app.UiAutomation
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -23,9 +22,13 @@ internal class RunnerMicrophoneRecordings {
 
   fun state(): RunnerMicrophoneState = current
 
+  /** A used, idle loopback can still contain samples from the last capture. Reopen it
+   * before selecting new audio. A recording in progress must keep its route. */
   @Synchronized
-  fun replaceAudio() {
+  fun reuseForReplacement(): Boolean {
+    if (!current.recording && current.recordings > 0) return false
     current = current.copy(recordings = if (current.recording) 1 else 0)
+    return true
   }
 
   @Synchronized
@@ -66,7 +69,7 @@ internal data class RunnerMicrophoneResult(
  */
 internal class RunnerMicrophone(
   private val context: Context,
-  private val automation: UiAutomation,
+  private val permissions: RunnerShellPermissions,
 ) {
   private class Session(
     val policy: Any,
@@ -104,18 +107,21 @@ internal class RunnerMicrophone(
       Log.d(LOG_TAG, "Package uid unavailable", error)
       return RunnerMicrophoneResult(false, RunnerMicrophoneResult.REASON_APP_NOT_FOUND)
     }
+    if (session?.recordings?.reuseForReplacement() == false) clear()
     received = 0
     pcm = ByteArray(audioBytes)
     this.loop = loop
     this.live = live
     dropLive()
     generation += 1
-    session?.let {
-      it.recordings.replaceAudio()
-      return RunnerMicrophoneResult(active = true)
-    }
-    val started = start() ?: return RunnerMicrophoneResult(false, RunnerMicrophoneResult.REASON_ROUTING_REFUSED)
-    session = started
+    if (session != null) return RunnerMicrophoneResult(active = true)
+    // A route change can make AudioTrack recreate its tagged output during any write.
+    session = try {
+      permissions.startRouting(::start)
+    } catch (error: SecurityException) {
+      Log.d(LOG_TAG, "Microphone routing refused", error)
+      null
+    } ?: return RunnerMicrophoneResult(false, RunnerMicrophoneResult.REASON_ROUTING_REFUSED)
     return RunnerMicrophoneResult(active = true)
   }
 
@@ -163,18 +169,18 @@ internal class RunnerMicrophone(
   fun clear(): RunnerMicrophoneResult {
     val active = session ?: return RunnerMicrophoneResult(active = false)
     session = null
-    audio.unregisterAudioRecordingCallback(active.callback)
-    active.writer.interrupt()
     try {
-      active.track.stop()
+      audio.unregisterAudioRecordingCallback(active.callback)
+      if (active.writer !== Thread.currentThread()) active.writer.interrupt()
+      try {
+        active.track.stop()
+      } catch (error: IllegalStateException) {
+        Log.d(LOG_TAG, "Microphone track already stopped", error)
+      }
       active.track.release()
-    } catch (error: IllegalStateException) {
-      Log.d(LOG_TAG, "Microphone track already released", error)
-    }
-    try {
-      AudioManager::class.java.getMethod("unregisterAudioPolicy", policyClass()).invoke(audio, active.policy)
-    } catch (error: ReflectiveOperationException) {
-      Log.d(LOG_TAG, "Could not unregister the microphone policy", error)
+      unregister(active.policy)
+    } finally {
+      permissions.stopRouting()
     }
     if (active.recordings.state().recording) onRecordingChange?.invoke()
     return RunnerMicrophoneResult(active = false)
@@ -196,11 +202,8 @@ internal class RunnerMicrophone(
     }
     if (!done.await(REGISTER_TIMEOUT_SECONDS, TimeUnit.SECONDS)) return null
     val (policy, mix) = result[0] as? Pair<*, *> ?: return null
-    // The policy checks the routing permission again when it creates its track: keep it adopted.
     val track = try {
-      adoptRouting {
-        policyClass().getMethod("createAudioTrackSource", mixClass()).invoke(policy, mix) as? AudioTrack
-      }
+      policyClass().getMethod("createAudioTrackSource", mixClass()).invoke(policy, mix) as? AudioTrack
     } catch (error: ReflectiveOperationException) {
       Log.d(LOG_TAG, "Microphone track unavailable", error)
       null
@@ -219,7 +222,14 @@ internal class RunnerMicrophone(
     }
     val recordings = RunnerMicrophoneRecordings()
     val callback = recordingCallback(recordings)
-    adoptRouting { audio.registerAudioRecordingCallback(callback, callbacks) }
+    try {
+      audio.registerAudioRecordingCallback(callback, callbacks)
+    } catch (error: RuntimeException) {
+      Log.d(LOG_TAG, "Microphone recording callback unavailable", error)
+      track.release()
+      unregister(policy!!)
+      return null
+    }
     val writer = Thread({ write(track, recordings) }, "TrailRunnerMicrophoneWriter").apply { start() }
     return Session(policy!!, track, writer, callback, recordings)
   }
@@ -247,9 +257,7 @@ internal class RunnerMicrophone(
     val builder = policyBuilder.getConstructor(Context::class.java).newInstance(context)
     policyBuilder.getMethod("addMix", mixClass()).invoke(builder, mix)
     val policy = policyBuilder.getMethod("build").invoke(builder)
-    val status = adoptRouting {
-      AudioManager::class.java.getMethod("registerAudioPolicy", policyClass()).invoke(audio, policy) as Int
-    }
+    val status = AudioManager::class.java.getMethod("registerAudioPolicy", policyClass()).invoke(audio, policy) as Int
     if (status != 0) {
       Log.d(LOG_TAG, "registerAudioPolicy returned $status")
       return null
@@ -313,15 +321,11 @@ internal class RunnerMicrophone(
       }
     } catch (error: IllegalStateException) {
       Log.d(LOG_TAG, "Microphone track closed", error)
-    }
-  }
-
-  private fun <T> adoptRouting(operation: () -> T): T {
-    automation.adoptShellPermissionIdentity(MODIFY_AUDIO_ROUTING)
-    try {
-      return operation()
     } finally {
-      automation.dropShellPermissionIdentity()
+      // A failed writer must not leave an active policy or a routing grant behind.
+      synchronized(this) {
+        if (session?.track === track) clear()
+      }
     }
   }
 
@@ -330,7 +334,6 @@ internal class RunnerMicrophone(
 
   companion object {
     private const val LOG_TAG = "TrailRunnerMicrophone"
-    private const val MODIFY_AUDIO_ROUTING = "android.permission.MODIFY_AUDIO_ROUTING"
     private const val REGISTER_TIMEOUT_SECONDS = 10L
     /** 20 ms of 48 kHz mono 16-bit. */
     private const val CHUNK_BYTES = 1_920

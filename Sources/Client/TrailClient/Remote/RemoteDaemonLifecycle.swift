@@ -109,7 +109,7 @@ actor RemoteDaemonLifecycle: TrailClientDaemonLifecycle {
         guard let baseURL = remote.baseURL else {
             throw TrailClientError(
                 code: .invalidArgument,
-                message: "The Mac's address is invalid.",
+                message: "The computer's address is invalid.",
                 details: [.init(key: "host", value: remote.host)]
             )
         }

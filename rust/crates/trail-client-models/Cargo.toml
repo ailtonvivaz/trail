@@ -1,0 +1,25 @@
+[package]
+name = "trail-client-models"
+description = "What a Trail client shows: the result types of the CLI and the MCP server, with the JSON they print."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+uuid.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+time.workspace = true
+unicode-segmentation = "1"
+trail-api.workspace = true
+trail-base.workspace = true
+trail-logging.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true

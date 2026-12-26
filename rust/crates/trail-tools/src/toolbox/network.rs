@@ -1,0 +1,95 @@
+use super::{ToolProvider, ToolSessionContext, TrailToolbox};
+use async_trait::async_trait;
+use std::sync::Arc;
+use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_network::{
+    NetworkProxyClearResult, NetworkProxyConfiguration, NetworkProxyConfigurationPayload,
+    NetworkProxyConfigurationResult, NetworkProxyProbePayload, NetworkProxyProbeRequest, NetworkProxyProbeResult,
+};
+use trail_session::DeviceSessionAccess;
+
+#[async_trait]
+pub trait NetworkToolProvider: ToolProvider {
+    /// Does first what makes the device drop its connections, so the caller opens its Session again
+    /// before configuring. True when they were dropped.
+    async fn prepare_network_proxy(&self, _context: &ToolSessionContext) -> TrailResult<bool> {
+        Ok(false)
+    }
+
+    async fn configure_network_proxy(
+        &self,
+        request: &NetworkProxyConfiguration,
+        context: &ToolSessionContext,
+    ) -> TrailResult<NetworkProxyConfigurationPayload>;
+
+    async fn clear_network_proxy(&self, context: &ToolSessionContext) -> TrailResult<()>;
+
+    async fn probe_network_proxy(
+        &self,
+        request: &NetworkProxyProbeRequest,
+        context: &ToolSessionContext,
+    ) -> TrailResult<NetworkProxyProbePayload>;
+}
+
+impl TrailToolbox {
+    pub async fn prepare_network_proxy(&self, access: &DeviceSessionAccess) -> TrailResult<bool> {
+        let context = ToolSessionContext::new(access);
+        self.network_provider(&context)?.prepare_network_proxy(&context).await
+    }
+
+    pub async fn configure_network_proxy(
+        &self,
+        request: &NetworkProxyConfiguration,
+        access: &DeviceSessionAccess,
+    ) -> TrailResult<NetworkProxyConfigurationResult> {
+        let context = ToolSessionContext::new(access);
+        let payload = self.network_provider(&context)?.configure_network_proxy(request, &context).await?;
+        Ok(NetworkProxyConfigurationResult {
+            device_id: context.device_id().clone(),
+            session_id: context.session_id().to_owned(),
+            generation: context.generation(),
+            proxy: payload.proxy,
+            mechanism: payload.mechanism,
+            ca_installed: payload.ca_installed,
+            requires_relaunch: payload.requires_relaunch,
+        })
+    }
+
+    pub async fn clear_network_proxy(&self, access: &DeviceSessionAccess) -> TrailResult<NetworkProxyClearResult> {
+        let context = ToolSessionContext::new(access);
+        self.network_provider(&context)?.clear_network_proxy(&context).await?;
+        Ok(NetworkProxyClearResult {
+            device_id: context.device_id().clone(),
+            session_id: context.session_id().to_owned(),
+            generation: context.generation(),
+            cleared: true,
+        })
+    }
+
+    pub async fn probe_network_proxy(
+        &self,
+        request: &NetworkProxyProbeRequest,
+        access: &DeviceSessionAccess,
+    ) -> TrailResult<NetworkProxyProbeResult> {
+        let context = ToolSessionContext::new(access);
+        let payload = self.network_provider(&context)?.probe_network_proxy(request, &context).await?;
+        Ok(NetworkProxyProbeResult {
+            device_id: context.device_id().clone(),
+            session_id: context.session_id().to_owned(),
+            generation: context.generation(),
+            verified: payload.verified,
+            traffic_id: payload.traffic_id,
+            process_id: payload.process_id,
+            reason: payload.reason,
+        })
+    }
+
+    fn network_provider(&self, context: &ToolSessionContext) -> TrailResult<Arc<dyn NetworkToolProvider>> {
+        let (_, provider) = self.tool::<dyn NetworkToolProvider>(context, |base| {
+            TrailError::new(TrailErrorCode::CapabilityUnavailable, "The Tool provider does not implement Network.")
+                .detail("providerId", base.provider_id())
+                .detail("capability", "network")
+        })?;
+        Ok(provider)
+    }
+}

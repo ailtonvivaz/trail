@@ -5,7 +5,7 @@
 
 A **wire test** proves the daemon as a client sees it: REST `/v0` request, message on the
 `/v0/observations` WebSocket, mirror channel, MCP stdio. The daemon runs **whole and real**
-(`DaemonRuntimeService` → `DaemonApplication` → handler/routes), with the outside world swapped out:
+(`rust/crates/trail-daemon*`: runtime → application → operations → routes), with the outside world swapped out:
 platform adapters (`FakeSessionAdapter`), fake tool providers, `FakeRuntimeClock`, `FakeIDGenerator`. No
 device involved.
 
@@ -16,7 +16,7 @@ the wire covers each outcome once, not each case.
 
 | Sub-level | How | Proves | Cost |
 |---|---|---|---|
-| **In-process handler** | calls the generated handler (`DaemonOpenAPIHandler.<op>(.init(headers:body:))`) over the real `DaemonApplication` | status, body, protocol header, error mapping (`TrailError` → code), effects on the runtime | cheap: the default |
+| **In-process handler** | calls the operation (`trail-daemon-operations`) over the real `DaemonApplication` | status, body, protocol header, error mapping (`TrailError` → code), effects on the runtime | cheap: the default |
 | **Real socket** | daemon listening on an ephemeral port/temporary `TRAIL_HOME`, real client (HTTP/WS) | transport: WS upgrade, framing, backpressure, closing, caller cancellation, registry security | expensive: only what the handler does not prove |
 
 Start with the handler; go to the socket only for what is transport. A socket test that only checks a
@@ -24,8 +24,7 @@ response body moves down to the handler.
 
 ## Rules
 
-1. **Whole daemon, fakes only at the edge.** Real `DaemonApplication`, built by a file-level
-   `Fixture.make()` with fake adapters and providers. Never a real user daemon: a real socket always uses
+1. **Whole daemon, fakes only at the edge.** Real `DaemonApplication`, built by the test's support module with fake adapters and providers. Never a real user daemon: a real socket always uses
    its own temporary `TRAIL_HOME`, never a developer's data folder, never kill/restart a running Trail.
 2. **Black box through the wire interface.** The test talks only through the handler/socket. Internal
    effects show up through a **follow-up request** (the session snapshot, the observation topic) or
@@ -77,24 +76,6 @@ For each route/operation/topic, one test for each that applies:
 
 ## Shape
 
-```swift
-@Test("ok: device stop releases the hold before the provider stops")
-func stopReleasesHold() async throws {
-    let fixture = try Fixture.make()
-    try await closingOnExit({ _ = await (await fixture.application.beginShutdown()).value }) {
-        _ = try await fixture.application.openSessionHold(/* … */)
-
-        let output = try await fixture.handler.stopDevice(.init(
-            headers: .init(xTrailProtocolVersion: TrailProtocol.current),
-            body: .json(.init(deviceId: fixture.device.deviceID.rawValue))
-        ))
-
-        let body = try #require(output.ok).body.json
-        #expect(body.device.observedState == .stopped)
-        #expect(await fixture.adapter.recordedStages() == [.stop, .shutdown])
-    }
-}
-```
-
-`closingOnExit` (`TrailRuntimeTestSupport`) awaits the shutdown on every exit path; `defer` cannot,
-because the shutdown is `async`.
+`rust/crates/trail-daemon/tests/session_hold_wire_tests.rs` for the real socket, and the tests of
+`rust/crates/trail-daemon-application` for the application over fakes. Shut the daemon down on every exit path of the
+test, awaited.

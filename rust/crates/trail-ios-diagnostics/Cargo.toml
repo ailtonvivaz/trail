@@ -1,0 +1,42 @@
+[package]
+name = "trail-ios-diagnostics"
+description = "Logs, crashes, performance and app data of an iOS Simulator."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-application.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
+trail-diagnostics.workspace = true
+trail-ios-guest.workspace = true
+trail-ios-profile.workspace = true
+trail-ios-shared.workspace = true
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
+trail-stream.workspace = true
+trail-tools.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+plist = { version = "1", default-features = false }
+# SQLite itself is compiled in (public domain), so no host needs one.
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+trail-runtime.workspace = true
+trail-session = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

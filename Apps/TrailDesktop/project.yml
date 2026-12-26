@@ -9,9 +9,6 @@ options:
 packages:
   Trail:
     path: ../..
-  # `traild` and `trail`: they link the ONE TrailKit framework, never the modules (shared-framework).
-  Executables:
-    path: ../../Executables
   # In-app updates (MIT). The release workflow signs each DMG with the same Sparkle's sign_update,
   # so bump both together (.github/workflows/release.yml, SPARKLE_VERSION).
   Sparkle:
@@ -57,25 +54,16 @@ targets:
       - path: ../Shared/Acknowledgments.json
         buildPhase: resources
     dependencies:
-      # Every Trail module the app, the daemon and the CLI use travels in this one framework,
-      # embedded in Contents/Frameworks. The helpers below link it too, through their rpath.
+      # Every Trail module the app uses travels in this one framework, embedded in Contents/Frameworks,
+      # so the app and its hosted tests run the same copy. `traild` and `trail` are Rust binaries:
+      # scripts/bundle-traild.sh copies them from rust/target.
       - package: Trail
         product: TrailKit
         embed: true
-      # Built as dependencies so scripts/bundle-traild.sh finds them in BUILT_PRODUCTS_DIR; the app
-      # neither links nor embeds them.
       # A binary (xcframework) package product: Xcode embeds Sparkle.framework on its own when it is
       # linked; `embed: true` made xcodegen copy a "Sparkle-product" wrapper that does not exist.
       - package: Sparkle
         product: Sparkle
-      - package: Executables
-        product: traild
-        link: false
-        embed: false
-      - package: Executables
-        product: trail
-        link: false
-        embed: false
       - target: TrailQuickLookThumbnail
         embed: true
         # Copied with the signature its own target produced, not re-signed on the way in.

@@ -1,0 +1,71 @@
+//! The tools, called through the server against a scripted daemon.
+
+#[path = "../support/daemon.rs"]
+mod daemon;
+#[path = "../support/fixtures.rs"]
+mod fixtures;
+#[path = "../support/schema.rs"]
+mod schema;
+
+mod accessibility;
+mod agent_detection;
+mod app;
+mod app_data;
+mod argument_decoder;
+mod batch;
+mod biometrics;
+mod camera;
+mod capture;
+mod capture_settings;
+mod catalog_report;
+mod client_compatibility;
+mod clipboard;
+mod command_link;
+mod crashes;
+mod daemon_tool;
+mod deep_links;
+mod device_control;
+mod device_pairing;
+mod device_preferences;
+mod device_session;
+mod device_use;
+mod diagnostics;
+mod element_wait;
+mod fold;
+mod human_input;
+mod input;
+mod location;
+mod logs;
+mod logs_export;
+mod microphone;
+mod more_support;
+mod network_data;
+mod network_flows;
+mod network_proxy;
+mod network_sharing;
+mod network_traffic;
+mod observation_memory;
+mod output;
+mod perception_compact_renderer;
+mod performance;
+mod permissions;
+mod protected_screen;
+mod protocol;
+mod quit_settings;
+mod react_native;
+mod remote_access;
+mod result;
+mod rotation_lock;
+mod screenshot_vision;
+mod scroll;
+mod security;
+mod setup;
+mod simulator_services;
+mod sound_output;
+mod stream;
+mod synchronization;
+mod text_query;
+mod tool_capabilities;
+mod tool_contract;
+mod toolset;
+mod wait_for_change;

@@ -7,28 +7,23 @@ import re
 import subprocess
 import sys
 
-JOBS = ("catalogs", "tools", "guides", "repository", "tests", "executables")
-COMMAND_BUNDLE = "TrailExecutableTests"
+JOBS = ("catalogs", "tools", "guides", "repository", "tests", "rust")
 TOOL_FILES = {
     "scripts/bench-ab.py", "scripts/benchmark-cli-e2e.py",
     "scripts/test_bench_ab.py", "scripts/test_benchmark_cli_e2e.py",
     "scripts/test_ci_listener_smoke.py",
     "scripts/verification/perf/perf-result.schema.json",
 }
-FIXTURES = {
-    "Tests/Fixtures/CrashReports/android-emulator/": {"TrailAndroidEmulatorToolsTests"},
-    "Tests/Fixtures/CrashReports/ios-simulator/": {"TrailIOSSharedTests", "TrailIOSSimulatorToolsTests"},
-    "Tests/Fixtures/trailcapture/": {"TrailDaemonTests"},
-}
+# Read by the Rust crates' tests.
+RUST_INPUTS = ("rust/", "native/", "Tests/Fixtures/")
 CATALOGS = {f"Apps/Trail{app}/Resources/Localizable.xcstrings" for app in ("Desktop", "Mobile")}
 
 
-def plan(jobs, targets="", command=False):
-    return {**{name: "run" if name in jobs else "skip" for name in JOBS},
-            "targets": targets, "command": "run" if command else "skip"}
+def plan(jobs, targets=""):
+    return {**{name: "run" if name in jobs else "skip" for name in JOBS}, "targets": targets}
 
 
-FULL = plan(JOBS, "all", True)
+FULL = plan(JOBS, "all")
 
 
 def changed_files(base, head):
@@ -60,8 +55,7 @@ def affected(package, files, seeds):
     targets = {t["name"]: t for t in package["targets"]}
     if len(targets) != len(package["targets"]) or not all(n.isidentifier() and n.isascii() for n in targets):
         raise ValueError("ambiguous targets")
-    kit, = [set(p["targets"]) for p in package["products"] if p["name"] == "TrailKit"]
-    if not kit or not kit <= targets.keys() or not seeds <= targets.keys():
+    if not seeds <= targets.keys():
         raise ValueError("missing target")
     reverse = {name: set() for name in targets}
     for name, target in targets.items():
@@ -69,7 +63,7 @@ def affected(package, files, seeds):
             raise ValueError("test dependencies unavailable")
         for dependency in target.get("target_dependencies", []):
             reverse[dependency].add(name)
-    if not all(reverse.get(n) for n in ("TrailRuntime", "TrailClient", "TrailCommandLine")):
+    if not all(reverse.get(n) for n in ("TrailLogging", "TrailClient", "TrailMirror")):
         raise ValueError("missing local dependencies")
 
     changed = set(seeds)
@@ -86,22 +80,18 @@ def affected(package, files, seeds):
     if not tests or not seeds <= tests:
         raise ValueError("no matching test bundle")
     # A single --build-tests avoids replanning each target when every bundle is affected.
-    selection = "all" if tests == declared else " ".join(sorted(tests))
-    return selection, bool(kit & changed), "TrailCommandLine" in changed
+    return "all" if tests == declared else " ".join(sorted(tests))
 
 
 def select(paths, graph=None):
     if not paths:
         return FULL, "Empty diff"
     jobs, seeds, files = set(), set(), []
-    command = False
     for path in paths:
         name = PurePosixPath(path).name
-        executable_test = path.startswith(f"Executables/Tests/{COMMAND_BUNDLE}/")
         if name in ("AGENTS.md", "CLAUDE.md") or path == "scripts/check-agents-md.sh":
             jobs.add("guides")
-            if not executable_test:
-                continue
+            continue
         if path.startswith("Contracts/") or name in ("Package.swift", "Package.resolved", "openapi.yaml",
                                                      "openapi-generator-config.yaml"):
             return FULL, "Contract or package definition"
@@ -114,18 +104,18 @@ def select(paths, graph=None):
         elif path in TOOL_FILES or path.startswith(".claude/skills/localize-ui-text/scripts/lochness/"):
             jobs.add("tools")
         elif path == "scripts/ci-listener-smoke.sh":
-            jobs.update(("tools", "executables"))
-        elif path == "scripts/ci-deployment-target-gate.sh":
-            jobs.add("executables")
-        elif executable_test or path.startswith(("Executables/Sources/trail/", "Executables/Sources/traild/")):
-            jobs.add("executables")
-            command |= executable_test or path.startswith("Executables/Sources/trail/")
+            jobs.update(("tools", "rust"))
+        elif path in ("scripts/ci-deployment-target-gate.sh", "scripts/build-rust.sh", "scripts/build-fold-drawing.sh"):
+            jobs.add("rust")
+        elif path.startswith("skills/"):
+            # Embedded by the CLI and MCP server, and by the installer of Trail Desktop.
+            jobs.add("rust")
+            seeds.add("TrailAgentSetupTests")
         elif path == "Tests/Support/pairing-sas-vectors.json":
-            seeds.update(("TrailClientTests", "TrailDaemonTests"))
-        elif path.startswith(tuple(FIXTURES)):
-            for prefix, consumers in FIXTURES.items():
-                if path.startswith(prefix):
-                    seeds.update(consumers)
+            jobs.add("rust")
+            seeds.add("TrailClientTests")
+        elif path.startswith(RUST_INPUTS):
+            jobs.update(("rust", "tools", "repository"))
         elif path.startswith("Tests/Repository/Checks/") or (
             path.startswith("Apps/TrailDesktop/Sources/") and path.endswith(".swift")
         ):
@@ -137,6 +127,9 @@ def select(paths, graph=None):
             # The repository contracts also read these files directly.
             if path.startswith("Sources/") and path.endswith(".swift"):
                 jobs.add("repository")
+            # The daemon loads a library made of these modules to draw foldables in 3D.
+            if path.startswith(("Sources/Media/", "Sources/Core/TrailLogging/", "Sources/Core/TrailVideoTiming/")):
+                jobs.add("rust")
         elif (path in ("LICENSE", "NOTICE", "glama.json", "Tests/README.md") or
               path.startswith(("docs/", ".github/ISSUE_TEMPLATE/")) or
               (path.endswith(".md") and ("/" not in path or path.startswith((".github/", ".claude/"))))):
@@ -145,14 +138,12 @@ def select(paths, graph=None):
             return FULL, "Unclassified path"
 
     if not files and not seeds:
-        return plan(jobs, command=command), "Path selection" if jobs else "Documentation only"
+        return plan(jobs), "Path selection" if jobs else "Documentation only"
     if graph is None:
         return None, "Resolve SwiftPM dependencies on macOS"
-    tests, shipped, cli = affected(graph(), files, seeds)
+    tests = affected(graph(), files, seeds)
     jobs.add("tests")
-    if shipped or cli:
-        jobs.add("executables")
-    return plan(jobs, tests, command or cli), "SwiftPM consumers and file readers"
+    return plan(jobs, tests), "SwiftPM consumers and file readers"
 
 
 def detect(event, graph):
@@ -172,16 +163,13 @@ def bundle_summary(result):
         bundles = ["all root bundles"]
     if result["repository"] == "run":
         bundles.append("RepositoryTests")
-    if result["command"] == "run":
-        bundles.append(COMMAND_BUNDLE)
     return ", ".join(bundles) or "none"
 
 
 def write_summary(result, reason, summary):
-    labels = {"command": "CLI / MCP subprocesses", "executables": "Executables and smoke test",
-              "guides": "Guide symlinks", "repository": "Repository contracts"}
+    labels = {"rust": "Rust (trail, traild)", "guides": "Guide symlinks", "repository": "Repository contracts"}
     print(f"## CI impact\n\n{reason}\n\n| Check | Decision |\n|---|---|", file=summary)
-    for name in (*JOBS, "command"):
+    for name in JOBS:
         print(f"| {labels.get(name, name.title())} | {result[name]} |", file=summary)
     print("\nTest bundles — " + bundle_summary(result), file=summary)
 

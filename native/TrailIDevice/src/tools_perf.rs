@@ -34,7 +34,7 @@ use crate::tools_channel::{CALL_TIMEOUT, connect_service, fail_open, open_event_
 
 type Dvt = RemoteServerClient<Box<dyn ReadWrite>>;
 
-/// Shortest and longest sampling interval Swift may ask for.
+/// Shortest and longest sampling interval the daemon may ask for.
 const MIN_INTERVAL_MS: u32 = 100;
 const MAX_INTERVAL_MS: u32 = 10_000;
 /// The per-process attributes Trail wants, in the order of its row mapping; the device's own list decides which

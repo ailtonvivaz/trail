@@ -29,8 +29,6 @@ Apps/TrailDesktop/build/
 # OpenAPI bindings: produced by the OpenAPIGenerator build plugin under .build/plugins/.
 # The command plugin may also write these locally for inspection — never commit them.
 Sources/Client/TrailClient/GeneratedSources/
-Sources/Server/TrailDaemon/GeneratedSources/
-native/TrailIDevice/out/
 native/TrailIDevice/target/
 # idevice vendored crate: cargo build output and a lockfile cargo regenerates (deps are pinned by native/TrailIDevice/Cargo.lock).
 native/vendor/idevice/target/

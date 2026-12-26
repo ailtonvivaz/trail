@@ -16718,19 +16718,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trust this Mac on the device"
+            "value" : "Trust this computer on the device"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confie neste Mac no dispositivo"
+            "value" : "Confie neste computador no dispositivo"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在设备上信任这台Mac"
+            "value" : "在设备上信任这台电脑"
           }
         }
       }
@@ -17546,19 +17546,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The export may still be running. Check the capture-exports folder on the Mac running Trail before exporting again."
+            "value" : "The export may still be running. Check the capture-exports folder on the computer running Trail before exporting again."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A exportação ainda pode estar em andamento. Antes de exportar de novo, confira a pasta capture-exports no Mac que executa o Trail."
+            "value" : "A exportação ainda pode estar em andamento. Antes de exportar de novo, confira a pasta capture-exports no computador que executa o Trail."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "导出可能仍在进行。再次导出前，请检查运行 Trail 的 Mac 上的 capture-exports 文件夹。"
+            "value" : "导出可能仍在进行。再次导出前，请检查运行Trail的电脑上的capture-exports文件夹。"
           }
         }
       }
@@ -17803,19 +17803,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The other Trail on this Mac didn’t answer. Quit it, then take the device over again."
+            "value" : "The other copy of Trail on this computer didn’t respond. Quit it, then take over the device again."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O outro Trail neste Mac não respondeu. Feche-o e assuma o dispositivo novamente."
+            "value" : "A outra cópia do Trail neste computador não respondeu. Feche-a e assuma o dispositivo novamente."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这台Mac上的另一个Trail没有响应。请退出它，然后再次接管设备。"
+            "value" : "这台电脑上的另一个Trail没有响应。请退出它，然后重新接管设备。"
           }
         }
       }
@@ -17826,19 +17826,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Another Trail on this Mac is using this device."
+            "value" : "Another copy of Trail on this computer is using this device."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Outro Trail neste Mac está usando este dispositivo."
+            "value" : "Outra cópia do Trail neste computador está usando este dispositivo."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这台Mac上的另一个Trail正在使用此设备。"
+            "value" : "这台电脑上的另一个Trail正在使用此设备。"
           }
         }
       }
@@ -24599,19 +24599,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Can’t Reach the Mac"
+            "value" : "Can’t Reach the Computer"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem conexão com o Mac"
+            "value" : "Sem conexão com o computador"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法连接到Mac"
+            "value" : "无法连接电脑"
           }
         }
       }
@@ -57652,19 +57652,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mute this device on the Mac. Videos are recorded as usual."
+            "value" : "Mute this device on the computer. Videos are recorded as usual."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Silenciar este dispositivo no Mac. A gravação de vídeos não muda."
+            "value" : "Silenciar este dispositivo no computador. A gravação de vídeos não muda."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 Mac 上将此设备静音。视频录制不受影响。"
+            "value" : "在电脑上将此设备静音。视频录制不受影响。"
           }
         }
       }
@@ -57790,19 +57790,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muted on this Mac. Click to unmute."
+            "value" : "Unmute this device on the computer."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem som neste Mac. Clique para reativar o som."
+            "value" : "Reativar o som deste dispositivo no computador."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已在此 Mac 上静音。点按以取消静音。"
+            "value" : "在电脑上取消此设备的静音。"
           }
         }
       }
@@ -57813,19 +57813,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muted while %@ uses this device. Click to unmute until it’s done."
+            "value" : "Muted while %@ uses this device. Unmute until the agent finishes."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem som enquanto %@ usa este dispositivo. Clique para reativar o som até ele terminar."
+            "value" : "Sem som enquanto %@ usa este dispositivo. Reativar o som até o agente terminar."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@使用此设备期间已静音。点按以在其完成前取消静音。"
+            "value" : "%@使用此设备期间已静音。取消静音，直到智能体完成操作。"
           }
         }
       }
@@ -57836,19 +57836,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muted because %@ just used this device. Click to unmute."
+            "value" : "Muted because %@ just used this device. Unmute now."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem som porque %@ usou este dispositivo há pouco. Clique para reativar o som."
+            "value" : "Sem som porque %@ usou este dispositivo há pouco. Reativar o som agora."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@刚使用过此设备，因此已静音。点按以取消静音。"
+            "value" : "%@刚使用过此设备，因此已静音。立即取消静音。"
           }
         }
       }
@@ -59975,19 +59975,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The device wasn’t found. Keep its pairing screen open, on the same Wi-Fi network as this Mac."
+            "value" : "The device wasn’t found. Keep its pairing screen open and connect it to the same Wi-Fi network as your computer."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O dispositivo não foi encontrado. Mantenha a tela de pareamento aberta, na mesma rede Wi-Fi deste Mac."
+            "value" : "O dispositivo não foi encontrado. Mantenha a tela de pareamento aberta e conecte o dispositivo à mesma rede Wi-Fi do computador."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未找到设备。请保持其配对屏幕打开，并与这台Mac连接同一Wi-Fi网络。"
+            "value" : "未找到设备。请保持设备的配对屏幕打开，并将设备连接到与电脑相同的Wi-Fi网络。"
           }
         }
       }
@@ -60136,19 +60136,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Make sure the device and this Mac are on the same Wi-Fi network."
+            "value" : "Make sure the device and your computer are on the same Wi-Fi network."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confira se o dispositivo e este Mac estão na mesma rede Wi-Fi."
+            "value" : "Confira se o dispositivo e o computador estão na mesma rede Wi-Fi."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请确保设备和这台Mac连接到同一Wi-Fi网络。"
+            "value" : "请确保设备和电脑连接到同一Wi-Fi网络。"
           }
         }
       }

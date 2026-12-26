@@ -1,0 +1,36 @@
+[package]
+name = "trail-device"
+description = "The device model of Trail: descriptors, references and selectors, host readiness, fold, lock, restore, known devices and platform setup."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Device descriptors and ids for the tests of other crates.
+testing = []
+
+[dependencies]
+trail-base.workspace = true
+trail-host.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+time.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+# Device names compare by Unicode canonical equivalence.
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

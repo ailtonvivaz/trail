@@ -1,0 +1,21 @@
+[package]
+name = "trail-tool-calls"
+description = "A tool call written down as a step: its value, its fields and how it is checked."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+trail-api.workspace = true
+trail-application.workspace = true
+trail-base.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error = "0.1"

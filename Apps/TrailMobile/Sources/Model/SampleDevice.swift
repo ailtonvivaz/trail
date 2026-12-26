@@ -129,7 +129,7 @@ struct SampleDeviceService: DeviceServicing {
     }
 
     func resolveDeviceFrame(deviceID _: String) async throws -> MirrorDeviceFrame {
-        throw TrailClientError(code: .capabilityUnavailable, message: "Sample data has no Mac to resolve a shell.")
+        throw TrailClientError(code: .capabilityUnavailable, message: "Sample data has no computer to resolve a shell.")
     }
 
     func useDeviceOverWifi(deviceID _: String) async throws {

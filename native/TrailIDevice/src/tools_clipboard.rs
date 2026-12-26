@@ -3,7 +3,7 @@
 //!
 //! Policy: a pull inlines only items up to `INLINE_LIMIT` bytes (`Threshold`); a bigger or promised item is
 //! reported as promised and **never resolved** (resolving a promise asks the owning app to render the data and can
-//! stall on a backgrounded one). Swift decides what to show and what to restore (it keeps the original text
+//! stall on a backgrounded one). The daemon decides what to show and what to restore (it keeps the original text
 //! before the first write); this file is mechanism. Only the general pasteboard is touched.
 //!
 //! A snapshot is the JSON `{"changeCount":n|null,"itemCount":n,"types":["public.utf8-plain-text",...],
@@ -31,9 +31,9 @@ use crate::tools_channel::{CALL_TIMEOUT, connect_service, open_event_channel};
 
 type Client = PasteboardServiceClient<Box<dyn ReadWrite>>;
 
-/// Largest item the device inlines in a snapshot (the Swift contract caps clipboard text at 4 MiB).
+/// Largest item the device inlines in a snapshot (the contract caps clipboard text at 4 MiB).
 const INLINE_LIMIT: i64 = 4 * 1024 * 1024;
-/// Largest text Swift may write (the library holds it in one XPC message).
+/// Largest text the daemon may write (the library holds it in one XPC message).
 const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
 fn policy() -> DataInclusionPolicy {

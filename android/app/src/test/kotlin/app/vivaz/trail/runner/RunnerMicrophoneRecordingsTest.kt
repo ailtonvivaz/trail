@@ -1,11 +1,20 @@
 package app.vivaz.trail.runner
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RunnerMicrophoneRecordingsTest {
   @Test
-  fun replacingAudioDoesNotReplayCompletedRecordings() {
+  fun replacementBeforeAnyRecordingCanKeepTheRoute() {
+    val recordings = RunnerMicrophoneRecordings()
+    assertTrue(recordings.reuseForReplacement())
+    assertEquals(RunnerMicrophoneState(true, false, 0), recordings.state())
+  }
+
+  @Test
+  fun replacementAfterCaptureRequiresAFreshLoopback() {
     val recordings = RunnerMicrophoneRecordings()
     repeat(2) {
       recordings.update(true)
@@ -13,10 +22,8 @@ class RunnerMicrophoneRecordingsTest {
     }
     assertEquals(RunnerMicrophoneState(true, false, 2), recordings.state())
 
-    recordings.replaceAudio()
-    assertEquals(RunnerMicrophoneState(true, false, 0), recordings.state())
-    recordings.update(true)
-    assertEquals(RunnerMicrophoneState(true, true, 1), recordings.state())
+    assertFalse(recordings.reuseForReplacement())
+    assertEquals(RunnerMicrophoneState(true, false, 2), recordings.state())
   }
 
   @Test
@@ -26,10 +33,11 @@ class RunnerMicrophoneRecordingsTest {
     recordings.update(false)
     recordings.update(true)
 
-    recordings.replaceAudio()
+    assertTrue(recordings.reuseForReplacement())
     recordings.update(true)
     assertEquals(RunnerMicrophoneState(true, true, 1), recordings.state())
     recordings.update(false)
     assertEquals(RunnerMicrophoneState(true, false, 1), recordings.state())
+    assertFalse(recordings.reuseForReplacement())
   }
 }

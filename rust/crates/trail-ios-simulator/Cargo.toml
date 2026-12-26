@@ -1,0 +1,43 @@
+[package]
+name = "trail-ios-simulator"
+description = "The iOS Simulator provider: life cycle, session, input and stream."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+trail-application.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-applications.workspace = true
+trail-ios-core-device.workspace = true
+trail-ios-frame.workspace = true
+trail-ios-guest.workspace = true
+trail-ios-input.workspace = true
+trail-ios-profile.workspace = true
+trail-ios-shared.workspace = true
+trail-ios-simulator-tools.workspace = true
+trail-ios-stream.workspace = true
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-screen-recording.workspace = true
+trail-session.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true

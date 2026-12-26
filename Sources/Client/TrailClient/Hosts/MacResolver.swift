@@ -6,7 +6,7 @@ import TrailLogging
 /// Turns a Bonjour service into the host and port `TrailClient` connects to. A browse result only
 /// names the service; the address comes from a TCP connection to it, whose path reports the
 /// resolved remote endpoint (the system does the DNS-SD resolve and the Local Network check).
-/// The Mac's remote listener accepts private IPv4 addresses. The resolver closes the TCP
+/// The remote listener accepts local IPv4 addresses. The resolver closes the TCP
 /// connection after reading the endpoint. The caller uses the resolved route for TLS and HTTP.
 public enum MacResolver {
     public struct Resolved: Sendable {
@@ -25,7 +25,7 @@ public enum MacResolver {
         let box = ResolveBox()
         let deadline = Task {
             try await Task.sleep(for: timeout)
-            box.finish(.failure(TrailClientError(code: .daemonUnavailable, message: "The Mac did not answer in time.")))
+            box.finish(.failure(TrailClientError(code: .daemonUnavailable, message: "The computer did not answer in time.")))
         }
         // The connection closes however the wait ends.
         defer {
@@ -42,10 +42,10 @@ public enum MacResolver {
                         if case let .hostPort(host, port)? = connection.currentPath?.remoteEndpoint {
                             box.finish(.success(Resolved(host: Self.text(host), port: Int(port.rawValue))))
                         } else {
-                            box.finish(.failure(TrailClientError(code: .daemonUnavailable, message: "The Mac's address did not resolve.")))
+                            box.finish(.failure(TrailClientError(code: .daemonUnavailable, message: "The computer's address did not resolve.")))
                         }
                     case let .failed(error), let .waiting(error):
-                        Self.log.debug("Resolving the Mac failed.", ["error": .error(error)])
+                        Self.log.debug("Resolving the computer's address failed.", ["error": .error(error)])
                         box.finish(.failure(error))
                     default:
                         break

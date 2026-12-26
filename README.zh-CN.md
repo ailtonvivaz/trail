@@ -155,11 +155,10 @@ Homebrew 只检查 macOS 的主版本号，因此可能在 26.0–26.2 上安装
 
 ## 从源码构建
 
-需要 Xcode 27（macOS 27 SDK）和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。应用可在 macOS 26.3 或更高版本上运行。
+需要 Xcode 27（macOS 27 SDK）、[Rust](https://rustup.rs) 和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。应用可在 macOS 26.3 或更高版本上运行。
 
 ```sh
-swift build                                    # 库目标
-swift build --package-path Executables         # trail 和 traild
+scripts/build-rust.sh                          # trail 和 traild，位于 rust/target/debug
 Apps/TrailDesktop/Scripts/generate-project.sh  # 然后打开 Apps/TrailDesktop/TrailDesktop.xcodeproj
 Apps/TrailMobile/Scripts/generate-project.sh
 ```

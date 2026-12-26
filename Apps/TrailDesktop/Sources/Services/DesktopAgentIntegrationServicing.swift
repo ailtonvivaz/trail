@@ -2,7 +2,7 @@ import Foundation
 import TrailClient
 import TrailInstallation
 import TrailLogging
-import TrailMCP
+import TrailAgentSetup
 
 /// Global iOS Simulator slim-boot profile setting stored in the daemon (`simulator-profile.json`).
 protocol DesktopGlobalSimulatorProfileServicing: Sendable {
@@ -32,7 +32,7 @@ extension TrailDesktopService: DesktopDeviceFrameRepairServicing {
 }
 
 /// Reads, updates and watches Trail's MCP + Skill integrations in supported coding agents.
-/// Shares `TrailAgent`, `TrailSkillInstallation` and `TrailMCPRegistration` with `trail integrations`.
+/// `TrailAgentSetup` follows the same rules as `trail integrations`, so both read each other's work.
 protocol DesktopAgentIntegrationServicing: Sendable {
     var trailExecutablePath: String { get }
     func snapshots() -> [DesktopAgentIntegrationSnapshot]

@@ -76,24 +76,48 @@ pub enum LogLevel {
     Other = 255,
 }
 
+/// The kinds of entry the relay is asked for: every one but signposts (`0x8`). A signpost never
+/// comes out of the relay as a log line, and asking for them turns on each one the process has:
+/// an app then takes about six times longer to answer an accessibility request. Trail patch.
+const MESSAGE_FILTER: i64 = 0xFFFF & !0x8;
+
+/// What `StreamFlags` asks for, debug lines (`DEBUG_LINES`) included.
+const STREAM_FLAGS: i64 = 60;
+
+/// Debug lines, among the `StreamFlags`. Trail patch.
+const DEBUG_LINES: i64 = 0x20;
+
 impl OsTraceRelayClient {
     /// Starts the stream of logs from the relay
     ///
     /// # Arguments
     /// * `pid` - An optional pid to stream logs from
-    pub async fn start_trace(
+    pub async fn start_trace(self, pid: Option<u32>) -> Result<OsTraceRelayReceiver, IdeviceError> {
+        self.start_trace_with(pid, true).await
+    }
+
+    /// `start_trace`, choosing whether debug lines come. Asking for them makes every process of the
+    /// device send its own, whichever one the stream is for: the device's log service can take a
+    /// whole core, and a process that logs waits for it. Trail patch.
+    pub async fn start_trace_with(
         mut self,
         pid: Option<u32>,
+        debug_lines: bool,
     ) -> Result<OsTraceRelayReceiver, IdeviceError> {
         let pid = match pid {
             Some(p) => p as i64,
             None => -1,
         };
+        let flags = if debug_lines {
+            STREAM_FLAGS
+        } else {
+            STREAM_FLAGS & !DEBUG_LINES
+        };
         let req = crate::plist!({
             "Request": "StartActivity",
             "Pid": pid,
-            "MessageFilter": 65_535,
-            "StreamFlags": 60
+            "MessageFilter": MESSAGE_FILTER,
+            "StreamFlags": flags
         });
 
         self.idevice.send_bplist(req).await?;

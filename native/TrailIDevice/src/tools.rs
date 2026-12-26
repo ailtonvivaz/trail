@@ -1,6 +1,6 @@
 //! The device tools of a physical iPhone over the generation's tunnel (ABI 9): apps,
 //! processes, signals, icons and files through the vendored typed CoreDevice clients, plus two generic
-//! primitives (`coredevice_invoke`, `coredevice_stream_open`) for the formats Swift discovers and encodes
+//! primitives (`coredevice_invoke`, `coredevice_stream_open`) for the formats the daemon discovers and encodes
 //! itself (openURL, process-termination monitor, VoiceOver).
 //!
 //! Like the HID and media actors, the tools actor is its own future polled beside the generation's serve loop
@@ -13,7 +13,7 @@
 //! A channel (`TrailIDeviceChannel`) is the one handle type for everything that emits events: it owns its own
 //! service link and a task on the same runtime, and is closed by `trail_idevice_channel_close`.
 //!
-//! Policy (target gating, confirmation, what may be launched or removed) lives in Swift; this file
+//! Policy (target gating, confirmation, what may be launched or removed) lives in the daemon; this file
 //! is mechanism. Nothing here unlocks the device.
 
 use std::collections::{BTreeMap, HashMap};
@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 use idevice::core_device::{
     AppIconTarget, AppServiceClient, CoreDeviceError, CoreDeviceServiceClient, Domain, FileServiceClient,
-    IconServiceClient,
+    IconServiceClient, ProcessToken,
 };
 use idevice::provider::RsdProvider;
 use idevice::rsd::RsdHandshake;
@@ -125,6 +125,7 @@ pub(crate) enum ToolsCommand {
     /// answer is the channel id.
     OpenOsTrace {
         pid: Option<u32>,
+        debug_lines: bool,
         sink: ChannelSink,
         shared: Arc<ChannelShared>,
         reply: oneshot::Sender<Result<u64, Failure>>,
@@ -186,7 +187,7 @@ pub(crate) enum ToolsCommand {
 /// A failed finite call with what the actor learned about the tunnel. `tunnel` is `Some` when the call
 /// dropped a service link on a timeout or an I/O error (the actor then asked the serve loop to prove the tunnel)
 /// or when the tunnel was already gone; `None` when the device answered with an error or the call never reached
-/// the actor (nothing was probed, Swift treats it as unknown).
+/// the actor (nothing was probed, the daemon treats it as unknown).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Probed {
     pub(crate) failure: Failure,
@@ -227,7 +228,7 @@ pub(crate) enum ToolsMsg {
 /// Called on the generation thread with one event as a NUL-terminated JSON string valid only during the call.
 pub type TrailIDeviceChannelCallback = Option<unsafe extern "C" fn(context: *mut c_void, event_json: *const c_char)>;
 
-/// State shared between the Swift-facing handle and the channel task.
+/// State shared between the caller-facing handle and the channel task.
 pub(crate) struct ChannelShared {
     closed: AtomicBool,
 }
@@ -243,7 +244,7 @@ impl ChannelShared {
     }
 }
 
-/// The channel callback and its context, moved to the channel task. The context is Swift's: it stays valid until
+/// The channel callback and its context, moved to the channel task. The context is the caller's: it stays valid until
 /// `trail_idevice_channel_close` returns (or the generation closes), which ends the task first.
 #[derive(Clone, Copy)]
 pub(crate) struct ChannelSink {
@@ -505,9 +506,9 @@ impl ToolsContext {
                     Ok(tokio::spawn(run_channel(client, feature, input, sink, shared)))
                 });
             }
-            ToolsCommand::OpenOsTrace { pid, sink, shared, reply } => {
+            ToolsCommand::OpenOsTrace { pid, debug_lines, sink, shared, reply } => {
                 self.spawn_open(inflight, Family::OsTrace, reply, move |ctx| async move {
-                    ctx.open_os_trace_task(pid, sink, shared).await
+                    ctx.open_os_trace_task(pid, debug_lines, sink, shared).await
                 });
             }
             ToolsCommand::OpenRegionalWatch { sink, shared, reply } => {
@@ -737,11 +738,9 @@ impl ToolsContext {
                 }})))
             }
             ToolOp::Processes => {
-                let mut guard = self.apps.lock().await;
-                let mut client = self.take_client(&mut guard, self.connect_app()).await?;
-                let outcome = tokio::time::timeout(CALL_TIMEOUT, client.list_processes()).await;
-                let processes = settle(&mut guard, client, outcome, &self.events, "list processes")?;
-                let processes: Vec<Json> = processes
+                let processes: Vec<Json> = self
+                    .processes()
+                    .await?
                     .iter()
                     .map(|process| {
                         json!({
@@ -919,11 +918,12 @@ impl ToolsContext {
     async fn open_os_trace_task(
         &self,
         pid: Option<u32>,
+        debug_lines: bool,
         sink: ChannelSink,
         shared: Arc<ChannelShared>,
     ) -> Result<JoinHandle<()>, Failure> {
         let client = self.os_trace_client().await?;
-        let receiver = match tokio::time::timeout(CALL_TIMEOUT, client.start_trace(pid)).await {
+        let receiver = match tokio::time::timeout(CALL_TIMEOUT, client.start_trace_with(pid, debug_lines)).await {
             Ok(Ok(receiver)) => receiver,
             Ok(Err(error)) => {
                 self.events.issue(format!("starting the log stream failed: {error}"));
@@ -939,16 +939,38 @@ impl ToolsContext {
         sink: ChannelSink,
         shared: Arc<ChannelShared>,
     ) -> Result<JoinHandle<()>, Failure> {
-        let client = self.os_trace_client().await?;
-        let receiver = match tokio::time::timeout(CALL_TIMEOUT, client.start_trace(None)).await {
-            Ok(Ok(receiver)) => receiver,
-            Ok(Err(error)) => {
-                self.events.issue(format!("starting the regional watch failed: {error}"));
-                return Err(failure(&error));
+        let opening = async {
+            let processes = self.processes().await?;
+            let executables = processes.iter().filter_map(|process| {
+                Some((process.pid, process.executable_url.as_ref()?.relative.as_str()))
+            });
+            let followed = crate::regional_watch::followed(executables);
+            if followed.is_empty() {
+                return Err(("unavailable", "no process that logs regional changes is running".to_string()));
             }
-            Err(_) => return Err(("timeout", "starting the regional watch timed out".to_string())),
+            if followed.len() < crate::regional_watch::PROCESSES.len() {
+                self.events.issue(format!("the regional watch found {} of its processes", followed.len()));
+            }
+            let streams = followed.into_iter().map(|pid| async move {
+                let client = self.os_trace_client().await?;
+                crate::regional_watch::start(client, pid).await.map_err(|error| {
+                    self.events.issue(format!("starting the regional watch failed: {error}"));
+                    failure(&error)
+                })
+            });
+            futures::future::try_join_all(streams).await
         };
-        Ok(crate::regional_watch::spawn(receiver, sink, shared))
+        match tokio::time::timeout(CONNECT_TIMEOUT + CALL_TIMEOUT, opening).await {
+            Ok(receivers) => Ok(crate::regional_watch::spawn(receivers?, sink, shared)),
+            Err(_) => Err(("timeout", "starting the regional watch timed out".to_string())),
+        }
+    }
+
+    async fn processes(&self) -> Result<Vec<ProcessToken>, Failure> {
+        let mut guard = self.apps.lock().await;
+        let mut client = self.take_client(&mut guard, self.connect_app()).await?;
+        let outcome = tokio::time::timeout(CALL_TIMEOUT, client.list_processes()).await;
+        settle(&mut guard, client, outcome, &self.events, "list processes")
     }
 }
 
@@ -980,7 +1002,7 @@ fn settle<C, T>(
     }
 }
 
-/// How a library error is told to Swift. `refused`: the device answered with an error (nothing happened);
+/// How a library error is told to the daemon. `refused`: the device answered with an error (nothing happened);
 /// `unsupported`: the device does not offer the service; `unavailable`: the link failed; `other`: an answer
 /// of a shape we cannot read.
 pub(crate) fn failure(error: &IdeviceError) -> Failure {
@@ -1031,7 +1053,7 @@ impl std::fmt::Display for PlistTooDeep {
 }
 
 impl PlistTooDeep {
-    /// How it is told to Swift: an answer of a shape we cannot read.
+    /// How it is told to the daemon: an answer of a shape we cannot read.
     pub(crate) fn failure(&self) -> Failure {
         ("other", self.to_string())
     }
@@ -1107,7 +1129,7 @@ pub(crate) fn check_encodable(value: &plist::Value) -> Result<(), String> {
     }
 }
 
-/// The input dictionary of a generic invocation from the plist bytes Swift sent (XML or binary); empty input is an
+/// The input dictionary of a generic invocation from the plist bytes the daemon sent (XML or binary); empty input is an
 /// empty dictionary.
 pub(crate) fn parse_input(bytes: &[u8]) -> Result<plist::Dictionary, String> {
     if bytes.is_empty() {
@@ -1219,7 +1241,7 @@ pub(crate) fn run_json(generation: &TrailIDeviceGeneration, op: ToolOp) -> *mut 
     })
 }
 
-/// Copies `bytes` out for Swift (free with `trail_idevice_bytes_free`).
+/// Copies `bytes` out for the daemon (free with `trail_idevice_bytes_free`).
 fn leak_bytes(bytes: Vec<u8>, out_data: *mut *mut u8, out_len: *mut usize) {
     let len = bytes.len();
     let data = Box::into_raw(bytes.into_boxed_slice()).cast::<u8>();
@@ -1541,7 +1563,7 @@ pub unsafe extern "C" fn trail_idevice_generation_coredevice_invoke(
     }
 }
 
-/// Opaque handle Swift holds for one event channel of a generation.
+/// Opaque handle the daemon holds for one event channel of a generation.
 pub struct TrailIDeviceChannel {
     id: u64,
     shared: Arc<ChannelShared>,

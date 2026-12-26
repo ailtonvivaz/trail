@@ -1,7 +1,7 @@
 # Real device (live)
 
 Provider tests against an iOS simulator, Android emulator or physical device: the real Android Runner, real
-`simctl`/`adb`/CoreDevice, `IOSSimulatorIntegrationTests`, `Real*Tests`, latency smokes. Gated by env
+`simctl`/`adb`/CoreDevice, `Real*Tests`, latency smokes; in Rust, tests marked `#[ignore]`. Gated by env
 (`TRAIL_LIVE_*`, `TRAIL_REAL_*`, `ANDROID_EMULATOR_SERIAL`, `*_UDID`); without the env, `.enabled(if:)`
 turns them off.
 

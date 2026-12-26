@@ -3,9 +3,9 @@
 //!
 //! Each generation owns a dedicated OS thread with a current-thread tokio runtime: the jktcp
 //! adapter spawns its pump task on the runtime that creates it, so everything that touches the
-//! tunnel lives on that thread. Swift talks to it through a request channel; the lock state and
-//! the tunnel liveness are atomics Swift reads without a round trip, and every change of either
-//! is pushed to Swift through the event callback given at open (no poll on the Swift side).
+//! tunnel lives on that thread. The daemon talks to it through a request channel; the lock state and
+//! the tunnel liveness are atomics the daemon reads without a round trip, and every change of either
+//! is pushed to the daemon through the event callback given at open (no poll on the daemon's side).
 //!
 //! Trail never unlocks the device: the lock monitor only reads `PasswordProtected` and
 //! listens to SpringBoard's lock-state notification.
@@ -99,7 +99,7 @@ pub(crate) enum Request {
     Capture(CaptureCommand),
 }
 
-/// The callback and its context, moved to the generation thread. The context is Swift's: it stays
+/// The callback and its context, moved to the generation thread. The context is the caller's: it stays
 /// valid until close returns, which joins that thread.
 #[derive(Clone, Copy)]
 pub(crate) struct EventSink {
@@ -127,7 +127,7 @@ impl EventSink {
     }
 }
 
-/// Opaque handle Swift holds for one generation.
+/// Opaque handle the daemon holds for one generation.
 pub struct TrailIDeviceGeneration {
     requests: Option<mpsc::UnboundedSender<Request>>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -373,7 +373,7 @@ pub(crate) enum MonitorSignal {
 }
 
 /// Whether the generation's tunnel survived a failed call: `Alive` keeps the failure contained to the
-/// call; `Lost` means the generation is gone and Swift retires the Session.
+/// call; `Lost` means the generation is gone and the daemon retires the Session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tunnel {
     Alive,
@@ -422,7 +422,7 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T>>>;
 /// Who waits for the tunnel check in flight.
 #[derive(Default)]
 struct CheckWaiters {
-    /// Swift pings (`Request::Ping`): they want the round trip's milliseconds.
+    /// The daemon pings (`Request::Ping`): they want the round trip's milliseconds.
     pings: Vec<oneshot::Sender<Result<u128, Failure>>>,
     /// Actors' probes (`MonitorSignal::CheckTunnel(Some(_))`): they want alive or lost.
     probes: Vec<oneshot::Sender<Tunnel>>,
@@ -459,7 +459,7 @@ struct CheckOutcome {
     lost: bool,
     /// The lock monitor asked and the tunnel holds: subscribe to the lock notification again.
     resubscribe: bool,
-    /// The cause to log when the failed check was one of the monitor's or an actor's (a Swift ping gets it as
+    /// The cause to log when the failed check was one of the monitor's or an actor's (a caller's ping gets it as
     /// its own answer).
     failure_detail: Option<String>,
 }
@@ -725,7 +725,7 @@ impl Generation {
                 () = &mut capture_actor, if !capture_done => { capture_done = true; }
             }
         }
-        // The tunnel is gone: nothing left to monitor. Answer until Swift closes the generation.
+        // The tunnel is gone: nothing left to monitor. Answer until the daemon closes the generation.
         drop(checks);
         drop(subscription);
         let _ = live.adapter.close().await;

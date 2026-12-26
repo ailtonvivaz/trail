@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Trail Mobile talks only to Trail on the owner's Mac: no tracking, nothing collected. -->
+	<!-- Trail Mobile talks only to Trail on the owner's computer: no tracking, nothing collected. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>

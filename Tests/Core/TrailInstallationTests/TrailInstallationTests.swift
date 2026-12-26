@@ -71,8 +71,8 @@ struct TrailInstallationTests {
 
     @Test("Development builds from different places get folders of their own, stable across runs")
     func developmentFolderPerBuild() {
-        let worktreeA = URL(fileURLWithPath: "/w/a/Executables/.build/debug/traild")
-        let worktreeB = URL(fileURLWithPath: "/w/b/Executables/.build/debug/traild")
+        let worktreeA = URL(fileURLWithPath: "/w/a/rust/target/debug/traild")
+        let worktreeB = URL(fileURLWithPath: "/w/b/rust/target/debug/traild")
         let a = TrailDataHome.resolve(environment: [:], homeDirectory: home, daemonExecutable: worktreeA, development: true)
         let b = TrailDataHome.resolve(environment: [:], homeDirectory: home, daemonExecutable: worktreeB, development: true)
         let aAgain = TrailDataHome.resolve(environment: [:], homeDirectory: home, daemonExecutable: worktreeA, development: true)

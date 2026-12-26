@@ -14,7 +14,12 @@
   - `remote_pairing/mod.rs`: the patch's version (consistent with its `responder.rs`/`tls_psk.rs`). Not used by Trail.
   - `pairing_file.rs`: upstream (the patch only added a test).
 - **Trail's own patches:**
-  - `services/os_trace_relay.rs`: an unknown log level becomes `LogLevel::Other` instead of ending the stream.
+  - `services/os_trace_relay.rs`: an unknown log level becomes `LogLevel::Other` instead of ending the stream, and
+    `start_trace` asks for every kind of entry but signposts (`MessageFilter` `0xFFF7`, upstream `0xFFFF`): none
+    ever came out as a log line, and with them on an app took about six times longer to answer an accessibility
+    request (iOS 27.3). `start_trace_with` also chooses whether debug lines come (`StreamFlags` `0x20`): with them
+    every process of the device sends its own, whichever one the stream is for, and the device's log service took
+    four to five times more CPU, a whole core while a keyboard opened (iOS 27.3).
   - `services/core_device/mod.rs`: `CoreDeviceServiceClient::invoke_streaming_with_plist` goes from `pub(crate)` to
     `pub`, for the generic `coredevice_stream_open` channel of `trail-idevice` (the process termination monitor).
   - `sni.rs` (security): upstream's TLS verifier (`NoServerNameVerification`) accepted any certificate and any
@@ -29,8 +34,8 @@
   - `lib.rs`: `IdeviceError::Socket` shows the `io::Error` (`device socket io failed: No route to host (os error
     65)`), so a denied Local Network permission can be told apart from a device that left the network.
 - **`trail.patch`:** the full diff of this tree against `v0.1.68`, to redo or audit the vendoring. It does not yet
-  include the `send_digitizer` restore and the `mod.rs`, `sni.rs`, `orientation_service.rs` and `lib.rs` patches
-  above; regenerate it before the next update.
+  include the `send_digitizer` restore, the `MessageFilter` of `os_trace_relay.rs` and the `mod.rs`, `sni.rs`,
+  `orientation_service.rs` and `lib.rs` patches above; regenerate it before the next update.
 - **Left out of the product:** downloading the DDI from a third-party mirror, and `tools/`.
 
 To update: clone the new tag, `git apply --3way trail.patch`, resolve, run `cargo test --lib`, and check the stream,

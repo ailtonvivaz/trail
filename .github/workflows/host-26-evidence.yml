@@ -43,10 +43,8 @@ jobs:
           test "$(sw_vers -productVersion | cut -d. -f1)" -eq 26 \
             || { echo "::error::runner is not macOS 26"; exit 1; }
 
-      # One tarball, not two loose binaries: `swift build` leaves SwiftPM resource bundles beside
-      # the executable, and traild traps on the first resource access without them
-      # ("unable to find bundle named Trail_TrailIOSSimulator"). The app bundle solves this in
-      # bundle-traild.sh; a loose CLI has to carry them too.
+      # One tarball: `trail`, `traild` and the library that draws foldables, which `traild` loads from beside it
+      # (`scripts/build-rust.sh release` leaves the three together).
       - name: Fetch the binaries built on Xcode 27
         run: |
           mkdir -p bin
@@ -54,8 +52,8 @@ jobs:
             --pattern trail-cli-macos.tar.gz --dir .
           tar -xzf trail-cli-macos.tar.gz -C bin --strip-components=1
           chmod +x bin/trail bin/traild
-          test -d bin/Trail_TrailIOSSimulator.bundle \
-            || { echo "::error::resource bundles missing; traild would trap"; exit 1; }
+          test -f bin/libTrailFoldDrawing.dylib \
+            || { echo "::error::libTrailFoldDrawing.dylib is missing from the tarball"; exit 1; }
           # The claim the macOS 26 support rests on: built on 27, declared for 26.3.
           /usr/bin/otool -l bin/traild | grep -A3 LC_BUILD_VERSION | grep minos
 

@@ -1,0 +1,3 @@
+/target/
+# Build settings of one computer (jobs, linker).
+/.cargo/

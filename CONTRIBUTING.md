@@ -40,8 +40,8 @@ Bug fixes don't need an issue first, though linking one helps. A fix includes:
 
 - the steps to reproduce the problem;
 - a regression test that fails before your change and passes after it;
-- the root cause in one or two sentences, fixed where it starts (shared logic lives in `TrailRuntime`/`TrailCoreAPI`,
-  never in one client only);
+- the root cause in one or two sentences, fixed where it starts (shared logic lives in the
+  daemon, `rust/crates`, never in one client only);
 - a before and after capture for anything a person sees.
 
 The `fix-bug` skill is that workflow step by step.
@@ -83,8 +83,7 @@ Corrections to any language and new languages are welcome as pull requests.
 ## Before you open a pull request
 
 - Run the tests of the targets you touched, not the whole suite, for example
-  `timeout 900 swift test --filter TrailRuntimeTests`. `TrailMCPTests` needs `swift build --package-path Executables`
-  first.
+  `(cd rust && cargo test -p trail-session)` or `timeout 900 swift test --filter TrailClientTests`.
 - Keep the change on one subject. Cleanups you noticed go in a separate pull request.
 - Write commits as `type(area): what changes` (`fix(android): …`, `feat(cli): …`), with a short body that says why.
 - Fill in the pull request template: what, why, how you tested it, and evidence.

@@ -16,7 +16,7 @@ if [[ -z "${TRAIL_HOME:-}" ]]; then
   exit 2
 fi
 
-bin_path="${1:-$(swift build --package-path Executables --show-bin-path)}"
+bin_path="${1:-rust/target/debug}"
 trail="$bin_path/trail"
 registry="$TRAIL_HOME/runtime/registry-v1.json"
 

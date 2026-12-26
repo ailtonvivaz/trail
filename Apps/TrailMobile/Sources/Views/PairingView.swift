@@ -172,7 +172,7 @@ private struct PairingStep: View {
                 } else {
                     #if DEBUG
                     if store.isSample {
-                        Button { store.confirmPairingOnMac() } label: { Text(verbatim: "Confirm on Mac (mock)").frame(maxWidth: .infinity) }
+                        Button { store.confirmPairingOnMac() } label: { Text("pairing.confirm.title").frame(maxWidth: .infinity) }
                             .buttonStyle(.glassProminent)
                     }
                     #endif
@@ -245,7 +245,7 @@ private struct PairingWelcome: View {
         ScrollView {
             VStack(spacing: 28) {
                 VStack(spacing: 12) {
-                    Image(systemName: UIDevice.current.userInterfaceIdiom == .pad ? "macbook.and.ipad" : "macbook.and.iphone")
+                    Image(systemName: "desktopcomputer")
                         .font(.system(size: 64))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(.tint)
@@ -273,8 +273,7 @@ private struct PairingWelcome: View {
                 .buttonStyle(.borderless)
                 .font(.callout)
 
-                // No Mac showing up may simply mean Trail is not on it yet. Share sheet: AirDrop to
-                // a Mac nearby, Messages, Mail, copy.
+                // Share the download page if the computer doesn't have Trail Desktop yet.
                 ShareLink(item: TrailMobileDistribution.macDownloadURL) {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {

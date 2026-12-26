@@ -31,6 +31,10 @@ class TrailRunnerInstrumentation : Instrumentation() {
       // accessibility service while it is connected, so attaching the Runner turns TalkBack off
       // on the device the user (or an agent) is driving with it (seen on API 36).
       val warmedAutomation = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+      val permissions = RunnerShellPermissions { grants ->
+        if (grants.isEmpty()) warmedAutomation.dropShellPermissionIdentity()
+        else warmedAutomation.adoptShellPermissionIdentity(*grants.toTypedArray())
+      }
       // The screen reader's events: app announcements, live regions and the reader's
       // focus, read by the host through `runner.screen-reader.events`.
       // One listener per UiAutomation: every consumer subscribes to the same fan-out.
@@ -51,13 +55,14 @@ class TrailRunnerInstrumentation : Instrumentation() {
         inputService = AndroidRunnerInputService(warmedAutomation, outputService),
         toolService = toolService,
         uiChanges = RunnerUiChangeSource(accessibilityEvents, context),
-        permissionChanges = RunnerPermissionChangeSource(context, warmedAutomation),
+        permissionChanges = RunnerPermissionChangeSource(context, permissions),
         packageChanges = RunnerPackageChangeSource(context),
         regionalChanges = RunnerRegionalChangeSource(context),
         settingsChanges = RunnerSettingsChangeSource(context),
         hingeChanges = RunnerHingeChangeSource(context),
         locationChanges = RunnerLocationChangeSource(context, warmedAutomation),
-        microphone = RunnerMicrophone(context, warmedAutomation),
+        microphone = RunnerMicrophone(context, permissions),
+        speech = RunnerSpeech(context),
         screenReaderChanges = RunnerScreenReaderChangeSource(),
         gravity = gravity,
       ).run { port ->

@@ -1,0 +1,27 @@
+[package]
+name = "trail-base"
+description = "The vocabulary every Trail crate shares: errors, clock, deadlines, ids, change signals and streams."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Fakes for tests of this and other crates: a clock moved by hand and predictable ids.
+testing = []
+
+[dependencies]
+async-trait = "0.1"
+futures-core = "0.3"
+serde.workspace = true
+tokio.workspace = true
+tokio-util = "0.7"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+serde_json.workspace = true
+trail-base = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true

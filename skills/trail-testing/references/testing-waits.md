@@ -1,6 +1,6 @@
 # Wait for the right result
 
-The example assumes one started device, a test app in front and a unique Details button.
+The example assumes one device in use, a test app in front and a unique Details button.
 
 ```sh
 trail snapshot --app com.example.app

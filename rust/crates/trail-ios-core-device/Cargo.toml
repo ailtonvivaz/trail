@@ -1,0 +1,31 @@
+[package]
+name = "trail-ios-core-device"
+description = "The CoreDevice services of an iOS Simulator guest: displays, motion, hinge and orientation."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+async-trait.workspace = true
+plist = { version = "1", default-features = false }
+tokio.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSObject", "NSString", "NSValue"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "trail-ios-shared"
+description = "The rules the iOS Simulator and the physical iPhone share: accessibility, crash reports, logs and VoiceOver."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-diagnostics.workspace = true
+trail-logging.workspace = true
+trail-runtime = { path = "../trail-runtime" }
+trail-tools = { path = "../trail-tools" }
+async-trait.workspace = true
+# Gregorian calendar arithmetic for crash report times.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true

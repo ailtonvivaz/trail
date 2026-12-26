@@ -155,11 +155,10 @@ XCODEBUILD_ARGS=(
   # signs, and the symbols go to dSYMs that travel beside the DMG for crash reports.
   DEPLOYMENT_POSTPROCESSING=YES
   STRIP_INSTALLED_PRODUCT=YES
-  # Locals out, exports kept: TrailKit.framework must keep what traild, trail and the app import.
+  # Locals out, exports kept: TrailKit.framework must keep what the app imports.
   # Without it the framework shipped with 80,590 local symbols (+7 MB).
   STRIP_STYLE=non-global
-  # Optimize for size: app 89 -> 75 MB, TrailKit 77 -> 64 MB; `trail --version`, `devices list`
-  # and `doctor` measured the same. CPU-heavy daemon paths (large perception trees) not benchmarked yet.
+  # Optimize for size: the app and its framework are UI and client code.
   SWIFT_OPTIMIZATION_LEVEL=-Osize
   DEBUG_INFORMATION_FORMAT=dwarf-with-dsym
 )
@@ -169,12 +168,10 @@ XCODEBUILD_ARGS=(
 [[ -n "${TRAIL_SPARKLE_FEED_URL:-}" ]] && XCODEBUILD_ARGS+=(TRAIL_SPARKLE_FEED_URL="$TRAIL_SPARKLE_FEED_URL")
 [[ -n "${TRAIL_SPARKLE_PUBLIC_KEY:-}" ]] && XCODEBUILD_ARGS+=(TRAIL_SPARKLE_PUBLIC_KEY="$TRAIL_SPARKLE_PUBLIC_KEY")
 
-# The physical iPhone adapter exists only when the Rust library is on disk (Package.swift checks for
-# it), so a fresh worktree silently packages a daemon without iPhones: rc.14 shipped that way. The
-# Release app is arm64 only, and the host-only library is arm64 on an Apple Silicon Mac.
+# The DMG is arm64 only, and cargo builds for the host.
 [[ "$(uname -m)" == "arm64" ]] || { echo "package the arm64 DMG on an Apple Silicon Mac" >&2; exit 1; }
-say "Building the physical iPhone library (arm64)"
-"$ROOT_DIR/../../scripts/build-trail-idevice.sh"
+say "Building trail and traild (Release)"
+RUST_PRODUCTS="$("$ROOT_DIR/../../scripts/build-rust.sh" release | tail -1)"
 
 # bundle-traild.sh copies the Android Runner APK Gradle packaged and refuses a Release without one;
 # a leftover APK from an older checkout would ship a stale Runner. Package it from these sources.
@@ -219,62 +216,57 @@ for helper in traild trail; do
     exit 1
   fi
 done
-# The code lives ONCE, in Contents/Frameworks/TrailKit.framework (shared-framework): the app, traild
-# and trail link it through @rpath. A DMG whose helpers carry their own copy is the old build coming
-# back (~21 MB repeated, and singletons such as the logging bootstrap run twice).
-say "Checking the shared TrailKit framework"
+say "Checking the app's libraries"
 FRAMEWORK="$APP_BUNDLE/Contents/Frameworks/TrailKit.framework"
 FRAMEWORK_BINARY="$FRAMEWORK/Versions/A/TrailKit"
-[[ -d "$FRAMEWORK" && -f "$FRAMEWORK_BINARY" ]] || {
-  echo "TrailKit.framework is missing from Contents/Frameworks" >&2
-  exit 1
-}
-# Release has no TrailDesktop.debug.dylib, so the app executable itself links the framework.
-for executable in "$APP_EXECUTABLE" traild trail; do
-  linked="$(/usr/bin/otool -L "$APP_BUNDLE/Contents/MacOS/$executable")"
-  case "$linked" in
-    *"@rpath/TrailKit.framework/"*) ;;
-    *)
-      echo "$executable does not link @rpath/TrailKit.framework" >&2
-      exit 1
-      ;;
-  esac
+FOLD_DRAWING="$APP_BUNDLE/Contents/Frameworks/libTrailFoldDrawing.dylib"
+for library in "$FRAMEWORK_BINARY" "$FOLD_DRAWING"; do
+  [[ -f "$library" ]] || { echo "$(basename "$library") is missing from Contents/Frameworks" >&2; exit 1; }
 done
-# No module in two places. For sentinel modules, every defined external symbol carrying the module's
-# Swift mangling prefix (`$s<length><name>`) is in the framework and in none of the executables.
-# Local `t` helpers the compiler outlines are fine (`-g` lists externals only). An extension the app
-# declares on a framework type is the app's own code, mangled with its module (`A7Desktop`).
-# dyld_info, not nm: Xcode 27's nm spent minutes on the 85 MB framework;
-# dyld_info lists the same exports in under a second.
+# The app's modules live once, in TrailKit.framework, which the app executable links (Release has no
+# TrailDesktop.debug.dylib). For sentinel modules, every external symbol with the module's Swift mangling
+# prefix (`$s<length><name>`) is in the framework and not in the app. An extension the app declares on a
+# framework type is the app's own code, mangled with its module (`A7Desktop`).
+case "$(/usr/bin/otool -L "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE")" in
+  *"@rpath/TrailKit.framework/"*) ;;
+  *) echo "$APP_EXECUTABLE does not link @rpath/TrailKit.framework" >&2; exit 1 ;;
+esac
+# dyld_info, not nm: Xcode 27's nm spent minutes on the framework; dyld_info lists the same exports in
+# under a second.
 framework_symbols="$(/usr/bin/dyld_info -exports "$FRAMEWORK_BINARY")"
-for module in TrailClient TrailRuntime TrailAPITypes TrailMCP; do
+for module in TrailClient TrailAPITypes TrailAgentSetup; do
   prefix="\$s${#module}$module"
   grep -F -- "$prefix" <<<"$framework_symbols" >/dev/null || {
     echo "TrailKit.framework defines no $module symbol" >&2
     exit 1
   }
-  for executable in "$APP_EXECUTABLE" traild trail; do
-    # No `grep -q`: it exits early and pipefail would fail the check on SIGPIPE.
-    duplicated="$(/usr/bin/dyld_info -exports "$APP_BUNDLE/Contents/MacOS/$executable" 2>/dev/null \
-      | { grep -F -- "$prefix" || true; } | { grep -v 'A7Desktop' || true; } | head -3)"
-    [[ -z "$duplicated" ]] || {
-      echo "$executable carries its own copy of $module:" >&2
-      echo "$duplicated" >&2
-      exit 1
-    }
-  done
+  # No `grep -q`: it exits early and pipefail would fail the check on SIGPIPE.
+  duplicated="$(/usr/bin/dyld_info -exports "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE" 2>/dev/null \
+    | { grep -F -- "$prefix" || true; } | { grep -v 'A7Desktop' || true; } | head -3)"
+  [[ -z "$duplicated" ]] || {
+    echo "$APP_EXECUTABLE carries its own copy of $module:" >&2
+    echo "$duplicated" >&2
+    exit 1
+  }
 done
-# The module of the physical iPhone adapter. Its name survives stripping in the Swift metadata (a
-# type name like IDeviceLockdownReader does not, measured on the Release build); absent, the daemon
-# lists no iPhone at all. The adapter lives in the framework now, not in traild. No `grep -q`: it
-# exits early, strings takes SIGPIPE and pipefail fails the check.
-/usr/bin/strings -a "$FRAMEWORK_BINARY" | grep -x TrailIOSDeviceIDevice >/dev/null || {
-  echo "TrailKit was built without the physical iPhone adapter" >&2
-  exit 1
-}
+# `traild` and `trail` are Rust: they link the system and nothing of the app or of a package manager.
+for helper in traild trail; do
+  foreign="$(/usr/bin/otool -L "$APP_BUNDLE/Contents/MacOS/$helper" | tail -n +2 \
+    | { grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)' || true; })"
+  [[ -z "$foreign" ]] || { echo "$helper links outside the system:$foreign" >&2; exit 1; }
+done
+# No binary may ask for a newer macOS than the app promises: it would fail only on the older Mac.
+MINIMUM_MACOS="$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP_BUNDLE/Contents/Info.plist")"
+for binary in "$APP_BUNDLE/Contents/MacOS/traild" "$APP_BUNDLE/Contents/MacOS/trail" "$FOLD_DRAWING"; do
+  minos="$(/usr/bin/vtool -show-build "$binary" | awk '/minos/ { print $2; exit }')"
+  [[ "$minos" == "$MINIMUM_MACOS" ]] || {
+    echo "$(basename "$binary") asks for macOS ${minos:-?}; the app promises $MINIMUM_MACOS" >&2
+    exit 1
+  }
+done
 # arm64 only, and stripped: a universal slice or a full symbol table is the old build coming back.
 for binary in "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/traild" \
-  "$APP_BUNDLE/Contents/MacOS/trail" "$FRAMEWORK_BINARY"; do
+  "$APP_BUNDLE/Contents/MacOS/trail" "$FRAMEWORK_BINARY" "$FOLD_DRAWING"; do
   archs="$(/usr/bin/lipo -archs "$binary")"
   [[ "$archs" == "arm64" ]] || {
     echo "$(basename "$binary") carries '$archs', expected arm64 only" >&2
@@ -284,7 +276,7 @@ done
 # Stripped: local symbols are what stripping removes (exports stay, the framework needs them). Read
 # from LC_DYSYMTAB, not nm: Xcode 27's nm takes minutes on the framework.
 for binary in "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/traild" \
-  "$APP_BUNDLE/Contents/MacOS/trail" "$FRAMEWORK_BINARY"; do
+  "$APP_BUNDLE/Contents/MacOS/trail" "$FRAMEWORK_BINARY" "$FOLD_DRAWING"; do
   locals="$(/usr/bin/otool -l "$binary" | awk '/nlocalsym/ { print $2; exit }')"
   [[ -n "$locals" && "$locals" -lt 1000 ]] || {
     echo "$(basename "$binary") was not stripped (${locals:-?} local symbols)" >&2
@@ -338,7 +330,7 @@ say "Verifying the signature before Apple does"
 # The output is captured and then matched, never piped into `grep -q`: under `pipefail` the
 # early-exiting grep sends SIGPIPE to codesign, the pipeline reports 141, and a correctly signed
 # binary looks unsigned. That false negative cost a full release build.
-for helper in MacOS/traild MacOS/trail Frameworks/TrailKit.framework Frameworks/Sparkle.framework \
+for helper in MacOS/traild MacOS/trail Frameworks/TrailKit.framework Frameworks/libTrailFoldDrawing.dylib Frameworks/Sparkle.framework \
   Frameworks/Sparkle.framework/Versions/B/Autoupdate Frameworks/Sparkle.framework/Versions/B/Updater.app \
   Library/Audio/TrailMicrophone.driver; do
   signature="$(/usr/bin/codesign -d --verbose=2 "$APP_BUNDLE/Contents/$helper" 2>&1)"
@@ -406,14 +398,19 @@ for dsym in "$TARGET_BUILD_DIR"/*.dSYM; do
   [[ "$(basename "$dsym")" == swift-openapi-generator.dSYM ]] && continue
   dsyms+=("$(basename "$dsym")")
 done
-# The code is in the framework now: without its dSYM a crash report symbolicates to nothing.
+# The app's code is in the framework: without its dSYM a crash report symbolicates to nothing.
 printf '%s\n' "${dsyms[@]}" | grep -x 'TrailKit.framework.dSYM' >/dev/null || {
   echo "no TrailKit.framework.dSYM in $TARGET_BUILD_DIR" >&2
   exit 1
 }
 [[ ${#dsyms[@]} -gt 0 ]] || { echo "no dSYM in $TARGET_BUILD_DIR" >&2; exit 1; }
 (cd "$TARGET_BUILD_DIR" && /usr/bin/zip -qry "$OUTPUT_DSYMS" "${dsyms[@]}")
-echo "$OUTPUT_DSYMS (${dsyms[*]})"
+# The Rust binaries' own, from beside each one in rust/target/release.
+for helper in traild trail; do
+  [[ -d "$RUST_PRODUCTS/$helper.dSYM" ]] || { echo "no $helper.dSYM in $RUST_PRODUCTS" >&2; exit 1; }
+done
+(cd "$RUST_PRODUCTS" && /usr/bin/zip -qry "$OUTPUT_DSYMS" traild.dSYM trail.dSYM)
+echo "$OUTPUT_DSYMS (${dsyms[*]} traild.dSYM trail.dSYM)"
 
 say "Building the disk image"
 # dmgbuild (MIT) lays the window out without opening Finder; the layout is

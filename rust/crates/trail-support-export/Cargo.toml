@@ -1,0 +1,38 @@
+[package]
+name = "trail-support-export"
+description = "The diagnostics archive sent to support, the update feed and the update request token."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+trail-base.workspace = true
+trail-client-models.workspace = true
+trail-host.workspace = true
+trail-logging.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+plist = "1"
+quick-xml = "0.38"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "macos-system-configuration"] }
+serde.workspace = true
+serde_json.workspace = true
+# The host's product version, which a release's minimum system is compared with.
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+time.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }

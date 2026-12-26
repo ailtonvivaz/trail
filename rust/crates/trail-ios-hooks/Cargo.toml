@@ -1,0 +1,50 @@
+[package]
+name = "trail-ios-hooks"
+description = "The library injected into iOS Simulator apps and what rides on it: network capture, React Native and the simulated camera."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
+trail-network.workspace = true
+trail-react-native.workspace = true
+trail-runtime.workspace = true
+trail-session.workspace = true
+trail-tools.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+kqueue = "1"
+libc = "0.2"
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureSessionPreset", "AVCaptureVideoDataOutput", "AVMediaFormat", "AVVideoSettings"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString", "CFURL"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGDataProvider", "CGGeometry", "CGImage"] }
+objc2-core-image = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-video", "CIContext", "CIDetector", "CIFeature", "CIImage"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMTime"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSDictionary", "NSError", "NSEnumerator", "NSKeyValueObserving", "NSNotification", "NSOperation", "NSObject", "NSString", "NSURL", "NSValue"] }
+objc2-image-io = { version = "0.3", default-features = false, features = ["std", "objc2-core-graphics", "CGImageDestination", "CGImageProperties", "CGImageSource"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+trail-location.workspace = true
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+trail-session = { workspace = true, features = ["testing"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true

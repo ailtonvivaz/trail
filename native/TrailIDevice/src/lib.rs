@@ -1,8 +1,8 @@
-//! Trail's C ABI over the vendored `idevice` crate (`native/vendor/idevice`, MIT, Jackson Coxson, with the
-//! device-hub-ios patch, MIT). Physical iPhone transport for the `TrailIOSDevice` target.
+//! Trail's physical iPhone transport over the vendored `idevice` crate (`native/vendor/idevice`, MIT, Jackson Coxson, with the
+//! device-hub-ios patch, MIT), used by `rust/crates/trail-ios-device-idevice`.
 //!
-//! Rules: every exported function is `extern "C"`, never unwinds (`panic = "abort"`), and owns no Swift
-//! memory. Strings returned to Swift are `'static` or freed through `trail_idevice_string_free`.
+//! Its functions keep a C shape: null-safe pointers in, and strings out that are freed through
+//! `trail_idevice_string_free`.
 
 use std::ffi::{CStr, CString, c_char};
 use std::time::Duration;
@@ -23,6 +23,7 @@ mod media;
 mod partial_file;
 mod presence;
 mod regional;
+mod restart;
 mod regional_watch;
 mod remote_ax;
 mod tools;
@@ -44,6 +45,7 @@ pub use logs::*;
 pub use media::*;
 pub use presence::*;
 pub use regional::*;
+pub use restart::*;
 pub use regional_watch::*;
 pub use remote_ax::*;
 pub use tools::*;
@@ -53,10 +55,10 @@ pub use tools_install::*;
 pub use tools_location::*;
 pub use tools_perf::*;
 
-/// ABI version of this library. Swift refuses to run against a different one.
-pub const TRAIL_IDEVICE_ABI_VERSION: u32 = 20;
+/// Version of this library's interface; `trail-ios-device-idevice` refuses to run against a different one.
+pub const TRAIL_IDEVICE_ABI_VERSION: u32 = 21;
 
-/// The ABI version this library implements.
+/// The interface version this library implements.
 #[unsafe(no_mangle)]
 pub extern "C" fn trail_idevice_abi_version() -> u32 {
     TRAIL_IDEVICE_ABI_VERSION

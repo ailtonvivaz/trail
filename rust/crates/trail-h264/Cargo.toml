@@ -1,0 +1,43 @@
+[package]
+name = "trail-h264"
+description = "H.264 encoding on Linux and Windows: OpenH264 on the processor, or what the system brings: VA-API on Linux, Media Foundation on Windows."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true
+
+# A Mac builds an empty library and no C++ code.
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+trail-android-stream.workspace = true
+trail-base.workspace = true
+trail-logging.workspace = true
+trail-screen-recording.workspace = true
+async-trait.workspace = true
+bytes = "1"
+# BSD-2-Clause, built from source. With `nasm` on the PATH at build time it uses the processor's
+# vector instructions; without it the encoder works and is several times slower.
+openh264 = "0.9.10"
+openh264-sys2 = "0.9.10"
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Loads `libva` when it is there: a computer without it uses the processor.
+libloading = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+# Loads Media Foundation when it is there: the editions of Windows without it use OpenH264.
+libloading = "0.8"
+trail-windows.workspace = true
+windows = { version = "0.62", features = [
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+] }

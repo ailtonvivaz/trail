@@ -465,7 +465,7 @@ public struct TrailClient: Sendable {
     ) async throws -> Result {
         #if canImport(Security)
         guard let remote = lifecycle as? RemoteDaemonLifecycle else {
-            throw TrailClientError(code: .invalidArgument, message: "Pairing needs a client of a remote Mac.")
+            throw TrailClientError(code: .invalidArgument, message: "Pairing requires a connection to a remote computer.")
         }
         return try await remote.pairing { endpoint in
             try await operation(coreWireFactory.makeCoreClient(for: endpoint))

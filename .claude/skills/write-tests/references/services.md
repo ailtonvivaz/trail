@@ -7,8 +7,7 @@ dependency that leaves the process, calls a public method, and checks what came 
 holds. Everything inside the process runs for real.
 
 In Trail: tools and providers over `DeviceSession` with `FakeSessionAdapter`; `RuntimeCoordinator` and
-capabilities with fake adapters; Desktop controllers over a fake `Desktop*Service`; MCP over
-`FakeTrailMCPClient`; CLI over a fake client. **Port** = a Trail protocol (`PlatformAdapter`,
+capabilities with fake adapters; Desktop controllers over a fake `Desktop*Service`; MCP and CLI over a fake daemon. **Port** = a Trail protocol (`PlatformAdapter`,
 `RuntimeClock`, `TrailClient`…). The service stays thin: each decision is a pure function
 (`pure-functions.md`), so here each outcome is covered once, not each case of the decision.
 
@@ -22,7 +21,7 @@ capabilities with fake adapters; Desktop controllers over a fake `Desktop*Servic
    protocol, keeps what it received in readable properties (`private(set) var`, or `Mutex` + getter) and
    returns fixed responses. Never fake a third-party SDK type (NIO, GRPC, Hummingbird): fake the Trail
    port that wraps it. No subclassing to override a method. One fake per area, shared — but the ones in
-   `Tests/Support` are a contract shared across contributors (see SKILL.md "Shared test support").
+   `trail_base::testing` and `trail_session::testing` are a contract shared across contributors (see SKILL.md "Shared test support").
 3. **The fake passes the contract.** A fake of a port does what the port guarantees and nothing more. When a
    conformance harness exists (`RuntimeConformanceHarness`), it runs against the fake and against the real
    one; a case the fake fails is a fake to fix, never a case to skip. A guard in the fake with no case in

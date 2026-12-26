@@ -10,9 +10,9 @@
 //! callback. Counts ride on the next batch, so a drop is always told, never silent.
 //!
 //! The backfill writes the archive the device sends (a tar stream of a `.logarchive`, bounded by `size_limit`) to
-//! a file; Swift unpacks it and reads it with the host's `log show --archive … --style ndjson` (design A, T1-b).
+//! a file; the daemon unpacks it and reads it with the host's `log show --archive … --style ndjson` (design A, T1-b).
 //! Message privacy is the device's: entries of apps without a development profile come with `<private>` in place
-//! of dynamic values, and the relay cannot change that; Swift counts them and tells the reader.
+//! of dynamic values, and the relay cannot change that; the daemon counts them and tells the reader.
 
 use std::ffi::{c_char, c_void};
 use std::sync::Arc;
@@ -44,7 +44,7 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 const MAX_CONSECUTIVE_MALFORMED: u32 = 20;
 /// Budget of one archive transfer.
 const ARCHIVE_TIMEOUT: Duration = Duration::from_secs(120);
-/// Largest archive Swift may ask for (it streams to disk, so this bounds disk, not memory).
+/// Largest archive the daemon may ask for (it streams to disk, so this bounds disk, not memory).
 const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
 /// How far past its requested `SizeLimit` the device may run before the transfer is aborted (the device rounds to
 /// its own chunk boundaries).
@@ -53,7 +53,7 @@ const ARCHIVE_OVERSHOOT_BYTES: u64 = 16 * 1024 * 1024;
 // ---------------------------------------------------------------------------------------------
 // Records
 
-/// One log entry as Swift receives it (built from the relay's `OsTraceLog`; testable without one).
+/// One log entry as the daemon receives it (built from the relay's `OsTraceLog`; testable without one).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LogRecord {
     pid: u32,
@@ -307,7 +307,8 @@ fn parse_pid(pid: i64) -> Result<Option<u32>, String> {
     }
 }
 
-/// Opens the device's live log stream and delivers it to `callback` as JSON events on the generation thread:
+/// Opens the device's live log stream, debug lines included, and delivers it to `callback` as JSON events on the
+/// generation thread:
 /// `{"kind":"element","value":{"entries":[{"pid","threadId","timestampMicros","level":
 /// "notice|info|debug|error|fault|other","process","processPath","image","subsystem":s|null,"category":s|null,
 /// "message","truncated"}],"dropped":n,"malformed":n}}` for each batch (up to 200 entries; `dropped` = entries lost
@@ -325,6 +326,36 @@ fn parse_pid(pid: i64) -> Result<Option<u32>, String> {
 pub unsafe extern "C" fn trail_idevice_generation_os_trace_open(
     generation: *const TrailIDeviceGeneration,
     pid: i64,
+    callback: TrailIDeviceChannelCallback,
+    context: *mut c_void,
+    out_json: *mut *mut c_char,
+) -> *mut TrailIDeviceChannel {
+    unsafe { open_os_trace(generation, pid, true, callback, context, out_json) }
+}
+
+/// `trail_idevice_generation_os_trace_open` without the debug lines, for a stream that stays open: with them every
+/// process of the device sends its own, whichever `pid` the stream is for, and its log service can fall behind. A
+/// process that logs waits for that service.
+///
+/// # Safety
+/// As for `trail_idevice_generation_os_trace_open`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn trail_idevice_generation_os_trace_open_without_debug(
+    generation: *const TrailIDeviceGeneration,
+    pid: i64,
+    callback: TrailIDeviceChannelCallback,
+    context: *mut c_void,
+    out_json: *mut *mut c_char,
+) -> *mut TrailIDeviceChannel {
+    unsafe { open_os_trace(generation, pid, false, callback, context, out_json) }
+}
+
+/// # Safety
+/// As for `trail_idevice_generation_os_trace_open`.
+unsafe fn open_os_trace(
+    generation: *const TrailIDeviceGeneration,
+    pid: i64,
+    debug_lines: bool,
     callback: TrailIDeviceChannelCallback,
     context: *mut c_void,
     out_json: *mut *mut c_char,
@@ -349,7 +380,8 @@ pub unsafe extern "C" fn trail_idevice_generation_os_trace_open(
     };
     let shared = Arc::new(ChannelShared::new());
     let (reply, answer) = oneshot::channel();
-    let command = ToolsCommand::OpenOsTrace { pid, sink: ChannelSink::new(callback, context), shared: shared.clone(), reply };
+    let sink = ChannelSink::new(callback, context);
+    let command = ToolsCommand::OpenOsTrace { pid, debug_lines, sink, shared: shared.clone(), reply };
     if let Err(failure) = submit(generation, Request::Tools(command)) {
         return fail(failure);
     }
@@ -396,8 +428,11 @@ pub unsafe extern "C" fn trail_idevice_generation_log_archive_write(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::atomic::AtomicUsize;
+
+    use idevice::Idevice;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
 
@@ -458,6 +493,47 @@ mod tests {
         assert_eq!(parse_pid(1234), Ok(Some(1234)));
         assert!(parse_pid(-2).is_err());
         assert!(parse_pid(0x1_0000_0000).is_err());
+    }
+
+    /// What the device is asked when `start` opens a stream.
+    pub(crate) async fn relay_request<F>(start: impl FnOnce(OsTraceRelayClient) -> F) -> plist::Dictionary
+    where
+        F: Future<Output = Result<OsTraceRelayReceiver, IdeviceError>>,
+    {
+        let (near, mut device) = tokio::io::duplex(4096);
+        let client = OsTraceRelayClient { idevice: Idevice::new(Box::new(near), "test") };
+        let answered = async {
+            let mut request = vec![0; device.read_u32().await.unwrap() as usize];
+            device.read_exact(&mut request).await.unwrap();
+            let mut answer = Vec::new();
+            plist::to_writer_xml(&mut answer, &plist::Dictionary::from_iter([("Status", "RequestSuccessful")]))
+                .unwrap();
+            device.write_u8(1).await.unwrap();
+            device.write_u32(answer.len() as u32).await.unwrap();
+            device.write_all(&answer).await.unwrap();
+            plist::from_bytes::<plist::Dictionary>(&request).unwrap()
+        };
+        let (receiver, request) = tokio::join!(start(client), answered);
+        receiver.unwrap();
+        request
+    }
+
+    /// With signposts on, the followed app is several times slower, and none comes out as a line.
+    #[tokio::test]
+    async fn the_stream_asks_the_device_for_log_lines_and_never_for_signposts() {
+        let request = relay_request(|client| client.start_trace_with(Some(412), true)).await;
+        assert_eq!(request["Pid"].as_signed_integer(), Some(412));
+        let kinds = request["MessageFilter"].as_signed_integer().unwrap();
+        assert_eq!((kinds & 0x4, kinds & 0x8), (0x4, 0));
+    }
+
+    #[tokio::test]
+    async fn a_stream_without_debug_lines_asks_for_everything_else() {
+        let flags = async |debug| {
+            let request = relay_request(|client| client.start_trace_with(Some(412), debug)).await;
+            request["StreamFlags"].as_signed_integer().unwrap()
+        };
+        assert_eq!((flags(true).await, flags(false).await), (0x3C, 0x1C));
     }
 
     #[test]

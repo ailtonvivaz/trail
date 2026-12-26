@@ -1,0 +1,346 @@
+use std::fmt::Write as _;
+use std::future::Future;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
+
+use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
+use tokio_util::sync::CancellationToken;
+use trail_base::{SharedClock, TrailError, TrailErrorCode};
+use trail_logging::{Area, LogValue, Logger};
+use trail_runtime::PerceptionRequest;
+use trail_session::{
+    ActionPlan, ActionPlanExecutor, ActionPlanResultVerdict, ActionPlanStepDetail, ActionPlanStepResult,
+    ActionPlanStepResultVerdict, DeviceSessionAccess, SecretMask,
+};
+use trail_tool_calls::{ToolCallObject, ToolCallValue};
+
+use super::{
+    ScenarioRun, ScenarioRunDevice, ScenarioRunEvidence, ScenarioRunFailure, ScenarioRunPoint, ScenarioRunRect,
+    ScenarioRunResolved, ScenarioRunSource, ScenarioRunStarter, ScenarioRunStep, ScenarioRunStepVerdict,
+    ScenarioRunStore, ScenarioRunVerdict,
+};
+use crate::{Scenario, ScenarioEnvironment};
+
+static LOG: Logger = Logger::new(Area::Workspace, "scenario-run");
+
+#[derive(Debug, Clone)]
+pub struct ScenarioRunRequest {
+    pub run_id: String,
+    pub scenario: Scenario,
+    pub file_name: String,
+    pub source: String,
+    pub environment: ScenarioEnvironment,
+    pub device: ScenarioRunDevice,
+    pub started_by: Option<ScenarioRunStarter>,
+    /// The Scenario's steps as the runtime runs them, with the Run's values in place.
+    pub plan: ActionPlan,
+}
+
+/// Runs a Scenario on one Session (the caller holds one owner from the first step to the last).
+/// The steps run through `ActionPlanExecutor`, the same executor as an agent's batch: each step
+/// waits for its target, acts like its own call, settles, and the first failure stops the Run.
+/// What the Scenario adds is evidence (a screenshot and a snapshot after every step that ran) and
+/// the Run written to the store and handed to `observe` after every change, so `run.json` and the
+/// `scenarioRun` topic always say the same.
+#[derive(Clone)]
+pub struct ScenarioRunner {
+    pub store: ScenarioRunStore,
+    now: Arc<dyn Fn() -> SystemTime + Send + Sync>,
+    clock: SharedClock,
+}
+
+impl ScenarioRunner {
+    /// `clock` times the steps; the Run's dates come from the system's wall clock (`with_now`
+    /// replaces it).
+    pub fn new(store: ScenarioRunStore, clock: SharedClock) -> Self {
+        Self { store, now: Arc::new(SystemTime::now), clock }
+    }
+
+    #[must_use]
+    pub fn with_now(mut self, now: impl Fn() -> SystemTime + Send + Sync + 'static) -> Self {
+        self.now = Arc::new(now);
+        self
+    }
+
+    fn date(&self) -> OffsetDateTime {
+        OffsetDateTime::from((self.now)())
+    }
+
+    /// The Run as it starts: every step `pending`. The caller publishes it before `run`.
+    pub fn initial_run(&self, request: &ScenarioRunRequest) -> ScenarioRun {
+        let mask = &request.environment.mask;
+        ScenarioRun {
+            id: request.run_id.clone(),
+            scenario: ScenarioRunSource {
+                name: request.scenario.name.clone(),
+                file_name: request.file_name.clone(),
+                sha256: sha256(&request.source),
+            },
+            device: request.device.clone(),
+            app: request.scenario.app.clone(),
+            started_by: request.started_by.clone(),
+            started_at: self.date(),
+            finished_at: None,
+            verdict: ScenarioRunVerdict::Running,
+            error: None,
+            steps: request
+                .scenario
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(index, step)| ScenarioRunStep {
+                    index,
+                    title: step.title.clone(),
+                    tool: step.tool.clone(),
+                    summary: mask.apply(&step.summary),
+                    arguments: Some(masked_object(&step.arguments(), mask)),
+                    source: Some(mask.apply(&step.source)),
+                    line: step.position.map(|position| position.line),
+                    column: step.position.map(|position| position.column),
+                    verdict: ScenarioRunStepVerdict::Pending,
+                    code: None,
+                    message: None,
+                    duration_milliseconds: None,
+                    effect_uncertain: None,
+                    resolved: None,
+                    evidence: None,
+                })
+                .collect(),
+        }
+    }
+
+    /// Runs every step and returns the finished Run. Cancellation (`cancelled`) fails the current
+    /// step as `cancelled` and still writes the Run.
+    pub async fn run<O, Fut>(
+        &self,
+        request: &ScenarioRunRequest,
+        access: &DeviceSessionAccess,
+        cancelled: &CancellationToken,
+        observe: O,
+    ) -> ScenarioRun
+    where
+        O: Fn(ScenarioRun) -> Fut + Send + Sync,
+        Fut: Future<Output = ()> + Send,
+    {
+        let run = self.initial_run(request);
+        let mask = &request.environment.mask;
+        if let Err(error) = check_device(request, access) {
+            let message = mask.apply(&error.message);
+            return self.refuse(run, error.code, message, &observe, false).await;
+        }
+        if let Err(error) = self.store.prepare(&run.id) {
+            LOG.error(
+                "Run folder could not be created",
+                &[("run", LogValue::id(&run.id)), ("error.type", LogValue::error_type(&error))],
+            );
+            let message = format!("Could not create the Run folder ({error}).");
+            return self.refuse(run, TrailErrorCode::Internal, message, &observe, true).await;
+        }
+        self.publish(&run, &observe).await;
+
+        let progress = Mutex::new(run);
+        let current = || progress.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let executor =
+            ActionPlanExecutor::new(Arc::new(access.clone()), self.clock.clone()).with_mask(mask.clone()).with_now({
+                let now = self.now.clone();
+                move || now()
+            });
+        let (progress_ref, current_ref, observe_ref) = (&progress, &current, &observe);
+        let result = executor
+            .run(&request.plan, cancelled, |result| async move {
+                let mut run = current_ref();
+                for (position, step) in result.steps.iter().enumerate().take(run.steps.len()) {
+                    let finished = matches!(
+                        step.verdict,
+                        ActionPlanStepResultVerdict::Passed | ActionPlanStepResultVerdict::Failed
+                    );
+                    if finished && run.steps[position].evidence.is_none() && step.duration_milliseconds.is_some() {
+                        let evidence = self.evidence(&run.id, position, &request.scenario.app, access).await;
+                        run.steps[position].evidence = Some(evidence);
+                    }
+                    apply(step, &mut run.steps[position]);
+                }
+                run.verdict = verdict(result.verdict);
+                if result.is_finished() {
+                    run.finished_at = Some(result.finished_at.map_or_else(|| self.date(), OffsetDateTime::from));
+                }
+                *progress_ref.lock().unwrap_or_else(PoisonError::into_inner) = run.clone();
+                self.publish(&run, observe_ref).await;
+            })
+            .await;
+        let mut finished = current();
+        finished.verdict = verdict(result.verdict);
+        finished.finished_at = finished.finished_at.or_else(|| Some(self.date()));
+        finished
+    }
+
+    /// The Run ends before its first step: every step skipped.
+    async fn refuse<O, Fut>(
+        &self,
+        mut run: ScenarioRun,
+        code: TrailErrorCode,
+        message: String,
+        observe: &O,
+        write: bool,
+    ) -> ScenarioRun
+    where
+        O: Fn(ScenarioRun) -> Fut,
+        Fut: Future<Output = ()>,
+    {
+        run.error = Some(ScenarioRunFailure { code: code.as_str().to_owned(), message });
+        run.verdict = ScenarioRunVerdict::Failed;
+        run.finished_at = Some(self.date());
+        for step in &mut run.steps {
+            step.verdict = ScenarioRunStepVerdict::Skipped;
+        }
+        if write {
+            self.publish(&run, observe).await;
+        } else {
+            observe(run.clone()).await;
+        }
+        run
+    }
+
+    /// The screen after a step, as the device shows it. Missing evidence is noted, never a failure.
+    async fn evidence(
+        &self,
+        run_id: &str,
+        index: usize,
+        app: &str,
+        access: &DeviceSessionAccess,
+    ) -> ScenarioRunEvidence {
+        let mut evidence = ScenarioRunEvidence::default();
+        let mut problems = Vec::new();
+        let prefix = format!("{index:03}");
+        let not_captured = |message: &'static str, error: &str| {
+            LOG.debug(
+                message,
+                &[
+                    ("run", LogValue::id(run_id)),
+                    ("step", LogValue::public(index)),
+                    ("error", LogValue::private(error)),
+                ],
+            );
+        };
+        let screenshot = async {
+            let capture = access.capture_screenshot().await.map_err(|error| error.message)?;
+            let name = format!("{prefix}-screenshot.png");
+            self.store.write_evidence(&capture.png, run_id, &name).map_err(|error| error.to_string())
+        };
+        match screenshot.await {
+            Ok(path) => evidence.screenshot = Some(path),
+            Err(error) => {
+                not_captured("Step screenshot not captured", &error);
+                problems.push(format!("screenshot: {error}"));
+            }
+        }
+        let snapshot = async {
+            let requested = PerceptionRequest::new(app).map_err(|error| error.message)?;
+            let snapshot = access.capture_perception_snapshot(Some(requested)).await.map_err(|error| error.message)?;
+            let data = ScenarioRunStore::encode(&snapshot).map_err(|error| error.to_string())?;
+            let name = format!("{prefix}-snapshot.json");
+            self.store.write_evidence(&data, run_id, &name).map_err(|error| error.to_string())
+        };
+        match snapshot.await {
+            Ok(path) => evidence.snapshot = Some(path),
+            Err(error) => {
+                not_captured("Step snapshot not captured", &error);
+                problems.push(format!("snapshot: {error}"));
+            }
+        }
+        evidence.error = (!problems.is_empty()).then(|| problems.join("; "));
+        evidence
+    }
+
+    async fn publish<O, Fut>(&self, run: &ScenarioRun, observe: &O)
+    where
+        O: Fn(ScenarioRun) -> Fut,
+        Fut: Future<Output = ()>,
+    {
+        if let Err(error) = self.store.write(run) {
+            LOG.error(
+                "run.json not written",
+                &[("run", LogValue::id(&run.id)), ("error.type", LogValue::error_type(&error))],
+            );
+        }
+        observe(run.clone()).await;
+    }
+}
+
+fn check_device(request: &ScenarioRunRequest, access: &DeviceSessionAccess) -> Result<(), TrailError> {
+    if request.device.id != access.device_id().as_str() {
+        return Err(TrailError::new(TrailErrorCode::DeviceChanged, "The device changed before the Run started."));
+    }
+    match request.scenario.platform {
+        Some(platform) if platform != request.device.platform => Err(TrailError::new(
+            TrailErrorCode::InvalidArgument,
+            format!("The scenario is for {}; the device is {}.", platform.as_str(), request.device.platform.as_str()),
+        )),
+        _ => Ok(()),
+    }
+}
+
+fn apply(step: &ActionPlanStepResult, run_step: &mut ScenarioRunStep) {
+    use ActionPlanStepResultVerdict as Source;
+    run_step.verdict = match step.verdict {
+        Source::Pending => ScenarioRunStepVerdict::Pending,
+        Source::Running => ScenarioRunStepVerdict::Running,
+        Source::Passed => ScenarioRunStepVerdict::Passed,
+        Source::Failed => ScenarioRunStepVerdict::Failed,
+        Source::Skipped => ScenarioRunStepVerdict::Skipped,
+    };
+    run_step.code.clone_from(&step.code);
+    run_step.message = if step.verdict == Source::Passed { step.note.clone() } else { step.message.clone() };
+    run_step.duration_milliseconds = step.duration_milliseconds;
+    run_step.effect_uncertain = step.effect_uncertain.then_some(true);
+    if let Some(ActionPlanStepDetail::Input(receipt)) = &step.detail
+        && let Some(resolution) = &receipt.resolution
+    {
+        run_step.resolved = Some(ScenarioRunResolved {
+            point: resolution.point.map(|point| ScenarioRunPoint { x: point.x, y: point.y }),
+            frame_in_screen_points: resolution.frame_in_screen_points.map(|frame| ScenarioRunRect {
+                x: frame.x,
+                y: frame.y,
+                width: frame.width,
+                height: frame.height,
+            }),
+        });
+    }
+}
+
+fn verdict(source: ActionPlanResultVerdict) -> ScenarioRunVerdict {
+    match source {
+        ActionPlanResultVerdict::Running => ScenarioRunVerdict::Running,
+        ActionPlanResultVerdict::Passed => ScenarioRunVerdict::Passed,
+        ActionPlanResultVerdict::Failed => ScenarioRunVerdict::Failed,
+        ActionPlanResultVerdict::Cancelled => ScenarioRunVerdict::Cancelled,
+    }
+}
+
+fn sha256(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().fold(String::new(), |mut hex, byte| {
+        // Writing to a `String` cannot fail.
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    })
+}
+
+/// The arguments with every secret inside their texts hidden.
+fn masked_object(arguments: &ToolCallObject, mask: &SecretMask) -> ToolCallObject {
+    arguments.iter().map(|(key, value)| (key.clone(), masked(value, mask))).collect()
+}
+
+fn masked(value: &ToolCallValue, mask: &SecretMask) -> ToolCallValue {
+    if mask.is_empty() {
+        return value.clone();
+    }
+    match value {
+        ToolCallValue::String(text) => ToolCallValue::String(mask.apply(text)),
+        ToolCallValue::Array(values) => ToolCallValue::Array(values.iter().map(|value| masked(value, mask)).collect()),
+        ToolCallValue::Object(values) => ToolCallValue::Object(masked_object(values, mask)),
+        ToolCallValue::Null | ToolCallValue::Bool(_) | ToolCallValue::Integer(_) | ToolCallValue::Number(_) => {
+            value.clone()
+        }
+    }
+}

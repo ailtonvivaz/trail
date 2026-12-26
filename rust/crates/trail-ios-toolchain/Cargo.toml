@@ -1,0 +1,37 @@
+[package]
+name = "trail-ios-toolchain"
+description = "The Xcode, the host commands and the CoreSimulator access every iOS Simulator module uses."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-host.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+plist = { version = "1", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+kqueue = "1"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSArray", "NSDictionary", "NSEnumerator", "NSError", "NSGeometry", "NSKeyValueCoding", "NSObject", "NSString", "NSUUID", "NSValue"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

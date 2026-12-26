@@ -1,0 +1,33 @@
+[package]
+name = "trail-location-maps"
+description = "Place search, address lookup and road routing over MapKit or OpenStreetMap."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "macos-system-configuration"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+trail-location.workspace = true
+trail-logging.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-core-location = { version = "0.3", default-features = false, features = ["std", "block2", "CLError", "CLGeocoder", "CLLocation", "CLPlacemark", "CLErrorDomain"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSError", "NSRange", "NSString"] }
+objc2-map-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-location", "MKAnnotation", "MKDirections", "MKDirectionsRequest", "MKDirectionsResponse", "MKDirectionsTypes", "MKGeometry", "MKLocalSearch", "MKLocalSearchRequest", "MKLocalSearchResponse", "MKMapItem", "MKMapItemIdentifier", "MKMapItemRequest", "MKMultiPoint", "MKPlacemark", "MKPolyline", "MKShape", "MKTypes"] }
+trail-ios-toolchain.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

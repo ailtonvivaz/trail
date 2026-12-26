@@ -3,33 +3,30 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.6** (`ProtocolVersion.current` in the daemon, `TrailProtocolVersion.current` in the
-client; `info.version` 0.6.0 in both contracts). Rotating any device over REST
+The current protocol is **0.6** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
+apps' client; `info.version` 0.6.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 
-The authorized flow is **schema → Swift**. Domain Swift types do not generate YAML. The types (`Components`, `Operations`) are generated once in the `TrailAPITypes` target
-(`accessModifier: package`); `TrailClient` generates only the client and `TrailDaemon` only the server, both
-with `additionalImports: [TrailAPITypes]` and `internal` access; `TrailCoreAPI` generates its own types and
-client (`package` access). Client and daemon
-receive bindings generated at build time by the `OpenAPIGenerator` plugin (SwiftPM) and map them
-explicitly to their internal models. `GeneratedSources/` is **not** committed: the plugin
-writes to `.build/plugins/` on every build, from `openapi.yaml` +
-`openapi-generator-config.yaml` in each of the four targets (the canonical YAML stays in
-`Contracts/openapi.yaml`, with a symlink in the target). This way, a contract change does not cause merge
-conflicts in the ~58k lines of `Types.swift`.
+The authorized flow is **schema → Rust and Swift**. Domain types do not generate YAML.
 
-The eight input files — `openapi.yaml` and `openapi-generator-config.yaml` in each of the four targets —
-must stay non-excluded so the plugin finds them in `target.sourceFiles`. A normal build
-may report them as `unhandled` entries; that is cosmetic (they are not resources, and the
-plugin consumes them). To inspect the generated Swift by hand (optional, not committed):
+- Rust: `rust/crates/trail-api/build.rs` generates the types at build time; `trail-wire` maps them to the daemon's
+  domain and `trail-client-models` to what the CLI and the MCP server show.
+- Swift: the types (`Components`, `Operations`) are generated once in the `TrailAPITypes` target
+  (`accessModifier: package`); `TrailClient` generates only the client, with `additionalImports: [TrailAPITypes]` and
+  `internal` access; `TrailCoreAPI` generates its own types and client (`package` access). The bindings come from the
+  `OpenAPIGenerator` plugin (SwiftPM) at build time, and `TrailClient` maps them explicitly to its models.
+
+Nothing generated is committed. The Swift plugin writes to `.build/plugins/` on every build, from `openapi.yaml` +
+`openapi-generator-config.yaml` in each of the three targets (the canonical YAML stays in `Contracts/openapi.yaml`, with
+a symlink in the target). These input files must stay non-excluded so the plugin finds them in `target.sourceFiles`. A
+normal build may report them as `unhandled` entries; that is cosmetic. To inspect the generated Swift by hand:
 
 ```sh
 swift package --allow-writing-to-package-directory generate-code-from-openapi --target TrailAPITypes
-swift package --allow-writing-to-package-directory generate-code-from-openapi --target TrailClient
-swift package --allow-writing-to-package-directory generate-code-from-openapi --target TrailDaemon
-swift package --allow-writing-to-package-directory generate-code-from-openapi --target TrailCoreAPI
 ```
+
+`skill-commands.md` is the CLI command of each MCP tool as `trail guide commands` writes it.
 
 `daemon-registry.schema.json` is the standalone contract for local discovery between client and
 daemon. It is not a REST API and is therefore not part of the OpenAPI.
@@ -46,7 +43,7 @@ Protocol:
   A Trail that finds a daemon on another protocol replaces it or stops with an update instruction
   (`DaemonCoexistence`);
 - Trail Mobile may be older than the Mac. The remote listener speaks every version from
-  `ProtocolVersion.minimum` (**0.5**) to the current one; outside it, `protocol_mismatch` carries `requested`,
+  `ProtocolVersion::MINIMUM` (**0.5**) to the current one; outside it, `protocol_mismatch` carries `requested`,
   `supported` (the newest) and `minimum`. See [Compatibility with Trail Mobile](#compatibility-with-trail-mobile);
 - product and protocol versions only go up;
 - `/v0/device-presentations` opens Xcode 26's `Simulator.app`, never implicitly. Trail does not open

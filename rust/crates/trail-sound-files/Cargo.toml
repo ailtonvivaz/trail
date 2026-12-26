@@ -1,0 +1,28 @@
+[package]
+name = "trail-sound-files"
+description = "Sound files a person gives Trail, decoded on any computer to the PCM a device's microphone plays."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+# All in Rust, MIT or Apache-2.0: no system library is linked or loaded.
+claxon = "0.4.3"
+hound = "3.5.1"
+lewton = "0.10.2"
+nanomp3 = "0.2.0"
+syom = "0.10.3"
+tokio.workspace = true
+trail-android-tools.workspace = true
+trail-base.workspace = true
+trail-logging.workspace = true
+trail-tools.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+trail-test-features.workspace = true
+
+[lints]
+workspace = true

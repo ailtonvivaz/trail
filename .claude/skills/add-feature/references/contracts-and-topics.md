@@ -2,12 +2,12 @@
 
 ## Contract first
 
-The protocol's source is `Contracts/` (see `Contracts/README.md`). The flow is schema → Swift:
+The protocol's source is `Contracts/` (see `Contracts/README.md`). The flow is schema → Rust and Swift:
 
-- REST routes, errors and shared payloads: `Contracts/openapi.yaml`. The Swift types and the client/server bindings
-  are generated at build time by the `OpenAPIGenerator` SwiftPM plugin into `.build/plugins/`; nothing generated is
-  committed. Edit the YAML, then build; map the generated types to internal models explicitly in the client and the
-  daemon. To read the generated code:
+- REST routes, errors and shared payloads: `Contracts/openapi.yaml`. The types are generated at build
+  time, for Rust by `rust/crates/trail-api/build.rs` and for the apps by the `OpenAPIGenerator` SwiftPM plugin (into
+  `.build/plugins/`); nothing generated is committed. Edit the YAML, then build; map the generated types to internal
+  models explicitly in `trail-wire` and in `TrailClient`. To read the generated Swift:
   `swift package --allow-writing-to-package-directory generate-code-from-openapi --target TrailAPITypes`.
 - A schema generated in `TrailCoreAPI` must also be a `typeOverrides` entry in `TrailAPITypes`;
   `scripts/openapi-partition-gate.sh --check` fails otherwise.
@@ -23,11 +23,10 @@ the UI as a topic on `/v0/observations`: a snapshot on subscribe, then every cha
 
 1. Declare the topic in `Contracts/websocket.yaml` under `x-trail-topics` (name, `state` or `flow`, `global` or
    `device` scope, params, payload schema).
-2. Register it in the daemon: one `ObservationTopicDescriptor` in
-   `Sources/Server/TrailDaemon/Observations/ObservationTopics+<Name>.swift`, added to
-   `ObservationTopicRegistry.standard`. `ObservationTopics+Toolsets.swift` is a small example. Push from the
-   source of change (`SignaledObservationSource` with a `signals:` stream); a timer read is a last resort and is
-   listed in `ObservationPollExceptions`.
-3. Add the client side in `Sources/Client/TrailClient/Observations/TrailObservationTopic.swift`; the app subscribes
+2. Register it in the daemon: one `ObservationTopicDescriptor` in `rust/crates/trail-daemon/src/observations/topics/`.
+   `sound_output.rs` is a small example. Push from the source of change (`SignaledObservationSource`); a timer read is a
+   last resort and is listed in `ObservationPollExceptions`.
+3. Add the client side in `rust/crates/trail-client/src/observations/topics.rs` and in
+   `Sources/Client/TrailClient/Observations/TrailObservationTopic.swift`; the app subscribes
    through `TrailClient.observe(_:)`.
-4. `ObservationTopicContractTests` (in `TrailDaemonTests`) fails when the contract and the registry differ.
+4. `(cd rust && cargo test -p trail-daemon --test observation_topics)` fails when the contract and the registry differ.

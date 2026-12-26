@@ -1,0 +1,42 @@
+[package]
+name = "trail-android-emulator"
+description = "The Android Emulator provider: life cycle, session, input and stream."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-android.workspace = true
+trail-android-control.workspace = true
+trail-android-runner.workspace = true
+trail-android-stream.workspace = true
+trail-application.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
+trail-host.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-screen-recording.workspace = true
+trail-session.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+regex.workspace = true
+sha2.workspace = true
+time.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+# Android Studio's device art from AOSP's Gitiles, on demand.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "macos-system-configuration"] }
+
+[dev-dependencies]
+trail-test-features.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+trail-session = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

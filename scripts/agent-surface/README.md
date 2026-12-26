@@ -32,5 +32,5 @@ JSON). Use them to compare, not as Claude's bill. For Claude's own count, `fake_
 
 - Use an isolated daemon: `export TRAIL_HOME=$(mktemp -d)`; stop it at the end.
 - Flows need a device slot (one lane at a time); boot and shut the device down through Trail.
-- Example: `.venv/bin/python mcp_probe.py list ../../.build/out/Products/Debug/trail basic out/catalog` reproduces
+- Example: `.venv/bin/python mcp_probe.py list ../../rust/target/debug/trail basic out/catalog` reproduces
   `measurements/tools-drive.tsv` (history; the new run is `tools-basic.tsv`).

@@ -1,6 +1,6 @@
 import Foundation
 import TrailClient
-import TrailMCP
+import TrailAgentSetup
 
 /// Toolbar tabs in Trail Desktop Settings.
 enum DesktopSettingsTab: String, CaseIterable, Identifiable, Sendable {

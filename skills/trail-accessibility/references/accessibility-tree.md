@@ -7,7 +7,7 @@ trail accessibility tree --app com.example.app
 trail accessibility tree --detail full --include keyboard,offscreen,system --json
 ```
 
-MCP `get_accessibility_tree` accepts the following request for an expanded view on a single started device.
+MCP `get_accessibility_tree` accepts the following request for an expanded view on the only device in use.
 
 ```json
 {"operation":"tree","detail":"full","include":["keyboard","offscreen","system"]}

@@ -1,0 +1,200 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.5.1"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.90"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+trail-android = { path = "crates/trail-android" }
+trail-android-control = { path = "crates/trail-android-control" }
+trail-android-device = { path = "crates/trail-android-device" }
+trail-android-emulator = { path = "crates/trail-android-emulator" }
+trail-android-runner = { path = "crates/trail-android-runner" }
+trail-android-setup = { path = "crates/trail-android-setup" }
+trail-android-tools = { path = "crates/trail-android-tools" }
+trail-api = { path = "crates/trail-api" }
+trail-application = { path = "crates/trail-application" }
+trail-args = { path = "crates/trail-args" }
+trail-base = { path = "crates/trail-base" }
+trail-client = { path = "crates/trail-client" }
+trail-client-models = { path = "crates/trail-client-models" }
+trail-device = { path = "crates/trail-device" }
+trail-diagnostics = { path = "crates/trail-diagnostics" }
+trail-fold-drawing = { path = "crates/trail-fold-drawing" }
+trail-host = { path = "crates/trail-host" }
+trail-location = { path = "crates/trail-location" }
+trail-location-maps = { path = "crates/trail-location-maps" }
+trail-logging = { path = "crates/trail-logging" }
+trail-media-sound = { path = "crates/trail-media-sound" }
+trail-media-video = { path = "crates/trail-media-video" }
+trail-mcp = { path = "crates/trail-mcp" }
+trail-network-path = { path = "crates/trail-network-path" }
+trail-network = { path = "crates/trail-network" }
+trail-react-native = { path = "crates/trail-react-native" }
+trail-remote = { path = "crates/trail-remote" }
+trail-runtime = { path = "crates/trail-runtime" }
+trail-session = { path = "crates/trail-session" }
+trail-stream = { path = "crates/trail-stream" }
+trail-support-export = { path = "crates/trail-support-export" }
+trail-tool-calls = { path = "crates/trail-tool-calls" }
+trail-tools = { path = "crates/trail-tools" }
+trail-workspace = { path = "crates/trail-workspace" }
+trail-daemon-services = { path = "crates/trail-daemon-services" }
+trail-android-stream = { path = "crates/trail-android-stream" }
+trail-wire = { path = "crates/trail-wire" }
+trail-ios = { path = "crates/trail-ios" }
+trail-ios-microphone = { path = "crates/trail-ios-microphone" }
+trail-ios-guest = { path = "crates/trail-ios-guest" }
+trail-ios-diagnostics = { path = "crates/trail-ios-diagnostics" }
+trail-ios-hooks = { path = "crates/trail-ios-hooks" }
+trail-ios-applications = { path = "crates/trail-ios-applications" }
+trail-ios-setup = { path = "crates/trail-ios-setup" }
+trail-ios-shared = { path = "crates/trail-ios-shared" }
+trail-ios-stream = { path = "crates/trail-ios-stream" }
+trail-ios-toolchain = { path = "crates/trail-ios-toolchain" }
+trail-ios-simulator = { path = "crates/trail-ios-simulator" }
+trail-ios-simulator-tools = { path = "crates/trail-ios-simulator-tools" }
+trail-ios-accessibility = { path = "crates/trail-ios-accessibility" }
+trail-ios-input = { path = "crates/trail-ios-input" }
+trail-ios-device-idevice = { path = "crates/trail-ios-device-idevice" }
+trail-ios-core-device = { path = "crates/trail-ios-core-device" }
+trail-ios-device-link = { path = "crates/trail-ios-device-link" }
+trail-ios-frame = { path = "crates/trail-ios-frame" }
+trail-media-drawing = { path = "crates/trail-media-drawing" }
+trail-ios-profile = { path = "crates/trail-ios-profile" }
+trail-ios-device = { path = "crates/trail-ios-device" }
+trail-ios-device-contracts = { path = "crates/trail-ios-device-contracts" }
+trail-ios-device-stream = { path = "crates/trail-ios-device-stream" }
+trail-ios-device-accessibility = { path = "crates/trail-ios-device-accessibility" }
+trail-ios-device-applications = { path = "crates/trail-ios-device-applications" }
+trail-ios-device-diagnostics = { path = "crates/trail-ios-device-diagnostics" }
+trail-ios-device-tools = { path = "crates/trail-ios-device-tools" }
+trail-daemon-application = { path = "crates/trail-daemon-application" }
+trail-daemon-operations = { path = "crates/trail-daemon-operations" }
+trail-daemon-runtime = { path = "crates/trail-daemon-runtime" }
+trail-videotoolbox = { path = "crates/trail-videotoolbox" }
+trail-h264 = { path = "crates/trail-h264" }
+trail-linux-sound = { path = "crates/trail-linux-sound" }
+trail-sound-files = { path = "crates/trail-sound-files" }
+trail-sound-output = { path = "crates/trail-sound-output" }
+trail-windows = { path = "crates/trail-windows" }
+trail-windows-sound = { path = "crates/trail-windows-sound" }
+trail-screen-recording = { path = "crates/trail-screen-recording" }
+trail-test-features = { path = "crates/trail-test-features" }
+async-trait = "0.1"
+base64 = "0.22"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = "0.3"
+hmac = "0.12"
+percent-encoding = "2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+# `float_roundtrip`: a frame the Runner wrote reaches the client with the same last digit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "process", "fs", "signal"] }
+tokio-util = "0.7"
+# For third-party libraries' lines only; Trail logs through trail-logging.
+tracing = "0.1"
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[profile.dev]
+# Line tables only: enough for backtraces, a fraction of the disk of full debug info.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# The least there is, but not `false`: cargo then strips what it links, and dyld refuses the
+# proc-macro libraries Xcode 27's linker writes once they are stripped (E0463 on a clean build).
+debug = "line-directives-only"
+
+[profile.dev.package.trail-android-stream]
+# Turning and converting an Emulator frame takes longer than the frame lasts without optimization.
+opt-level = 3
+
+[profile.dev.package.trail-h264]
+# Converting a frame's colors, and the C++ encoder, cannot keep up without optimization. The debug
+# checks inside the standard library's iterators keep a loop from doing several pixels at once: it
+# takes four times longer.
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.trail-media-drawing]
+# An export draws thousands of pictures on the processor. No debug checks, as in `trail-h264`.
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.trail-media-video]
+# A video for the Emulator's camera is waited for: its pictures are turned and placed here.
+opt-level = 3
+
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+# Without optimization a framed image takes ten seconds to read and write.
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.image-webp]
+opt-level = 3
+
+[profile.dev.package.cosmic-text]
+opt-level = 3
+
+[profile.dev.package.rustybuzz]
+opt-level = 3
+
+[profile.dev.package.ttf-parser]
+opt-level = 3
+
+[profile.dev.package.swash]
+opt-level = 3
+
+[profile.dev.package.syom]
+opt-level = 3
+
+[profile.dev.package.openh264-sys2]
+opt-level = 3
+
+[profile.dev.package.trail-idevice]
+# The futures that open a phone's services overflow their 2 MB thread without optimization. The
+# Swift app always links this library optimized too.
+opt-level = 3
+
+[profile.dev.package.idevice]
+opt-level = 3
+
+[profile.release]
+# Default optimization, no LTO or allocator tuning: the benchmark compares the shipping
+# candidate configuration, not a tuned one.
+debug = false

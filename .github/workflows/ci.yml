@@ -19,7 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      pins: ${{ steps.pins.outcome }}
       graph: ${{ steps.select.outputs.graph }}
       plan: ${{ steps.select.outputs.plan }}
     steps:
@@ -31,9 +30,6 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/ci_impact.py
-      - name: Check SwiftPM pins across both packages
-        id: pins
-        run: python3 scripts/ci_pins.py
 
   # Package.swift declares additional targets on macOS. Documentation and tooling
   # changes can finish on Linux without waiting for an Xcode runner.
@@ -119,7 +115,6 @@ jobs:
     needs: [changes, graph]
     if: >-
       !cancelled() &&
-      (github.event_name != 'pull_request' || needs.changes.outputs.pins != 'failure') &&
       fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').tests != 'skip'
     runs-on: xcode-27
     env:
@@ -154,7 +149,7 @@ jobs:
           TARGETS: ${{ steps.build.outputs.targets }}
         run: python3 scripts/ci_test_targets.py --bin-path "$BIN" --targets "$TARGETS"
       - name: Save SwiftPM build
-        if: needs.changes.outputs.pins == 'success' && steps.cache.outputs.key != ''
+        if: steps.cache.outputs.key != ''
         uses: ./.github/actions/swift-cache
         with:
           kind: tests
@@ -162,71 +157,55 @@ jobs:
           save-repositories: ${{ steps.cache.outputs.repositories }}
           token: ${{ github.token }}
 
-  # Executables links the dynamic TrailKit product from a separate package.
-  executables:
-    permissions:
-      contents: read
-      actions: read
-    name: macOS / Executables
+  # The daemon, the command line and the MCP server.
+  rust:
+    name: macOS / Rust
     needs: [changes, graph]
-    if: >-
-      !cancelled() &&
-      (github.event_name != 'pull_request' || needs.changes.outputs.pins != 'failure') &&
-      fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').executables != 'skip'
+    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').rust != 'skip' }}
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      COMMAND: ${{ fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').command || 'run' }}
-    outputs:
-      command: ${{ steps.command.outcome }}
-    timeout-minutes: 60
+      # The platform in Package.swift, for every cargo call of the job (the gate below checks it).
+      MACOSX_DEPLOYMENT_TARGET: "26.3"
+      # Nobody debugs a runner's binaries, and debug information is most of rust/target. Not "0": see
+      # profile.dev in rust/Cargo.toml.
+      CARGO_PROFILE_DEV_DEBUG: line-directives-only
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Restore SwiftPM build
-        id: cache
-        uses: ./.github/actions/swift-cache
+      - name: Restore the crate sources
+        uses: actions/cache@v5
         with:
-          kind: executables
-      - name: Build traild, trail and any selected subprocess tests
-        id: build
-        # The two jobs run on separate machines. Keeping the scratch path
-        # identical lets them reuse the same pinned Git repositories.
-        run: python3 scripts/ci_build.py --executables "$COMMAND" --scratch-path .build
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-v1-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: cargo-v1-
+      - name: Build trail and traild
+        run: scripts/build-rust.sh debug
       - name: Verify the deployment target
-        env:
-          BIN: ${{ steps.build.outputs.bin }}
-        run: scripts/ci-deployment-target-gate.sh "$BIN/traild"
+        run: |
+          scripts/ci-deployment-target-gate.sh rust/target/debug/traild
+          scripts/ci-deployment-target-gate.sh rust/target/debug/trail
       - name: Check listener startup and shutdown
         env:
           TRAIL_HOME: ${{ runner.temp }}/trail-r1-${{ github.run_id }}-${{ github.run_attempt }}
-          BIN: ${{ steps.build.outputs.bin }}
-        run: scripts/ci-listener-smoke.sh "$BIN"
-      - name: Verify both lockfiles
-        run: git diff --exit-code -- Executables/Package.resolved Package.resolved
-      - name: Save SwiftPM build
-        if: needs.changes.outputs.pins == 'success' && steps.cache.outputs.key != ''
-        uses: ./.github/actions/swift-cache
-        with:
-          kind: executables
-          save-key: ${{ steps.cache.outputs.key }}
-          save-repositories: ${{ steps.cache.outputs.repositories }}
-          token: ${{ github.token }}
-      - name: Verify bundle selection and both test frameworks
-        if: ${{ fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').targets == 'all' }}
-        run: python3 scripts/test_ci_bundles.py
-      - name: Test CLI and MCP subprocesses
-        id: command
-        if: env.COMMAND == 'run'
+        run: scripts/ci-listener-smoke.sh rust/target/debug
+      - name: Lint
+        working-directory: rust
+        # --no-deps: the vendored idevice crate keeps its own warnings.
+        run: cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings
+      - name: Test
+        working-directory: rust
         env:
-          BIN: ${{ steps.build.outputs.bin }}
-          TARGETS: ${{ steps.build.outputs.targets }}
-        run: python3 scripts/ci_test_targets.py --bin-path "$BIN" --targets "$TARGETS"
+          TRAIL_HOME: ${{ runner.temp }}/trail-tests-${{ github.run_id }}-${{ github.run_attempt }}
+        run: cargo test --locked --workspace --no-fail-fast
 
   ci:
     name: CI
-    needs: [changes, graph, repository, catalogs, tools, guides, tests, executables]
+    needs: [changes, graph, repository, catalogs, tools, guides, tests, rust]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

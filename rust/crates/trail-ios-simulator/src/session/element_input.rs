@@ -1,0 +1,315 @@
+//! Acting on the element the Runtime grounded in the Perception snapshot.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use trail_base::{ContinuousRuntimeClock, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
+use trail_ios_input::{
+    IosAccessibilityFieldWriting, IosAccessibilitySurfaceReading, IosDirectedTyping, IosDirectedTypingDevice,
+    IosDirectedTypingTiming, IosSimulatorFieldIdentity, IosSimulatorInputPlan,
+};
+use trail_ios_shared::{IosAccessibilityCandidate, IosAccessibilityElementTargeting, IosFieldEditor, IosFocusMiss};
+use trail_ios_toolchain::LOG;
+use trail_logging::LogValue;
+use trail_runtime::{
+    ElementCoverage, ElementTarget, GroundedElement, InputResolution, InputResolutionMethod, NormalizedPoint,
+    PerceptionRole, PerformedTouch, PerformedTouchLog, PhysicalInputAction, PlatformActionResult,
+    PlatformElementInputAction, ScreenGeometry, ScreenReaderTouch, TapHitTest, TapHitVerdict,
+};
+
+use super::{IosSimulatorSessionConnection, now};
+
+/// A launch overlay can leave a button in the tree while no element receives the hit at its
+/// activation point. Drawn content may legitimately have no hit target.
+pub(super) fn missing_hit_coverage(grounding: &GroundedElement) -> ElementCoverage {
+    if grounding.signature.role == PerceptionRole::Button {
+        ElementCoverage::Unconfirmed
+    } else {
+        ElementCoverage::Clear
+    }
+}
+
+fn name_of(occupant: &IosAccessibilityCandidate) -> &str {
+    occupant
+        .label
+        .as_deref()
+        .or(occupant.identifier.as_deref())
+        .or(occupant.role.as_deref())
+        .unwrap_or("an unnamed element")
+}
+
+fn action_detail(action_id: &str) -> (&'static str, LogValue) {
+    ("actionId", LogValue::id(action_id))
+}
+
+impl IosSimulatorSessionConnection {
+    /// An element action on the element the Runtime grounded in the Perception snapshot: check that
+    /// nothing covers its activation point, then dispatch an ordinary touch there.
+    ///
+    /// A fill also checks the live accessibility object before and after the edit.
+    pub(super) async fn perform_element_action(
+        &self,
+        action: PlatformElementInputAction,
+        action_id: &str,
+        grounding: &GroundedElement,
+    ) -> TrailResult<PlatformActionResult> {
+        let reader = self.perception_reader()?;
+        let resolution_started = now();
+        let geometry = self.current_screen_geometry().await?;
+        let point = IosAccessibilityElementTargeting::normalized_activation_point(grounding, &geometry)
+            .ok_or_else(|| nowhere_to_tap(grounding, &geometry, action_id))?;
+        self.require_uncovered(grounding, point, reader.as_ref(), geometry, action_id).await?;
+        let resolution_nanoseconds = now() - resolution_started;
+
+        let mut resolution = InputResolution::new(InputResolutionMethod::LiveResolvedPoint);
+        resolution.target = Some(action.target().clone());
+        resolution.point = Some(point);
+        resolution.frame_in_screen_points =
+            IosAccessibilityElementTargeting::candidate(grounding).frame_in_screen_points;
+        resolution.geometry = Some(geometry);
+
+        let performed = match action {
+            PlatformElementInputAction::Tap { .. } => {
+                self.perform_step(PhysicalInputAction::Tap { point }, action_id).await?
+            }
+            PlatformElementInputAction::DoubleTap { .. } => {
+                self.perform_step(PhysicalInputAction::DoubleTap { point }, action_id).await?
+            }
+            PlatformElementInputAction::LongPress { duration, .. } => {
+                self.perform_step(PhysicalInputAction::LongPress { point, duration }, action_id).await?
+            }
+            PlatformElementInputAction::Type { application_id, target, text } => {
+                let field = Field { application_id, target, point, geometry, replacing: false };
+                self.type_into(field, &text, grounding, reader, action_id).await?
+            }
+            PlatformElementInputAction::Fill { application_id, target, text } => {
+                let field = Field { application_id, target, point, geometry, replacing: true };
+                self.type_into(field, &text, grounding, reader, action_id).await?
+            }
+        };
+        Ok(PlatformActionResult { resolution: Some(resolution), resolution_nanoseconds, ..performed })
+    }
+
+    async fn perform_step(&self, step: PhysicalInputAction, action_id: &str) -> TrailResult<PlatformActionResult> {
+        let started = now();
+        let mut touches = PerformedTouchLog::new(started);
+        let result = self.perform_physical_action(step, action_id).await?;
+        touches.add(result.touches, started);
+        Ok(PlatformActionResult {
+            resolution: None,
+            resolution_nanoseconds: 0,
+            dispatch_nanoseconds: result.dispatch_nanoseconds,
+            touches: touches.touches,
+        })
+    }
+
+    /// Typed by keys, like a person (a fill clears the field the same way first): the app sees
+    /// every edit.
+    async fn type_into(
+        &self,
+        field: Field,
+        text: &str,
+        grounding: &GroundedElement,
+        reader: Arc<dyn IosAccessibilitySurfaceReading>,
+        action_id: &str,
+    ) -> TrailResult<PlatformActionResult> {
+        // Refuse text the keyboard cannot type before touching the field.
+        IosSimulatorInputPlan::keyboard_plan(text)?;
+        let editor = IosFieldEditor::new(&field.target, grounding)?;
+        // Selecting a secure field's text by keys is not proven, so it is not cleared blind.
+        if field.replacing && editor.role == PerceptionRole::SecureTextField {
+            return Err(IosFieldEditor::unsupported());
+        }
+        let writer = reader.field_writer().ok_or_else(IosFieldEditor::unsupported)?;
+        let started = now();
+        let identity = writer.field_identity(self.udid(), field.geometry, field.point, &editor).await?;
+        let timing = IosDirectedTypingTiming::new(ContinuousRuntimeClock::shared());
+        let mut device = TypingDevice { session: self, writer, field: &field, editor: &editor, action_id };
+        let touches = IosDirectedTyping::perform(text, field.replacing, identity, &mut device, &timing).await?;
+        Ok(PlatformActionResult {
+            resolution: None,
+            resolution_nanoseconds: 0,
+            dispatch_nanoseconds: now() - started,
+            touches,
+        })
+    }
+
+    /// Gives a text field the keyboard: a tap, as a person does. With VoiceOver on a tap only moves
+    /// its cursor, so the person double-taps after it: the same here, on the same point (the
+    /// simulator activates only when the double tap lands on the element).
+    async fn focus_text_field(&self, point: NormalizedPoint, action_id: &str) -> TrailResult<PlatformActionResult> {
+        let started = now();
+        let mut log = PerformedTouchLog::new(started);
+        let tap = self.perform_physical_action(PhysicalInputAction::Tap { point }, action_id).await?;
+        log.add(tap.touches, started);
+        let mut dispatch_nanoseconds = tap.dispatch_nanoseconds;
+        if self.voice_over_is_on() {
+            // Apart from the tap, or VoiceOver reads the three as one triple tap.
+            tokio::time::sleep(Duration::from_nanos(ScreenReaderTouch::FOCUS_SETTLE_NANOSECONDS)).await;
+            let started = now();
+            let double = self.perform_physical_action(PhysicalInputAction::DoubleTap { point }, action_id).await?;
+            log.add(double.touches, started);
+            dispatch_nanoseconds += double.dispatch_nanoseconds;
+        }
+        Ok(PlatformActionResult {
+            resolution: None,
+            resolution_nanoseconds: 0,
+            dispatch_nanoseconds,
+            touches: log.touches,
+        })
+    }
+
+    /// The accessibility tree has no `isHittable`: a button under the tab bar reports a valid
+    /// activation point, and without this the tap lands on the tab bar while the caller is told it
+    /// succeeded. A hit-test that fails is a refusal, never a tap in the dark; a point where
+    /// nothing accessible answers does not refute the target (a drawn control), so that one goes
+    /// ahead and says so in the log.
+    async fn require_uncovered(
+        &self,
+        grounding: &GroundedElement,
+        point: NormalizedPoint,
+        reader: &dyn IosAccessibilitySurfaceReading,
+        geometry: ScreenGeometry,
+        action_id: &str,
+    ) -> TrailResult<()> {
+        let element_id = &grounding.element_id;
+        let occupant = reader.element_at_point(self.udid(), point, geometry).await.map_err(|error| {
+            TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "The element's activation point could not be hit-tested, so nothing was tapped. Ask again.",
+            )
+            .retryable(true)
+            .detail("actionId", action_id)
+            .detail("reason", "hit_test_failed")
+            .detail("cause", error.code.as_str())
+        })?;
+        let Some(occupant) = occupant else {
+            if missing_hit_coverage(grounding) == ElementCoverage::Unconfirmed {
+                return Err(TapHitTest::not_hittable_error(
+                    "hit_test_empty",
+                    "iOS could not confirm a touch target for this button. Wait for the button to become actionable.",
+                    element_id,
+                    Some(action_id),
+                    Vec::new(),
+                ));
+            }
+            LOG.debug(
+                "Hit-test found nothing accessible at the activation point; tapping anyway",
+                &[action_detail(action_id)],
+            );
+            return Ok(());
+        };
+        let signature = IosAccessibilityElementTargeting::signature(&occupant);
+        let (Some(signature), Some(touch)) = (signature, TapHitTest::touch_point(grounding)) else {
+            LOG.debug("Hit-test occupant or touch point not comparable; tapping anyway", &[action_detail(action_id)]);
+            return Ok(());
+        };
+        let cover = name_of(&occupant);
+        match TapHitTest::judge(grounding, &signature, cover, touch, None) {
+            TapHitVerdict::Clear => Ok(()),
+            TapHitVerdict::UnrelatedOccupant { frame } => {
+                LOG.debug(
+                    "Hit-test answered an element that does not hold the touch point; tapping anyway",
+                    &[
+                        action_detail(action_id),
+                        ("occupant", LogValue::private(cover)),
+                        ("frame", LogValue::private(format!("{frame:?}"))),
+                    ],
+                );
+                Ok(())
+            }
+            TapHitVerdict::Moved { current } => Err(TapHitTest::moved_error(
+                &grounding.signature.frame_in_screen_points,
+                &current,
+                element_id,
+                Some(action_id),
+            )),
+            TapHitVerdict::Covered { cause } => {
+                Err(TapHitTest::covered_error(&cause, element_id, Some(action_id), Vec::new()))
+            }
+        }
+    }
+
+    /// The element wait reads the element on Perception, which on iOS is the host accessibility
+    /// tree the tap acts on. The tree has no `isHittable`, so "is it covered" asks the same host
+    /// hit-test the tap asks before dispatching.
+    pub(super) async fn coverage_of(&self, grounding: &GroundedElement) -> TrailResult<Option<ElementCoverage>> {
+        self.require_available()?;
+        let Some(reader) = &self.accessibility_surface else { return Ok(None) };
+        let geometry = self.current_screen_geometry().await?;
+        let Some(point) = IosAccessibilityElementTargeting::normalized_activation_point(grounding, &geometry) else {
+            return Ok(None);
+        };
+        let Some(occupant) = reader.element_at_point(self.udid(), point, geometry).await? else {
+            return Ok(Some(missing_hit_coverage(grounding)));
+        };
+        let signature = IosAccessibilityElementTargeting::signature(&occupant);
+        let (Some(signature), Some(touch)) = (signature, TapHitTest::touch_point(grounding)) else {
+            LOG.debug("Coverage probe has no comparable signature or touch point; treating it as clear", &[]);
+            return Ok(Some(ElementCoverage::Clear));
+        };
+        // The same rule the tap applies: an answer that does not hold the point refutes nothing.
+        let verdict = TapHitTest::judge(grounding, &signature, name_of(&occupant), touch, None);
+        Ok(Some(TapHitTest::coverage(&verdict)))
+    }
+}
+
+/// The text field an element action types into.
+struct Field {
+    application_id: String,
+    target: ElementTarget,
+    point: NormalizedPoint,
+    geometry: ScreenGeometry,
+    replacing: bool,
+}
+
+/// This Session as directed typing drives it.
+struct TypingDevice<'a> {
+    session: &'a IosSimulatorSessionConnection,
+    writer: &'a dyn IosAccessibilityFieldWriting,
+    field: &'a Field,
+    editor: &'a IosFieldEditor,
+    action_id: &'a str,
+}
+
+#[async_trait]
+impl IosDirectedTypingDevice for TypingDevice<'_> {
+    async fn focused(&mut self) -> TrailResult<Result<IosSimulatorFieldIdentity, IosFocusMiss>> {
+        let (udid, field) = (self.session.udid(), self.field);
+        self.writer.focused_field_identity(udid, field.geometry, &field.application_id, self.editor).await
+    }
+
+    async fn focus(&mut self) -> TrailResult<Vec<PerformedTouch>> {
+        Ok(self.session.focus_text_field(self.field.point, self.action_id).await?.touches)
+    }
+
+    async fn send(&mut self, action: PhysicalInputAction) -> TrailResult<()> {
+        self.session.perform_physical_action(action, self.action_id).await.map(|_| ())
+    }
+}
+
+fn nowhere_to_tap(grounding: &GroundedElement, geometry: &ScreenGeometry, action_id: &str) -> TrailError {
+    let element_id = &grounding.element_id;
+    // The point UIKit would tap lies outside the screen (or the frame does not meet it): the
+    // element is partly or wholly off screen.
+    if let Some((x, y)) = IosAccessibilityElementTargeting::normalized_activation_position(grounding, geometry) {
+        return TapHitTest::not_hittable_error(
+            "offscreen",
+            format!(
+                "The element's activation point is off screen (x={x:.3}, y={y:.3}); scroll it into view and ask again."
+            ),
+            element_id,
+            Some(action_id),
+            vec![TrailErrorDetail::new("x", format!("{x:.3}")), TrailErrorDetail::new("y", format!("{y:.3}"))],
+        );
+    }
+    let empty = grounding.signature.frame_in_screen_points.is_empty();
+    TapHitTest::not_hittable_error(
+        if empty { "zero_size" } else { "no_activation_point" },
+        "The element exposes no activation point, so there is nowhere honest to tap.",
+        element_id,
+        Some(action_id),
+        Vec::new(),
+    )
+}

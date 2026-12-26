@@ -1,0 +1,46 @@
+[package]
+name = "trail-ios-stream"
+description = "An iOS Simulator's screen stream, screenshots, video and sound."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-android-stream.workspace = true
+trail-api.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-screen-recording.workspace = true
+trail-stream.workspace = true
+trail-videotoolbox.workspace = true
+async-trait.workspace = true
+bytes = "1"
+png = "0.17"
+sha2.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+libc = "0.2"
+objc2 = "0.6"
+objc2-core-audio = "0.3"
+objc2-core-audio-types = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = { version = "0.3", features = ["objc2-io-surface"] }
+objc2-foundation = "0.3"
+objc2-io-surface = "0.3"
+objc2-video-toolbox = "0.3"
+
+[dev-dependencies]
+trail-test-features.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

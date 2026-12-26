@@ -2,9 +2,8 @@
 # Fails when a Mach-O binary does not declare the running minimum Trail promises.
 #
 # Trail is built with Xcode 27 and the macOS 27 SDK but runs on macOS 26.3 and up.
-# That promise lives in exactly two places —
-# Package.swift and Apps/TrailDesktop/project.yml — and nothing but the shipped
-# LC_BUILD_VERSION proves either one survived the last edit.
+# That promise lives in Package.swift, Apps/TrailDesktop/project.yml and rust/.cargo/config.toml,
+# and nothing but the shipped LC_BUILD_VERSION proves each one survived the last edit.
 set -euo pipefail
 
 EXPECTED_MINIMUM="26.3"

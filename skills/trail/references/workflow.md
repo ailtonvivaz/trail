@@ -2,13 +2,14 @@
 
 Use the ID from `list_devices` for a script. A short reference, exact name or platform must resolve unambiguously.
 Set `TRAIL_DEVICE` to the canonical ID. The daemon remembers the resolved device per client and default selector until it restarts. A launcher can pass a distinct `TRAIL_SESSION_ID` per task across CLI processes. Each MCP server has its own identity. An explicit `--device` or `deviceId` applies to one call.
+A call that names no device goes to the only one in use: a running simulator or emulator, or a physical device after `trail devices use <device>` or `use_device`. Trail never picks an idle phone. Name it.
 `start_device` changes device state. Check `get_device_control` on a conflict. Let the other controller finish unless the user explicitly approves interrupting it.
 
 ## Check the app before each transition
 
 `list_apps` identifies installed apps. `select_app` chooses without opening. Launch and activate select on success for this client and device. A selection does not prove focus. After a daemon restart, select the app again.
 Use `get_app` with operation `context`. Launch only if required. Relaunch interrupts the process and preserves app data.
-These examples assume one started device and a test app with a Details button.
+These examples assume one device in use and a test app with a Details button.
 
 ```sh
 trail devices list

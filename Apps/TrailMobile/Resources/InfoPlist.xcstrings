@@ -1,0 +1,52 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail Mobile uses the camera to scan the pairing code in Trail Desktop."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Trail Mobile usa a câmera para escanear o código de emparelhamento no Trail Desktop."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail Mobile使用相机扫描Trail Desktop中的配对码。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail Mobile connects to Trail Desktop on your local network to mirror and control devices on your computer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Trail Mobile se conecta ao Trail Desktop pela rede local para espelhar e controlar os dispositivos do seu computador."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail Mobile通过本地网络连接到Trail Desktop，以镜像和控制电脑上的设备。"
+          }
+        }
+      }
+    }
+  }
+}

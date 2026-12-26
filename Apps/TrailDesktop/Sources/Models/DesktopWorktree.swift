@@ -46,13 +46,13 @@ enum DesktopWorktree {
     }
 
     /// The worktree of the Trail whose daemon runs `executable`: the app bundle around it (its
-    /// Info.plist), else a SwiftPM build inside a worktree (`<worktree>/Executables/.build/…`). Nil for a
+    /// Info.plist), else a cargo build inside a worktree (`<worktree>/rust/target/…`). Nil for a
     /// release install or a path that says neither.
     static func name(ofExecutable executable: String) -> String? {
         if let app = appBundlePath(containing: executable), let bundle = Bundle(path: app) {
             return name(in: bundle)
         }
-        return swiftPMWorktree(ofExecutable: executable)
+        return cargoWorktree(ofExecutable: executable)
     }
 
     static func appBundlePath(containing executable: String) -> String? {
@@ -60,13 +60,12 @@ enum DesktopWorktree {
         return String(executable[..<range.lowerBound]) + ".app"
     }
 
-    static func swiftPMWorktree(ofExecutable executable: String) -> String? {
+    static func cargoWorktree(ofExecutable executable: String) -> String? {
         let components = URL(fileURLWithPath: executable).pathComponents
-        guard let build = components.firstIndex(of: ".build"), build >= 2,
-            components[build - 1] == "Executables"
+        guard let target = components.lastIndex(of: "target"), target >= 2, components[target - 1] == "rust"
         else {
             return nil
         }
-        return components[build - 2]
+        return components[target - 2]
     }
 }

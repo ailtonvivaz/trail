@@ -12,35 +12,12 @@ struct TrailLoggingBoundaryTests {
     /// Where each area's loggers may be declared. A module logs under its own area, so a
     /// category always says which layer wrote the line.
     private static let areaOwners: [(directory: String, areas: Set<String>)] = [
-        ("Sources/Core/TrailRuntime", ["runtime"]),
-        ("Sources/Server/TrailDaemon", ["daemon"]),
-        ("Sources/Platforms/iOS/TrailIOSSimulator", ["ios"]),
-        ("Sources/Platforms/iOS/TrailIOSSimulatorTools", ["ios"]),
-        ("Sources/Platforms/iOS/TrailIOSDevice", ["ios"]),
-        ("Sources/Platforms/iOS/TrailIOSDeviceFrame", ["ios"]),
-        ("Sources/Platforms/iOS/TrailIOSDeviceIDevice", ["ios"]),
-        ("Sources/Platforms/iOS/TrailIOSDeviceTools", ["ios"]),
-        ("Sources/Platforms/iOS/TrailIOSShared", ["ios"]),
-        ("Sources/Platforms/Android/TrailAndroidEmulator", ["android"]),
-        ("Sources/Platforms/Android/TrailAndroidEmulatorControl", ["android"]),
-        ("Sources/Platforms/Android/TrailAndroidEmulatorTools", ["android"]),
-        ("Sources/Platforms/Android/TrailAndroidToolsShared", ["android"]),
-        ("Sources/Platforms/Android/TrailAndroidShared", ["android"]),
-        ("Sources/Platforms/Android/TrailAndroidDevice", ["android"]),
-        ("Sources/Platforms/Android/TrailAndroidDeviceTools", ["android"]),
-        ("Sources/Core/TrailTools", ["tools"]),
-        ("Sources/Server/TrailLocationMapKit", ["tools"]),
-        ("Sources/Core/TrailWorkspace", ["workspace"]),
         ("Sources/Media/TrailMedia", ["media"]),
-        ("Sources/Media/TrailMicrophoneAudio", ["media"]),
-        ("Sources/Media/TrailScreenRecording", ["media"]),
         ("Sources/Client/TrailMirror", ["media"]),
         ("Sources/Client/TrailAppUI", ["app"]),
-        ("Sources/Media/TrailH264Encoding", ["media"]),
         ("Sources/Core/TrailInstallation", ["install"]),
         ("Sources/Client/TrailClient", ["client", "diagnostics"]),
-        ("Sources/Client/TrailCommandLine", ["cli"]),
-        ("Sources/Client/TrailMCP", ["mcp"]),
+        ("Sources/Client/TrailAgentSetup", ["mcp"]),
         ("Apps/TrailDesktop/Sources", ["desktop"]),
         ("Apps/TrailMobile/Sources", ["app"]),
     ]
@@ -51,7 +28,7 @@ struct TrailLoggingBoundaryTests {
     @Test("no platform or swift-log logger is declared outside the front end")
     func noOtherLogger() throws {
         // `Logging.Logger(label:)`, written with its module, is a logger handed to a third-party
-        // library (Hummingbird, the MCP SDK); the bridge brings its lines in as `vendor.*`.
+        // library; the bridge brings its lines in as `vendor.*`.
         let foreignLogger = try Regex(#"(^|[^\w.])Logger\(\s*(subsystem|label)\s*:"#)
         let standardErrorDebug = "[trail]" + "[debug]"
         var violations: [String] = []
@@ -132,8 +109,8 @@ struct TrailLoggingBoundaryTests {
     /// Every type that may be written in a release log as Trail's own. A new conformance must be
     /// a deliberate edit here: it is the one place a reviewer sees the privacy boundary move.
     private static let safeTypes = [
-        "Array", "Bool", "CGFloat", "Date", "DeviceID", "Double", "Duration", "Float", "Int", "Int16",
-        "Int32", "Int64", "Int8", "MirrorHiddenReason", "Optional", "Reason", "StaticString", "StopReason", "UInt", "UInt16", "UInt32", "UInt64",
+        "Array", "Bool", "CGFloat", "Date", "Double", "Duration", "Float", "Int", "Int16",
+        "Int32", "Int64", "Int8", "MirrorHiddenReason", "Optional", "StaticString", "StopReason", "UInt", "UInt16", "UInt32", "UInt64",
         "UInt8", "UUID",
     ]
 

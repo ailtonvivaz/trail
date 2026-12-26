@@ -1,6 +1,6 @@
 //! The running processes with the device's own "in front" flag (`foregroundRunning`), over the instruments
 //! `deviceinfo` channel (DVT service hub; it exists only with a developer disk image mounted, a device without one
-//! answers `unsupported`). Swift decides which process is the foreground application (system UI services also
+//! answers `unsupported`). The daemon decides which process is the foreground application (system UI services also
 //! report `foregroundRunning`); this file is mechanism.
 //!
 //! Answer: `{"ok":true,"processes":[{"pid":n,"name":s,"realAppName":s,"isApplication":bool,

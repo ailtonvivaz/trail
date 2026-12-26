@@ -278,6 +278,24 @@ class RunnerInputModelsTest {
   }
 
   @Test
+  fun `a password field is filled whole, never inserted into`() {
+    requireInsertableField(password = true, replaces = true)
+    requireInsertableField(password = false, replaces = false)
+    val error = assertThrows(RunnerCommandError::class.java) {
+      requireInsertableField(password = true, replaces = false)
+    }
+    assertEquals(RunnerCommandError.TARGET_NOT_ACTIONABLE, error.code)
+  }
+
+  @Test
+  fun `a web field's placeholder comes from the supplemental description when the hint is empty`() {
+    assertEquals("Payer name", fieldHint(hint = "", supplement = "Payer name"))
+    assertEquals("Payer name", fieldHint(hint = null, supplement = "Payer name"))
+    assertEquals("Email", fieldHint(hint = "Email", supplement = "Work address"))
+    assertEquals(null, fieldHint(hint = "", supplement = ""))
+  }
+
+  @Test
   fun `a label target matches the Android accessible name, falling back to visible text`() {
     // A permission dialog button: no content description, the label is its text.
     val dialogButton = node(identifier = null, label = null, text = "Only this time", role = "button")

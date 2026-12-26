@@ -1,0 +1,29 @@
+[package]
+name = "trail-videotoolbox"
+description = "Hardware H.264 encoding on a Mac."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-android-stream.workspace = true
+trail-base.workspace = true
+trail-logging.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+bytes = "1"
+tokio.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-video-toolbox = "0.3"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+trail-android-control.workspace = true
