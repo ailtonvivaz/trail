@@ -22,9 +22,13 @@ internal class RunnerMicrophoneRecordings {
 
   fun state(): RunnerMicrophoneState = current
 
+  /** A used, idle loopback can still contain samples from the last capture. Reopen it
+   * before selecting new audio. A recording in progress must keep its route. */
   @Synchronized
-  fun replaceAudio() {
+  fun reuseForReplacement(): Boolean {
+    if (!current.recording && current.recordings > 0) return false
     current = current.copy(recordings = if (current.recording) 1 else 0)
+    return true
   }
 
   @Synchronized
@@ -103,16 +107,14 @@ internal class RunnerMicrophone(
       Log.d(LOG_TAG, "Package uid unavailable", error)
       return RunnerMicrophoneResult(false, RunnerMicrophoneResult.REASON_APP_NOT_FOUND)
     }
+    if (session?.recordings?.reuseForReplacement() == false) clear()
     received = 0
     pcm = ByteArray(audioBytes)
     this.loop = loop
     this.live = live
     dropLive()
     generation += 1
-    session?.let {
-      it.recordings.replaceAudio()
-      return RunnerMicrophoneResult(active = true)
-    }
+    if (session != null) return RunnerMicrophoneResult(active = true)
     // A route change can make AudioTrack recreate its tagged output during any write.
     session = try {
       permissions.startRouting(::start)
