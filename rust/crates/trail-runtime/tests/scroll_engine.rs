@@ -108,6 +108,10 @@ struct ScrollingList {
     tab_bar: bool,
     /// Keys drawn over the lower part of the list; a finger that starts on one moves nothing.
     keyboard: bool,
+    /// The list keeps going after the finger leaves, further the faster it moved.
+    momentum: bool,
+    /// The list sits in a larger scroller already at its end (a screen whose title collapsed).
+    collapsed_title: bool,
     /// Rows straight under the application root, no list node (React Native on the iOS host).
     flat: bool,
     state: Mutex<ListState>,
@@ -123,6 +127,8 @@ impl ScrollingList {
             container_role: PerceptionRole::List,
             tab_bar: false,
             keyboard: false,
+            momentum: false,
+            collapsed_title: false,
             flat: false,
             state: Mutex::new(ListState { offset: 0.0, gestures: Vec::new(), idle_swipes: 0, reads: 0 }),
             probes: None,
@@ -146,6 +152,16 @@ impl ScrollingList {
 
     fn keyboard(mut self) -> Self {
         self.keyboard = true;
+        self
+    }
+
+    fn collapsed_title(mut self) -> Self {
+        self.collapsed_title = true;
+        self
+    }
+
+    fn momentum(mut self) -> Self {
+        self.momentum = true;
         self
     }
 
@@ -180,7 +196,18 @@ impl ScrollingList {
             vec![node(0, None, PerceptionRole::Application, "Application", rect(0.0, 0.0, 100.0, SCREEN_HEIGHT))];
         if !self.flat {
             let platform_role = if self.container_role == PerceptionRole::List { "RecyclerView" } else { "View" };
-            let mut list = node(1, Some(0), self.container_role, platform_role, rect(0.0, 0.0, 100.0, LIST_HEIGHT));
+            let mut top = 0.0;
+            if self.collapsed_title {
+                let frame = rect(0.0, 0.0, 100.0, LIST_HEIGHT);
+                let mut screen = node(1, Some(0), PerceptionRole::ScrollView, "ScrollView", frame);
+                screen.scrollable = Some(true);
+                screen.can_scroll_forward = Some(false);
+                screen.can_scroll_backward = Some(false);
+                nodes.push(screen);
+                top = 10.0;
+            }
+            let frame = rect(0.0, top, 100.0, LIST_HEIGHT - top);
+            let mut list = node(nodes.len(), Some(nodes.len() - 1), self.container_role, platform_role, frame);
             let reports = self.mode == Mode::Android && self.container_role == PerceptionRole::List;
             list.scrollable = reports.then_some(true);
             list.can_scroll_forward = reports.then_some(offset < self.max_offset());
@@ -192,7 +219,7 @@ impl ScrollingList {
             if self.mode == Mode::Android && (y + ROW_HEIGHT <= 0.0 || y >= LIST_HEIGHT) {
                 continue;
             }
-            let parent = if self.flat { 0 } else { 1 };
+            let parent = if self.flat { 0 } else { 1 + usize::from(self.collapsed_title) };
             let row_node =
                 node(nodes.len(), Some(parent), PerceptionRole::Button, "Button", rect(0.0, y, 100.0, ROW_HEIGHT));
             nodes.push(labelled(row_node, format!("Row {row}")));
@@ -229,7 +256,9 @@ impl ScrollSurface for ScrollingList {
         state.gestures.push(gesture);
         let on_a_key = self.keyboard && gesture.from.y * SCREEN_HEIGHT >= KEYBOARD_TOP;
         let delta = if on_a_key { 0.0 } else { (gesture.from.y - gesture.to.y) * SCREEN_HEIGHT };
-        let next = max_offset.min((state.offset + delta).max(0.0));
+        // As measured on a phone: doubling the duration cuts what the list runs on its own to a sixth.
+        let run_on = if self.momentum { 0.9 * (350.0 / gesture.duration.milliseconds as f64).powf(2.5) } else { 0.0 };
+        let next = max_offset.min((state.offset + delta * (1.0 + run_on)).max(0.0));
         if next == state.offset {
             state.idle_swipes += 1;
         }
@@ -404,6 +433,30 @@ async fn a_target_below_the_fold_auto_scrolls_down_inside_the_list_until_it_is_a
     let first = *list.gestures().first().unwrap();
     assert!(first.from.y > first.to.y);
     assert!(first.from.y < 1.0 && first.to.y > 0.0);
+}
+
+/// A list that keeps going after the finger must not carry a row past the screen between two pages.
+#[tokio::test]
+async fn a_list_with_momentum_skips_no_row_between_two_pages() {
+    for row in 10..20 {
+        let list = ScrollingList::new(40, Mode::Android).momentum();
+        let result = run(&list, &format!("Row {row}"), ScrollDirection::Down, 20).await.unwrap();
+        assert_eq!(result.element.map(|element| element.state), Some(ElementWaitState::Actionable), "Row {row}");
+    }
+}
+
+/// The screen's own scroller is at its end once its title collapsed; the list inside it is not.
+#[tokio::test]
+async fn a_list_inside_a_scroller_at_its_end_still_scrolls() {
+    let list = ScrollingList::new(40, Mode::Android).collapsed_title();
+    let result = run(&list, "Row 25", ScrollDirection::Auto, 10).await.unwrap();
+    assert_eq!(result.outcome.direction, ScrollDirection::Down);
+    assert_eq!(result.element.map(|element| element.state), Some(ElementWaitState::Actionable));
+
+    let list = ScrollingList::new(20, Mode::Android).collapsed_title();
+    let error = run(&list, "Row 99", ScrollDirection::Auto, 50).await.unwrap_err();
+    assert_eq!(detail(&error, "reason"), Some("end_of_list"));
+    assert_eq!(list.idle_swipes(), 0);
 }
 
 #[tokio::test]
