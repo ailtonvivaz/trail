@@ -35,6 +35,8 @@ pub struct Surface {
     /// The surface's way to release another agent's exclusive device control.
     pub release_device_control: &'static str,
     pub read_capture: &'static str,
+    /// The surface's way to download an Android device's art.
+    pub repair_frame: &'static str,
 }
 
 impl Surface {
@@ -56,6 +58,7 @@ impl Surface {
         search_places: "get_location (operation search)",
         release_device_control: "release_device_control (toolset device, with confirm: true)",
         read_capture: "get_capture",
+        repair_frame: "repair_device_frame (apply: true; toolset device, which set_toolsets turns on)",
     };
     pub const CLI: Self = Self {
         list_devices: "trail devices list",
@@ -75,6 +78,7 @@ impl Surface {
         search_places: "trail location search",
         release_device_control: "trail devices control release --confirm",
         read_capture: "trail capture show",
+        repair_frame: "trail devices frame repair --apply",
     };
 }
 
@@ -104,6 +108,7 @@ impl TrailClientErrorGuidance {
             search_places,
             release_device_control,
             read_capture,
+            repair_frame,
         } = *surface;
         // A batch refused before it ran: the message names the step, the tool and the argument, and is
         // written by the step decoder (never a value the caller sent).
@@ -317,6 +322,10 @@ impl TrailClientErrorGuidance {
                      Do not retry {call} on this device."
                 ))
             }
+            "model_unavailable" => Some(format!(
+                "This computer does not have the 3D model of this foldable. For an Android one, {repair_frame} downloads \
+                 its art and writes the emulator's configuration: ask the user first, then repeat {call}."
+            )),
             "ios_simulator_only" => Some(format!(
                 "Only iOS Simulators have this, and they run on a Mac. {capabilities} lists what a device supports. \
                  Do not retry {call} here."
