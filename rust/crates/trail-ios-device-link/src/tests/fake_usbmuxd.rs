@@ -1,9 +1,12 @@
-//! A usbmuxd stand-in on a unix socket in a temp directory: answers `ListDevices`, and for `Listen`
+//! A usbmuxd stand-in where the system's would be, a unix socket in a temp directory or a local port on Windows: answers `ListDevices`, and for `Listen`
 //! replies `Result`, replays what is attached and then pushes `attach`/`detach` as they happen.
 
 use std::io::{Read, Write};
 use std::net::Shutdown;
-use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+use std::net::{TcpListener as Listener, TcpStream as Stream};
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
 use std::sync::{Arc, Mutex};
 
 use crate::locked;
@@ -58,8 +61,8 @@ fn result(number: i64) -> plist::Dictionary {
 #[derive(Default)]
 struct State {
     devices: Vec<FakeMuxDevice>,
-    listeners: Vec<(u64, Arc<UnixStream>)>,
-    connections: Vec<(u64, Arc<UnixStream>)>,
+    listeners: Vec<(u64, Arc<Stream>)>,
+    connections: Vec<(u64, Arc<Stream>)>,
     next_connection: u64,
     stopped: bool,
 }
@@ -74,9 +77,15 @@ pub(super) struct FakeUsbMuxdServer {
 impl FakeUsbMuxdServer {
     /// A folder for a server's socket; under `/tmp` because a socket path is short.
     pub fn directory() -> Arc<tempfile::TempDir> {
-        Arc::new(tempfile::Builder::new().prefix("tm-").tempdir_in("/tmp").unwrap())
+        Arc::new(
+            tempfile::Builder::new()
+                .prefix("tm-")
+                .tempdir_in(if cfg!(unix) { "/tmp".into() } else { std::env::temp_dir() })
+                .unwrap(),
+        )
     }
 
+    #[cfg(unix)]
     pub fn path_in(directory: &tempfile::TempDir) -> String {
         directory.path().join("mux").to_str().unwrap().to_owned()
     }
@@ -86,8 +95,17 @@ impl FakeUsbMuxdServer {
     }
 
     pub fn start_in(directory: Arc<tempfile::TempDir>, devices: Vec<FakeMuxDevice>) -> Self {
-        let path = Self::path_in(&directory);
-        let listener = UnixListener::bind(&path).unwrap();
+        #[cfg(unix)]
+        let (path, listener) = {
+            let path = Self::path_in(&directory);
+            let listener = Listener::bind(&path).unwrap();
+            (path, listener)
+        };
+        #[cfg(windows)]
+        let (path, listener) = {
+            let listener = Listener::bind("127.0.0.1:0").unwrap();
+            (listener.local_addr().unwrap().to_string(), listener)
+        };
         let state = Arc::new(Mutex::new(State { devices, ..State::default() }));
         let shared = state.clone();
         std::thread::spawn(move || {
@@ -144,11 +162,11 @@ impl Drop for FakeUsbMuxdServer {
         locked(&self.state).stopped = true;
         self.drop_clients();
         // Wakes the accept loop so it sees the stop.
-        let _ = UnixStream::connect(&self.path);
+        let _ = Stream::connect(&self.path);
     }
 }
 
-fn serve(state: &Mutex<State>, id: u64, connection: &Arc<UnixStream>) {
+fn serve(state: &Mutex<State>, id: u64, connection: &Arc<Stream>) {
     while let Some(request) = read_request(connection) {
         match request.get("MessageType").and_then(plist::Value::as_string) {
             Some("ListDevices") => {
@@ -178,7 +196,7 @@ fn serve(state: &Mutex<State>, id: u64, connection: &Arc<UnixStream>) {
     state.connections.retain(|(other, _)| *other != id);
 }
 
-fn read_request(mut connection: &UnixStream) -> Option<plist::Dictionary> {
+fn read_request(mut connection: &Stream) -> Option<plist::Dictionary> {
     let mut header = [0; usbmuxd_wire::HEADER_LENGTH];
     connection.read_exact(&mut header).ok()?;
     let header = usbmuxd_wire::decode_header(&header).ok()?;
@@ -187,7 +205,7 @@ fn read_request(mut connection: &UnixStream) -> Option<plist::Dictionary> {
     usbmuxd_wire::decode_body(&body).ok()
 }
 
-fn send(message: plist::Dictionary, mut connection: &UnixStream) {
+fn send(message: plist::Dictionary, mut connection: &Stream) {
     let data = usbmuxd_wire::encode(message, 1).unwrap();
     // A client that left is noticed by its reader.
     let _ = connection.write_all(&data);

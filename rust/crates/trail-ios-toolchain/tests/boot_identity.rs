@@ -7,9 +7,9 @@ use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailErr
 use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
 use trail_ios_toolchain::native::parse_process_arguments;
 use trail_ios_toolchain::{
-    DarwinLaunchdSimProcessLocator, HostProcessIdentity, HostProcessIdentityProviding, IosSimulatorBootIdentityResolver,
-    IosSimulatorBootIdentityResolving, IosSimulatorLaunchdProcessLocating, bootstrap_arguments_belong,
-    compose_boot_identity, is_launchd_sim,
+    DarwinLaunchdSimProcessLocator, HostProcessIdentity, HostProcessIdentityProviding,
+    IosSimulatorBootIdentityResolver, IosSimulatorBootIdentityResolving, IosSimulatorLaunchdProcessLocating,
+    bootstrap_arguments_belong, compose_boot_identity, is_launchd_sim,
 };
 
 struct StubProcessLocator(HashMap<String, Vec<i32>>);
@@ -90,11 +90,8 @@ fn pid_reuse_cannot_preserve_the_same_boot_identity() {
 
 #[test]
 fn a_missing_ambiguous_or_vanished_launchd_sim_fails_closed() {
-    let cases: [(&[i32], &str); 3] = [
-        (&[], "launchd_sim_not_found"),
-        (&[100, 101], "launchd_sim_ambiguous"),
-        (&[999], "process_not_found"),
-    ];
+    let cases: [(&[i32], &str); 3] =
+        [(&[], "launchd_sim_not_found"), (&[100, 101], "launchd_sim_ambiguous"), (&[999], "process_not_found")];
     for (found, cause) in cases {
         let resolver = resolver(pids(found), vec![process(100, 1, 1), process(101, 2, 2)]);
         let error = resolver.resolve_boot_identity(&device(DeviceObservedState::Started)).unwrap_err();

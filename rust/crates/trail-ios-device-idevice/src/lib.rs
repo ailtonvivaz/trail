@@ -2,7 +2,7 @@
 //! the services behind it. The library moves bytes and reports facts; the decisions live above the traits this
 //! crate implements.
 
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 mod channel;
 mod direct_network;

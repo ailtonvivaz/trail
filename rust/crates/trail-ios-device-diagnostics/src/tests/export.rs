@@ -55,7 +55,10 @@ async fn the_export_writes_the_archive_directory_from_the_devices_archive() {
     let runs = executor.runs.lock().unwrap();
     let expected =
         ["-xf".to_owned(), tar.to_string_lossy().into_owned(), "-C".to_owned(), archive.to_string_lossy().into_owned()];
-    assert_eq!(runs[0], SimulatorCommand::new("/usr/bin/tar", expected).output_limit_bytes(64 * 1_024));
+    assert_eq!(
+        runs[0],
+        SimulatorCommand::new(trail_ios_toolchain::tar_program(), expected).output_limit_bytes(64 * 1_024)
+    );
 }
 
 #[test]
@@ -74,6 +77,7 @@ fn an_export_never_replaces_an_earlier_one() {
 #[test]
 fn the_request_refuses_a_relative_destination_and_a_lookback_below_a_second() {
     assert!(LogArchiveExportRequest::new(None, "relative/dir").is_err());
-    assert!(LogArchiveExportRequest::new(Some(0), "/tmp").is_err());
-    assert!(LogArchiveExportRequest::new(Some(5), "/tmp").is_ok());
+    let absolute = std::env::temp_dir().to_string_lossy().into_owned();
+    assert!(LogArchiveExportRequest::new(Some(0), &absolute).is_err());
+    assert!(LogArchiveExportRequest::new(Some(5), &absolute).is_ok());
 }

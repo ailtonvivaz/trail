@@ -2,7 +2,10 @@
 
 use std::io::{Read, Write};
 use std::net::Shutdown;
-use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+use std::net::{TcpListener as Listener, TcpStream as Stream};
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -30,8 +33,8 @@ pub(super) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 struct MuxState {
     devices: Vec<(i64, String)>,
-    listeners: Vec<(u64, Arc<UnixStream>)>,
-    connections: Vec<Arc<UnixStream>>,
+    listeners: Vec<(u64, Arc<Stream>)>,
+    connections: Vec<Arc<Stream>>,
     next_connection: u64,
     stopped: bool,
 }
@@ -39,6 +42,7 @@ struct MuxState {
 /// Answers `ListDevices`; for `Listen` replies, replays what is attached and pushes later events.
 pub(super) struct FakeUsbMuxd {
     /// Under `/tmp`: a socket path is short.
+    #[cfg(unix)]
     _directory: tempfile::TempDir,
     pub path: String,
     state: Arc<Mutex<MuxState>>,
@@ -70,7 +74,7 @@ fn result(number: i64) -> plist::Dictionary {
 }
 
 /// The usbmuxd framing: length, version 1, plist message 8 and the tag, little endian.
-fn send(message: plist::Dictionary, mut connection: &UnixStream) {
+fn send(message: plist::Dictionary, mut connection: &Stream) {
     let mut body = Vec::new();
     plist::to_writer_xml(&mut body, &plist::Value::Dictionary(message)).unwrap();
     let mut data = Vec::new();
@@ -82,7 +86,7 @@ fn send(message: plist::Dictionary, mut connection: &UnixStream) {
     let _ = connection.write_all(&data);
 }
 
-fn read_request(mut connection: &UnixStream) -> Option<plist::Dictionary> {
+fn read_request(mut connection: &Stream) -> Option<plist::Dictionary> {
     let mut header = [0; 16];
     connection.read_exact(&mut header).ok()?;
     let length = u32::from_le_bytes([header[0], header[1], header[2], header[3]]) as usize;
@@ -91,7 +95,7 @@ fn read_request(mut connection: &UnixStream) -> Option<plist::Dictionary> {
     plist::from_bytes(&body).ok()
 }
 
-fn serve(state: &Mutex<MuxState>, id: u64, connection: &Arc<UnixStream>) {
+fn serve(state: &Mutex<MuxState>, id: u64, connection: &Arc<Stream>) {
     while let Some(request) = read_request(connection) {
         match request.get("MessageType").and_then(plist::Value::as_string) {
             Some("ListDevices") => {
@@ -121,9 +125,19 @@ fn serve(state: &Mutex<MuxState>, id: u64, connection: &Arc<UnixStream>) {
 
 impl FakeUsbMuxd {
     pub fn new(devices: &[(i64, &str)]) -> Self {
+        #[cfg(unix)]
         let directory = tempfile::Builder::new().prefix("tm-").tempdir_in("/tmp").unwrap();
-        let path = directory.path().join("mux").to_str().unwrap().to_owned();
-        let listener = UnixListener::bind(&path).unwrap();
+        #[cfg(unix)]
+        let (path, listener) = {
+            let path = directory.path().join("mux").to_str().unwrap().to_owned();
+            let listener = Listener::bind(&path).unwrap();
+            (path, listener)
+        };
+        #[cfg(windows)]
+        let (path, listener) = {
+            let listener = Listener::bind("127.0.0.1:0").unwrap();
+            (listener.local_addr().unwrap().to_string(), listener)
+        };
         let devices = devices.iter().map(|(id, udid)| (*id, (*udid).to_owned())).collect();
         let state = Arc::new(Mutex::new(MuxState { devices, ..MuxState::default() }));
         let shared = state.clone();
@@ -144,7 +158,12 @@ impl FakeUsbMuxd {
                 std::thread::spawn(move || serve(&shared, id, &connection));
             }
         });
-        Self { _directory: directory, path, state }
+        Self {
+            #[cfg(unix)]
+            _directory: directory,
+            path,
+            state,
+        }
     }
 
     pub fn listener_count(&self) -> usize {
@@ -196,7 +215,7 @@ impl Drop for FakeUsbMuxd {
             let _ = connection.shutdown(Shutdown::Both);
         }
         // Wakes the accept loop so it sees the stop.
-        let _ = UnixStream::connect(&self.path);
+        let _ = Stream::connect(&self.path);
     }
 }
 

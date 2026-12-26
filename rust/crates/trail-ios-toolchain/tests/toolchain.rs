@@ -93,10 +93,8 @@ fn resolver(
         .flat_map(|xcode| xcode.simulator_kit_path().into_iter().chain([xcode.xcodebuild_path()]))
         .map(PathBuf::from)
         .collect();
-    let versions: HashMap<PathBuf, FakeXcode> = installed
-        .iter()
-        .map(|xcode| (PathBuf::from(format!("{}/version.plist", xcode.contents())), *xcode))
-        .collect();
+    let versions: HashMap<PathBuf, FakeXcode> =
+        installed.iter().map(|xcode| (PathBuf::from(format!("{}/version.plist", xcode.contents())), *xcode)).collect();
     IosSimulatorToolchainResolver {
         environment: environment.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect(),
         select_developer_directory: Arc::new(move || match &selected {
@@ -164,14 +162,10 @@ fn with_only_xcode_26_installed_it_is_used() {
 
 #[test]
 fn developer_dir_wins_over_xcode_select_and_accepts_the_bundle_path() {
-    let toolchain = resolver(
-        &[("DEVELOPER_DIR", XCODE_26.bundle)],
-        Some(XCODE_27.developer()),
-        &[XCODE_26, XCODE_27],
-        MAC_OS_27,
-    )
-    .resolve()
-    .unwrap();
+    let toolchain =
+        resolver(&[("DEVELOPER_DIR", XCODE_26.bundle)], Some(XCODE_27.developer()), &[XCODE_26, XCODE_27], MAC_OS_27)
+            .resolve()
+            .unwrap();
     assert_eq!(toolchain.developer_directory, PathBuf::from(XCODE_26.developer()));
     assert_eq!(toolchain.xcode_version, "26.2");
     assert_eq!(toolchain.selection, IosSimulatorToolchainSelection::DeveloperDir);
@@ -180,13 +174,9 @@ fn developer_dir_wins_over_xcode_select_and_accepts_the_bundle_path() {
 #[test]
 fn a_developer_dir_below_the_minimum_fails_typed_naming_the_directory() {
     let developer = XCODE_26_1.developer();
-    let result = resolver(
-        &[("DEVELOPER_DIR", &developer)],
-        Some(XCODE_27.developer()),
-        &[XCODE_26_1, XCODE_27],
-        MAC_OS_27,
-    )
-    .resolve();
+    let result =
+        resolver(&[("DEVELOPER_DIR", &developer)], Some(XCODE_27.developer()), &[XCODE_26_1, XCODE_27], MAC_OS_27)
+            .resolve();
     assert_eq!(result, Err(too_old(XCODE_26_1, "26.1")));
 
     let error = too_old(XCODE_26_1, "26.1").trail_error(TrailErrorCode::CapabilityUnavailable);
@@ -404,9 +394,8 @@ fn active_26() -> IosSimulatorToolchain {
 
 #[test]
 fn a_selected_xcode_behind_the_simulator_is_swapped_for_the_one_that_matches() {
-    let matched = matching_resolver(MATCHED_26, Some("27.2"), SIGNED, INSTALLED)
-        .matched_to_simulator(&active_26())
-        .unwrap();
+    let matched =
+        matching_resolver(MATCHED_26, Some("27.2"), SIGNED, INSTALLED).matched_to_simulator(&active_26()).unwrap();
     assert_eq!(matched.developer_directory, PathBuf::from(format!("{MATCHED_27}/Contents/Developer")));
     assert_eq!(matched.selection, IosSimulatorToolchainSelection::MatchedSimulator);
 }

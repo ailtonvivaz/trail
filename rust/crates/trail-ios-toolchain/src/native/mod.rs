@@ -24,6 +24,7 @@ pub use object::*;
 pub use processes::*;
 
 /// Sends `signal` to one process.
+#[cfg(unix)]
 pub(crate) fn send_signal(pid: u32, signal: libc::c_int) -> std::io::Result<()> {
     let pid = libc::pid_t::try_from(pid).map_err(std::io::Error::other)?;
     // SAFETY: `kill` takes two integers and touches no memory of this process.

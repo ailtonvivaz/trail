@@ -6,7 +6,7 @@
 //! offers the services it implements (`dyn IosDeviceServices`, `dyn IosDeviceLogServices`, the state
 //! services, `dyn IosDeviceRemoteAxOpening`), and the services offer `dyn IosCoreDeviceInvoking`.
 
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 mod activity_signal;
 mod app_details;

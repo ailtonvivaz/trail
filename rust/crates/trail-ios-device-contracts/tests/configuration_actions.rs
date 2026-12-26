@@ -1,4 +1,4 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 mod support;
 
@@ -43,10 +43,7 @@ async fn getters_read_the_enabled_flag_of_the_configuration_action() {
         ["com.apple.coredevice.action.getdeviceincreasecontrast", "com.apple.coredevice.action.getvoiceover"]
     );
     assert!(
-        state
-            .calls
-            .iter()
-            .all(|call| call.service == IosDeviceServiceName::CONFIGURATION && call.feature.is_none())
+        state.calls.iter().all(|call| call.service == IosDeviceServiceName::CONFIGURATION && call.feature.is_none())
     );
 }
 
@@ -76,8 +73,5 @@ async fn an_answer_in_the_wrong_shape_is_a_failure_not_a_default() {
 async fn the_failure_of_the_device_maps_through_unchanged() {
     let (fake, services) = fake();
     fake.0.lock().unwrap().failure = Some(IosDeviceServiceFailure::Refused("no".into()));
-    assert_eq!(
-        Actions::increase_contrast(&services).await,
-        Err(IosDeviceServiceFailure::Refused("no".into()))
-    );
+    assert_eq!(Actions::increase_contrast(&services).await, Err(IosDeviceServiceFailure::Refused("no".into())));
 }

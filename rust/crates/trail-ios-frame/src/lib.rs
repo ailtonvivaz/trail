@@ -6,7 +6,7 @@
 //! workers, and the rasterization on one queue of its own.
 //!
 //! The artwork comes with Xcode, so off the Mac only the contract is here and no device has a shell.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 #[cfg(target_os = "macos")]
 mod button_placement;

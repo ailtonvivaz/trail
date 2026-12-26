@@ -30,6 +30,9 @@ syom = "0.10.3"
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", default-features = false, features = ["time"] }
 
+[target.'cfg(windows)'.dependencies]
+trail-windows.workspace = true
+
 [target.'cfg(target_os = "macos")'.dependencies]
 trail-ios-toolchain.workspace = true
 block2 = "0.6"

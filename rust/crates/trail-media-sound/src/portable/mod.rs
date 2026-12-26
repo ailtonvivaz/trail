@@ -7,9 +7,9 @@ mod media_reader;
 mod pcm_converter;
 
 use std::fmt;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 use std::sync::LazyLock;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 use std::time::Instant;
 
 pub(crate) use audio_file::{AudioFile, AudioFileCloser, AudioFormat, AudioSample, CloseOutcome};
@@ -47,8 +47,14 @@ pub(crate) fn uptime_nanoseconds() -> u64 {
     u64::try_from(i128::from(now.tv_sec) * 1_000_000_000 + i128::from(now.tv_nsec)).unwrap_or(0)
 }
 
+/// The same clock, on Windows.
+#[cfg(windows)]
+pub(crate) fn uptime_nanoseconds() -> u64 {
+    trail_windows::uptime_nanoseconds()
+}
+
 /// The process's own monotonic clock: every stamp compared with it is taken from it.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub(crate) fn uptime_nanoseconds() -> u64 {
     static START: LazyLock<Instant> = LazyLock::new(Instant::now);
     // Not zero, so a stamp shortly before the first reading is not cut at the clock's beginning.
