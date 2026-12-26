@@ -21,12 +21,14 @@ A 20 × 20 grid, with one `<path>` per layer, bottom to top, using absolute `M`,
 | `data-color` | color in the multicolor symbol: `label`, `black`, `blue`, `green`, `red`, `orange`, `purple`, `gray` |
 | `data-disc` | on `<svg>`: a device that lists show on a disc, with separate colors for its outline and its screen |
 | `data-system` | on `<svg>`: the SF Symbol for the same idea. Apple platforms and Android use the system's own icon, and only the web gets this drawing |
+| `data-draw` | on `<svg>`: `false` leaves out the drawing guides, so a replace shrinks the icon and grows the next one, as Apple's window icons do |
 | `data-base` | on `<svg>`: the icon this one is a state of (`microphone` for `microphone-off`). What both share stays still when one replaces the other |
 | `data-part` | `slash`, `badge` or `enclosure`: the layer the system animates on its own when an icon is replaced |
 | `data-shape` | with `enclosure`: the name of its shape. Two icons with the same one keep it still |
 | `data-value` | from 0 to 1, the signal or volume from which a variable symbol shows the layer |
 
 The colors written in `fill` and `stroke` only show the drawing in an editor. A regular line is 1.55 wide.
+The system draws layers in the order of the file.
 A drawing fills the grid: up to 18.35 tall or, when it is wide, 19.2 across, stroke included. A smaller one looks small
 beside its neighbors.
 

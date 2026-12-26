@@ -241,8 +241,14 @@ func stroke(_ path: Outline, width: CGFloat) -> (outline: Outline, guides: [Guid
         if subpath.closed, let top = segments.indices.min(by: { segments[$0].start.y < segments[$1].start.y - 1e-6 }) {
             segments = Array(segments[top...] + segments[..<top])  // a closed stroke is drawn from its top
         }
+        // The system twists a closed stroke that turns both ways or is very small while it draws it: such a stroke is
+        // drawn open, ending where it starts, and looks the same.
+        let turns = segments.indices.map { turn(segments[$0].tangents.1, segments[($0 + 1) % segments.count].tangents.0) }
+            + segments.map { turn($0.tangents.0, $0.tangents.1) }
+        let size = cgPath([subpath]).boundingBoxOfPath
+        let closed = subpath.closed && !(turns.contains { $0 > 0.05 } && turns.contains { $0 < -0.05 }) && max(size.width, size.height) > 6
         guard let first = segments.first, let last = segments.last else { continue }
-        let back = segments.reversed().map(\.reversed), closed = subpath.closed, count = segments.count
+        let back = segments.reversed().map(\.reversed), count = segments.count
         let left = side(segments, closed: closed), right = side(back, closed: closed)
         let index = CGFloat(outline.count)
         var leftTotal = left.out.reduce(0) { $0 + $1.length }, rightStart: CGFloat = 0, rightTotal = right.out.reduce(0) { $0 + $1.length }
@@ -340,6 +346,8 @@ struct Drawing {
     var base: String?
     /// The SF Symbol for the same idea. Apple platforms and Android use the system's own icon, so only the web gets this one.
     var system: String?
+    /// False for an icon the system shrinks and grows back when it replaces another, instead of drawing its strokes.
+    var draws: Bool
     var regular: [Layer]
     var thin: [Layer]?
     var black: [Layer]?
@@ -370,7 +378,7 @@ func read(_ url: URL) throws -> Drawing {
     guard let regular = group("regular") else { fail("\(file): no regular group") }
     return Drawing(name: url.deletingPathExtension().lastPathComponent, disc: root.attribute(forName: "data-disc")?.stringValue == "true",
                    base: root.attribute(forName: "data-base")?.stringValue, system: root.attribute(forName: "data-system")?.stringValue,
-                   regular: regular, thin: group("thin"), black: group("black"))
+                   draws: root.attribute(forName: "data-draw")?.stringValue != "false", regular: regular, thin: group("thin"), black: group("black"))
 }
 
 /// How a weight changes the drawing. `line` multiplies the strokes, `solid` the rounding of solid shapes and `dot`
@@ -496,8 +504,8 @@ func symbol(_ drawing: Drawing) -> String {
     var styles = "", signatures: Set<String> = []
     let layers = masters(1)[0].1, name = "trail.\(drawing.name)"
     for (i, part) in layers.enumerated() {
-        // Layers that belong together move together, the ones on top last. A cut or a screen goes with the stroke over it.
-        let group = layers.indices.filter { $0 > i && !layers[$0].joined && ![.cut, .screen].contains(layers[$0 - 1].role) }.count
+        // Layers that belong together move together, and are drawn in the order of the file. A cut or a screen goes with the stroke over it.
+        let group = layers.indices.filter { $0 > 0 && $0 <= i && !layers[$0].joined && ![.cut, .screen].contains(layers[$0 - 1].role) }.count
         let shared = "trail.\(drawing.base ?? drawing.name)"
         let tags = switch part.part {
         case "slash": "_slash \(name)"
@@ -520,7 +528,7 @@ func symbol(_ drawing: Drawing) -> String {
             var place = CGAffineTransform(translationX: x0 - box.minX * scale, y: band.center - 10 * scale).scaledBy(x: scale, y: scale)
             let paths = parts.enumerated().map { i, part in
                 let d = commands(cgPath(part.area).copy(using: &place)!, digits: 2)
-                let guides = part.guides.isEmpty ? "" : " data-clipstroke-keyframes=\"0 " + part.guides.map {
+                let guides = part.guides.isEmpty || !drawing.draws ? "" : " data-clipstroke-keyframes=\"0 " + part.guides.map {
                     "\($0.kind) \(number($0.progress, 5)) \(number($0.left, 5)) \(number($0.right, 5))"
                 }.joined(separator: " ") + "\""
                 return "<path class=\"monochrome-\(i) multicolor-\(i):\(multicolor(part.color)) hierarchical-\(i):\(level[part.level]!) SFSymbolsPreview007AFF\" d=\"\(d)\"\(guides)/>"
