@@ -33,8 +33,9 @@ product logic lives in the daemon (`rust/crates`), what the apps share in the pa
   component.
 - No new visual styles. No hardcoded colors, spacing or radii; use the semantic system colors and the values the
   components already use. No colored side borders as state accents.
-- **Icons**: navigation and signs every app shares (back, search, close, share, settings, power, sound, trash) are the
-  system's own symbols. What is Trail's (a device, its connection, who uses it, its controls and windows, a scenario)
+- **Icons**: navigation and signs every app shares (back, search, close, share, settings, power, trash) are the
+  system's own symbols. What is Trail's (a device, its connection, who uses it, its controls, sound and windows, an
+  inspector area, a scenario)
   uses the icons in `Design/Icons`, the same in every client. If one is missing, draw it there
   (`Design/Icons/README.md`) instead of borrowing the closest system symbol.
 - **A switch whose change waits on the daemon is pending until it lands**: `PendingToggle` (or `PendingSwitch` in a
