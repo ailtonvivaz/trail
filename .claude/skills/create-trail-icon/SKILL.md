@@ -44,7 +44,8 @@ Keep candidates in a folder outside the repo. For a new idea make two or three t
 - **On is color, not a filled shape.** Colors are semantic (`data-color`): `blue` the main surface or the
   active part, `gray` a neutral or inactive one, `green` success, `orange` attention, `red` recording, failure or what is lost,
   `purple` asleep, `label` everything else. A part never has the color of the surface under it: in multicolor it disappears.
-- **Every part is its own layer** with a level: 1 main, 2 supporting, 3 surface.
+- **Every part is its own layer** with a level: 1 main, 2 supporting, 3 surface. Not every stroke needs level 2: when Apple's symbol
+  has one tone in hierarchical, all strokes of ours are 1 and only the surface is 3.
 - **A part in front cuts what is behind** with a `cut` layer that has the same path as the part. No sliver of the part behind may
   show at a corner; check the drawing at 240 pt.
 - **Living things, tools and vehicles are where a drawing looks amateur.** Build them from smooth curves with a recognizable
