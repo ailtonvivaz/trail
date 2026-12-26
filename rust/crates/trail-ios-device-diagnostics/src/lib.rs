@@ -9,6 +9,7 @@ mod crashes;
 mod logs;
 mod performance;
 mod policy;
+mod private_files;
 mod provider;
 mod tool_call;
 

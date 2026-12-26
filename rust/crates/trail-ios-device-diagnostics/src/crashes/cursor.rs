@@ -3,9 +3,8 @@
 //! device keeps well over a thousand files). Also how the crash evidence is stored and paced.
 
 use std::collections::HashMap;
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
+use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -14,16 +13,11 @@ use trail_ios_device_contracts::IosDeviceUdid;
 use trail_logging::LogValue;
 
 use crate::IosDeviceToolsLog;
+use crate::private_files::{create_file, private_directory};
 
 pub trait IosDeviceCrashCursorStore: Send + Sync {
     fn cursor(&self, udid: &str) -> Option<String>;
     fn save(&self, cursor: &str, udid: &str);
-}
-
-/// Creates `directory` and its missing parents, owner-only.
-pub(crate) fn private_directory(directory: &Path) -> io::Result<()> {
-    DirBuilder::new().recursive(true).mode(0o700).create(directory)?;
-    fs::set_permissions(directory, Permissions::from_mode(0o700))
 }
 
 /// One small text file per device under `directory`. A failed read or write is logged and only costs
@@ -54,13 +48,8 @@ impl FileIosDeviceCrashCursorStore {
         private_directory(&self.directory)?;
         // Written beside and renamed over, so a reader never sees half a cursor.
         let partial = file.with_extension(format!("crash-cursor.{}", uuid::Uuid::new_v4()));
-        let written = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&partial)
+        let written = create_file(&partial)
             .and_then(|mut handle| handle.write_all(cursor.as_bytes()))
-            .and_then(|()| fs::set_permissions(&partial, Permissions::from_mode(0o600)))
             .and_then(|()| fs::rename(&partial, file));
         if written.is_err()
             && let Err(error) = fs::remove_file(&partial)
