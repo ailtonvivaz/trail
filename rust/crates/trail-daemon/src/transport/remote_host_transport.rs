@@ -2,12 +2,13 @@
 //! access is on. It serves the same operations and streams as the loopback listener, behind the
 //! remote policy (`RemoteRequestSecurityPolicy`): paired clients by their certificate.
 //!
-//! It listens on each local-network address of the Mac (`RemoteListenAddresses`), one server per
+//! It listens on each local-network address of the computer (`RemoteListenAddresses`), one server per
 //! address, never on every interface. On an address from a public range it only admits peers of that
 //! address's subnet. It follows the network: an address that appears gets a server, one that goes
 //! loses it. With no local network it stays on and waits.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
@@ -56,11 +57,11 @@ pub struct RemoteHostTransportOptions {
 }
 
 impl RemoteHostTransportOptions {
-    /// This Mac's name, addresses and network, with the listener's own limits.
+    /// The computer's name, addresses and network, with the listener's own limits.
     pub fn new(clock: SharedClock) -> Self {
         Self {
             maximum_web_socket_message_bytes: DaemonHostTransport::DEFAULT_MAXIMUM_WEB_SOCKET_MESSAGE_BYTES,
-            service_name: trail_host::computer_name().unwrap_or_else(|| "Mac".to_owned()),
+            service_name: trail_host::computer_name().unwrap_or_else(|| "Trail Desktop".to_owned()),
             limits: RemoteConnectionLimits::default(),
             clock,
             listen_addresses: Arc::new(RemoteListenAddresses::current),
@@ -94,6 +95,7 @@ struct Blueprint {
 
 /// The server of one address.
 struct AddressServer {
+    bound_ip: IpAddr,
     stop: watch::Sender<bool>,
     accepting: OwnedTask<()>,
     connections_closed: mpsc::Receiver<()>,
@@ -211,7 +213,7 @@ impl RemoteHostTransport {
         })
     }
 
-    /// Brings the servers in line with the addresses the Mac has now. Returns why each address that
+    /// Brings the servers in line with the addresses the computer has now. Returns why each address that
     /// should have a server does not (empty when all came up).
     pub async fn reconcile(&self) -> Vec<String> {
         {
@@ -317,6 +319,7 @@ impl RemoteHostTransport {
         let port = u16::try_from(blueprint.port)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
         let listener = TcpListener::bind((address.address.as_str(), port)).await?;
+        let bound_ip = listener.local_addr()?.ip();
         let (stop, stopping) = watch::channel(false);
         let (connections, connections_closed) = mpsc::channel::<()>(1);
         let shared = Arc::new(ServerShared {
@@ -337,15 +340,21 @@ impl RemoteHostTransport {
             remote: Some(blueprint.remote.clone()),
         });
         let accepting = accept(listener, shared, blueprint.tls.clone(), self.limiter.clone(), address.allowed_sources);
-        Ok(AddressServer { stop, accepting: OwnedTask::spawn(accepting), connections_closed })
+        Ok(AddressServer { bound_ip, stop, accepting: OwnedTask::spawn(accepting), connections_closed })
     }
 
     fn advertise(&self, state: &mut ListenerState, blueprint: &Blueprint) {
-        if !self.options.announces || state.announcement.is_some() {
+        if !self.options.announces {
+            return;
+        }
+        // A network change can replace an address without ever leaving the listener empty.
+        let addresses: Vec<_> = state.servers.values().map(|server| server.bound_ip).collect();
+        if state.announcement.as_ref().is_some_and(|current| current.addresses == addresses) {
             return;
         }
         let version = ProtocolVersion::CURRENT;
         let announcement = RemoteBonjourAnnouncement {
+            addresses,
             name: self.options.service_name.clone(),
             port: blueprint.port,
             daemon_id: blueprint.identity.daemon_id().to_owned(),

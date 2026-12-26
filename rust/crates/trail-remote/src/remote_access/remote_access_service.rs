@@ -117,12 +117,12 @@ pub struct RemoteAccessServiceOptions {
 }
 
 impl RemoteAccessServiceOptions {
-    /// The defaults: this Mac's name, the default port, the system's clocks and the local network
+    /// The defaults: the computer's name, the default port, the system's clocks and the local network
     /// asked for device names.
     pub fn new(directory: impl Into<PathBuf>, listener: Option<Arc<dyn RemoteListenerControlling>>) -> Self {
         Self {
             directory: directory.into(),
-            mac_name: trail_host::computer_name().unwrap_or_else(|| "Mac".to_owned()),
+            mac_name: trail_host::computer_name().unwrap_or_else(|| "Trail Desktop".to_owned()),
             port: RemoteAccessService::DEFAULT_PORT,
             listener,
             name_resolver: Arc::new(|origin, sent_name| {

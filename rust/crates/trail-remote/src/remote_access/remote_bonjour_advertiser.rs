@@ -1,22 +1,22 @@
 //! Announces the remote listener on the local network as `_trail._tcp`, so Trail Mobile finds this
-//! Mac without typing an address. Only while the listener is up: off means invisible.
+//! computer without typing an address. Only while the listener is up: off means invisible.
 //!
 //! macOS refuses multicast to Trail when it has no Local Network permission (the person denied it,
 //! or turned it off later in System Settings). That is `local_network_denied`; the announcement is
 //! tried again every `denied_retry_interval` until it registers (the permission was given back) or
 //! is withdrawn.
 //!
-//! The TXT record carries what the app needs to tell Macs apart and to check the QR it scans
-//! against the Mac it found, never a secret:
+//! The TXT record carries what the app needs to tell computers apart and to check the QR it scans
+//! against the computer it found, never a secret:
 //! - `id`: the daemon ID;
 //! - `fp`: the first 8 bytes of the CA fingerprint (16 hex characters);
 //! - `pv`: the daemon's protocol version;
-//! - `np`: `1` while this Mac accepts a nearby pairing request now (an approver is present and
+//! - `np`: `1` while this computer accepts a nearby pairing request (an approver is present and
 //!   nearby pairing is not paused), else `0`; the app hides "Pair" on `0`. A hint, not a gate: the
 //!   daemon decides again when the request arrives.
 
 use std::io::ErrorKind;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -25,11 +25,12 @@ use trail_base::{ContinuousRuntimeClock, OwnedTask, SharedClock};
 use trail_logging::{LogValue, Logger};
 
 use crate::support::multicast_dns;
-use crate::trail_remote_pairing::trail_remote_local_network::TrailRemoteLocalNetwork;
 
 /// What the listener announces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteBonjourAnnouncement {
+    /// Addresses with an active listener, in stable order.
+    pub addresses: Vec<IpAddr>,
     pub name: String,
     pub port: i64,
     pub daemon_id: String,
@@ -39,6 +40,11 @@ pub struct RemoteBonjourAnnouncement {
 }
 
 impl RemoteBonjourAnnouncement {
+    /// Interface names vary by platform and can be edited by the user.
+    fn announces_on(&self, interface: &if_addrs::Interface) -> bool {
+        self.addresses.contains(&interface.ip())
+    }
+
     /// The TXT record's keys and values, in a stable order.
     pub fn txt_entries(&self) -> Vec<(String, String)> {
         vec![
@@ -245,7 +251,10 @@ impl Registrar {
         let registered = ServiceDaemon::new().and_then(|responder| {
             // Only the interfaces the listener listens on: Wi-Fi and Ethernet, IPv4.
             responder.disable_interface(IfKind::All)?;
-            responder.enable_interface(IfKind::Predicate(IfPredicate::new(announces_on)))?;
+            let bound = announcement.clone();
+            responder.enable_interface(IfKind::Predicate(IfPredicate::new(move |interface| {
+                bound.announces_on(interface)
+            })))?;
             let info = service_info(announcement)?;
             let full_name = info.get_fullname().to_owned();
             responder.register(info)?;
@@ -333,19 +342,10 @@ fn service_info(announcement: &RemoteBonjourAnnouncement) -> mdns_sd::Result<Ser
         &format!("{}.local.", RemoteBonjourAdvertiser::SERVICE_TYPE),
         &announcement.name,
         &format!("trail-{prefix}.local."),
-        (),
+        announcement.addresses.as_slice(),
         port,
         properties.as_slice(),
     )
-    .map(ServiceInfo::enable_addr_auto)
-}
-
-/// Whether the announcement goes out of `interface`: an eligible IPv4 address of a Wi-Fi or
-/// Ethernet interface, as the listener listens on.
-fn announces_on(interface: &if_addrs::Interface) -> bool {
-    let if_addrs::IfAddr::V4(address) = &interface.addr else { return false };
-    TrailRemoteLocalNetwork::is_wifi_or_ethernet(&interface.name)
-        && TrailRemoteLocalNetwork::is_eligible(&address.ip.to_string())
 }
 
 /// Whether the system refuses this process multicast on the local network: a question sent to
@@ -358,5 +358,57 @@ fn local_network_refused() -> bool {
     match socket.send_to(&query, SocketAddr::from((Ipv4Addr::new(224, 0, 0, 251), 5353))) {
         Ok(_) => false,
         Err(error) => error.kind() == ErrorKind::HostUnreachable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use if_addrs::{IfAddr, IfOperStatus, Ifv4Addr, Interface};
+
+    use super::*;
+
+    fn interface(name: &str, ip: Ipv4Addr) -> Interface {
+        Interface {
+            name: name.to_owned(),
+            addr: IfAddr::V4(Ifv4Addr { ip, netmask: Ipv4Addr::new(255, 255, 255, 0), prefixlen: 24, broadcast: None }),
+            index: None,
+            oper_status: IfOperStatus::Up,
+            is_p2p: false,
+            #[cfg(windows)]
+            adapter_name: String::new(),
+        }
+    }
+
+    #[test]
+    fn bonjour_follows_bound_addresses_regardless_of_adapter_name() {
+        let first = Ipv4Addr::new(192, 0, 2, 10);
+        let next = Ipv4Addr::new(192, 0, 2, 11);
+        let mut announcement = RemoteBonjourAnnouncement {
+            addresses: vec![first.into()],
+            name: "Example".to_owned(),
+            port: 7411,
+            daemon_id: "example".to_owned(),
+            fingerprint: "0123456789abcdef0123".to_owned(),
+            protocol_version: "1.0".to_owned(),
+            nearby_pairing: true,
+        };
+        for name in ["Wi-Fi", "Ethernet", "Office", "wlan0", "enp3s0", "en0"] {
+            assert!(announcement.announces_on(&interface(name, first)), "{name}");
+            assert!(!announcement.announces_on(&interface(name, next)), "{name}");
+        }
+        let info = service_info(&announcement).unwrap();
+        assert_eq!(info.get_fullname(), "Example._trail._tcp.local.");
+        assert!(!info.is_addr_auto());
+        assert_eq!(info.get_addresses(), &[IpAddr::V4(first)].into());
+        assert_eq!(info.get_property_val_str("fp"), Some("0123456789abcdef"));
+        assert_eq!(info.get_property_val_str("np"), Some("1"));
+
+        announcement.addresses = vec![next.into()];
+        announcement.nearby_pairing = false;
+        assert!(!announcement.announces_on(&interface("Wi-Fi", first)));
+        assert!(announcement.announces_on(&interface("Ethernet", next)));
+        let updated = service_info(&announcement).unwrap();
+        assert_eq!(updated.get_addresses(), &[IpAddr::V4(next)].into());
+        assert_eq!(updated.get_property_val_str("np"), Some("0"));
     }
 }
