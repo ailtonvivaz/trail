@@ -23,9 +23,9 @@ use trail_device::{
 };
 use trail_runtime::{
     DevicePhysicalOrientation, DeviceSessionConnection, ElementGrounding, ElementTarget, ElementTargetSelectors,
-    InputConnection, InputKey, InteractivePointerContact, InteractivePointerEvent, InteractivePointerPhase,
-    NormalizedPoint, PerceptionOutputConnection, PerceptionRequest, PerceptionRole, PerformedTouch,
-    PhysicalInputAction, PlatformActionResult, PlatformElementInputAction, PlatformInputAction,
+    InputConnection, InputKey, InputKeyModifier, InteractivePointerContact, InteractivePointerEvent,
+    InteractivePointerPhase, NormalizedPoint, PerceptionOutputConnection, PerceptionRequest, PerceptionRole,
+    PerformedTouch, PhysicalInputAction, PlatformActionResult, PlatformElementInputAction, PlatformInputAction,
     PlatformInputActionRequest, PlatformPerceptionNode, PlatformPerceptionObservation, ScreenGeometry,
     ScreenOutputConnection, ScreenPixelSize, ScreenRect, SessionReadiness, SessionTeardownReport,
 };
@@ -465,6 +465,32 @@ async fn finite_input_goes_to_emulator() {
     fixture.connection.shutdown().await;
 }
 
+/// A key with a modifier is held between its two edges, inside the modifier's: an instant press is
+/// lost now and then when another shortcut comes right before it.
+#[tokio::test]
+async fn a_shortcut_holds_its_key_and_releases_everything() {
+    let fixture = LockedConnectionFixture::new();
+    let shortcut =
+        PhysicalInputAction::PressKey { key: InputKey::ArrowLeft, modifiers: HashSet::from([InputKeyModifier::Shift]) };
+    fixture
+        .connection
+        .perform_input(request("action-shortcut", PlatformInputAction::Physical(shortcut)))
+        .await
+        .unwrap();
+
+    let key = |edge: fn(String) -> AndroidEmulatorKey, name: &str| Event::Key(edge(name.to_owned()));
+    assert_eq!(
+        fixture.input.events(),
+        [
+            key(AndroidEmulatorKey::Down, "Shift"),
+            key(AndroidEmulatorKey::Down, "ArrowLeft"),
+            key(AndroidEmulatorKey::Up, "ArrowLeft"),
+            key(AndroidEmulatorKey::Up, "Shift"),
+        ]
+    );
+    fixture.connection.shutdown().await;
+}
+
 /// A touch injected by the Emulator reports the touch it made; a key reports none.
 #[tokio::test]
 async fn emulator_touch_is_reported() {
@@ -655,5 +681,5 @@ async fn talkback_shortcut_with_hardware_keyboard() {
     let fixture = LockedConnectionFixture::new();
     fixture.connection.send_talkback_shortcut(AndroidTalkBackShortcut::NEXT).await.unwrap();
     let shortcut = AndroidTalkBackShortcut::NEXT;
-    assert!(fixture.input.events().contains(&Event::Key(AndroidEmulatorKey::Press(shortcut.key.to_owned()))));
+    assert!(fixture.input.events().contains(&Event::Key(AndroidEmulatorKey::Down(shortcut.key.to_owned()))));
 }

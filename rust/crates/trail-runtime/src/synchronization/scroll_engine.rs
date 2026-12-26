@@ -131,6 +131,9 @@ impl ScrollEngine {
     /// rows between two pages were never seen; at 700 ms, 8%. The list also stops sooner, so the slower
     /// swipe costs about 0.2 s a page.
     pub const SWIPE_MILLISECONDS: u64 = 700;
+    /// Reads that may disagree with the one before them until the first swipe goes out anyway: a
+    /// screen that never rests (a ticking counter) still scrolls.
+    pub const MAXIMUM_ARRIVAL_READS: u32 = 5;
     /// Share of a scroller's visible height left out at its top and at its bottom by the second
     /// try of a swipe that moved nothing.
     pub const CENTRAL_BAND_TOP_INSET: f64 = 0.25;
@@ -148,7 +151,9 @@ impl ScrollEngine {
     ) -> TrailResult<ScrollResult> {
         let state = ScrollRunState::new(request.clone());
         let snapshot = read_fresh(surface, clock, deadline, &state).await?;
-        Run { request, deadline, clock, surface, state, snapshot, previous_frame: None }.run(application_id).await
+        Run { request, deadline, clock, surface, state, snapshot, previous_frame: None, arrival_reads: 0 }
+            .run(application_id)
+            .await
     }
 
     // MARK: - Pure rules
@@ -536,6 +541,11 @@ impl ScrollEngine {
         Some(ScrollGesture { from: start, to: end, duration })
     }
 
+    /// Whether two reads show the same screen.
+    fn same_screen(one: &PerceptionSnapshot, other: &PerceptionSnapshot) -> bool {
+        one.elements.len() == other.elements.len() && one.elements.iter().map(line).eq(other.elements.iter().map(line))
+    }
+
     /// What the container shows: each descendant's role, texts and frame. A swipe that leaves it
     /// unchanged moved nothing. A container the tree gives no children (some iOS AX lists) is read
     /// through what lies inside its frame instead.
@@ -804,6 +814,8 @@ struct Run<'a> {
     state: ScrollRunState,
     snapshot: Arc<PerceptionSnapshot>,
     previous_frame: Option<ScreenRect>,
+    /// Reads made before the first swipe to see whether the screen is still arriving.
+    arrival_reads: u32,
 }
 
 impl Run<'_> {
@@ -901,6 +913,28 @@ impl Run<'_> {
         self.state
             .resolved_container(snapshot)
             .is_some_and(|container| ScrollEngine::signature(container, snapshot) == before)
+    }
+
+    /// Whether the screen may still be on its way in, so the first swipe has to wait: reads it
+    /// again and compares. A scroll asked right after a tap can read the screen being left, or the
+    /// new one half drawn; swiping on that read carries the new screen past an element it was
+    /// already showing.
+    async fn is_arriving(&mut self) -> TrailResult<bool> {
+        if self.state.swipes > 0 || self.arrival_reads >= ScrollEngine::MAXIMUM_ARRIVAL_READS {
+            return Ok(false);
+        }
+        self.arrival_reads += 1;
+        let wake = self.deadline.min(self.clock.now().wrapping_add(ScrollEngine::STALE_READ_PAUSE_NANOSECONDS));
+        self.clock.sleep_until(wake).await;
+        let again = self.read_fresh().await?;
+        let changed = !ScrollEngine::same_screen(&self.snapshot, &again);
+        self.snapshot = again;
+        if changed {
+            LOG.debug("scroll_screen_arriving", &[("reads", LogValue::public(self.arrival_reads))]);
+        } else {
+            self.arrival_reads = ScrollEngine::MAXIMUM_ARRIVAL_READS;
+        }
+        Ok(true)
     }
 
     async fn run(mut self, application_id: &str) -> TrailResult<ScrollResult> {
@@ -1050,6 +1084,9 @@ impl Run<'_> {
                     // A system surface over the app (`systemOverlay`) scrolls like not found: the
                     // surface's own long content may be what the agent scrolls.
                     ElementWaitState::NotFound | ElementWaitState::SystemOverlay | ElementWaitState::Actionable => {}
+                }
+                if verdict.state == ElementWaitState::NotFound && self.is_arriving().await? {
+                    continue;
                 }
                 if let Selection::Found { position, .. } = ElementQueryResolver::select(&condition.query, &snapshot) {
                     target = Some(position);

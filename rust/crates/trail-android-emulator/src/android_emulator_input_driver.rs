@@ -110,6 +110,9 @@ impl AndroidEmulatorInputDriver {
     /// One swipe/drag step, close to a 60 Hz finger.
     pub const MOVE_STEP_NANOSECONDS: u64 = 16_000_000;
     pub const DOUBLE_TAP_GAP_NANOSECONDS: u64 = 100_000_000;
+    /// How long a shortcut keeps its key down: pressed and released at once, one of two
+    /// shortcuts in a row was lost about one time in eight (measured with Shift and an arrow).
+    pub const CHORD_HOLD_NANOSECONDS: u64 = 30_000_000;
 
     pub async fn perform(&self, action: PhysicalInputAction) -> TrailResult<()> {
         let driver = self.clone();
@@ -325,8 +328,8 @@ impl AndroidEmulatorInputDriver {
         self.clock.sleep_until(self.clock.now().saturating_add(nanoseconds)).await;
     }
 
-    /// A keyboard shortcut as the AVD's hardware keyboard sends it: each modifier down, the key
-    /// pressed, the modifiers up in reverse. TalkBack reads its shortcuts this way.
+    /// A keyboard shortcut as the AVD's hardware keyboard sends it: each modifier down, then the
+    /// key, held for a moment, and all of them up in reverse. TalkBack reads its shortcuts this way.
     pub async fn chord(&self, modifiers: Vec<String>, key: String) -> TrailResult<()> {
         let driver = self.clone();
         run_to_completion(async move { driver.chord_steps(&modifiers, &key).await }).await
@@ -334,27 +337,26 @@ impl AndroidEmulatorInputDriver {
 
     async fn chord_steps(&self, modifiers: &[String], key: &str) -> TrailResult<()> {
         let input = (self.input)()?;
-        let mut pressed: Vec<&String> = Vec::new();
-        let sent: TrailResult<()> = async {
-            for modifier in modifiers {
-                input.send_key(AndroidEmulatorKey::Down(modifier.clone())).await?;
-                pressed.push(modifier);
+        let mut pressed: Vec<&str> = Vec::new();
+        let mut sent = Ok(());
+        for name in modifiers.iter().map(String::as_str).chain([key]) {
+            sent = input.send_key(AndroidEmulatorKey::Down(name.to_owned())).await;
+            if sent.is_err() {
+                break;
             }
-            input.send_key(AndroidEmulatorKey::Press(key.to_owned())).await
+            pressed.push(name);
         }
-        .await;
-        if let Err(error) = sent {
-            for modifier in pressed.iter().rev() {
-                if let Err(release) = input.send_key(AndroidEmulatorKey::Up((*modifier).clone())).await {
-                    LOG.debug("android_emulator_modifier_release_failed", &[("error", LogValue::private(release))]);
-                }
+        if sent.is_ok() {
+            self.sleep(Self::CHORD_HOLD_NANOSECONDS).await;
+        }
+        // Whatever failed, no key stays down.
+        for name in pressed.into_iter().rev() {
+            if let Err(error) = input.send_key(AndroidEmulatorKey::Up(name.to_owned())).await {
+                LOG.debug("android_emulator_chord_release_failed", &[("error", LogValue::private(&error))]);
+                sent = sent.and(Err(error));
             }
-            return Err(error);
         }
-        for modifier in pressed.iter().rev() {
-            input.send_key(AndroidEmulatorKey::Up((*modifier).clone())).await?;
-        }
-        Ok(())
+        sent
     }
 
     /// Several fingers at once through `send_touch`, one touch per finger with its index as the
