@@ -2,9 +2,8 @@
 //! minute and hundreds of MB on a phone with days of log), and Trail unpacks it into a directory the
 //! caller names. It is the only place that asks the device for the archive; a backfill never does.
 
-use std::fs::{self, DirBuilder, Permissions};
+use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -17,6 +16,7 @@ use trail_ios_device_contracts::{IosDeviceLogsConnection, IosDeviceServiceFailur
 use trail_logging::LogValue;
 use trail_tools::ToolSessionContext;
 
+use crate::private_files::{create_directory, restrict};
 use crate::{IosDeviceDiagnosticsProvider, IosDeviceLogsErrors, IosDeviceToolCall, IosDeviceToolsLog};
 
 #[async_trait]
@@ -103,7 +103,7 @@ impl IosDeviceDiagnosticsProvider {
     pub fn create_private_directories(directory: &Path) -> io::Result<()> {
         let missing: Vec<&Path> = directory.ancestors().take_while(|path| !path.exists()).collect();
         for path in missing.into_iter().rev() {
-            DirBuilder::new().mode(0o700).create(path)?;
+            create_directory(path)?;
         }
         Ok(())
     }
@@ -112,7 +112,7 @@ impl IosDeviceDiagnosticsProvider {
     /// logs are private to the user that exported them, whatever the tar recorded). A symbolic link
     /// is left alone: changing its mode would follow it out of the archive.
     pub fn restrict_permissions(archive: &Path) -> io::Result<()> {
-        fs::set_permissions(archive, Permissions::from_mode(0o700))?;
+        restrict(archive, true)?;
         let mut folders = vec![archive.to_path_buf()];
         while let Some(folder) = folders.pop() {
             for entry in fs::read_dir(folder)? {
@@ -121,8 +121,7 @@ impl IosDeviceDiagnosticsProvider {
                 if kind.is_symlink() {
                     continue;
                 }
-                let mode = if kind.is_dir() { 0o700 } else { 0o600 };
-                fs::set_permissions(entry.path(), Permissions::from_mode(mode))?;
+                restrict(&entry.path(), kind.is_dir())?;
                 if kind.is_dir() {
                     folders.push(entry.path());
                 }

@@ -68,7 +68,9 @@ impl IosDeviceReadinessChecks {
     pub const USBMUXD_CODE: &'static str = "usbmuxd";
     #[cfg(target_os = "macos")]
     const USBMUXD_UNAVAILABLE: &'static str = "usbmuxd did not answer; without it the Mac sees no iPhone.";
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    const USBMUXD_UNAVAILABLE: &'static str = "Apple's USB service did not answer; without it this computer sees no iPhone. Install Apple Devices from the Microsoft Store, or iTunes, and open it once.";
+    #[cfg(not(any(target_os = "macos", windows)))]
     const USBMUXD_UNAVAILABLE: &'static str =
         "usbmuxd did not answer; without it this computer sees no iPhone. Install the usbmuxd package.";
     #[cfg(target_os = "macos")]

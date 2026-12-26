@@ -273,13 +273,26 @@ async fn an_expected_usb_reenumeration_absorbs_a_brief_detach_and_expires_on_a_r
     monitor.stop();
 }
 
+/// Where a usbmuxd would listen in `directory`, with none there.
+#[cfg(unix)]
+fn unserved_path(directory: &tempfile::TempDir) -> String {
+    directory.path().join("usbmuxd").to_string_lossy().into_owned()
+}
+
+#[cfg(windows)]
+fn unserved_path(_: &tempfile::TempDir) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().to_string()
+}
+
 #[tokio::test]
 async fn a_usbmuxd_that_only_runs_with_a_device_lists_none_while_it_is_off() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("usbmuxd").to_string_lossy().into_owned();
+    let path = unserved_path(&directory);
     // A finished usbmuxd leaves its socket behind.
     for leaves_socket in [false, true] {
         if leaves_socket {
+            #[cfg(unix)]
             drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
         }
         let always_on = UsbMuxdClient::new(path.clone());
@@ -299,8 +312,7 @@ async fn a_usbmuxd_that_is_off_still_has_its_pair_records() {
     };
     write(&format!("{PHONE}.plist"), "HostID", "HOST-1");
     write("SystemConfiguration.plist", "SystemBUID", "BUID-1");
-    let socket = directory.path().join("usbmuxd").to_string_lossy().into_owned();
-    let client = UsbMuxdClient::new(socket).runs_only_with_devices(directory.path());
+    let client = UsbMuxdClient::new(unserved_path(&directory)).runs_only_with_devices(directory.path());
 
     assert_eq!(client.paired_udids(), [PHONE]);
     let record = client.read_pair_record(PHONE).await.unwrap().unwrap();
@@ -313,6 +325,8 @@ async fn a_usbmuxd_that_is_off_still_has_its_pair_records() {
     assert!(is_transport_error(&client.read_pair_record(OTHER).await.unwrap_err()));
 }
 
+/// Only Linux starts it with the cable, and only there is it a file to watch.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_usbmuxd_that_starts_with_the_first_cable_is_noticed_when_its_socket_appears() {
     let directory = FakeUsbMuxdServer::directory();

@@ -1,9 +1,9 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 use trail_device::DeviceRestoreKey;
 use trail_ios_device_contracts::{
-    IosDeviceClipboardSnapshot, IosDeviceConfigurationSetting as Setting, IosDeviceGraphicsSample,
-    IosDeviceRestoreKey, IosDeviceServiceFailure, IosDeviceServicesJson as Json, IosDeviceSysmonSample,
+    IosDeviceClipboardSnapshot, IosDeviceConfigurationSetting as Setting, IosDeviceGraphicsSample, IosDeviceRestoreKey,
+    IosDeviceServiceFailure, IosDeviceServicesJson as Json, IosDeviceSysmonSample,
 };
 
 #[test]
@@ -50,10 +50,7 @@ fn a_configuration_reply_keeps_each_wire_value_and_the_reason_of_an_unreadable_s
     assert_eq!(snapshot.values[&Setting::Appearance], "\"dark\"");
     assert_eq!(snapshot.values[&Setting::TextSize], "\"medium\"");
     assert_eq!(snapshot.values[&Setting::ReduceMotion], "true");
-    assert_eq!(
-        snapshot.values[&Setting::ColorFilter],
-        r#"{"enabled":true,"filterType":"Protanopia","intensity":0.5}"#
-    );
+    assert_eq!(snapshot.values[&Setting::ColorFilter], r#"{"enabled":true,"filterType":"Protanopia","intensity":0.5}"#);
     assert_eq!(snapshot.values.len(), 4); // the setting this version does not know is dropped
     assert_eq!(snapshot.unreadable[&Setting::ReduceTransparency], "not allowed");
 }
@@ -74,7 +71,8 @@ fn channel_samples_decode() {
     assert_eq!(process.phys_footprint_bytes, Some(52_428_800));
     assert_eq!(process.resident_bytes, None);
 
-    let system_only = br#"{"kind":"sysmon","timestampMicros":8,"system":{"cpuTotalLoad":null,"enabledCpus":null},"process":null}"#;
+    let system_only =
+        br#"{"kind":"sysmon","timestampMicros":8,"system":{"cpuTotalLoad":null,"enabledCpus":null},"process":null}"#;
     assert_eq!(IosDeviceSysmonSample::decode(system_only).unwrap().process, None);
 
     let graphics = br#"{"kind":"graphics","timestampMicros":9,"fps":59.5,"gpuAllocatedBytes":100,"gpuInUseBytes":60,"gpuDriverInUseBytes":10,"gpuBundle":"Built-In","recoveryCount":0}"#;

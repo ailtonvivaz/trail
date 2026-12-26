@@ -2,6 +2,7 @@
 //! crate that decides with them; here is only how Windows is asked.
 #![cfg(windows)]
 
+mod clock;
 mod com;
 mod connectivity;
 mod file;
@@ -12,6 +13,7 @@ mod process;
 mod protection;
 mod version;
 
+pub use clock::uptime_nanoseconds;
 pub use com::ComApartment;
 pub use connectivity::ConnectivityWatch;
 pub use file::{EntryIdentity, entry_identity, open_entry_identity};

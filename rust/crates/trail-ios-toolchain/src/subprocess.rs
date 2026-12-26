@@ -10,17 +10,31 @@ use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
 use trail_stream::SpawnLedger;
 
+use crate::LOG;
 use crate::command::{
     SimulatorCommand, SimulatorCommandExecuting, SimulatorCommandResult, SimulatorCommandTermination,
     SimulatorRunningCommand, SimulatorTailLineResult, TailLineBounds,
 };
 use crate::deadline::with_trail_timeout;
+#[cfg(unix)]
+use crate::native;
 use crate::tail_lines::{BoundedTailLineCollector, BoundedUtf8Collector};
-use crate::{LOG, native};
 
+#[cfg(unix)]
 const INTERRUPT_GRACE: Duration = Duration::from_secs(2);
+#[cfg(unix)]
 const TERMINATE_GRACE: Duration = Duration::from_secs(5);
 const READ_BUFFER_BYTES: usize = 64 * 1024;
+
+/// The system's `tar`, by its full path.
+pub fn tar_program() -> String {
+    if cfg!(windows) {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
+        format!(r"{root}\System32\tar.exe")
+    } else {
+        "/usr/bin/tar".to_owned()
+    }
+}
 
 /// Runs commands as child processes, each in a process group of its own. A command whose caller
 /// stops waiting is asked to end, and killed when it does not.
@@ -116,13 +130,12 @@ struct OwnedChild {
 
 impl OwnedChild {
     async fn wait(mut self) -> std::io::Result<SimulatorCommandTermination> {
-        use std::os::unix::process::ExitStatusExt as _;
         let Some(child) = self.child.as_mut() else { return Err(std::io::Error::other("the child is gone")) };
         let status = child.wait().await?;
         self.child = None;
         Ok(match status.code() {
             Some(code) => SimulatorCommandTermination::Exited(code),
-            None => SimulatorCommandTermination::Signaled(status.signal().unwrap_or(-1)),
+            None => SimulatorCommandTermination::Signaled(signal(status)),
         })
     }
 }
@@ -141,8 +154,21 @@ impl Drop for OwnedChild {
     }
 }
 
-/// Interrupt, then terminate, then kill: a recording closes its file on an interrupt.
+#[cfg(unix)]
+fn signal(status: std::process::ExitStatus) -> i32 {
+    std::os::unix::process::ExitStatusExt::signal(&status).unwrap_or(-1)
+}
+
+/// Windows has no signals: every process that ended has an exit code.
+#[cfg(not(unix))]
+fn signal(_: std::process::ExitStatus) -> i32 {
+    -1
+}
+
+/// Interrupt, then terminate, then kill: a recording closes its file on an interrupt. Windows only
+/// has the last one.
 async fn tear_down(mut child: Child) {
+    #[cfg(unix)]
     for (signal, grace) in [(libc::SIGINT, INTERRUPT_GRACE), (libc::SIGTERM, TERMINATE_GRACE)] {
         let Some(pid) = child.id() else { return };
         if let Err(error) = native::send_signal(pid, signal) {
@@ -173,13 +199,18 @@ fn spawn(command: &SimulatorCommand) -> TrailResult<Child> {
         return Err(TrailError::new(TrailErrorCode::InvalidArgument, "A subprocess environment key is invalid.")
             .detail("environmentKey", key));
     }
-    tokio::process::Command::new(&command.executable)
+    let mut process = tokio::process::Command::new(&command.executable);
+    #[cfg(unix)]
+    process.process_group(0);
+    // No console window of its own.
+    #[cfg(windows)]
+    process.creation_flags(0x0800_0000);
+    process
         .args(&command.arguments)
         .envs(&command.environment)
         .stdin(if command.standard_input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0)
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| failed(command, &error))

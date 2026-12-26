@@ -1,4 +1,4 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 use trail_ios_device_contracts::{
     IosDeviceAppIcon, IosDeviceChannelEvent, IosDeviceFileDomain, IosDeviceLaunchedProcess, IosDeviceNotification,
@@ -20,7 +20,8 @@ fn the_app_list_decodes_every_flag_and_nullable_version() {
 
 #[test]
 fn launch_processes_and_signal_replies_decode_their_results() {
-    let launch = br#"{"ok":true,"error":null,"launch":{"pid":812,"processIdentifierVersion":3,"executable":"Example"}}"#;
+    let launch =
+        br#"{"ok":true,"error":null,"launch":{"pid":812,"processIdentifierVersion":3,"executable":"Example"}}"#;
     assert_eq!(
         Json::decode_launch(launch),
         Ok(IosDeviceLaunchedProcess { pid: 812, process_identifier_version: 3, executable: "Example".into() })

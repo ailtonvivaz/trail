@@ -85,18 +85,17 @@ fn read_bundle(path: &Path) -> TrailResult<IosDeviceArtifactInfo> {
 
 fn read_ipa(path: &Path) -> TrailResult<IosDeviceArtifactInfo> {
     let archive = path.to_string_lossy();
-    let names = unzip(&["-Z1", &archive], MAXIMUM_LISTING_BYTES)?;
+    let names = listing(&archive, MAXIMUM_LISTING_BYTES)?;
     let names = String::from_utf8_lossy(&names);
     let entries: Vec<&str> = names.split(['\n', '\r']).filter(|entry| !entry.is_empty()).collect();
     let Some(app) = entries.iter().find_map(|entry| app_folder(entry)) else {
         return Err(invalid("The .ipa has no app in its Payload folder.", reason::UNSUPPORTED_ARTIFACT));
     };
-    let info_name = member(&format!("{app}/Info.plist"));
-    let plist = info_plist(Some(unzip(&["-p", &archive, &info_name], MAXIMUM_ENTRY_BYTES)?))?;
+    let plist = info_plist(Some(entry(&archive, &format!("{app}/Info.plist"), MAXIMUM_ENTRY_BYTES)?))?;
     let profile_entry = format!("{app}/embedded.mobileprovision");
     let mut profile_data = None;
     if entries.contains(&profile_entry.as_str()) {
-        match unzip(&["-p", &archive, &member(&profile_entry)], MAXIMUM_ENTRY_BYTES) {
+        match entry(&archive, &profile_entry, MAXIMUM_ENTRY_BYTES) {
             Ok(data) => profile_data = Some(data),
             // The pre-check then reports the missing profile; the cause is kept for the log.
             Err(error) => LOG.debug("embedded profile not read", &[("error", LogValue::error(&error))]),
@@ -134,19 +133,44 @@ pub(crate) fn member(name: &str) -> String {
     escaped
 }
 
-/// Runs `/usr/bin/unzip` and returns its standard output, at most `maximum_bytes` of it: past that
+/// The names inside the zip at `archive`, one per line.
+fn listing(archive: &str, maximum_bytes: usize) -> TrailResult<Vec<u8>> {
+    let arguments = if cfg!(windows) { ["-tf", archive] } else { ["-Z1", archive] };
+    unzip(&arguments, maximum_bytes)
+}
+
+/// What the entry `name` of the zip at `archive` holds.
+pub(crate) fn entry(archive: &str, name: &str, maximum_bytes: usize) -> TrailResult<Vec<u8>> {
+    let extraction = if cfg!(windows) { "-xOf" } else { "-p" };
+    unzip(&[extraction, archive, &member(name)], maximum_bytes)
+}
+
+/// The system's reader of zips. Windows has no `unzip`; its `tar` reads them too, with the same
+/// patterns.
+#[cfg(not(windows))]
+fn program() -> Command {
+    Command::new("/usr/bin/unzip")
+}
+
+#[cfg(windows)]
+fn program() -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new(trail_ios_toolchain::tar_program());
+    // No console window of its own.
+    command.creation_flags(0x0800_0000);
+    command
+}
+
+/// Runs the zip reader and returns its standard output, at most `maximum_bytes` of it: past that
 /// the child is terminated and the archive is refused. Arguments are passed as an array (no shell).
-pub(crate) fn unzip(arguments: &[&str], maximum_bytes: usize) -> TrailResult<Vec<u8>> {
-    let mut child = Command::new("/usr/bin/unzip")
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| {
-            LOG.debug("unzip could not run", &[("error", LogValue::error(&error))]);
-            unreadable("The .ipa could not be read.")
-        })?;
+fn unzip(arguments: &[&str], maximum_bytes: usize) -> TrailResult<Vec<u8>> {
+    let mut child =
+        program().args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(
+            |error| {
+                LOG.debug("unzip could not run", &[("error", LogValue::error(&error))]);
+                unreadable("The .ipa could not be read.")
+            },
+        )?;
     // Drain while the child runs (a full pipe would block it), counting against the ceiling.
     let mut data = Vec::new();
     let mut exceeded = false;

@@ -80,7 +80,8 @@ async fn unpacks_the_tar_and_reads_it_with_log_show() {
     assert_eq!(lines.discarded_line_count, 3);
 
     let unpack = text(&host.runs.lock().unwrap()[0]);
-    assert!(unpack.contains("/usr/bin/tar") && unpack.contains("-xf") && unpack.contains("device.logarchive"));
+    assert_eq!(host.runs.lock().unwrap()[0].executable, trail_ios_toolchain::tar_program());
+    assert!(unpack.contains("-xf") && unpack.contains("device.logarchive"));
     let show = text(&host.tails.lock().unwrap()[0]);
     assert!(show.contains("/usr/bin/log") && show.contains("show") && show.contains("--archive"));
     assert!(show.contains("ndjson") && !show.contains("--predicate"));

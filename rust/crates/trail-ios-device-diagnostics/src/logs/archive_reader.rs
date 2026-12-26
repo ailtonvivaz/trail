@@ -8,7 +8,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_diagnostics::LogBackfillLimits;
-use trail_ios_toolchain::{SharedCommandExecutor, SimulatorCommand, SubprocessCommandExecutor, TailLineBounds};
+use trail_ios_toolchain::{
+    SharedCommandExecutor, SimulatorCommand, SubprocessCommandExecutor, TailLineBounds, tar_program,
+};
 use trail_logging::LogValue;
 
 use crate::IosDeviceToolsLog;
@@ -62,7 +64,7 @@ impl Default for HostLogArchiveReader {
 
 impl HostLogArchiveReader {
     pub fn new(executor: SharedCommandExecutor) -> Self {
-        Self { executor, tar_path: "/usr/bin/tar".into(), log_path: "/usr/bin/log".into() }
+        Self { executor, tar_path: tar_program(), log_path: "/usr/bin/log".into() }
     }
 
     /// Cancellation stays cancellation; a deadline stays a timeout; anything else is a host failure.

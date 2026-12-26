@@ -1,7 +1,7 @@
 //! The screen of a physical iPhone or iPad as Trail streams it: the one device stream of a Session
 //! connection behind bounded mailboxes, the USB capture CoreMediaIO offers for iOS 26 or earlier,
 //! the decoder configuration of its HEVC pictures, and the device's sound during a recording.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 mod audio_source;
 #[cfg(target_os = "macos")]

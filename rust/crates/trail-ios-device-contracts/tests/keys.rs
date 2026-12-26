@@ -1,10 +1,10 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 use std::collections::HashSet;
 
 use trail_ios_device_contracts::{
-    IosDeviceButtonUsage, IosDeviceGenerationJson as Json, IosDeviceInputFailure, IosDeviceKeyMap,
-    IosDeviceKeyStroke, IosDeviceOrientationState, IosDeviceUntypeableCharacter,
+    IosDeviceButtonUsage, IosDeviceGenerationJson as Json, IosDeviceInputFailure, IosDeviceKeyMap, IosDeviceKeyStroke,
+    IosDeviceOrientationState, IosDeviceUntypeableCharacter,
 };
 use trail_runtime::{DevicePhysicalOrientation, HardwareButton, InputKey, InputKeyModifier};
 

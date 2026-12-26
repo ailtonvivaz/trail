@@ -3,7 +3,7 @@
 //!
 //! A simulator only exists on a Mac: elsewhere the crate only runs commands, which a physical iPhone's
 //! modules use too.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 #[cfg(target_os = "macos")]
 mod boot_identity;
@@ -55,7 +55,7 @@ pub use host_screen_geometry::*;
 pub use power_state::*;
 #[cfg(target_os = "macos")]
 pub use property_list::*;
-pub use subprocess::SubprocessCommandExecutor;
+pub use subprocess::{SubprocessCommandExecutor, tar_program};
 #[cfg(target_os = "macos")]
 pub use toolchain::*;
 #[cfg(target_os = "macos")]

@@ -52,7 +52,7 @@ use trail_tools::{MicrophoneProvider, MicrophoneProviders, ToolProvider};
 use super::android_fold_model_source::AndroidFoldModelSource;
 #[cfg(any(target_os = "linux", windows))]
 use super::emulator_sound;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 use super::ios_device_platform::{IosDevicePlatform, IosDevicePlatformParts};
 #[cfg(target_os = "macos")]
 use super::ios_platform::{self, IosPlatform, MacMicrophoneRenderer};
@@ -163,7 +163,7 @@ impl DaemonComposition {
             &environment,
             &user_home().unwrap_or_default(),
         )));
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         let ios_device = provider.is_none().then(|| {
             IosDevicePlatform::new(IosDevicePlatformParts {
                 data_directory,
@@ -175,7 +175,7 @@ impl DaemonComposition {
             })
         });
         // Only a host that drives iOS devices adds to them.
-        #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(unused_mut))]
+        #[cfg_attr(not(any(target_os = "macos", target_os = "linux", windows)), allow(unused_mut))]
         let mut platforms = platforms(
             configuration,
             &clock,
@@ -194,7 +194,7 @@ impl DaemonComposition {
                 platforms.device_catalog_changes,
             ]);
         }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         if let Some(device) = &ios_device {
             platforms.adapters.push(device.adapter.clone());
             // Right after the simulators' tools, which only the Mac has.
@@ -272,7 +272,7 @@ impl DaemonComposition {
         if let Some(ios) = &ios {
             ios.configure(&mut application);
         }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         if let Some(device) = &ios_device {
             application.session_generation_companions.push(Arc::new(device.tools.diagnostics.clone()));
         }

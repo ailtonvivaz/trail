@@ -4,7 +4,7 @@
 //!
 //! Nothing here browses the local network before the user's gesture, and pair records are never
 //! logged.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 mod bonjour_browsing;
 mod descriptor_mapper;

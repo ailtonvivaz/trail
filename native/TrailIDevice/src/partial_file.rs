@@ -2,11 +2,13 @@
 //! file written through a byte-limited writer, renamed over the destination only when the transfer finished.
 //!
 //! The `.part` is created with `O_CREAT|O_EXCL|O_NOFOLLOW` and mode 0600, so a pre-planted file or symlink at the
-//! predictable name is never followed or reused, and what the device sent is readable only by this user. A transfer
-//! that fails, exceeds its limit or is dropped removes its partial file.
+//! predictable name is never followed or reused, and what the device sent is readable only by this user (on Windows, by
+//! whoever may read the folder it is written to). A transfer that fails, exceeds its limit or is dropped removes its
+//! partial file.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -150,6 +152,13 @@ impl PartialFile {
         Ok(Self { file: Some(file), partial, destination, committed: false })
     }
 
+    /// Windows gives a new file the access list of its folder, and a new file never goes through a link.
+    #[cfg(windows)]
+    fn open_exclusive(path: &Path) -> io::Result<File> {
+        OpenOptions::new().write(true).create_new(true).open(path)
+    }
+
+    #[cfg(unix)]
     fn open_exclusive(path: &Path) -> io::Result<File> {
         OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(O_NOFOLLOW).open(path)
     }
@@ -259,7 +268,8 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for LengthGuardedReader<S> {
 
 #[cfg(test)]
 mod tests {
-        use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     use tokio::io::AsyncReadExt;
 
@@ -291,14 +301,15 @@ mod tests {
         let mut partial = PartialFile::create(destination.to_str().unwrap()).unwrap();
         let mut file = partial.take_file();
         file.write_all(b"data").unwrap();
-        let mode = std::fs::metadata(partial.partial_path()).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
+        #[cfg(unix)]
+        assert_eq!(std::fs::metadata(partial.partial_path()).unwrap().permissions().mode() & 0o777, 0o600);
         partial.commit(file).unwrap();
         assert_eq!(std::fs::read(&destination).unwrap(), b"data");
         assert!(!directory.join("out.bin.part").exists());
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn symlink_at_the_partial_name_is_replaced_not_followed() {
         let directory = scratch("symlink");
@@ -315,6 +326,7 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn opening_through_a_symlink_is_refused() {
         let directory = scratch("nofollow");

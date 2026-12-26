@@ -3,9 +3,7 @@
 use std::collections::HashMap;
 
 use trail_base::{TrailErrorCode, TrailErrorDetail};
-use trail_device::{
-    DeviceDescriptor, DeviceEnvironment, DeviceObservedState, DevicePlatform, SessionReadiness,
-};
+use trail_device::{DeviceDescriptor, DeviceEnvironment, DeviceObservedState, DevicePlatform, SessionReadiness};
 use trail_ios_toolchain::{IosSimulatorDiscoveryParser, parse_ios_simulator_device_type_names};
 
 fn parse(fixture: &str, observed: u64) -> Vec<DeviceDescriptor> {
@@ -184,9 +182,6 @@ fn device_type_names_come_by_identifier_and_types_without_a_name_are_skipped() {
 
     assert_eq!(
         names,
-        HashMap::from([(
-            "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro".to_owned(),
-            "iPhone 17 Pro".to_owned()
-        )])
+        HashMap::from([("com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro".to_owned(), "iPhone 17 Pro".to_owned())])
     );
 }

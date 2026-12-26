@@ -81,17 +81,22 @@ pub trait IosPairRecordReading: Send + Sync {
 }
 
 /// Where the Linux distributions install it.
+#[cfg(not(windows))]
 const USBMUXD_PROGRAMS: [&str; 2] = ["/usr/sbin/usbmuxd", "/usr/bin/usbmuxd"];
-/// Where it keeps the pair records on Linux.
+/// Where it keeps the pair records.
+#[cfg(not(windows))]
 const USBMUXD_PAIR_RECORDS: &str = "/var/lib/lockdown";
+#[cfg(windows)]
+const USBMUXD_PAIR_RECORDS: &str = r"C:\ProgramData\Apple\Lockdown";
 const PAIR_RECORD_EXTENSION: &str = "plist";
 /// A usbmuxd that is starting makes its socket a moment before it answers on it: how many times to
 /// look for the answer, and how far apart.
 const SOCKET_CHECKS: u32 = 20;
 const SOCKET_CHECK_INTERVAL: Duration = Duration::from_millis(50);
 
-/// Client of `/var/run/usbmuxd` (plist protocol): a `ListDevices` snapshot and a `Listen` event
-/// stream. No lockdown and no TLS here, so presence stays cheap.
+/// Client of usbmuxd (plist protocol), on Windows the service Apple Devices and iTunes install: a
+/// `ListDevices` snapshot and a `Listen` event stream. No lockdown and no TLS here, so presence
+/// stays cheap.
 #[derive(Debug, Clone)]
 pub struct UsbMuxdClient {
     socket_path: String,
@@ -101,15 +106,24 @@ pub struct UsbMuxdClient {
 }
 
 impl Default for UsbMuxdClient {
-    /// The system's usbmuxd. On Linux the first cable starts it and the last one ends it.
+    /// The system's usbmuxd. On Linux the first cable starts it and the last one ends it. On Windows
+    /// it is up only where the person installed Apple's software.
     fn default() -> Self {
         let client = Self::new(Self::DEFAULT_SOCKET_PATH);
-        if cfg!(target_os = "linux") { client.runs_only_with_devices(USBMUXD_PAIR_RECORDS) } else { client }
+        if cfg!(any(target_os = "linux", windows)) {
+            client.runs_only_with_devices(USBMUXD_PAIR_RECORDS)
+        } else {
+            client
+        }
     }
 }
 
 impl UsbMuxdClient {
+    #[cfg(not(windows))]
     pub const DEFAULT_SOCKET_PATH: &'static str = "/var/run/usbmuxd";
+    /// Where Apple's service for Windows listens.
+    #[cfg(windows)]
+    pub const DEFAULT_SOCKET_PATH: &'static str = "127.0.0.1:27015";
     pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
     pub fn new(socket_path: impl Into<String>) -> Self {
@@ -131,22 +145,36 @@ impl UsbMuxdClient {
     }
 
     /// Fails when usbmuxd does not answer; when it may be off for lack of a device, only when it is
-    /// not installed either.
+    /// not installed either. Apple's service for Windows does not wait for a device: off is off.
     pub async fn probe(&self) -> TrailResult<usize> {
-        if self.is_off_without_devices() && !USBMUXD_PROGRAMS.iter().any(|path| std::path::Path::new(path).exists()) {
+        #[cfg(windows)]
+        let is_installed = false;
+        #[cfg(not(windows))]
+        let is_installed = USBMUXD_PROGRAMS.iter().any(|path| Path::new(path).exists());
+        if !is_installed && self.is_off_without_devices().await {
             return Err(unavailable("usbmuxd is not installed."));
         }
         Ok(self.list_devices().await?.len())
     }
 
-    fn is_off_without_devices(&self) -> bool {
-        self.pair_records.is_some() && !UsbMuxdSocket::is_served(&self.socket_path)
+    async fn is_off_without_devices(&self) -> bool {
+        if self.pair_records.is_none() {
+            return false;
+        }
+        let path = self.socket_path.clone();
+        match tokio::task::spawn_blocking(move || UsbMuxdSocket::is_served(&path)).await {
+            Ok(is_served) => !is_served,
+            Err(error) => {
+                LOG_USBMUXD.debug("the usbmuxd check ended early", &[("error", LogValue::error(&error))]);
+                false
+            }
+        }
     }
 
     /// Returns when usbmuxd may listen again: one that is off for lack of a device when its socket is
     /// back, any other after `delay`.
     pub(crate) async fn wait_until_back(&self, delay: Duration) {
-        if self.is_off_without_devices() {
+        if cfg!(unix) && self.is_off_without_devices().await {
             match self.wait_for_socket().await {
                 Ok(()) => return,
                 Err(error) => {
@@ -163,7 +191,7 @@ impl UsbMuxdClient {
         let mut watch = DirectoryWatch::start(folder)?;
         loop {
             for _ in 0..SOCKET_CHECKS {
-                if !self.is_off_without_devices() {
+                if !self.is_off_without_devices().await {
                     return Ok(());
                 }
                 tokio::time::sleep(SOCKET_CHECK_INTERVAL).await;
@@ -176,7 +204,7 @@ impl UsbMuxdClient {
 
     /// The devices attached right now.
     pub async fn list_devices(&self) -> TrailResult<Vec<UsbMuxdDevice>> {
-        if self.is_off_without_devices() {
+        if self.is_off_without_devices().await {
             return Ok(Vec::new());
         }
         self.request_reply(request("ListDevices"), |reply| {
@@ -215,7 +243,9 @@ impl UsbMuxdClient {
     /// does not list the phone. `None` when usbmuxd has no record for that UDID. The record holds the
     /// host private key: its bytes are never logged.
     pub async fn read_pair_record(&self, udid: &str) -> TrailResult<Option<IosPairRecord>> {
-        if let Some(folder) = self.pair_records.as_deref().filter(|_| self.is_off_without_devices()) {
+        if let Some(folder) = self.pair_records.as_deref()
+            && self.is_off_without_devices().await
+        {
             return stored_pair_record(folder, udid);
         }
         let mut message = request("ReadPairRecord");

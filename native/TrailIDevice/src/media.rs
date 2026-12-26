@@ -797,6 +797,22 @@ fn host_uptime_nanoseconds() -> u64 {
     (time.seconds as u64) * 1_000_000_000 + time.nanoseconds as u64
 }
 
+/// The host's uptime clock in nanoseconds: the performance counter, the one the recordings use on Windows.
+#[cfg(windows)]
+fn host_uptime_nanoseconds() -> u64 {
+    unsafe extern "system" {
+        fn QueryPerformanceCounter(count: *mut i64) -> i32;
+        fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
+    }
+    let (mut count, mut frequency) = (0, 0);
+    // Neither fails on a supported Windows, and the pointers are live locals.
+    unsafe {
+        QueryPerformanceCounter(&mut count);
+        QueryPerformanceFrequency(&mut frequency);
+    }
+    (count as u128 * 1_000_000_000 / (frequency as u128).max(1)) as u64
+}
+
 /// Nanoseconds of `packets` sound packets.
 fn audio_packets_nanoseconds(packets: u64) -> u64 {
     packets.saturating_mul(u64::from(AUDIO_FRAMES_PER_PACKET)).saturating_mul(1_000_000_000) / u64::from(AUDIO_SAMPLE_RATE)

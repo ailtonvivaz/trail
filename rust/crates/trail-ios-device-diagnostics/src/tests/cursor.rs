@@ -1,10 +1,16 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use crate::{FileIosDeviceCrashCursorStore, IosDeviceCrashCursorStore};
 
-fn mode(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+#[cfg(unix)]
+fn is_private(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o077 == 0
+}
+
+#[cfg(windows)]
+fn is_private(path: &Path) -> bool {
+    trail_windows::protection(&trail_windows::open_entry(path).unwrap()).unwrap().user_only
 }
 
 #[test]
@@ -14,8 +20,8 @@ fn a_cursor_is_saved_private_and_read_back() {
     let store = FileIosDeviceCrashCursorStore::new(&directory);
     store.save("2026-11-26-100001", "00008130-001C2B3C4D5E6F78");
     assert_eq!(store.cursor("00008130-001C2B3C4D5E6F78").as_deref(), Some("2026-11-26-100001"));
-    assert_eq!(mode(&directory.join("00008130-001C2B3C4D5E6F78.crash-cursor")), 0o600);
-    assert_eq!(mode(&directory), 0o700);
+    assert!(is_private(&directory.join("00008130-001C2B3C4D5E6F78.crash-cursor")));
+    assert!(is_private(&directory));
 }
 
 #[test]

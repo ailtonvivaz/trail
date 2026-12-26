@@ -3,9 +3,8 @@
 //! the saved cursor, oldest first.
 
 use std::cmp::Ordering;
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Weak};
 use std::time::Duration;
@@ -19,8 +18,8 @@ use trail_ios_device_contracts::{IosDeviceFileDomain, IosDeviceServiceFailure, I
 use trail_ios_shared::{IosCrashReportFailure, IosCrashReportParser};
 use trail_logging::LogValue;
 
-use super::cursor::private_directory;
 use super::watcher::{IosDeviceCrashPause, Tracked};
+use crate::private_files::{private_directory, restrict};
 use crate::{IosDeviceCrashConfiguration, IosDeviceCrashWatch, IosDeviceCrashWatcher, IosDeviceToolsLog};
 
 static STAMP: LazyLock<Option<Regex>> =
@@ -141,7 +140,7 @@ impl IosDeviceCrashWatcher {
     }
 
     async fn private_contents(file: &Path) -> io::Result<Vec<u8>> {
-        fs::set_permissions(file, Permissions::from_mode(0o600))?;
+        restrict(file, false)?;
         tokio::fs::read(file).await
     }
 

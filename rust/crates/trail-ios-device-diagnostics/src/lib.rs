@@ -3,12 +3,13 @@
 //! one way a provider borrows the Session's connection.
 //!
 //! A physical device is only served from a Mac, so the crate is empty elsewhere.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 mod crashes;
 mod logs;
 mod performance;
 mod policy;
+mod private_files;
 mod provider;
 mod tool_call;
 
