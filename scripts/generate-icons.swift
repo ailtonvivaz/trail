@@ -36,6 +36,19 @@ enum Segment {
         }
     }
 
+    var length: CGFloat {
+        guard case let .curve(a, b, c, d) = self else { return hypot(end.x - start.x, end.y - start.y) }
+        var last = a, sum: CGFloat = 0
+        for i in 1...16 {
+            let t = CGFloat(i) / 16, u = 1 - t
+            let p = P(x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x,
+                      y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y)
+            sum += hypot(p.x - last.x, p.y - last.y)
+            last = p
+        }
+        return sum
+    }
+
     /// Unit tangents at both ends.
     var tangents: (P, P) {
         func unit(_ candidates: [(P, P)]) -> P {
@@ -68,6 +81,19 @@ enum Segment {
 
 func cross(_ a: P, _ b: P) -> CGFloat { a.x * b.y - a.y * b.x }
 func turn(_ a: P, _ b: P) -> CGFloat { atan2(cross(a, b), a.x * b.x + a.y * b.y) }
+
+/// A point the system passes through when it draws a stroke: where the pen is on each side of the outline, as the
+/// outline's index plus the distance along it, from 0 to 1.
+struct Guide {
+    var kind: Int
+    var progress, left, right: CGFloat
+
+    /// The same point once both outlines run the other way.
+    var flipped: Guide {
+        func flip(_ x: CGFloat) -> CGFloat { x.rounded(.down) * 2 + 1 - x }
+        return Guide(kind: kind, progress: progress, left: flip(left), right: flip(right))
+    }
+}
 
 struct Subpath {
     var segments: [Segment]
@@ -154,8 +180,8 @@ func mix(_ a: Outline, _ b: Outline, _ amount: CGFloat, file: String) -> Outline
     }
 }
 
-/// The outline of a round stroke. Its points depend only on the path, never on the width.
-func stroke(_ path: Outline, width: CGFloat) -> Outline {
+/// The outline of a round stroke, and the guides to draw it on. Its points depend only on the path, never on the width.
+func stroke(_ path: Outline, width: CGFloat) -> (outline: Outline, guides: [Guide]) {
     let h = width / 2
     func normal(_ t: P) -> P { P(x: t.y * h, y: -t.x * h) }
     func offset(_ p: P, _ t: P) -> P { let n = normal(t); return P(x: p.x + n.x, y: p.y + n.y) }
@@ -177,9 +203,10 @@ func stroke(_ path: Outline, width: CGFloat) -> Outline {
         return out
     }
 
-    /// One side of the path, joins included.
-    func side(_ segments: [Segment], closed: Bool) -> [Segment] {
-        var out: [Segment] = []
+    /// One side of the path, joins included, and the distance along it to the middle and the end of every segment.
+    func side(_ segments: [Segment], closed: Bool) -> (out: [Segment], middles: [CGFloat], ends: [CGFloat]) {
+        var out: [Segment] = [], middles: [CGFloat] = [], ends: [CGFloat] = []
+        func length() -> CGFloat { out.reduce(0) { $0 + $1.length } }
         for (i, segment) in segments.enumerated() {
             let (t0, t1) = segment.tangents
             let a = offset(segment.start, t0), b = offset(segment.end, t1)
@@ -191,6 +218,9 @@ func stroke(_ path: Outline, width: CGFloat) -> Outline {
                 out.append(.curve(a, P(x: a.x + (p1.x - p0.x) * k, y: a.y + (p1.y - p0.y) * k),
                                   P(x: b.x + (p2.x - p3.x) * k, y: b.y + (p2.y - p3.y) * k), b))
             }
+            let end = length()
+            middles.append(end - out[out.count - 1].length / 2)
+            ends.append(end)
             guard i + 1 < segments.count || closed else { continue }
             let next = segments[(i + 1) % segments.count].tangents.0, angle = turn(t1, next)
             if abs(angle) < 0.02 { continue }
@@ -198,22 +228,62 @@ func stroke(_ path: Outline, width: CGFloat) -> Outline {
             if angle > 0 { out += arc(vertex, t1, angle) } else {
                 out += [.line(b, vertex), .line(vertex, offset(vertex, next))]
             }
+            ends[i] = (end + length()) / 2
         }
-        return out
+        return (out, middles, ends)
     }
 
-    return path.flatMap { subpath -> Outline in
+    var outline: Outline = [], guides: [Guide] = []
+    for subpath in path {
         var segments = subpath.segments
         if subpath.closed, let a = segments.last?.end, let b = segments.first?.start { segments.append(.line(a, b)) }
         segments = segments.filter { hypot($0.end.x - $0.start.x, $0.end.y - $0.start.y) > 1e-4 }.flatMap(\.pieces)
-        guard let first = segments.first, let last = segments.last else { return [] }
-        let back = segments.reversed().map(\.reversed)
-        if subpath.closed {
-            return [Subpath(segments: side(segments, closed: true), closed: true), Subpath(segments: side(back, closed: true), closed: true)]
+        if subpath.closed, let top = segments.indices.min(by: { segments[$0].start.y < segments[$1].start.y - 1e-6 }) {
+            segments = Array(segments[top...] + segments[..<top])  // a closed stroke is drawn from its top
         }
-        return [Subpath(segments: side(segments, closed: false) + arc(last.end, last.tangents.1, .pi)
-                + side(back, closed: false) + arc(first.start, back[back.count - 1].tangents.1, .pi), closed: true)]
+        guard let first = segments.first, let last = segments.last else { continue }
+        let back = segments.reversed().map(\.reversed), closed = subpath.closed, count = segments.count
+        let left = side(segments, closed: closed), right = side(back, closed: closed)
+        let index = CGFloat(outline.count)
+        var leftTotal = left.out.reduce(0) { $0 + $1.length }, rightStart: CGFloat = 0, rightTotal = right.out.reduce(0) { $0 + $1.length }
+        var leftSeam: CGFloat = 0, rightSeam: CGFloat = 0
+        if closed {
+            // The outlines start halfway: the system bends a stroke whose first guide is where its outline starts.
+            func opened(_ side: [Segment]) -> (Subpath, CGFloat) {
+                let half = side.count / 2
+                return (Subpath(segments: Array(side[half...] + side[..<half]), closed: true), side[..<half].reduce(0) { $0 + $1.length })
+            }
+            let (outer, outerSeam) = opened(left.out), (inside, insideSeam) = opened(right.out)
+            outline += [outer, inside]
+            (leftSeam, rightSeam) = (outerSeam, insideSeam)
+        } else {
+            let caps = [arc(last.end, last.tangents.1, .pi), arc(first.start, back[count - 1].tangents.1, .pi)]
+            let cap = caps[0].reduce(0) { $0 + $1.length }
+            outline.append(Subpath(segments: left.out + caps[0] + right.out + caps[1], closed: true))
+            rightStart = leftTotal + cap
+            leftTotal += rightTotal + 2 * cap
+            rightTotal = leftTotal
+        }
+        // An outline's end is also the next one's start: stay just inside it.
+        func place(_ distance: CGFloat, _ total: CGFloat, _ outline: CGFloat) -> CGFloat { outline + min(max(distance / total, 0.0005), 0.9995) }
+        let whole = segments.reduce(0) { $0 + $1.length }, inner = closed ? index + 1 : index
+        let rightEnd = right.ends[count - 1]
+        func guide(_ kind: Int, _ progress: CGFloat, _ l: CGFloat, _ r: CGFloat) -> Guide {
+            func along(_ distance: CGFloat, _ seam: CGFloat, _ total: CGFloat) -> CGFloat { distance < seam ? distance - seam + total : distance - seam }
+            return Guide(kind: kind, progress: progress, left: place(along(l, leftSeam, leftTotal), leftTotal, index),
+                         right: place(along(rightStart + r, rightSeam, rightTotal), rightTotal, inner))
+        }
+        let start = guide(closed ? 4 : 0, 0, 0, closed ? 0 : rightEnd)
+        guides.append(start)
+        var walked: CGFloat = 0
+        for (i, segment) in segments.enumerated() {
+            if case .curve = segment { guides.append(guide(0, (walked + segment.length / 2) / whole, left.middles[i], right.middles[count - 1 - i])) }
+            walked += segment.length
+            if i + 1 < count { guides.append(guide(0, walked / whole, left.ends[i], right.ends[count - 2 - i])) }
+        }
+        guides.append(closed ? Guide(kind: 0, progress: 1, left: start.left, right: start.right) : guide(0, 1, left.ends[count - 1], 0))
     }
+    return (outline, guides)
 }
 
 /// Every filled region winds the same way, so overlapping shapes of one layer add up under the nonzero rule.
@@ -255,12 +325,21 @@ struct Layer {
     var width: CGFloat
     var filled: Bool
     var evenOdd: Bool
+    var part: String?
+    /// The name of the shape of an enclosure. Icons with the same one keep it still when one replaces the other.
+    var shape: String?
+    /// From which signal or volume on, 0 to 1, a symbol with a variable value shows this layer.
+    var value: String?
 }
 
 struct Drawing {
     var name: String
     /// A device that the lists show on a disc, where its outline and its screen take separate colors.
     var disc: Bool
+    /// The icon this one is a state of. The system keeps what both share in place when one replaces the other.
+    var base: String?
+    /// The SF Symbol for the same idea. Apple platforms and Android use the system's own icon, so only the web gets this one.
+    var system: String?
     var regular: [Layer]
     var thin: [Layer]?
     var black: [Layer]?
@@ -281,13 +360,16 @@ func read(_ url: URL) throws -> Drawing {
             }
             let level = Int(value("data-level") ?? "1") ?? 0, color = value("data-color") ?? "label"
             guard (1...3).contains(level), colors.contains(color) else { fail("\(file): data-level is 1 to 3 and data-color one of \(colors)") }
+            let part = value("data-part")
+            guard part == nil || ["slash", "badge", "enclosure"].contains(part) else { fail("\(file): data-part is slash, badge or enclosure") }
             return Layer(role: role, level: level, color: color, path: outline(d, file: file),
                          width: value("stroke") == nil ? 0 : CGFloat(Double(value("stroke-width") ?? "1") ?? 1),
-                         filled: value("fill") != "none", evenOdd: value("fill-rule") == "evenodd")
+                         filled: value("fill") != "none", evenOdd: value("fill-rule") == "evenodd", part: part, shape: value("data-shape"), value: value("data-value"))
         }
     }
     guard let regular = group("regular") else { fail("\(file): no regular group") }
     return Drawing(name: url.deletingPathExtension().lastPathComponent, disc: root.attribute(forName: "data-disc")?.stringValue == "true",
+                   base: root.attribute(forName: "data-base")?.stringValue, system: root.attribute(forName: "data-system")?.stringValue,
                    regular: regular, thin: group("thin"), black: group("black"))
 }
 
@@ -310,16 +392,16 @@ struct Weight {
     static let black = Weight(name: "Black", line: 1.8, solid: 1.5, dot: 1.25, gap: 0.8, towards: (\.black, 1))
 }
 
-/// The drawing's layers at a weight, each as a region to fill with the nonzero rule.
-func regions(_ drawing: Drawing, _ weight: Weight) -> [(layer: Layer, area: Outline)] {
+/// The drawing's layers at a weight, each as a region to fill with the nonzero rule. A layer that is only strokes has guides.
+func regions(_ drawing: Drawing, _ weight: Weight) -> [(layer: Layer, area: Outline, guides: [Guide])] {
     let moved = weight.towards.flatMap { drawing[keyPath: $0.group] }
     return drawing.regular.enumerated().map { i, layer in
         if let moved, let amount = weight.towards?.amount {
             guard moved.count == drawing.regular.count, layer.width == 0 else { fail("\(drawing.name): its weights have different layers") }
             let path = mix(layer.path, moved[i].path, amount, file: drawing.name)
-            return (layer, layer.evenOdd ? nonzero(path) : oriented(path))
+            return (layer, layer.evenOdd ? nonzero(path) : oriented(path), [])
         }
-        var area: Outline = []
+        var area: Outline = [], guides: [Guide] = []
         if layer.filled {
             let fill = layer.evenOdd || layer.path.count == 1 ? nonzero(layer.path) : oriented(layer.path)
             let box = cgPath(fill).boundingBoxOfPath
@@ -331,19 +413,25 @@ func regions(_ drawing: Drawing, _ weight: Weight) -> [(layer: Layer, area: Outl
             case .line: layer.width * weight.line
             default: layer.width * weight.solid
             }
-            area += oriented(stroke(layer.path, width: width))
+            let (outline, drawn) = stroke(layer.path, width: width), turned = oriented(outline)
+            if !layer.filled {
+                guides = turned[0].area * outline[0].area > 0 ? drawn : drawn.map(\.flipped)
+            }
+            area += turned
         }
-        return (layer, area)
+        return (layer, area, guides)
     }
 }
 
 // MARK: - SF Symbols
 
-/// Template units (100 pt) per grid unit at the medium scale, which gives the drawings the height of Apple's symbols,
-/// and the two scales drawn. The system interpolates the
-/// weights of a scale from its masters; without the medium ones it derives them from the small and thins the strokes.
+/// Template units (100 pt) per grid unit at the medium scale, which gives the drawings the height of Apple's symbols.
 let symbolScale: CGFloat = 5.65
-let bands: [(name: String, center: CGFloat, scale: CGFloat)] = [("S", (696 + 625.541) / 2, 0.7727), ("M", (1126 + 1055.54) / 2, 1)]
+/// The three scales, sized as Apple's: its strokes grow less than the symbol, so the small one is drawn a little
+/// heavier and the large one a little lighter.
+let bands: [(name: String, center: CGFloat, scale: CGFloat, line: CGFloat)] = [
+    ("S", (696 + 625.541) / 2, 0.7727, 1.1), ("M", (1126 + 1055.54) / 2, 1, 1), ("L", (1556 + 1485.54) / 2, 1.28, 0.9),
+]
 
 func number(_ value: CGFloat, _ digits: Int) -> String {
     var text = String(format: "%.\(digits)f", value)
@@ -370,19 +458,33 @@ func commands(_ path: CGPath, digits: Int) -> String {
 }
 
 func symbol(_ drawing: Drawing) -> String {
-    struct Part { var role: Role; var level: Int; var color: String; var area: Outline }
-    let masters = [Weight.ultralight, .symbol, .black].map { weight -> (Weight, [Part]) in
+    struct Part { var role: Role; var level: Int; var color: String; var area: Outline; var guides: [Guide]; var part: String?; var shape: String?; var value: String?; var joined = false }
+    func masters(_ line: CGFloat) -> [(Weight, [Part])] { [Weight.ultralight, .symbol, .black].map { master -> (Weight, [Part]) in
+        var weight = master
+        weight.line *= line
         var parts: [Part] = []
-        for (layer, area) in regions(drawing, weight) {
+        for (layer, area, guides) in regions(drawing, weight) {
             let role: Role = layer.role == .solid ? .line : layer.role
-            if role == .line, let last = parts.last, last.role == .line, last.level == layer.level, last.color == layer.color {
+            if role == .line, let last = parts.last, last.role == .line, last.level == layer.level, last.color == layer.color, last.part == layer.part, last.value == layer.value,
+               last.guides.isEmpty == guides.isEmpty {
+                let offset = CGFloat(last.area.count)
+                parts[parts.count - 1].guides = last.guides.isEmpty || guides.isEmpty ? [] : last.guides + guides.map {
+                    Guide(kind: $0.kind, progress: $0.progress, left: $0.left + offset, right: $0.right + offset)
+                }
                 parts[parts.count - 1].area += area
             } else {
-                parts.append(Part(role: role, level: layer.level, color: layer.color, area: area))
+                // A solid piece cannot be drawn like a stroke: it gets its own layer, which still moves with the stroke.
+                let joined = role == .line && parts.last.map { $0.role == .line && $0.level == layer.level && $0.color == layer.color && $0.part == layer.part && $0.value == layer.value } == true
+                parts.append(Part(role: role, level: layer.level, color: layer.color, area: area, guides: guides, part: layer.part, shape: layer.shape, value: layer.value, joined: joined))
             }
         }
+        // Counterclockwise, as in Apple's symbols: the system bends a closed stroke that it draws the other way.
+        for i in parts.indices {
+            parts[i].area = parts[i].area.map(\.reversed)
+            parts[i].guides = parts[i].guides.map(\.flipped)
+        }
         return (weight, parts)
-    }
+    } }
     let level = [1: "primary", 2: "secondary", 3: "tertiary"]
     func multicolor(_ color: String) -> String {
         switch color {
@@ -392,8 +494,18 @@ func symbol(_ drawing: Drawing) -> String {
         }
     }
     var styles = "", signatures: Set<String> = []
-    for (i, part) in masters[0].1.enumerated() {
-        let clear = "-sfsymbols-clear-behind:true", hidden = "opacity:0.0;\(clear)", shown = part.role == .cut ? hidden : clear
+    let layers = masters(1)[0].1, name = "trail.\(drawing.name)"
+    for (i, part) in layers.enumerated() {
+        // Layers that belong together move together, the ones on top last. A cut or a screen goes with the stroke over it.
+        let group = layers.indices.filter { $0 > i && !layers[$0].joined && ![.cut, .screen].contains(layers[$0 - 1].role) }.count
+        let shared = "trail.\(drawing.base ?? drawing.name)"
+        let tags = switch part.part {
+        case "slash": "_slash \(name)"
+        case "badge": "_badge \(name)"
+        case "enclosure": "_enclosure.stroke \(name)" + (part.shape.map { " trail.shape.\($0)" } ?? "")
+        default: shared
+        }
+        let clear = "-sfsymbols-clear-behind:true;-sfsymbols-motion-group:\(group);-sfsymbols-layer-tags:\(tags)\(part.value.map { ";-sfsymbols-variable-threshold:\($0)" } ?? "")", hidden = "opacity:0.0;\(clear)", shown = part.role == .cut ? hidden : clear
         // In one color the screen stays empty, and still hides what is behind it.
         styles += ".monochrome-\(i) {\(part.role == .screen ? hidden : shown)}\n"
         styles += ".multicolor-\(i):\(multicolor(part.color)) {\(shown)}\n.hierarchical-\(i):\(level[part.level]!) {\(shown)}\n"
@@ -402,15 +514,18 @@ func symbol(_ drawing: Drawing) -> String {
     var margins = "", glyphs = ""
     for band in bands {
         let scale = symbolScale * band.scale
-        for (weight, parts) in masters {
+        for (weight, parts) in masters(band.line) {
             let id = "\(weight.name)-\(band.name)"
             let box = parts.filter { $0.role != .cut }.map { cgPath($0.area).boundingBoxOfPath }.reduce(CGRect.null) { $0.union($1) }
             var place = CGAffineTransform(translationX: x0 - box.minX * scale, y: band.center - 10 * scale).scaledBy(x: scale, y: scale)
             let paths = parts.enumerated().map { i, part in
                 let d = commands(cgPath(part.area).copy(using: &place)!, digits: 2)
-                return "<path class=\"monochrome-\(i) multicolor-\(i):\(multicolor(part.color)) hierarchical-\(i):\(level[part.level]!) SFSymbolsPreview007AFF\" d=\"\(d)\"/>"
+                let guides = part.guides.isEmpty ? "" : " data-clipstroke-keyframes=\"0 " + part.guides.map {
+                    "\($0.kind) \(number($0.progress, 5)) \(number($0.left, 5)) \(number($0.right, 5))"
+                }.joined(separator: " ") + "\""
+                return "<path class=\"monochrome-\(i) multicolor-\(i):\(multicolor(part.color)) hierarchical-\(i):\(level[part.level]!) SFSymbolsPreview007AFF\" d=\"\(d)\"\(guides)/>"
             }
-            signatures.insert(paths.map { $0.split(separator: " d=\"")[1].filter(\.isLetter) }.joined(separator: "|"))
+            signatures.insert(paths.map { $0.split(separator: " d=\"")[1].prefix { $0 != "\"" }.filter(\.isLetter) }.joined(separator: "|"))
             glyphs += "<g id=\"\(id)\">\n\(paths.joined(separator: "\n"))\n</g>\n"
             for (side, x) in [("left", x0 - 3), ("right", x0 + box.width * scale + 3)] {
                 margins += "<line id=\"\(side)-margin-\(id)\" x1=\"\(number(x, 3))\" x2=\"\(number(x, 3))\" y1=\"\(number(band.center - 60, 3))\" y2=\"\(number(band.center + 60, 3))\"/>\n"
@@ -431,7 +546,7 @@ func symbol(_ drawing: Drawing) -> String {
     <style>
     \(styles)</style>
     <g id="Notes"><rect height="2200" id="artboard" style="fill:white;opacity:1" width="3300" x="0" y="0"/>
-    <text id="template-version" x="3036" y="1933">Template v.5.0</text></g>
+    <text id="template-version" x="3036" y="1933">Template v.7.0</text></g>
     <g id="Guides">
     \(guides)
     \(margins)</g>
@@ -448,7 +563,7 @@ func symbol(_ drawing: Drawing) -> String {
 /// that only touch leave a light hairline.
 func flattened(_ drawing: Drawing, _ weight: Weight) -> [(role: Role, level: Int, area: CGPath)] {
     var parts: [(role: Role, level: Int, area: CGPath)] = []
-    for (layer, region) in regions(drawing, weight) {
+    for (layer, region, _) in regions(drawing, weight) {
         let area = cgPath(region).normalized(using: .winding)
         let hidden = layer.role == .cut ? area
             : area.subtracting(area.copy(strokingWithWidth: 0.2, lineCap: .round, lineJoin: .round, miterLimit: 10).normalized(using: .winding))
@@ -507,6 +622,10 @@ files["\(catalog)/Contents.json"] = "{ \(info) }\n"
 var sprite: [String] = []
 for drawing in drawings {
     let symbolName = "trail.\(drawing.name)", drawableName = "trail_" + drawing.name.replacingOccurrences(of: "-", with: "_")
+    guard drawing.system == nil else {
+        sprite.append(webSymbol(drawing.name, flattened(drawing, .regular)))
+        continue
+    }
     files["\(catalog)/\(symbolName).symbolset/\(symbolName).svg"] = symbol(drawing)
     files["\(catalog)/\(symbolName).symbolset/Contents.json"] = "{ \(info), \"symbols\" : [ { \"filename\" : \"\(symbolName).svg\", \"idiom\" : \"universal\" } ] }\n"
 

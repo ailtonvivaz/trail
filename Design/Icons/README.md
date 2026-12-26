@@ -20,8 +20,15 @@ A 20 × 20 grid, with one `<path>` per layer, bottom to top, using absolute `M`,
 | `data-level` | `1`, `2` or `3`: primary, secondary, tertiary |
 | `data-color` | color in the multicolor symbol: `label`, `black`, `blue`, `green`, `red`, `orange`, `purple`, `gray` |
 | `data-disc` | on `<svg>`: a device that lists show on a disc, with separate colors for its outline and its screen |
+| `data-system` | on `<svg>`: the SF Symbol for the same idea. Apple platforms and Android use the system's own icon, and only the web gets this drawing |
+| `data-base` | on `<svg>`: the icon this one is a state of (`microphone` for `microphone-off`). What both share stays still when one replaces the other |
+| `data-part` | `slash`, `badge` or `enclosure`: the layer the system animates on its own when an icon is replaced |
+| `data-shape` | with `enclosure`: the name of its shape. Two icons with the same one keep it still |
+| `data-value` | from 0 to 1, the signal or volume from which a variable symbol shows the layer |
 
 The colors written in `fill` and `stroke` only show the drawing in an editor. A regular line is 1.55 wide.
+A drawing fills the grid: up to 18.35 tall or, when it is wide, 19.2 across, stroke included. A smaller one looks small
+beside its neighbors.
 
 The `regular` group is required. Stroke drawings get their other weights from it. A drawing whose weights differ in
 shape, such as the folding phones, also has `thin` and `black` groups with the same points in the same order.
@@ -31,5 +38,6 @@ shape, such as the folding phones, also has `thin` and `black` groups with the s
 | Platform | Files | Color |
 | --- | --- | --- |
 | macOS, iOS | `Apple/Symbols.xcassets`, `trail.<name>`, every weight | monochrome, hierarchical, palette or multicolor |
+| | Each symbol has Apple's three scales and the guides the system needs to draw its strokes on and off | |
 | Android | `Android/drawable/trail_<name>.xml`; for `data-disc`, also `_outline` and `_screen` | tint |
 | Web | `Web/trail-icons.svg#<name>`; for `data-disc`, also `#<name>-disc` | `--trail-icon-1`, `-2`, `-3`, `--trail-icon-screen`, `--trail-icon-screen-opacity`; the text color by default |

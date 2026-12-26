@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
   <g id="regular">
-    <path data-role="screen" data-level="3" data-color="blue" fill="#007aff" fill-rule="evenodd" fill-opacity=".28" d="M4 8.3L10 3.1L16 8.3L16 15.1C16 16.316 15.016 17.3 13.8 17.3L6.2 17.3C4.984 17.3 4 16.316 4 15.1Z"/>
-    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M4 8.3L4 15.1C4 16.316 4.984 17.3 6.2 17.3L13.8 17.3C15.016 17.3 16 16.316 16 15.1L16 8.3"/>
-    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M1.9 10L9.02 3.62C9.578 3.12 10.422 3.12 10.98 3.62L18.1 10"/>
-    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M8 17.3L8 13.3C8 12.748 8.448 12.3 9 12.3L11 12.3C11.552 12.3 12 12.748 12 13.3L12 17.3"/>
+    <path data-role="screen" data-level="3" data-color="blue" fill="#007aff" fill-rule="evenodd" fill-opacity=".28" d="M3.463 7.851L10 2.186L16.537 7.851L16.537 15.26C16.537 16.584 15.465 17.657 14.14 17.657L5.86 17.657C4.535 17.657 3.463 16.584 3.463 15.26Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M3.463 7.851L3.463 15.26C3.463 16.584 4.535 17.657 5.86 17.657L14.14 17.657C15.465 17.657 16.537 16.584 16.537 15.26L16.537 7.851"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M1.175 9.703L8.932 2.752C9.54 2.207 10.46 2.207 11.068 2.752L18.825 9.703"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M7.821 17.657L7.821 13.298C7.821 12.697 8.309 12.209 8.91 12.209L11.09 12.209C11.691 12.209 12.179 12.697 12.179 13.298L12.179 17.657"/>
   </g>
 </svg>
