@@ -29,6 +29,7 @@ who has the device, `use` and `take-over` are the actions; `stop-using` says tou
    `https://cdn.jsdelivr.net/npm/lucide-static/icons/<name>.svg`). Name what they share.
 3. **Keep the picture people already know**: same subject, same pose, same finish as the SF Symbol. Leave it only when Trail
    means something else, and say why.
+   Check in the code every place that uses the symbol: one symbol often stands for two ideas.
 4. **Draw your own geometry.** Never trace, export or copy a path from an SF Symbol: its license covers only apps on Apple
    platforms. Face ID and Touch ID are Apple's marks: draw a generic face and fingerprint.
 5. Open the closest icons in `Design/Icons` and reuse their outline, corners and gaps.
@@ -38,6 +39,8 @@ who has the device, `use` and `take-over` are the actions; `stop-using` says tou
 Keep candidates in a folder outside the repo. For a new idea make two or three that differ in the idea, not in a detail.
 
 - **Outline for the object, solid only for a small part inside it.** Regular line 1.55 on the 20 × 20 grid. Few parts, clear gaps.
+- **The corner follows what the shape is**, at the middle of the stroke: 1.6 for most objects (as Apple's rectangle, photo, camera,
+  folder), 2.75 for a window, 3.7 for an app. Rounder than that looks like a toy next to the system's.
 - **On is color, not a filled shape.** Colors are semantic (`data-color`): `blue` the main surface or the
   active part, `gray` a neutral or inactive one, `green` success, `orange` attention, `red` recording, failure or what is lost,
   `purple` asleep, `label` everything else. A part never has the color of the surface under it: in multicolor it disappears.
@@ -72,7 +75,7 @@ Read the PNG:
 | Column | Must be true |
 | --- | --- |
 | large | nothing sticks out, curves are smooth |
-| SF Symbol · ours | the same subject at a glance, same stroke, as well drawn |
+| SF Symbol · ours | the same subject at a glance, same stroke, as well drawn. Compare one color with one color, never with hierarchical |
 | in the bar | understood at 16 pt, light and dark; not confused with a neighbor |
 | weights | in bold, no gap closes and no part touches another |
 | color modes | every part still visible in all three |
