@@ -11921,19 +11921,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muted on the computer. Tap to unmute."
+            "value": "Unmute this device on the computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sem som no computador. Toque para reativar o som."
+            "value": "Reativar o som deste dispositivo no computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已在电脑上静音。轻点以取消静音。"
+            "value": "在电脑上取消此设备的静音。"
           }
         }
       }
@@ -11944,19 +11944,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muted while %@ uses this device. Click to unmute until it’s done."
+            "value": "Muted while %@ uses this device. Unmute until the agent finishes."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sem som enquanto %@ usa este dispositivo. Clique para reativar o som até ele terminar."
+            "value": "Sem som enquanto %@ usa este dispositivo. Reativar o som até o agente terminar."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@使用此设备期间已静音。点按以在其完成前取消静音。"
+            "value": "%@使用此设备期间已静音。取消静音，直到智能体完成操作。"
           }
         }
       }
@@ -11967,19 +11967,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muted because %@ just used this device. Click to unmute."
+            "value": "Muted because %@ just used this device. Unmute now."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sem som porque %@ usou este dispositivo há pouco. Clique para reativar o som."
+            "value": "Sem som porque %@ usou este dispositivo há pouco. Reativar o som agora."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@刚使用过此设备，因此已静音。点按以取消静音。"
+            "value": "%@刚使用过此设备，因此已静音。立即取消静音。"
           }
         }
       }
