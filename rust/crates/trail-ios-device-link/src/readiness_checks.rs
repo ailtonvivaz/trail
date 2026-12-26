@@ -24,7 +24,7 @@ use crate::network_loss_explanation::IosNetworkLossExplanation;
 
 static LOG: Logger = Logger::new(Area::Ios, "device.doctor");
 
-const USB_SERVICE_MISSING: &str = "Apple's USB service is not installed; without it this computer sees no iPhone. Install Apple Devices from the Microsoft Store, or iTunes with its Apple Mobile Device Support, which a silent install leaves out.";
+const USB_SERVICE_MISSING: &str = "Apple's USB service is not installed; without it this computer sees no iPhone. Run `trail setup start ios` to install it.";
 const USB_SERVICE_STOPPED: &str = "Apple Mobile Device Service is stopped; without it this computer sees no iPhone. Start it in the Services app, then unplug the iPhone and plug it in again: the service does not notice one already there.";
 const USB_SERVICE_SILENT: &str = "Apple Mobile Device Service is running but did not answer; without it this computer sees no iPhone. Restart it in the Services app, then unplug the iPhone and plug it in again.";
 const USB_DRIVER_MISSING: &str = "An iPhone or iPad is plugged in, but Windows is not using Apple's driver for it, so Trail cannot reach it by cable. Windows Update brings that driver: let it finish, or look in its optional updates, then unplug the device and plug it in again.";
