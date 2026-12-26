@@ -47,6 +47,10 @@ impl IosDevicePlatform {
         adapter.wireless = Some(lockdown.clone());
         adapter.ddi_status = Some(lockdown.clone());
         adapter.wireless_state = Some(lockdown);
+        #[cfg(windows)]
+        {
+            adapter.windows_usb_support = Some(Arc::new(trail_ios_device_link::IosWindowsUsbSupport::read));
+        }
         adapter.library_abi = Some(Arc::new(|| IosLibraryAbi {
             linked: TrailIdeviceLibrary::linked_abi_version(),
             expected: TrailIdeviceLibrary::EXPECTED_ABI_VERSION,

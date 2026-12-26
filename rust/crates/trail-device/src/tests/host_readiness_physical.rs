@@ -27,6 +27,15 @@ fn a_physical_adapter_with_nothing_connected_is_blocked_with_stable_hints() {
 }
 
 #[test]
+fn an_iphone_that_is_not_there_is_not_asked_for_androids_setting() {
+    let diagnostic = discovery(IosDevice, "ios-device", &[]).diagnostic.unwrap();
+    assert_eq!(diagnostic.code, "physical_device_none_connected");
+    assert_eq!(diagnostic.message, "No iPhone or iPad is connected by cable or over Wi-Fi.");
+    let hints: Vec<_> = diagnostic.fields.iter().filter(|f| f.key == "hint").map(|f| f.value.as_str()).collect();
+    assert_eq!(hints, ["unlock_after_restart"]);
+}
+
+#[test]
 fn devices_listed_but_none_usable_is_not_ready() {
     let probe = discovery(AndroidDevice, "android-device", &[phone(DeviceObservedState::Unavailable)]);
     assert_eq!(probe.status, HostReadinessStatus::Blocked);

@@ -24,6 +24,13 @@ use crate::network_loss_explanation::IosNetworkLossExplanation;
 
 static LOG: Logger = Logger::new(Area::Ios, "device.doctor");
 
+const USB_SERVICE_MISSING: &str = "Apple's USB service is not installed; without it this computer sees no iPhone. Install Apple Devices from the Microsoft Store, or iTunes with its Apple Mobile Device Support, which a silent install leaves out.";
+const USB_SERVICE_STOPPED: &str = "Apple Mobile Device Service is stopped; without it this computer sees no iPhone. Start it in the Services app, or restart the computer.";
+const USB_SERVICE_SILENT: &str = "Apple Mobile Device Service is running but did not answer; without it this computer sees no iPhone. Restart it in the Services app, then unplug the iPhone and plug it in again.";
+const USB_DRIVER_MISSING: &str = "An iPhone or iPad is plugged in, but Windows is not using Apple's driver for it, so Trail cannot see it. Install Apple Devices from the Microsoft Store, or iTunes, then unplug it and plug it in again.";
+const DEVICE_UNTRUSTED: &str =
+    "The device does not trust this computer yet. Unlock it, plug it in with a cable and tap Trust.";
+
 /// Which ABI of the device library is linked and which one this build was written for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IosLibraryAbi {
@@ -32,6 +39,24 @@ pub struct IosLibraryAbi {
 }
 
 pub type IosUsbMuxdProbe = Arc<dyn Fn() -> BoxFuture<'static, TrailResult<usize>> + Send + Sync>;
+/// Apple's USB service on Windows, where a person installs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IosUsbService {
+    Missing,
+    Stopped,
+    Running,
+}
+
+/// What Windows needs from Apple before `usbmuxd` answers and lists an iPhone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IosWindowsUsbSupport {
+    /// `None` when Windows did not say.
+    pub service: Option<IosUsbService>,
+    /// An iPhone or iPad is plugged in and Windows did not give it Apple's driver.
+    pub device_without_driver: bool,
+}
+
+pub type IosWindowsUsbSupportReader = Arc<dyn Fn() -> IosWindowsUsbSupport + Send + Sync>;
 pub type IosLibraryAbiReader = Arc<dyn Fn() -> IosLibraryAbi + Send + Sync>;
 pub type IosLocalNetworkAccessReader = Arc<dyn Fn() -> Option<IosLocalNetworkAccess> + Send + Sync>;
 
@@ -50,6 +75,8 @@ pub struct IosDeviceReadinessChecks {
     /// Asks usbmuxd for its device list (the presence monitor's client); fails when it does not
     /// answer.
     usbmuxd_probe: IosUsbMuxdProbe,
+    /// `None` where the system or a package brings `usbmuxd`: only Windows has parts to tell apart.
+    windows_usb_support: Option<IosWindowsUsbSupportReader>,
     /// `None` leaves the `idevice_library` check out (no device library in this build).
     library_abi: Option<IosLibraryAbiReader>,
     lockdown: Arc<dyn IosLockdownReading>,
@@ -69,7 +96,8 @@ impl IosDeviceReadinessChecks {
     #[cfg(target_os = "macos")]
     const USBMUXD_UNAVAILABLE: &'static str = "usbmuxd did not answer; without it the Mac sees no iPhone.";
     #[cfg(windows)]
-    const USBMUXD_UNAVAILABLE: &'static str = "Apple's USB service did not answer; without it this computer sees no iPhone. Install Apple Devices from the Microsoft Store, or iTunes with its Apple Mobile Device Support, which a silent install leaves out.";
+    const USBMUXD_UNAVAILABLE: &'static str =
+        "Apple's USB service did not answer; without it this computer sees no iPhone.";
     #[cfg(not(any(target_os = "macos", windows)))]
     const USBMUXD_UNAVAILABLE: &'static str =
         "usbmuxd did not answer; without it this computer sees no iPhone. Install the usbmuxd package.";
@@ -77,6 +105,7 @@ impl IosDeviceReadinessChecks {
     const DISK_IMAGE_MISSING: &'static str = "The developer disk image is not mounted. Open Xcode with the iPhone connected so it mounts it; Trail does not mount it.";
     #[cfg(not(target_os = "macos"))]
     const DISK_IMAGE_MISSING: &'static str = "The developer disk image is not mounted, and Trail does not mount it. Xcode on a Mac does, and it stays until the iPhone restarts.";
+    pub const USB_DRIVER_CODE: &'static str = "usb_driver";
     pub const LIBRARY_CODE: &'static str = "idevice_library";
     pub const PAIRING_CODE: &'static str = "pairing";
     pub const OS_VERSION_CODE: &'static str = "os_version";
@@ -93,6 +122,7 @@ impl IosDeviceReadinessChecks {
     pub fn new(usbmuxd_probe: IosUsbMuxdProbe, lockdown: Arc<dyn IosLockdownReading>) -> Self {
         Self {
             usbmuxd_probe,
+            windows_usb_support: None,
             library_abi: None,
             lockdown,
             ddi_status: None,
@@ -100,6 +130,12 @@ impl IosDeviceReadinessChecks {
             local_network_access: None,
             timeout: Self::READ_TIMEOUT,
         }
+    }
+
+    #[must_use]
+    pub fn windows_usb_support(mut self, reader: IosWindowsUsbSupportReader) -> Self {
+        self.windows_usb_support = Some(reader);
+        self
     }
 
     #[must_use]
@@ -134,9 +170,27 @@ impl IosDeviceReadinessChecks {
 
     // Host
 
-    /// `usbmuxd`, `idevice_library`, then `local_network` (the iPhone's Wi-Fi path).
+    /// `usbmuxd`, `usb_driver` (only when a device lacks it), `idevice_library`, then `local_network` (the iPhone's Wi-Fi path).
     pub async fn host_checks(&self) -> TrailResult<Vec<ReadinessCheck>> {
-        let mut checks = vec![self.usbmuxd_check().await?];
+        let support = match &self.windows_usb_support {
+            Some(read) => {
+                let read = read.clone();
+                timed(self.timeout, async move { read() }).await
+            }
+            None => None,
+        };
+        let usbmuxd = self.usbmuxd_check(support.and_then(|support| support.service)).await?;
+        let service_missing = usbmuxd.status == ReadinessCheckStatus::Blocked
+            && support.is_some_and(|support| support.service == Some(IosUsbService::Missing));
+        let mut checks = vec![usbmuxd];
+        // What installs the service brings the driver too: one thing to do, said once.
+        if support.is_some_and(|support| support.device_without_driver) && !service_missing {
+            checks.push(ReadinessCheck::new(
+                Self::USB_DRIVER_CODE,
+                ReadinessCheckStatus::Attention,
+                Some(SafeDiagnostic::new("apple_usb_driver_missing", USB_DRIVER_MISSING, Vec::new())),
+            )?);
+        }
         if let Some(library_abi) = &self.library_abi {
             checks.push(Self::library_check(library_abi())?);
         }
@@ -148,18 +202,24 @@ impl IosDeviceReadinessChecks {
         Ok(checks)
     }
 
-    async fn usbmuxd_check(&self) -> TrailResult<ReadinessCheck> {
+    async fn usbmuxd_check(&self, service: Option<IosUsbService>) -> TrailResult<ReadinessCheck> {
         let cause = match timed(self.timeout, (self.usbmuxd_probe)()).await {
             Some(Ok(_)) => return ReadinessCheck::passed(Self::USBMUXD_CODE, None),
             Some(Err(error)) => error.message,
             None => "timed out".to_owned(),
         };
         LOG.debug("usbmuxd did not answer the Doctor", &[("error", LogValue::private(cause))]);
-        ReadinessCheck::new(
-            Self::USBMUXD_CODE,
-            ReadinessCheckStatus::Blocked,
-            Some(SafeDiagnostic::new("usbmuxd_unavailable", Self::USBMUXD_UNAVAILABLE, Vec::new())),
-        )
+        ReadinessCheck::new(Self::USBMUXD_CODE, ReadinessCheckStatus::Blocked, Some(Self::usbmuxd_diagnostic(service)))
+    }
+
+    fn usbmuxd_diagnostic(service: Option<IosUsbService>) -> SafeDiagnostic {
+        let (code, message) = match service {
+            Some(IosUsbService::Missing) => ("apple_usb_service_missing", USB_SERVICE_MISSING),
+            Some(IosUsbService::Stopped) => ("apple_usb_service_stopped", USB_SERVICE_STOPPED),
+            Some(IosUsbService::Running) => ("usbmuxd_unavailable", USB_SERVICE_SILENT),
+            None => ("usbmuxd_unavailable", Self::USBMUXD_UNAVAILABLE),
+        };
+        SafeDiagnostic::new(code, message, Vec::new())
     }
 
     pub fn library_check(abi: IosLibraryAbi) -> TrailResult<ReadinessCheck> {
@@ -306,7 +366,7 @@ impl IosDeviceReadinessChecks {
             Err(IosLockdownFailure::Untrusted(_)) => checks.push(ReadinessCheck::new(
                 Self::PAIRING_CODE,
                 ReadinessCheckStatus::Blocked,
-                Some(PhysicalDeviceDiagnostic::DeviceUntrusted.diagnostic()),
+                Some(PhysicalDeviceDiagnostic::DeviceUntrusted.diagnostic_with_message(DEVICE_UNTRUSTED, Vec::new())),
             )?),
             Err(IosLockdownFailure::Locked(_)) => {
                 checks.push(unknown(

@@ -268,17 +268,19 @@ impl HostReadinessProbe {
         init.status = HostReadinessStatus::Blocked;
         init.diagnostic = Some(if namespace.environment() == DeviceEnvironment::Physical {
             if devices.is_empty() {
-                SafeDiagnostic::new(
-                    "physical_device_none_connected",
-                    "No physical device is connected with USB debugging or over Wi-Fi.",
-                    vec![
-                        adapter_field,
-                        // After a restart the phone stays off the USB bus until its first unlock,
-                        // and the platform tools cannot see that.
-                        DiagnosticField::new("hint", "usb_debugging"),
-                        DiagnosticField::new("hint", "unlock_after_restart"),
-                    ],
-                )
+                let (message, mut fields) = match namespace.platform() {
+                    DevicePlatform::Ios => {
+                        ("No iPhone or iPad is connected by cable or over Wi-Fi.", vec![adapter_field])
+                    }
+                    DevicePlatform::Android => (
+                        "No physical device is connected with USB debugging or over Wi-Fi.",
+                        vec![adapter_field, DiagnosticField::new("hint", "usb_debugging")],
+                    ),
+                };
+                // After a restart the phone stays off the USB bus until its first unlock, and the
+                // platform tools cannot see that.
+                fields.push(DiagnosticField::new("hint", "unlock_after_restart"));
+                SafeDiagnostic::new("physical_device_none_connected", message, fields)
             } else {
                 SafeDiagnostic::new(
                     "physical_device_not_ready",

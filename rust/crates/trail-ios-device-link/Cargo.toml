@@ -36,6 +36,9 @@ mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 # The CMS envelope of a provisioning profile.
 cms = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+trail-windows.workspace = true
+
 [dev-dependencies]
 trail-base = { workspace = true, features = ["testing"] }
 trail-test-features.workspace = true

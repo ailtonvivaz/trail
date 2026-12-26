@@ -30,8 +30,8 @@ use trail_ios_device_contracts::{
 use trail_ios_device_link::{
     IosDdiStatusReading, IosDeviceDescriptorMapper, IosDeviceFrameResolvers, IosDevicePresenceMonitor,
     IosDeviceReadinessChecks, IosDeviceRestarting, IosLibraryAbiReader, IosLockdownFailure, IosLockdownOutcome,
-    IosLockdownReading, IosNetworkLossExplanation, IosPresentDevice, IosWirelessEnabling, IosWirelessStateReading,
-    UsbMuxdClient,
+    IosLockdownReading, IosNetworkLossExplanation, IosPresentDevice, IosWindowsUsbSupportReader, IosWirelessEnabling,
+    IosWirelessStateReading, UsbMuxdClient,
 };
 use trail_ios_shared::IosSignalBroadcast;
 use trail_logging::{Area, LogValue, Logger};
@@ -64,6 +64,8 @@ pub struct IosDeviceAdapterParts {
     pub ddi_status: Option<Arc<dyn IosDdiStatusReading>>,
     pub wireless_state: Option<Arc<dyn IosWirelessStateReading>>,
     pub library_abi: Option<IosLibraryAbiReader>,
+    /// What Windows needs from Apple; `None` on the other systems.
+    pub windows_usb_support: Option<IosWindowsUsbSupportReader>,
     pub wireless_on_plug: Arc<WirelessOnPlugPolicy>,
     pub presence: Arc<IosDevicePresenceMonitor>,
     pub clock: SharedClock,
@@ -86,6 +88,7 @@ impl IosDeviceAdapterParts {
             ddi_status: None,
             wireless_state: None,
             library_abi: None,
+            windows_usb_support: None,
             wireless_on_plug: Arc::new(WirelessOnPlugPolicy::new(false)),
             presence: Arc::new(IosDevicePresenceMonitor::new(
                 UsbMuxdClient::new(UsbMuxdClient::DEFAULT_SOCKET_PATH),
@@ -218,6 +221,9 @@ impl IosDeviceAdapter {
             self.parts.lockdown.clone(),
         )
         .local_network_access(Arc::new(move || access.local_network_access()));
+        if let Some(windows_usb_support) = &self.parts.windows_usb_support {
+            checks = checks.windows_usb_support(windows_usb_support.clone());
+        }
         if let Some(library_abi) = &self.parts.library_abi {
             checks = checks.library_abi(library_abi.clone());
         }

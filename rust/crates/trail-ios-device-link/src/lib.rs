@@ -36,6 +36,8 @@ mod tests;
 mod usbmuxd_client;
 mod usbmuxd_socket;
 mod usbmuxd_wire;
+#[cfg(windows)]
+mod windows_usb_support;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

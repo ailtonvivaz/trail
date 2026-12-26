@@ -339,3 +339,30 @@ async fn host_checks_include_local_network_only_with_the_direct_path() {
     assert_eq!(without.len(), 1);
     assert_eq!(without[0].code, "usbmuxd");
 }
+
+#[tokio::test]
+async fn on_windows_each_missing_part_says_its_own_fix() {
+    use crate::IosUsbService::{Missing, Running, Stopped};
+    let silent: IosUsbMuxdProbe =
+        Arc::new(|| async { Err(TrailError::new(TrailErrorCode::HostTransportUnavailable, "gone")) }.boxed());
+    // Whether usbmuxd answers, the service, a phone without Apple's driver, and what is said.
+    let cases: [(bool, Option<crate::IosUsbService>, bool, &[&str]); 8] = [
+        (true, Some(Running), false, &[]),
+        (true, Some(Running), true, &["apple_usb_driver_missing"]),
+        (false, Some(Missing), false, &["apple_usb_service_missing"]),
+        // One install brings both.
+        (false, Some(Missing), true, &["apple_usb_service_missing"]),
+        (false, Some(Stopped), false, &["apple_usb_service_stopped"]),
+        (false, Some(Stopped), true, &["apple_usb_service_stopped", "apple_usb_driver_missing"]),
+        (false, Some(Running), false, &["usbmuxd_unavailable"]),
+        (false, None, false, &["usbmuxd_unavailable"]),
+    ];
+    for (answers, service, device_without_driver, expected) in cases {
+        let probe = if answers { probe_answering() } else { silent.clone() };
+        let support = crate::IosWindowsUsbSupport { service, device_without_driver };
+        let checks = doctor(probe).windows_usb_support(Arc::new(move || support)).host_checks().await.unwrap();
+        let said: Vec<&str> =
+            checks.iter().filter_map(|check| check.diagnostic.as_ref()).map(|found| found.code.as_str()).collect();
+        assert_eq!(said, expected, "{answers} {support:?}");
+    }
+}
