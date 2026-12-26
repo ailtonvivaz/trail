@@ -26,6 +26,16 @@ use super::{
 };
 use trail_stream::RuntimeLifecycleTerminalReason;
 
+tokio::task_local! {
+    static ASKER: ApplicationSelectionKey;
+}
+
+/// Whose selected application the running mutation works with: that of the client that asked for
+/// it. Outside a mutation, the one the device's view shows.
+pub(super) fn asker_selection() -> ApplicationSelectionKey {
+    ASKER.try_with(Clone::clone).unwrap_or(ApplicationSelectionKey::Shared)
+}
+
 type MutationFuture = Pin<Box<dyn Future<Output = TrailResult<SessionMutationValue>> + Send>>;
 type MutationOperation = Box<dyn FnOnce(MutationContext) -> MutationFuture + Send>;
 
@@ -287,8 +297,10 @@ impl SessionSlot {
             let slot = self.me.clone();
             let sequence = item.sequence;
             let confirmed = item.confirmed;
+            let asker = item.lease.selection.clone();
             tokio::spawn(async move {
-                let work = tokio::spawn(SessionCallConfirmation::scope(confirmed, operation(context)));
+                let operation = SessionCallConfirmation::scope(confirmed, operation(context));
+                let work = tokio::spawn(ASKER.scope(asker, operation));
                 let outcome = match work.await {
                     Ok(outcome) => outcome,
                     Err(failure) => {

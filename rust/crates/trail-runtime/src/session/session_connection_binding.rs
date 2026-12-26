@@ -16,7 +16,8 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// they return the stale-Session error / `None`.
 #[derive(Clone)]
 pub struct SessionConnectionContext {
-    /// The Session's selected application (the app under test), `None` when none is selected.
+    /// The selected application (the app under test), `None` when none is selected. Inside a change,
+    /// the one selected by the client that asked for it; it does not cross a spawned task.
     pub selected_application_id: Arc<dyn Fn() -> BoxFuture<Option<String>> + Send + Sync>,
     /// The Session's confirmation: returns when the effect was confirmed earlier in the Session or
     /// on this call, fails with `confirmation_required` otherwise.

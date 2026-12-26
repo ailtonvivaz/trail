@@ -584,12 +584,17 @@ impl SessionSlot {
         self.lock().selections.get(&key).cloned()
     }
 
-    fn selected_application_id_for_token(&self, token: &GenerationToken) -> Option<String> {
+    /// The application `key` selected or, with none of its own, the one the device's view shows.
+    fn selected_application_id_for_token(
+        &self,
+        token: &GenerationToken,
+        key: &ApplicationSelectionKey,
+    ) -> Option<String> {
         let state = self.lock();
         if state.ready.as_ref().map(|context| &context.token) != Some(token) {
             return None;
         }
-        state.selections.get(&ApplicationSelectionKey::Shared).cloned()
+        state.selections.get(key).or_else(|| state.selections.get(&ApplicationSelectionKey::Shared)).cloned()
     }
 
     /// The boot `token`'s generation runs on now: the token's own until a restart inside the

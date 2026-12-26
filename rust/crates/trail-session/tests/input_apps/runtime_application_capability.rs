@@ -9,8 +9,8 @@ use trail_application::{
 use trail_base::{Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
 use trail_device::{DeviceDescriptor, DeviceDiscoveryProvider};
 use trail_runtime::{
-    CleanupFailure, DeviceSessionConnection, GenerationToken, SessionClientKind, SessionOperationKind,
-    SessionSetupFailure, SessionTeardownReport,
+    CleanupFailure, DeviceSessionConnection, GenerationToken, SessionClientKind, SessionConnectionContext,
+    SessionContextBindingConnection, SessionOperationKind, SessionSetupFailure, SessionTeardownReport,
 };
 use trail_session::{RuntimePolicy, SessionAdapter};
 
@@ -74,6 +74,8 @@ impl SessionAdapter for InstallApplicationAdapter {
 #[derive(Default)]
 struct InstallRecordingApplicationConnection {
     installed: Mutex<Vec<PathBuf>>,
+    session: Mutex<Option<SessionConnectionContext>>,
+    uninstalled: Mutex<Vec<String>>,
 }
 
 impl InstallRecordingApplicationConnection {
@@ -92,7 +94,15 @@ fn not_used() -> TrailError {
 
 impl Capabilities for InstallRecordingApplicationConnection {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
-        request.offer::<dyn ApplicationConnection>(|| self.clone());
+        request
+            .offer::<dyn ApplicationConnection>(|| self.clone())
+            .offer::<dyn SessionContextBindingConnection>(|| self.clone());
+    }
+}
+
+impl SessionContextBindingConnection for InstallRecordingApplicationConnection {
+    fn bind_session(&self, context: SessionConnectionContext) {
+        *self.session.lock().unwrap() = Some(context);
     }
 }
 
@@ -122,8 +132,18 @@ impl ApplicationConnection for InstallRecordingApplicationConnection {
         Ok(None)
     }
 
+    async fn is_application_installed(&self, _: &str) -> TrailResult<bool> {
+        Ok(true)
+    }
+
+    /// Removes only the app the Session says is under test, like a physical iPhone.
     async fn uninstall_application(&self, application_id: &str) -> TrailResult<()> {
-        Err(unexpected_operation(application_id))
+        let session = self.session.lock().unwrap().clone().unwrap();
+        if (session.selected_application_id)().await.as_deref() != Some(application_id) {
+            return Err(TrailError::new(TrailErrorCode::Forbidden, "Not the app under test."));
+        }
+        self.uninstalled.lock().unwrap().push(application_id.to_owned());
+        Ok(())
     }
 
     async fn launch_application(&self, application_id: &str, _options: ApplicationLaunchOptions) -> TrailResult<()> {
@@ -181,6 +201,46 @@ async fn install_accepts_a_local_platform_artifact() {
         })
         .await
         .unwrap();
+
+    assert!(runtime.shutdown().await.cleanup_failures.is_empty());
+}
+
+#[tokio::test]
+async fn the_app_under_test_is_the_one_whoever_asks_selected() {
+    let device_id = DeviceId::new(DeviceNamespace::AndroidEmulator, "under-test").unwrap();
+    let device = started_device(&device_id, "boot-under-test");
+    let connection = Arc::new(InstallRecordingApplicationConnection::default());
+    let adapter = Arc::new(InstallApplicationAdapter { device, connection: connection.clone() });
+    let runtime = runtime_with(vec![adapter], 0).unwrap().runtime;
+    let person = owner(SessionClientKind::Desktop, "person", "application", "person");
+    let agent = owner(SessionClientKind::Cli, "agent", "application", "agent");
+    let select = async |owner, application_id: &'static str| {
+        runtime
+            .with_session(&device_id, owner, SessionOperationKind::Change, |access| async move {
+                access.select_application(application_id).await.map(drop)
+            })
+            .await
+            .unwrap();
+    };
+    let uninstall = async |owner, application_id: &'static str| {
+        runtime
+            .with_session(&device_id, owner, SessionOperationKind::Change, |access| async move {
+                access.uninstall_application(application_id).await.map(drop)
+            })
+            .await
+            .map_err(|error| error.code)
+    };
+
+    // With no selection of its own, an agent works on the app the device's view shows.
+    select(&person, "com.example.first").await;
+    assert_eq!(uninstall(&agent, "com.example.first").await, Ok(()));
+
+    select(&person, "com.example.person").await;
+    select(&agent, "com.example.agent").await;
+    assert_eq!(uninstall(&agent, "com.example.person").await, Err(TrailErrorCode::Forbidden));
+    assert_eq!(uninstall(&person, "com.example.agent").await, Err(TrailErrorCode::Forbidden));
+    assert_eq!(uninstall(&agent, "com.example.agent").await, Ok(()));
+    assert_eq!(*connection.uninstalled.lock().unwrap(), ["com.example.first", "com.example.agent"]);
 
     assert!(runtime.shutdown().await.cleanup_failures.is_empty());
 }

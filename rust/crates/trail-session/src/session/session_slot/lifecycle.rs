@@ -32,6 +32,7 @@ use super::super::session_handle::DeviceSessionAccess;
 use super::super::session_lease_change::SessionLeaseChangeKind;
 use super::super::slot_task::{SlotTask, deadline_unless_cancelled};
 use super::super::{PassiveSessionAccess, RuntimePolicy, SessionAdapter};
+use super::mutations::asker_selection;
 use super::{
     ClaimRecord, CreationContext, CreationWaiter, DeferredInvalidation, GrantDelivery, LOG, LeaseGrant, LeaseIdentity,
     LeaseRecord, LifecycleRecord, PassiveCall, Phase, PlannedGeneration, QuarantineContext, ReadyContext,
@@ -220,9 +221,10 @@ impl SessionSlot {
             let slot = self.me.clone();
             let token = token.clone();
             Arc::new(move || -> BoxFuture<Option<String>> {
+                let asker = asker_selection();
                 let slot = slot.clone();
                 let token = token.clone();
-                Box::pin(async move { slot.upgrade()?.selected_application_id_for_token(&token) })
+                Box::pin(async move { slot.upgrade()?.selected_application_id_for_token(&token, &asker) })
             })
         };
         let confirmation = {
