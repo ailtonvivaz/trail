@@ -30,7 +30,7 @@ object RunnerScreenReaderJournal {
     val priority: String? = null,
     val packageName: String? = null,
     var interrupted: Boolean? = null,
-    /** The device voice has begun playing the phrase, possibly after a delay. */
+    /** The device voice has begun playing the phrase, possibly after a delay; without a working voice, its paced silence has. */
     var startElapsedMs: Long? = null,
     /** When the voice stopped saying an utterance, at its end or cut short; null while it is said. */
     var endElapsedMs: Long? = null,

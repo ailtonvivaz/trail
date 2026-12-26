@@ -2,7 +2,7 @@ package app.vivaz.trail.runner
 
 /**
  * TalkBack supplies a speech rate with every request (100 = normal). The forwarded voice
- * drives the queue. Only a device with no voice needs a synthetic duration.
+ * drives the queue. Only a device with no working voice needs a synthetic duration.
  */
 internal object TrailSpeechPacing {
   const val NORMAL_RATE = 100
@@ -32,7 +32,8 @@ internal object TrailSpeechPacing {
   /**
    * Whether a phrase whose stream ended without a callback from the device voice played to its end.
    * Without a voice the paced stream is the speech, so reaching its length completes it; with a voice
-   * only the voice's own callback completes it, and a stop, an error or the watchdog interrupts it.
+   * only the voice's own callback completes it, and a stop, an error while it plays or the watchdog
+   * interrupts it.
    */
   fun pacedStreamCompleted(forwarded: Boolean, stopped: Boolean, elapsedMs: Long, limitMs: Int): Boolean =
     !forwarded && !stopped && elapsedMs >= limitMs
@@ -50,10 +51,23 @@ internal class TrailSpeechPlayback(val mark: Long) {
   val id = "trail-$mark"
   @Volatile var finished = false
     private set
+  /** The device voice gave up before it began: nothing plays, so the paced stream is the speech. */
+  @Volatile var voiceUnavailable = false
+    private set
+  private var began = false
 
   @Synchronized
   fun started(requestID: String?) {
-    if (!finished && id == requestID) RunnerScreenReaderJournal.markStarted(mark)
+    if (finished || id != requestID) return
+    began = true
+    RunnerScreenReaderJournal.markStarted(mark)
+  }
+
+  /** An error after the voice began cuts the phrase; before that, the phrase is still to be paced. */
+  @Synchronized
+  fun failed(requestID: String?) {
+    if (finished || id != requestID) return
+    if (began) finish(requestID, interrupted = true) else voiceUnavailable = true
   }
 
   @Synchronized

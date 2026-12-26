@@ -13,8 +13,9 @@ import android.util.Log
 /**
  * TalkBack sends each phrase to this engine while Trail drives the reader. The device's own
  * voice plays it. Its progress callbacks pace TalkBack's queue and settle the journal entry.
- * Keep the synthesis channel healthy even without a voice: TalkBack switches engines after
- * three synthesis failures.
+ * Without a voice, or with one that fails, the phrase lasts as long as it would take to say.
+ * Keep the synthesis channel healthy even then: TalkBack switches engines after three
+ * synthesis failures.
  */
 class TrailSpeechService : TextToSpeechService() {
   @Volatile private var stopped = false
@@ -33,12 +34,12 @@ class TrailSpeechService : TextToSpeechService() {
 
     @Deprecated("Required by UtteranceProgressListener")
     override fun onError(utteranceId: String?) {
-      current?.finish(utteranceId, interrupted = true)
+      current?.failed(utteranceId)
     }
 
     override fun onError(utteranceId: String?, errorCode: Int) {
       Log.d(TAG, "device voice failed code=$errorCode")
-      current?.finish(utteranceId, interrupted = true)
+      current?.failed(utteranceId)
     }
 
     override fun onStop(utteranceId: String?, interrupted: Boolean) {
@@ -116,13 +117,20 @@ class TrailSpeechService : TextToSpeechService() {
     try {
       if (callback.start(SAMPLE_RATE, AudioFormat.ENCODING_PCM_16BIT, 1) != TextToSpeech.SUCCESS) return
       forwarded = forward(request, text, playback)
-      val limit = if (forwarded) TrailSpeechPacing.watchdogMs(text.length, request.speechRate)
+      var limit = if (forwarded) TrailSpeechPacing.watchdogMs(text.length, request.speechRate)
       else TrailSpeechPacing.durationMs(text.length, request.speechRate)
+      if (!forwarded && !stopped) playback.started(playback.id)
       // TalkBack consumes a silent synthesis stream while the real voice is playing.
       val chunk = ByteArray(minOf(SAMPLE_RATE / 1000 * CHUNK_MS * 2, callback.maxBufferSize))
-      val started = System.nanoTime()
+      var started = System.nanoTime()
       var elapsedMs = 0L
       while (!stopped && !playback.finished && elapsedMs < limit) {
+        if (forwarded && playback.voiceUnavailable) {
+          forwarded = false
+          limit = TrailSpeechPacing.durationMs(text.length, request.speechRate)
+          started = System.nanoTime()
+          playback.started(playback.id)
+        }
         if (callback.audioAvailable(chunk, 0, chunk.size) != TextToSpeech.SUCCESS) break
         Thread.sleep(CHUNK_MS.toLong())
         elapsedMs = (System.nanoTime() - started) / 1_000_000

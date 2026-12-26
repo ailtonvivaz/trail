@@ -64,6 +64,32 @@ class RunnerScreenReaderJournalTest {
   }
 
   @Test
+  fun `a voice that fails before it begins leaves the phrase to be paced and completed`() {
+    val playback = TrailSpeechPlayback(RunnerScreenReaderJournal.recordUtterance("Three", "talkback_3"))
+    playback.failed("trail-stale")
+    assertFalse(playback.voiceUnavailable)
+    playback.failed(playback.id)
+    assertTrue(playback.voiceUnavailable)
+    assertFalse(playback.finished)
+    assertFalse(entry(playback.mark).has("interrupted"))
+    playback.started(playback.id)
+    playback.finish(playback.id, interrupted = false)
+    assertTrue(entry(playback.mark).has("startTimeMs"))
+    assertFalse(entry(playback.mark).getBoolean("interrupted"))
+  }
+
+  @Test
+  fun `a voice that fails while it plays cuts the phrase`() {
+    val playback = TrailSpeechPlayback(RunnerScreenReaderJournal.recordUtterance("Four", "talkback_4"))
+    playback.started(playback.id)
+    playback.failed(playback.id)
+    assertTrue(playback.finished)
+    assertFalse(playback.voiceUnavailable)
+    assertTrue(entry(playback.mark).getBoolean("interrupted"))
+    assertTrue(entry(playback.mark).has("endTimeMs"))
+  }
+
+  @Test
   fun `a phrase settling signals its new state without adding a second phrase`() {
     val complete = RunnerScreenReaderJournal.recordUtterance("First", "talkback_1")
     val cut = RunnerScreenReaderJournal.recordUtterance("Second", "talkback_2")
