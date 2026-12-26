@@ -22,6 +22,7 @@ A 20 × 20 grid, with one `<path>` per layer, bottom to top, using absolute `M`,
 | `data-disc` | on `<svg>`: a device that lists show on a disc, with separate colors for its outline and its screen |
 | `data-system` | on `<svg>`: the SF Symbol for the same idea. Apple platforms and Android use the system's own icon, and only the web gets this drawing |
 | `data-draw` | on `<svg>`: `false` leaves out the drawing guides, so a replace shrinks the icon and grows the next one, as Apple's window icons do |
+| `data-size` | on `<svg>`: how much larger the SF Symbol is than the grid, with the same stroke (`1.2`), for an icon that Apple also draws past its neighbors. Android and the web keep the grid |
 | `data-base` | on `<svg>`: the icon this one is a state of (`microphone` for `microphone-off`). What both share stays still when one replaces the other |
 | `data-part` | `slash`, `badge` or `enclosure`: the layer the system animates on its own when an icon is replaced |
 | `data-shape` | with `enclosure`: the name of its shape. Two icons with the same one keep it still |

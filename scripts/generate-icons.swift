@@ -304,9 +304,9 @@ func nonzero(_ path: Outline) -> Outline {
     }
 }
 
-func scaled(_ path: Outline, by k: CGFloat) -> Outline {
-    let box = cgPath(path).boundingBoxOfPath
-    func s(_ p: P) -> P { P(x: box.midX + (p.x - box.midX) * k, y: box.midY + (p.y - box.midY) * k) }
+func scaled(_ path: Outline, by k: CGFloat, from center: P? = nil) -> Outline {
+    let box = cgPath(path).boundingBoxOfPath, center = center ?? P(x: box.midX, y: box.midY)
+    func s(_ p: P) -> P { P(x: center.x + (p.x - center.x) * k, y: center.y + (p.y - center.y) * k) }
     return path.map { Subpath(segments: $0.segments.map { segment in
         switch segment {
         case let .line(a, b): .line(s(a), s(b))
@@ -348,9 +348,25 @@ struct Drawing {
     var system: String?
     /// False for an icon the system shrinks and grows back when it replaces another, instead of drawing its strokes.
     var draws: Bool
+    /// How much larger than the grid the SF Symbol is, with the same stroke. Apple's symbols may pass the square that Android and the web need.
+    var size: CGFloat
     var regular: [Layer]
     var thin: [Layer]?
     var black: [Layer]?
+
+    /// The drawing at its size on Apple platforms.
+    var grown: Drawing {
+        func grow(_ layers: [Layer]) -> [Layer] {
+            layers.map { layer in
+                var layer = layer
+                layer.path = scaled(layer.path, by: size, from: P(x: 10, y: 10))
+                return layer
+            }
+        }
+        var drawing = self
+        (drawing.regular, drawing.thin, drawing.black) = (grow(regular), thin.map(grow), black.map(grow))
+        return drawing
+    }
 }
 
 let colors = ["black", "label", "blue", "green", "red", "orange", "purple", "gray"]
@@ -378,7 +394,8 @@ func read(_ url: URL) throws -> Drawing {
     guard let regular = group("regular") else { fail("\(file): no regular group") }
     return Drawing(name: url.deletingPathExtension().lastPathComponent, disc: root.attribute(forName: "data-disc")?.stringValue == "true",
                    base: root.attribute(forName: "data-base")?.stringValue, system: root.attribute(forName: "data-system")?.stringValue,
-                   draws: root.attribute(forName: "data-draw")?.stringValue != "false", regular: regular, thin: group("thin"), black: group("black"))
+                   draws: root.attribute(forName: "data-draw")?.stringValue != "false",
+                   size: root.attribute(forName: "data-size")?.stringValue.flatMap(Double.init).map { CGFloat($0) } ?? 1, regular: regular, thin: group("thin"), black: group("black"))
 }
 
 /// How a weight changes the drawing. `line` multiplies the strokes, `solid` the rounding of solid shapes and `dot`
@@ -465,7 +482,8 @@ func commands(_ path: CGPath, digits: Int) -> String {
     return d
 }
 
-func symbol(_ drawing: Drawing) -> String {
+func symbol(_ original: Drawing) -> String {
+    let drawing = original.grown
     struct Part { var role: Role; var level: Int; var color: String; var area: Outline; var guides: [Guide]; var part: String?; var shape: String?; var value: String?; var joined = false }
     func masters(_ line: CGFloat) -> [(Weight, [Part])] { [Weight.ultralight, .symbol, .black].map { master -> (Weight, [Part]) in
         var weight = master
