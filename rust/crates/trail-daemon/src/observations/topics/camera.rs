@@ -1,4 +1,4 @@
-//! The device's Camera and the Mac's cameras it can be given.
+//! The device's Camera and the computer's cameras it can be given.
 
 use std::sync::Arc;
 
@@ -17,16 +17,16 @@ use crate::observations::{
 
 static LOG: Logger = Logger::new(Area::Daemon, "observations");
 
-/// `hostCameras` (device, state): the Mac cameras the device's Camera can use as a webcam source,
+/// `hostCameras` (device, state): the computer's cameras the device's Camera can use as a webcam source,
 /// as `POST /v0/camera-host-catalogs` answers it. Read again when the host tells a camera was
 /// plugged in or out; a host that cannot tell leaves that to the safety read. Trail's camera grant
 /// has no notification: a catalog read that finds it different signals this topic, and a change
-/// nobody asked about shows on the safety read, the `mac_camera_grant` poll exception.
+/// nobody asked about shows on the safety read, the `HOST_CAMERAS` poll exception.
 pub(super) fn host_cameras(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
     let application = application.clone();
     keyed_topic("hostCameras", move |key| {
         refuse_parameters(key)?;
-        let exception = ObservationPollExceptions::MAC_CAMERA_GRANT;
+        let exception = ObservationPollExceptions::HOST_CAMERAS;
         let mut topic = device_topic(&application, "hostCameras", exception.interval, grant_changes, host_catalog);
         topic.poll_exception = Some(exception);
         Ok(topic)

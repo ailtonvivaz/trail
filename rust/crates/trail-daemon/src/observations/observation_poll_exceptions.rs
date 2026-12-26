@@ -42,12 +42,21 @@ impl ObservationPollExceptions {
         interval: Duration::from_secs(5),
         reason: "Metro starting has no event; stopping does.",
     };
-    pub const MAC_CAMERA_GRANT: ObservationPollExceptionEntry = ObservationPollExceptionEntry {
+    #[cfg(target_os = "macos")]
+    pub const HOST_CAMERAS: ObservationPollExceptionEntry = ObservationPollExceptionEntry {
         code: "mac_camera_grant",
         topics: &["hostCameras"],
         platforms: &[DevicePlatform::Ios, DevicePlatform::Android],
         interval: Duration::from_secs(60),
         reason: "macOS posts no event when the camera grant changes in System Settings.",
+    };
+    #[cfg(not(target_os = "macos"))]
+    pub const HOST_CAMERAS: ObservationPollExceptionEntry = ObservationPollExceptionEntry {
+        code: "host_cameras",
+        topics: &["hostCameras"],
+        platforms: &[DevicePlatform::Android],
+        interval: Duration::from_secs(60),
+        reason: "Trail gets no event on this computer when a camera is plugged in or out.",
     };
     pub const ANDROID_LOCKED_RUNNER: ObservationPollExceptionEntry = ObservationPollExceptionEntry {
         code: "android_locked_runner",
@@ -84,6 +93,7 @@ impl ObservationPollExceptions {
         interval: Duration::from_secs(1),
         reason: "A physical iPhone's accessibility service does not push screen changes.",
     };
+    #[cfg(target_os = "macos")]
     pub const IOS_SIMULATOR_SOUND_LEVEL: ObservationPollExceptionEntry = ObservationPollExceptionEntry {
         code: "ios_simulator_sound_level",
         topics: &["soundOutput"],
@@ -92,14 +102,16 @@ impl ObservationPollExceptions {
         reason: "Core Audio posts no event when what a process plays becomes audible.",
     };
 
-    pub const ALL: [ObservationPollExceptionEntry; 8] = [
+    /// The ones this computer has: simulators run only on a Mac.
+    pub const ALL: &[ObservationPollExceptionEntry] = &[
         Self::METRO_START,
-        Self::MAC_CAMERA_GRANT,
+        Self::HOST_CAMERAS,
         Self::ANDROID_LOCKED_RUNNER,
         Self::ANDROID_MMKV,
         Self::IOS_DEVICE_ORIENTATION,
         Self::IOS_DEVICE_SETTINGS,
         Self::IOS_DEVICE_SCREEN_TREE,
+        #[cfg(target_os = "macos")]
         Self::IOS_SIMULATOR_SOUND_LEVEL,
     ];
 }
@@ -118,15 +130,28 @@ mod tests {
             reports,
             vec![
                 ("metro_start".to_owned(), 5_000),
+                #[cfg(target_os = "macos")]
                 ("mac_camera_grant".to_owned(), 60_000),
+                #[cfg(not(target_os = "macos"))]
+                ("host_cameras".to_owned(), 60_000),
                 ("android_locked_runner".to_owned(), 1_000),
                 ("android_mmkv_mmap".to_owned(), 3_000),
                 ("ios_device_orientation".to_owned(), 500),
                 ("ios_device_settings".to_owned(), 10_000),
                 ("ios_device_screen_tree".to_owned(), 1_000),
+                #[cfg(target_os = "macos")]
                 ("ios_simulator_sound_level".to_owned(), 100),
             ]
         );
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_computer_that_is_not_a_mac_names_nothing_of_a_mac() {
+        for entry in ObservationPollExceptions::ALL {
+            let said = format!("{} {}", entry.code, entry.reason);
+            assert!(!["mac", "Core Audio", "simulator"].iter().any(|word| said.contains(word)), "{said}");
+        }
     }
 
     #[test]
