@@ -189,7 +189,7 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>, shared_domains: &str
             let domains = text("domain").unwrap_or(shared_domains);
             format!("Let added devices open {domains} through {THIS_HOST}'s network and VPN")
         }
-        "restart_adb_server" => format!("Restart the adb server. {ADB_SERVER_RESTART_WARNING}"),
+        "restart_adb_server" => format!("Restart the adb server. {}", ADB_SERVER_RESTART_WARNING.trim_end_matches('.')),
         "set_command_link" => match text("operation") {
             Some("remove") => "Remove the `trail` command link from the terminal folder",
             Some("replace") => "Point the terminal `trail` command to this Trail, replacing the link to another Trail",

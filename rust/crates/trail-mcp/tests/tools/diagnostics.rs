@@ -50,7 +50,7 @@ async fn writes_where_it_is_told_or_to_trails_data_folder_and_answers_inside_its
 
     let client = Arc::new(Client::default());
     let mut session = Session::start(client.clone(), None).await;
-    let path = "/Users/dev/Desktop/for-support.zip";
+    let path = if cfg!(windows) { "C:/Users/dev/for-support.zip" } else { "/Users/dev/Desktop/for-support.zip" };
     let named = session.call("export_diagnostics", json!({ "path": path })).await;
     assert_eq!(named.output()["path"], path);
     let note = "Mirror freezes after a minute.";

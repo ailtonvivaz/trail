@@ -349,6 +349,7 @@ async fn restart_adb_server_waits_for_confirm_and_says_what_it_does() {
     assert!(refused.is_error());
     assert!(refused.text().contains(r#""code":"confirmation_required""#));
     assert!(refused.text().contains(ADB_SERVER_RESTART_WARNING), "{}", refused.text());
+    assert!(!refused.text().contains(".."), "{}", refused.text());
     assert!(!refused.text().contains("cannot be undone"));
     assert_eq!(recorder.read(|state| state.adb_restarts), 0);
 
@@ -366,7 +367,7 @@ async fn restart_adb_server_asks_the_person_with_the_warning() {
         server.call("restart_adb_server", json!({})).await;
         recorder.read(|state| {
             assert_eq!(state.questions.len(), 1);
-            assert!(state.questions[0].contains(ADB_SERVER_RESTART_WARNING));
+            assert!(state.questions[0].contains(ADB_SERVER_RESTART_WARNING.trim_end_matches('.')));
             assert_eq!(state.adb_restarts, u32::from(answer));
         });
     }

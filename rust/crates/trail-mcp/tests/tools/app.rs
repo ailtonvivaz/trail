@@ -11,6 +11,8 @@ use crate::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model, t
 const ENVIRONMENT: &str = "ios-simulator:environment";
 const SELECTOR: &str = "7639d677";
 const CANONICAL: &str = "ios-simulator:7639d677-0000-4000-8000-000000000001";
+/// An install path is absolute on the computer that runs the test.
+const BUNDLE: &str = if cfg!(windows) { "C:/tmp/Sample.app" } else { "/tmp/Sample.app" };
 const APPLICATION: &str = "com.example.Sample";
 const OTHER: &str = "com.example.Other";
 const NAMES: [&str; 9] = [
@@ -34,7 +36,7 @@ fn app_metadata() -> Value {
 fn app_list() -> ApplicationList {
     model(json!({
         "applications": [
-            { "applicationID": APPLICATION, "name": "Sample", "isSystem": false, "bundlePath": "/tmp/Sample.app" },
+            { "applicationID": APPLICATION, "name": "Sample", "isSystem": false, "bundlePath": BUNDLE },
             { "applicationID": "com.apple.Preferences", "name": "Settings", "isSystem": true },
         ],
         "selectedApplicationID": APPLICATION,
@@ -168,9 +170,9 @@ async fn each_application_operation_dispatches_once_and_matches_both_schemas() {
         ),
         (
             "install",
-            json!({ "path": "/tmp/Sample.app" }),
+            json!({ "path": BUNDLE }),
             brief(Op::Install),
-            Invocation::InstallApplication { device_id: device_id(), bundle: PathBuf::from("/tmp/Sample.app") },
+            Invocation::InstallApplication { device_id: device_id(), bundle: PathBuf::from(BUNDLE) },
         ),
         (
             "uninstall",
@@ -256,7 +258,7 @@ async fn the_brief_receipt_is_operation_app_and_completed() {
 
     let list = server.call("list_apps", json!({})).await;
     let text = list.output().to_string();
-    for forbidden in ["metadata", "bundlePath", "/tmp/Sample.app", "correlation"] {
+    for forbidden in ["metadata", "bundlePath", BUNDLE, "correlation"] {
         assert!(!text.contains(forbidden), "{forbidden} in {text}");
     }
 
@@ -300,14 +302,14 @@ async fn an_omitted_application_acts_on_the_selected_one() {
 async fn install_with_launch_installs_then_launches_and_answers_the_launch() {
     let daemon = daemon();
     let mut server = Server::start(daemon.clone(), Some(ENVIRONMENT)).await;
-    let arguments = json!({ "deviceId": SELECTOR, "path": "/tmp/Sample.app", "launch": true });
+    let arguments = json!({ "deviceId": SELECTOR, "path": BUNDLE, "launch": true });
     let result = server.call("install_app", arguments).await;
     // The brief is the launch: it came back, so the install completed too.
     assert_eq!(result.output(), &brief(ApplicationOperation::Launch));
     assert_eq!(
         daemon.invocations(),
         [
-            Invocation::InstallApplication { device_id: SELECTOR.into(), bundle: PathBuf::from("/tmp/Sample.app") },
+            Invocation::InstallApplication { device_id: SELECTOR.into(), bundle: PathBuf::from(BUNDLE) },
             Invocation::LaunchApplication {
                 device_id: SELECTOR.into(),
                 application_id: Some(APPLICATION.into()),

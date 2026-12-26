@@ -177,6 +177,15 @@ impl TrailClientErrorGuidance {
                  started. Let it finish (read the platform setup status) or cancel it, then retry {call}."
             ));
         }
+        if code == Code::CapabilityUnavailable
+            && error.causes.is_empty()
+            && matches!(detail("reason"), None | Some("device_not_foldable"))
+        {
+            return Some(format!(
+                "This device or this computer does not have that. {capabilities} lists what a device supports. \
+                 Do not repeat {call} unchanged."
+            ));
+        }
         if code == Code::ScreenReaderStateMismatch {
             let expected = detail("expected").unwrap_or("on or off");
             return Some(format!(
@@ -308,6 +317,10 @@ impl TrailClientErrorGuidance {
                      Do not retry {call} on this device."
                 ))
             }
+            "ios_simulator_only" => Some(format!(
+                "Only iOS Simulators have this, and they run on a Mac. {capabilities} lists what a device supports. \
+                 Do not retry {call} here."
+            )),
             "location_no_route" => Some(format!(
                 "Trail found no road from the device's position to that place in this mode, so no trip \
                  started. Pick another mode or another place: {search_places} lists the \

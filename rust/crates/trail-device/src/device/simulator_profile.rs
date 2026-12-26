@@ -362,6 +362,7 @@ impl StaticSimulatorProfileConfiguration {
 
     fn read_only() -> TrailError {
         TrailError::new(TrailErrorCode::CapabilityUnavailable, "This Trail has no Simulator profile store to change.")
+            .detail("reason", "ios_simulator_only")
     }
 }
 

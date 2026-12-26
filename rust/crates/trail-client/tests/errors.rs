@@ -66,6 +66,33 @@ fn the_reason_detail_picks_the_guidance_and_the_daemon_text_never_leaks() {
 }
 
 #[test]
+fn what_only_a_simulator_has_says_so_instead_of_the_generic_message() {
+    let failure = error(Code::CapabilityUnavailable, &[("reason", "ios_simulator_only")]);
+    assert_eq!(
+        cli(&failure).unwrap(),
+        "Only iOS Simulators have this, and they run on a Mac. trail tools lists what a device supports. \
+         Do not retry this command here."
+    );
+    assert!(mcp(&failure).unwrap().ends_with("Do not retry this tool here."));
+}
+
+#[test]
+fn what_a_device_does_not_have_is_said_even_without_a_reason() {
+    let unnamed = error(Code::CapabilityUnavailable, &[("capability", "rotationLock")]);
+    let no_hinge = error(Code::CapabilityUnavailable, &[("reason", "device_not_foldable")]);
+    for failure in [unnamed, no_hinge] {
+        assert_eq!(
+            cli(&failure).unwrap(),
+            "This device or this computer does not have that. trail tools lists what a device supports. \
+             Do not repeat this command unchanged."
+        );
+        assert!(mcp(&failure).unwrap().ends_with("Do not repeat this tool unchanged."));
+    }
+    // A reason nobody wrote a text for may be temporary: it keeps the generic message.
+    assert_eq!(cli(&error(Code::CapabilityUnavailable, &[("reason", "remote_access_disabled")])), None);
+}
+
+#[test]
 fn a_runner_that_still_fails_after_its_reinstall_says_what_to_do() {
     for (code, reason, says) in [
         (Code::RunnerUnavailable, "runner_not_starting", "still does not start"),

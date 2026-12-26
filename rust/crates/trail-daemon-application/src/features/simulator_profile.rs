@@ -46,6 +46,7 @@ fn unsupported_platform() -> TrailError {
         TrailErrorCode::CapabilityUnavailable,
         "Simulator profiles are an iOS Simulator capability of this host.",
     )
+    .detail("reason", "ios_simulator_only")
 }
 
 impl DaemonSimulatorProfileController {

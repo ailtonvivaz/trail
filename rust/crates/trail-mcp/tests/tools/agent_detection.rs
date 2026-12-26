@@ -1,25 +1,26 @@
 //! `TrailAgent::is_detected`: the agent's folder or its command, read from a temporary home.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+use trail_host::process::{executable_name, is_executable_file};
 use trail_mcp::agent_integration::{Environment, TrailAgent};
 
 fn make_executable(name: &str, directory: &Path) {
     fs::create_dir_all(directory).unwrap();
-    let file = directory.join(name);
+    let file = directory.join(executable_name(name));
     fs::write(&file, "#!/bin/sh\n").unwrap();
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    // Windows has no executable bit: the file's name makes it a command.
+    #[cfg(unix)]
+    fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 }
 
 /// The fixed folders (`/opt/homebrew/bin`, `/usr/local/bin`) are the real machine's: a negative
 /// expectation only holds when the agent is not installed there.
 fn installed_in_fixed_folders(agent: TrailAgent) -> bool {
-    ["/opt/homebrew/bin", "/usr/local/bin"].iter().any(|folder| {
-        fs::metadata(Path::new(folder).join(agent.binary_name()))
-            .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
-    })
+    ["/opt/homebrew/bin", "/usr/local/bin"]
+        .iter()
+        .any(|folder| is_executable_file(&Path::new(folder).join(executable_name(agent.binary_name()))))
 }
 
 fn environment(entries: &[(&str, &Path)]) -> Environment {
@@ -54,7 +55,8 @@ fn a_command_in_path_or_in_local_bin_detects_the_agent() {
 
     let bin = home.join("tools/bin");
     make_executable("claude", &bin);
-    let path = Environment::from([("PATH".to_owned(), format!("/nonexistent:{}", bin.display()))]);
+    let path = std::env::join_paths([Path::new("/nonexistent"), &bin]).unwrap();
+    let path = Environment::from([("PATH".to_owned(), path.into_string().unwrap())]);
     assert!(TrailAgent::ClaudeCode.is_detected(home, &path));
 
     make_executable("codex", &home.join(".local/bin"));

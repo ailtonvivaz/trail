@@ -270,6 +270,7 @@ async fn the_simulator_profile_is_unavailable_on_a_daemon_that_drives_no_simulat
     let body = response.json();
     assert_eq!(body["error"]["code"], "capability_unavailable");
     assert_eq!(body["error"]["message"], "Simulator profiles are an iOS Simulator capability of this host.");
+    assert_eq!(body["error"]["details"], serde_json::json!([{"key": "reason", "value": "ios_simulator_only"}]));
     assert_eq!(body["error"]["retryable"], false);
     shut_down(daemon).await;
 }
