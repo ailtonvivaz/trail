@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// "This Mac": the audio driver that lets Trail silence simulators and simulate their microphone. Optional:
 /// Continue never waits for it.
@@ -41,7 +42,7 @@ struct OnboardingSoundCard: View {
         }
         if failed, status != .installed {
             return .init(
-                identity: "sound-failed", symbol: "exclamationmark.triangle.fill", tint: .red,
+                identity: "sound-failed", symbol: "trail.warning-fill", tint: .red,
                 detail: "onboarding.sound.failed", failed: true,
                 primary: .init(title: "onboarding.sound.try_again", action: .custom)
             )
@@ -49,12 +50,12 @@ struct OnboardingSoundCard: View {
         switch status {
         case .installed:
             return .init(
-                identity: "sound-installed", symbol: "checkmark.circle.fill", tint: .green,
+                identity: "sound-installed", symbol: "trail.success-fill", tint: .green,
                 detail: "onboarding.sound.installed"
             )
         case .notLoaded:
             return .init(
-                identity: "sound-not-loaded", symbol: "exclamationmark.triangle.fill", tint: .orange,
+                identity: "sound-not-loaded", symbol: "trail.warning-fill", tint: .orange,
                 detail: "settings.platforms.ios.microphone.not_loaded"
             )
         case .outdated:
@@ -65,7 +66,7 @@ struct OnboardingSoundCard: View {
             )
         case .missing, nil:
             return .init(
-                identity: "sound-missing", symbol: "speaker.slash", tint: .secondary,
+                identity: "sound-missing", symbol: "trail.sound-off", tint: .secondary,
                 detail: "onboarding.sound.detail",
                 primary: .init(title: "settings.platforms.ios.microphone.install", disabled: status == nil, action: .custom)
             )

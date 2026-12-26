@@ -176,7 +176,7 @@ struct ApplicationInstallFeedback: View {
         VStack(spacing: 8) {
             switch phase {
             case .dragging where DeviceCanvasView.draggedScenario:
-                Image(systemName: "play.rectangle")
+                Image(symbol: "trail.scenario")
                     .font(.title)
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
@@ -200,7 +200,7 @@ struct ApplicationInstallFeedback: View {
                 Text("app_pill.busy.install")
                     .font(.headline)
             case let .succeeded(generation):
-                Image(systemName: "checkmark.circle.fill")
+                Image(symbol: "trail.success-fill")
                     .font(.title)
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
@@ -234,7 +234,7 @@ struct ApplicationInstallFeedback: View {
                     .padding(.top, 4)
                 }
             case let .failed(error):
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(symbol: "trail.warning-fill")
                     .font(.title)
                     .symbolRenderingMode(.multicolor)
                     .accessibilityHidden(true)

@@ -16,7 +16,7 @@ struct DetachedDeviceWindow: View {
                 if let device = store.device(deviceID) {
                     MirrorView(device: device)
                 } else {
-                    ContentUnavailableView("device.empty_selection", systemImage: "iphone.gen3")
+                    ContentUnavailableView("device.empty_selection", symbol: "trail.iphone")
                 }
             }
             .hidesStatusBarInFullScreen()
@@ -35,7 +35,7 @@ struct DetachDeviceButton: View {
 
     var body: some View {
         if UIApplication.shared.supportsMultipleScenes {
-            Button("window.detach", systemImage: "pip.enter") {
+            Button("window.detach", symbol: "trail.detach-window") {
                 openWindow(id: DetachedDeviceWindow.sceneID, value: device.id)
             }
         }
@@ -49,7 +49,7 @@ struct AttachDeviceButton: View {
     let device: RemoteDevice
 
     var body: some View {
-        Button("window.attach", systemImage: "pip.exit") {
+        Button("window.attach", symbol: "trail.attach-window") {
             store.selectedDeviceID = device.id
             dismissWindow()
         }
@@ -66,7 +66,7 @@ struct DetachedDeviceNotice: View {
         // As Trail Desktop: the system's notice and no shell (an empty shell reads as a device
         // that is off); the device is live in one window only.
         ContentUnavailableView {
-            Label("window.detached_title \(device.name)", systemImage: "pip")
+            Label("window.detached_title \(device.name)", symbol: "trail.detached-window")
         } description: {
             Text("window.detached_description")
         } actions: {

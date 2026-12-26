@@ -18,7 +18,7 @@ public struct DriverAppearance: Equatable {
     /// Custom `trail.agent.*` symbol name in `TrailMirror`'s catalog or a system SF Symbol name.
     public let symbolName: String
 
-    public init(shape: Int, color: MirrorPlatformColor, symbolName: String = "sparkles") {
+    public init(shape: Int, color: MirrorPlatformColor, symbolName: String = "trail.agent") {
         self.shape = shape
         self.color = color
         self.symbolName = symbolName
@@ -40,11 +40,11 @@ public struct DriverAppearance: Equatable {
         }
         switch author.kind {
         case .cli:
-            return ("terminal", .systemPurple)
+            return ("trail.command-line", .systemPurple)
         case .desktop, .remote:
-            return ("macwindow", .systemCyan)
+            return ("trail.window", .systemCyan)
         case .mcp, .test, .unknown, .daemon:
-            return ("sparkles", .systemPurple)
+            return ("trail.agent", .systemPurple)
         }
     }
 }

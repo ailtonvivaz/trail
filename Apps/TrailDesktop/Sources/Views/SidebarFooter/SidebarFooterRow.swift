@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// The stack: one line per item, full sidebar width. Clicking the row (not its trailing button or
 /// progress) opens a popover with what Settings › Platforms shows for the item. Nothing here has a
@@ -45,7 +46,7 @@ struct SidebarFooterRow: View {
 
     /// The symbol swaps between glyphs of different sizes: a fixed (scaled) width keeps the title still.
     private var statusIcon: some View {
-        Image(systemName: item.symbol)
+        Image(symbol: item.symbol)
             .foregroundStyle(item.tint)
             .frame(width: iconWidth)
             .contentTransition(.symbolEffect(.replace))
@@ -98,7 +99,7 @@ struct SidebarFooterRow: View {
     @ViewBuilder private var cancelButton: some View {
         if let cancel = item.cancel {
             Button(action: cancel) {
-                Label("action.cancel", systemImage: "xmark.circle.fill").labelStyle(.iconOnly)
+                Label("action.cancel", symbol: "trail.error-fill").labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)

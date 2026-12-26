@@ -162,13 +162,13 @@ struct GalleryContent: View {
                 if model.showsVideos {
                     ContentUnavailableView(
                         "captures.videos_empty",
-                        systemImage: "record.circle",
+                        symbol: "trail.record",
                         description: Text("captures.videos_empty_description")
                     )
                 } else {
                     ContentUnavailableView(
                         "captures.images_empty",
-                        systemImage: "camera.viewfinder",
+                        symbol: "trail.screenshot",
                         description: Text("captures.images_empty_description")
                     )
                 }
@@ -202,7 +202,7 @@ struct GalleryContent: View {
             if let inspectorShown {
                 ToolbarItem {
                     Toggle(isOn: inspectorShown) {
-                        Label("captures.info", systemImage: "info.circle")
+                        Label("captures.info", symbol: "trail.info")
                     }
                     .help(Text("captures.info"))
                 }
@@ -345,7 +345,7 @@ struct GalleryContent: View {
             Divider()
         }
         if capture.kind == .image {
-            Button("captures.quick_look", systemImage: "arrow.up.left.and.arrow.down.right") {
+            Button("captures.quick_look", symbol: "trail.full-screen") {
                 CaptureQuickLook.shared.show(targets, framed: model.withFrame, library: library)
             }
         }
@@ -394,7 +394,7 @@ private struct CaptureCell: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                 } else {
-                    Image(systemName: capture.kind == .video ? "film" : "photo")
+                    Image(symbol: capture.kind == .video ? "trail.video-file" : "trail.image")
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
@@ -403,7 +403,7 @@ private struct CaptureCell: View {
             .frame(width: height, height: height)
             .overlay(alignment: .topLeading) {
                 if capture.capture.phase == .recording {
-                    Label("captures.recording", systemImage: "record.circle.fill")
+                    Label("captures.recording", symbol: "trail.record")
                         .font(.caption.bold())
                         .foregroundStyle(.red)
                         .padding(6)
@@ -459,7 +459,7 @@ struct CaptureDetail: View {
             if captures.isEmpty {
                 ContentUnavailableView(
                     "captures.no_selection",
-                    systemImage: "photo.on.rectangle",
+                    symbol: "trail.captures",
                     description: Text("captures.no_selection_description")
                 )
             } else {
@@ -510,7 +510,7 @@ struct CaptureDetail: View {
             ToolbarSpacer(.flexible)
             // Its own item, apart from the actions.
             ToolbarItem {
-                Button("captures.quick_look", systemImage: "arrow.up.left.and.arrow.down.right") {
+                Button("captures.quick_look", symbol: "trail.full-screen") {
                     CaptureQuickLook.shared.show(captures, framed: withFrame && canFrame, library: library)
                 }
                 .help(Text("captures.quick_look"))

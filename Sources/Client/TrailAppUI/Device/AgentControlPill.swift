@@ -105,7 +105,7 @@ public struct AgentControlPill: View {
         /// Another Trail on this Mac, named as the person tells it apart (its worktree or data
         /// folder), with the symbol the device list gives a device another Trail uses.
         public static func otherTrail(named name: String) -> Holder {
-            Holder(systemImage: "person.2.fill", color: .systemOrange, name: name)
+            Holder(systemImage: "trail.person-using", color: .systemOrange, name: name)
         }
     }
 

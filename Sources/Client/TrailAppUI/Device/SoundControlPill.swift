@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// Under the device, apart from Capture: hears or silences the device on this Mac, with a small wave of
 /// what it plays. Shown only while there is something to decide (`SoundOutputController.showsControl`).
@@ -15,7 +16,7 @@ struct SoundControlPill: View {
                 Label {
                     Text(silent ? LocalizedStringResource("sound.unmute") : LocalizedStringResource("sound.mute"))
                 } icon: {
-                    silent ? Image(systemName: "speaker.slash.fill") : Image(systemName: "speaker.wave.2")
+                    silent ? Image(symbol: "trail.sound-off") : Image(symbol: "trail.sound")
                 }
                 .contentTransition(.symbolEffect(.replace))
             }

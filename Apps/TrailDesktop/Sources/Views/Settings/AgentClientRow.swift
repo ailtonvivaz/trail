@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// One coding agent in a grouped `Form`: its mark, its name, the repair actions that apply, and a
 /// `PendingSwitch` that connects or disconnects it. Settings › Agents and the onboarding's Agents
@@ -71,7 +72,7 @@ struct AgentActionErrorRow: View {
     var body: some View {
         if let error = settings.agentActionError, !error.isEmpty {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(symbol: "trail.warning-fill")
                     .foregroundStyle(.orange)
                     .accessibilityHidden(true)
                 Text(verbatim: error)

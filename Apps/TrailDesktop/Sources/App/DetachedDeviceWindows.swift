@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 import TrailAppUI
+import TrailMirror
 
 /// One window per detached device (`DesktopAppState.detachDevice`): the device's canvas without
 /// the app pill, sidebar or inspector. It is dressed by the person's choice (`DetachedWindowStyle`,
@@ -759,7 +760,7 @@ private struct DetachedTitlebarControls: View {
             GlassEffectContainer(spacing: 8) {
                 ControlPill(glass: ("detachedToolbar", glass)) {
                     if !model.compact {
-                        Button("window.attach", systemImage: "pip.exit", action: onReattach)
+                        Button("window.attach", symbol: "trail.attach-window", action: onReattach)
                             .help(Text("window.attach_help"))
                     }
                     DeviceActionsMenu(
@@ -886,9 +887,9 @@ struct DeviceButtonsMenu: View {
     var body: some View {
         let buttons = workspace?.hardwareButtons ?? []
         if !buttons.isEmpty {
-            Menu("device.buttons", systemImage: "button.horizontal.top.press") {
+            Menu("device.buttons", symbol: "trail.hardware-buttons") {
                 ForEach(buttons, id: \.self) { button in
-                    Button(button.localizedTitle, systemImage: button.systemImage) {
+                    Button(button.localizedTitle, symbol: button.systemImage) {
                         workspace?.pressHardwareButton(button)
                     }
                 }
@@ -912,26 +913,26 @@ struct DeviceActionsMenu: View {
     var body: some View {
         Menu("input.more", systemImage: "ellipsis") {
             if let onReattach {
-                Button("window.attach", systemImage: "pip.exit", action: onReattach)
+                Button("window.attach", symbol: "trail.attach-window", action: onReattach)
                 Divider()
             }
-            Button("input.shake", systemImage: "iphone.radiowaves.left.and.right", action: workspace.shake)
+            Button("input.shake", symbol: "trail.shake", action: workspace.shake)
                 .disabled(!workspace.acceptsInput || workspace.presence.isLocked)
             DeviceButtonsMenu(workspace: workspace)
             SoundMuteMenuItem(sound: workspace.soundOutput)
             Divider()
-            Button("workspace.show_device", systemImage: "arrow.up.forward.app",
+            Button("workspace.show_device", symbol: "trail.open",
                    action: workspace.showDevice)
                 .disabled(!workspace.canShowDevice)
-            Button("command.restart_device", systemImage: "arrow.clockwise",
+            Button("command.restart_device", symbol: "trail.restart",
                    action: workspace.requestDeviceRestartConfirmation)
                 .disabled(!workspace.canRestartDevice)
-            Button("command.shutdown_device", systemImage: "power",
+            Button("command.shutdown_device", symbol: "trail.power",
                    action: workspace.requestDeviceStopConfirmation)
                 .disabled(!workspace.canStopDevice)
             // A physical device is not powered by Trail: it is used, and Stop Using closes it.
             if let onStopUsing, workspace.device.isPhysical {
-                Button("command.stop_using", systemImage: "stop.fill", action: onStopUsing)
+                Button("command.stop_using", symbol: "trail.stop", action: onStopUsing)
                     .disabled(!workspace.device.canStopUsing)
             }
             if let windowPreferences {
@@ -951,7 +952,7 @@ private struct DetachedWindowPreferenceMenus: View {
     @Bindable var preferences: DetachedWindowPreferences
 
     var body: some View {
-        Picker("window.style", systemImage: "macwindow", selection: $preferences.style) {
+        Picker("window.style", symbol: "trail.window", selection: $preferences.style) {
             Text("window.style.background").tag(DetachedWindowStyle.background)
             Text("window.style.capsule").tag(DetachedWindowStyle.capsule)
         }

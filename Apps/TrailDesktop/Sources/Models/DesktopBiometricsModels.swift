@@ -39,8 +39,8 @@ extension DesktopBiometricModality {
 
     var systemImage: String {
         switch self {
-        case .face: "faceid"
-        case .fingerprint: "touchid"
+        case .face: "trail.face"
+        case .fingerprint: "trail.fingerprint"
         case .iris: "eye"
         case .unknown, .none: "person.badge.key"
         }

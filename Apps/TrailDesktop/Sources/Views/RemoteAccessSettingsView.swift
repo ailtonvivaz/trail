@@ -2,6 +2,7 @@ import AppKit
 import CoreImage
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// Settings › Remote. Off by default; on, paired iPhones and iPads reach this Mac's
 /// devices over the local network.
@@ -99,7 +100,7 @@ struct RemoteAccessSettingsView: View {
 
             if controller.isTurningOn {
                 SettingsRow(title: "remote.turning_on", subtitle: "remote.turning_on_detail") {
-                    Image(systemName: "network").foregroundStyle(.secondary)
+                    Image(symbol: "trail.network").foregroundStyle(.secondary)
                 } trailing: {
                     ProgressView().controlSize(.small)
                 }
@@ -115,14 +116,14 @@ struct RemoteAccessSettingsView: View {
                             Text("remote.active_local_network")
                                 .foregroundStyle(.secondary)
                         } else {
-                            Label("remote.not_listening", systemImage: "exclamationmark.triangle.fill")
+                            Label("remote.not_listening", symbol: "trail.warning-fill")
                                 .foregroundStyle(.orange)
                         }
                         Spacer()
                         Button {
                             showNetworkDetails.toggle()
                         } label: {
-                            Image(systemName: "info.circle")
+                            Image(symbol: "trail.info")
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.borderless)
@@ -139,7 +140,7 @@ struct RemoteAccessSettingsView: View {
                         title: "remote.nearby_paused",
                         subtitle: "remote.nearby_paused_help"
                     ) {
-                        Image(systemName: "pause.circle")
+                        Image(symbol: "trail.pause")
                             .foregroundStyle(.orange)
                     } trailing: {
                         Button("remote.nearby_resume") {
@@ -158,7 +159,7 @@ struct RemoteAccessSettingsView: View {
         let canPair = controller.status.map { $0.enabled && $0.listening } ?? false
         return Section("remote.ios_app.title") {
             SettingsRow(title: "remote.ios_app.help") {
-                Image(systemName: "qrcode")
+                Image(symbol: "trail.qr-code")
                     .foregroundStyle(.secondary)
             } trailing: {
                 Button("remote.pair_action") {
@@ -206,7 +207,7 @@ struct RemoteAccessSettingsView: View {
                     verbatimTitle: request.deviceName,
                     subtitle: request.kind == .nearby ? "remote.request_nearby" : "remote.request_link"
                 ) {
-                    Image(systemName: request.deviceModel.hasPrefix("iPad") ? "ipad" : "iphone")
+                    Image(symbol: request.deviceModel.hasPrefix("iPad") ? "trail.tablet" : "trail.iphone")
                         .foregroundStyle(.tint)
                 } trailing: {
                     Button("remote.review", action: reviewRequest)
@@ -225,7 +226,7 @@ struct RemoteAccessSettingsView: View {
                     title: "remote.no_clients_title",
                     subtitle: "remote.no_clients_subtitle"
                 ) {
-                    Image(systemName: "iphone.and.arrow.forward")
+                    Image(symbol: "trail.connect-phone")
                         .foregroundStyle(.secondary)
                 } trailing: {
                     Button("remote.pair_action") {
@@ -259,7 +260,7 @@ struct RemoteAccessSettingsView: View {
             verbatimTitle: client.deviceName,
             subtitle: subtitle
         ) {
-            Image(systemName: client.deviceModel.hasPrefix("iPad") ? "ipad" : "iphone")
+            Image(symbol: client.deviceModel.hasPrefix("iPad") ? "trail.tablet" : "trail.iphone")
                 .foregroundStyle(.secondary)
         } trailing: {
             Menu {
@@ -442,7 +443,7 @@ struct RemotePairingApprovalSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: request.deviceModel.hasPrefix("iPad") ? "ipad" : "iphone")
+            Image(symbol: request.deviceModel.hasPrefix("iPad") ? "trail.tablet" : "trail.iphone")
                 .font(.system(size: 38))
                 .foregroundStyle(.tint)
                 .accessibilityHidden(true)

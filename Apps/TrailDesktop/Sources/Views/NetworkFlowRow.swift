@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 struct NetworkFlowRow: View {
     let flow: DesktopNetworkFlow
@@ -25,12 +26,12 @@ struct NetworkFlowRow: View {
             VStack(alignment: .trailing, spacing: 2) {
                 if let failure = flow.failure, failure.kind == .cancelled {
                     // The app left the request (a screen closed, a download dropped): not an error.
-                    Image(systemName: "xmark.circle")
+                    Image(symbol: "trail.error")
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(Text("network.flow.cancelled"))
                         .help(Text("network.flow.cancelled_help"))
                 } else if let failure = flow.failure {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(symbol: "trail.warning-fill")
                         .foregroundStyle(.red)
                         .accessibilityLabel(Text("network.flow.failed"))
                         .help(Text(verbatim: failure.message))

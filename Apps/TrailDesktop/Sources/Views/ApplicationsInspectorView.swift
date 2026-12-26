@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// Apps: what is installed on the device, with its details and management. The pill picks the app
 /// under test; here "Open" selects the app and opens it (one selection, shared by both).
@@ -54,7 +55,7 @@ struct ApplicationsInspectorView: View {
                 Section {
                     if let error = controller.inventoryError {
                         ContentUnavailableView {
-                            Label("apps.load_failed", systemImage: "exclamationmark.triangle")
+                            Label("apps.load_failed", symbol: "trail.warning")
                         } description: {
                             Text(error.localizationKey)
                         } actions: {
@@ -71,7 +72,7 @@ struct ApplicationsInspectorView: View {
                     if userApplications.isEmpty {
                         if query.isEmpty {
                             ContentUnavailableView {
-                                Label("apps.empty.title", systemImage: "square.grid.2x2")
+                                Label("apps.empty.title", symbol: "trail.apps")
                             } description: {
                                 Text("apps.empty.description")
                             }
@@ -253,9 +254,9 @@ private struct ApplicationActionMenu: View {
     var body: some View {
         if includesPrimary {
             if isSelected && controller.selectedIsRunning {
-                Button("apps.terminate", systemImage: "xmark.circle") { controller.terminate(application.id) }
+                Button("apps.terminate", symbol: "trail.error") { controller.terminate(application.id) }
             } else {
-                Button("apps.open", systemImage: "arrow.up.forward.app") { controller.selectAndOpen(application.id) }
+                Button("apps.open", symbol: "trail.open") { controller.selectAndOpen(application.id) }
             }
             if !application.isSystem {
                 // Only an iOS Simulator app keeps its data on this Mac.
@@ -431,7 +432,7 @@ private struct ApplicationDetailView: View {
             linksSection
             if detailsFailed && details == nil {
                 Section {
-                    Label("apps.details_failed", systemImage: "exclamationmark.triangle")
+                    Label("apps.details_failed", symbol: "trail.warning")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -579,7 +580,7 @@ private struct ApplicationDetailView: View {
                                 }
                             }
                         } icon: {
-                            Image(systemName: "bolt.trianglebadge.exclamationmark")
+                            Image(symbol: "trail.crashes")
                         }
                     }
                     .contentShape(.rect)
@@ -589,7 +590,7 @@ private struct ApplicationDetailView: View {
                     Text(versionCrashCount(crashes), format: .number)
                 }
             } else if crashes != nil {
-                Label("apps.no_crash", systemImage: "checkmark.shield")
+                Label("apps.no_crash", symbol: "trail.permissions")
                     .foregroundStyle(.secondary)
             } else {
                 placeholder
@@ -605,7 +606,7 @@ private struct ApplicationDetailView: View {
                     Text("apps.links.none").foregroundStyle(.secondary)
                 }
                 ForEach(details.urlSchemes, id: \.self) { scheme in
-                    linkRow("\(scheme)://", kind: "apps.link.deep_link", systemImage: "link")
+                    linkRow("\(scheme)://", kind: "apps.link.deep_link", systemImage: "trail.deep-links")
                 }
                 ForEach(details.linkDomains, id: \.self) { domain in
                     linkRow(domain, kind: platform == .iOS ? "apps.link.universal_link" : "apps.link.app_link", systemImage: "globe")
@@ -627,7 +628,7 @@ private struct ApplicationDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         } icon: {
-            Image(systemName: systemImage).foregroundStyle(.secondary)
+            Image(symbol: systemImage).foregroundStyle(.secondary)
         }
         .help(Text("apps.link.help \(Text(kind)) \(value)"))
         .accessibilityLabel(Text("apps.link.help \(Text(kind)) \(value)"))
@@ -691,10 +692,10 @@ private struct ApplicationDetailView: View {
     private var actionBar: some View {
         HStack(spacing: 8) {
             if isRunning {
-                Button("apps.terminate", systemImage: "xmark.circle") { controller.terminate(application.id) }
+                Button("apps.terminate", symbol: "trail.error") { controller.terminate(application.id) }
             } else {
                 // Opening makes it the selection: the pill and the other tools follow it.
-                Button("apps.open", systemImage: "arrow.up.forward.app") { controller.selectAndOpen(application.id) }
+                Button("apps.open", symbol: "trail.open") { controller.selectAndOpen(application.id) }
                     .buttonStyle(.borderedProminent)
                     .disabled(controller.isBusy)
             }

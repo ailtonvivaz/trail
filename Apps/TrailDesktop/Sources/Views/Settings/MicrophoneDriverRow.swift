@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// Settings › Platforms › iOS: Trail Microphone's state and the actions it offers. Changing it
 /// goes through the shared confirmation, which names the open simulators.
@@ -9,7 +10,7 @@ struct MicrophoneDriverRow: View {
     var body: some View {
         SettingsRow(title: "settings.platforms.ios.microphone.title", subtitle: subtitle) {
             let icon = icon
-            Image(systemName: icon.name).foregroundStyle(icon.style)
+            Image(symbol: icon.name).foregroundStyle(icon.style)
         } trailing: {
             trailing
         }
@@ -81,12 +82,12 @@ struct MicrophoneDriverRow: View {
 
     private var icon: (name: String, style: AnyShapeStyle) {
         if controller.work == nil, !controller.simulatorsWithoutSound.isEmpty {
-            return ("speaker.slash", AnyShapeStyle(.orange))
+            return ("trail.sound-off", AnyShapeStyle(.orange))
         }
         switch controller.state?.status {
-        case .installed: return ("checkmark.circle.fill", AnyShapeStyle(.green))
-        case .outdated, .notLoaded: return ("exclamationmark.triangle.fill", AnyShapeStyle(.orange))
-        case .missing, nil: return ("mic", AnyShapeStyle(.secondary))
+        case .installed: return ("trail.success-fill", AnyShapeStyle(.green))
+        case .outdated, .notLoaded: return ("trail.warning-fill", AnyShapeStyle(.orange))
+        case .missing, nil: return ("trail.microphone", AnyShapeStyle(.secondary))
         }
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// How to do a device's next step by hand: a numbered path of steps, what Trail does meanwhile, and one common
 /// snag. Trail turns nothing on; the sheet only says where the person does.
@@ -27,9 +28,9 @@ struct OnboardingDeviceHelpSheet: View {
                 title: "onboarding.help.developer_mode.title",
                 lead: "onboarding.help.developer_mode.lead",
                 steps: [
-                    Step(symbol: "gearshape", text: "onboarding.help.developer_mode.step1"),
-                    Step(symbol: "arrow.clockwise", text: "onboarding.help.developer_mode.step2"),
-                    Step(symbol: "lock", text: "onboarding.help.developer_mode.step3"),
+                    Step(symbol: "trail.settings", text: "onboarding.help.developer_mode.step1"),
+                    Step(symbol: "trail.restart", text: "onboarding.help.developer_mode.step2"),
+                    Step(symbol: "trail.device-locked", text: "onboarding.help.developer_mode.step3"),
                 ],
                 waiting: "onboarding.help.developer_mode.waiting",
                 snagTitle: "onboarding.help.developer_mode.snag_title",
@@ -40,9 +41,9 @@ struct OnboardingDeviceHelpSheet: View {
                 title: "onboarding.help.usb_debugging.title",
                 lead: "onboarding.help.usb_debugging.lead",
                 steps: [
-                    Step(symbol: "info.circle", text: "onboarding.help.usb_debugging.step1"),
-                    Step(symbol: "gearshape", text: "onboarding.help.usb_debugging.step2"),
-                    Step(symbol: "checkmark.shield", text: "onboarding.phone.detail.allow"),
+                    Step(symbol: "trail.info", text: "onboarding.help.usb_debugging.step1"),
+                    Step(symbol: "trail.settings", text: "onboarding.help.usb_debugging.step2"),
+                    Step(symbol: "trail.permissions", text: "onboarding.phone.detail.allow"),
                 ],
                 waiting: "onboarding.help.usb_debugging.waiting",
                 snagTitle: "onboarding.help.usb_debugging.snag_title",
@@ -53,9 +54,9 @@ struct OnboardingDeviceHelpSheet: View {
                 title: "onboarding.help.manufacturer_gate.title",
                 lead: "onboarding.help.manufacturer_gate.lead \(maker)",
                 steps: [
-                    Step(symbol: "gearshape", text: "onboarding.help.manufacturer_gate.step1"),
+                    Step(symbol: "trail.settings", text: "onboarding.help.manufacturer_gate.step1"),
                     Step(symbol: "square.and.arrow.down", text: "onboarding.help.manufacturer_gate.step2"),
-                    Step(symbol: "hand.tap", text: "onboarding.help.manufacturer_gate.step3"),
+                    Step(symbol: "trail.use", text: "onboarding.help.manufacturer_gate.step3"),
                 ],
                 waiting: "onboarding.help.manufacturer_gate.waiting",
                 snagTitle: "onboarding.help.manufacturer_gate.snag_title",
@@ -67,7 +68,7 @@ struct OnboardingDeviceHelpSheet: View {
                 title: "onboarding.help.usb_control.title",
                 lead: "onboarding.help.usb_control.lead",
                 steps: [
-                    Step(symbol: "gearshape", text: "onboarding.help.usb_control.step1"),
+                    Step(symbol: "trail.settings", text: "onboarding.help.usb_control.step1"),
                     Step(symbol: "square.and.arrow.down", text: "onboarding.help.usb_control.step2"),
                 ],
                 waiting: "onboarding.help.manufacturer_gate.waiting",
@@ -129,7 +130,7 @@ struct OnboardingDeviceHelpSheet: View {
                     Rectangle().fill(.separator).frame(width: 1).frame(maxHeight: .infinity)
                 }
             }
-            Image(systemName: step.symbol)
+            Image(symbol: step.symbol)
                 .font(.system(size: 14)).foregroundStyle(.secondary)
                 .frame(width: 20, height: 20)
                 .accessibilityHidden(true)

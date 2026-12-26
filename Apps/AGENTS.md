@@ -37,7 +37,8 @@ product logic lives in the daemon (`rust/crates`), what the apps share in the pa
   symbols. Everything else (a device, its connection, its buttons, who uses it, its controls, sound and windows, an
   inspector area, a scenario, a sign such as success, error, power or stop) uses the icons in `Design/Icons`, the same
   in every client. If one is missing, draw it there (`create-trail-icon` skill) instead of borrowing the closest system
-  symbol. SF Symbols are licensed only for apps on Apple platforms: never use one on the web, Windows or Android.
+  symbol. In code: `Image(symbol: "trail.usb")`, `Label(…, symbol:)`, `Button(…, symbol:)`; `systemImage:` only draws the system's.
+  SF Symbols are licensed only for apps on Apple platforms: never use one on the web, Windows or Android.
 - **A switch whose change waits on the daemon is pending until it lands**: `PendingToggle` (or `PendingSwitch` in a
   `SettingsRow`), moved to the person's value at once with the spinner, and disabled until the change finishes. A
   plain `Toggle` is only for a value the app keeps itself.

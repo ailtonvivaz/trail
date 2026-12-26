@@ -43,7 +43,7 @@ struct DeviceListView: View {
             ToolbarItem(placement: .topBarLeading) {
                 // The badge is the one sign here of a Mac that is not connected:
                 // Settings names each one, with why and what helps.
-                Button("settings.title", systemImage: "gearshape") {
+                Button("settings.title", symbol: "trail.settings") {
                     showsSettings = true
                 }
                 .badge(store.hosts.filter { !$0.isUp }.count)
@@ -80,7 +80,7 @@ struct DeviceListView: View {
             // The only Mac is not connected: the screen says why and what helps, as its (i) in
             // Settings does.
             ContentUnavailableView {
-                Label(problem.title, systemImage: problem.symbol)
+                Label(problem.title, symbol: problem.symbol)
             } description: {
                 Text(problem.detail)
             } actions: {
@@ -90,7 +90,7 @@ struct DeviceListView: View {
         } else if store.allHostsDown {
             // No Mac answers: nothing usable to list; Settings names each Mac.
             ContentUnavailableView {
-                Label("mac.unreachable", systemImage: "wifi.exclamationmark")
+                Label("mac.unreachable", symbol: "trail.wifi-off")
             } description: {
                 Text("host.notice.all_down")
             } actions: {
@@ -112,7 +112,7 @@ struct DeviceListView: View {
         } else if store.hosts.contains(where: \.isUp) {
             // Connected and nothing to show: the devices are made on the Mac.
             ContentUnavailableView {
-                Label("device.list.empty", systemImage: "iphone.gen3.slash")
+                Label("device.list.empty", symbol: "trail.no-device")
             } description: {
                 Text("device.list.empty.detail")
             } actions: {
@@ -211,23 +211,23 @@ struct DeviceActions: View {
         if device.isPhysical {
             // A device in the user's hand is used and let go, never powered from here.
             if device.canUse {
-                Button("surface.use", systemImage: "rectangle.inset.filled.and.person.filled") { store.use(device) }
+                Button("surface.use", symbol: "trail.use") { store.use(device) }
             }
             if device.canStopUsing {
-                Button("device.stop_using.action", systemImage: "stop.fill") { store.requestStopUsing(device) }
+                Button("device.stop_using.action", symbol: "trail.stop") { store.requestStopUsing(device) }
             }
             if device.heldByOtherTrail != nil {
-                Button("surface.take_over", systemImage: "arrow.left.arrow.right") { store.takeOver(device) }
+                Button("surface.take_over", symbol: "trail.take-over") { store.takeOver(device) }
             }
         } else {
             switch device.state {
             case .started:
-                Button("command.restart_device", systemImage: "arrow.clockwise") { store.restart(device) }
-                Button("command.shutdown_device", systemImage: "power", role: .destructive) {
+                Button("command.restart_device", symbol: "trail.restart") { store.restart(device) }
+                Button("command.shutdown_device", symbol: "trail.power", role: .destructive) {
                     store.shutDown(device)
                 }
             case .stopped:
-                Button("surface.start", systemImage: "power") { store.start(device) }
+                Button("surface.start", symbol: "trail.power") { store.start(device) }
             case .starting, .unavailable:
                 EmptyView()
             }
@@ -267,7 +267,7 @@ struct NoMacView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("host.none.title", systemImage: "desktopcomputer")
+            Label("host.none.title", symbol: "trail.computer")
         } description: {
             Text("host.none.detail")
         } actions: {

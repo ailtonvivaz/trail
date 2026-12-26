@@ -6,14 +6,14 @@ import TrailClient
 struct DesktopDevicePresentationTests {
     @Test("Family artwork follows the device name and platform")
     func familyArtwork() {
-        #expect(device(name: "iPhone 17 Pro").artworkSymbol == "iphone.gen3")
-        #expect(device(name: "iPhone Duo").artworkSymbol == "iphone.duo")
-        #expect(device(name: "iPad Pro 13-inch (M5)").artworkSymbol == "ipad.gen2")
+        #expect(device(name: "iPhone 17 Pro").artworkSymbol == "trail.iphone")
+        #expect(device(name: "iPhone Duo").artworkSymbol == "trail.duo-closed")
+        #expect(device(name: "iPad Pro 13-inch (M5)").artworkSymbol == "trail.tablet")
         #expect(device(name: "Apple Watch Ultra 3").artworkSymbol == "applewatch")
         #expect(device(name: "Apple TV 4K").artworkSymbol == "appletv")
         #expect(device(name: "Apple Vision Pro").artworkSymbol == "visionpro")
-        #expect(device(platform: .android, name: "Pixel 9").artworkSymbol == "smartphone")
-        #expect(device(platform: .android, name: "Pixel Fold", hardwareModel: "pixel_9_pro_fold").artworkSymbol == "trail.fold.closed")
+        #expect(device(platform: .android, name: "Pixel 9").artworkSymbol == "trail.android-phone")
+        #expect(device(platform: .android, name: "Pixel Fold", hardwareModel: "pixel_9_pro_fold").artworkSymbol == "trail.fold-closed")
     }
 
     @Test("The hardware model decides the family; the name only when the model is unknown")

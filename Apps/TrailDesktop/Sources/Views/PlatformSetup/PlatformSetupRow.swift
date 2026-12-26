@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// One platform's setup row (iOS Simulator, Android Emulator) in the Settings › Platforms list.
 /// Everything it shows comes from the daemon's `PlatformSetupEntry` through
@@ -149,7 +150,7 @@ struct PlatformSetupRow: View {
     }
 
     private func icon(_ content: PlatformSetupRowContent) -> some View {
-        Image(systemName: content.symbol)
+        Image(symbol: content.symbol)
             .foregroundStyle(content.tint)
             .contentTransition(.symbolEffect(.replace))
             .animation(.smooth, value: content.symbol)

@@ -1,6 +1,7 @@
 import SwiftUI
 import TrailAppUI
 import TrailClient
+import TrailMirror
 
 /// An open Scenario: its app, its variables, and its steps or what is wrong in the file. The window's
 /// title says its name; how the Run went, where it runs and Run share one bar at the bottom.
@@ -51,7 +52,7 @@ struct ScenarioView: View {
     private var content: some View {
         if let failure = controller.failure {
             ContentUnavailableView {
-                Label("scenario.window.failed", systemImage: "exclamationmark.triangle")
+                Label("scenario.window.failed", symbol: "trail.warning")
             } description: {
                 Text(failure.localizationKey)
             } actions: {
@@ -114,7 +115,7 @@ struct ScenarioView: View {
         if !controller.isRunning, controller.url != nil, let device = controller.device, device.isStarted, controller.isHeldByOtherTrail(device) {
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(symbol: "trail.warning-fill")
                         .symbolRenderingMode(.multicolor)
                         .accessibilityHidden(true)
                     Text("scenario.notice.other_trail \(device.name)").fixedSize(horizontal: false, vertical: true)
@@ -125,7 +126,7 @@ struct ScenarioView: View {
             let failure: PresentationError? = if case let .failed(error) = controller.powerOn { error } else { nil }
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: fit == .off && failure == nil ? "power" : "exclamationmark.triangle.fill")
+                    Image(symbol: fit == .off && failure == nil ? "trail.power" : "trail.warning-fill")
                         .symbolRenderingMode(.multicolor)
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
@@ -171,7 +172,7 @@ struct ScenarioView: View {
         Section {
             ForEach(Array(controller.diagnostics.enumerated()), id: \.offset) { _, problem in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: "xmark.octagon.fill").foregroundStyle(.red).accessibilityHidden(true)
+                    Image(symbol: "trail.critical").foregroundStyle(.red).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(ScenarioFailureWording.diagnostic(problem)).fixedSize(horizontal: false, vertical: true)
                         Text("scenario.place \(problem.line) \(problem.column)")
@@ -205,7 +206,7 @@ struct ScenarioView: View {
                         // The lock after the name: every name starts at the same place.
                         HStack(spacing: 4) {
                             Text(verbatim: variable.name)
-                            Image(systemName: "lock.fill").imageScale(.small).foregroundStyle(.secondary)
+                            Image(symbol: "trail.secure-field").imageScale(.small).foregroundStyle(.secondary)
                                 .accessibilityLabel(Text("scenario.variable.secret"))
                         }
                         .help(Text("scenario.variable.secret_help"))

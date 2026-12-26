@@ -111,7 +111,7 @@ public struct DeviceRow<Accessory: View>: View {
                     .controlSize(.mini)
                     .help(presentation.indicatorHelp.map { Text($0) } ?? Text(verbatim: ""))
             case let .symbol(symbol):
-                Image(systemName: symbol)
+                Image(symbol: symbol)
                     .foregroundStyle(.secondary)
                     .help(presentation.indicatorHelp.map { Text($0) } ?? Text(verbatim: ""))
             case nil:

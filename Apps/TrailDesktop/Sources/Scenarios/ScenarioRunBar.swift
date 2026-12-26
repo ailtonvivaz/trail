@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// How the Run goes, where it runs, and Run or Stop.
 struct ScenarioRunBar: View {
@@ -15,11 +16,11 @@ struct ScenarioRunBar: View {
                 devicePicker
             }
             if controller.isRunning {
-                Button("scenario.stop", systemImage: "stop.fill", action: controller.stop)
+                Button("scenario.stop", symbol: "trail.stop", action: controller.stop)
                     .disabled(controller.isStopping)
                     .keyboardShortcut(".", modifiers: .command)
             } else if controller.url != nil {
-                Button("scenario.run", systemImage: "play.fill", action: controller.requestRun)
+                Button("scenario.run", symbol: "trail.play", action: controller.requestRun)
                     .buttonStyle(.borderedProminent)
                     .disabled(!controller.canRun)
                     .help(controller.blocker.map { Text($0) } ?? Text(verbatim: ""))
@@ -64,14 +65,14 @@ struct ScenarioRunBar: View {
             case "running":
                 Text("scenario.progress \(run.position) \(run.steps.count)").monospacedDigit()
             case "passed":
-                Label("scenario.result.passed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label("scenario.result.passed", symbol: "trail.success-fill").foregroundStyle(.green)
             case "cancelled":
-                Label("scenario.result.stopped", systemImage: "stop.circle").foregroundStyle(.secondary)
+                Label("scenario.result.stopped", symbol: "trail.stop").foregroundStyle(.secondary)
             default:
                 if let failed = run.steps.first(where: { $0.verdict == "failed" }) {
-                    Label("scenario.result.failed_at \(failed.index + 1)", systemImage: "xmark.circle.fill").foregroundStyle(.red)
+                    Label("scenario.result.failed_at \(failed.index + 1)", symbol: "trail.error-fill").foregroundStyle(.red)
                 } else {
-                    Label("scenario.result.failed", systemImage: "xmark.circle.fill").foregroundStyle(.red)
+                    Label("scenario.result.failed", symbol: "trail.error-fill").foregroundStyle(.red)
                 }
             }
         }

@@ -331,7 +331,7 @@ final class CaptureLibrary {
         let picture = toast.capture?.kind == .video
             ? toast.preview ?? toast.capture.flatMap { smallThumbnail(for: $0) }
             : toast.capture.flatMap { smallThumbnail(for: $0) } ?? toast.preview
-        let symbol = toast.capture?.kind == .video ? "video" : "photo"
+        let symbol = toast.capture?.kind == .video ? "video" : "trail.image"
         let id = toast.id
         return CanvasToast(
             id: id.uuidString,

@@ -9,8 +9,8 @@ enum DesktopDevicePlatform: String, Hashable, Sendable {
 
     var systemImage: String {
         switch self {
-        case .iOS: "iphone"
-        case .android: "smartphone"
+        case .iOS: "trail.iphone"
+        case .android: "trail.android-phone"
         }
     }
 }

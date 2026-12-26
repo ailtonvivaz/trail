@@ -120,7 +120,7 @@ struct DesktopSurfaceNotice: View {
             }
         case let .applicationFailed(operation, error):
             CanvasNoticeContent(
-                systemImage: "exclamationmark.triangle.fill",
+                systemImage: "trail.warning-fill",
                 title: operation.failureTitle,
                 detail: error.localizationKey
             ) {
@@ -130,7 +130,7 @@ struct DesktopSurfaceNotice: View {
             }
         case let .screenshotFailed(error):
             CanvasNoticeContent(
-                systemImage: "exclamationmark.triangle.fill",
+                systemImage: "trail.warning-fill",
                 title: "surface.screenshot_failed",
                 detail: error.localizationKey
             ) {
@@ -237,7 +237,7 @@ struct EnrollmentSensorPill: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "touchid")
+            Image(symbol: "trail.fingerprint")
                 .foregroundStyle(.pink)
                 .padding(.leading, 10)
                 .help(Text("biometrics.enroll_touch.help"))
@@ -331,7 +331,7 @@ struct AppCrashPill: View {
 
     var body: some View {
         CanvasStatusPill {
-            Image(systemName: "bolt.trianglebadge.exclamationmark")
+            Image(symbol: "trail.crashes")
                 .symbolRenderingMode(.multicolor)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {

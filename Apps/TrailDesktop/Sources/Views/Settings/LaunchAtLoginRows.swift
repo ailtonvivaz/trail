@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// The Launch at Login switch of Settings › General, which the onboarding's last page shows too: the
 /// same copy and the same controller call. It goes inside a grouped `Form` section.
@@ -29,7 +30,7 @@ struct LaunchAtLoginStatusRows: View {
                 title: "settings.general.launch_at_login.requires_approval",
                 subtitle: "settings.general.launch_at_login.requires_approval_subtitle"
             ) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(symbol: "trail.warning-fill")
                     .foregroundStyle(.orange)
             } trailing: {
                 Button("settings.general.launch_at_login.open_login_items") {

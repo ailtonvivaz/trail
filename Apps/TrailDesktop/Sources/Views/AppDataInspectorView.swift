@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailMirror
 
 /// What the selected app keeps on the device, read-only: a source picker on top, then its
 /// key-value groups (a value opens in place) or, for databases, a table and its records paged
@@ -37,7 +38,7 @@ struct AppDataInspectorView: View {
             loadingContent("app_data.loading")
         case .requiresApplication:
             ContentUnavailableView {
-                Label("app_data.requires_application", systemImage: "app.dashed")
+                Label("app_data.requires_application", symbol: "trail.no-app")
             } description: {
                 Text("app_data.requires_application_description")
             } actions: {
@@ -48,7 +49,7 @@ struct AppDataInspectorView: View {
         case let .unavailable(error):
             errorContent(title: "app_data.unavailable", error: error, systemImage: "nosign")
         case let .failed(error):
-            errorContent(title: "app_data.failed", error: error, systemImage: "exclamationmark.triangle")
+            errorContent(title: "app_data.failed", error: error, systemImage: "trail.warning")
         case .empty:
             ContentUnavailableView {
                 Label("app_data.sources_empty", systemImage: "externaldrive")
@@ -80,7 +81,7 @@ struct AppDataInspectorView: View {
                     Label {
                         Text(verbatim: source.name)
                     } icon: {
-                        Image(systemName: source.kind.systemImage)
+                        Image(symbol: source.kind.systemImage)
                     }
                     .tag(source.id)
                 }
@@ -112,14 +113,14 @@ struct AppDataInspectorView: View {
             Section {
                 // The provider reports one reason for the three operations (run-as needs a debug build), so one note.
                 if listIsDegraded || contentIsDegraded || tableIsDegraded {
-                    Label("app_data.list_sources_degraded", systemImage: "info.circle")
+                    Label("app_data.list_sources_degraded", symbol: "trail.info")
                 }
-                if isTruncated { Label("app_data.truncated", systemImage: "exclamationmark.triangle") }
+                if isTruncated { Label("app_data.truncated", symbol: "trail.warning") }
                 if let note {
                     Label {
                         Text(verbatim: note).textSelection(.enabled)
                     } icon: {
-                        Image(systemName: "info.circle")
+                        Image(symbol: "trail.info")
                     }
                 }
             }
@@ -145,7 +146,7 @@ struct AppDataInspectorView: View {
         case let .failed(error):
             Section {
                 ContentUnavailableView {
-                    Label("app_data.content_failed", systemImage: "exclamationmark.triangle")
+                    Label("app_data.content_failed", symbol: "trail.warning")
                 } description: {
                     Text(error.localizationKey)
                 }
@@ -199,7 +200,7 @@ struct AppDataInspectorView: View {
                 if group.name.isEmpty { Text("app_data.default_group") } else { Text(verbatim: group.name) }
             } footer: {
                 if group.truncated {
-                    Label("app_data.group_truncated", systemImage: "exclamationmark.triangle")
+                    Label("app_data.group_truncated", symbol: "trail.warning")
                 }
             }
         }
@@ -239,7 +240,7 @@ struct AppDataInspectorView: View {
                 Label { Text(error.localizationKey) } icon: { Image(systemName: "nosign") }
                     .foregroundStyle(.secondary)
             case let .failed(error):
-                Label { Text(error.localizationKey) } icon: { Image(systemName: "exclamationmark.triangle") }
+                Label { Text(error.localizationKey) } icon: { Image(symbol: "trail.warning") }
                     .foregroundStyle(.secondary)
             case .empty:
                 Text("app_data.table_empty_description").foregroundStyle(.secondary)
@@ -254,11 +255,11 @@ struct AppDataInspectorView: View {
                         }
                     }
                     if page.truncated {
-                        Label("app_data.table_truncated", systemImage: "exclamationmark.triangle")
+                        Label("app_data.table_truncated", symbol: "trail.warning")
                             .foregroundStyle(.secondary)
                     }
                     if let note = page.note {
-                        Label { Text(verbatim: note) } icon: { Image(systemName: "info.circle") }
+                        Label { Text(verbatim: note) } icon: { Image(symbol: "trail.info") }
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -330,7 +331,7 @@ struct AppDataInspectorView: View {
         systemImage: String
     ) -> some View {
         ContentUnavailableView {
-            Label(title, systemImage: systemImage)
+            Label(title, symbol: systemImage)
         } description: {
             Text(error.localizationKey)
         }
@@ -356,7 +357,7 @@ private struct AppDataEntryRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: toggle) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: typeSymbol)
+                    Image(symbol: typeSymbol)
                         .foregroundStyle(.secondary)
                         .frame(width: 16)
                         .help(Text(verbatim: entry.type ?? ""))
@@ -414,11 +415,11 @@ private struct AppDataEntryRow: View {
 
     private var typeSymbol: String {
         switch entry.type?.lowercased() {
-        case "bool", "boolean": "switch.2"
+        case "bool", "boolean": "trail.switch"
         case "int", "integer", "float", "double", "real", "number": "number"
         case "date": "calendar"
         case "json", "dictionary", "array", "object", "data": "curlybraces"
-        default: "textformat"
+        default: "trail.text"
         }
     }
 }
@@ -489,7 +490,7 @@ private extension DesktopAppDataSourceKind {
         case .userDefaults: "slider.horizontal.3"
         case .asyncStorage: "shippingbox"
         case .mmkv: "bolt.horizontal"
-        case .sqlite, .room, .coreData: "cylinder.split.1x2"
+        case .sqlite, .room, .coreData: "trail.app-data"
         }
     }
 

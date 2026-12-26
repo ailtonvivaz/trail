@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailMirror
 
 struct DeepLinksInspectorStrings: Sendable {
     let title: LocalizedStringResource = "deep_links.title"
@@ -77,21 +78,21 @@ struct DeepLinksInspectorView: View {
             unavailable(
                 title: strings.loading,
                 description: nil,
-                systemImage: "link",
+                systemImage: "trail.deep-links",
                 showsProgress: true
             )
         case .requiresDevice:
             unavailable(
                 title: strings.requiresDevice,
                 description: strings.requiresDeviceDescription,
-                systemImage: "rectangle.on.rectangle.slash"
+                systemImage: "trail.deep-links-off"
             )
         case .requiresApplication:
             ContentUnavailableView {
                 Label {
                     Text(strings.requiresApplication)
                 } icon: {
-                    Image(systemName: "app.dashed")
+                    Image(symbol: "trail.no-app")
                 }
             } description: {
                 Text(strings.requiresApplicationDescription)
@@ -111,13 +112,13 @@ struct DeepLinksInspectorView: View {
             unavailable(
                 title: strings.cancelled,
                 description: nil,
-                systemImage: "xmark.circle"
+                systemImage: "trail.error"
             )
         case let .failed(error):
             errorContent(
                 title: strings.failed,
                 error: error,
-                systemImage: "exclamationmark.triangle"
+                systemImage: "trail.warning"
             )
         case .ready:
             editor
@@ -156,7 +157,7 @@ struct DeepLinksInspectorView: View {
                     Button {
                         controller.open(urlText: urlText)
                     } label: {
-                        Label { Text(strings.open) } icon: { Image(systemName: "arrow.up.forward.app") }
+                        Label { Text(strings.open) } icon: { Image(symbol: "trail.open") }
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(!controller.canOpen(urlText: urlText))
@@ -198,7 +199,7 @@ struct DeepLinksInspectorView: View {
             }
         case .empty:
             ContentUnavailableView {
-                Label { Text(strings.savedEmpty) } icon: { Image(systemName: "link") }
+                Label { Text(strings.savedEmpty) } icon: { Image(symbol: "trail.deep-links") }
             } description: {
                 Text(strings.savedEmptyDescription)
             }
@@ -221,10 +222,10 @@ struct DeepLinksInspectorView: View {
         case let .stale(error):
             inlineError(title: strings.stale, error: error, systemImage: "clock.arrow.circlepath")
         case .cancelled:
-            Label { Text(strings.cancelled) } icon: { Image(systemName: "xmark.circle") }
+            Label { Text(strings.cancelled) } icon: { Image(symbol: "trail.error") }
                 .foregroundStyle(.secondary)
         case let .failed(error):
-            inlineError(title: strings.listFailed, error: error, systemImage: "exclamationmark.triangle")
+            inlineError(title: strings.listFailed, error: error, systemImage: "trail.warning")
         }
     }
 
@@ -259,7 +260,7 @@ struct DeepLinksInspectorView: View {
             Label {
                 Text(strings.actionCancelled)
             } icon: {
-                Image(systemName: "xmark.circle")
+                Image(symbol: "trail.error")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -297,7 +298,7 @@ struct DeepLinksInspectorView: View {
             Label {
                 Text(title)
             } icon: {
-                Image(systemName: systemImage)
+                Image(symbol: systemImage)
             }
         } description: {
             Text(error.localizationKey)
@@ -314,7 +315,7 @@ struct DeepLinksInspectorView: View {
             Label {
                 Text(title)
             } icon: {
-                Image(systemName: systemImage)
+                Image(symbol: systemImage)
             }
         } description: {
             if let description {
@@ -359,7 +360,7 @@ private struct DeepLinkRow: View {
             }
             Spacer(minLength: 8)
             Button(action: open) {
-                Label { Text(strings.open) } icon: { Image(systemName: "arrow.up.forward.app") }
+                Label { Text(strings.open) } icon: { Image(symbol: "trail.open") }
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
@@ -368,7 +369,7 @@ private struct DeepLinkRow: View {
         }
         .contextMenu {
             Button(action: open) {
-                Label { Text(strings.openInApp) } icon: { Image(systemName: "arrow.up.forward.app") }
+                Label { Text(strings.openInApp) } icon: { Image(symbol: "trail.open") }
             }
             .disabled(!canOpen)
             Button {

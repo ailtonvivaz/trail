@@ -32,7 +32,7 @@ let package = Package(
             targets: [
                 "TrailLogging", "TrailInstallation", "TrailGestureGeometry", "TrailVideoTiming",
                 "TrailRemotePairing", "TrailAPITypes", "TrailCoreAPI", "TrailToolCalls", "TrailClient",
-                "TrailAgentSetup", "TrailMedia", "TrailMirror", "TrailAppUI",
+                "TrailAgentSetup", "TrailMedia", "TrailIcons", "TrailMirror", "TrailAppUI",
             ],
         ),
     ],
@@ -225,12 +225,18 @@ let package = Package(
             dependencies: ["TrailMedia", "TrailVideoTiming"],
             path: "Tests/Media/TrailMediaTests",
         ),
+        // Trail's own icons as SF Symbols, made from the drawings in Design/Icons.
+        .target(
+            name: "TrailIcons",
+            path: "Design/Icons/Generated/Apple",
+            resources: [.process("Symbols.xcassets")],
+        ),
         // The device mirror both clients show: stream decoding, screen geometry and the held device.
         // Trail Desktop on the Mac and Trail Mobile on iPhone and iPad (`Apps/TrailMobile`) share it.
         .target(
             name: "TrailMirror",
-            dependencies: ["TrailClient", "TrailMedia", "TrailLogging", "TrailGestureGeometry"],
-            // The iPhone Duo symbols for a system older than SF Symbols 2026.2 (`DeviceSymbol`).
+            dependencies: ["TrailClient", "TrailMedia", "TrailLogging", "TrailGestureGeometry", "TrailIcons"],
+            // The marks of the agents (`DeviceSymbol`).
             path: "Sources/Client/TrailMirror",
             resources: [.process("Resources")],
             linkerSettings: [

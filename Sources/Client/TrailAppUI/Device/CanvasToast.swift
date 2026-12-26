@@ -138,7 +138,7 @@ public struct CanvasToastView: View {
         case .symbol(let name):
             // The symbol takes the round slot too: as far from the side as from the top and bottom.
             CanvasStatusPill {
-                Image(systemName: name).foregroundStyle(.secondary)
+                Image(symbol: name).foregroundStyle(.secondary)
             } content: {
                 Text(toast.title)
             }

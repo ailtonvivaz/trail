@@ -109,6 +109,10 @@ def select(paths, graph=None):
                 jobs.add("repository")
         elif path in ("scripts/xcstrings.py", "scripts/test_xcstrings.py"):
             jobs.update(("catalogs", "tools"))
+        elif path.startswith("Design/Icons/Generated/Apple/"):
+            # The TrailIcons target, and the names the apps may use.
+            jobs.update(("tools", "repository"))
+            files.append(path)
         elif path in TOOL_FILES or path in PACKAGING or path.startswith(("Design/Icons/", ".claude/skills/localize-ui-text/scripts/lochness/")):
             jobs.add("tools")
         elif path == "scripts/ci-listener-smoke.sh":

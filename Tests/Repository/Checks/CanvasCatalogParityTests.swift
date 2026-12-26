@@ -55,7 +55,7 @@ struct CanvasCatalogParityTests {
     private static let literal = try! NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)""#)
     /// Literals that are not text keys even though they look like one: SF Symbol names and verbatim data.
     private static let nonKeyArguments = try! NSRegularExpression(
-        pattern: #"(?:(?:systemImage|systemName|verbatim):|leading:\s*\.symbol\()\s*"(?:[^"\\]|\\.)*""#
+        pattern: #"(?:(?:systemImage|systemName|symbol|verbatim):|leading:\s*\.symbol\()\s*"(?:[^"\\]|\\.)*""#
     )
 
     @Test("A toast symbol is not a catalog key, but its title still is")
@@ -72,7 +72,7 @@ struct CanvasCatalogParityTests {
     ///
     /// Recognizer: any string literal shaped like a dotted key. Views, `LocalizedStringResource`s and the wording
     /// enums only ever carry keys in that shape (`Text("a.b")`, `Label("a.b", …)`, `title: "a.b"`, `case x: "a.b"`);
-    /// SF Symbol arguments (`systemImage:`, `systemName:`, `var systemImage`) and `verbatim:` arguments are removed first,
+    /// symbol arguments (`systemImage:`, `systemName:`, `symbol:`, `var systemImage`) and `verbatim:` arguments are removed first,
     /// and comment and log lines are skipped.
     private static func usedKeys(in root: URL) throws -> Set<String> {
         let enumerator = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))

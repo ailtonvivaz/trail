@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailMirror
 
 /// Shared layout geometry for Trail Desktop's Settings window.
 enum SettingsWindowMetrics {
@@ -179,7 +180,7 @@ struct SettingsCommandRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: icon)
+                Image(symbol: icon)
                     .foregroundStyle(iconColor)
                     .frame(width: 20, alignment: .center)
                     .accessibilityHidden(true)
@@ -289,7 +290,7 @@ final class AnimatedSettingsTabs: NSTabViewController {
         let item = NSTabViewItem(viewController: host)
         item.identifier = id
         item.label = title
-        item.image = NSImage(systemSymbolName: systemImage, accessibilityDescription: title)
+        item.image = DeviceSymbol.menuImage(systemImage, accessibilityDescription: title)
         addTabViewItem(item)
     }
 

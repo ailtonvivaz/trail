@@ -61,9 +61,9 @@ public enum DeviceFamily: Hashable, Sendable {
 
     public func systemImage(on platform: DevicePlatform) -> String {
         switch self {
-        case .phone: platform == .android ? "smartphone" : "iphone.gen3"
-        case .foldable: platform == .android ? "trail.fold.closed" : "iphone.duo"
-        case .tablet: "ipad.gen2"
+        case .phone: platform == .android ? "trail.android-phone" : "trail.iphone"
+        case .foldable: platform == .android ? "trail.fold-closed" : "trail.duo-closed"
+        case .tablet: "trail.tablet"
         case .watch: "applewatch"
         case .tv: "appletv"
         case .vision: "visionpro"

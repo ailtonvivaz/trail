@@ -16,28 +16,26 @@ extension FoldPoseName {
 
     public var systemImage: String { systemImage(on: .ios) }
 
-    /// The pose's symbol: Apple's Duo symbols on iOS, Trail's own Pixel Fold drawings (`trail.fold.*`)
-    /// on Android. A Pixel Fold has no tent, so the tent keeps the Duo's name there (never shown).
+    /// The pose's icon: the Duo's on iOS, the Pixel Fold's on Android. A Pixel Fold has no tent, so the tent keeps the
+    /// Duo's name there (never shown).
     public func systemImage(on platform: DevicePlatform) -> String {
         if platform == .android {
             switch self {
-            case .closed: return "trail.fold.closed"
-            case .laptop: return "trail.fold.laptop"
-            case .book: return "trail.fold.book"
-            case .open: return "trail.fold.open"
+            case .closed: return "trail.fold-closed"
+            case .laptop: return "trail.fold-laptop"
+            case .book: return "trail.fold-book"
+            case .open: return "trail.fold-open"
             case .tent: break
             }
         }
         return switch self {
-        case .closed: "iphone.duo"
-        case .tent: "iphone.duo.standing.landscape"
-        case .laptop: "iphone.duo.seated"
-        case .book: "iphone.duo.open.partial.landscape"
-        case .open: "iphone.duo.open.landscape"
+        case .closed: "trail.duo-closed"
+        case .tent: "trail.duo-tent"
+        case .laptop: "trail.duo-laptop"
+        case .book: "trail.duo-book"
+        case .open: "trail.duo-open"
         }
     }
-
-    // Draw it with `DeviceSymbol.image`: a system before 27.2 has no Duo symbols and gets Trail's copy.
 
     /// Whether the pose is taken in the orientation the device is held in now, so the pill draws
     /// it turned that way: the daemon stands the tent and the laptop their own way, as Device Hub

@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailInstallation
+import TrailMirror
 
 /// "Agents": Settings › Agents itself in the onboarding's frame, shown only when Trail found a coding
 /// agent on this Mac. The `trail` command in Terminal, then one switch per client found (the same
@@ -54,7 +55,7 @@ struct OnboardingAgentsPage: View {
                     style: StrokeStyle(lineWidth: 2, dash: [5, 4])
                 )
                 .frame(width: Self.bridgeLine, height: 2)
-            Image(systemName: "sparkles")
+            Image(symbol: "trail.agent")
                 .font(.system(size: Self.agentSize * 0.48))
                 .foregroundStyle(.primary)
                 .frame(width: Self.agentSize, height: Self.agentSize)

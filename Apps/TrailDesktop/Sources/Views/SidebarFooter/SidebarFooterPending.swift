@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// The footer at the bottom of the sidebar (hybrid): the offers deck above, the stack of pending
 /// rows below (platform setup, doctor). The stack is always present (even empty) so the last row
@@ -56,7 +57,7 @@ struct SidebarFooterPending: View {
         guard item.isRunning || content.primary != nil else { return nil }
         if item.isRunning {
             item.priority = 0
-        } else if content.failed || content.symbol == "exclamationmark.circle.fill" {
+        } else if content.failed || content.symbol == "trail.alert-fill" {
             item.priority = 1
         }
         if let command = content.primary {
@@ -107,7 +108,7 @@ struct SidebarFooterPending: View {
             pairing.restartADBServer()
         }
         return SidebarFooterItem(
-            id: "doctor.local_network", kind: .doctor, priority: 3, symbol: "exclamationmark.triangle.fill",
+            id: "doctor.local_network", kind: .doctor, priority: 3, symbol: "trail.warning-fill",
             tint: .orange, title: "sidebar.footer.local_network", detail: detail,
             progress: restarting ? .indeterminate : .none, primary: restart, details: .doctor
         )
@@ -117,7 +118,7 @@ struct SidebarFooterPending: View {
     private var remoteLocalNetworkItem: SidebarFooterItem? {
         guard let remote = state.remoteAccess, remote.isLocalNetworkDenied else { return nil }
         return SidebarFooterItem(
-            id: "doctor.remote_local_network", kind: .doctor, priority: 3, symbol: "exclamationmark.triangle.fill",
+            id: "doctor.remote_local_network", kind: .doctor, priority: 3, symbol: "trail.warning-fill",
             tint: .orange, title: "sidebar.footer.remote_access", detail: Text("sidebar.footer.remote_local_network"),
             primary: SidebarFooterAction(title: "sidebar.footer.open_settings") { openSettings(.remoteAccess) },
             details: .remoteLocalNetwork
@@ -130,7 +131,7 @@ struct SidebarFooterPending: View {
         let agents = state.settings.agentSnapshots
         if let first = agents.first, !agents.contains(where: \.isConnected) {
             list.append(SidebarFooterItem(
-                id: "offer.agent", kind: .offer, priority: 4, symbol: "link", tint: .accentColor,
+                id: "offer.agent", kind: .offer, priority: 4, symbol: "trail.deep-links", tint: .accentColor,
                 title: "sidebar.footer.offer.agent.title",
                 detail: Text("sidebar.footer.offer.agent.detail \(first.agent.displayName)"),
                 primary: SidebarFooterAction(title: "sidebar.footer.offer.agent.action") { openSettings(.agents) }
@@ -138,7 +139,7 @@ struct SidebarFooterPending: View {
         }
         if let status = state.remoteAccess?.status, status.clients.isEmpty {
             list.append(SidebarFooterItem(
-                id: "offer.remote", kind: .offer, priority: 4, symbol: "ipad.and.iphone", tint: .accentColor,
+                id: "offer.remote", kind: .offer, priority: 4, symbol: "trail.devices", tint: .accentColor,
                 title: "sidebar.footer.offer.remote.title",
                 detail: Text("sidebar.footer.offer.remote.detail"),
                 primary: SidebarFooterAction(title: "sidebar.footer.offer.remote.action") { openSettings(.remoteAccess) }
@@ -150,7 +151,7 @@ struct SidebarFooterPending: View {
             let previews = UserDefaults.standard.integer(forKey: "TrailFooterPreviewOffers")
             for index in 0..<max(previews, 0) {
                 list.append(SidebarFooterItem(
-                    id: "offer.preview.\(index)", kind: .offer, priority: 5, symbol: "sparkles", tint: .accentColor,
+                    id: "offer.preview.\(index)", kind: .offer, priority: 5, symbol: "trail.agent", tint: .accentColor,
                     title: LocalizedStringResource(stringLiteral: "Preview offer \(index + 1)"),
                     detail: Text(verbatim: "Sample card"),
                     primary: SidebarFooterAction(title: "sidebar.footer.offer.remote.action") {}

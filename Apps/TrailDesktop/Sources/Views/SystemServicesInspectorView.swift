@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// Where the Info inspector pushes the services screen.
 enum SystemServicesRoute: Hashable {
@@ -16,7 +17,7 @@ struct SystemServicesSection: View {
                 LabeledContent("services.row") {
                     HStack(spacing: 6) {
                         if controller.profile?.notices.isEmpty == false {
-                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                            Image(symbol: "trail.alert-fill").foregroundStyle(.orange)
                                 .accessibilityLabel(Text("settings.platforms.status.needs_attention"))
                         }
                         summary.foregroundStyle(.secondary)
@@ -55,7 +56,7 @@ struct SystemServicesDetail: View {
 
             if let notice = runningNotice {
                 Section {
-                    Label(notice, systemImage: "exclamationmark.triangle.fill")
+                    Label(notice, symbol: "trail.warning-fill")
                         .foregroundStyle(.orange)
                 }
             }
@@ -222,7 +223,7 @@ struct SimulatorFeatureLabel: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: warns ? "exclamationmark.circle.fill" : systemImage)
+            Image(symbol: warns ? "trail.alert-fill" : systemImage)
                 .foregroundStyle(warns ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                 .frame(width: 18)
                 .accessibilityLabel(Text("settings.platforms.status.needs_attention"))
@@ -259,29 +260,29 @@ struct SimulatorFeaturePresentation {
     var systemImage: String {
         switch id {
         case "push": "bell.badge"
-        case "universal-links": "link"
-        case "widgets-live-activities": "square.grid.2x2"
-        case "photos-library": "photo.on.rectangle"
+        case "universal-links": "trail.deep-links"
+        case "widgets-live-activities": "trail.apps"
+        case "photos-library": "trail.captures"
         case "safari-browsing": "safari"
         case "contacts": "person.2"
         case "calendar-reminders": "calendar"
         case "wallet-apple-pay": "creditcard"
-        case "tracking-transparency": "hand.raised"
+        case "tracking-transparency": "trail.permissions"
         case "storekit": "cart"
         case "health-home-fitness": "heart"
         case "game-center": "gamecontroller"
         case "icloud-sync": "icloud"
         case "apple-account": "person.crop.circle"
         case "maps-apple": "map"
-        case "now-playing": "play.circle"
+        case "now-playing": "trail.play"
         case "siri-intelligence": "sparkles"
         case "spotlight": "magnifyingglass"
-        case "keyboard-intelligence": "keyboard"
+        case "keyboard-intelligence": "trail.keyboard"
         case "family-screen-time": "person.3"
-        case "app-attest": "checkmark.shield"
+        case "app-attest": "trail.permissions"
         case "calling-callkit": "phone"
         case "wallpaper": "photo.artframe"
-        default: "gearshape"
+        default: "trail.settings"
         }
     }
 }

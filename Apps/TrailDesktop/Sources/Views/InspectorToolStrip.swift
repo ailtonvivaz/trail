@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailMirror
 
 /// The inspector's tools as a tab strip: `NSSegmentedControl.role = .tabs` (public, macOS 27) draws
 /// the glass bar with the gray selection Device Hub uses; unlike SwiftUI's `.pickerStyle(.tabs)` the
@@ -51,7 +52,7 @@ struct InspectorToolStrip: NSViewRepresentable {
             for (index, tool) in tools.enumerated() {
                 let title = String(localized: tool.localizedTitle(platform: platform))
                 strip.setImage(
-                    NSImage(systemSymbolName: tool.systemImage, accessibilityDescription: title),
+                    DeviceSymbol.menuImage(tool.systemImage, accessibilityDescription: title),
                     forSegment: index
                 )
                 strip.setToolTip(title, forSegment: index)

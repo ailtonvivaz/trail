@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// A `.trailcapture` opened on its own (Finder, `open`, a drop on the Dock icon): one window per
 /// package with the same preview, facts and export the Captures window shows, without a device.
@@ -66,7 +67,7 @@ struct CaptureViewer: View {
                 detail(capture)
             } else if let failure {
                 ContentUnavailableView {
-                    Label("captures.window.failed", systemImage: "exclamationmark.triangle")
+                    Label("captures.window.failed", symbol: "trail.warning")
                 } description: {
                     Text(failure.localizationKey)
                 }
@@ -93,7 +94,7 @@ struct CaptureViewer: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 if capture.inGallery || added {
-                    Button("captures.window.show", systemImage: "photo.on.rectangle") {
+                    Button("captures.window.show", symbol: "trail.captures") {
                         library.show(capture)
                     }
                 } else {

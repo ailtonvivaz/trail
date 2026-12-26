@@ -32,10 +32,10 @@ public extension DeviceDisplayState {
     func rowIndicator(route: DeviceSurfaceRoute?) -> DeviceRowIndicator? {
         if isTransition { return .busy }
         switch self {
-        case .inUseByOtherTrail: return .symbol("person.2.fill")
-        case .needsAttention, .failed: return .symbol("exclamationmark.triangle.fill")
+        case .inUseByOtherTrail: return .symbol("trail.person-using")
+        case .needsAttention, .failed: return .symbol("trail.warning-fill")
         // A physical device shows the route it is connected by, free to use or in use.
-        case .connected, .inUse: return route.map { .symbol($0 == .network ? "wifi" : "cable.connector") }
+        case .connected, .inUse: return route.map { .symbol($0 == .network ? "trail.wifi" : "trail.usb") }
         case .starting, .stopping, .off, .disconnected, .on, .opening, .reconnecting: return nil
         }
     }

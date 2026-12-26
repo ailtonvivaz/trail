@@ -77,7 +77,7 @@ struct DeviceCableNoticeControllerTests {
         let notices = DeviceCableNoticeController(displayDuration: .milliseconds(30))
         notices.report(DeviceCableEvent(deviceID: "a", kind: .disconnected(continuesOverWifi: true)))
         #expect(notices.current?.kind == .cable(.disconnected(continuesOverWifi: true)))
-        #expect(notices.current?.systemImage == "cable.connector.horizontal")
+        #expect(notices.current?.systemImage == "trail.usb")
         // Waits for the change itself (the observed `current`), not for a stretch of time.
         for await isGone in Observations({ notices.current == nil }) where isGone { break }
         #expect(notices.current == nil)
@@ -88,7 +88,7 @@ struct DeviceCableNoticeControllerTests {
         let notices = DeviceCableNoticeController(displayDuration: .seconds(60))
         notices.reportTurnRefused()
         #expect(notices.current?.kind == .turnRefused)
-        #expect(notices.current?.systemImage == "lock.rotation")
+        #expect(notices.current?.systemImage == "trail.rotation-lock")
         notices.dismiss()
     }
 

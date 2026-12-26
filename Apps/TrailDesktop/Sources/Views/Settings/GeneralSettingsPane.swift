@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// Settings › General: Launch at Login, Keep in the menu bar (⌘Q closes only Trail Desktop), the
 /// devices policy for quitting Trail completely, Recording (the device's sound in a video), and Diagnostics export. The quit settings live in
@@ -95,7 +96,7 @@ private struct RecordingSettingsSection: View {
                     title: "settings.general.recording.audio_denied.title",
                     subtitle: "settings.general.recording.audio_denied.detail"
                 ) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Image(symbol: "trail.warning-fill").foregroundStyle(.orange)
                 } trailing: {
                     Button("settings.general.recording.audio_denied.action") {
                         settings.openSystemAudioSettings()

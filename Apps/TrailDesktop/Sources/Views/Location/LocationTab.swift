@@ -3,6 +3,7 @@ import MapKit
 import SwiftUI
 import TrailClient
 import TrailLogging
+import TrailMirror
 
 /// The Location tab: state strip on top, the map (min 230, max 380) with the search and the picked place floating
 /// on it, the recents below. Everything shown comes from `LocationController`; the view only sends actions.
@@ -33,14 +34,14 @@ struct LocationTab: View {
         switch controller.presentationState {
         case .inactive, .loading:
             ContentUnavailableView {
-                Label("location.loading", systemImage: "location.circle")
+                Label("location.loading", symbol: "trail.location")
             } actions: {
                 ProgressView().controlSize(.small)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case let .failed(error):
             ContentUnavailableView {
-                Label("location.failed", systemImage: "exclamationmark.triangle")
+                Label("location.failed", symbol: "trail.warning")
             } description: {
                 Text(error.localizationKey)
             }
@@ -56,7 +57,7 @@ struct LocationTab: View {
         VStack(spacing: 0) {
             LocationStateStrip(controller: controller)
             if isPhysicalIPhone, deviceDiagnosticCode == "ios_device_location_simulation_active" {
-                Label("location.physical.restore_pending", systemImage: "exclamationmark.triangle")
+                Label("location.physical.restore_pending", symbol: "trail.warning")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .help(Text(verbatim: "ios_device_location_simulation_active"))

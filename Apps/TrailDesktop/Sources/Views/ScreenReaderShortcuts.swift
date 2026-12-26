@@ -126,7 +126,7 @@ struct ScreenReaderQuickNavPill: View {
 
     var body: some View {
         CanvasStatusPill {
-            Image(systemName: "keyboard")
+            Image(symbol: "trail.keyboard")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {

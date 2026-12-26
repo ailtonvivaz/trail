@@ -47,12 +47,12 @@ struct OnboardingDoneCardsTests {
     }
 
     private static let noPhone = OnboardingPhoneCard(
-        identity: "none", title: .generic, symbol: "cable.connector", tone: .secondary, detail: "onboarding.phone.detail_none"
+        identity: "none", title: .generic, symbol: "trail.usb", tone: .secondary, detail: "onboarding.phone.detail_none"
     )
 
     private static func readyPhone(_ id: String) -> OnboardingPhoneCard {
         OnboardingPhoneCard(
-            identity: "ready", title: .device("Moto"), symbol: "checkmark.circle.fill", tone: .ready,
+            identity: "ready", title: .device("Moto"), symbol: "trail.success-fill", tone: .ready,
             detail: "onboarding.phone.ready", isReady: true, readyDeviceID: id
         )
     }

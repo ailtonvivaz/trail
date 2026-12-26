@@ -81,7 +81,7 @@ struct DebugFloatingButton: View {
                 // Draws, over a foldable's 3D mirror, where a finger touches the device and where it
                 // turns the model (`MobileFoldTouchRouter.edgeBand`).
                 Toggle(isOn: $showsFoldEdgeBand) {
-                    Label { Text(verbatim: "Show Fold Touch Area") } icon: { Image(systemName: "hand.draw") }
+                    Label { Text(verbatim: "Show Fold Touch Area") } icon: { Image(symbol: "trail.gesture") }
                 }
                 Divider()
                 ForEach(MobileStore.Scenario.allCases) { scenario in

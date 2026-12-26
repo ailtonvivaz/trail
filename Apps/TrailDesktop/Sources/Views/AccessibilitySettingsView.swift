@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 struct AccessibilitySettingsView: View {
     @Bindable var controller: AccessibilitySettingsController
@@ -13,7 +14,7 @@ struct AccessibilitySettingsView: View {
         switch controller.presentationState {
         case .idle, .loading:
             ContentUnavailableView {
-                Label("accessibility.settings.loading", systemImage: "gearshape")
+                Label("accessibility.settings.loading", symbol: "trail.settings")
             } actions: {
                 ProgressView().controlSize(.small)
             }
@@ -25,7 +26,7 @@ struct AccessibilitySettingsView: View {
             if let current = controller.current {
                 settingsForm(current)
             } else {
-                ContentUnavailableView("accessibility.settings.empty", systemImage: "gearshape")
+                ContentUnavailableView("accessibility.settings.empty", symbol: "trail.settings")
             }
         }
     }
@@ -38,7 +39,7 @@ struct AccessibilitySettingsView: View {
         Form {
             if controller.capability?.isDegraded == true {
                 Section {
-                    Label("accessibility.settings.degraded", systemImage: "exclamationmark.triangle")
+                    Label("accessibility.settings.degraded", symbol: "trail.warning")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -154,7 +155,7 @@ struct AccessibilitySettingsView: View {
                         ForEach(descriptor.acceptedValues, id: \.self) { value in
                             if let symbol = accessibilitySettingValueSymbol(value) {
                                 Label { accessibilitySettingValueText(value, key: state.key) } icon: {
-                                    Image(systemName: symbol)
+                                    Image(symbol: symbol)
                                 }
                                 .tag(value)
                             } else {
@@ -179,7 +180,7 @@ struct AccessibilitySettingsView: View {
 
     private func failed(error: PresentationError) -> some View {
         ContentUnavailableView {
-            Label("accessibility.settings.failed", systemImage: "exclamationmark.triangle")
+            Label("accessibility.settings.failed", symbol: "trail.warning")
         } description: {
             Text(error.localizationKey)
         }

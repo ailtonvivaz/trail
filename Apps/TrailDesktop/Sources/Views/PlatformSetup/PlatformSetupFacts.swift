@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// One thing a platform needs on this Mac and how Trail found it (the `.card` density of the setup
 /// row): the tool, the system version, the device that comes out of the setup. Titles and values
@@ -32,9 +33,9 @@ struct PlatformSetupFact: Equatable, Identifiable {
 
     var symbol: String {
         switch status {
-        case .found: "checkmark.circle.fill"
+        case .found: "trail.success-fill"
         case .missing: "circle"
-        case .attention: "exclamationmark.circle.fill"
+        case .attention: "trail.alert-fill"
         case .working: "arrow.down.circle.fill"
         case .blocked: "minus.circle"
         }
@@ -59,7 +60,7 @@ struct PlatformSetupFactsGrid: View {
         Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 4) {
             ForEach(facts) { fact in
                 GridRow {
-                    Image(systemName: fact.symbol).foregroundStyle(fact.tint)
+                    Image(symbol: fact.symbol).foregroundStyle(fact.tint)
                         .accessibilityHidden(true)
                     factText(fact.title).frame(minWidth: 128, alignment: .leading)
                     Group {

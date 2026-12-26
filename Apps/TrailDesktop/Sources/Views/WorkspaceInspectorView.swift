@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// The inspector column's content. Group and tool are picked outside it (toolbar group, tab strip
 /// accessory), so this only routes and drives each tool's lifecycle.
@@ -121,7 +122,7 @@ struct WorkspaceInspectorView: View {
         if let workspace, state.isDetached(workspace.device.id) {
             let deviceID = workspace.device.id
             ContentUnavailableView {
-                Label("inspector.detached", systemImage: "pip")
+                Label("inspector.detached", symbol: "trail.detached-window")
             } description: {
                 Text("inspector.detached_description")
             } actions: {
@@ -129,15 +130,15 @@ struct WorkspaceInspectorView: View {
             }
         } else if let workspace, workspace.state == .notInUse {
             ContentUnavailableView {
-                Label("inspector.device_use", systemImage: "cable.connector")
+                Label("inspector.device_use", symbol: "trail.usb")
             }
         } else if let workspace, workspace.device.state == .stopped {
             ContentUnavailableView {
-                Label("inspector.device_inactive", systemImage: "power")
+                Label("inspector.device_inactive", symbol: "trail.power")
             }
         } else if let workspace, case let .inputUnavailable(error) = workspace.state {
             ContentUnavailableView {
-                Label("workspace.input_unavailable", systemImage: "hand.raised.slash")
+                Label("workspace.input_unavailable", symbol: "trail.stop-using")
             } description: {
                 Text(error.localizationKey)
             } actions: {
@@ -147,7 +148,7 @@ struct WorkspaceInspectorView: View {
             // A physical device Trail cannot reach (unplugged, not trusted, Developer Mode off): nothing is
             // being prepared, so the inspector says what the card over the mirror says.
             ContentUnavailableView {
-                Label(guidance.title, systemImage: guidance.systemImage)
+                Label(guidance.title, symbol: guidance.systemImage)
             } description: {
                 Text(guidance.detail)
             }

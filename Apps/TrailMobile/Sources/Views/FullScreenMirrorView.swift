@@ -100,7 +100,7 @@ struct FullScreenMirrorView: View {
                         .padding(.top, 60)
                 } else if showsHint {
                     CanvasStatusPill {
-                        Image(systemName: "hand.draw")
+                        Image(symbol: "trail.gesture")
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                         Text("mirror.full_screen.leave_hint")

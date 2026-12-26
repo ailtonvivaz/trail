@@ -2,6 +2,7 @@ import CoreLocation
 import MapKit
 import SwiftUI
 import TrailAppUI
+import TrailMirror
 
 /// The map of the Location tab. Its own view so the per-frame position and camera redraw the map, not the tab.
 struct LocationRideMap: View {
@@ -49,7 +50,7 @@ struct LocationRideMap: View {
                     MapPolyline(line).stroke(.tint, lineWidth: 4)
                 }
                 if let pin {
-                    Marker(pin.name, systemImage: "mappin", coordinate: pin.coordinate).tint(.red)
+                    Marker(coordinate: pin.coordinate) { Label(pin.name, symbol: "trail.location") }.tint(.red)
                 }
             }
             // Flat while riding: 3D buildings would hide the route and the position.
@@ -87,7 +88,7 @@ extension LocationRideMap {
                 if onTrip {
                     ControlPill(axis: .vertical, glass: ("overview", glass)) {
                         Button(ride.following ? "location.map.show_whole_trip" : "location.map.follow",
-                               systemImage: ride.following ? "viewfinder" : "location.north.line.fill") { onOverview() }
+                               symbol: ride.following ? "trail.fit-view" : "location.north.line.fill") { onOverview() }
                             .contentTransition(.symbolEffect(.replace))
                             .help(ride.following ? "location.map.show_whole_trip" : "location.map.follow")
                     }

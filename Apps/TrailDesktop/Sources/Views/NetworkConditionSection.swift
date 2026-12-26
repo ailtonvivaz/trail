@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// Degrades the current capture's network: the presets and the custom shaping of
 /// `trail network condition apply`, applied by the daemon's proxy. Without a proxy capture
@@ -41,7 +42,7 @@ struct NetworkConditionSection: View {
                 Label {
                     Text(error.localizationKey)
                 } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(symbol: "trail.warning-fill")
                 }
                 .foregroundStyle(.orange)
             }
@@ -76,7 +77,7 @@ struct NetworkConditionSection: View {
     @ViewBuilder
     private func details(_ condition: NetworkCondition) -> some View {
         if condition.offline {
-            Label("network.condition.offline_detail", systemImage: "wifi.slash")
+            Label("network.condition.offline_detail", symbol: "trail.wifi-off")
                 .foregroundStyle(.secondary)
         } else {
             LabeledContent("network.condition.down") { Text(bandwidth(condition.downKbps)) }

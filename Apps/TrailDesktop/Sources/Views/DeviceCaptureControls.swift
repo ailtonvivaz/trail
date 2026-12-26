@@ -20,7 +20,7 @@ struct DeviceCaptureControls: View {
     /// Gallery item (and Window › Captures).
     private var capturePill: some View {
         ControlPill(glass: ("capture", glass)) {
-            Button("input.screenshot", systemImage: "camera.viewfinder") {
+            Button("input.screenshot", symbol: "trail.screenshot") {
                 // Option asks where to save, as the menu's Save Screenshot As does.
                 workspace.captureScreenshot(askingWhere: NSEvent.modifierFlags.contains(.option))
             }

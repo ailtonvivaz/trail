@@ -43,7 +43,7 @@ public struct ScenarioControlPill: View {
     }
 
     private var expanded: Bool { showsSteps && isOpen }
-    private var systemImage: String { expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right" }
+    private var systemImage: String { expanded ? "trail.exit-full-screen" : "trail.full-screen" }
     private var maximumWidth: CGFloat { density == .pointer ? 300 : 380 }
     /// Under this the count goes and Stop is its symbol.
     private var tightWidth: CGFloat { density == .pointer ? 220 : 290 }
@@ -100,7 +100,7 @@ public struct ScenarioControlPill: View {
             if expanded {
                 Spacer(minLength: 4)
                 if let open {
-                    Button("scenario.pill.open", systemImage: "macwindow", action: open)
+                    Button("scenario.pill.open", symbol: "trail.window", action: open)
                         .help(Text("scenario.pill.open_help"))
                         .transition(.opacity)
                 }
@@ -108,7 +108,7 @@ public struct ScenarioControlPill: View {
             if showsSteps { expandButton }
             Divider().frame(height: 16)
             Button(action: stop) {
-                if isTight { Image(systemName: "stop.fill") } else { Text("scenario.stop") }
+                if isTight { Image(symbol: "trail.stop") } else { Text("scenario.stop") }
             }
             .accessibilityLabel(Text("scenario.stop"))
             .buttonStyle(ControlPillButtonStyle(wide: !isTight))
@@ -141,7 +141,7 @@ public struct ScenarioControlPill: View {
             Label {
                 Text(expanded ? LocalizedStringResource("scenario.pill.collapse") : "scenario.pill.expand")
             } icon: {
-                Image(systemName: systemImage)
+                Image(symbol: systemImage)
                     .contentTransition(.symbolEffect(.replace))
             }
         }
@@ -173,7 +173,7 @@ public struct ScenarioControlPill: View {
             if let agent {
                 DeviceSymbol.image(agent.symbolName).foregroundStyle(Color(platform: agent.color))
             } else {
-                Image(systemName: "play.rectangle").foregroundStyle(.secondary)
+                Image(symbol: "trail.scenario").foregroundStyle(.secondary)
             }
         }
         .symbolEffect(.pulse, options: .repeating.speed(0.3), isActive: !reduceMotion)

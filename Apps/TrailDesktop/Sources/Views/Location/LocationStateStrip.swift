@@ -2,6 +2,7 @@ import CoreLocation
 import SwiftUI
 import TrailClient
 import TrailLogging
+import TrailMirror
 
 /// The state of the simulated location on top of the tab. At rest: where the device is and the way back to
 /// real. During a trip: the title takes the full width, then progress, then travel mode, pause and end.
@@ -68,10 +69,9 @@ struct LocationStateStrip: View {
 
     private func stateSummary(titleLines: Int) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            Image(systemName: controller.isSimulating ? "location.fill" : "location")
+            Image(symbol: "trail.location")
                 .foregroundStyle(controller.isSimulating ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 .symbolEffect(.bounce, value: arrivals)
-                .contentTransition(.symbolEffect(.replace))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 titleText
@@ -139,7 +139,7 @@ struct LocationStateStrip: View {
     private var tripControls: some View {
         Picker("location.travel", selection: Binding(get: { controller.mode }, set: { controller.setMode($0) })) {
             ForEach(LocationTravelMode.allCases) { mode in
-                Label { Text(mode.title) } icon: { Image(systemName: mode.symbolName) }
+                Label { Text(mode.title) } icon: { Image(symbol: mode.symbolName) }
                     .tag(mode)
             }
         }
@@ -151,14 +151,14 @@ struct LocationStateStrip: View {
         // A control group gives the two icon buttons the same height as the picker and the text button.
         ControlGroup {
             if controller.phase == .paused {
-                Button("location.trip.resume", systemImage: "play.fill") { controller.resume() }
+                Button("location.trip.resume", symbol: "trail.play") { controller.resume() }
                     .help("location.trip.resume")
             } else {
-                Button("location.trip.pause", systemImage: "pause.fill") { controller.pause() }
+                Button("location.trip.pause", symbol: "trail.pause") { controller.pause() }
                     .disabled(controller.isRouting)
                     .help("location.trip.pause")
             }
-            Button("location.trip.end", systemImage: "stop.fill") { controller.endTrip() }
+            Button("location.trip.end", symbol: "trail.stop") { controller.endTrip() }
                 .help("location.trip.end.help")
         }
         .labelStyle(.iconOnly)

@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// "All Set": the closing page, a bookend to the intro (the living background back, the brand mark large),
 /// then one card per result of the setup, at most three: a platform (its name, how many simulators or emulators and
@@ -87,13 +88,13 @@ struct OnboardingDonePage: View {
         switch card {
         case let .platform(platform, deviceCount, physicalCount, platformState):
             tile(
-                symbol: platform == .ios ? "iphone.gen3" : "smartphone",
+                symbol: platform == .ios ? "trail.iphone" : "trail.android-phone",
                 title: Text(platform == .ios ? "settings.platforms.ios" : "settings.platforms.android"),
                 caption: platformCaption(platform, deviceCount: deviceCount, physicalCount: physicalCount)
             ) { platformStatus(platform, platformState) }
         case let .agents(connected):
             tile(
-                symbol: "sparkles", title: Text("settings.tab.agents"),
+                symbol: "trail.agent", title: Text("settings.tab.agents"),
                 caption: connected.isEmpty
                     ? Text("onboarding.done.agents_hint")
                     : Text(verbatim: connected.map(\.displayName).formatted(.list(type: .and)))
@@ -129,7 +130,7 @@ struct OnboardingDonePage: View {
     ) -> some View {
         GroupBox {
             VStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 30, weight: .light)).foregroundStyle(.secondary)
+                Image(symbol: symbol).font(.system(size: 30, weight: .light)).foregroundStyle(.secondary)
                     .frame(height: 38)
                     .accessibilityHidden(true)
                 VStack(spacing: 2) {
@@ -149,7 +150,7 @@ struct OnboardingDonePage: View {
     }
 
     private var ready: some View {
-        Label("platform_setup.ready", systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(.green)
+        Label("platform_setup.ready", symbol: "trail.success-fill").font(.callout).foregroundStyle(.green)
     }
 
     /// Ready, the download finishing (ring and percentage), or a failure with Try Again; never a Get.

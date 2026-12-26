@@ -1,6 +1,7 @@
 import SwiftUI
 import TrailAppUI
 import TrailClient
+import TrailMirror
 
 /// What the window knows of a Scenario's variables: which are secret, and the value each runs with.
 struct ScenarioVariableValues {
@@ -37,7 +38,7 @@ struct ScenarioVariableChip: View {
         let variable = values.variable(name)
         let secret = variable?.secret ?? false
         HStack(spacing: 3) {
-            if secret { Image(systemName: "lock.fill").imageScale(.small).accessibilityHidden(true) }
+            if secret { Image(symbol: "trail.secure-field").imageScale(.small).accessibilityHidden(true) }
             Text(verbatim: name)
         }
         .fontWeight(.medium)

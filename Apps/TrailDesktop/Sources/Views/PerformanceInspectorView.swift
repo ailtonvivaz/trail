@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import TrailMirror
 
 /// Xcode's Debug navigator, in the inspector: the process and its sampling on top, a gauge per
 /// metric group with its live value and sparkline, and the selected group's chart, statistics
@@ -22,7 +23,7 @@ struct PerformanceInspectorView: View {
             unavailableContent(
                 title: "performance.requires_application",
                 description: "performance.requires_application_description",
-                systemImage: "app.dashed"
+                systemImage: "trail.no-app"
             )
         } else if hasObservedMetric {
             live
@@ -32,23 +33,23 @@ struct PerformanceInspectorView: View {
                 unavailableContent(
                     title: "performance.requires_application",
                     description: "performance.requires_application_description",
-                    systemImage: "app.dashed"
+                    systemImage: "trail.no-app"
                 )
             case .loading:
                 ContentUnavailableView {
-                    Label("performance.loading", systemImage: "gauge.with.dots.needle.33percent")
+                    Label("performance.loading", symbol: "trail.performance")
                 } actions: {
                     ProgressView().controlSize(.small)
                 }
             case let .unavailable(error):
                 errorContent(title: "performance.capability_unavailable", error: error, systemImage: "nosign")
             case let .failed(error):
-                errorContent(title: "performance.failed", error: error, systemImage: "exclamationmark.triangle")
+                errorContent(title: "performance.failed", error: error, systemImage: "trail.warning")
             case .noData, .live, .paused, .retrying:
                 unavailableContent(
                     title: "performance.no_data",
                     description: "performance.no_data_description",
-                    systemImage: "chart.xyaxis.line"
+                    systemImage: "trail.chart"
                 )
             }
         }
@@ -73,7 +74,7 @@ struct PerformanceInspectorView: View {
                     Label {
                         Text(statusTitle)
                     } icon: {
-                        Image(systemName: statusSymbol)
+                        Image(symbol: statusSymbol)
                     }
                     .foregroundStyle(controller.presentationState == .live ? Color.green : Color.secondary)
                 }
@@ -81,7 +82,7 @@ struct PerformanceInspectorView: View {
                 HStack {
                     Button(
                         controller.isPaused ? "performance.resume" : "performance.pause",
-                        systemImage: controller.isPaused ? "play.fill" : "pause.fill"
+                        symbol: controller.isPaused ? "trail.play" : "trail.pause"
                     ) {
                         Task { await controller.togglePause() }
                     }
@@ -157,7 +158,7 @@ struct PerformanceInspectorView: View {
             Label {
                 Text(error.localizationKey)
             } icon: {
-                Image(systemName: "exclamationmark.triangle")
+                Image(symbol: "trail.warning")
             }
             .foregroundStyle(.secondary)
         default:
@@ -210,9 +211,9 @@ struct PerformanceInspectorView: View {
     private var statusSymbol: String {
         switch controller.presentationState {
         case .live: "circle.fill"
-        case .paused: "pause.circle.fill"
+        case .paused: "trail.pause"
         case .loading, .retrying: "arrow.trianglehead.2.clockwise.rotate.90"
-        case .failed, .unavailable: "exclamationmark.triangle.fill"
+        case .failed, .unavailable: "trail.warning-fill"
         case .idle, .requiresApplication, .noData: "circle.dashed"
         }
     }
@@ -226,7 +227,7 @@ struct PerformanceInspectorView: View {
             Label {
                 Text(title)
             } icon: {
-                Image(systemName: systemImage)
+                Image(symbol: systemImage)
             }
         } description: {
             Text(description)
@@ -243,7 +244,7 @@ struct PerformanceInspectorView: View {
             Label {
                 Text(title)
             } icon: {
-                Image(systemName: systemImage)
+                Image(symbol: systemImage)
             }
         } description: {
             Text(error.localizationKey)
@@ -270,11 +271,11 @@ enum PerformanceGroup: CaseIterable, Identifiable, Hashable {
 
     var systemImage: String {
         switch self {
-        case .cpu: "cpu"
-        case .memory: "memorychip"
-        case .disk: "internaldrive"
-        case .network: "arrow.up.arrow.down"
-        case .frames: "rectangle.on.rectangle"
+        case .cpu: "trail.processor"
+        case .memory: "trail.memory"
+        case .disk: "trail.disk"
+        case .network: "trail.network"
+        case .frames: "trail.in-background"
         }
     }
 
@@ -298,7 +299,7 @@ private struct PerformanceGaugeRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: group.systemImage)
+            Image(symbol: group.systemImage)
                 .frame(width: 20)
                 .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 .accessibilityHidden(true)

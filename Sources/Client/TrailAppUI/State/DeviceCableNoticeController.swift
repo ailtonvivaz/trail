@@ -21,7 +21,7 @@ public final class DeviceCableNoticeController {
         public let id: UInt64
         public let kind: Kind
 
-        public var systemImage: String { kind == .turnRefused ? "lock.rotation" : "cable.connector.horizontal" }
+        public var systemImage: String { kind == .turnRefused ? "trail.rotation-lock" : "trail.usb" }
 
         public var message: LocalizedStringResource {
             switch kind {

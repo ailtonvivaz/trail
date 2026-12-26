@@ -368,16 +368,16 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     private var systemPill: some View {
         let isAndroid = model.canvasDevice.platform == .android
         return ControlPill(glass: ("system", glass)) {
-            Button("input.home", systemImage: "house", action: pressHome)
+            Button("input.home", symbol: "trail.home", action: pressHome)
                 .help(Text(isAndroid ? "input.home_help.android" : "input.home_help"))
 
             if isAndroid {
                 Button("input.back", systemImage: "chevron.backward") { model.perform(.back) }
                     .help(Text("input.back_help"))
-                Button("input.recents", systemImage: "iphone.app.switcher") { model.perform(.appSwitcher) }
+                Button("input.recents", symbol: "trail.app-switcher") { model.perform(.appSwitcher) }
                     .help(Text("input.recents_help"))
             } else {
-                Button("input.app_switcher", systemImage: "iphone.app.switcher") { model.perform(.appSwitcher) }
+                Button("input.app_switcher", symbol: "trail.app-switcher") { model.perform(.appSwitcher) }
                     .help(Text("input.app_switcher_help"))
             }
         }
@@ -400,7 +400,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         ControlPill(glass: ("rotation", glass)) {
             rotateControl
             if let automatic = model.rotationLock.automatic {
-                Toggle("rotation_lock.locked", systemImage: "lock.rotation", isOn: Binding(
+                Toggle("rotation_lock.locked", symbol: "trail.rotation-lock", isOn: Binding(
                     get: { !automatic },
                     set: { model.perform(.setRotationAutomatic(!$0)) }
                 ))
@@ -453,8 +453,8 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         Label {
             Text(left ? "input.rotate_left" : "input.rotate_right")
         } icon: {
-            Image(systemName: "rectangle.portrait.rotate")
-                .scaleEffect(x: left ? 1 : -1)
+            Image(symbol: "trail.rotate-portrait")
+                .scaleEffect(x: left ? -1 : 1)
                 .rotationEffect(.degrees(rotateIconAngle))
         }
     }

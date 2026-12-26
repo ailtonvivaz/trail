@@ -36,7 +36,7 @@ struct MockDeviceScreen: View {
             Text(verbatim: "9:41").font(.system(size: 17, weight: .semibold))
             Spacer()
             Image(systemName: "cellularbars")
-            Image(systemName: "wifi")
+            Image(symbol: "trail.wifi")
             Image(systemName: "battery.100")
         }
         .padding(.horizontal, 32)
@@ -58,7 +58,7 @@ struct MockDeviceScreen: View {
             .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 10))
             ForEach(Self.rows, id: \.title) { row in
                 HStack(spacing: 16) {
-                    Image(systemName: row.symbol)
+                    Image(symbol: row.symbol)
                         .frame(width: 30, height: 30)
                         .foregroundStyle(.white)
                         .background(row.color, in: .rect(cornerRadius: 7))
@@ -85,7 +85,7 @@ struct MockDeviceScreen: View {
         Row(title: "Orders", symbol: "shippingbox", color: .green),
         Row(title: "Favorites", symbol: "star", color: .orange),
         Row(title: "Wallet", symbol: "creditcard", color: .purple),
-        Row(title: "Settings", symbol: "gearshape", color: .gray),
+        Row(title: "Settings", symbol: "trail.settings", color: .gray),
     ]
 }
 
