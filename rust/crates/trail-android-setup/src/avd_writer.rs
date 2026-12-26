@@ -10,6 +10,7 @@ use trail_base::OnDrop;
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::archive::extract_tar_gz;
+use crate::device_models::AndroidDeviceModels;
 use crate::downloader::{AndroidPackageDownloadError, get_all};
 use crate::files;
 
@@ -178,6 +179,7 @@ fn config_ini(spec: &AndroidAVDSpec, name: &str, display_name: &str) -> String {
         format!("hw.device.name={}", spec.profile_id),
         "hw.device.manufacturer=Google".to_owned(),
     ];
+    lines.extend(AndroidDeviceModels::fold_settings(&spec.profile_id).iter().copied().map(str::to_owned));
     if let Some(skin) = &spec.skin_path {
         let skin_name = skin.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let skin_path: PathBuf = skin.components().collect();

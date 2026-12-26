@@ -88,6 +88,55 @@ fn without_a_skin_the_frame_is_hidden() {
 }
 
 #[test]
+fn fold_hardware_follows_the_profile_even_without_a_skin() {
+    let home = temp_directory();
+    let writer = AndroidAVDWriter::new(home.path());
+    let model = AndroidDeviceModels::model("pixel_9_pro_fold").unwrap();
+    let fold = AndroidAVDSpec {
+        name: "Test_Device".to_owned(),
+        display_name: "Test Device".to_owned(),
+        profile_id: model.id.to_owned(),
+        screen_width: model.screen_width,
+        screen_height: model.screen_height,
+        density: model.density,
+        abi: "x86_64".to_owned(),
+        ..spec(None)
+    };
+    let name = writer.write(&fold).unwrap();
+    let config = config(home.path(), &name);
+    for setting in [
+        "hw.lcd.width=2076",
+        "hw.lcd.height=2152",
+        "hw.displayRegion.0.1.width=1080",
+        "hw.displayRegion.0.1.height=2424",
+        "hw.displayRegion.0.1.xOffset=0",
+        "hw.displayRegion.0.1.yOffset=0",
+        "hw.sensor.hinge=yes",
+        "hw.sensor.hinge.count=1",
+        "hw.sensor.hinge.type=1",
+        "hw.sensor.hinge.sub_type=1",
+        "hw.sensor.hinge.areas=1038-0-0-2152",
+        "hw.sensor.hinge.ranges=0-180",
+        "hw.sensor.hinge.defaults=180",
+        "hw.sensor.posture_list=1, 2, 3",
+        "hw.sensor.hinge_angles_posture_definitions=0-30, 30-150, 150-180",
+        "hw.sensor.hinge.fold_to_displayRegion.0.1_at_posture=1",
+    ] {
+        assert!(config.lines().any(|line| line == setting), "missing {setting}");
+    }
+}
+
+#[test]
+fn fold_in_a_phone_name_does_not_enable_a_hinge() {
+    let home = temp_directory();
+    let phone = AndroidAVDSpec { display_name: "Pixel 9 Pro Fold".to_owned(), ..spec(None) };
+    let name = AndroidAVDWriter::new(home.path()).write(&phone).unwrap();
+    let config = config(home.path(), &name);
+    assert!(!config.contains("hw.sensor.hinge"));
+    assert!(!config.contains("hw.displayRegion"));
+}
+
+#[test]
 fn a_collision_appends_a_suffix() {
     let home = temp_directory();
     let writer = AndroidAVDWriter::new(home.path());
