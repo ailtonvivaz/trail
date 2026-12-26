@@ -12,8 +12,7 @@ use trail_device::{
     DeviceRestoring, PhysicalDeviceDiagnostic,
 };
 use trail_ios_device_accessibility::{
-    IosDeviceAccessibilityRestartResult, IosDeviceAccessibilityServiceRestart, IosDeviceAccessibilityServiceRestarting,
-    IosDeviceVoiceOverObservation,
+    IosDeviceAccessibilityRestartResult, IosDeviceAccessibilityServiceRestarting, IosDeviceVoiceOverObservation,
 };
 use trail_ios_device_contracts::{
     IosDeviceActivitySignal, IosDeviceCallKind, IosDeviceClipboardRestore, IosDeviceClipboardServices,
@@ -38,26 +37,7 @@ static RESTORE_LOG: Logger = Logger::new(Area::Ios, "device-restore");
 #[async_trait]
 impl IosDeviceAccessibilityServiceRestarting for IosDeviceSessionConnection {
     async fn restart_accessibility_service(&self) -> TrailResult<IosDeviceAccessibilityRestartResult> {
-        let services = capability_of::<dyn IosDeviceServices, _>(&self.generation);
-        let (Some(remote_ax), Some(services)) = (&self.remote_ax, services) else {
-            return Err(TrailError::new(
-                TrailErrorCode::CapabilityUnavailable,
-                "This device connection offers no accessibility service.",
-            )
-            .detail("deviceId", self.device_id.as_str()));
-        };
-        let policy = self.session_binding.policy(self.expected_exits.clone());
-        let generation = self.generation.clone();
-        IosDeviceAccessibilityServiceRestart {
-            services,
-            remote_ax: remote_ax.clone(),
-            clock: self.clock.clone(),
-            device_id: self.device_id.clone(),
-            confirm: policy.confirm,
-            generation_alive: Arc::new(move || generation.is_alive()),
-        }
-        .restart()
-        .await
+        self.restart_accessibility_daemon(self.session_binding.policy(self.expected_exits.clone()).confirm).await
     }
 }
 

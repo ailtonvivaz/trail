@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use trail_base::Capabilities;
+use trail_base::{Capabilities, CapabilityRequest};
 use trail_ios_device_contracts::*;
 
 #[derive(Default)]
@@ -15,6 +15,10 @@ pub struct FakeDeviceScript {
     pub foreground: Vec<IosDeviceForegroundProcess>,
     /// Answers a launch; without it, launching is not supported.
     pub launch: Option<Arc<dyn Fn() -> IosDeviceLaunchedProcess + Send + Sync>>,
+    /// Answers what the configuration service says of VoiceOver; without it, there is no such service.
+    pub voice_over: Option<bool>,
+    /// Runs when a process is signalled.
+    pub on_signal: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Thrown by every call when set.
     pub failure: Option<IosDeviceServiceFailure>,
 }
@@ -48,7 +52,45 @@ impl FakeDeviceServices {
     }
 }
 
-impl Capabilities for FakeDeviceServices {}
+impl Capabilities for FakeDeviceServices {
+    fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
+        if self.script.lock().unwrap().voice_over.is_some() {
+            request.offer::<dyn IosCoreDeviceInvoking>(|| self.clone());
+        }
+    }
+}
+
+#[async_trait]
+impl IosCoreDeviceInvoking for FakeDeviceServices {
+    async fn invoke(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        action: Option<&str>,
+        _: &[u8],
+    ) -> Result<Vec<u8>, IosDeviceServiceFailure> {
+        self.record()?;
+        let voice_over = self.script.lock().unwrap().voice_over;
+        match voice_over.filter(|_| action.is_some_and(|action| action.ends_with(".getvoiceover"))) {
+            Some(enabled) => Ok(format!(
+                "<plist version=\"1.0\"><dict><key>voiceOverConfiguration</key><dict><key>enabled</key><{enabled}/>\
+                 </dict></dict></plist>"
+            )
+            .into_bytes()),
+            None => Err(IosDeviceServiceFailure::Unsupported("Not scripted.".into())),
+        }
+    }
+
+    async fn open_channel(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[u8],
+        _: IosDeviceChannelEventHandler,
+    ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure> {
+        self.unsupported()
+    }
+}
 
 #[async_trait]
 impl IosDeviceServices for FakeDeviceServices {
@@ -88,6 +130,10 @@ impl IosDeviceServices for FakeDeviceServices {
     ) -> Result<IosDeviceSignalDelivery, IosDeviceServiceFailure> {
         self.record()?;
         self.signals.lock().unwrap().push((pid, signal));
+        let on_signal = self.script.lock().unwrap().on_signal.clone();
+        if let Some(on_signal) = on_signal {
+            on_signal();
+        }
         Ok(IosDeviceSignalDelivery { pid, signal: signal as u32 })
     }
 

@@ -36,6 +36,11 @@ use crate::remote_ax::{OpenCommand as RemoteAxOpen, RemoteAxHost};
 use crate::tools::{ToolsCommand, ToolsMsg, run_tools};
 use crate::{classify, json_string};
 
+/// The largest IP packet sent to the device. The device agrees on 16000 bytes, which is what it sends, but one
+/// of about 8250 bytes or more (iOS 27.3, over USB) stops the whole tunnel: no upload would ever finish.
+const MAX_SENT_PACKET: u16 = 4096;
+/// The IPv6 and TCP headers of a packet.
+const PACKET_HEADERS: usize = 40 + 20;
 /// Whole budget to bring a generation up (usbmuxd, lockdown TLS, CoreDeviceProxy, tunnel, RSD).
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 /// Budget of one functional round trip over the tunnel.
@@ -818,6 +823,11 @@ async fn connect(udid: &str, want_usb: bool) -> Result<(Live, RsdHandshake, Box<
     tunnel_up(provider).await
 }
 
+/// The largest TCP payload to send in one packet of a tunnel whose handshake agreed on `mtu`.
+fn sent_segment_size(mtu: u16) -> usize {
+    usize::from(mtu.min(MAX_SENT_PACKET)).saturating_sub(PACKET_HEADERS)
+}
+
 async fn tunnel_up(provider: Box<dyn IdeviceProvider>) -> Result<(Live, RsdHandshake, Box<dyn IdeviceProvider>), Failure> {
     // No pairing record means the device does not trust this Mac (never did, or the trust was cleared).
     // Asked here because the proxy below fails on it with a generic error, which would read as a
@@ -829,10 +839,10 @@ async fn tunnel_up(provider: Box<dyn IdeviceProvider>) -> Result<(Live, RsdHands
 
     let proxy = CoreDeviceProxy::connect(&*provider).await.map_err(|error| classify(&error))?;
     let rsd_port = proxy.tunnel_info().server_rsd_port;
-    let mut adapter = proxy
-        .create_software_tunnel()
-        .map_err(|error| classify(&error))?
-        .to_async_handle();
+    let segment = sent_segment_size(proxy.tunnel_info().mtu);
+    let mut tunnel = proxy.create_software_tunnel().map_err(|error| classify(&error))?;
+    tunnel.set_mss(segment);
+    let mut adapter = tunnel.to_async_handle();
     let rsd = adapter
         .connect(rsd_port)
         .await
@@ -939,6 +949,13 @@ mod tests {
     fn probe(alive: bool) -> (TunnelProbe, mpsc::UnboundedReceiver<MonitorSignal>) {
         let (signals, receiver) = mpsc::unbounded_channel();
         (TunnelProbe { signals, alive: Arc::new(AtomicBool::new(alive)) }, receiver)
+    }
+
+    #[test]
+    fn a_sent_packet_stays_below_what_stops_the_tunnel_whatever_the_device_agrees_on() {
+        assert_eq!(sent_segment_size(16000) + PACKET_HEADERS, 4096);
+        assert_eq!(sent_segment_size(1280), 1220);
+        assert_eq!(sent_segment_size(40), 0);
     }
 
     #[test]
