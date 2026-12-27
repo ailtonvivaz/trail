@@ -10,6 +10,9 @@ export const BRANDS = {
   other: { color: '#ca43ea', dark: [219, 52, 242], light: [203, 48, 224] },
 }
 
+/** The person's own color. */
+export const ACCENT = { dark: '76,155,255', light: '0,104,217' }
+
 const REACH = 34
 const ramp = (from, to, value) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t) }
 

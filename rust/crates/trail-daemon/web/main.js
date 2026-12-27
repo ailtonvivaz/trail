@@ -3,7 +3,7 @@ import { Observations, client, post } from './daemon.js'
 import { agentOf, artwork, firstToShow, hasScreen, isBusy, isLit, transport } from './devices.js'
 import { agentHolder, drawControls, drawMore, drawNotice, drawTurn, mirrorTurn, openMenu, scenarioHolder, shakeHolder, toast } from './controls.js'
 import { heldName, nearestAngle, turnsOf } from './geometry.js'
-import { BRANDS } from './glow.js'
+import { ACCENT, BRANDS } from './glow.js'
 import { icon } from './icons.js'
 import { followKeyboard, followPointer } from './input.js'
 import { SMOOTH_35, animate, leave, morph } from './motion.js'
@@ -178,9 +178,10 @@ function refused(error) {
 
 // ---------- touches: the person's own and everybody else's ----------
 
-const ink = () => dark.matches ? '76,155,255' : '0,104,217'
+const ink = () => ACCENT[dark.matches ? 'dark' : 'light']
 const cancelTouch = followPointer({
   node: center,
+  get screen() { return shown.view.screenNode },
   get trail() { return shown.view.trail },
   screenAt: event => shown?.view.screenAt(event) ?? null,
   near: (point, pixels) => shown.view.near(point, pixels),

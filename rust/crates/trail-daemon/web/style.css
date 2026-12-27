@@ -108,9 +108,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 :is(.under, .over) > * { position: absolute; }
 .screen {
   position: absolute; overflow: hidden; background: #000; touch-action: none;
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Ccircle cx='13' cy='13' r='11' fill='%23fff' fill-opacity='.22' stroke='%23000' stroke-opacity='.45' stroke-width='3'/%3E%3Ccircle cx='13' cy='13' r='11' fill='none' stroke='%23fff' stroke-width='1.5'/%3E%3C/svg%3E") 13 13, pointer;
 }
-.blocked .screen { cursor: not-allowed; }
+.lit:not(.dim) .screen { cursor: var(--touch, pointer); }
+.lit:not(.dim) .screen.pressed { cursor: var(--touch-pressed, pointer); }
+.lit.blocked:not(.dim) .screen { cursor: var(--touch-blocked, not-allowed); }
 .bare .screen { box-shadow: 0 0 0 1px var(--bare-edge); }
 .video { position: absolute; left: 50%; top: 50%; opacity: 0; transition: opacity .35s ease-out, filter .35s ease-out; }
 .lit .video { opacity: 1; }

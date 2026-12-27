@@ -2,11 +2,11 @@
 import { client, post, postForBlob } from './daemon.js'
 import { isAndroid, isPhysical } from './devices.js'
 import * as geometry from './geometry.js'
-import { glow } from './glow.js'
+import { ACCENT, BRANDS, glow } from './glow.js'
 import { icon } from './icons.js'
 import { GLOW, SMOOTH_45, animate, leave, transition } from './motion.js'
 import { text } from './text.js'
-import { TouchTrail } from './input.js'
+import { TouchTrail, touchCursor } from './input.js'
 
 const PADDING = 22, BUTTON_ROOM = 40, REVEAL = 80, HIDE = 112
 const BUTTONS = { volumeUp: 'volume-up', volumeDown: 'volume-down', power: 'side-button', action: 'action-button', cameraControl: 'camera-control' }
@@ -29,6 +29,8 @@ async function loaded(address) {
   await image.decode()
   return image
 }
+/** The last frame of each device seen: coming back to one draws it at once, while the daemon is asked again. */
+const frames = new Map()
 const inline = ({ png }) => `data:image/png;base64,${png}`
 
 function place(node, rect, within) {
@@ -75,6 +77,7 @@ export class DeviceView {
   #askedTimer = 0
   #angle = null
   #lightFor = ''
+  #cursorFor = ''
   #lightTimer = 0
   #box = { width: 0, height: 0 }
 
@@ -91,6 +94,8 @@ export class DeviceView {
     this.screenNode = find('.screen')
     this.video = find('.video')
     this.trail = new TouchTrail(find('.trail'))
+    const last = frames.get(device.deviceId)
+    if (last) this.#show(last.frame, last.images)
     this.resolveFrame()
   }
 
@@ -130,7 +135,10 @@ export class DeviceView {
       const frame = await post('/v0/device-frames', { deviceId, ...client })
       if (asked !== this.#asked || frame.revision === this.#frame?.revision) return
       const images = await Promise.all(frame.layers.map(layer => picture(deviceId, frame.revision, layer)))
-      if (asked === this.#asked && !(this.screen && !geometry.sameDevice(frame.screenGeometry, this.screen))) this.#show(frame, images)
+      if (asked === this.#asked && !(this.screen && !geometry.sameDevice(frame.screenGeometry, this.screen))) {
+        frames.set(deviceId, { frame, images })
+        this.#show(frame, images)
+      }
     } catch (error) {
       // A device without artwork shows its bare screen.
       console.debug('Trail has no frame for this device', deviceId, error.code ?? error)
@@ -274,6 +282,7 @@ export class DeviceView {
       style.maskRepeat = 'no-repeat'
     }
     this.#layoutVideo(display.width * scale, display.height * scale)
+    this.#cursors()
     this.#relight()
   }
 
@@ -288,6 +297,18 @@ export class DeviceView {
     if (Math.abs(width / across / (height / along) - 1) < .02) scale = Math.max(width / across, height / along)
     this.fitted = { x: (width - across * scale) / 2, y: (height - along * scale) / 2, width: across * scale, height: along * scale }
     Object.assign(this.video.style, { width: `${this.picture.width * scale}px`, height: `${this.picture.height * scale}px`, transform: `translate(-50%,-50%) rotate(${turns * 90}deg)` })
+  }
+
+  /** The cursor follows the size of the screen, the accent and whoever holds the device. */
+  #cursors() {
+    if (!this.fitted) return
+    const unit = Math.max(this.fitted.width, this.fitted.height) / 700, theme = dark.matches ? 'dark' : 'light', key = [Math.round(unit * 72), theme, this.brand].join()
+    if (key === this.#cursorFor) return
+    this.#cursorFor = key
+    const { style } = this.screenNode
+    style.setProperty('--touch', touchCursor(unit, ACCENT[theme], 'hovering'))
+    style.setProperty('--touch-pressed', touchCursor(unit, ACCENT[theme], 'pressed'))
+    if (this.brand) style.setProperty('--touch-blocked', touchCursor(unit, BRANDS[this.brand][theme].join(), 'blocked'))
   }
 
   // ---------- points ----------
@@ -316,6 +337,7 @@ export class DeviceView {
   light(brand) {
     if (this.brand === brand) return
     this.brand = brand
+    this.#cursors()
     const old = this.body.querySelector('.glow:not([inert])')
     if (old) leave(old, [{ opacity: 1 }, { opacity: 0 }], GLOW)
     if (brand) animate(this.#lit(), [{ opacity: 0 }, { opacity: 1 }], GLOW)

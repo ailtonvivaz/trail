@@ -72,6 +72,25 @@ export class TouchTrail {
   }
 }
 
+/**
+ * The cursor over the screen: the ring the trail draws under the finger, with a dot where it lands. Lighter while it
+ * hovers; an X in the agent's color while somebody else holds the device.
+ */
+export function touchCursor(unit, color, look) {
+  const diameter = 18 * unit, side = Math.max(6, Math.ceil(diameter + 6)), middle = side / 2, stroke = diameter / 18, reach = .16 * diameter, thin = Math.max(1, .057 * diameter)
+  const [fill, line, dot] = look === 'pressed' ? [.3, 1, 1] : [.15, .55, .8]
+  const circle = (radius, paint) => `<circle cx="${middle}" cy="${middle}" r="${radius}" ${paint}/>`
+  const cross = (paint, opacity, width) => `<path d="M${middle - reach} ${middle - reach}l${2 * reach} ${2 * reach}M${middle + reach} ${middle - reach}l${-2 * reach} ${2 * reach}" stroke="${paint}" stroke-opacity="${opacity}" stroke-width="${width}" stroke-linecap="round"/>`
+  const ink = `rgb(${color})`, drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" fill="none">`
+    + circle(diameter / 2, 'stroke="#000" stroke-opacity=".14" stroke-width="2.5"')
+    + circle(diameter / 2, 'stroke="#fff" stroke-opacity=".4" stroke-width=".75"')
+    + circle(diameter / 2, `fill="${ink}" fill-opacity="${fill}"`)
+    + circle(diameter / 2 - stroke, `stroke="${ink}" stroke-opacity="${line}" stroke-width="${2 * stroke}"`)
+    + (look === 'blocked' ? cross('#fff', .35, thin + .75) + cross(ink, .8, thin) : circle(1.75, 'fill="#fff" fill-opacity=".4"') + circle(1.25, `fill="${ink}" fill-opacity="${dot}"`))
+    + '</svg>'
+  return `url("data:image/svg+xml,${encodeURIComponent(drawing)}") ${Math.floor(middle)} ${Math.floor(middle)}, ${look === 'blocked' ? 'not-allowed' : 'pointer'}`
+}
+
 /** A Catmull-Rom curve through the samples; one glued to the last is the hand's tremor and is left out. */
 function smoothed(points) {
   const kept = []
@@ -124,12 +143,23 @@ const EDGE = 24, TAP = .01
 const inside = ({ x, y }) => x >= 0 && x <= 1 && y >= 0 && y <= 1
 
 /**
- * One finger on the mirror. `mirror`: node, screenAt(event) → point of the screen (0…1, outside it too), near(point, pixels),
+ * One finger on the mirror. `mirror`: node, screen (the element that holds the pointer, and its cursor, during a touch), screenAt(event) → point of the screen (0…1, outside it too), near(point, pixels),
  * toDevice(point), local(point), trail, stream(), blocked() → true when somebody else holds the device, focus().
  */
 export function followPointer(mirror) {
-  let gesture = null, waiting = null, travelled = 0, start = null, last = null
-  const reset = () => { gesture = waiting = start = last = null }
+  let gesture = null, waiting = null, travelled = 0, start = null, last = null, held = null
+  const hold = (screen, pointerId) => {
+    screen.setPointerCapture(pointerId)
+    screen.classList.add('pressed')
+    held = { screen, pointerId }
+  }
+  const reset = () => {
+    gesture = waiting = start = last = null
+    if (!held) return
+    held.screen.classList.remove('pressed')
+    if (held.screen.hasPointerCapture(held.pointerId)) held.screen.releasePointerCapture(held.pointerId)
+    held = null
+  }
   const begin = point => {
     gesture = { id: crypto.randomUUID() }
     start = last = point
@@ -159,7 +189,7 @@ export function followPointer(mirror) {
     event.preventDefault()
     if (mirror.blocked()) return
     mirror.focus()
-    mirror.node.setPointerCapture(event.pointerId)
+    hold(mirror.screen, event.pointerId)
     if (inside(point)) begin(point)
     else waiting = point
   })
