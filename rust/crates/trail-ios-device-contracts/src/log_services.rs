@@ -69,8 +69,8 @@ pub enum IosDeviceLogLines {
 /// others share.
 #[async_trait]
 pub trait IosDeviceLogServices: Send + Sync {
-    /// Opens the live stream. `pid` filters on the device (only that process); `None` streams the
-    /// whole device. `events` is called from the generation's thread with `Element` = one
+    /// Opens the live stream. `pid` keeps only that process; `None` is the whole device. Without
+    /// debug lines every reader of the generation shares one stream of the whole device, filtered in the library. `events` is called from the generation's thread with `Element` = one
     /// `IosDeviceLogBatch` (JSON), then `Ended`; it must not block. `close()` of the channel ends the
     /// stream: no event after it returns.
     async fn open_log_stream(

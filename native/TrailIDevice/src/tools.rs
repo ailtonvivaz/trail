@@ -30,13 +30,14 @@ use idevice::core_device::{
 };
 use idevice::provider::RsdProvider;
 use idevice::rsd::RsdHandshake;
-use idevice::services::os_trace_relay::OsTraceRelayClient;
+use idevice::services::os_trace_relay::{OsTraceRelayClient, OsTraceRelayReceiver};
 use idevice::tcp::handle::AdapterHandle;
 use idevice::{IdeviceError, ReadWrite, RsdService};
 use serde_json::{Map, Value as Json, json};
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::log_share::{self, Processes, SharedLogs};
 use crate::partial_file::{LengthGuardedReader, LimitedWriter, PartialFile, limit_failure};
 use crate::tools_backoff::{Admit, Backoff, Change, Family, Outcome, fail_fast};
 use crate::generation::{EventSink, Failure, Request, Tunnel, TunnelProbe, TrailIDeviceGeneration, submit};
@@ -352,6 +353,8 @@ struct ToolsContext {
     channels: Arc<StdMutex<ChannelTable>>,
     /// Backoff per device service family after a timeout (`tools_backoff`).
     backoff: Arc<StdMutex<Backoff>>,
+    /// The log stream every reader without debug lines follows.
+    logs: SharedLogs,
 }
 
 /// The tools actor: dispatches each request onto its own task on the generation's runtime so a slow or hung
@@ -366,6 +369,7 @@ pub(crate) async fn run_tools(
 ) {
     let lost = Arc::new(AtomicBool::new(false));
     let channels = Arc::new(StdMutex::new(ChannelTable::new()));
+    let logs = SharedLogs::new(log_share::LINGER);
     let ctx = ToolsContext {
         adapter,
         rsd,
@@ -377,8 +381,10 @@ pub(crate) async fn run_tools(
         services: Arc::new(StdMutex::new(HashMap::new())),
         channels: channels.clone(),
         backoff: Arc::new(StdMutex::new(Backoff::default())),
+        logs: logs.clone(),
     };
     run_tools_loop(messages, lost, channels, move |command, inflight| ctx.dispatch(command, inflight)).await;
+    logs.close().await;
 }
 
 async fn run_tools_loop(
@@ -915,6 +921,19 @@ impl ToolsContext {
         }
     }
 
+    /// Starts a stream of `pid` (`None`: the whole device) on its own link.
+    async fn os_trace(&self, pid: Option<u32>, debug_lines: bool) -> Result<OsTraceRelayReceiver, Failure> {
+        let client = self.os_trace_client().await?;
+        match tokio::time::timeout(CALL_TIMEOUT, client.start_trace_with(pid, debug_lines)).await {
+            Ok(Ok(receiver)) => Ok(receiver),
+            Ok(Err(error)) => {
+                self.events.issue(format!("starting the log stream failed: {error}"));
+                Err(failure(&error))
+            }
+            Err(_) => Err(("timeout", "starting the log stream timed out".to_string())),
+        }
+    }
+
     async fn open_os_trace_task(
         &self,
         pid: Option<u32>,
@@ -922,16 +941,13 @@ impl ToolsContext {
         sink: ChannelSink,
         shared: Arc<ChannelShared>,
     ) -> Result<JoinHandle<()>, Failure> {
-        let client = self.os_trace_client().await?;
-        let receiver = match tokio::time::timeout(CALL_TIMEOUT, client.start_trace_with(pid, debug_lines)).await {
-            Ok(Ok(receiver)) => receiver,
-            Ok(Err(error)) => {
-                self.events.issue(format!("starting the log stream failed: {error}"));
-                return Err(failure(&error));
-            }
-            Err(_) => return Err(("timeout", "starting the log stream timed out".to_string())),
+        let followed = if debug_lines {
+            SharedLogs::new(Duration::ZERO).follow(Processes::All, self.os_trace(pid, true)).await?
+        } else {
+            let processes = pid.map_or(Processes::All, |pid| Processes::Only(vec![pid]));
+            self.logs.follow(processes, self.os_trace(None, false)).await?
         };
-        Ok(tokio::spawn(crate::logs::run_log_channel(receiver, sink, shared)))
+        Ok(tokio::spawn(crate::logs::run_log_channel(followed, sink, shared)))
     }
 
     async fn open_regional_watch_task(
@@ -944,24 +960,17 @@ impl ToolsContext {
             let executables = processes.iter().filter_map(|process| {
                 Some((process.pid, process.executable_url.as_ref()?.relative.as_str()))
             });
-            let followed = crate::regional_watch::followed(executables);
-            if followed.is_empty() {
+            let pids = crate::regional_watch::followed(executables);
+            if pids.is_empty() {
                 return Err(("unavailable", "no process that logs regional changes is running".to_string()));
             }
-            if followed.len() < crate::regional_watch::PROCESSES.len() {
-                self.events.issue(format!("the regional watch found {} of its processes", followed.len()));
+            if pids.len() < crate::regional_watch::PROCESSES.len() {
+                self.events.issue(format!("the regional watch found {} of its processes", pids.len()));
             }
-            let streams = followed.into_iter().map(|pid| async move {
-                let client = self.os_trace_client().await?;
-                crate::regional_watch::start(client, pid).await.map_err(|error| {
-                    self.events.issue(format!("starting the regional watch failed: {error}"));
-                    failure(&error)
-                })
-            });
-            futures::future::try_join_all(streams).await
+            self.logs.follow(Processes::Only(pids), self.os_trace(None, false)).await
         };
         match tokio::time::timeout(CONNECT_TIMEOUT + CALL_TIMEOUT, opening).await {
-            Ok(receivers) => Ok(crate::regional_watch::spawn(receivers?, sink, shared)),
+            Ok(followed) => Ok(crate::regional_watch::spawn(followed?, sink, shared)),
             Err(_) => Err(("timeout", "starting the regional watch timed out".to_string())),
         }
     }

@@ -18,6 +18,7 @@ mod ddi;
 mod endpoints;
 mod generation;
 mod hid;
+mod log_share;
 mod logs;
 mod media;
 mod partial_file;

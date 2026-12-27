@@ -10,6 +10,7 @@ the rest ([rust/AGENTS.md](../rust/AGENTS.md)).
 | `TrailIDevice/src` | The crate |
 | `TrailIDevice/LICENSES.md` | The license of each of its crates |
 | `vendor/idevice` | The vendored `idevice` crate, with Trail's patches listed in `PATCHES.md` |
+| `vendor/jktcp` | The vendored `jktcp` crate, the TCP stack inside the tunnel, with its own `PATCHES.md` |
 
 ## Rules
 
@@ -20,6 +21,8 @@ the rest ([rust/AGENTS.md](../rust/AGENTS.md)).
 - A changed signature or meaning bumps `TRAIL_IDEVICE_ABI_VERSION` (`src/lib.rs`) and `EXPECTED_ABI_VERSION`
   (`trail-ios-device-idevice`).
 - It never unlocks a device.
+- A log stream (`os_trace_relay`) is one per generation, of the whole device, and its readers follow it through
+  `src/log_share.rs`. Never open one of a single process: the iPhone keeps it after it closes, and stops near 250 of them.
 - Tests: `cargo test --manifest-path native/TrailIDevice/Cargo.toml`.
 
 ## Vendored idevice

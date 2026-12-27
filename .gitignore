@@ -33,6 +33,8 @@ native/TrailIDevice/target/
 # idevice vendored crate: cargo build output and a lockfile cargo regenerates (deps are pinned by native/TrailIDevice/Cargo.lock).
 native/vendor/idevice/target/
 native/vendor/idevice/Cargo.lock
+native/vendor/jktcp/target/
+native/vendor/jktcp/Cargo.lock
 
 # Local Apple team and bundle id prefix (see Apps/Signing.xcconfig).
 Signing.local.xcconfig

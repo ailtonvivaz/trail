@@ -1,6 +1,6 @@
 //! The passive log companion of the application under test: while a Session generation of a physical
-//! device lives, it keeps one `os_trace_relay` stream open, filtered on the device to the
-//! application's pid, and feeds the generation's log ring. That is what lets a backfill answer with
+//! device lives, it follows the application's pid on the `os_trace_relay` stream the generation's
+//! readers share, and feeds the generation's log ring. That is what lets a backfill answer with
 //! the lines of the last seconds even when nobody was following (the first backfill after the app
 //! crashed, for example).
 //!
@@ -14,6 +14,10 @@
 //! - the end of its own log stream.
 //!
 //! A relaunch the person does by hand while no Trail action follows is seen at the next one of these.
+//!
+//! The stream costs the phone a few percent of a core for as long as it is open. When Trail did
+//! nothing on the device for `idle`, the companion stops following; the next action starts it again.
+//! Lines of the time in between are not in the ring, and its coverage says so.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,6 +56,7 @@ fn lock<T>(cell: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct IosDeviceLogCompanion {
     policy: IosDeviceToolsPolicy,
     failure_cooldown: Duration,
+    idle: Duration,
     now: IosDeviceDiagnosticsClock,
 }
 
@@ -95,8 +100,16 @@ struct Followed {
 impl IosDeviceLogCompanion {
     pub const DEFAULT_FAILURE_COOLDOWN: Duration = Duration::from_secs(10);
 
-    pub fn new(policy: IosDeviceToolsPolicy, failure_cooldown: Duration, now: IosDeviceDiagnosticsClock) -> Self {
-        Self { policy, failure_cooldown, now }
+    /// How long the companion follows after the last thing Trail did on the device.
+    pub const DEFAULT_IDLE: Duration = Duration::from_secs(5 * 60);
+
+    pub fn new(
+        policy: IosDeviceToolsPolicy,
+        failure_cooldown: Duration,
+        idle: Duration,
+        now: IosDeviceDiagnosticsClock,
+    ) -> Self {
+        Self { policy, failure_cooldown, idle, now }
     }
 
     /// Follows the generations of one device (the Runtime's `session_generations`) until the stream
@@ -174,6 +187,12 @@ impl IosDeviceLogCompanion {
                 biased;
                 () = stop.cancelled() => None,
                 trigger = triggers.next() => trigger,
+                () = tokio::time::sleep(self.idle), if followed.open.is_some() => {
+                    if let Some(current) = followed.open.take() {
+                        Self::close(current, &followed.ring, &device_id).await;
+                    }
+                    continue;
+                }
             };
             if trigger.is_none() {
                 break;
@@ -443,9 +462,14 @@ impl IosDeviceDiagnosticsProvider {
     /// `session_generations` of that device) ends or the future is dropped. It creates no Session and
     /// holds no lease.
     pub async fn run_log_companion(&self, generations: EventStream<SessionGenerationEvent>) {
-        IosDeviceLogCompanion::new(self.policy, IosDeviceLogCompanion::DEFAULT_FAILURE_COOLDOWN, self.now.clone())
-            .run(generations)
-            .await;
+        IosDeviceLogCompanion::new(
+            self.policy,
+            IosDeviceLogCompanion::DEFAULT_FAILURE_COOLDOWN,
+            IosDeviceLogCompanion::DEFAULT_IDLE,
+            self.now.clone(),
+        )
+        .run(generations)
+        .await;
     }
 }
 

@@ -200,3 +200,7 @@ opt-level = 3
 # Default optimization, no LTO or allocator tuning: the benchmark compares the shipping
 # candidate configuration, not a tuned one.
 debug = false
+
+# The TCP stack of the tunnel, with a patch of Trail (`native/vendor/jktcp/PATCHES.md`).
+[patch.crates-io]
+jktcp = { path = "../native/vendor/jktcp" }

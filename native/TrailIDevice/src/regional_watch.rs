@@ -5,9 +5,8 @@
 //! notification proxy stayed silent for `environment-locale-region-*`, `com.apple.language.changed` and
 //! `com.apple.system.timezone` while `Locale` changed), but the processes that react log it. A time zone changed
 //! from outside Trail is the unproven one: `timed` logs the zone of each source, and only Trail's own writes were seen.
-//! Only the processes that log a change are followed, each with its own stream. The stream of the whole device carries
-//! some 1500 lines a second, of which a handful matter, and keeps the device's log service busy (half a core or more)
-//! for as long as it is open and for most of a minute after; the three together take some 1 % of a core (iOS 27.3).
+//! Only the processes that log a change are followed, on the stream the generation's log readers share (`log_share`):
+//! one of them alone would stay held on the device after it closed, because `timed` rarely has a line to write.
 //!
 //! The markers are the system's own log lines (one per setting) and belong to iOS 27.x; a build that does not print
 //! them, or prints them as debug lines, is covered by the reads that follow every change made through Trail and by the
@@ -19,15 +18,15 @@ use std::ffi::{c_char, c_void};
 use std::sync::Arc;
 use std::time::Duration;
 
-use idevice::IdeviceError;
-use idevice::services::os_trace_relay::{OsTraceLog, OsTraceRelayClient, OsTraceRelayReceiver};
 use serde_json::{Value as Json, json};
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
 
-use crate::generation::TrailIDeviceGeneration;
-use crate::tools::{ChannelShared, ChannelSink, ToolsCommand, TrailIDeviceChannel, TrailIDeviceChannelCallback, failure};
+use crate::generation::{Failure, TrailIDeviceGeneration};
+use crate::log_share::Followed;
+use crate::logs::LogRecord;
+use crate::tools::{ChannelShared, ChannelSink, ToolsCommand, TrailIDeviceChannel, TrailIDeviceChannelCallback};
 use crate::tools_channel::open_event_channel;
 
 /// One setting changing is logged by several processes at once and a change set writes several keys: one event per
@@ -38,14 +37,11 @@ const COALESCE: Duration = Duration::from_millis(400);
 const RESTART: Duration = Duration::from_secs(15);
 /// The processes whose lines tell a change (`classify_line`).
 pub(crate) const PROCESSES: [&str; 3] = ["SpringBoard", "chronod", "timed"];
-/// Packets that do not decode in a row before the stream is given up (the packet itself was read whole).
-const MAX_CONSECUTIVE_MALFORMED: u32 = 20;
 
 /// Which setting a log line says changed, by the process that logged it and the line it logged. `None` for every
 /// other line (nearly all of them).
-pub(crate) fn classify(log: &OsTraceLog) -> Option<&'static str> {
-    let category = log.label.as_ref().map_or("", |label| label.category.as_str());
-    classify_line(process_name(&log.filename), category, &log.message)
+fn classify(record: &LogRecord) -> Option<&'static str> {
+    classify_line(process_name(&record.path), record.category.as_deref().unwrap_or(""), &record.message)
 }
 
 fn classify_line(process: &str, category: &str, message: &str) -> Option<&'static str> {
@@ -72,33 +68,20 @@ pub(crate) fn followed<'a>(processes: impl Iterator<Item = (u32, &'a str)>) -> V
     processes.filter(|(_, executable)| PROCESSES.contains(&process_name(executable))).map(|(pid, _)| pid).collect()
 }
 
-/// Asks for the lines of `pid`, but the debug ones: with them every process of the device sends its own.
-pub(crate) async fn start(client: OsTraceRelayClient, pid: u32) -> Result<OsTraceRelayReceiver, IdeviceError> {
-    client.start_trace_with(Some(pid), false).await
-}
+/// A setting that changed, or what ended the stream.
+type Told = Result<&'static str, Failure>;
 
-/// A setting that changed, or what ended a stream.
-type Told = Result<&'static str, IdeviceError>;
-
-/// Tells what one process logs, until its stream ends.
-async fn read(mut receiver: OsTraceRelayReceiver, tell: mpsc::Sender<Told>) {
-    let mut consecutive = 0u32;
-    loop {
-        match receiver.next().await {
-            Ok(log) => {
-                consecutive = 0;
-                let Some(kind) = classify(&log) else { continue };
-                if tell.send(Ok(kind)).await.is_err() {
-                    return;
-                }
-            }
-            Err(IdeviceError::UnexpectedResponse(_)) if consecutive < MAX_CONSECUTIVE_MALFORMED => consecutive += 1,
-            Err(error) => {
-                // Nobody left to tell: the watch ended first.
-                let _ = tell.send(Err(error)).await;
-                return;
-            }
+/// Tells what the followed processes log, until the stream ends.
+async fn read(mut followed: Followed, tell: mpsc::Sender<Told>) {
+    while let Some(record) = followed.entries.recv().await {
+        let Some(kind) = classify(&record) else { continue };
+        if tell.send(Ok(kind)).await.is_err() {
+            return;
         }
+    }
+    if let Some(failure) = followed.failure() {
+        // Nobody left to tell: the watch ended first.
+        let _ = tell.send(Err(failure)).await;
     }
 }
 
@@ -125,8 +108,7 @@ async fn relay(mut told: mpsc::Receiver<Told>, sink: ChannelSink, shared: &Chann
                     return;
                 }
             }
-            Some(Err(error)) => {
-                let (kind, message) = failure(&error);
+            Some(Err((kind, message))) => {
                 break json!({"kind": kind, "message": message});
             }
             None => break Json::Null,
@@ -135,19 +117,13 @@ async fn relay(mut told: mpsc::Receiver<Told>, sink: ChannelSink, shared: &Chann
     sink.deliver(shared, &json!({"kind": "ended", "error": error}));
 }
 
-/// Starts the task that filters the streams of the followed processes. The streams close with it.
-pub(crate) fn spawn(
-    receivers: Vec<OsTraceRelayReceiver>,
-    sink: ChannelSink,
-    shared: Arc<ChannelShared>,
-) -> JoinHandle<()> {
+/// Starts the task that filters the lines of the followed processes. It stops following when it ends.
+pub(crate) fn spawn(followed: Followed, sink: ChannelSink, shared: Arc<ChannelShared>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let (tell, told) = mpsc::channel(8);
-        let mut readers = JoinSet::new();
-        for receiver in receivers {
-            readers.spawn(read(receiver, tell.clone()));
-        }
-        drop(tell);
+        // Dropped with this task: the watch can end while the processes still log.
+        let mut reader = JoinSet::new();
+        reader.spawn(read(followed, tell));
         relay(told, sink, &shared).await;
     })
 }
@@ -158,7 +134,7 @@ pub(crate) fn spawn(
 /// Opens the regional-change channel: `callback` receives, on the generation thread, one
 /// `{"kind":"element","value":{"name":"language|region|timeZone"}}` per change (at most one per setting every 400 ms)
 /// and a last `{"kind":"ended","error":null|{"kind":...,"message":...}}`; without an error some 15 s after a language
-/// change, which restarts the processes it follows: open it again. Three `os_trace_relay` connections per channel.
+/// change, which restarts the processes it follows: open it again.
 /// Callback, `context` and close rules as for `trail_idevice_generation_coredevice_stream_open`; end it with
 /// `trail_idevice_channel_close`. `*out_json` is `{"ok":true,"error":null}` or an error. Returns NULL on failure.
 /// Blocks (bounded to ~25 s).
@@ -224,13 +200,6 @@ mod tests {
         assert_eq!(followed(processes.into_iter()), [37, 76, 120]);
     }
 
-    #[tokio::test]
-    async fn a_process_is_followed_alone_and_without_debug_lines() {
-        let request = crate::logs::tests::relay_request(|client| start(client, 37)).await;
-        assert_eq!(request["Pid"].as_signed_integer(), Some(37));
-        assert_eq!(request["StreamFlags"].as_signed_integer(), Some(0x1C));
-    }
-
     unsafe extern "C" fn record(context: *mut c_void, event: *const c_char) {
         let events = unsafe { &*context.cast::<Mutex<Vec<String>>>() };
         events.lock().unwrap().push(unsafe { CStr::from_ptr(event) }.to_str().unwrap().to_owned());
@@ -271,11 +240,10 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_stream_that_fails_ends_the_watch_with_its_failure() {
-        let lost = IdeviceError::Socket(std::io::ErrorKind::ConnectionReset.into());
-        let kind = failure(&lost).0;
+        let lost = ("unavailable", "the connection was reset".to_string());
         let (events, _) = delivered(vec![(0, Ok("timeZone")), (60_000, Err(lost))]).await;
         assert_eq!(events[0], change("timeZone"));
-        assert_eq!((&events[1]["kind"], &events[1]["error"]["kind"]), (&json!("ended"), &json!(kind)));
+        assert_eq!((&events[1]["kind"], &events[1]["error"]["kind"]), (&json!("ended"), &json!("unavailable")));
     }
 
     #[test]

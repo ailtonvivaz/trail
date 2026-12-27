@@ -34,6 +34,10 @@ fn script(processes: &[u32]) -> Script {
 
 impl Harness {
     async fn new(script: Script, reads: Option<UnboundedSender<ClockRead>>) -> Self {
+        Self::with_idle(script, reads, Duration::from_secs(3600)).await
+    }
+
+    async fn with_idle(script: Script, reads: Option<UnboundedSender<ClockRead>>, idle: Duration) -> Self {
         let clock = TestClock::new(at(1_764_000_000));
         let device = FakeDevice::new(script);
         let runtime = runtime(FakeConnection { device: device.clone(), services_failure: None });
@@ -48,7 +52,7 @@ impl Harness {
             }
             instant
         });
-        let companion = IosDeviceLogCompanion::new(IosDeviceToolsPolicy::default(), Duration::from_secs(10), now);
+        let companion = IosDeviceLogCompanion::new(IosDeviceToolsPolicy::default(), Duration::from_secs(10), idle, now);
         let generations = runtime.session_generations(&device_id());
         let companion = tokio::spawn(async move { companion.run(generations).await });
         let handle = open_session(&runtime).await;
@@ -147,5 +151,16 @@ async fn a_terminated_process_closes_the_old_stream_and_follows_the_relaunched_p
     assert!(eventually(|| harness.stream_pids() == [Some(412), Some(500)]).await);
     assert_eq!(harness.first_log_close_count(), Some(1));
     assert_eq!(harness.app_reads(), (2, 2));
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn a_device_trail_stopped_using_is_followed_again_only_at_the_next_action() {
+    let harness = Harness::with_idle(script(&[412]), None, Duration::from_millis(20)).await;
+    assert!(eventually(|| harness.first_log_close_count() == Some(1)).await);
+    assert_eq!(harness.stream_pids(), [Some(412)]);
+
+    harness.device.activity.fire();
+    assert!(eventually(|| harness.stream_pids() == [Some(412), Some(412)]).await);
     harness.finish().await;
 }

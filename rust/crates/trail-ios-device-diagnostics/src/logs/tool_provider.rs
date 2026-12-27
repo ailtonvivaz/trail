@@ -1,5 +1,5 @@
-//! The device's logs as the logs tool. Live: `os_trace_relay`, filtered to one pid on the device for
-//! an application scope. Backfill: the ring of what Trail has already seen in this Session
+//! The device's logs as the logs tool. Live: `os_trace_relay`, one pid or the whole device, for
+//! an application or a device scope. Backfill: the ring of what Trail has already seen in this Session
 //! generation; it never asks the device for its archive, and it says where its coverage starts.
 //! Entries of apps without a development profile carry `<private>` in place of dynamic values; that
 //! is the device's privacy and Trail cannot lift it, so a backfill says how many were affected.

@@ -54,3 +54,7 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 debug = false
+
+# The TCP stack of the tunnel, with a patch of Trail (`native/vendor/jktcp/PATCHES.md`).
+[patch.crates-io]
+jktcp = { path = "../vendor/jktcp" }

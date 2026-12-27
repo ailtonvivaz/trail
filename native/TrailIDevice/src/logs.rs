@@ -4,10 +4,11 @@
 //!
 //! The stream is a channel (`TrailIDeviceChannel`, see `tools.rs`) whose events are batches:
 //! `{"kind":"element","value":{"entries":[LogRecord JSON],"dropped":n,"malformed":n}}`, then the terminal
-//! `{"kind":"ended","error":null|{...}}`. Two tasks on the generation's runtime: a reader that only reads the
-//! relay and pushes into a bounded queue (a full queue drops the new entry and counts it: the device is never
-//! made to wait, and nothing grows without bound), and the pump that drains the queue in batches and calls the
-//! callback. Counts ride on the next batch, so a drop is always told, never silent.
+//! `{"kind":"ended","error":null|{...}}`. Without debug lines the stream is the one of the whole device that every
+//! reader of the generation shares, filtered by pid here (`log_share`). Two tasks on the generation's runtime: a
+//! reader that only reads the relay and pushes into a bounded queue (a full queue drops the new entry and counts
+//! it: the device is never made to wait, and nothing grows without bound), and the pump that drains the queue in
+//! batches and calls the callback. Counts ride on the next batch, so a drop is always told, never silent.
 //!
 //! The backfill writes the archive the device sends (a tar stream of a `.logarchive`, bounded by `size_limit`) to
 //! a file; the daemon unpacks it and reads it with the host's `log show --archive … --style ndjson` (design A, T1-b).
@@ -23,9 +24,9 @@ use idevice::IdeviceError;
 use idevice::services::os_trace_relay::{LogLevel, OsTraceLog, OsTraceRelayClient, OsTraceRelayReceiver};
 use serde_json::{Value as Json, json};
 use tokio::sync::{mpsc, oneshot};
-use tokio::task::JoinHandle;
 
 use crate::generation::{EventSink, Failure, Request, TrailIDeviceGeneration, submit};
+use crate::log_share::Followed;
 use crate::partial_file::{LimitedWriter, PartialFile, limit_failure};
 use crate::tools::{
     ChannelShared, ChannelSink, ToolOp, ToolOutput, ToolsCommand, TrailIDeviceChannel, TrailIDeviceChannelCallback,
@@ -33,7 +34,7 @@ use crate::tools::{
 };
 
 /// Entries the reader may have queued before it starts dropping (and counting) new ones.
-const QUEUE_CAPACITY: usize = 4096;
+pub(crate) const QUEUE_CAPACITY: usize = 4096;
 /// Most entries in one batch event.
 const MAX_BATCH: usize = 200;
 /// Pause after a batch, so a burst gathers into the next one instead of one callback per entry.
@@ -41,7 +42,7 @@ const BATCH_PAUSE: Duration = Duration::from_millis(50);
 /// Longest message kept per entry; the rest is cut at a character boundary and the entry marked `truncated`.
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 /// Undecodable packets in a row after which the stream ends (a misaligned stream never recovers).
-const MAX_CONSECUTIVE_MALFORMED: u32 = 20;
+pub(crate) const MAX_CONSECUTIVE_MALFORMED: u32 = 20;
 /// Budget of one archive transfer.
 const ARCHIVE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Largest archive the daemon may ask for (it streams to disk, so this bounds disk, not memory).
@@ -56,18 +57,18 @@ const ARCHIVE_OVERSHOOT_BYTES: u64 = 16 * 1024 * 1024;
 /// One log entry as the daemon receives it (built from the relay's `OsTraceLog`; testable without one).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LogRecord {
-    pid: u32,
+    pub(crate) pid: u32,
     thread_id: u64,
     /// Microseconds since the unix epoch (the relay's device clock, converted by the device).
     timestamp_micros: i64,
     level: &'static str,
     /// The process' main executable path.
-    path: String,
+    pub(crate) path: String,
     /// The image that emitted the entry.
     image: String,
     subsystem: Option<String>,
-    category: Option<String>,
-    message: String,
+    pub(crate) category: Option<String>,
+    pub(crate) message: String,
 }
 
 fn level_name(level: LogLevel) -> &'static str {
@@ -144,20 +145,20 @@ fn batch_event(records: &[LogRecord], dropped: u64, malformed: u64) -> Json {
 // Stream
 
 #[derive(Default)]
-struct Counters {
-    dropped: AtomicU64,
-    malformed: AtomicU64,
+pub(crate) struct Counters {
+    pub(crate) dropped: AtomicU64,
+    pub(crate) malformed: AtomicU64,
 }
 
 impl Counters {
     /// Takes the counts accumulated since the last call.
-    fn take(&self) -> (u64, u64) {
+    pub(crate) fn take(&self) -> (u64, u64) {
         (self.dropped.swap(0, Ordering::AcqRel), self.malformed.swap(0, Ordering::AcqRel))
     }
 }
 
 /// Queues one record; counts a drop when the queue is full. `false` when the pump is gone (stop reading).
-fn enqueue(queue: &mpsc::Sender<LogRecord>, record: LogRecord, counters: &Counters) -> bool {
+pub(crate) fn enqueue(queue: &mpsc::Sender<LogRecord>, record: LogRecord, counters: &Counters) -> bool {
     match queue.try_send(record) {
         Ok(()) => true,
         Err(mpsc::error::TrySendError::Full(_)) => {
@@ -165,52 +166,6 @@ fn enqueue(queue: &mpsc::Sender<LogRecord>, record: LogRecord, counters: &Counte
             true
         }
         Err(mpsc::error::TrySendError::Closed(_)) => false,
-    }
-}
-
-/// Reads the relay until it fails or the pump leaves; the failure that ended it, if any. A packet that does not
-/// decode is counted and skipped (the packet was read whole, the stream stays aligned) up to a limit in a row.
-async fn read_logs(
-    mut receiver: OsTraceRelayReceiver,
-    queue: mpsc::Sender<LogRecord>,
-    counters: Arc<Counters>,
-) -> Option<Failure> {
-    let mut consecutive = 0u32;
-    loop {
-        match receiver.next().await {
-            Ok(log) => {
-                consecutive = 0;
-                if !enqueue(&queue, LogRecord::from(log), &counters) {
-                    return None;
-                }
-            }
-            Err(IdeviceError::UnexpectedResponse(_)) if consecutive < MAX_CONSECUTIVE_MALFORMED => {
-                consecutive += 1;
-                counters.malformed.fetch_add(1, Ordering::AcqRel);
-            }
-            Err(error) => return Some(failure(&error)),
-        }
-    }
-}
-
-/// A task that is aborted when this is dropped (the pump aborted by the channel close takes its reader with it).
-struct ReaderTask(Option<JoinHandle<Option<Failure>>>);
-
-impl ReaderTask {
-    async fn finish(mut self) -> Option<Failure> {
-        let handle = self.0.take()?;
-        match handle.await {
-            Ok(outcome) => outcome,
-            Err(error) => Some(("other", format!("the log reader ended abnormally: {error}"))),
-        }
-    }
-}
-
-impl Drop for ReaderTask {
-    fn drop(&mut self) {
-        if let Some(handle) = self.0.take() {
-            handle.abort();
-        }
     }
 }
 
@@ -236,21 +191,18 @@ async fn pump(
     }
 }
 
-/// The task of one log stream. Ends with a terminal `ended` event, unless closed first.
-pub(crate) async fn run_log_channel(receiver: OsTraceRelayReceiver, sink: ChannelSink, shared: Arc<ChannelShared>) {
-    let (queue, mut entries) = mpsc::channel(QUEUE_CAPACITY);
-    let counters = Arc::new(Counters::default());
-    let reader = ReaderTask(Some(tokio::spawn(read_logs(receiver, queue, counters.clone()))));
-    if !pump(&mut entries, &counters, &sink, &shared).await {
+/// The task of one log channel. Ends with a terminal `ended` event, unless closed first.
+pub(crate) async fn run_log_channel(mut followed: Followed, sink: ChannelSink, shared: Arc<ChannelShared>) {
+    let counters = followed.counters.clone();
+    if !pump(&mut followed.entries, &counters, &sink, &shared).await {
         return;
     }
-    let ended = reader.finish().await;
     // Counts that arrived after the last batch still have to be told.
     let (dropped, malformed) = counters.take();
     if (dropped > 0 || malformed > 0) && !sink.deliver(&shared, &batch_event(&[], dropped, malformed)) {
         return;
     }
-    let error = ended.map(|(kind, message)| json!({"kind": kind, "message": message}));
+    let error = followed.failure().map(|(kind, message)| json!({"kind": kind, "message": message}));
     sink.deliver(&shared, &json!({"kind": "ended", "error": error}));
 }
 
