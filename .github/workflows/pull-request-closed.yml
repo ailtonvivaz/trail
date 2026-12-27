@@ -1,0 +1,34 @@
+name: Pull request closed
+
+# Nothing reads the caches of a closed pull request, and they push out the ones of main.
+
+on:
+  pull_request:
+    types: [closed]
+
+# The group of its CI run: one still going would save a cache after this deleted them.
+concurrency:
+  group: ci-CI-refs/pull/${{ github.event.pull_request.number }}/merge
+  cancel-in-progress: true
+
+permissions:
+  actions: write
+
+jobs:
+  caches:
+    name: Delete its caches
+    # A fork's event may not delete, and a fork keeps none.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CACHES: repos/${{ github.repository }}/actions/caches
+      REF: refs/pull/${{ github.event.pull_request.number }}/merge
+    steps:
+      - run: |
+          gh api --paginate "$CACHES?ref=$REF&per_page=100" --jq '.actions_caches[] | "\(.id) \(.key)"' > caches.txt
+          while read -r id key; do
+            gh api --method DELETE "$CACHES/$id"
+            echo "Deleted $key"
+          done < caches.txt
