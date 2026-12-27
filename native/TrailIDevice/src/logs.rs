@@ -20,8 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use idevice::IdeviceError;
-use idevice::services::os_trace_relay::{LogLevel, OsTraceLog, OsTraceRelayClient, OsTraceRelayReceiver};
+use idevice::services::os_trace_relay::{LogLevel, OsTraceLog, OsTraceRelayClient};
 use serde_json::{Value as Json, json};
 use tokio::sync::{mpsc, oneshot};
 
@@ -383,7 +382,8 @@ pub unsafe extern "C" fn trail_idevice_generation_log_archive_write(
 pub(crate) mod tests {
     use std::sync::atomic::AtomicUsize;
 
-    use idevice::Idevice;
+    use idevice::services::os_trace_relay::OsTraceRelayReceiver;
+    use idevice::{Idevice, IdeviceError};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
