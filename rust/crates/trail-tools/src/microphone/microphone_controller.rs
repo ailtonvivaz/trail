@@ -670,5 +670,5 @@ impl Inner {
 }
 
 fn file_name(path: &str) -> String {
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned()
+    std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
