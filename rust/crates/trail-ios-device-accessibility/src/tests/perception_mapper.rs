@@ -36,7 +36,7 @@ fn node(id: u64, parent: Option<usize>, element_type: Type) -> IosDeviceAxNode {
         automation_type: element_type.raw_value(),
         role: 0,
         traits: 0,
-        is_element: true,
+        is_element: Some(true),
         is_enabled: true,
         is_selected: false,
         is_focused: false,

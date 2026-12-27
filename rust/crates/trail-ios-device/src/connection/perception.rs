@@ -63,6 +63,11 @@ impl IosDeviceTreeOutline {
         self.elements.first().filter(|_| self.application_id == application_id).map(|root| root.object)
     }
 
+    /// The process that drew the tree.
+    pub fn process(&self) -> Option<i64> {
+        self.elements.first().map(|root| root.object.pid)
+    }
+
     /// The one element with that identifier; `None` when the tree had none, or several.
     pub fn named(&self, identifier: &str, application_id: &str) -> Option<AxpTranslationObject> {
         let mut named = self.elements.iter().filter(|element| element.identifier == identifier);
@@ -149,7 +154,7 @@ fn leaf_frames(walk: &IosDeviceAxWalk) -> Vec<IosDeviceAxFrame> {
     walk.nodes
         .iter()
         .skip(1)
-        .filter(|node| node.is_visible && node.is_element && node.child_count == 0)
+        .filter(|node| node.is_visible && node.is_element == Some(true) && node.child_count == 0)
         .filter_map(|node| node.frame)
         .collect()
 }

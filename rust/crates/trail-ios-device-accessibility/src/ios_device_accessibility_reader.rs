@@ -95,7 +95,8 @@ pub struct IosDeviceAxNode {
     /// Raw AXP role: opaque, kept for `platformRole` only.
     pub role: i64,
     pub traits: u64,
-    pub is_element: bool,
+    /// Whether the app exposes it as an element of its own; `None` when the phone does not say.
+    pub is_element: Option<bool>,
     pub is_enabled: bool,
     pub is_selected: bool,
     pub is_focused: bool,
@@ -512,7 +513,7 @@ impl IosDeviceAccessibilityReader {
             automation_type: integer(AxpAttribute::AutomationType).unwrap_or(0),
             role: integer(AxpAttribute::Role).unwrap_or(0),
             traits: attributes.value_for(AxpAttribute::Traits).and_then(KeyedArchiveValue::unsigned_value).unwrap_or(0),
-            is_element: flag(AxpAttribute::IsElement, false),
+            is_element: attributes.value_for(AxpAttribute::IsElement).and_then(KeyedArchiveValue::bool_value),
             is_enabled: flag(AxpAttribute::IsEnabled, true),
             is_selected: flag(AxpAttribute::IsSelected, false),
             is_focused: flag(AxpAttribute::IsFocused, false),

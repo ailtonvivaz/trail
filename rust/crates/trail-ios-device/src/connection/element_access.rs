@@ -225,8 +225,10 @@ impl IosDeviceSessionConnection {
         );
         // The hit test answers the text drawn in a control even when the control names itself
         // otherwise. The app does not count such a text as an element of its own, as it does a text
-        // over the control: it is a part of the control and takes no touch.
-        let is_part = !occupant.is_element
+        // over the control: it is a part of the control and takes no touch. What another process
+        // draws is never a part.
+        let is_part = occupant.is_element == Some(false)
+            && locked(&self.tree_outline).process() == Some(occupant.object.pid)
             && matches!(signature.role, PerceptionRole::Text | PerceptionRole::Image)
             && grounding.holds(&signature.frame_in_screen_points);
         if is_part && matches!(verdict, TapHitVerdict::Covered { .. }) {
