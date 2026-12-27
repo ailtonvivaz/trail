@@ -194,6 +194,20 @@ async fn a_holder_that_never_answers_fails_the_take_over_fast_and_withdraws_the_
 }
 
 #[tokio::test]
+async fn the_command_to_stop_the_holder_works_with_a_quote_in_its_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let holder = trail(folder.path(), 101, home("ada's trail").as_str());
+    let asker = trail(folder.path(), 202, home("asker").as_str());
+    let device = device(SIMULATOR);
+    let ownership = holder.acquire(&device).unwrap();
+
+    let hint = FileDeviceOwnershipRegistry::remediation(&asker.foreign_holder(&device).unwrap());
+    let quoted = home("ada'\\''s trail");
+    assert!(hint.contains(&format!("`TRAIL_HOME='{quoted}' trail daemon stop`")), "{hint}");
+    ownership.release();
+}
+
+#[tokio::test]
 async fn a_holder_of_another_build_gets_the_whole_wait_to_let_go() {
     let folder = tempfile::tempdir().unwrap();
     let holder = configured(folder.path(), 101, home("holder").as_str(), |configuration| {
