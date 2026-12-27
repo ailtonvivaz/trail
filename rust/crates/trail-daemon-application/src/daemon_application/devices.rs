@@ -24,6 +24,16 @@ use crate::DeviceTransition;
 
 static USE_LOG: Logger = Logger::new(Area::Daemon, "device-use");
 
+#[async_trait::async_trait]
+impl trail_instance::InstanceRetirement for DaemonApplication {
+    async fn retire(&self, id: &DeviceId) -> TrailResult<()> {
+        self.transition_device(id, "instance.discard", false, |runtime, id| async move {
+            runtime.retire_instance(&id).await
+        })
+        .await
+    }
+}
+
 fn projection(usage: Option<DeviceUsage>, drivers: Vec<DeviceDriverEntry>) -> DeviceUsageProjection {
     DeviceUsageProjection {
         usage: usage.unwrap_or_else(DeviceUsage::free),
@@ -74,6 +84,7 @@ impl DaemonApplication {
     /// Asks the daemon to use a connected physical device and keep using it (`device-uses`).
     pub async fn use_device(&self, device_id: &DeviceId) -> TrailResult<DeviceUsageProjection> {
         let _work = self.admit_work()?;
+        device_id.require_system()?;
         self.runtime.use_device(device_id).await?;
         Ok(self.device_usage_projection(device_id))
     }
@@ -81,6 +92,7 @@ impl DaemonApplication {
     /// Stops using a device; false when no request stood.
     pub async fn release_device(&self, device_id: &DeviceId) -> TrailResult<bool> {
         self.require_admission()?;
+        device_id.require_system()?;
         Ok(self.runtime.release_device(device_id).await)
     }
 
@@ -108,6 +120,7 @@ impl DaemonApplication {
     /// Removes a physical device from what Trail remembers; the catalog topic pushes the new list.
     pub async fn forget_device(&self, device_id: &DeviceId) -> TrailResult<()> {
         self.require_admission()?;
+        device_id.require_system()?;
         self.runtime.forget_device(device_id).await
     }
 
@@ -116,6 +129,7 @@ impl DaemonApplication {
     /// list.
     pub async fn delete_device(&self, device_id: &DeviceId) -> TrailResult<()> {
         self.require_admission()?;
+        device_id.require_system()?;
         // Refusals first: a refused delete must not close the device's owners.
         self.runtime.require_deletable(device_id).await?;
         // "Turn off, then delete": a device that is on goes through the same stop as `devices
@@ -131,11 +145,13 @@ impl DaemonApplication {
 
     pub async fn start_device(&self, device_id: &DeviceId, cold_boot: bool) -> TrailResult<DaemonDeviceStartResult> {
         self.require_admission()?;
+        device_id.require_system()?;
         self.runtime.start_device(device_id, cold_boot).await
     }
 
     pub async fn stop_device(&self, device_id: &DeviceId) -> TrailResult<DaemonDeviceStopResult> {
         self.require_admission()?;
+        device_id.require_system()?;
         let crashes = self.crashes.clone();
         self.transition_device(device_id, "stop", false, |runtime, device_id| async move {
             crashes.expecting_device_exit(&device_id, runtime.stop_device(&device_id)).await
@@ -149,6 +165,7 @@ impl DaemonApplication {
     /// a stop: no stream, hold or observation survives the reboot.
     pub async fn restart_device(&self, device_id: &DeviceId) -> TrailResult<DaemonDeviceRestartResult> {
         self.require_admission()?;
+        device_id.require_system()?;
         self.runtime.check_restart(device_id)?;
         let keeps_session = self.runtime.restart_keeps_session(device_id);
         let crashes = self.crashes.clone();
@@ -162,6 +179,7 @@ impl DaemonApplication {
     /// This daemon's own owners are untouched: the device was not theirs to lose.
     pub async fn take_over_device(&self, device_id: &DeviceId) -> TrailResult<Option<DeviceHolder>> {
         let work = self.admit_work()?;
+        device_id.require_system()?;
         let previous = self.runtime.take_over_device(device_id).await?;
         // A physical device taken over is a device the user wants to use. The list shows it
         // opening. Pass the permit to the task so retirement cannot race its first poll.
@@ -215,6 +233,7 @@ impl DaemonApplication {
 
     pub async fn present_device(&self, device_id: &DeviceId) -> TrailResult<DevicePresentationReceipt> {
         self.require_admission()?;
+        device_id.require_system()?;
         self.runtime.present_device(device_id).await
     }
 

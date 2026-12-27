@@ -28,11 +28,18 @@ struct Entry {
     control: Arc<dyn InstanceControl>,
 }
 
+/// The host also retains observers, streams and Session holds above the coordinator.
+#[async_trait]
+pub trait InstanceRetirement: Send + Sync {
+    async fn retire(&self, id: &DeviceId) -> TrailResult<()>;
+}
+
 #[derive(Default)]
 struct State {
     current: Option<Entry>,
     last_discarded: Option<DeviceId>,
     runtime: Weak<RuntimeCoordinator>,
+    host: Option<Weak<dyn InstanceRetirement>>,
 }
 
 /// One lifecycle transition at a time. Snapshot and Session access never wait on an engine.
@@ -59,6 +66,10 @@ impl Instances {
 
     pub fn bind(&self, runtime: &Arc<RuntimeCoordinator>) {
         self.state().runtime = Arc::downgrade(runtime);
+    }
+
+    pub fn bind_host(&self, host: Weak<dyn InstanceRetirement>) {
+        self.state().host = Some(host);
     }
 
     pub fn adapters(self: &Arc<Self>) -> Vec<Arc<dyn SessionAdapter>> {
@@ -232,7 +243,7 @@ impl Instances {
 
     async fn close(&self, id: &DeviceId) -> TrailResult<()> {
         let _transition = self.transition.lock().await;
-        let (control, runtime) = {
+        let (control, host, runtime) = {
             let mut state = self.state();
             if state.last_discarded.as_ref() == Some(id) {
                 return Ok(());
@@ -241,11 +252,13 @@ impl Instances {
                 state.current.as_mut().filter(|entry| entry.info.device_id == *id).ok_or_else(|| missing(id))?;
             entry.info.state = InstanceState::Discarding;
             entry.info.operations.clear();
-            (entry.control.clone(), state.runtime.upgrade())
+            (entry.control.clone(), state.host.as_ref().and_then(Weak::upgrade), state.runtime.upgrade())
         };
         self.changes.notify_all();
         let result = async {
-            if let Some(runtime) = runtime {
+            if let Some(host) = host {
+                host.retire(id).await?;
+            } else if let Some(runtime) = runtime {
                 runtime.retire_instance(id).await?;
             }
             control.discard().await
@@ -283,6 +296,7 @@ fn cancelled() -> TrailError {
 
 pub fn missing(id: &DeviceId) -> TrailError {
     TrailError::new(TrailErrorCode::DeviceNotFound, "The local app instance is no longer available.")
+        .detail("reason", "instance_ended")
         .detail("deviceId", id.as_str())
 }
 

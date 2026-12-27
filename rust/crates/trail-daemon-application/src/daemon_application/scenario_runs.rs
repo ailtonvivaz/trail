@@ -27,12 +27,9 @@ impl DaemonApplication {
 
     /// Never withdraw the target while a Run is admitting or performing steps.
     pub async fn discard_instance(&self, id: DeviceId) -> TrailResult<()> {
-        use trail_base::{TrailError, TrailErrorCode};
         use trail_runtime::{ConfirmableEffect, ConfirmationRequest, ConfirmationScope, SessionCallConfirmation};
-        self.require_admission()?;
-        if !id.is_instance() {
-            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Name a local app instance to discard."));
-        }
+        let _work = self.admit_work()?;
+        id.require_instance()?;
         if !SessionCallConfirmation::is_confirmed() {
             return Err(ConfirmationRequest {
                 scope: ConfirmationScope::EveryCall,

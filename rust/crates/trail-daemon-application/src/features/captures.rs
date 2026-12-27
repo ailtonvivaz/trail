@@ -270,7 +270,11 @@ impl Captures {
         let (screen, created_at) = (screen.0?, screen.1);
         let foldable = screen.geometry.display.as_ref().is_some_and(|display| display.is_foldable());
         let hinge = if foldable { self.hinge_angle(device_id, owner).await } else { None };
-        let frame = if foldable { None } else { self.frame(application.device_frames(), device_id, owner).await };
+        let frame = if foldable || device_id.is_instance() {
+            None
+        } else {
+            self.frame(application.device_frames(), device_id, owner).await
+        };
         let (capture_id, folder) = self.store.make_package(created_at)?;
         let mut manifest = self
             .new_manifest(
@@ -337,7 +341,11 @@ impl Captures {
             Some(requested) => Some(requested),
             None => self.focused_application(device_id, owner).await,
         };
-        let frame = if foldable { None } else { self.frame(application.device_frames(), device_id, owner).await };
+        let frame = if foldable || device_id.is_instance() {
+            None
+        } else {
+            self.frame(application.device_frames(), device_id, owner).await
+        };
         let created_at = SystemTime::now();
         let (capture_id, folder) = self.store.make_package(created_at)?;
         let opened = async {
@@ -380,7 +388,9 @@ impl Captures {
         };
         self.videos().recording.insert(device_id.clone(), controller.clone());
         self.watch_termination(&controller, device_id, application.weak());
-        self.record_speech(application, &controller, device_id);
+        if !device_id.is_instance() {
+            self.record_speech(application, &controller, device_id);
+        }
         let status = controller.status();
         self.fill_application(status.manifest.clone(), device_id.clone(), owner.clone(), controller);
         Ok(status)

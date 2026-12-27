@@ -85,6 +85,11 @@ impl DaemonRuntimeService {
         Ok(HostReadinessReport::new(probes, poll_exceptions))
     }
 
+    /// The instance registry has already withdrawn this target from new Session requests.
+    pub async fn retire_instance(&self, device_id: &DeviceId) -> TrailResult<()> {
+        self.runtime.retire_instance(device_id).await
+    }
+
     pub async fn start_device(&self, device_id: &DeviceId, cold_boot: bool) -> TrailResult<DaemonDeviceStartResult> {
         let result = self.runtime.start_device(device_id, cold_boot).await?;
         let (device, reference) =
@@ -151,7 +156,7 @@ impl DaemonRuntimeService {
             && id.is_instance()
         {
             if !matches!(scope, DeviceSelectionScope::Started) {
-                return Err(trail_instance::unavailable("instance_lifecycle"));
+                id.require_system()?;
             }
             return self
                 .instances
@@ -168,6 +173,7 @@ impl DaemonRuntimeService {
 
     /// The device a selector names among everything listed, connected or not.
     pub async fn resolve_known_device_selector(&self, selector: &str) -> TrailResult<DeviceId> {
+        DeviceId::check_system_selector(selector)?;
         Ok(self.device_catalog.resolve(selector, DeviceSelectionScope::Discovered).await?.device_id)
     }
 

@@ -294,12 +294,18 @@ fn engine_error(code: &str) -> TrailError {
         "stale_generation" | "expired" | "denied" => {
             (Code::SessionStale, "instance_authority", "The instance generation or grant is no longer valid.")
         }
+        "no_focus" => (Code::TargetNotActionable, "instance_no_focus", "Focus an editable field before typing."),
         "stale_geometry" | "stale_target" => {
             (Code::TargetNotActionable, "instance_target_changed", "The screen changed. Read it again.")
         }
-        "unsupported_build" | "unsupported_architecture" | "incompatible_build" => {
+        "invalid_build" | "unsupported_build" | "unsupported_architecture" | "incompatible_build" => {
             (Code::InvalidArgument, "instance_build", "Use an arm64 iOS Simulator app build.")
         }
+        "build_changed" => (
+            Code::InvalidArgument,
+            "instance_build_changed",
+            "The app build changed while opening. Select the build again.",
+        ),
         "unsupported" | "unknown_command" => return unavailable("instance_command"),
         "deadline" | "outcome_unknown" => return trail_instance::uncertain(),
         "cleanup_blocked" | "unsafe_storage" => return trail_instance::cleanup_required(),
@@ -317,6 +323,14 @@ fn engine_error(code: &str) -> TrailError {
 #[cfg(test)]
 mod instance_tests {
     use super::*;
+
+    #[test]
+    fn malformed_and_replaced_builds_are_input_errors() {
+        for code in ["invalid_build", "build_changed"] {
+            assert_eq!(engine_error(code).code, TrailErrorCode::InvalidArgument);
+        }
+        assert_eq!(engine_error("io_failed").code, TrailErrorCode::RunnerUnavailable);
+    }
 
     fn reply(request: &Value) -> Value {
         json!({"id":request["id"],"v":request["v"],"ok":{}})

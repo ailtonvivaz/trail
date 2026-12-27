@@ -56,6 +56,8 @@ impl Journal {
             || !hex(&record.name, 32)
             || record.target.as_ref().is_some_and(|t| !hex(&t.instance, 32) || !hex(&t.generation, 32))
             || record.driver.as_ref().is_some_and(|v| !hex(v, 64))
+            || record.action.as_ref().is_some_and(|v| !hex(v, 32))
+            || record.renew.as_ref().is_some_and(|v| !hex(v, 32))
             || record.dispose.as_ref().is_some_and(|(grant, ticket)| !hex(grant, 64) || !hex(ticket, 32))
         {
             return Err(cleanup_required());

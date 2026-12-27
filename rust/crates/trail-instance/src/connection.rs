@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
 
@@ -11,8 +11,10 @@ use trail_application::{
     ApplicationIcon, ApplicationLaunchOptions, InstalledApplication,
 };
 use trail_base::{
-    Buffering, Capabilities, CapabilityRequest, SharedClock, TrailError, TrailErrorCode, TrailResult, event_stream,
+    Buffering, Capabilities, CapabilityRequest, ChangeSignal, EventStream, SharedClock, TrailError, TrailErrorCode,
+    TrailResult, event_stream,
 };
+use trail_device::ScreenGeometryChangeObserving;
 use trail_runtime::{
     ApplicationContextFields, ApplicationContextObservation, ApplicationSurface, DeviceSessionConnection,
     ElementGrounding, GroundedElement, InputConnection, InputResolution, InputResolutionMethod, NormalizedPoint,
@@ -21,14 +23,73 @@ use trail_runtime::{
     PlatformScreenshot, ScreenGeometry, ScreenOutputConnection, SessionTeardownReport,
 };
 
-use super::{InstanceControl, Surface, disconnected, unavailable};
+use super::{
+    InstanceControl, Surface, disconnected,
+    hub::{Consumer, Hub},
+    unavailable,
+};
 use image::GenericImageView;
+use trail_runtime::{PlatformScreenVideoRecording, ScreenVideoConnection, ScreenVideoRequest};
 use trail_runtime::{
     PlatformVisualObservationSubscription, PlatformVisualSample, ScreenStreamEpoch, VisualOutputConnection,
     visual_observation_limits,
 };
+use trail_screen_recording::{EncodedScreenVideoRecorder, EncodedScreenVideoStart};
+use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
+
+/// A Session can see a new viewport in a frame, a screenshot or an inspection before
+/// the next geometry read. Wake subscribers once, without starting another engine feed.
+#[derive(Default)]
+pub(super) struct GeometryFeed {
+    last: Mutex<Option<GeometryReading>>,
+    changes: ChangeSignal<()>,
+}
+
+struct GeometryReading {
+    geometry: ScreenGeometry,
+    native: bool,
+}
+
+impl GeometryFeed {
+    pub(super) fn record(&self, geometry: ScreenGeometry) {
+        self.observe(GeometryReading { geometry, native: true });
+    }
+
+    /// A capture can be 2x on a 3x display. Only its logical viewport and orientation
+    /// describe the screen. Its encoded dimensions must never replace the native scale.
+    pub(super) fn record_frame(&self, geometry: ScreenGeometry) {
+        self.observe(GeometryReading { geometry, native: false });
+    }
+
+    fn observe(&self, next: GeometryReading) {
+        let mut last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changed = last.as_ref().is_some_and(|before| {
+            let (a, b) = (before.geometry, next.geometry);
+            if before.native && next.native {
+                a != b
+            } else {
+                a.viewport_in_screen_points != b.viewport_in_screen_points
+                    || a.device_physical_orientation != b.device_physical_orientation
+                    || a.display != b.display
+            }
+        });
+        if changed || next.native || last.is_none() {
+            *last = Some(next);
+        }
+        drop(last);
+        if changed {
+            self.changes.notify_all();
+        }
+    }
+
+    pub(super) fn subscribe(&self) -> EventStream<()> {
+        self.changes.changes(None)
+    }
+}
 
 pub(crate) struct Connection {
+    video: Hub,
+    geometry: Arc<GeometryFeed>,
     app: String,
     control: Arc<dyn InstanceControl>,
     generation: u64,
@@ -39,7 +100,16 @@ pub(crate) struct Connection {
 
 impl Connection {
     pub(crate) fn new(app: String, control: Arc<dyn InstanceControl>, generation: u64, clock: SharedClock) -> Self {
-        Self { app, closed: control.ended().child_token(), control, generation, sequence: AtomicU64::new(1), clock }
+        Self {
+            video: Hub::default(),
+            geometry: Arc::default(),
+            app,
+            closed: control.ended().child_token(),
+            control,
+            generation,
+            sequence: AtomicU64::new(1),
+            clock,
+        }
     }
 
     fn ready(&self) -> TrailResult<()> {
@@ -60,8 +130,14 @@ impl Connection {
 
 impl Capabilities for Connection {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
+        if self.control.supports_video() {
+            request
+                .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
+                .offer::<dyn ScreenVideoConnection>(|| self.clone());
+        }
         request
             .offer::<dyn ScreenOutputConnection>(|| self.clone())
+            .offer::<dyn ScreenGeometryChangeObserving>(|| self.clone())
             .offer::<dyn VisualOutputConnection>(|| self.clone())
             .offer::<dyn PerceptionOutputConnection>(|| self.clone())
             .offer::<dyn InputConnection>(|| self.clone())
@@ -74,11 +150,12 @@ impl Capabilities for Connection {
 impl DeviceSessionConnection for Connection {
     async fn ping(&self) -> TrailResult<()> {
         self.ready()?;
-        self.control.geometry().await.map(|_| ())
+        self.screen_geometry().await.map(|_| ())
     }
 
     async fn shutdown(&self) -> SessionTeardownReport {
         self.closed.cancel();
+        self.video.stop().await;
         SessionTeardownReport::new(true, vec![])
     }
 }
@@ -119,7 +196,51 @@ impl PerceptionOutputConnection for Connection {
         self.require_app(&request.application_id)?;
         let observation = self.control.tree().await?.observation;
         self.require_app(&observation.application_id)?;
+        self.geometry.record(observation.geometry);
         Ok(observation)
+    }
+}
+
+#[async_trait]
+impl ScreenStreamOutputConnection for Connection {
+    async fn open_screen_stream(&self) -> TrailResult<Arc<dyn PlatformScreenStreamSubscription>> {
+        self.ready()?;
+        self.screen_subscription(Consumer::Mirror).await
+    }
+}
+
+impl Connection {
+    async fn screen_subscription(&self, consumer: Consumer) -> TrailResult<Arc<dyn PlatformScreenStreamSubscription>> {
+        self.video
+            .subscribe(
+                consumer,
+                self.control.clone(),
+                self.closed.child_token(),
+                self.clock.clone(),
+                self.geometry.clone(),
+            )
+            .await
+    }
+}
+
+#[async_trait]
+impl ScreenVideoConnection for Connection {
+    async fn start_screen_video(
+        &self,
+        request: ScreenVideoRequest,
+    ) -> TrailResult<Arc<dyn PlatformScreenVideoRecording>> {
+        self.ready()?;
+        let subscription = self.screen_subscription(Consumer::Recorder).await?;
+        let start = EncodedScreenVideoStart::new(request, subscription, self.clock.clone());
+        Ok(EncodedScreenVideoRecorder::start(start).await?)
+    }
+}
+
+#[async_trait]
+impl ScreenGeometryChangeObserving for Connection {
+    async fn screen_geometry_changes(&self) -> TrailResult<EventStream<()>> {
+        self.ready()?;
+        Ok(self.geometry.subscribe())
     }
 }
 
@@ -127,18 +248,23 @@ impl PerceptionOutputConnection for Connection {
 impl ScreenOutputConnection for Connection {
     async fn screen_geometry(&self) -> TrailResult<ScreenGeometry> {
         self.ready()?;
-        self.control.geometry().await
+        let geometry = self.control.geometry().await?;
+        self.ready()?;
+        self.geometry.record(geometry);
+        Ok(geometry)
     }
 
     async fn capture_screenshot(&self) -> TrailResult<PlatformScreenshot> {
         self.ready()?;
         let image = self.control.screenshot().await?;
         self.ready()?;
+        self.geometry.record_frame(image.screenshot.geometry);
         Ok(image.screenshot)
     }
 }
 
 struct VisualSamples {
+    geometry: Arc<GeometryFeed>,
     control: Arc<dyn InstanceControl>,
     clock: SharedClock,
     closed: CancellationToken,
@@ -151,6 +277,7 @@ impl VisualOutputConnection for Connection {
     async fn open_visual_observation(&self) -> TrailResult<Box<dyn PlatformVisualObservationSubscription>> {
         self.ready()?;
         Ok(Box::new(VisualSamples {
+            geometry: self.geometry.clone(),
             control: self.control.clone(),
             clock: self.clock.clone(),
             closed: self.closed.child_token(),
@@ -171,6 +298,7 @@ impl PlatformVisualObservationSubscription for VisualSamples {
         if self.closed.is_cancelled() {
             return Err(disconnected());
         }
+        self.geometry.record_frame(image.screenshot.geometry);
         let pixels = &image.pixels;
         let w = visual_observation_limits::SAMPLE_WIDTH;
         let h = visual_observation_limits::SAMPLE_HEIGHT;
@@ -241,9 +369,26 @@ impl InputConnection for Connection {
         ElementGrounding::Runtime
     }
 
+    async fn perform_interactive_pointer(&self, event: trail_runtime::InteractivePointerEvent) -> TrailResult<()> {
+        self.ready()?;
+        if event.contacts.len() != 1 {
+            return Err(unavailable("instance_multiple_contacts"));
+        }
+        self.control.pointer(event).await
+    }
+
     async fn perform_input(&self, request: PlatformInputActionRequest) -> TrailResult<PlatformActionResult> {
         self.ready()?;
         let start = self.clock.now();
+        if let PlatformInputAction::Physical(PhysicalInputAction::TypeFocused { text }) = &request.action {
+            self.control.type_focused(text).await?;
+            return Ok(PlatformActionResult {
+                resolution: None,
+                resolution_nanoseconds: 0,
+                dispatch_nanoseconds: self.clock.now().saturating_sub(start),
+                touches: vec![],
+            });
+        }
         let mut resolution = match &request.action {
             PlatformInputAction::Physical(PhysicalInputAction::Tap { .. }) => {
                 InputResolution::new(InputResolutionMethod::ExplicitPoint)
@@ -258,6 +403,7 @@ impl InputConnection for Connection {
         };
         let surface = self.control.tree().await?;
         self.require_app(&surface.observation.application_id)?;
+        self.geometry.record(surface.observation.geometry);
         let point = match request.action {
             PlatformInputAction::Physical(PhysicalInputAction::Tap { point }) => point,
             _ => {

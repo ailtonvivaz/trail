@@ -2,7 +2,11 @@
 //! Only an explicit local ID can resolve it. System device discovery stays unchanged.
 
 mod connection;
+mod hub;
 mod registry;
+mod video;
+
+pub use video::{Frame, MAX_FRAME_BYTES, Video};
 
 use std::path::Path;
 use std::sync::Arc;
@@ -11,9 +15,11 @@ use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
-use trail_runtime::{NormalizedPoint, PlatformPerceptionObservation, PlatformScreenshot, ScreenGeometry};
+use trail_runtime::{
+    InteractivePointerEvent, NormalizedPoint, PlatformPerceptionObservation, PlatformScreenshot, ScreenGeometry,
+};
 
-pub use registry::{Instances, missing};
+pub use registry::{InstanceRetirement, Instances, missing};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstanceState {
@@ -58,7 +64,35 @@ pub struct Surface {
 pub trait InstanceControl: Send + Sync {
     fn ended(&self) -> CancellationToken;
     fn operations(&self) -> Vec<String> {
-        ["snapshot", "tap", "take_screenshot"].map(String::from).into()
+        let mut names = vec!["snapshot", "tap", "take_screenshot"];
+        if self.supports_video() {
+            names.extend(["screen_stream", "start_video", "stop_video"]);
+        }
+        if self.supports_pointer() {
+            names.push("pointer");
+        }
+        if self.supports_typing() {
+            names.push("type_focused");
+        }
+        names.into_iter().map(String::from).collect()
+    }
+    fn supports_pointer(&self) -> bool {
+        false
+    }
+    fn supports_typing(&self) -> bool {
+        false
+    }
+    async fn pointer(&self, _event: InteractivePointerEvent) -> TrailResult<()> {
+        Err(unavailable("instance_pointer"))
+    }
+    async fn type_focused(&self, _text: &str) -> TrailResult<()> {
+        Err(unavailable("instance_type"))
+    }
+    fn supports_video(&self) -> bool {
+        false
+    }
+    async fn video(&self) -> TrailResult<Box<dyn Video>> {
+        Err(unavailable("instance_video"))
     }
     async fn geometry(&self) -> TrailResult<ScreenGeometry>;
     async fn tree(&self) -> TrailResult<Surface>;

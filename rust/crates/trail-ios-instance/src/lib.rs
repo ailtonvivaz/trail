@@ -1,7 +1,9 @@
 //! An iOS app instance is driven through a verified, separately supplied CLI package.
 mod channel;
+mod input;
 mod lifecycle;
 mod surface;
+mod video;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,6 +62,8 @@ impl IosInstanceEngine {
                 driver,
                 app: application_id.clone(),
                 bridge: Mutex::new(Some(bridge)),
+                action: Mutex::new(()),
+                pointer: Mutex::new(None),
                 ended,
                 watcher: Mutex::new(Some(watcher)),
                 hello,
@@ -93,10 +97,12 @@ impl InstanceEngine for IosInstanceEngine {
 
     async fn open(&self, path: &Path, id: &DeviceId, cancel: CancellationToken) -> TrailResult<OpenedInstance> {
         self.engine.verify().await?;
-        if !path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        if !path.symlink_metadata().is_ok_and(|m| m.is_dir())
+            || !path.join("Info.plist").symlink_metadata().is_ok_and(|m| m.is_file())
+        {
             return Err(trail_base::TrailError::new(
                 TrailErrorCode::InvalidArgument,
-                "Select a local iOS Simulator .app directory.",
+                "Select a local iOS Simulator .app directory containing Info.plist.",
             ));
         }
         let directory = self.file.parent().ok_or_else(cleanup_required)?;
@@ -149,6 +155,9 @@ struct Inner {
     driver: String,
     app: String,
     bridge: Mutex<Option<Bridge>>,
+    // A detached input can outlive a cancelled caller. Drain it before retiring its journal.
+    action: Mutex<()>,
+    pointer: Mutex<Option<input::Pointer>>,
     ended: CancellationToken,
     watcher: Mutex<Option<JoinHandle<()>>>,
     hello: Value,
@@ -170,11 +179,15 @@ impl Inner {
         Ok(result)
     }
 
-    async fn touch(&self, args: Value) -> TrailResult<()> {
+    async fn dispatch(&self, cmd: &str, args: Value) -> TrailResult<()> {
+        let _action = self.action.lock().await;
+        if self.ended.is_cancelled() {
+            return Err(disconnected());
+        }
         let lease = &self.lease;
         let ticket = lease.engine.reserve(&self.driver).await?;
         lease.journal.save_action(ticket.clone())?;
-        let receipt = match self.exchange("touch", &ticket, args).await {
+        let receipt = match self.exchange(cmd, &ticket, args).await {
             Ok(reply) => reply.value,
             Err(error)
                 if matches!(
@@ -185,7 +198,7 @@ impl Inner {
                 return Err(error);
             }
             Err(error) => {
-                LOG.debug("Resolving a missing touch reply", &[("error.code", LogValue::public(error.code))]);
+                LOG.debug("Resolving a missing input receipt", &[("error.code", LogValue::public(error.code))]);
                 lifecycle::resolve_ticket(&lease.engine, &self.driver, &lease.target, &ticket).await?
             }
         };
@@ -204,6 +217,46 @@ struct Control {
 impl InstanceControl for Control {
     fn ended(&self) -> CancellationToken {
         self.inner.ended.clone()
+    }
+
+    fn supports_pointer(&self) -> bool {
+        self.inner.supports("pointer")
+    }
+    fn supports_typing(&self) -> bool {
+        self.inner.supports("type")
+    }
+
+    async fn pointer(&self, event: trail_runtime::InteractivePointerEvent) -> TrailResult<()> {
+        if !self.supports_pointer() {
+            return Err(unavailable("instance_pointer"));
+        }
+        let inner = self.inner.clone();
+        tokio::spawn(async move { inner.pointer(event).await }).await.map_err(|_| uncertain())?
+    }
+
+    async fn type_focused(&self, text: &str) -> TrailResult<()> {
+        if !self.supports_typing() {
+            return Err(unavailable("instance_type"));
+        }
+        if text.is_empty() || text.len() > 512 || text.contains('\0') {
+            return Err(trail_base::TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Enter 1 to 512 bytes of UTF-8 text without null characters.",
+            ));
+        }
+        let inner = self.inner.clone();
+        let geometry = inner.exchange("geometry", "", json!({})).await?;
+        let (_, revision) = surface::geometry(&geometry.value, None)?;
+        let args = json!({"revision":revision,"text":text});
+        tokio::spawn(async move { inner.dispatch("type", args).await }).await.map_err(|_| uncertain())?
+    }
+
+    fn supports_video(&self) -> bool {
+        video::scale(&self.inner.hello).is_some()
+    }
+
+    async fn video(&self) -> TrailResult<Box<dyn trail_instance::Video>> {
+        video::open(self.inner.clone()).await
     }
 
     async fn geometry(&self) -> TrailResult<ScreenGeometry> {
@@ -233,11 +286,13 @@ impl InstanceControl for Control {
             "x":(point.x*viewport.width).min(viewport.width.next_down()),
             "y":(point.y*viewport.height).min(viewport.height.next_down())});
         let inner = self.inner.clone();
-        tokio::spawn(async move { inner.touch(args).await }).await.map_err(|_| uncertain())?
+        tokio::spawn(async move { inner.dispatch("touch", args).await }).await.map_err(|_| uncertain())?
     }
 
     async fn discard(&self) -> TrailResult<()> {
         self.inner.ended.cancel();
+        let _action = self.inner.action.lock().await;
+        drop(self.inner.pointer.lock().await.take());
         if let Some(task) = self.inner.watcher.lock().await.take() {
             task.await.map_err(|_| cleanup_required())?;
         }

@@ -50,3 +50,37 @@ fn a_blank_launch_frame_can_be_observed_before_the_first_control_appears() {
     assert_eq!(surface.observation.nodes.len(), 1);
     assert_eq!(surface.observation.nodes[0].role, trail_runtime::PerceptionRole::Application);
 }
+
+#[tokio::test]
+async fn little_endian_video_packet_validates_start_time_length_and_type() {
+    fn make(stamp: f64) -> Vec<u8> {
+        let mut bytes = 5_u32.to_le_bytes().to_vec();
+        bytes.push(1);
+        bytes.extend(stamp.to_le_bytes());
+        bytes.extend([0, 0, 0, 1, 0x65]);
+        bytes
+    }
+    let mut bytes = make(0.25);
+    let (key, unit) = video::packet(&mut bytes.as_slice()).await.unwrap();
+    assert!(key);
+    assert_eq!(unit, [0, 0, 0, 1, 0x65]);
+    for stamp in [f64::NAN, -1., f64::INFINITY] {
+        assert!(video::packet(&mut make(stamp).as_slice()).await.is_err());
+    }
+    for i in [0, 4, 13] {
+        bytes[i] = 255;
+        assert!(video::packet(&mut bytes.as_slice()).await.is_err());
+        bytes = make(0.25);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_still_screen_can_wait_but_the_first_byte_starts_a_deadline() {
+    use tokio::io::AsyncWriteExt;
+    let (mut reader, mut writer) = tokio::io::duplex(8);
+    let receive = video::packet(&mut reader);
+    tokio::pin!(receive);
+    assert!(tokio::time::timeout(std::time::Duration::from_secs(10), &mut receive).await.is_err());
+    writer.write_all(&[5]).await.unwrap();
+    assert!(receive.await.is_err());
+}

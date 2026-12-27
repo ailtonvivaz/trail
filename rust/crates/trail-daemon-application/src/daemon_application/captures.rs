@@ -28,8 +28,17 @@ impl DaemonApplication {
         owner: &SessionOwnerRequest,
     ) -> TrailResult<DaemonCaptureStatus> {
         let _work = self.admit_work()?;
+        // The instance stream has no audio track. A device sound preference is not a request
+        // to start a sound source on the host.
+        if device_id.is_instance() && kind == DaemonCaptureKind::Video && device_sound == Some(true) {
+            return Err(trail_base::TrailError::new(
+                trail_base::TrailErrorCode::CapabilityUnavailable,
+                "An app instance can record video without sound. Turn off device sound for this video.",
+            )
+            .detail("reason", "instance_video_sound"));
+        }
         // One rule for every surface: the per-recording override, else the setting.
-        let sound = self.capture_settings.effective_sound(device_sound);
+        let sound = !device_id.is_instance() && self.capture_settings.effective_sound(device_sound);
         self.captures.start(self, device_id, kind, application_id, sound, owner).await
     }
 

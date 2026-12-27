@@ -5002,6 +5002,7 @@ dependencies = [
  "trail-device",
  "trail-diagnostics",
  "trail-host",
+ "trail-instance",
  "trail-location",
  "trail-logging",
  "trail-network",
@@ -5237,6 +5238,7 @@ name = "trail-instance"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "bytes",
  "image",
  "sha2",
  "tokio",
@@ -5246,7 +5248,9 @@ dependencies = [
  "trail-device",
  "trail-logging",
  "trail-runtime",
+ "trail-screen-recording",
  "trail-session",
+ "trail-stream",
  "uuid",
 ]
 

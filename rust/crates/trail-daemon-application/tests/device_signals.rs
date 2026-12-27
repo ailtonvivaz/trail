@@ -109,3 +109,23 @@ async fn a_turn_that_fails_signals_the_screen_geometry() {
     fixture.application.change_device_orientation(&fixture.device_id, &owner(), turned).await.unwrap_err();
     assert_signaled(&mut changes).await;
 }
+
+#[tokio::test]
+async fn app_instances_refuse_system_transitions_before_any_owner_is_released() {
+    let fixture = Fixture::new();
+    let app = &fixture.application;
+    for namespace in [DeviceNamespace::IosInstance, DeviceNamespace::AndroidInstance] {
+        let id = DeviceId::new(namespace, "a".repeat(32)).unwrap();
+        let expected = trail_base::TrailErrorCode::CapabilityUnavailable;
+        assert_eq!(app.start_device(&id, false).await.err().unwrap().code, expected);
+        assert_eq!(app.stop_device(&id).await.err().unwrap().code, expected);
+        assert_eq!(app.restart_device(&id).await.err().unwrap().code, expected);
+        assert_eq!(app.delete_device(&id).await.unwrap_err().code, expected);
+        assert_eq!(app.take_over_device(&id).await.err().unwrap().code, expected);
+        assert_eq!(app.forget_device(&id).await.unwrap_err().code, expected);
+        assert_eq!(app.present_device(&id).await.err().unwrap().code, expected);
+        let kind = trail_daemon_services::DaemonCaptureKind::Video;
+        let error = app.start_capture(&id, kind, None, Some(true), &owner()).await.err().unwrap();
+        assert_eq!(error.code, expected);
+    }
+}
