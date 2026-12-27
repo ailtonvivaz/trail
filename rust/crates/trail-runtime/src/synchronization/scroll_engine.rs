@@ -131,6 +131,10 @@ impl ScrollEngine {
     /// rows between two pages were never seen; at 700 ms, 8%. The list also stops sooner, so the slower
     /// swipe costs about 0.2 s a page.
     pub const SWIPE_MILLISECONDS: u64 = 700;
+    /// How long a swipe that shows no change is watched for one. The finger drags the content before the
+    /// swipe is acknowledged, so a list that has not moved by then is at its end; the algorithm still
+    /// proves the end with another swipe.
+    pub const UNCHANGED_PATIENCE_NANOSECONDS: u64 = 800_000_000;
     /// Reads that may disagree with the one before them until the first swipe goes out anyway: a
     /// screen that never rests (a ticking counter) still scrolls.
     pub const MAXIMUM_ARRIVAL_READS: u32 = 5;

@@ -35,6 +35,10 @@ pub struct SignalWait {
     /// anything, so a screen that is already still is the answer. The quiet window then runs from
     /// the start, and any change restarts it.
     pub requires_change: bool,
+    /// How long, in nanoseconds, a screen that shows no change is still watched for one; `None` until
+    /// the deadline. For an action whose effect starts before it is acknowledged (a swipe drags the
+    /// content), so an unchanged screen right after it is the answer. The wait then ends `timedOut`.
+    pub unchanged_patience: Option<u64>,
 }
 
 impl SignalWait {
@@ -48,6 +52,7 @@ impl SignalWait {
             deadline,
             expects_application_to_leave: false,
             requires_change: true,
+            unchanged_patience: None,
         }
     }
 }
@@ -351,6 +356,14 @@ impl SynchronizationEngine {
             if may_settle && is_quiet(semantic, semantic_stable_since) && is_quiet(visual, visual_stable_since) {
                 let ending = Ending::at(SynchronizationTerminal::Settled, now);
                 return result(&wait, progress, ending);
+            }
+
+            // Two reads at least: the first may have started before the last frame was drawn.
+            if progress.first_change_at.is_none()
+                && progress.observation_count > 1
+                && wait.unchanged_patience.is_some_and(|patience| now.saturating_sub(started_at) >= patience)
+            {
+                return result(&wait, progress, Ending::timed_out(now, None));
             }
 
             let next_poll = now.saturating_add(poll);

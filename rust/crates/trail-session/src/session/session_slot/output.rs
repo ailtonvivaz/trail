@@ -22,11 +22,11 @@ use trail_runtime::{
     PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest, PlatformVisualObservationSubscription,
     PlatformVisualSample, ResolvedElementQuery, ScreenCapture, ScreenInfo, ScreenOutputConnection, ScreenReaderState,
     ScreenReaderStateConnection, ScreenReaderTouch, ScreenTouchAuthor, ScreenTouchEvent, ScreenTouchGesture,
-    ScreenTouchHub, ScreenTouchOrigin, ScreenTouchPointer, ScreenVideoDriver, SessionClaimKind, SessionClientKind,
-    SessionComponentFailure, SignalWait, SynchronizationEngine, SynchronizationMode, SynchronizationResult,
-    SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming, SynchronizationWaitRequest,
-    TolerantElementRegrounding, TypedFieldReading, VisualObservation, VisualObservationReference,
-    VisualOutputConnection, includes_semantic, includes_visual,
+    ScreenTouchHub, ScreenTouchOrigin, ScreenTouchPointer, ScreenVideoDriver, ScrollEngine, SessionClaimKind,
+    SessionClientKind, SessionComponentFailure, SignalWait, SynchronizationEngine, SynchronizationMode,
+    SynchronizationResult, SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming,
+    SynchronizationWaitRequest, TolerantElementRegrounding, TypedFieldReading, VisualObservation,
+    VisualObservationReference, VisualOutputConnection, includes_semantic, includes_visual,
 };
 
 use super::mutations::{InputExecutionResult, MutationContext, SessionMutationValue};
@@ -823,6 +823,8 @@ impl SynchronizedInput {
             perception,
             visual,
         } = self;
+        // Only a scroll's own swipe comes with the reading it was decided on.
+        let unchanged_patience = known_screen.is_some().then_some(ScrollEngine::UNCHANGED_PATIENCE_NANOSECONDS);
         if clock.now() >= deadline {
             return Err(TrailError::new(
                 TrailErrorCode::Timeout,
@@ -1016,6 +1018,7 @@ impl SynchronizedInput {
                 semantic_baseline: semantic_baseline.clone(),
                 visual_baseline: visual_baseline.clone(),
                 expects_application_to_leave: expects_application_to_leave(&request.action),
+                unchanged_patience,
                 ..SignalWait::new(settle_policy.clone(), deadline)
             };
             let observed = SynchronizationEngine::observe_signals(wait, clock.as_ref(), move || reads.observe());

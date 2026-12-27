@@ -263,6 +263,33 @@ async fn timeout_is_data_and_keeps_the_last_observation() {
 }
 
 #[tokio::test]
+async fn patience_ends_a_wait_whose_screen_never_changes_and_leaves_a_changing_one_alone() {
+    let settle = async |patience, script| {
+        let script = Script::new(script);
+        let mut wait = SignalWait::new(semantic(SynchronizationMode::Settled, 1_000), SECOND);
+        wait.semantic_baseline = Some(baseline());
+        wait.unchanged_patience = Some(patience);
+        SynchronizationEngine::observe_signals(wait, &AdvancingClock::default(), || {
+            let semantic = script.next();
+            async move { Ok(ObservationSet { semantic: Some(semantic), visual: None }) }
+        })
+        .await
+    };
+    let unmoved = settle(300 * MS, vec![baseline()]).await;
+    assert_eq!(unmoved.terminal, SynchronizationTerminal::TimedOut);
+    assert!(!unmoved.changed);
+    assert_eq!(unmoved.timing.total_nanoseconds, 300 * MS);
+    assert!(unmoved.snapshot_after_settling().is_some());
+
+    let impatient = settle(0, vec![baseline()]).await;
+    assert_eq!(impatient.observation_count, 2);
+
+    let moved = settle(300 * MS, vec![baseline(), baseline(), snapshot("moved", "B")]).await;
+    assert_eq!(moved.terminal, SynchronizationTerminal::Settled);
+    assert_eq!(moved.timing.total_nanoseconds, 400 * MS);
+}
+
+#[tokio::test]
 async fn an_observation_completed_at_the_deadline_cannot_satisfy_change() {
     let changed = snapshot("late-change", "B");
     let clock = AdvancingClock::default();
