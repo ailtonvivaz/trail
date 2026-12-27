@@ -20,20 +20,24 @@ struct DeviceCaptureControls: View {
     /// Gallery item (and Window › Captures).
     private var capturePill: some View {
         ControlPill(glass: ("capture", glass)) {
-            Button("input.screenshot", symbol: "trail.screenshot") {
-                // Option asks where to save, as the menu's Save Screenshot As does.
-                workspace.captureScreenshot(askingWhere: NSEvent.modifierFlags.contains(.option))
+            if workspace.device.supportsScreenshot {
+                Button("input.screenshot", symbol: "trail.screenshot") {
+                    // Option asks where to save, as the menu's Save Screenshot As does.
+                    workspace.captureScreenshot(askingWhere: NSEvent.modifierFlags.contains(.option))
+                }
+                .help(Text("input.screenshot_help"))
+                .disabled(!workspace.acceptsInput)
             }
-            .help(Text("input.screenshot_help"))
-            .disabled(!workspace.acceptsInput)
 
-            ClipRecordToolbarControl(model: recordModel, measuring: true)
+            if workspace.device.supportsVideoCapture || captures.isRecording(deviceID: workspace.device.id) {
+                ClipRecordToolbarControl(model: recordModel, measuring: true)
+            }
         }
         .onAppear { syncRecording() }
         .onChange(of: RecordingStatus(
             recording: captures.isRecording(deviceID: workspace.device.id),
             startedAt: captures.recordingStartedAt(deviceID: workspace.device.id),
-            enabled: captures.isAvailable && workspace.acceptsInput
+            enabled: workspace.device.supportsVideoCapture && captures.isAvailable && workspace.acceptsInput
         )) { _, _ in syncRecording() }
     }
 
@@ -46,7 +50,7 @@ struct DeviceCaptureControls: View {
     /// Record follows this device's Clip, whoever started or stopped it (pill, menu, CLI, MCP).
     private func syncRecording() {
         let deviceID = workspace.device.id
-        recordModel.isEnabled = captures.isAvailable && workspace.acceptsInput
+        recordModel.isEnabled = workspace.device.supportsVideoCapture && captures.isAvailable && workspace.acceptsInput
         if let startedAt = captures.recordingStartedAt(deviceID: deviceID) { recordModel.startedAt = startedAt }
         recordModel.recording = captures.isRecording(deviceID: deviceID)
         recordModel.toggle = { [captures, workspace] in

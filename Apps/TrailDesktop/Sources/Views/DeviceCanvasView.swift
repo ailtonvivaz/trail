@@ -30,6 +30,9 @@ struct DeviceCanvasView: View {
     static let minimumWidth: CGFloat = margin * 2 + widestControls
 
     private var isLive: Bool { workspace.showsLiveScreen }
+    private var watchesProtectedScreen: Bool {
+        !workspace.device.isInstance && workspace.device.platform == .android && workspace.isReady && !workspace.canvasMirrorIsDown
+    }
 
     private var layout: DeviceCanvasLayout {
         guard detached else { return .standard }
@@ -72,21 +75,21 @@ struct DeviceCanvasView: View {
             }
             // Installing under a Scenario, an agent, or while watching another Trail would act on
             // a device this workspace does not drive.
-            guard isLive, workspace.watchStream == nil, !workspace.presence.isLocked else { return false }
+            guard isLive, !workspace.device.isInstance, workspace.watchStream == nil, !workspace.presence.isLocked else { return false }
             return workspace.applications.install(
                 candidates: candidates,
                 platform: workspace.device.platform
             )
         } isTargeted: { isTargeted in
-            isInstallDropTargeted = isTargeted && isLive && workspace.watchStream == nil && (Self.draggedScenario || !workspace.presence.isLocked)
+            isInstallDropTargeted = isTargeted && isLive && workspace.watchStream == nil && (Self.draggedScenario || (!workspace.device.isInstance && !workspace.presence.isLocked))
         }
         // Android hides FLAG_SECURE screens from the stream: while the mirror is live, the
         // workspace follows whether one is in front (`ProtectedScreenContent`).
         .task(id: ProtectedScreenWatch(
             workspaceID: ObjectIdentifier(workspace),
-            active: workspace.device.platform == .android && workspace.isReady && !workspace.canvasMirrorIsDown
+            active: watchesProtectedScreen
         )) {
-            guard workspace.device.platform == .android, workspace.isReady, !workspace.canvasMirrorIsDown else { return }
+            guard watchesProtectedScreen else { return }
             await workspace.protectedScreen.watch()
         }
         // A device with a 3D model rests in 3D while not live (`syncFoldRest`).

@@ -285,7 +285,7 @@ final class DeviceWorkspaceController {
         self.applications = ApplicationController(
             deviceID: device.id,
             service: service,
-            canClearData: !(device.isPhysical && device.platform == .iOS),
+            canClearData: !device.isInstance && !(device.isPhysical && device.platform == .iOS),
             changesOnlyAppUnderTest: device.isPhysical && device.platform == .iOS
         )
         self.wifiConnection = DeviceWifiConnectionController(
@@ -300,6 +300,7 @@ final class DeviceWorkspaceController {
             deviceID: device.id,
             isPhysical: device.isPhysical,
             kind: DeviceToolKind(platform: device.platform, isPhysical: device.isPhysical),
+            isInstance: device.isInstance,
             service: service
         )
         self.permissions = PermissionsController(deviceID: device.id, service: service)
@@ -374,7 +375,7 @@ final class DeviceWorkspaceController {
         }
         // The shell is known from host metadata in every device state, so it loads with the
         // workspace instead of waiting for the live Session.
-        deviceFrame.refresh()
+        if !device.isInstance { deviceFrame.refresh() }
     }
 
     func updateDevice(_ device: DesktopDevice) {
@@ -447,7 +448,7 @@ final class DeviceWorkspaceController {
             startTask = Task { [weak self] in
                 await self?.deactivateForCurrentDeviceState()
             }
-        } else if device.state == .transitioning {
+        } else if device.state == .transitioning || device.isInstance {
             start()
         } else if device.state == .stopped {
             state = .stopped
@@ -582,14 +583,18 @@ final class DeviceWorkspaceController {
             state = .stopped
             return
         case .transitioning:
+            if device.isInstance {
+                state = .stopping
+                return
+            }
             startDevice()
             return
         case .unavailable, .unknown:
             let error = PresentationError(
                 kind: .device,
-                localizationKey: "error.device_not_ready",
+                localizationKey: device.isInstance ? "error.instance_cleanup" : "error.device_not_ready",
                 technicalCode: device.diagnosticCode ?? "device_unavailable",
-                retryable: true
+                retryable: !device.isInstance
             )
             failedPowerAction = nil
             state = .failed(error)
@@ -601,6 +606,7 @@ final class DeviceWorkspaceController {
     }
 
     func startDevice() {
+        guard !device.isInstance else { return }
         startTask?.cancel()
         state = .starting
         startTask = Task { [weak self] in
@@ -661,7 +667,7 @@ final class DeviceWorkspaceController {
     /// App actions wait for the Session like input does, so the app pill stays off while the
     /// device powers on or off; once the Session is up they work even without input.
     var acceptsApplicationActions: Bool {
-        guard watchStream == nil else { return false }
+        guard !device.isInstance, watchStream == nil else { return false }
         return switch state {
         case .ready, .inputUnavailable: true
         default: false
@@ -670,7 +676,7 @@ final class DeviceWorkspaceController {
 
     /// The iOS Simulator turns any device through its orientation control (Device Hub's picker).
     var canRotate: Bool {
-        device.platform == .iOS || device.platform == .android
+        !device.isInstance && (device.platform == .iOS || device.platform == .android)
     }
 
     /// Only a multi-panel display offers poses.
@@ -685,7 +691,7 @@ final class DeviceWorkspaceController {
     }
 
     var canStopDevice: Bool {
-        device.isStarted
+        !device.isInstance && device.isStarted
             && deviceStopTask == nil
             && deviceRestartTask == nil
             && cameraColdBootTask == nil
@@ -694,7 +700,7 @@ final class DeviceWorkspaceController {
     /// Restart reboots a device that is on; a stopped or transitioning device has nothing to
     /// restart (Ligar turns it on).
     var canRestartDevice: Bool {
-        device.isStarted
+        !device.isInstance && device.isStarted
             && deviceStopTask == nil
             && deviceRestartTask == nil
             && cameraColdBootTask == nil
@@ -704,7 +710,7 @@ final class DeviceWorkspaceController {
     }
 
     var canShowDevice: Bool {
-        device.platform == .iOS
+        !device.isInstance && device.platform == .iOS
             && device.isStarted
             && !isShowingDevice
             && deviceStopTask == nil
@@ -1152,7 +1158,7 @@ final class DeviceWorkspaceController {
     func captureScreenshot(askingWhere: Bool = false) {
         let started = ContinuousClock.now
         let prepare = askingWhere ? nil : prepareImageCapture
-        let applicationID = applications.selectedApplicationID
+        let applicationID = device.appInstance?.applicationID ?? applications.selectedApplicationID
         // With the mirror live, its picture is the preview while the device's lossless PNG is on its way
         // (0.2-1 s over Wi-Fi): the click answers at once. Without it, the toast waits for the capture as before.
         // Only the surface is taken here; its pixels are read off the main thread (the first conversion of a session
@@ -1256,6 +1262,7 @@ final class DeviceWorkspaceController {
 
     @discardableResult
     func pointerBegan(at points: [CGPoint]) -> Bool {
+        if let instance = device.appInstance, points.count != 1 || !instance.operations.contains("pointer") { return false }
         if let block = touchBlock {
             presence.notifyBlockedTouch(block)
             return false
@@ -1297,7 +1304,7 @@ final class DeviceWorkspaceController {
     }
 
     func type(_ text: String) {
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, device.appInstance?.operations.contains("type_focused") != false else { return }
         runInputOperation { [screenCommandSender, deviceID = device.id] in
             do {
                 try await screenCommandSender.sendCommand(.type(text))
@@ -1313,6 +1320,7 @@ final class DeviceWorkspaceController {
     }
 
     func pressKey(_ key: InputKey) {
+        guard !device.isInstance else { return }
         runInputOperation { [service, deviceID = device.id] in
             _ = try await service.pressKey(deviceID: deviceID, key: key)
             return .receipt
@@ -1357,6 +1365,7 @@ final class DeviceWorkspaceController {
     }
 
     func home() {
+        guard !device.isInstance else { return }
         runInputOperation { [screenCommandSender] in
             try await screenCommandSender.sendCommand(.home)
             return .receipt
@@ -1364,6 +1373,7 @@ final class DeviceWorkspaceController {
     }
 
     func back() {
+        guard !device.isInstance else { return }
         runInputOperation { [screenCommandSender] in
             try await screenCommandSender.sendCommand(.back)
             return .receipt
@@ -1386,6 +1396,7 @@ final class DeviceWorkspaceController {
     }
 
     func appSwitcher() {
+        guard !device.isInstance else { return }
         runInputOperation { [screenCommandSender] in
             try await screenCommandSender.sendCommand(.appSwitcher)
             return .receipt
@@ -1401,6 +1412,7 @@ final class DeviceWorkspaceController {
     /// finger on the device. Bypasses the one-operation gate on purpose: a person can hold Volume
     /// while touching the screen, and an `up` must never be dropped behind another operation.
     func hardwareButton(_ button: MirrorHardwareButton, phase: HardwareButtonPhase) {
+        guard !device.isInstance else { return }
         guard let wire = HardwareButton(rawValue: button.rawValue) else { return }
         switch phase {
         case .down:
@@ -1434,6 +1446,7 @@ final class DeviceWorkspaceController {
 
     /// A press from a menu or the keyboard: down and up, with the short hold of a click.
     func pressHardwareButton(_ button: MirrorHardwareButton) {
+        guard !device.isInstance else { return }
         guard let wire = HardwareButton(rawValue: button.rawValue) else { return }
         runInputOperation { [screenCommandSender] in
             do {
@@ -1517,10 +1530,12 @@ final class DeviceWorkspaceController {
     }
 
     func rotateDevice(clockwise: Bool) {
+        guard !device.isInstance else { return }
         foldDriver.rotateDevice(clockwise: clockwise)
     }
 
     func driveOrientation(to orientation: DevicePhysicalOrientation) {
+        guard !device.isInstance else { return }
         foldDriver.driveOrientation(to: orientation)
     }
 
@@ -1726,7 +1741,7 @@ final class DeviceWorkspaceController {
         // Stream first: the SimulatorKit/host stream holds its own Session lease and never waits
         // for (or starts) the Runner, so the live screen shows while input becomes ready.
         stream.start(measuringFrom: activationOrigin)
-        deviceFrame.refresh()
+        if !device.isInstance { deviceFrame.refresh() }
         await probeInputReadiness()
     }
 
@@ -1751,6 +1766,8 @@ final class DeviceWorkspaceController {
                 DesktopLog.runtime.info(
                     "Workspace input ready device=\(self.device.id, privacy: .id) elapsedMs=\(Int(self.activationOrigin.duration(to: .now) / .milliseconds(1)), privacy: .public)"
                 )
+                // The instance feed already identifies its only application.
+                if device.isInstance { return }
                 deviceFrame.refresh()
                 applications.start()
                 foldDriver.start()
@@ -2081,9 +2098,9 @@ final class DeviceWorkspaceController {
             failedPowerAction = nil
             state = .failed(PresentationError(
                 kind: .device,
-                localizationKey: "error.device_not_ready",
+                localizationKey: device.isInstance ? "error.instance_cleanup" : "error.device_not_ready",
                 technicalCode: device.diagnosticCode ?? "device_unavailable",
-                retryable: true
+                retryable: !device.isInstance
             ))
         }
     }

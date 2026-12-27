@@ -30,6 +30,7 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
     var controls: DeviceControlsState {
         DeviceControlsState(
             acceptsInput: acceptsInput,
+            showsSystemControls: !device.isInstance,
             canRotate: canRotate,
             foldability: foldability,
             supportedPoses: supportedPoses,
@@ -40,7 +41,7 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
         )
     }
 
-    var soundOutput: SoundOutputController? { soundOutputs?[device.id] }
+    var soundOutput: SoundOutputController? { device.isInstance ? nil : soundOutputs?[device.id] }
 
     // MARK: - Mirror
 

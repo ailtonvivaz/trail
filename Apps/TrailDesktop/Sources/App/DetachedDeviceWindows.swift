@@ -916,27 +916,29 @@ struct DeviceActionsMenu: View {
                 Button("window.attach", symbol: "trail.attach-window", action: onReattach)
                 Divider()
             }
-            Button("input.shake", symbol: "trail.shake", action: workspace.shake)
-                .disabled(!workspace.acceptsInput || workspace.presence.isLocked)
-            DeviceButtonsMenu(workspace: workspace)
-            SoundMuteMenuItem(sound: workspace.soundOutput)
-            Divider()
-            Button("workspace.show_device", symbol: "trail.open",
-                   action: workspace.showDevice)
-                .disabled(!workspace.canShowDevice)
-            Button("command.restart_device", symbol: "trail.restart",
-                   action: workspace.requestDeviceRestartConfirmation)
-                .disabled(!workspace.canRestartDevice)
-            Button("command.shutdown_device", symbol: "trail.power",
-                   action: workspace.requestDeviceStopConfirmation)
-                .disabled(!workspace.canStopDevice)
-            // A physical device is not powered by Trail: it is used, and Stop Using closes it.
-            if let onStopUsing, workspace.device.isPhysical {
-                Button("command.stop_using", symbol: "trail.stop", action: onStopUsing)
-                    .disabled(!workspace.device.canStopUsing)
+            if !workspace.device.isInstance {
+                Button("input.shake", symbol: "trail.shake", action: workspace.shake)
+                    .disabled(!workspace.acceptsInput || workspace.presence.isLocked)
+                DeviceButtonsMenu(workspace: workspace)
+                SoundMuteMenuItem(sound: workspace.soundOutput)
+                Divider()
+                Button("workspace.show_device", symbol: "trail.open",
+                       action: workspace.showDevice)
+                    .disabled(!workspace.canShowDevice)
+                Button("command.restart_device", symbol: "trail.restart",
+                       action: workspace.requestDeviceRestartConfirmation)
+                    .disabled(!workspace.canRestartDevice)
+                Button("command.shutdown_device", symbol: "trail.power",
+                       action: workspace.requestDeviceStopConfirmation)
+                    .disabled(!workspace.canStopDevice)
+                // A physical device is not powered by Trail: it is used, and Stop Using closes it.
+                if let onStopUsing, workspace.device.isPhysical {
+                    Button("command.stop_using", symbol: "trail.stop", action: onStopUsing)
+                        .disabled(!workspace.device.canStopUsing)
+                }
             }
             if let windowPreferences {
-                Divider()
+                if !workspace.device.isInstance { Divider() }
                 DetachedWindowPreferenceMenus(preferences: windowPreferences)
             }
         }

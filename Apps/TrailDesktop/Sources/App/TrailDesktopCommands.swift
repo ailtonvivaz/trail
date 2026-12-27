@@ -90,48 +90,54 @@ struct TrailDesktopCommands: Commands {
 
             Divider()
 
-            Button("command.screenshot") {
-                Self.captureScreenshot(in: state)
-            }
-            .keyboardShortcut("s", modifiers: .command)
-            .disabled(state.commandWorkspace?.acceptsInput != true)
+            if state.commandWorkspace?.device.supportsScreenshot != false {
+                Button("command.screenshot") {
+                    Self.captureScreenshot(in: state)
+                }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(state.commandWorkspace?.acceptsInput != true)
 
-            Button("command.screenshot_save_as") {
-                state.commandWorkspace?.captureScreenshot(askingWhere: true)
+                Button("command.screenshot_save_as") {
+                    state.commandWorkspace?.captureScreenshot(askingWhere: true)
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(state.commandWorkspace?.acceptsInput != true)
             }
-            .keyboardShortcut("s", modifiers: [.command, .option])
-            .disabled(state.commandWorkspace?.acceptsInput != true)
 
-            Button(Self.isRecording(state) ? LocalizedStringResource("command.stop_recording") : "command.record_screen") {
-                guard let deviceID = state.commandWorkspace?.device.id else { return }
-                Task {
-                    if let error = await state.captures.toggleRecording(deviceID: deviceID) {
-                        state.commandWorkspace?.presentedError = error
+            if state.commandWorkspace?.device.supportsVideoCapture != false || Self.isRecording(state) {
+                Button(Self.isRecording(state) ? LocalizedStringResource("command.stop_recording") : "command.record_screen") {
+                    guard let deviceID = state.commandWorkspace?.device.id else { return }
+                    Task {
+                        if let error = await state.captures.toggleRecording(deviceID: deviceID) {
+                            state.commandWorkspace?.presentedError = error
+                        }
                     }
                 }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .disabled(!state.captures.isAvailable || (state.commandWorkspace?.acceptsInput != true && !Self.isRecording(state)))
             }
-            .keyboardShortcut("r", modifiers: [.command, .option])
-            .disabled(!state.captures.isAvailable || (state.commandWorkspace?.acceptsInput != true && !Self.isRecording(state)))
 
             Divider()
 
-            Button("command.home") {
-                state.commandWorkspace?.home()
+            if state.commandWorkspace?.device.isInstance != true {
+                Button("command.home") {
+                    state.commandWorkspace?.home()
+                }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+                .disabled(state.commandWorkspace?.acceptsInput != true)
+
+                Button("command.back") {
+                    state.commandWorkspace?.back()
+                }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(state.commandWorkspace?.acceptsInput != true)
+
+                DeviceButtonsMenu(workspace: state.commandWorkspace)
+
+                ScreenReaderMenu(workspace: state.commandWorkspace)
+
+                Divider()
             }
-            .keyboardShortcut("h", modifiers: [.command, .shift])
-            .disabled(state.commandWorkspace?.acceptsInput != true)
-
-            Button("command.back") {
-                state.commandWorkspace?.back()
-            }
-            .keyboardShortcut("[", modifiers: .command)
-            .disabled(state.commandWorkspace?.acceptsInput != true)
-
-            DeviceButtonsMenu(workspace: state.commandWorkspace)
-
-            ScreenReaderMenu(workspace: state.commandWorkspace)
-
-            Divider()
 
             // One button whose title and shortcut follow the target: an `if`/`else` of two buttons
             // left the detach item enabled with no target (its `disabled` never refreshed).
@@ -146,30 +152,32 @@ struct TrailDesktopCommands: Commands {
 
             Divider()
 
-            Button("workspace.show_device") {
-                state.commandWorkspace?.showDevice()
+            if state.commandWorkspace?.device.isInstance != true {
+                Button("workspace.show_device") {
+                    state.commandWorkspace?.showDevice()
+                }
+                .disabled(state.commandWorkspace?.canShowDevice != true)
+
+                Divider()
+
+                Button("command.restart_device") {
+                    state.commandWorkspace?.requestDeviceRestartConfirmation()
+                }
+                .disabled(state.commandWorkspace?.canRestartDevice != true)
+
+                Button("command.shutdown_device") {
+                    state.commandWorkspace?.requestDeviceStopConfirmation()
+                }
+                .disabled(state.commandWorkspace?.canStopDevice != true)
+
+                Divider()
             }
-            .disabled(state.commandWorkspace?.canShowDevice != true)
-
-            Divider()
-
-            Button("command.restart_device") {
-                state.commandWorkspace?.requestDeviceRestartConfirmation()
-            }
-            .disabled(state.commandWorkspace?.canRestartDevice != true)
-
-            Button("command.shutdown_device") {
-                state.commandWorkspace?.requestDeviceStopConfirmation()
-            }
-            .disabled(state.commandWorkspace?.canStopDevice != true)
-
-            Divider()
 
             // The sidebar menu's Delete, for the keyboard and AX (A6); the confirmation is the window's.
             let deletable = target.flatMap { id in
                 state.devices.first { $0.id == id && $0.canDelete && !state.deletingDeviceIDs.contains(id) }
             }
-            Button("device.delete.action") {
+            Button(deletable?.isInstance == true ? LocalizedStringResource("instance.discard.action") : "device.delete.action") {
                 guard let deletable else { return }
                 MainWindowBridge.shared.show()
                 state.requestDeleteDevice(deletable.id)

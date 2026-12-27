@@ -107,7 +107,9 @@ struct InfoInspectorView: View {
                 if let model = device.model {
                     LabeledContent("info.model", value: model)
                 }
-                if let version = device.runtimeVersion {
+                if let instance = device.appInstance {
+                    LabeledContent("instance.engine", value: "\(instance.engine) \(instance.version)")
+                } else if let version = device.runtimeVersion {
                     LabeledContent("info.system", value: "\(device.platform == .iOS ? "iOS" : "Android") \(version)")
                 }
             }
@@ -161,12 +163,16 @@ struct InfoInspectorView: View {
     /// (what `--device` takes), secondary; each copies in one click.
     private var identifierRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            copyableRow(
-                label: device.platform == .android ? LocalizedStringResource("info.serial") : LocalizedStringResource("info.udid"),
-                value: device.nativeIdentifier,
-                copyHelp: device.platform == .android ? LocalizedStringResource("device.copy_serial") : LocalizedStringResource("device.copy_udid"),
-                prominent: true
-            )
+            if let instance = device.appInstance {
+                copyableRow(label: "instance.app", value: instance.applicationID, copyHelp: "instance.copy_app_id", prominent: true)
+            } else {
+                copyableRow(
+                    label: device.platform == .android ? LocalizedStringResource("info.serial") : LocalizedStringResource("info.udid"),
+                    value: device.nativeIdentifier,
+                    copyHelp: device.platform == .android ? LocalizedStringResource("device.copy_serial") : LocalizedStringResource("device.copy_udid"),
+                    prominent: true
+                )
+            }
             copyableRow(
                 label: "info.trail_reference",
                 value: device.reference,

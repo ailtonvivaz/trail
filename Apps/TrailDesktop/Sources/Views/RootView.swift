@@ -149,16 +149,18 @@ struct DeviceDetailToolbar: ToolbarContent {
             .help(Text(help))
             .disabled(state.workspace == nil)
         }
-        ToolbarItem {
-            if let workspace = state.workspace {
-                DeviceActionsMenu(workspace: workspace) {
-                    state.requestStopUsing(workspace.device.id, from: .canvas)
+        if state.workspace?.device.isInstance != true {
+            ToolbarItem {
+                if let workspace = state.workspace {
+                    DeviceActionsMenu(workspace: workspace) {
+                        state.requestStopUsing(workspace.device.id, from: .canvas)
+                    }
+                } else {
+                    Menu("input.more", systemImage: "ellipsis") {}
+                        .menuIndicator(.hidden)
+                        .help(Text("input.more_help"))
+                        .disabled(true)
                 }
-            } else {
-                Menu("input.more", systemImage: "ellipsis") {}
-                    .menuIndicator(.hidden)
-                    .help(Text("input.more_help"))
-                    .disabled(true)
             }
         }
     }

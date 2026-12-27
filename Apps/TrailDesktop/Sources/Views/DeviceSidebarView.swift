@@ -33,6 +33,11 @@ struct DeviceSidebarView: View {
                 Label("captures.title", symbol: "trail.captures")
                     .tag(SidebarDestination.gallery)
             }
+            ForEach(state.openingAppBuilds) { request in
+                ProgressView { Text(verbatim: request.file.lastPathComponent).lineLimit(1) }
+                    .controlSize(.small)
+                    .selectionDisabled()
+            }
             // A row of the list, not an overlay of it: the Gallery row above stays visible and
             // clickable while the catalog loads, fails or is empty.
             if showsPlaceholder {
@@ -60,6 +65,9 @@ struct DeviceSidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .dropDestination(for: URL.self, action: { files, _ -> Bool in
+            state.openAppBuild(files)
+        })
         // Setup, doctor and offers live under the list, not in it: the rows are too wide for the sidebar.
         .safeAreaBar(edge: .bottom, spacing: 0) {
             SidebarFooterPending(
@@ -92,6 +100,7 @@ struct DeviceSidebarView: View {
         .sheet(item: $state.newDevice) { request in
             NewDeviceSheet(controller: state.platformSetup, platform: request.platform)
         }
+        .errorAlert(error: state.instanceOpenError) { state.instanceOpenError = nil }
         .forgetDeviceConfirmation(state: state, origin: .sidebar)
         .stopUsingConfirmation(state: state, origin: .sidebar)
     }
@@ -107,7 +116,7 @@ struct DeviceSidebarView: View {
         } else {
             Button("window.detach", symbol: "trail.detach-window") { state.detachDevice(id) }
         }
-        SoundMuteMenuItem(sound: state.soundOutputs[id])
+        if !device.isInstance { SoundMuteMenuItem(sound: state.soundOutputs[id]) }
         if device.canPowerOn {
             Button("device.start.action", symbol: "trail.power") { state.startDevice(id) }
         }
@@ -126,12 +135,12 @@ struct DeviceSidebarView: View {
             Button("surface.take_over", symbol: "trail.take-over") { state.takeOverDevice(id) }
         }
         Button(
-            device.platform == .android
-                ? LocalizedStringResource("device.copy_serial") : LocalizedStringResource("device.copy_udid"),
+            device.isInstance ? LocalizedStringResource("instance.copy_id") :
+                (device.platform == .android ? LocalizedStringResource("device.copy_serial") : "device.copy_udid"),
             systemImage: "number"
         ) {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(device.nativeIdentifier, forType: .string)
+            NSPasteboard.general.setString(device.isInstance ? id : device.nativeIdentifier, forType: .string)
         }
         if device.canForget || device.canDelete {
             Divider()
@@ -142,7 +151,7 @@ struct DeviceSidebarView: View {
             }
         }
         if device.canDelete, !state.deletingDeviceIDs.contains(id) {
-            Button("device.delete.action", systemImage: "trash", role: .destructive) {
+            Button(device.isInstance ? LocalizedStringResource("instance.discard.action") : "device.delete.action", systemImage: "trash", role: .destructive) {
                 state.requestDeleteDevice(id)
             }
         }

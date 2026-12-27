@@ -264,6 +264,10 @@ struct DesktopDevice: Identifiable, Hashable, Sendable {
     /// version, or the Android SDK level. nil for any other diagnostic.
     var diagnosticMinimumVersion: Int? = nil
     var isPhysical: Bool = false
+    var appInstance: AppInstance? = nil
+    var isInstance: Bool { appInstance != nil }
+    var supportsVideoCapture: Bool { appInstance?.operations.contains("start_video") ?? true }
+    var supportsScreenshot: Bool { appInstance?.operations.contains("take_screenshot") ?? true }
     var transports: [DesktopDeviceTransport] = []
     var activeTransport: DesktopDeviceTransport? = nil
     /// The daemon's word on whether the Wi-Fi connection is set up for this Mac: an
@@ -458,7 +462,8 @@ extension DesktopDevice: DeviceListEntry {
 
 extension DesktopDevice {
     var runtimeDisplayName: String? {
-        DeviceRuntimeName.display(runtime)
+        if let appInstance { return "\(appInstance.engine) \(appInstance.version) · \(appInstance.deviceID.suffix(6))" }
+        return DeviceRuntimeName.display(runtime)
     }
 }
 
@@ -477,6 +482,6 @@ enum DeviceSelectionIntentPolicy {
         if let preferredID {
             return devices.contains(where: { $0.id == preferredID }) ? preferredID : nil
         }
-        return DeviceSelectionPolicy.reconcile(currentID: currentID, devices: devices)
+        return DeviceSelectionPolicy.reconcile(currentID: currentID, devices: devices.filter { !$0.isInstance })
     }
 }

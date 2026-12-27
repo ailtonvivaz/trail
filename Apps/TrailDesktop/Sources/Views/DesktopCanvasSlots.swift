@@ -20,7 +20,9 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
     /// How the device's own window is dressed; nil in the main window.
     var detachedChrome: DetachedChromeModel?
 
-    var hasTrailingCapture: Bool { true }
+    var hasTrailingCapture: Bool {
+        workspace.device.supportsScreenshot || workspace.device.supportsVideoCapture || isRecording
+    }
 
     func shellDecoration(_ shell: CanvasShellContext) -> DetachedShellDecoration {
         DetachedShellDecoration(chrome: detached ? detachedChrome : nil, shell: shell)
@@ -38,7 +40,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
 
     @ViewBuilder
     func header() -> some View {
-        if !detached {
+        if !detached, !workspace.device.isInstance {
             ApplicationPill(
                 controller: workspace.applications,
                 platform: workspace.device.platform,
@@ -73,7 +75,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
 
     @ViewBuilder
     func offActions() -> some View {
-        if workspace.device.platform == .iOS {
+        if !workspace.device.isInstance, workspace.device.platform == .iOS {
             SystemServicesPowerSwitch(controller: workspace.services, deviceID: workspace.device.id)
         }
     }

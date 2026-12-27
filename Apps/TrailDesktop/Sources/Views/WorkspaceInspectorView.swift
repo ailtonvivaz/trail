@@ -14,7 +14,9 @@ struct WorkspaceInspectorView: View {
         // A device in its own window is not inspected (this round): its tools stay off.
         let ready = workspace.flatMap { $0.isReady && !state.isDetached($0.device.id) ? $0 : nil }
         Group {
-            if let ready, mountsSelection(for: ready) {
+            if let ready, ready.device.isInstance {
+                infoContent(for: ready, showsVolatile: false)
+            } else if let ready, mountsSelection(for: ready) {
                 readyContent(for: ready)
             } else if ready != nil {
                 // The tool was picked for another device, or this device has no channel for it: wait
@@ -177,7 +179,7 @@ struct WorkspaceInspectorView: View {
             sound: workspace.soundOutput,
             installSoundDriver: { state.offerSoundDriver() },
             pairing: state.pairing,
-            showsVolatile: showsVolatile,
+            showsVolatile: showsVolatile && !device.isInstance,
             forget: device.canForget ? { state.requestForgetDevice(device.id, from: .inspector) } : nil,
             stopUsing: device.isPhysical && device.canStopUsing
                 ? { state.requestStopUsing(device.id, from: .inspector) } : nil,

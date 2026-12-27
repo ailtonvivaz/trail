@@ -70,6 +70,7 @@ final class ToolAvailabilityController {
     /// On a physical device a capability the provider does not list at all (network, app data, the
     /// accessibility tree until it is supported) has no channel either, so its tool is hidden too.
     private let isPhysical: Bool
+    private let isInstance: Bool
     private let service: any DesktopRuntimeOperabilityServicing
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
 
@@ -77,10 +78,12 @@ final class ToolAvailabilityController {
         deviceID: String,
         isPhysical: Bool = false,
         kind: DeviceToolKind? = nil,
+        isInstance: Bool = false,
         service: any DesktopRuntimeOperabilityServicing
     ) {
         self.deviceID = deviceID
         self.isPhysical = isPhysical
+        self.isInstance = isInstance
         self.service = service
         kindUnsupported = kind?.unsupportedCapabilities ?? []
         let cached = Self.lastReports[deviceID]
@@ -102,11 +105,12 @@ final class ToolAvailabilityController {
     }
 
     func isUnsupported(_ capabilityID: String) -> Bool {
-        unsupportedCapabilities.contains(capabilityID)
+        isInstance || unsupportedCapabilities.contains(capabilityID)
     }
 
     /// Whether a tool is hidden: it needs capabilities and every one of them is unsupported.
     func hides(_ tool: InspectorTool) -> Bool {
+        if isInstance { return tool != .info }
         let needed = tool.capabilityIDs
         guard !needed.isEmpty else { return false }
         if needed.allSatisfy(unsupportedCapabilities.contains) { return true }
@@ -128,7 +132,7 @@ final class ToolAvailabilityController {
     func refresh() {
         refreshTask?.cancel()
         refreshTask = nil
-        guard allowsRefresh() else { return }
+        guard !isInstance, allowsRefresh() else { return }
         refreshTask = Task { [weak self, deviceID, service] in
             do {
                 let capabilities = try await service.runtimeToolCapabilities(deviceID: deviceID)
