@@ -342,6 +342,9 @@ jobs:
       - name: Lint
         id: lint
         working-directory: rust
+        env:
+          # Says why a crate the cache already had is checked again.
+          CARGO_LOG: cargo::core::compiler::fingerprint=info
         # --no-deps: the vendored idevice crate keeps its own warnings.
         run: cargo clippy --locked --workspace --all-targets --no-deps --keep-going -- -D warnings
       # Also after a warning: the crates it did check need not be checked again.

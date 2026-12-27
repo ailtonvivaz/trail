@@ -42,6 +42,14 @@ doctest = false
 workspace = true
 """
 
+BUILD = '''//! Cargo reads build dependencies only of a package with a build script.
+
+fn main() {
+    // Without it cargo watches the whole folder, and a new checkout compiles every crate again.
+    println!("cargo:rerun-if-changed=build.rs");
+}
+'''
+
 
 def cargo(*arguments):
     result = subprocess.run(["cargo", *arguments], cwd=RUST, capture_output=True, encoding="utf-8")
@@ -86,7 +94,7 @@ def write(text):
     with open(os.path.join(FOLDER, "src", "lib.rs"), "w", encoding="utf-8", newline="") as file:
         file.write("//! Nothing here: the features are in Cargo.toml.\n")
     with open(os.path.join(FOLDER, "build.rs"), "w", encoding="utf-8", newline="") as file:
-        file.write("//! Cargo reads build dependencies only of a package with a build script.\n\nfn main() {}\n")
+        file.write(BUILD)
 
 
 def graph(target):
