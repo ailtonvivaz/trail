@@ -53,7 +53,7 @@ export class Picker {
   #row(device, selected) {
     const node = this.#node(device.deviceId, 'button', 'device'), via = transport(device), missing = isMissing(device), name = via === 'wifi' ? 'Wi-Fi' : 'USB'
     const end = isBusy(device) ? '<span class="spinner"></span>' : isPhysical(device) && via && !missing ? `<span role="img" aria-label="${name}" title="${name}">${icon(via, 16)}</span>` : ''
-    const markup = `<span class="art">${icon(`${artwork(device)}-disc`, 21)}</span><span class="names"><strong>${escaped(device.name)}</strong><small>${escaped(device.runtime)}</small></span><span class="connection">${end}</span>`
+    const markup = `<span class="art">${icon(`${artwork(device)}-disc`, 23)}</span><span class="names"><strong>${escaped(device.name)}</strong><small>${escaped(device.runtime)}</small></span><span class="connection">${end}</span>`
     if (node.markup !== markup) node.innerHTML = node.markup = markup
     node.dataset.device = device.deviceId
     node.dataset.lit = isLit(device)
