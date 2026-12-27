@@ -11,23 +11,27 @@ import ci_rust_cache
 
 class RustCacheTests(unittest.TestCase):
     def test_a_pull_request_starts_from_its_last_build_then_from_main(self):
-        key, pull_request, main = ci_rust_cache.keys("linux-x86_64", "abc", "7", "run-3")
-        self.assertEqual(key, "rust-v2-linux-x86_64-abc-pr-7-run-3")
-        self.assertTrue(key.startswith(pull_request))
-        self.assertFalse(key.startswith(main))
+        key, starts = ci_rust_cache.keys("linux-x86_64", "abc", "f0", "7", "run-3")
+        family = "rust-v3-linux-x86_64-abc-"
+        self.assertEqual(key, family + "pr-7-f0-run-3")
+        # With other pinned crates too: only those are compiled.
+        self.assertEqual(starts, [family + start for start in ("pr-7-f0-", "pr-7-", "main-f0-", "main-")])
         # Request 7 never takes the build of request 70.
-        self.assertFalse(ci_rust_cache.keys("linux-x86_64", "abc", "70", "run-3")[0].startswith(pull_request))
-        key, _, main = ci_rust_cache.keys("linux-x86_64", "abc", "", "run-4")
-        self.assertEqual(key, main + "run-4")
+        other = ci_rust_cache.keys("linux-x86_64", "abc", "f0", "70", "run-3")[0]
+        self.assertFalse(any(other.startswith(start) for start in starts))
+
+    def test_main_starts_over_when_the_pinned_crates_change(self):
+        key, starts = ci_rust_cache.keys("linux-x86_64", "abc", "f0", "", "run-4")
+        self.assertEqual((key, starts), ("rust-v3-linux-x86_64-abc-main-f0-run-4", ["rust-v3-linux-x86_64-abc-main-f0-"]))
 
     def test_a_run_replaces_the_build_it_started_from_and_a_fork_saves_once_a_day(self):
         self.assertEqual(ci_rust_cache.version(True, "9", 3 * 86400), "run-9")
         self.assertEqual(ci_rust_cache.version(False, "9", 3 * 86400 + 5), "3")
-        new = "rust-v2-linux-x86_64-abc-pr-7-run-9"
+        new = "rust-v3-linux-x86_64-abc-pr-7-f0-run-9"
         caches = [{"id": number, "key": key} for number, key in enumerate((
-            new, "rust-v2-linux-x86_64-abc-pr-7-run-8", "rust-v2-linux-x86_64-abc-pr-7-3",
-            "rust-v2-linux-x86_64-abc-pr-70-run-8", "rust-v2-linux-x86_64-abc-main-run-8",
-            "rust-v2-lint-linux-x86_64-abc-pr-7-run-8", "rust-v2-windows-amd64-abc-pr-7-run-8"))]
+            new, "rust-v3-linux-x86_64-abc-pr-7-f0-run-8", "rust-v3-linux-x86_64-abc-pr-7-e1-3",
+            "rust-v3-linux-x86_64-abc-pr-70-f0-run-8", "rust-v3-linux-x86_64-abc-main-f0-run-8",
+            "rust-v3-lint-linux-x86_64-abc-pr-7-f0-run-8", "rust-v3-windows-amd64-abc-pr-7-f0-run-8"))]
         self.assertEqual(ci_rust_cache.superseded(caches, new), [1, 2])
         # The save failed: the build before it is still the best one.
         self.assertEqual(ci_rust_cache.superseded(caches[1:], new), [])

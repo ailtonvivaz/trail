@@ -42,9 +42,7 @@ runs:
           rust/target/debug
           rust/target/ci-inputs.json
         key: ${{ steps.keys.outputs.key }}
-        restore-keys: |
-          ${{ steps.keys.outputs.pull-request }}
-          ${{ steps.keys.outputs.main }}
+        restore-keys: ${{ steps.keys.outputs.starts }}
 
     - name: Restore timestamps for identical sources
       if: inputs.save-key == '' && steps.restore.outputs.cache-matched-key != ''

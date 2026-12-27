@@ -15,6 +15,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # main keeps its compiled Rust crates and every pull request starts from them. A long one labeled `ci-cache` also
+  # keeps its own: three systems take almost half of what GitHub stores for the repository.
+  SAVE_CRATES: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci-cache') }}
+
 jobs:
   changes:
     name: Changes
@@ -209,7 +214,7 @@ jobs:
         run: python3 scripts/ci_rust_tests.py
       # Also after a failed test: what compiled is good, and the run that fixes it starts from there.
       - name: Save the compiled crates
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.key != '' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.key != '' && env.SAVE_CRATES == 'true' }}
         uses: ./.github/actions/rust-cache
         with:
           save-key: ${{ steps.cache.outputs.key }}
@@ -283,7 +288,7 @@ jobs:
         run: python3 scripts/ci_rust_tests.py
       # Also after a failed test: what compiled is good, and the run that fixes it starts from there.
       - name: Save the compiled crates
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.key != '' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.key != '' && env.SAVE_CRATES == 'true' }}
         uses: ./.github/actions/rust-cache
         with:
           save-key: ${{ steps.cache.outputs.key }}
@@ -343,7 +348,7 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --no-deps --keep-going -- -D warnings
       # Also after a warning: the crates it did check need not be checked again.
       - name: Save the checked crates
-        if: ${{ !cancelled() && steps.lint.outcome != 'skipped' && steps.cache.outputs.key != '' }}
+        if: ${{ !cancelled() && steps.lint.outcome != 'skipped' && steps.cache.outputs.key != '' && env.SAVE_CRATES == 'true' }}
         uses: ./.github/actions/rust-cache
         with:
           save-key: ${{ steps.cache.outputs.key }}

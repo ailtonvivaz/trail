@@ -22,7 +22,7 @@ from ci_cache import signature, timestamps
 TARGET = Path("rust/target")
 STAMP = TARGET / "ci-inputs.json"
 REGISTRY = Path.home() / ".cargo" / "registry" / "src"
-PREFIX = "rust-v2"
+PREFIX = "rust-v3"
 # GitHub keeps 10 GB for the whole repository and drops the least used beyond that. Compiled crates pack to
 # about a quarter of this.
 LARGEST_BUILD = 12_000_000_000
@@ -30,10 +30,15 @@ LARGEST_BUILD = 12_000_000_000
 SETTINGS = ("CARGO_PROFILE_DEV_DEBUG", "CARGO_INCREMENTAL", "MACOSX_DEPLOYMENT_TARGET", "RUSTFLAGS")
 
 
-def keys(system, identity, pr, version):
-    main = f"{PREFIX}-{system}-{identity}-main-"
-    pull_request = f"{PREFIX}-{system}-{identity}-pr-{pr}-" if pr else main
-    return pull_request + version, pull_request, main
+def keys(system, identity, locks, pr, version):
+    """The key to save under and what to start from, best first. main starts over when the pinned crates change,
+    which drops the old ones; a pull request compiles only the crates it changed."""
+    family = f"{PREFIX}-{system}-{identity}-"
+    main = f"{family}main-{locks}-"
+    if not pr:
+        return main + version, [main]
+    pull_request = f"{family}pr-{pr}-"
+    return f"{pull_request}{locks}-{version}", [f"{pull_request}{locks}-", pull_request, main, f"{family}main-"]
 
 
 def version(replaces, run, now):
@@ -43,12 +48,12 @@ def version(replaces, run, now):
 
 
 def superseded(caches, key):
-    """The builds of the same crates, for the same branch, that `key` replaces."""
-    family = re.sub(r"(run-)?\d+$", "", key)
+    """The builds of the same branch that `key` replaces, whatever crates they pinned."""
+    family = re.sub(r"[0-9a-f]+-(run-)?\d+$", "", key)
     if not any(cache["key"] == key for cache in caches):
         return []
     return [cache["id"] for cache in caches
-            if cache["key"] != key and re.fullmatch(re.escape(family) + r"(run-)?\d+", cache["key"])]
+            if cache["key"] != key and re.fullmatch(re.escape(family) + r"[0-9a-f]+-(run-)?\d+", cache["key"])]
 
 
 def folders(files, previous=None):
@@ -107,12 +112,12 @@ def main():
     if operation == "key":
         toolchain = subprocess.check_output(["rustc", "--version", "--verbose"], cwd="rust")
         settings = json.dumps({name: os.getenv(name, "") for name in SETTINGS}).encode()
-        identity = hashlib.sha256(toolchain + settings + os.environ["LOCKS"].encode()).hexdigest()[:16]
+        identity = hashlib.sha256(toolchain + settings).hexdigest()[:16]
         system = "-".join(filter(None, (os.getenv("KIND"), platform.system(), platform.machine()))).lower()
-        key, pull_request, base = keys(system, identity, os.getenv("PR"),
-                                       version(os.getenv("REPLACES") == "true", os.environ["GITHUB_RUN_ID"], time.time()))
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            print(f"key={key}\npull-request={pull_request}\nmain={base}", file=output)
+        key, starts = keys(system, identity, os.environ["LOCKS"][:16], os.getenv("PR"),
+                           version(os.getenv("REPLACES") == "true", os.environ["GITHUB_RUN_ID"], time.time()))
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as output:
+            print(f"key={key}", "starts<<END", *starts, "END", sep="\n", file=output)
     elif operation == "restore":
         saved = json.loads(STAMP.read_text(encoding="utf-8"))
         tracked = list(inputs())
