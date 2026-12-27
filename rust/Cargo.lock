@@ -4940,6 +4940,7 @@ dependencies = [
  "trail-fold-drawing",
  "trail-h264",
  "trail-host",
+ "trail-instance",
  "trail-ios",
  "trail-ios-accessibility",
  "trail-ios-device",
@@ -4949,6 +4950,7 @@ dependencies = [
  "trail-ios-device-setup",
  "trail-ios-device-tools",
  "trail-ios-hooks",
+ "trail-ios-instance",
  "trail-ios-microphone",
  "trail-ios-profile",
  "trail-ios-setup",
@@ -5723,6 +5725,27 @@ dependencies = [
  "trail-test-features",
  "unicode-normalization",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "trail-ios-instance"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "trail-base",
+ "trail-host",
+ "trail-instance",
+ "trail-logging",
+ "trail-runtime",
+ "uuid",
 ]
 
 [[package]]

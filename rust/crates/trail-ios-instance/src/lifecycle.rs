@@ -1,0 +1,443 @@
+//! The engine is the sole app supervisor. Persist the authority and original intent before
+//! dispatch. Never infer ownership from a process ID or retry a gesture.
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+use trail_base::{DeviceId, SharedClock, TrailError, TrailErrorCode, TrailResult, monotonic_deadline};
+use trail_host::DaemonSecureFile;
+use trail_instance::{cleanup_required, disconnected, invalid_reply, uncertain};
+use trail_logging::{Area, LogValue, Logger};
+
+use crate::channel::{Engine, Target, VERSION, hex};
+
+static LOG: Logger = Logger::new(Area::Runtime, "ios-app-instance");
+const RENEW: Duration = Duration::from_secs(10);
+const PROBE: Duration = Duration::from_millis(100);
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Record {
+    owner: String,
+    launch: String,
+    name: String,
+    pub bundle: String,
+    pub build: String,
+    target: Option<Target>,
+    renew: Option<String>,
+    driver: Option<String>,
+    action: Option<String>,
+    dispose: Option<(String, String)>,
+}
+
+/// Only one instance can be admitted on this host. The engine root is separate from the
+/// small authority file and never traversed, copied or removed by the client.
+#[derive(Clone)]
+pub(crate) struct Journal {
+    path: PathBuf,
+    record: Arc<Mutex<Record>>,
+}
+
+impl Journal {
+    pub fn read(path: PathBuf) -> TrailResult<Option<Self>> {
+        match path.symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Ok(metadata) if metadata.is_file() => {}
+            _ => return Err(cleanup_required()),
+        }
+        let data = DaemonSecureFile::read_user_only(&path, 16 * 1024).map_err(|_| cleanup_required())?;
+        let record: Record = serde_json::from_slice(&data).map_err(|_| cleanup_required())?;
+        if !hex(&record.owner, 64)
+            || !hex(&record.launch, 32)
+            || !hex(&record.build, 64)
+            || !hex(&record.name, 32)
+            || record.target.as_ref().is_some_and(|t| !hex(&t.instance, 32) || !hex(&t.generation, 32))
+            || record.driver.as_ref().is_some_and(|v| !hex(v, 64))
+            || record.dispose.as_ref().is_some_and(|(grant, ticket)| !hex(grant, 64) || !hex(ticket, 32))
+        {
+            return Err(cleanup_required());
+        }
+        Ok(Some(Self { path, record: Arc::new(Mutex::new(record)) }))
+    }
+
+    fn update(&self, apply: impl FnOnce(&mut Record)) -> TrailResult<()> {
+        let mut current = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut next = current.clone();
+        apply(&mut next);
+        let bytes = serde_json::to_vec(&next).map_err(|_| cleanup_required())?;
+        DaemonSecureFile::write_atomically(&bytes, &self.path).map_err(|_| cleanup_required())?;
+        *current = next;
+        Ok(())
+    }
+
+    pub fn record(&self) -> Record {
+        self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    pub fn save_action(&self, ticket: String) -> TrailResult<()> {
+        self.update(|record| record.action = Some(ticket))
+    }
+
+    fn remove(&self) -> TrailResult<()> {
+        DaemonSecureFile::remove_if_present(&self.path).map_err(|_| cleanup_required())
+    }
+}
+
+impl Record {
+    fn check_status(&self, target: &Target, status: &Value) -> TrailResult<()> {
+        if !target.matches(status)
+            || status["build"] != self.build
+            || status["bundle"] != self.bundle
+            || status["engine_version"] != VERSION
+            || (status["storage"] != "disposed" && status["name"] != self.name)
+        {
+            return Err(invalid_reply("instance_identity"));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) async fn prepare(engine: &Engine, path: &Path, id: &DeviceId, file: PathBuf) -> TrailResult<Journal> {
+    let mut secret = [0_u8; 32];
+    getrandom::fill(&mut secret).map_err(|_| unavailable_owner())?;
+    let owner: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+    let inspection = engine.manage(&owner, None, "inspect", "", json!({"path":path})).await?;
+    let (build, bundle) = inspection_identity(&inspection)?;
+    let launch = engine.reserve(&owner).await?;
+    let record = Record {
+        owner,
+        launch,
+        name: id.native_identifier().to_owned(),
+        bundle,
+        build,
+        target: None,
+        renew: None,
+        driver: None,
+        action: None,
+        dispose: None,
+    };
+    let journal = Journal { path: file, record: Arc::new(Mutex::new(record)) };
+    journal.update(|_| {})?;
+    Ok(journal)
+}
+
+fn unavailable_owner() -> TrailError {
+    TrailError::new(TrailErrorCode::Internal, "Could not create a private app instance credential.")
+}
+
+fn inspection_identity(value: &Value) -> TrailResult<(String, String)> {
+    if value["platform"] != "ios-simulator" || value["architecture"] != "arm64" {
+        return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Use an arm64 iOS Simulator app build."));
+    }
+    let build = value["build"].as_str().filter(|s| hex(s, 64)).ok_or_else(|| invalid_reply("build_identity"))?;
+    let bundle = value["bundle"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| invalid_reply("build_identity"))?;
+    Ok((build.to_owned(), bundle.to_owned()))
+}
+
+pub(crate) fn cancelled() -> TrailError {
+    TrailError::new(TrailErrorCode::Cancelled, "Opening the app instance was cancelled.")
+}
+
+pub(crate) async fn launch(
+    engine: &Engine,
+    journal: &Journal,
+    path: &Path,
+    cancel: &CancellationToken,
+) -> TrailResult<Target> {
+    let record = journal.record();
+    let args = json!({"path":path,"build":record.build,"name":record.name,"offline":true});
+    let response = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(cancelled()),
+        response = engine.manage(&record.owner,None,"launch",&record.launch,args) => response,
+    };
+    let target = match response.and_then(|v| Target::read(&v)) {
+        Ok(target) => target,
+        Err(error) => {
+            LOG.debug("Checking an unconfirmed launch ticket", &[("error.code", LogValue::public(error.code))]);
+            let operation = engine.manage(&record.owner, None, "operation", &record.launch, json!({})).await?;
+            match operation_target(&operation)? {
+                Some(target) => target,
+                None => return Err(error),
+            }
+        }
+    };
+    journal.update(|r| r.target = Some(target.clone()))?;
+    Ok(target)
+}
+
+fn operation_target(value: &Value) -> TrailResult<Option<Target>> {
+    match value["state"].as_str() {
+        Some("reserved" | "canceled" | "rejected") if value["instance"].is_null() && value["generation"].is_null() => {
+            Ok(None)
+        }
+        Some("queued" | "dispatching" | "complete" | "rejected" | "unknown" | "canceled") => {
+            Target::read(value).map(Some)
+        }
+        _ => Err(uncertain()),
+    }
+}
+
+/// Resolution of a ticket never resubmits its request. A completed dispatch must identify
+/// the exact same generation. A queued action is canceled before inspecting the final state.
+pub(crate) async fn resolve_ticket(engine: &Engine, auth: &str, target: &Target, ticket: &str) -> TrailResult<Value> {
+    let mut operation = engine.manage(auth, None, "operation", ticket, json!({})).await.map_err(|_| uncertain())?;
+    if matches!(operation["state"].as_str(), Some("reserved" | "queued")) {
+        operation = engine.manage(auth, None, "cancel", ticket, json!({})).await.map_err(|_| uncertain())?;
+    }
+    receipt(&operation, target)
+}
+
+fn receipt(operation: &Value, target: &Target) -> TrailResult<Value> {
+    if !target.matches(operation) {
+        return Err(uncertain());
+    }
+    match operation["state"].as_str() {
+        Some("complete") if operation["result"]["value"].is_object() => Ok(operation["result"]["value"].clone()),
+        Some("canceled" | "rejected") => {
+            Err(TrailError::new(TrailErrorCode::Cancelled, "The engine did not dispatch the operation."))
+        }
+        _ => Err(uncertain()),
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Lease {
+    pub engine: Engine,
+    pub target: Target,
+    pub journal: Journal,
+    pub clock: SharedClock,
+}
+
+impl Lease {
+    pub async fn wait_ready(&self, cancel: &CancellationToken) -> TrailResult<()> {
+        let record = self.journal.record();
+        let deadline = monotonic_deadline(Duration::from_secs(120), self.clock.now());
+        let mut renew = monotonic_deadline(RENEW, self.clock.now());
+        while self.clock.now() < deadline {
+            if cancel.is_cancelled() {
+                return Err(cancelled());
+            }
+            if self.clock.now() >= renew {
+                self.renew().await?;
+                renew = monotonic_deadline(RENEW, self.clock.now());
+            }
+            let status = self.engine.manage(&record.owner, Some(&self.target), "status", "", json!({})).await?;
+            record.check_status(&self.target, &status)?;
+            if status["stage"] == "running" && status["health"] == "interactive" {
+                return Ok(());
+            }
+            if status["stage"] == "exited" || status["cleanup"] == "blocked" {
+                return Err(TrailError::new(
+                    TrailErrorCode::ApplicationNotRunning,
+                    "The app exited before it was ready.",
+                ));
+            }
+            tokio::select! {
+                _ = cancel.cancelled() => return Err(cancelled()),
+                _ = self.clock.sleep_for(PROBE) => {}
+            }
+        }
+        Err(TrailError::new(TrailErrorCode::Timeout, "The app did not become interactive in time."))
+    }
+
+    pub async fn driver(&self) -> TrailResult<String> {
+        let driver = self.grant("driver").await?;
+        self.journal.update(|record| record.driver = Some(driver.clone()))?;
+        Ok(driver)
+    }
+
+    async fn grant(&self, role: &str) -> TrailResult<String> {
+        let owner = self.journal.record().owner;
+        let reply = self.engine.manage(&owner, Some(&self.target), "grant", "", json!({"role":role})).await?;
+        reply["auth"].as_str().filter(|s| hex(s, 64)).map(str::to_owned).ok_or_else(|| invalid_reply("grant"))
+    }
+
+    pub async fn renew(&self) -> TrailResult<()> {
+        let owner = self.journal.record().owner;
+        let ticket = self.engine.reserve(&owner).await?;
+        self.journal.update(|record| record.renew = Some(ticket.clone()))?;
+        let response = self.engine.manage(&owner, Some(&self.target), "renew", &ticket, json!({})).await;
+        let renewed = match response {
+            Ok(value) => value,
+            Err(error) => {
+                LOG.debug("Checking a renewal ticket", &[("error.code", LogValue::public(error.code))]);
+                resolve_ticket(&self.engine, &owner, &self.target, &ticket).await?
+            }
+        };
+        if renewed["expires_ms"].as_u64().is_none_or(|n| n == 0) {
+            return Err(disconnected());
+        }
+        Ok(())
+    }
+
+    pub async fn watch(self, ended: CancellationToken) {
+        while !ended.is_cancelled() {
+            tokio::select! {
+                _ = self.clock.sleep_for(RENEW) => {}
+                _ = ended.cancelled() => return,
+            }
+            if let Err(error) = self.renew().await {
+                LOG.debug("App instance lease ended", &[("error.code", LogValue::public(error.code))]);
+                ended.cancel();
+                break;
+            }
+        }
+    }
+
+    async fn reconcile(&self, owner: &str) -> TrailResult<Value> {
+        let value = self.engine.manage(owner, Some(&self.target), "reconcile", "", json!({})).await?;
+        self.journal.record().check_status(&self.target, &value)?;
+        Ok(value)
+    }
+
+    /// The supervisor may still hold the generation lock just after its terminal write.
+    async fn closed(&self, owner: &str) -> TrailResult<Value> {
+        let deadline = monotonic_deadline(Duration::from_secs(15), self.clock.now());
+        while self.clock.now() < deadline {
+            match self.reconcile(owner).await {
+                Ok(value) if quiescent(&value) => return Ok(value),
+                Ok(value) if value["cleanup"] == "blocked" => return Err(cleanup_required()),
+                Ok(_) => {}
+                Err(error) if error.code == TrailErrorCode::ClaimConflict => {
+                    LOG.debug("Waiting for instance supervisor", &[("error.code", LogValue::public(error.code))]);
+                }
+                Err(error) => return Err(error),
+            }
+            self.clock.sleep_for(PROBE).await;
+        }
+        Err(cleanup_required())
+    }
+
+    pub async fn close(&self) -> TrailResult<()> {
+        let record = self.journal.record();
+        let status = self.engine.manage(&record.owner, Some(&self.target), "status", "", json!({})).await?;
+        record.check_status(&self.target, &status)?;
+        if status["stage"] != "exited"
+            && let Err(error) = self.engine.manage(&record.owner, Some(&self.target), "stop", "", json!({})).await
+        {
+            LOG.debug(
+                "Confirming instance exit after a lost stop reply",
+                &[("error.code", LogValue::public(error.code))],
+            );
+        }
+        let status = self.closed(&record.owner).await?;
+        if status["storage"] == "retained" {
+            // A reservation from an interrupted attempt can be canceled, never blindly replayed.
+            if let Some((grant, ticket)) = record.dispose {
+                let value = self.engine.manage(&grant, None, "cancel", &ticket, json!({})).await?;
+                if !matches!(value["state"].as_str(), Some("canceled" | "rejected")) {
+                    return Err(cleanup_required());
+                }
+            }
+            let grant = self.grant("dispose").await?;
+            let ticket = self.engine.reserve(&grant).await?;
+            self.journal.update(|record| record.dispose = Some((grant.clone(), ticket.clone())))?;
+            if let Err(error) = self.engine.manage(&grant, Some(&self.target), "dispose", &ticket, json!({})).await {
+                LOG.debug("Checking a disposal ticket", &[("error.code", LogValue::public(error.code))]);
+                if let Err(error) = resolve_ticket(&self.engine, &grant, &self.target, &ticket).await {
+                    LOG.debug("Confirming disposal by reconciliation", &[("error.code", LogValue::public(error.code))]);
+                }
+            }
+        }
+        for _ in 0..2 {
+            let status = self.closed(&record.owner).await?;
+            if status["storage"] != "disposed" {
+                return Err(cleanup_required());
+            }
+        }
+        let listed = self.engine.manage(&record.owner, None, "list", "", json!({})).await?;
+        if !listed.as_array().is_some_and(Vec::is_empty) {
+            return Err(cleanup_required());
+        }
+        self.journal.remove()
+    }
+}
+
+fn quiescent(status: &Value) -> bool {
+    status.get("held").is_none_or(|held| held == false)
+        && status["stage"] == "exited"
+        && status["cleanup"] == "complete"
+        && status["confirmed_ms"].is_u64()
+}
+
+/// Only ask the engine about a ticket and owner recorded in this Trail's private directory.
+pub(crate) async fn recover(engine: &Engine, journal: Journal, clock: SharedClock) -> TrailResult<()> {
+    let record = journal.record();
+    let target = if let Some(target) = record.target {
+        target
+    } else {
+        let query = engine.manage(&record.owner, None, "cancel", &record.launch, json!({})).await;
+        let listed = engine.manage(&record.owner, None, "list", "", json!({})).await?;
+        let runs = listed.as_array().ok_or_else(cleanup_required)?;
+        match runs.as_slice() {
+            [run] if run["name"] == record.name && run["build"] == record.build && run["bundle"] == record.bundle => {
+                let target = Target::read(run)?;
+                if let Ok(operation) = &query
+                    && !operation["generation"].is_null()
+                    && !target.matches(operation)
+                {
+                    return Err(cleanup_required());
+                }
+                if let Err(error) = query {
+                    LOG.debug("Found the launch by its private owner", &[("error.code", LogValue::public(error.code))]);
+                }
+                journal.update(|r| r.target = Some(target.clone()))?;
+                target
+            }
+            [] => {
+                let operation = query?;
+                if !matches!(operation["state"].as_str(), Some("canceled" | "rejected")) {
+                    return Err(cleanup_required());
+                }
+                return journal.remove();
+            }
+            _ => return Err(cleanup_required()),
+        }
+    };
+    Lease { engine: engine.clone(), target, journal, clock }.close().await
+}
+
+#[cfg(test)]
+mod instance_tests {
+    use super::*;
+
+    #[test]
+    fn a_lost_reply_requires_a_complete_receipt_for_the_original_generation() {
+        let target = Target { instance: "a".repeat(32), generation: "b".repeat(32) };
+        let mut status = json!({"instance":target.instance,"generation":target.generation,
+            "state":"complete","result":{"value":{"dispatched":true,"sequence":3}}});
+        assert_eq!(receipt(&status, &target).unwrap()["sequence"], 3);
+        assert!(operation_target(&status).unwrap().is_some_and(|value| value == target));
+        for state in ["unknown", "pending", "dispatching", "reserved", "queued", "other"] {
+            status["state"] = json!(state);
+            assert_eq!(receipt(&status, &target).unwrap_err().code, TrailErrorCode::ActionOutcomeUnknown);
+        }
+        status["state"] = json!("canceled");
+        assert_eq!(receipt(&status, &target).unwrap_err().code, TrailErrorCode::Cancelled);
+        status["state"] = json!("complete");
+        status["generation"] = json!("c".repeat(32));
+        assert_eq!(receipt(&status, &target).unwrap_err().code, TrailErrorCode::ActionOutcomeUnknown);
+        assert!(operation_target(&json!({"state":"canceled","instance":null,"generation":null})).unwrap().is_none());
+        assert!(operation_target(&json!({"state":"complete"})).is_err());
+    }
+
+    #[test]
+    fn exit_requires_confirmation_cleanup_and_release_by_the_supervisor() {
+        let done = json!({"held":false,"stage":"exited","cleanup":"complete","confirmed_ms":900});
+        assert!(quiescent(&done));
+        for (key, value) in [
+            ("held", json!(true)),
+            ("stage", json!("running")),
+            ("cleanup", json!("blocked")),
+            ("confirmed_ms", Value::Null),
+        ] {
+            let mut other = done.clone();
+            other[key] = value;
+            assert!(!quiescent(&other), "{key}");
+        }
+    }
+}

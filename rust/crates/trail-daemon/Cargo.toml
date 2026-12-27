@@ -40,6 +40,7 @@ trail-daemon-services.workspace = true
 trail-device.workspace = true
 trail-diagnostics.workspace = true
 trail-host.workspace = true
+trail-instance.workspace = true
 trail-ios.workspace = true
 trail-location-maps.workspace = true
 trail-logging.workspace = true
@@ -74,6 +75,9 @@ trail-ios-device-contracts.workspace = true
 trail-ios-device-idevice.workspace = true
 trail-ios-device-link.workspace = true
 trail-ios-device-tools.workspace = true
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+trail-ios-instance.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 trail-fold-drawing.workspace = true

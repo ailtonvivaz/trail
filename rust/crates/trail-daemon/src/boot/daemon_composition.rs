@@ -211,6 +211,16 @@ impl DaemonComposition {
             ]);
         }
         let mut runtime = DaemonRuntimeServiceConfiguration::new(resources.daemon_boot_id.clone(), platforms.adapters);
+        let engines: Vec<Arc<dyn trail_instance::InstanceEngine>> = vec![
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            Arc::new(trail_ios_instance::IosInstanceEngine::new(
+                TrailPaths::new(data_directory).runtime().join("app-instances/ios"),
+                clock.clone(),
+            )),
+        ];
+        let instances = trail_instance::Instances::new(engines, clock.clone());
+        instances.recover().await;
+        runtime.instances = Some(instances);
         runtime.tool_providers = platforms.tool_providers;
         runtime.clock = clock.clone();
         runtime.lifecycle_sink = Arc::new(RuntimeLifecycleLogSink);
