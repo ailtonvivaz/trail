@@ -410,11 +410,11 @@ struct Weight {
     var towards: (group: KeyPath<Drawing, [Layer]?>, amount: CGFloat)?
 
     static let regular = Weight(name: "Regular", line: 1)
-    static let thin = Weight(name: "Thin", line: 0.66, towards: (\.thin, 1))
+    static let thin = Weight(name: "Thin", line: 0.45, towards: (\.thin, 1.4))
     /// The regular master of the symbols: they are drawn larger, and this keeps their stroke as wide as Apple's.
     static let symbol = Weight(name: "Regular", line: 0.9, towards: (\.thin, 0.3))
     /// The system draws thin 15% of the way from ultralight to regular, so this master is what makes thin match `thin`.
-    static let ultralight = Weight(name: "Ultralight", line: 0.618, towards: (\.thin, 1.1235))
+    static let ultralight = Weight(name: "Ultralight", line: 0.335, towards: (\.thin, 1.7))
     static let black = Weight(name: "Black", line: 1.8, solid: 1.5, dot: 1.25, gap: 0.8, towards: (\.black, 1))
 }
 
