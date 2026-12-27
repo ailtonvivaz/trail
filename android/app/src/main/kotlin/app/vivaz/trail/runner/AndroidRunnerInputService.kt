@@ -892,15 +892,21 @@ private class AndroidInputDispatcher(
     } else {
       downTime
     }
-    syntheticMoveFrames(movementBase, durationMilliseconds).forEach { frame ->
-      val point = RunnerPixelPoint(
-        x = (from.x.toDouble() + (to.x - from.x) * frame.progress).toFloat(),
-        y = (from.y.toDouble() + (to.y - from.y) * frame.progress).toFloat(),
-      )
+    val frames = syntheticMoveFrames(movementBase, durationMilliseconds)
+    var next = 0
+    while (next < frames.size) {
+      val due = dueMoveFrame(frames, next, SystemClock.uptimeMillis())
+      val frame = frames[due]
+      next = due + 1
       val eventTime = pacedMotionEventTimeMilliseconds(
         targetMilliseconds = frame.eventTimeMilliseconds,
         nowMilliseconds = SystemClock::uptimeMillis,
         sleepMilliseconds = SystemClock::sleep,
+      )
+      val progress = moveProgress(movementBase, durationMilliseconds, eventTime)
+      val point = RunnerPixelPoint(
+        x = (from.x.toDouble() + (to.x - from.x) * progress).toFloat(),
+        y = (from.y.toDouble() + (to.y - from.y) * progress).toFloat(),
       )
       inject(
         motion(downTime, eventTime, MotionEvent.ACTION_MOVE, point),

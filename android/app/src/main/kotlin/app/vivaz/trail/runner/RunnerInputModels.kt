@@ -230,6 +230,24 @@ internal fun syntheticMoveFrames(
   }
 }
 
+/**
+ * The frame to send at [nowMilliseconds], from [index] on: the newest one already due, or the one at
+ * [index] while it is still ahead. Each frame waits for the app to take it, so an app slower than the
+ * frames would otherwise stretch the gesture past its duration. The last frame is never skipped.
+ */
+internal fun dueMoveFrame(frames: List<RunnerSyntheticMoveFrame>, index: Int, nowMilliseconds: Long): Int {
+  var due = index
+  while (due + 1 < frames.size && frames[due + 1].eventTimeMilliseconds <= nowMilliseconds) due += 1
+  return due
+}
+
+/**
+ * How far along its path the finger is at [eventTimeMilliseconds]. A frame sent late is where the finger
+ * is by then, not where it should have been: a finger that lags and then jumps to the end flings.
+ */
+internal fun moveProgress(baseMilliseconds: Long, durationMilliseconds: Long, eventTimeMilliseconds: Long): Double =
+  ((eventTimeMilliseconds - baseMilliseconds).toDouble() / durationMilliseconds).coerceIn(0.0, 1.0)
+
 /** Sleeps at most once for a motion target and never timestamps an event in the past. */
 internal fun pacedMotionEventTimeMilliseconds(
   targetMilliseconds: Long,
