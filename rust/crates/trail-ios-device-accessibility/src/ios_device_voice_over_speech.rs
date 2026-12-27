@@ -12,7 +12,9 @@
 //! reader hands out is in this computer's time, the one a video's timeline is in.
 //!
 //! The device does not end the stream when `vot` exits: it goes silent for good. So VoiceOver's
-//! switch ends it here, and the next `start` opens the stream of the new `vot`.
+//! switch ends it here, and the next `start` opens the stream of the new `vot`. The device also keeps
+//! a stream closed after its `vot` is gone (near 250 of them stop its log service), so Trail closes it
+//! before it turns VoiceOver off (`release_before_off`), while `vot` still has lines to write.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -236,6 +238,20 @@ impl IosDeviceVoiceOverSpeech {
     /// on `close`.
     pub fn changes(&self) -> EventStream<()> {
         self.inner.journal.changes()
+    }
+
+    /// Closes the log stream while its `vot` still runs: called before Trail turns VoiceOver off. The
+    /// switch then ends what the reader keeps, as when the person turns it off.
+    pub async fn release_before_off(&self) {
+        let opening = self.inner.lock().opening.clone();
+        if let Some(opening) = opening {
+            // Opened or not, it is no longer on its way; the caller of `start` has the failure.
+            let _ = opening.await;
+        }
+        let channel = self.inner.lock().channel.take();
+        if let Some(channel) = channel {
+            self.inner.close_channel(channel, "VoiceOver is about to be turned off").await;
+        }
     }
 
     /// Ends the stream and every `changes` stream. The connection's teardown calls it before the

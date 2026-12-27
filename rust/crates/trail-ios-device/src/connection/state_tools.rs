@@ -13,6 +13,7 @@ use trail_device::{
 };
 use trail_ios_device_accessibility::{
     IosDeviceAccessibilityRestartResult, IosDeviceAccessibilityServiceRestarting, IosDeviceVoiceOverObservation,
+    IosDeviceVoiceOverSpeech,
 };
 use trail_ios_device_contracts::{
     IosDeviceActivitySignal, IosDeviceCallKind, IosDeviceClipboardRestore, IosDeviceClipboardServices,
@@ -411,6 +412,11 @@ impl IosDeviceStateRestorer {
         } else if entry.key == DeviceRestoreKey::SCREEN_READER_VOICE_OVER {
             let original: IosDeviceVoiceOverRestore = decode(entry)?;
             let services = connection.device_services().map_err(failed)?;
+            if !original.enabled
+                && let Some(speech) = connection.attachments().existing::<IosDeviceVoiceOverSpeech>()
+            {
+                speech.release_before_off().await;
+            }
             IosDeviceConfigurationActions::set_voice_over(original.enabled, &services).await.map_err(failed)?;
             IosDeviceVoiceOverObservation::attached(connection).record(original.enabled);
             Ok(())

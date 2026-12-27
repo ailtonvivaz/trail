@@ -234,6 +234,27 @@ async fn switching_voiceover_ends_the_silent_stream_and_the_next_start_reads_the
     rig.speech.close().await;
 }
 
+/// Closed after its `vot` is gone, the stream would stay held on the device.
+#[tokio::test]
+async fn the_stream_closes_before_trail_turns_voiceover_off_and_the_switch_ends_the_reading() {
+    let rig = rig(vec![vot()]);
+    rig.speech.release_before_off().await;
+    rig.speech.start().await.unwrap();
+    rig.logs.push(&[SPEECH_LINE, CURSOR_LINE]);
+    assert!(eventually(|| rig.speech.cursor().is_some()).await);
+
+    rig.speech.release_before_off().await;
+    assert_eq!(rig.logs.first_close_count(), 1);
+    rig.switches.signal();
+    assert!(eventually(|| rig.speech.cursor().is_none()).await);
+    assert_eq!(rig.logs.first_close_count(), 1);
+
+    rig.services.script.lock().unwrap().processes = vec![process(9001, VOT_PATH)];
+    rig.speech.start().await.unwrap();
+    assert_eq!(rig.logs.pids(), [Some(4242), Some(9001)]);
+    rig.speech.close().await;
+}
+
 #[tokio::test]
 async fn without_a_vot_process_start_says_it_is_not_running() {
     let rig = rig(vec![launchd()]);

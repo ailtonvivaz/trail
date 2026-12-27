@@ -96,6 +96,9 @@ impl IosDeviceVoiceOverControlling for IosDeviceVoiceOverActions {
 
     async fn set_enabled(&self, enabled: bool) -> Result<(), IosDeviceCallError> {
         let services = self.connection.device_services()?;
+        if !enabled && let Some(speech) = self.connection.attachments().existing::<IosDeviceVoiceOverSpeech>() {
+            speech.release_before_off().await;
+        }
         IosDeviceConfigurationActions::set_voice_over(enabled, &services).await?;
         IosDeviceVoiceOverObservation::attached(self.connection.as_ref()).record(enabled);
         Ok(())
