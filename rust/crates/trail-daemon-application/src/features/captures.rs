@@ -664,7 +664,7 @@ impl Captures {
                 if stretches.is_none() && options.pauses.is_some() {
                     return Err(TrailError::new(
                         TrailErrorCode::CapabilityUnavailable,
-                        "This computer cannot read this video's pictures, so it does not know where its pauses are. \
+                        "This computer cannot decode this video, so Trail cannot find its pauses. \
                          Export it with pauses keep.",
                     ));
                 }

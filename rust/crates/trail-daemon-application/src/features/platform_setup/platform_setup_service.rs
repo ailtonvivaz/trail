@@ -388,7 +388,7 @@ impl PlatformSetupService {
             match &step.blocked_by {
                 Some(PlatformSetupBlock::Toolchain { reason }) => {
                     let message = if *reason == PlatformSetupReason::AdministratorUnreachable {
-                        "This setup needs an administrator, and Trail runs where Windows can ask nobody. Run `trail daemon stop`, then start the setup from a terminal opened on the computer itself."
+                        "This setup needs an administrator, but Trail is running without a desktop, so Windows cannot ask for one. Run `trail daemon stop`, then start the setup from a terminal opened on the computer itself."
                     } else {
                         "The platform's tools are not ready for setup."
                     };

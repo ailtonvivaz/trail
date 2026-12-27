@@ -197,7 +197,7 @@ fn reason_text(entry: &TrailPlatformSetupEntry, toolchain: Option<String>) -> St
             "Apple's USB service is stopped. Trail needs it to reach an iPhone.".to_owned()
         }
         Some(TrailPlatformSetupReason::AdministratorUnreachable) => {
-            "Needs an administrator, and Windows has no desktop to ask on.".to_owned()
+            "Needs an administrator, but Windows has no desktop to ask on.".to_owned()
         }
         Some(TrailPlatformSetupReason::ToolsMissing) => "Needs the Android tools.".to_owned(),
         Some(TrailPlatformSetupReason::ToolsOutdated) => "The Android tools need an update.".to_owned(),

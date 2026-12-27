@@ -197,7 +197,7 @@ impl TrailClientErrorGuidance {
             && matches!(detail("reason"), None | Some("device_not_foldable"))
         {
             return Some(format!(
-                "This device or this computer does not have that. {capabilities} lists what a device supports. \
+                "This is not available on this device or this computer. {capabilities} lists what a device supports. \
                  Do not repeat {call} unchanged."
             ));
         }
@@ -242,8 +242,8 @@ impl TrailClientErrorGuidance {
                 // An entry of one of Trail's lists, not an element: reading the screen would not help.
                 Some("not_listed") => {
                     return Some(format!(
-                        "Trail has nothing with that name or ID now: it may be mistyped, or it is gone. \
-                         List what there is again and repeat {call} with one the list shows."
+                        "Trail has nothing with that name or ID: it may be mistyped or already gone. \
+                         List again and repeat {call} with a name or ID from the list."
                     ));
                 }
                 _ => {}
@@ -285,7 +285,7 @@ impl TrailClientErrorGuidance {
         }
         if code == Code::DeviceNotFound && detail("reason") == Some("not_in_use") {
             return Some(format!(
-                "The only devices on are physical ones nobody is using, and this call named none. List \
+                "Only physical devices are connected, none is in use, and this call named none. List \
                  them with {list_devices}, ask the user which one if it is not clear, and call again with \
                  {device_selection}."
             ));
@@ -333,8 +333,8 @@ impl TrailClientErrorGuidance {
                 ))
             }
             "emulator_exited" => Some(format!(
-                "The Android Emulator closed before Android started. What it said is in trail-emulator.log, in \
-                 the AVD's folder; for example, a full disk or a missing system image. Fix that, then \
+                "The Android Emulator closed before Android started. The reason is in trail-emulator.log, in \
+                 the AVD's folder: a full disk or a missing system image, for example. Fix it, then \
                  repeat {call}."
             )),
             "model_unavailable" => Some(format!(

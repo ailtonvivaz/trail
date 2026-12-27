@@ -41,8 +41,8 @@ pub(crate) fn check_media(codec: DaemonVideoCodec, segments: impl IntoIterator<I
     for segment in segments {
         if recorded_codec(&segment)? == DaemonVideoCodec::Hevc {
             return refused(
-                "This video was recorded in HEVC, which this computer does not decode. If the screen did not turn, \
-                 it exports as it was recorded: without frame, its pauses kept, codec hevc. Otherwise, \
+                "This video was recorded in HEVC, which this computer does not decode. If the screen did not rotate, \
+                 export it as it was recorded: without a frame, with pauses keep and codec hevc. Otherwise, \
                  export it on a Mac.",
             );
         }

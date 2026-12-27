@@ -38,7 +38,7 @@ fn when_only_idle_phones_are_on_the_next_step_is_to_name_one() {
     assert_eq!(
         cli(&idle).as_deref(),
         Some(
-            "The only devices on are physical ones nobody is using, and this call named none. List them with trail \
+            "Only physical devices are connected, none is in use, and this call named none. List them with trail \
              devices list, ask the user which one if it is not clear, and call again with --device."
         )
     );
@@ -123,7 +123,7 @@ fn what_a_device_does_not_have_is_said_even_without_a_reason() {
     for failure in [unnamed, no_hinge] {
         assert_eq!(
             cli(&failure).unwrap(),
-            "This device or this computer does not have that. trail tools lists what a device supports. \
+            "This is not available on this device or this computer. trail tools lists what a device supports. \
              Do not repeat this command unchanged."
         );
         assert!(mcp(&failure).unwrap().ends_with("Do not repeat this tool unchanged."));
@@ -231,7 +231,7 @@ fn a_missing_entry_of_a_list_does_not_send_the_caller_to_the_screen() {
     let missing = error(Code::TargetNotFound, &[("reason", "not_listed")]);
     for surface in [Surface::MCP, Surface::CLI] {
         let text = missing.guidance(&surface).unwrap();
-        assert!(text.contains("List what there is again"), "{text}");
+        assert!(text.contains("List again and repeat"), "{text}");
         assert!(!text.contains("snapshot") && !text.contains("screen"), "{text}");
         assert!(text.len() <= 300);
     }
