@@ -40,6 +40,8 @@ class ImpactTests(unittest.TestCase):
             ("scripts/test_ci_listener_smoke.py", ci.plan(["tools"])),
             ("scripts/ci-deployment-target-gate.sh", ci.plan(["rust"])),
             ("scripts/build-rust.sh", ci.plan(["rust"])),
+            (".github/workflows/packages.yml", ci.plan(["tools"])),
+            ("scripts/install.sh", ci.plan(["tools"])),
             ("Sources/Core/CLAUDE.md", ci.plan(["guides"])),
             ("rust/AGENTS.md", ci.plan(["guides"])),
             ("scripts/check-agents-md.sh", ci.plan(["guides"])),

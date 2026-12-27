@@ -14,6 +14,12 @@ TOOL_FILES = {
     "scripts/test_ci_listener_smoke.py",
     "scripts/verification/perf/perf-result.schema.json",
 }
+# How Trail is packaged and published. packages.yml rehearses it: the tests of the product read none of it.
+PACKAGING = {
+    ".github/workflows/packages.yml", ".github/workflows/release.yml", ".github/workflows/mobile-testflight.yml",
+    ".github/workflows/pull-request-closed.yml", "scripts/ci-packaging-news.sh",
+    "scripts/package-cli.py", "scripts/test_package_cli.py", "scripts/install.sh", "scripts/install.ps1",
+}
 # Read by the Rust crates' tests.
 RUST_INPUTS = ("rust/", "native/", "Tests/Fixtures/")
 CATALOGS = {f"Apps/Trail{app}/Resources/Localizable.xcstrings" for app in ("Desktop", "Mobile")}
@@ -101,7 +107,7 @@ def select(paths, graph=None):
                 jobs.add("repository")
         elif path in ("scripts/xcstrings.py", "scripts/test_xcstrings.py"):
             jobs.update(("catalogs", "tools"))
-        elif path in TOOL_FILES or path.startswith(".claude/skills/localize-ui-text/scripts/lochness/"):
+        elif path in TOOL_FILES or path in PACKAGING or path.startswith(".claude/skills/localize-ui-text/scripts/lochness/"):
             jobs.add("tools")
         elif path == "scripts/ci-listener-smoke.sh":
             jobs.update(("tools", "rust"))

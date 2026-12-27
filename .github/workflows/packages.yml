@@ -24,6 +24,7 @@ on:
       - scripts/package-cli.py
       - scripts/install.sh
       - scripts/install.ps1
+      - scripts/ci-packaging-news.sh
 
 concurrency:
   group: packages-${{ github.workflow }}-${{ github.ref }}
@@ -44,16 +45,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      # Two hours more than a day: GitHub starts a scheduled run late.
       - id: news
-        run: |
-          age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]] && (( age > 26 * 3600 )); then
-            echo "Nothing reached main since the last night." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "package=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "package=true" >> "$GITHUB_OUTPUT"
-          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: bash scripts/ci-packaging-news.sh
 
   runner:
     name: Android Runner
