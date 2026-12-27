@@ -2,7 +2,8 @@
 
 Cargo compiles a crate again when one of its files is newer than the last build, and a checkout makes every
 file new. A file with the content it had in the saved build gets back the time it had then; a changed one keeps
-the checkout's, so its crate and the crates that use it are compiled again.
+the checkout's, so its crate and the crates that use it are compiled again. The same goes for folders, which some
+build scripts watch: a folder with the same names in it gets its time back.
 """
 
 import hashlib
@@ -10,15 +11,18 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 import time
+from urllib.parse import urlencode
 
 from ci_cache import timestamps
 
 TARGET = Path("rust/target")
 STAMP = TARGET / "ci-inputs.json"
-PREFIX = "rust-v1"
+REGISTRY = Path.home() / ".cargo" / "registry" / "src"
+PREFIX = "rust-v2"
 # GitHub keeps 10 GB for the whole repository and drops the least used beyond that. Compiled crates pack to
 # about a quarter of this.
 LARGEST_BUILD = 12_000_000_000
@@ -26,12 +30,49 @@ LARGEST_BUILD = 12_000_000_000
 SETTINGS = ("CARGO_PROFILE_DEV_DEBUG", "CARGO_INCREMENTAL", "MACOSX_DEPLOYMENT_TARGET", "RUSTFLAGS")
 
 
-def keys(system, identity, pr, now):
+def keys(system, identity, pr, version):
     main = f"{PREFIX}-{system}-{identity}-main-"
     pull_request = f"{PREFIX}-{system}-{identity}-pr-{pr}-" if pr else main
-    # A new archive a day: older ones keep a smaller part of the build useful, and one per push would push the
-    # other caches out.
-    return pull_request + str(int(now // 86400)), pull_request, main
+    return pull_request + version, pull_request, main
+
+
+def version(replaces, run, now):
+    """Each run saves what it compiled for the next one, and deletes the build it started from. A run that may
+    not delete, as one of a fork, saves once a day: one per push would push the other caches out."""
+    return f"run-{run}" if replaces else str(int(now // 86400))
+
+
+def superseded(caches, key):
+    """The builds of the same crates, for the same branch, that `key` replaces."""
+    family = re.sub(r"(run-)?\d+$", "", key)
+    if not any(cache["key"] == key for cache in caches):
+        return []
+    return [cache["id"] for cache in caches
+            if cache["key"] != key and re.fullmatch(re.escape(family) + r"(run-)?\d+", cache["key"])]
+
+
+def folders(files, previous=None):
+    """The folders of `files` with the names in each; those with the same names get back the time they had."""
+    names = {}
+    for file in files:
+        for child in (file, *file.parents):
+            if child != child.parent:
+                names.setdefault(child.parent, set()).add(child.name)
+    snapshot = {}
+    for folder, children in names.items():
+        key, children = folder.as_posix(), sorted(children)
+        if previous is None:
+            snapshot[key] = [children, folder.stat().st_mtime_ns]
+        elif key in previous and previous[key][0] == children:
+            snapshot[key] = previous[key][1]
+            os.utime(folder, ns=(snapshot[key], snapshot[key]))
+    return snapshot
+
+
+def settle_registry(source):
+    """The pinned crates never change, but unpacking them makes their folders new."""
+    for folder, _, _ in os.walk(source):
+        os.utime(folder, (0, 0))
 
 
 def inputs():
@@ -63,12 +104,17 @@ def main():
         settings = json.dumps({name: os.getenv(name, "") for name in SETTINGS}).encode()
         identity = hashlib.sha256(toolchain + settings + os.environ["LOCKS"].encode()).hexdigest()[:16]
         system = "-".join(filter(None, (os.getenv("KIND"), platform.system(), platform.machine()))).lower()
-        key, pull_request, base = keys(system, identity, os.getenv("PR"), time.time())
+        key, pull_request, base = keys(system, identity, os.getenv("PR"),
+                                       version(os.getenv("REPLACES") == "true", os.environ["GITHUB_RUN_ID"], time.time()))
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"key={key}\npull-request={pull_request}\nmain={base}", file=output)
     elif operation == "restore":
-        count = len(timestamps(inputs(), json.loads(STAMP.read_text(encoding="utf-8"))))
-        print(f"Restored timestamps for {count} unchanged inputs.")
+        saved = json.loads(STAMP.read_text(encoding="utf-8"))
+        tracked = list(inputs())
+        count = len(timestamps(tracked, saved["files"])), len(folders(tracked, saved["folders"]))
+        subprocess.run(["cargo", "fetch", "--locked", "--quiet"], cwd="rust", check=True)
+        settle_registry(REGISTRY)
+        print("Restored timestamps for {} unchanged files and {} folders.".format(*count))
     elif operation == "save":
         print(f"Kept {omit_products(TARGET / 'debug') // 1_000_000} MB of linked programs out of the cache.")
         size = sum(file.lstat().st_size for file in (TARGET / "debug").rglob("*"))
@@ -76,9 +122,18 @@ def main():
         if size > LARGEST_BUILD:
             print("::warning::The compiled crates were not saved: they would push the other caches out.")
             return
-        STAMP.write_text(json.dumps(timestamps(inputs())), encoding="utf-8")
+        tracked = list(inputs())
+        STAMP.write_text(json.dumps({"files": timestamps(tracked), "folders": folders(tracked)}), encoding="utf-8")
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print("save=true", file=output)
+    elif operation == "replace":
+        key = os.environ["KEY"]
+        caches = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/caches"
+        query = urlencode({"ref": os.environ["GITHUB_REF"], "key": PREFIX, "per_page": 100})
+        listing = json.loads(subprocess.check_output(["gh", "api", f"{caches}?{query}"]))
+        for cache in superseded(listing["actions_caches"], key):
+            subprocess.run(["gh", "api", "--method", "DELETE", f"{caches}/{cache}"], check=True)
+            print(f"Deleted the build {cache}, replaced by {key}.")
     else:
         raise ValueError("Unknown cache operation")
 

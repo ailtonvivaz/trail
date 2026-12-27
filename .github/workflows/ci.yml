@@ -154,6 +154,7 @@ jobs:
         with:
           kind: tests
           save-key: ${{ steps.cache.outputs.key }}
+          token: ${{ github.token }}
           save-repositories: ${{ steps.cache.outputs.repositories }}
           token: ${{ github.token }}
 
@@ -162,6 +163,10 @@ jobs:
     name: macOS / Rust
     needs: [changes, graph]
     if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').rust != 'skip' }}
+    permissions:
+      contents: read
+      # Deletes the build cache each run replaces.
+      actions: write
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -180,6 +185,8 @@ jobs:
       - name: Restore the crates already compiled
         id: cache
         uses: ./.github/actions/rust-cache
+        with:
+          token: ${{ github.token }}
       - name: Build trail and traild
         id: build
         run: scripts/build-rust.sh debug
@@ -204,12 +211,17 @@ jobs:
         uses: ./.github/actions/rust-cache
         with:
           save-key: ${{ steps.cache.outputs.key }}
+          token: ${{ github.token }}
 
   # The same crates on the other systems Trail runs on.
   rust-hosts:
     name: ${{ matrix.system }} / Rust
     needs: [changes, graph]
     if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').rust != 'skip' }}
+    permissions:
+      contents: read
+      # Deletes the build cache each run replaces.
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -249,6 +261,8 @@ jobs:
       - name: Restore the crates already compiled
         id: cache
         uses: ./.github/actions/rust-cache
+        with:
+          token: ${{ github.token }}
       - name: Build trail and traild
         id: build
         run: scripts/build-rust.sh debug
@@ -270,12 +284,17 @@ jobs:
         uses: ./.github/actions/rust-cache
         with:
           save-key: ${{ steps.cache.outputs.key }}
+          token: ${{ github.token }}
 
   # Beside the tests: it compiles its own, smaller half of every crate and neither waits for the other.
   rust-lint:
     name: ${{ matrix.system }} / Rust lint
     needs: [changes, graph]
     if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').rust != 'skip' }}
+    permissions:
+      contents: read
+      # Deletes the build cache each run replaces.
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -313,6 +332,7 @@ jobs:
         uses: ./.github/actions/rust-cache
         with:
           kind: lint
+          token: ${{ github.token }}
       - name: Lint
         id: lint
         working-directory: rust
@@ -324,6 +344,7 @@ jobs:
         uses: ./.github/actions/rust-cache
         with:
           save-key: ${{ steps.cache.outputs.key }}
+          token: ${{ github.token }}
 
   ci:
     name: CI

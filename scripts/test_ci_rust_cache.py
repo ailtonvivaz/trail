@@ -10,15 +10,43 @@ import ci_rust_cache
 
 class RustCacheTests(unittest.TestCase):
     def test_a_pull_request_starts_from_its_last_build_then_from_main(self):
-        day = 86400
-        key, pull_request, main = ci_rust_cache.keys("linux-x86_64", "abc", "7", 3 * day)
-        self.assertEqual(key, "rust-v1-linux-x86_64-abc-pr-7-3")
+        key, pull_request, main = ci_rust_cache.keys("linux-x86_64", "abc", "7", "run-3")
+        self.assertEqual(key, "rust-v2-linux-x86_64-abc-pr-7-run-3")
         self.assertTrue(key.startswith(pull_request))
         self.assertFalse(key.startswith(main))
         # Request 7 never takes the build of request 70.
-        self.assertFalse(ci_rust_cache.keys("linux-x86_64", "abc", "70", 0)[0].startswith(pull_request))
-        key, _, main = ci_rust_cache.keys("linux-x86_64", "abc", "", 4 * day)
-        self.assertEqual(key, main + "4")
+        self.assertFalse(ci_rust_cache.keys("linux-x86_64", "abc", "70", "run-3")[0].startswith(pull_request))
+        key, _, main = ci_rust_cache.keys("linux-x86_64", "abc", "", "run-4")
+        self.assertEqual(key, main + "run-4")
+
+    def test_a_run_replaces_the_build_it_started_from_and_a_fork_saves_once_a_day(self):
+        self.assertEqual(ci_rust_cache.version(True, "9", 3 * 86400), "run-9")
+        self.assertEqual(ci_rust_cache.version(False, "9", 3 * 86400 + 5), "3")
+        new = "rust-v2-linux-x86_64-abc-pr-7-run-9"
+        caches = [{"id": number, "key": key} for number, key in enumerate((
+            new, "rust-v2-linux-x86_64-abc-pr-7-run-8", "rust-v2-linux-x86_64-abc-pr-7-3",
+            "rust-v2-linux-x86_64-abc-pr-70-run-8", "rust-v2-linux-x86_64-abc-main-run-8",
+            "rust-v2-lint-linux-x86_64-abc-pr-7-run-8", "rust-v2-windows-amd64-abc-pr-7-run-8"))]
+        self.assertEqual(ci_rust_cache.superseded(caches, new), [1, 2])
+        # The save failed: the build before it is still the best one.
+        self.assertEqual(ci_rust_cache.superseded(caches[1:], new), [])
+
+    def test_only_a_folder_with_other_names_looks_new(self):
+        with tempfile.TemporaryDirectory() as root:
+            files = [Path(root, *names) for names in (("same", "a"), ("same", "deep", "b"), ("grown", "c"))]
+            for file in files:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("one")
+            same, deep, grown = Path(root, "same"), Path(root, "same", "deep"), Path(root, "grown")
+            for folder in (same, deep, grown):
+                os.utime(folder, ns=(10**18, 10**18))
+            saved = json.loads(json.dumps(ci_rust_cache.folders(files)))
+            files.append(grown / "d")
+            files[-1].write_text("new")
+            for folder in (same, deep, grown):
+                os.utime(folder, ns=(2 * 10**18, 2 * 10**18))
+            ci_rust_cache.folders(files, saved)
+            self.assertEqual([folder.stat().st_mtime_ns for folder in (same, deep, grown)], [10**18, 10**18, 2 * 10**18])
 
     def test_only_a_changed_file_looks_new(self):
         with tempfile.TemporaryDirectory() as folder:

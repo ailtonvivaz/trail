@@ -5,13 +5,17 @@ inputs:
     required: false
     description: What the build is for, when its crates are not the ones of the tests (`lint`).
     default: ''
+  token:
+    required: false
+    description: Deletes the build a saved one replaces. Without it, a build is saved once a day.
+    default: ''
   save-key:
     required: false
     description: Save the build under this key instead of restoring.
     default: ''
 outputs:
   key:
-    description: The key to save under when today's build is not there yet.
+    description: The key to save under, when that build is not there yet.
     value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.keys.outputs.key || '' }}
 runs:
   using: composite
@@ -22,6 +26,7 @@ runs:
       shell: bash
       env:
         KIND: ${{ inputs.kind }}
+        REPLACES: ${{ inputs.token != '' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) }}
         PR: ${{ github.event.pull_request.number }}
         LOCKS: ${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/rust-toolchain.toml') }}
       run: python3 scripts/ci_rust_cache.py key
@@ -62,3 +67,13 @@ runs:
           rust/target/debug
           rust/target/ci-inputs.json
         key: ${{ inputs.save-key }}
+
+    # Only this step sees the token. A build left behind costs space, not the run.
+    - name: Delete the build it replaces
+      if: steps.prepare.outputs.save == 'true' && inputs.token != '' && contains(inputs.save-key, '-run-')
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        KEY: ${{ inputs.save-key }}
+      run: python3 scripts/ci_rust_cache.py replace
