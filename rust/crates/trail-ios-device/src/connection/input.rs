@@ -26,11 +26,32 @@ use super::{IosDeviceSessionConnection, LOG, PointerContact, locked};
 
 const TAP_HOLD: Duration = Duration::from_millis(50);
 const MOVE_STEP: Duration = Duration::from_millis(16);
+/// A scroll's swipe. Measured on an iPhone: a finger lifted at full speed after 700 ms left the list
+/// moving for more than a second, and one that brakes for 500 ms carried it as far as the finger went.
+const SCROLL_SWIPE: Duration = Duration::from_millis(500);
 const DOUBLE_TAP_GAP: Duration = Duration::from_millis(100);
 const HOME_DOUBLE_PRESS_GAP: Duration = Duration::from_millis(120);
 const BUTTON_HOLD: Duration = Duration::from_millis(80);
 const KEY_INTERVAL: Duration = Duration::from_millis(30);
 const HAND_OVER_SETTLE: Duration = Duration::from_millis(50);
+
+/// How the finger covers its path.
+#[derive(Clone, Copy)]
+enum Pace {
+    Even,
+    /// Slower and slower, almost still when it lifts: the content stops with it.
+    Braking,
+}
+
+impl Pace {
+    /// How far along the path the finger is after `elapsed` of its time, both from 0 to 1.
+    fn progress(self, elapsed: f64) -> f64 {
+        match self {
+            Self::Even => elapsed,
+            Self::Braking => 1.0 - (1.0 - elapsed).powi(2),
+        }
+    }
+}
 
 fn pointer_context(event: &InteractivePointerEvent) -> [TrailErrorDetail; 3] {
     [
@@ -120,14 +141,15 @@ impl IosDeviceSessionConnection {
         IosDeviceFailureContainment::input_error(&failure, delivered, &self.device_id, true, context, None)
     }
 
-    /// Sends a touch action whose points are already the panel's.
+    /// Sends a touch action whose points are already the panel's. `scrolls` is a scroll's own swipe.
     pub(super) async fn send_panel_touches(
         &self,
         action: &PhysicalInputAction,
+        scrolls: bool,
         context: Vec<TrailErrorDetail>,
     ) -> TrailResult<()> {
         let mut sender = IosDeviceTouchSender::new(self, context);
-        let sent = self.run_touches(action, &mut sender).await;
+        let sent = self.run_touches(action, scrolls, &mut sender).await;
         if sent.is_err() {
             // A gesture cut off with the finger down releases it, best effort.
             sender.release_if_down().await;
@@ -138,6 +160,7 @@ impl IosDeviceSessionConnection {
     async fn run_touches(
         &self,
         action: &PhysicalInputAction,
+        scrolls: bool,
         sender: &mut IosDeviceTouchSender<'_>,
     ) -> TrailResult<()> {
         use IosDeviceTouchPhase as Phase;
@@ -156,13 +179,19 @@ impl IosDeviceSessionConnection {
             }
             Action::Swipe { from, to, duration } => {
                 sender.send(Phase::Down, *from).await?;
-                self.move_finger(*from, *to, Duration::from_millis(duration.milliseconds), sender).await?;
+                let (duration, pace) = if scrolls {
+                    (SCROLL_SWIPE, Pace::Braking)
+                } else {
+                    (Duration::from_millis(duration.milliseconds), Pace::Even)
+                };
+                self.move_finger(*from, *to, duration, pace, sender).await?;
                 sender.send(Phase::Up, *to).await
             }
             Action::Drag { from, to, hold_duration, move_duration } => {
                 sender.send(Phase::Down, *from).await?;
                 self.sleep_input(Duration::from_millis(hold_duration.milliseconds)).await;
-                self.move_finger(*from, *to, Duration::from_millis(move_duration.milliseconds), sender).await?;
+                self.move_finger(*from, *to, Duration::from_millis(move_duration.milliseconds), Pace::Even, sender)
+                    .await?;
                 sender.send(Phase::Up, *to).await
             }
             Action::TypeFocused { .. }
@@ -191,13 +220,14 @@ impl IosDeviceSessionConnection {
         from: NormalizedPoint,
         to: NormalizedPoint,
         duration: Duration,
+        pace: Pace,
         sender: &mut IosDeviceTouchSender<'_>,
     ) -> TrailResult<()> {
         let steps = u32::try_from(duration.as_nanos() / MOVE_STEP.as_nanos()).unwrap_or(u32::MAX).max(1);
         let step_duration = duration / steps;
         for step in 1..=steps {
             self.sleep_input(step_duration).await;
-            let progress = f64::from(step) / f64::from(steps);
+            let progress = pace.progress(f64::from(step) / f64::from(steps));
             let point = NormalizedPoint::new(from.x + (to.x - from.x) * progress, from.y + (to.y - from.y) * progress)?;
             sender.send(IosDeviceTouchPhase::Move, point).await?;
         }
@@ -422,6 +452,7 @@ impl IosDeviceSessionConnection {
     async fn perform_physical(
         &self,
         action: &PhysicalInputAction,
+        scrolls: bool,
         action_id: &str,
     ) -> TrailResult<PlatformActionResult> {
         let started = self.clock.now();
@@ -440,7 +471,7 @@ impl IosDeviceSessionConnection {
                 // The point is in the screen geometry's space (the interface's): to the portrait
                 // panel, once.
                 let panel = map_points(action, |point| self.panel_point(point));
-                self.send_panel_touches(&panel, context).await?;
+                self.send_panel_touches(&panel, scrolls, context).await?;
                 PerformedTouch::from_action(action, 0).into_iter().collect()
             }
         };
@@ -486,7 +517,9 @@ impl InputConnection for IosDeviceSessionConnection {
         // Delivered or not, the screen may have changed.
         let _activity = OnDrop::new(|| self.activity.fire());
         match &request.action {
-            PlatformInputAction::Physical(action) => self.perform_physical(action, &request.action_id).await,
+            PlatformInputAction::Physical(action) => {
+                self.perform_physical(action, request.scrolls_past_screen_reader, &request.action_id).await
+            }
             PlatformInputAction::Element(action) => self.perform_element_input(action, &request).await,
         }
     }

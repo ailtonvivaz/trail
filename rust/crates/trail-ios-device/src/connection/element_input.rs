@@ -241,7 +241,7 @@ impl IosDeviceSessionConnection {
         let panel = space.panel_point_from_ui(point)?;
         let started = self.clock.now();
         let context = vec![TrailErrorDetail::new("actionId", action_id)];
-        self.send_panel_touches(&make(panel), context).await?;
+        self.send_panel_touches(&make(panel), false, context).await?;
         if let Some(touch) = PerformedTouch::from_action(&make(point), 0) {
             log.add(vec![touch], started);
         }

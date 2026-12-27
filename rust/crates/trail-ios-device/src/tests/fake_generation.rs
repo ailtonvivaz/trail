@@ -23,6 +23,8 @@ pub(super) struct FakeGeneration {
     info: IosDeviceGenerationInfo,
     tools: Option<(Arc<FakeDeviceServices>, Arc<FakeRemoteAxService>)>,
     pub touches: Arc<AtomicUsize>,
+    /// Where the finger was at each report, from the last time it went down.
+    pub path: Mutex<Vec<IosDevicePanelPoint>>,
     /// What a key does, by its usage; without it the phone takes no key.
     pub on_key: Mutex<Option<OnKey>>,
 }
@@ -37,6 +39,7 @@ impl FakeGeneration {
         Arc::new(Self {
             tools,
             touches: Arc::default(),
+            path: Mutex::default(),
             on_key: Mutex::default(),
             info: IosDeviceGenerationInfo {
                 transport: DeviceTransport::Usb,
@@ -114,14 +117,13 @@ impl IosDeviceGeneration for FakeGeneration {
         Err(unused_media())
     }
 
-    async fn touch(
-        &self,
-        phase: IosDeviceTouchPhase,
-        _point: IosDevicePanelPoint,
-    ) -> Result<(), IosDeviceInputFailure> {
+    async fn touch(&self, phase: IosDeviceTouchPhase, point: IosDevicePanelPoint) -> Result<(), IosDeviceInputFailure> {
+        let mut path = self.path.lock().unwrap();
         if phase == IosDeviceTouchPhase::Down {
             self.touches.fetch_add(1, Ordering::SeqCst);
+            path.clear();
         }
+        path.push(point);
         Ok(())
     }
 

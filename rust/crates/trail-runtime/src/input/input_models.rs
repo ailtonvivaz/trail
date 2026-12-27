@@ -486,7 +486,8 @@ pub struct InputActionRequest {
     pub expect_screen_reader: Option<ScreenReaderExpectation>,
     /// A swipe the app must get as a scroll even with a screen reader on, which reads a
     /// one-finger swipe as its own gesture: the platform scrolls the way a person does with the
-    /// reader on (TalkBack: two fingers). Set by the scroll operation; physical swipe only.
+    /// reader on (TalkBack: two fingers). Set by the scroll operation only, so a
+    /// platform also tells a scroll's swipe from a person's by it; physical swipe only.
     pub scrolls_past_screen_reader: bool,
 }
 

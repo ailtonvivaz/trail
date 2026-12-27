@@ -9,9 +9,9 @@ use trail_ios_device_contracts::IosDeviceKeyMap;
 use trail_ios_shared::IosAutomationElementType;
 use trail_runtime::{
     DeviceSessionConnection as _, ElementSignature, ElementTarget, ElementTargetSelectors, GroundedElement,
-    InputConnection as _, InputKey, PerceptionOutputConnection as _, PerceptionRequest, PerceptionRole,
-    PlatformActionResult, PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest, ScreenPoint,
-    ScreenRect,
+    InputConnection as _, InputDuration, InputKey, NormalizedPoint, PerceptionOutputConnection as _, PerceptionRequest,
+    PerceptionRole, PhysicalInputAction, PlatformActionResult, PlatformElementInputAction, PlatformInputAction,
+    PlatformInputActionRequest, ScreenPoint, ScreenRect,
 };
 
 use super::fake_phone::{APP, FakePhone, ROOT};
@@ -223,6 +223,38 @@ async fn a_tap_goes_where_the_element_takes_a_touch() {
         assert!((resolution.point.unwrap().x * width - x).abs() < 0.01);
     }
     assert_eq!(rig.touches(), 2);
+    rig.phone.connection.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_scroll_brakes_its_finger_and_a_persons_swipe_does_not() {
+    let rig = Rig::new("Ada", Focus::AlreadyThere);
+    let swipe = async |scrolls| {
+        let action = PlatformInputAction::Physical(PhysicalInputAction::Swipe {
+            from: NormalizedPoint::new(0.5, 0.8).unwrap(),
+            to: NormalizedPoint::new(0.5, 0.2).unwrap(),
+            duration: InputDuration::new(700).unwrap(),
+        });
+        let request = PlatformInputActionRequest {
+            action_id: "action".to_owned(),
+            action,
+            grounding: None,
+            scrolls_past_screen_reader: scrolls,
+        };
+        rig.phone.connection.perform_input(request).await.unwrap();
+        let path = rig.phone.generation.path.lock().unwrap().clone();
+        // The last report lifts the finger where it already is.
+        path.windows(2).map(|pair| pair[0].y - pair[1].y).collect::<Vec<_>>()
+    };
+    let person = swipe(false).await;
+    let scroll = swipe(true).await;
+    let distance = |steps: &[u16]| steps.iter().map(|step| u32::from(*step)).sum::<u32>();
+    assert_eq!(distance(&person), distance(&scroll));
+
+    let (first, last) = (person[0], person[person.len() - 2]);
+    assert!(first.abs_diff(last) <= 1, "{first} then {last}");
+    let (first, last) = (scroll[0], scroll[scroll.len() - 2]);
+    assert!(last * 20 < first, "{first} then {last}");
     rig.phone.connection.shutdown().await;
 }
 
