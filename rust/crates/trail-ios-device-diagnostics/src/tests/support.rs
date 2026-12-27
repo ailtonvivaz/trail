@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use trail_base::{Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{
+    Capabilities, CapabilityRequest, DeviceId, DeviceNamespace, EventStream, TrailError, TrailErrorCode, TrailResult,
+};
 use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoveryProvider, DeviceObservedState, DeviceTransport,
     PhysicalDeviceConnection,
@@ -169,6 +171,7 @@ pub(super) struct FakeDevice {
     shared: Arc<Mutex<Shared>>,
     pub(super) attachments: Arc<IosDeviceGenerationAttachments>,
     pub(super) activity: Arc<IosDeviceActivitySignal>,
+    pub(super) selections: Arc<IosDeviceActivitySignal>,
 }
 
 impl FakeDevice {
@@ -414,6 +417,10 @@ impl IosDeviceLogsConnection for FakeDevice {
 
     fn activity(&self) -> Arc<IosDeviceActivitySignal> {
         self.activity.clone()
+    }
+
+    fn selected_application_changes(&self) -> EventStream<()> {
+        self.selections.subscribe()
     }
 
     async fn selected_application_id(&self) -> Option<String> {

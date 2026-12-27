@@ -113,6 +113,21 @@ async fn clearing_the_selected_application_closes_the_stream_without_a_read() {
 }
 
 #[tokio::test]
+async fn an_app_selected_after_its_launch_is_followed_without_another_action() {
+    let mut nothing_selected = script(&[412]);
+    nothing_selected.selected_application_id = None;
+    let harness = Harness::new(nothing_selected, None).await;
+    assert!(eventually(|| harness.device.record(|record| record.selected_reads) > 0).await);
+    assert!(harness.stream_pids().is_empty());
+
+    harness.device.script(|script| script.selected_application_id = Some("com.example.app".to_owned()));
+    harness.device.selections.fire();
+
+    assert!(eventually(|| harness.stream_pids() == [Some(412)]).await);
+    harness.finish().await;
+}
+
+#[tokio::test]
 async fn a_failed_pid_reading_is_not_retried_within_the_cooldown() {
     let (sender, mut reads) = unbounded_channel();
     let mut failing = script(&[]);

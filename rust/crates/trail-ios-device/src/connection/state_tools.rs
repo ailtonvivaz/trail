@@ -314,6 +314,10 @@ impl IosDeviceLogsConnection for IosDeviceSessionConnection {
         self.activity.clone()
     }
 
+    fn selected_application_changes(&self) -> EventStream<()> {
+        self.session_binding.selection_changes()
+    }
+
     async fn selected_application_id(&self) -> Option<String> {
         self.session_binding.selected_application_id().await
     }

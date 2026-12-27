@@ -10,6 +10,7 @@
 //! The application is the Session's selected one; with none, nothing is streamed. Nothing polls: the
 //! companion looks the pid up again, with one process read, on
 //! - the connection's activity signal (Trail launched, activated, opened a URL or sent input),
+//! - a change of the selected application,
 //! - the end of the followed process (the termination monitor), and
 //! - the end of its own log stream.
 //!
@@ -161,7 +162,7 @@ impl IosDeviceLogCompanion {
             () = stop.cancelled() => return,
             observation = observed => observation,
         };
-        let (ring, activity) = match observation {
+        let (ring, activity, mut selections) = match observation {
             Ok(observation) => observation,
             Err(error) => {
                 IosDeviceToolsLog::LOGS.debug(
@@ -182,6 +183,12 @@ impl IosDeviceLogCompanion {
                 forward.send(());
             }
             forward.finish();
+        });
+        let forward = wake.clone();
+        let _selection_forwarder = OwnedTask::spawn(async move {
+            while selections.next().await.is_some() {
+                forward.send(());
+            }
         });
         wake.send(());
 
@@ -225,12 +232,12 @@ impl IosDeviceLogCompanion {
         }
     }
 
-    /// What the generation's borrow shows: the ring and the activity signal.
+    /// What the generation's borrow shows: the ring, the activity signal and the selection's changes.
     async fn observe(
         &self,
         access: &PassiveSessionAccess,
         device_id: &DeviceId,
-    ) -> TrailResult<(Arc<IosDeviceLogRing>, Arc<IosDeviceActivitySignal>)> {
+    ) -> TrailResult<(Arc<IosDeviceLogRing>, Arc<IosDeviceActivitySignal>, EventStream<()>)> {
         let (policy, now, device_id) = (self.policy, self.now.clone(), device_id.clone());
         IosDeviceToolCall::run_passive(
             access,
@@ -239,6 +246,7 @@ impl IosDeviceLogCompanion {
                 Ok::<_, IosDeviceCallError>((
                     IosDeviceLogRing::of(connection.as_ref(), &policy, &now),
                     connection.activity(),
+                    connection.selected_application_changes(),
                 ))
             },
         )
