@@ -71,6 +71,7 @@ public struct CanvasNoticeContent<Actions: View, Accessory: View>: View {
                     .font(.title)
                     .symbolRenderingMode(.multicolor)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             Text(title)
                 .font(.headline)

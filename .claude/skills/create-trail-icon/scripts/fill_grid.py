@@ -61,7 +61,9 @@ def fill(files):
         boxes = [box(svg) for svg in drawings]
         left, top = min(b[0] for b in boxes), min(b[1] for b in boxes)
         right, bottom = max(b[2] for b in boxes), max(b[3] for b in boxes)
-        scale = min((WIDTH - LINE) / (right - left - LINE), (HEIGHT - LINE) / (bottom - top - LINE))
+        # A flat line has no extent on one axis, so only the other one says how much it can grow.
+        extents = ((WIDTH, right - left - LINE), (HEIGHT, bottom - top - LINE))
+        scale = min(((limit - LINE) / extent for limit, extent in extents if extent > 0.01), default=1)
         drawings = [scaled(svg, scale, ((left + right) / 2, (top + bottom) / 2)) for svg in drawings]
     for file, svg in zip(files, drawings):
         pathlib.Path(file).write_text(svg)

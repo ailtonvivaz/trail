@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import TrailMirror
 @testable import TrailDesktop
 
 @Suite("Accessibility elements presentation")
@@ -83,16 +84,11 @@ struct AccessibilityElementsPresentationTests {
         #expect(DesktopIOSAccessibilityTraitTable.byBit[8]?.aliases == [])
     }
 
-    @Test("Every trait icon is an SF Symbol that exists")
-    func systemImagesExist() {
-        let images = DesktopIOSAccessibilityTraitTable.definitions.map(\.systemImage)
+    @Test("Every trait icon exists") @MainActor
+    func symbolsExist() {
+        let names = DesktopIOSAccessibilityTraitTable.definitions.map(\.systemImage)
             + [DesktopIOSAccessibilityTraitTable.unknownSystemImage]
-        for image in images {
-            #expect(
-                NSImage(systemSymbolName: image, accessibilityDescription: nil) != nil,
-                "Missing SF Symbol: \(image)"
-            )
-        }
+        #expect(names.filter { DeviceSymbol.menuImage($0) == nil } == [])
     }
 
     @Test("Search finds Apple names, spaced words and aliases")

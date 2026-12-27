@@ -11,7 +11,9 @@ import TrailIcons
 public enum DeviceSymbol {
     public static func image(_ name: String) -> Image {
         guard name.hasPrefix("trail.") else { return Image(systemName: name) }
-        return Image(name, bundle: bundle(of: name))
+        // Without a label VoiceOver reads the file name. An empty one, not `decorative`: that would drop the
+        // `accessibilityLabel` a view gives the image.
+        return Image(name, bundle: bundle(of: name), label: Text(verbatim: ""))
     }
 
     #if canImport(AppKit)

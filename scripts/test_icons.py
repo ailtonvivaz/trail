@@ -40,7 +40,8 @@ def lost_parts(svg):
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    # A Windows checkout may turn the line ends of these text files into CRLF.
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() if path.is_file() else None
 
 
 class IconTests(unittest.TestCase):
