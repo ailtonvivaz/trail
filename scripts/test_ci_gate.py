@@ -12,7 +12,7 @@ import ci_impact as ci
 def results(plan, graph):
     outputs = {"plan": json.dumps(plan)}
     jobs = {key: {"result": "success" if plan[key] == "run" else "skipped"} for key in ci.JOBS}
-    jobs["rust-hosts"] = dict(jobs["rust"])
+    jobs.update({name: dict(jobs[planned]) for name, planned in ci_gate.FOLLOWERS.items()})
     jobs["changes"] = {"result": "success", "outputs": {"graph": "true" if graph else "false"}}
     jobs["graph"] = {"result": "success" if graph else "skipped", "outputs": {}}
     jobs["graph" if graph else "changes"]["outputs"].update(outputs)

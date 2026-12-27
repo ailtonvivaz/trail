@@ -7,8 +7,8 @@ from xml.etree import ElementTree
 
 from ci_impact import FULL, JOBS
 
-# Jobs that run whenever another one is planned: the Rust crates on Linux and Windows.
-FOLLOWERS = {"rust-hosts": "rust"}
+# Jobs that run whenever another one is planned: the Rust crates on Linux and Windows, and their lint.
+FOLLOWERS = {"rust-hosts": "rust", "rust-lint": "rust"}
 
 REPOSITORY_CHECKS = {
     "CanvasCatalogParityTests.catalogsAgreeOnCanvasKeys",

@@ -1,6 +1,10 @@
 name: Rust build cache
 description: Restore the crates already compiled on this system, so that a run compiles what changed and what uses it.
 inputs:
+  kind:
+    required: false
+    description: What the build is for, when its crates are not the ones of the tests (`lint`).
+    default: ''
   save-key:
     required: false
     description: Save the build under this key instead of restoring.
@@ -17,6 +21,7 @@ runs:
       if: inputs.save-key == ''
       shell: bash
       env:
+        KIND: ${{ inputs.kind }}
         PR: ${{ github.event.pull_request.number }}
         LOCKS: ${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/rust-toolchain.toml') }}
       run: python3 scripts/ci_rust_cache.py key

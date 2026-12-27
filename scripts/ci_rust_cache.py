@@ -62,7 +62,7 @@ def main():
         toolchain = subprocess.check_output(["rustc", "--version", "--verbose"], cwd="rust")
         settings = json.dumps({name: os.getenv(name, "") for name in SETTINGS}).encode()
         identity = hashlib.sha256(toolchain + settings + os.environ["LOCKS"].encode()).hexdigest()[:16]
-        system = f"{platform.system()}-{platform.machine()}".lower()
+        system = "-".join(filter(None, (os.getenv("KIND"), platform.system(), platform.machine()))).lower()
         key, pull_request, base = keys(system, identity, os.getenv("PR"), time.time())
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"key={key}\npull-request={pull_request}\nmain={base}", file=output)

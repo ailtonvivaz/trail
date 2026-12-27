@@ -191,10 +191,6 @@ jobs:
         env:
           TRAIL_HOME: ${{ runner.temp }}/trail-r1-${{ github.run_id }}-${{ github.run_attempt }}
         run: scripts/ci-listener-smoke.sh rust/target/debug
-      - name: Lint
-        working-directory: rust
-        # --no-deps: the vendored idevice crate keeps its own warnings.
-        run: cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings
       - name: Test
         working-directory: rust
         env:
@@ -261,12 +257,7 @@ jobs:
         env:
           TRAIL_HOME: ${{ runner.temp }}/trail-r1-${{ github.run_id }}-${{ github.run_attempt }}
         run: scripts/ci-listener-smoke.sh rust/target/debug
-      - name: Lint
-        working-directory: rust
-        run: cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings
       - name: Test
-        # A lint must not hide what the tests say.
-        if: ${{ !cancelled() }}
         working-directory: rust
         env:
           TRAIL_HOME: ${{ runner.temp }}/trail-tests-${{ github.run_id }}-${{ github.run_attempt }}
@@ -280,9 +271,63 @@ jobs:
         with:
           save-key: ${{ steps.cache.outputs.key }}
 
+  # Beside the tests: it compiles its own, smaller half of every crate and neither waits for the other.
+  rust-lint:
+    name: ${{ matrix.system }} / Rust lint
+    needs: [changes, graph]
+    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').rust != 'skip' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: macOS
+            runner: xcode-27
+          - system: Linux
+            runner: ubuntu-24.04
+          - system: Windows
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 45
+    steps:
+      - name: Check files out as they are committed
+        if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+      - name: Name the Xcode and the oldest macOS of the build
+        if: runner.os == 'macOS'
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
+          echo "MACOSX_DEPLOYMENT_TARGET=26.3" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Restore the crates already checked
+        id: cache
+        uses: ./.github/actions/rust-cache
+        with:
+          kind: lint
+      - name: Lint
+        id: lint
+        working-directory: rust
+        # --no-deps: the vendored idevice crate keeps its own warnings.
+        run: cargo clippy --locked --workspace --all-targets --no-deps --keep-going -- -D warnings
+      # Also after a warning: the crates it did check need not be checked again.
+      - name: Save the checked crates
+        if: ${{ !cancelled() && steps.lint.outcome != 'skipped' && steps.cache.outputs.key != '' }}
+        uses: ./.github/actions/rust-cache
+        with:
+          save-key: ${{ steps.cache.outputs.key }}
+
   ci:
     name: CI
-    needs: [changes, graph, repository, catalogs, tools, guides, tests, rust, rust-hosts]
+    needs: [changes, graph, repository, catalogs, tools, guides, tests, rust, rust-hosts, rust-lint]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
