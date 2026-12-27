@@ -33,7 +33,8 @@ struct SettingsView: View {
                             HostActions(host: host, forgetting: $forgetting)
                         }
                     }
-                    Button("settings.mac.add", systemImage: "plus") {
+                    let addTitle: LocalizedStringResource = store.hosts.isEmpty ? "pairing.connect" : "settings.mac.add"
+                    Button(addTitle, systemImage: "plus") {
                         store.addingMac = true
                         dismiss()
                     }
