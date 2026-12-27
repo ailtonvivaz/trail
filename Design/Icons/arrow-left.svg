@@ -1,0 +1,6 @@
+<svg data-system="arrow.left" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M17 10L3.2 10"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M8.8 15.8L3 10L8.8 4.2"/>
+  </g>
+</svg>

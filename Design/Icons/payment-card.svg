@@ -1,0 +1,8 @@
+<svg data-system="creditcard" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="screen" data-level="3" data-color="blue" fill="#007aff" fill-rule="evenodd" fill-opacity=".28" d="M2.847 3.652L17.154 3.652C18.066 3.652 18.804 4.392 18.804 5.303L18.804 14.696C18.804 15.608 18.066 16.348 17.154 16.348L2.847 16.348C1.934 16.348 1.196 15.608 1.196 14.697L1.196 5.303C1.196 4.392 1.934 3.652 2.847 3.652Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M2.847 3.652L17.154 3.652C18.066 3.652 18.804 4.392 18.804 5.303L18.804 14.696C18.804 15.608 18.066 16.348 17.154 16.348L2.847 16.348C1.934 16.348 1.196 15.608 1.196 14.697L1.196 5.303C1.196 4.392 1.934 3.652 2.847 3.652Z"/>
+    <path data-role="line" data-level="2" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M1.4 7.953L18.6 7.953"/>
+    <path data-role="line" data-level="2" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M4.676 12.662L8.157 12.662"/>
+  </g>
+</svg>

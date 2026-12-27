@@ -20852,29 +20852,6 @@
         }
       }
     },
-    "inspector.group.interact" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Interact"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Interagir"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交互"
-          }
-        }
-      }
-    },
     "inspector.group.observe" : {
       "extractionState" : "manual",
       "localizations" : {

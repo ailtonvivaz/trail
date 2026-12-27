@@ -24,11 +24,11 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable, Sendable {
 
     var systemImage: String {
         switch self {
-        case .general: "gearshape"
-        case .platforms: "wrench.and.screwdriver"
-        case .agents: "sparkles"
-        case .remoteAccess: "macbook.and.iphone"
-        case .networkSharing: "network"
+        case .general: "trail.settings"
+        case .platforms: "trail.setup"
+        case .agents: "trail.agent"
+        case .remoteAccess: "trail.devices"
+        case .networkSharing: "trail.network"
         }
     }
 }

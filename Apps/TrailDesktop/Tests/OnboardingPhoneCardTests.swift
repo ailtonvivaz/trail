@@ -228,7 +228,7 @@ struct OnboardingPhoneCardTests {
     @Test("iPhone with every check passed: ready, Continue may go on")
     func iphoneReady() {
         let card = Self.ios(Self.iosAllPassed)
-        #expect(card.identity == "ready" && card.isReady && card.tone == .ready && card.symbol == "checkmark.circle.fill")
+        #expect(card.identity == "ready" && card.isReady && card.tone == .ready && card.symbol == "trail.success-fill")
         #expect(Self.key(card.detail) == "onboarding.phone.ready")
         #expect(Self.facts(card) == [
             "found:onboarding.phone.fact.trust=onboarding.phone.value.done",

@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// The device on a cable, as a card of This Mac: what it is, what Trail waits on, the checklist, and
 /// (when the person must act on the device) a button that shows how. Everything comes from the pushed
@@ -18,7 +19,7 @@ struct OnboardingPhoneCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: spacing) {
-                Image(systemName: card.symbol)
+                Image(symbol: card.symbol)
                     .foregroundStyle(tint)
                     .contentTransition(.symbolEffect(.replace))
                     .animation(.smooth, value: card.symbol)

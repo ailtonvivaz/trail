@@ -55,8 +55,10 @@ struct CanvasCatalogParityTests {
     private static let literal = try! NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)""#)
     /// Literals that are not text keys even though they look like one: SF Symbol names and verbatim data.
     private static let nonKeyArguments = try! NSRegularExpression(
-        pattern: #"(?:(?:systemImage|systemName|verbatim):|leading:\s*\.symbol\()\s*"(?:[^"\\]|\\.)*""#
+        pattern: #"(?:(?:systemImage|systemName|symbol|verbatim):|leading:\s*\.symbol\()\s*"(?:[^"\\]|\\.)*""#
     )
+    // A symbol can be selected with a conditional on the next line. Only the first argument is a name.
+    private static let imageName = try! NSRegularExpression(pattern: #"\bDeviceSymbol\.image\(\s*[^,()]*"#)
 
     @Test("A toast symbol is not a catalog key, but its title still is")
     func toastSymbolAndTitle() {
@@ -66,19 +68,33 @@ struct CanvasCatalogParityTests {
         #expect(code.contains("message.title"))
     }
 
+    @Test("A conditional symbol name can span lines without hiding nearby text keys")
+    func conditionalImageName() {
+        let source = """
+        DeviceSymbol.image(
+            silent ? "trail.sound-off" : "trail.sound",
+            variableValue: value
+        ).help("sound.help")
+        """
+        let code = Self.replace(Self.imageName, in: source, with: "")
+        #expect(!code.contains("trail.sound"))
+        #expect(code.contains("sound.help"))
+    }
+
     private static let interpolation = try! NSRegularExpression(pattern: #"\\\(.*?\)"#)
 
     /// Keys used by the sources, with each interpolation replaced by `%@`.
     ///
     /// Recognizer: any string literal shaped like a dotted key. Views, `LocalizedStringResource`s and the wording
     /// enums only ever carry keys in that shape (`Text("a.b")`, `Label("a.b", …)`, `title: "a.b"`, `case x: "a.b"`);
-    /// SF Symbol arguments (`systemImage:`, `systemName:`, `var systemImage`) and `verbatim:` arguments are removed first,
+    /// symbol arguments (`systemImage:`, `systemName:`, `symbol:`, `var systemImage`) and `verbatim:` arguments are removed first,
     /// and comment and log lines are skipped.
     private static func usedKeys(in root: URL) throws -> Set<String> {
         let enumerator = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
         var keys: Set<String> = []
         for case let url as URL in enumerator where url.pathExtension == "swift" {
-            let text = try String(contentsOf: url, encoding: .utf8)
+            let source = try String(contentsOf: url, encoding: .utf8)
+            let text = replace(imageName, in: source, with: "")
             for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 guard !trimmed.hasPrefix("//"), !trimmed.contains("privacy:"), !trimmed.contains("var systemImage") else { continue }

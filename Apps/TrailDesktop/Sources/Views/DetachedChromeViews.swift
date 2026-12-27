@@ -49,7 +49,7 @@ struct DetachedCapsuleBar: View {
                     .modifier(CapsuleWindowDrag(enabled: canvasHover?.revealedAbove.isEmpty ?? true))
                     .layoutPriority(-1)
                     if !compact {
-                        Button("window.attach", systemImage: "pip.exit", action: onReattach)
+                        Button("window.attach", symbol: "trail.attach-window", action: onReattach)
                             .labelStyle(.iconOnly)
                             .help(Text("window.attach_help"))
                     }

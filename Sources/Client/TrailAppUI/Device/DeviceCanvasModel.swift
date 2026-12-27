@@ -223,7 +223,7 @@ extension DeviceCanvasModel {
 
 extension TrailScenarioRun {
     /// How the Run ended, as a symbol.
-    var systemImage: String { verdict == "passed" ? "checkmark.circle" : verdict == "cancelled" ? "stop.circle" : "xmark.circle" }
+    var systemImage: String { verdict == "passed" ? "trail.success" : verdict == "cancelled" ? "trail.stop" : "trail.error" }
 }
 
 extension DeviceCanvasModel {

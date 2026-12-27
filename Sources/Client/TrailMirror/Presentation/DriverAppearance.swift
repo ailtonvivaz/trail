@@ -9,23 +9,21 @@ import UIKit
 public typealias MirrorPlatformColor = UIColor
 #endif
 
-/// How the mirror represents an external client: its symbol (known agent logo, `terminal` for CLI,
-/// or `sparkles` fallback), fixed semantic brand color, and arrival shape. Client only, never on the wire.
+/// The mirror gives each external client a symbol, a semantic color and an arrival shape.
 public struct DriverAppearance: Equatable {
     /// `PresenceShape(kind:)`.
     public let shape: Int
     public let color: MirrorPlatformColor
-    /// Custom `trail.agent.*` symbol name in `TrailMirror`'s catalog or a system SF Symbol name.
+    /// The name DeviceSymbol draws for this client.
     public let symbolName: String
 
-    public init(shape: Int, color: MirrorPlatformColor, symbolName: String = "sparkles") {
+    public init(shape: Int, color: MirrorPlatformColor, symbolName: String = "trail.agent") {
         self.shape = shape
         self.color = color
         self.symbolName = symbolName
     }
 
-    /// Fixed brand logo and semantic system color for known coding agents, with `terminal` (CLI) /
-    /// `sparkles` (unknown) and `.systemPurple` as the generic agent fallback.
+    /// Known agents keep their marks. The command line and other agents use Trail's own symbols.
     public static func brand(for author: TrailClientAuthor) -> (symbolName: String, color: MirrorPlatformColor) {
         let lowerName = author.name?.lowercased() ?? ""
         let lowerID = author.instanceID.lowercased()
@@ -40,11 +38,11 @@ public struct DriverAppearance: Equatable {
         }
         switch author.kind {
         case .cli:
-            return ("terminal", .systemPurple)
+            return ("trail.command-line", .systemPurple)
         case .desktop, .remote:
-            return ("macwindow", .systemCyan)
+            return ("trail.window", .systemCyan)
         case .mcp, .test, .unknown, .daemon:
-            return ("sparkles", .systemPurple)
+            return ("trail.agent", .systemPurple)
         }
     }
 }

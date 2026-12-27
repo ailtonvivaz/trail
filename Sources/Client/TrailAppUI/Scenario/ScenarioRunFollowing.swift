@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 extension TrailScenarioRun {
     /// The step it is on, counted from one.
@@ -95,10 +96,10 @@ public struct ScenarioStepMark: View {
         case "running":
             ProgressView().controlSize(.small)
         case "passed":
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Image(symbol: "trail.success-fill").foregroundStyle(.green)
                 .accessibilityLabel(Text("scenario.step.passed"))
         case "failed":
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+            Image(symbol: "trail.error-fill").foregroundStyle(.red)
                 .accessibilityLabel(Text("scenario.step.failed"))
         case "skipped":
             Image(systemName: "minus.circle").foregroundStyle(.secondary)

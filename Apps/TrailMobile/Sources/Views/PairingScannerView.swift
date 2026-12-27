@@ -4,6 +4,7 @@ import TrailClient
 import TrailLogging
 import UIKit
 import VisionKit
+import TrailMirror
 
 private let pairingLog = TrailLogger(.app, "pairing")
 
@@ -87,7 +88,7 @@ struct PairingScannerView: View {
                 }
                 .allowsHitTesting(false)
                 if succeeded {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(symbol: "trail.success-fill")
                         .font(.system(size: 72))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, .green)
@@ -98,7 +99,7 @@ struct PairingScannerView: View {
                         .accessibilityHidden(true)
                 }
             } else {
-                ContentUnavailableView("pairing.scanner.unavailable \(ThisDevice.model)", systemImage: "camera")
+                ContentUnavailableView("pairing.scanner.unavailable \(ThisDevice.model)", symbol: "trail.camera")
             }
         }
         .animation(.smooth, value: succeeded)

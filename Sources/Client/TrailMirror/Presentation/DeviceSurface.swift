@@ -62,14 +62,14 @@ public enum DeviceSurface: Equatable, Sendable {
 
     public var systemImage: String? {
         switch self {
-        case .off: "power"
-        case .hostUnreachable: "wifi.exclamationmark"
-        case .unavailable, .workspaceFailed, .mirrorLost, .usageFailed: "exclamationmark.triangle.fill"
+        case .off: "trail.power"
+        case .hostUnreachable: "trail.wifi-off"
+        case .unavailable, .workspaceFailed, .mirrorLost, .usageFailed: "trail.warning-fill"
         case let .physicalUnavailable(guidance): guidance.systemImage
-        case let .connectedFree(route): route == .network ? "wifi" : "cable.connector"
-        case .mirrorTaken: "rectangle.on.rectangle"
-        case .cameraPermissionRequired: "camera.fill"
-        case .inputUnavailable: "hand.raised.slash"
+        case let .connectedFree(route): route == .network ? "trail.wifi" : "trail.usb"
+        case .mirrorTaken: "trail.in-background"
+        case .cameraPermissionRequired: "trail.camera"
+        case .inputUnavailable: "trail.stop-using"
         default: nil
         }
     }

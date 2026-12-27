@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="solid" data-level="1" data-color="red" fill="#ff3b30" stroke="#ff3b30" stroke-width="1.55" stroke-linejoin="round" fill-rule="evenodd" d="M18.1 10C18.1 14.474 14.474 18.1 10 18.1C5.526 18.1 1.9 14.474 1.9 10C1.9 5.526 5.526 1.9 10 1.9C14.474 1.9 18.1 5.526 18.1 10Z"/>
+    <path data-role="cut" fill="#fff" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M7.1 7.1L12.9 12.9Z"/>
+    <path data-role="cut" fill="#fff" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M12.9 7.1L7.1 12.9Z"/>
+  </g>
+</svg>

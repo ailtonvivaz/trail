@@ -384,7 +384,7 @@ public struct HardwareButtonControl<Cap: View>: View {
         let shown = near || isPressed
         let tuck = shown ? 0 : -Self.iconTuck
         let highlighted = iconHovered
-        return Image(systemName: button.systemImage)
+        return Image(symbol: button.systemImage)
             .font(.body)
             .foregroundStyle(highlighted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             // Upright on screen whatever way the device is held: the glyph is a label, not part

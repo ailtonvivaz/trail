@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// Where a section that applies on request is: waiting for Apply, in flight, done, or failed.
 /// Shared by the sections that never apply on pick (Language & Region, Toolsets).
@@ -41,10 +42,10 @@ struct PendingChangeSectionHeader: View {
                 Text(step)
             }
         case .applied:
-            Label("info.regional.applied", systemImage: "checkmark.circle.fill")
+            Label("info.regional.applied", symbol: "trail.success-fill")
                 .foregroundStyle(.green)
         case .failed:
-            Label("info.regional.failed", systemImage: "exclamationmark.triangle.fill")
+            Label("info.regional.failed", symbol: "trail.warning-fill")
                 .foregroundStyle(.orange)
             Button("info.regional.retry", action: apply)
                 .foregroundStyle(.tint)

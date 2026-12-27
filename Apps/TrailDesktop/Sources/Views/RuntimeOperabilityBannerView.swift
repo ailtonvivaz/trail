@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 struct RuntimeOperabilityBannerView: View {
     let controller: DesktopRuntimeOperabilityController
@@ -10,7 +11,7 @@ struct RuntimeOperabilityBannerView: View {
                 Text("runtime.banner.title")
                     .font(.headline)
             } icon: {
-                Image(systemName: "exclamationmark.triangle")
+                Image(symbol: "trail.warning")
                     .foregroundStyle(.orange)
             }
 

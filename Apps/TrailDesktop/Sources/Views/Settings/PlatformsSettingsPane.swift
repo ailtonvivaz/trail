@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailMirror
 
 /// Settings › Platforms: clean per-platform readiness from `HostReadinessReport` (`trail doctor`),
 /// global iOS Simulator slim-boot default (`DaemonSimulatorProfileStore`) and actionable advisories.
@@ -54,7 +55,7 @@ struct PlatformsSettingsPane: View {
                         if isProbing {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "exclamationmark.triangle.fill")
+                            Image(symbol: "trail.warning-fill")
                                 .foregroundStyle(.orange)
                         }
                     } trailing: {
@@ -89,7 +90,7 @@ struct PlatformsSettingsPane: View {
         return HStack(alignment: .center, spacing: 10) {
             Group {
                 if substitutedVersion != nil {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Image(symbol: "trail.success-fill").foregroundStyle(.green)
                 } else {
                     statusIcon(for: probe)
                 }
@@ -178,7 +179,7 @@ struct PlatformsSettingsPane: View {
 
             if let skew = probe.toolchain?.payloadSkew {
                 SettingsCommandRow(
-                    icon: "exclamationmark.triangle.fill",
+                    icon: "trail.warning-fill",
                     iconColor: .orange,
                     title: "settings.platforms.ios.payload_skew_title",
                     detail: "settings.platforms.ios.payload_skew_detail \(skew.installedVersion) \(probe.toolchain?.version ?? "")",
@@ -195,7 +196,7 @@ struct PlatformsSettingsPane: View {
                     verbatimTitle: deviceDisplayName(for: advisory),
                     subtitle: "settings.platforms.android.frame_advisory_subtitle"
                 ) {
-                    Image(systemName: "info.circle")
+                    Image(symbol: "trail.info")
                         .foregroundStyle(.secondary)
                 } trailing: {
                     if isRepairing {
@@ -217,11 +218,11 @@ struct PlatformsSettingsPane: View {
                             verbatimTitle: deviceDisplayName(for: advisory),
                             subtitle: nil
                         ) {
-                            Image(systemName: "iphone")
+                            Image(symbol: "trail.android-phone")
                                 .foregroundStyle(.secondary)
                         } trailing: {
                             if isRepaired {
-                                Image(systemName: "checkmark.circle.fill")
+                                Image(symbol: "trail.success-fill")
                                     .foregroundStyle(.green)
                                     .accessibilityLabel(Text("settings.platforms.android.repaired"))
                             } else if isRepairing {
@@ -238,7 +239,7 @@ struct PlatformsSettingsPane: View {
                         title: "settings.platforms.android.frame_advisory_count \(repairableAdvisories.count)",
                         subtitle: "settings.platforms.android.frame_advisory_subtitle"
                     ) {
-                        Image(systemName: "info.circle")
+                        Image(symbol: "trail.info")
                             .foregroundStyle(.secondary)
                     } trailing: {
                         if anyRepairing {
@@ -257,7 +258,7 @@ struct PlatformsSettingsPane: View {
                     verbatimTitle: deviceDisplayName(for: advisory),
                     subtitle: "settings.platforms.android.frame_unavailable_subtitle"
                 ) {
-                    Image(systemName: "info.circle")
+                    Image(symbol: "trail.info")
                         .foregroundStyle(.secondary)
                 } trailing: {
                     EmptyView()
@@ -288,7 +289,7 @@ struct PlatformsSettingsPane: View {
                     title: reason.localizedGuidance,
                     subtitle: nil
                 ) {
-                    Image(systemName: "info.circle")
+                    Image(symbol: "trail.info")
                         .foregroundStyle(.secondary)
                 } trailing: {
                     EmptyView()
@@ -302,7 +303,7 @@ struct PlatformsSettingsPane: View {
                         ? "settings.platforms.ios.no_devices_subtitle"
                         : "settings.platforms.android.no_devices_subtitle"
                 ) {
-                    Image(systemName: "info.circle")
+                    Image(symbol: "trail.info")
                         .foregroundStyle(.secondary)
                 } trailing: {
                     EmptyView()
@@ -310,7 +311,7 @@ struct PlatformsSettingsPane: View {
             } else if probe.status == .blocked || probe.status == .unavailable,
                       let localized = probe.localizedDiagnostic {
                 SettingsRow(title: localized, subtitle: nil) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(symbol: "trail.warning-fill")
                         .foregroundStyle(.orange)
                 } trailing: {
                     EmptyView()
@@ -321,7 +322,7 @@ struct PlatformsSettingsPane: View {
                 SettingsRow(
                     verbatimTitle: message
                 ) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(symbol: "trail.warning-fill")
                         .foregroundStyle(.orange)
                 } trailing: {
                     EmptyView()
@@ -356,14 +357,14 @@ struct PlatformsSettingsPane: View {
         switch probe.status {
         case .ready:
             if probe.toolchain?.payloadSkew != nil {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(symbol: "trail.warning-fill").foregroundStyle(.orange)
             } else {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(symbol: "trail.success-fill").foregroundStyle(.green)
             }
         case .blocked:
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Image(symbol: "trail.warning-fill").foregroundStyle(.orange)
         case .unavailable:
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+            Image(symbol: "trail.error-fill").foregroundStyle(.red)
         case .notConfigured:
             Image(systemName: "minus.circle").foregroundStyle(.secondary)
         }

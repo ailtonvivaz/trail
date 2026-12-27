@@ -1,0 +1,8 @@
+<svg data-system="exclamationmark.circle" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="screen" data-level="3" data-color="orange" fill="#ff9500" fill-rule="evenodd" fill-opacity=".28" d="M18.4 10C18.4 14.64 14.64 18.4 10 18.4C5.36 18.4 1.6 14.64 1.6 10C1.6 5.36 5.36 1.6 10 1.6C14.64 1.6 18.4 5.36 18.4 10Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M18.4 10C18.4 14.64 14.64 18.4 10 18.4C5.36 18.4 1.6 14.64 1.6 10C1.6 5.36 5.36 1.6 10 1.6C14.64 1.6 18.4 5.36 18.4 10Z"/>
+    <path data-role="line" data-level="2" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M10 6.474L10 10.83"/>
+    <path data-role="solid" data-level="2" data-color="label" fill="#1d1d1f" fill-rule="evenodd" d="M11.089 14.044C11.089 14.646 10.601 15.133 10 15.133C9.399 15.133 8.911 14.646 8.911 14.044C8.911 13.443 9.399 12.956 10 12.956C10.601 12.956 11.089 13.443 11.089 14.044Z"/>
+  </g>
+</svg>

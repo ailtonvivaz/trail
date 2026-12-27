@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 struct AndroidWifiPairingSheet: View {
     @Bindable var controller: DevicePairingController
@@ -75,7 +76,7 @@ struct AndroidWifiPairingSheet: View {
                     Text("pairing.connected_generic")
                 }
             } icon: {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(symbol: "trail.success-fill").foregroundStyle(.green)
             }
         case let .failed(guidance):
             Text(guidance.message)

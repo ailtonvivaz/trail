@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import TrailClient
 import UniformTypeIdentifiers
+import TrailMirror
 
 /// Simulate > Microphone: what the selected app hears when it records. On a simulator every
 /// source, the Mac's microphone included, plays through Trail Microphone.
@@ -70,7 +71,7 @@ struct MicrophoneInspectorView: View {
     private var content: some View {
         if applicationID == nil {
             ContentUnavailableView {
-                Label { Text("microphone.requires_application") } icon: { Image(systemName: "app.dashed") }
+                Label { Text("microphone.requires_application") } icon: { Image(symbol: "trail.no-app") }
             } description: {
                 Text("microphone.requires_application_description")
             } actions: {
@@ -83,14 +84,14 @@ struct MicrophoneInspectorView: View {
             switch controller.presentationState {
             case .inactive, .loading:
                 ContentUnavailableView {
-                    Label { Text("microphone.loading") } icon: { Image(systemName: "microphone") }
+                    Label { Text("microphone.loading") } icon: { Image(symbol: "trail.microphone") }
                 } actions: {
                     ProgressView().controlSize(.small)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case let .failed(error):
                 ContentUnavailableView {
-                    Label { Text("microphone.failed") } icon: { Image(systemName: "exclamationmark.triangle") }
+                    Label { Text("microphone.failed") } icon: { Image(symbol: "trail.warning") }
                 } description: {
                     Text(error.localizationKey)
                 }
@@ -139,7 +140,7 @@ struct MicrophoneInspectorView: View {
                 Group {
                     Picker(selection: draft.source) {
                         ForEach(DesktopMicrophoneSource.picked, id: \.self) { source in
-                            Label { Text(source.title) } icon: { Image(systemName: source.systemImage) }
+                            Label { Text(source.title) } icon: { Image(symbol: source.systemImage) }
                                 .tag(source)
                                 .selectionDisabled(!controller.offeredSources.contains(source))
                         }
@@ -245,7 +246,7 @@ struct MicrophoneInspectorView: View {
                 Button {
                     if preview.isPlaying { preview.stop() } else { preview.play(controller.draft) }
                 } label: {
-                    Image(systemName: preview.isPlaying ? "stop.fill" : "play.fill").frame(width: 16)
+                    Image(symbol: preview.isPlaying ? "trail.stop" : "trail.play").frame(width: 16)
                 }
                 .buttonStyle(.borderless)
                 .disabled(!MicrophonePreview.canPlay(controller.draft))
@@ -263,7 +264,7 @@ struct MicrophoneInspectorView: View {
                         .foregroundStyle(.secondary)
                 }
                 Toggle(isOn: $playAlong) {
-                    Image(systemName: playAlong ? "speaker.wave.2.fill" : "speaker.slash").frame(width: 18)
+                    Image(symbol: playAlong ? "trail.sound" : "trail.sound-off").frame(width: 18)
                 }
                 .toggleStyle(.button)
                 .buttonStyle(.borderless)
@@ -299,7 +300,7 @@ struct MicrophoneInspectorView: View {
         if let other = controller.followsOtherApplication {
             Text("microphone.footer.other_application \(other)")
         } else if controller.inputDisconnected {
-            Label { Text("microphone.input.lost") } icon: { Image(systemName: "exclamationmark.triangle") }
+            Label { Text("microphone.input.lost") } icon: { Image(symbol: "trail.warning") }
         } else if controller.needsRestart {
             Text("microphone.footer.restart_required")
         } else if !controller.isSimulating, controller.isInstallingDriver {
@@ -334,7 +335,7 @@ struct MicrophoneInspectorView: View {
                 Image(systemName: "pencil")
             }
         } else if controller.isRecording {
-            Label { Text("microphone.status.listening") } icon: { Image(systemName: "waveform") }
+            Label { Text("microphone.status.listening") } icon: { Image(symbol: "trail.audio") }
                 .symbolEffect(.variableColor.iterative, isActive: true)
                 .foregroundStyle(.tint)
         } else if controller.activeSource == .silence {
@@ -414,10 +415,10 @@ extension DesktopMicrophoneSource {
 
     var systemImage: String {
         switch self {
-        case .speech: "text.bubble"
-        case .file: "waveform"
-        case .silence: "microphone.slash"
-        case .host: "microphone"
+        case .speech: "trail.spoken-text"
+        case .file: "trail.audio"
+        case .silence: "trail.microphone-off"
+        case .host: "trail.microphone"
         }
     }
 
@@ -452,7 +453,7 @@ private struct MicrophonePresetRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: source.systemImage).foregroundStyle(.secondary)
+            Image(symbol: source.systemImage).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: preset.name)
                     .lineLimit(1)

@@ -255,7 +255,7 @@ public final class DevicePresenceController {
             playBlockedInputHaptic()
             touchWarningCount += 1
             touchToast = CanvasToast(
-                id: "voiceover-touch", leading: .symbol("hand.raised"),
+                id: "voiceover-touch", leading: .symbol("trail.stop-using"),
                 title: "error.ios_simulator_voiceover_touch_unsupported",
                 closable: false, dismiss: { [weak self] in self?.touchToast = nil }
             )

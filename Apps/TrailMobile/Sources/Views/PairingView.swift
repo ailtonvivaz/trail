@@ -1,6 +1,7 @@
 import SwiftUI
 import TrailClient
 import UIKit
+import TrailMirror
 
 /// Pairing with a Mac, always a sheet over the device list (one flow for the
 /// first Mac and any other); closed with no Mac paired, the empty list behind offers it again.
@@ -220,7 +221,7 @@ private struct LocalNetworkOff: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("local_network.denied.title", systemImage: "wifi.slash")
+            Label("local_network.denied.title", symbol: "trail.wifi-off")
         } description: {
             Text("local_network.denied.message")
                 .frame(maxWidth: 320)
@@ -245,7 +246,7 @@ private struct PairingWelcome: View {
         ScrollView {
             VStack(spacing: 28) {
                 VStack(spacing: 12) {
-                    Image(systemName: "desktopcomputer")
+                    Image(symbol: "trail.computer")
                         .font(.system(size: 64))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(.tint)
@@ -267,7 +268,7 @@ private struct PairingWelcome: View {
                     Text("pairing.other_ways")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Button("pairing.scanCode", systemImage: "qrcode.viewfinder", action: scan)
+                    Button("pairing.scanCode", symbol: "trail.scan-code", action: scan)
                     Button("pairing.paste", systemImage: "doc.on.clipboard") { store.pasteLink() }
                 }
                 .buttonStyle(.borderless)
@@ -354,7 +355,7 @@ private struct NearbyMacs: View {
                             store.pairNearby(mac)
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: "desktopcomputer")
+                                Image(symbol: "trail.computer")
                                     .font(.title2)
                                     .foregroundStyle(mac.nearbyAvailable ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                                     .frame(width: 32)
@@ -375,7 +376,7 @@ private struct NearbyMacs: View {
                     ForEach(Array(paired.enumerated()), id: \.element.id) { index, mac in
                         if index > 0 || !macs.isEmpty { Divider().padding(.leading, 60) }
                         HStack(spacing: 12) {
-                            Image(systemName: "desktopcomputer")
+                            Image(symbol: "trail.computer")
                                 .font(.title2)
                                 .foregroundStyle(.secondary)
                                 .frame(width: 32)
@@ -660,17 +661,17 @@ struct PairingLinkHeader: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+            Image(symbol: UIDevice.current.userInterfaceIdiom == .pad ? "trail.tablet" : "trail.iphone")
                 .foregroundStyle(.tint)
             line
-            Image(systemName: symbol)
+            Image(symbol: symbol)
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(tint)
                 .symbolEffect(.variableColor.iterative, isActive: state == .waiting && !reduceMotion)
                 .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 .frame(width: 36)
             line
-            Image(systemName: "desktopcomputer")
+            Image(symbol: "trail.computer")
                 .foregroundStyle(.tint)
         }
         .font(.system(size: 52))
@@ -687,11 +688,11 @@ struct PairingLinkHeader: View {
 
     private var symbol: String {
         switch state {
-        case .asking: "link"
+        case .asking: "trail.deep-links"
         case .waiting: "ellipsis"
-        case .comparing: "checkmark.shield"
-        case .connected: "checkmark.circle.fill"
-        case .failed: "exclamationmark.triangle.fill"
+        case .comparing: "trail.permissions"
+        case .connected: "trail.success-fill"
+        case .failed: "trail.warning-fill"
         }
     }
 
@@ -775,7 +776,7 @@ struct LocalNetworkNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "wifi.slash")
+                Image(symbol: "trail.wifi-off")
                     .font(.title2)
                     .foregroundStyle(.orange)
                     .frame(width: 32)
@@ -789,7 +790,7 @@ struct LocalNetworkNotice: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Button("local_network.open_settings", systemImage: "gear") { store.openAppSettings() }
+            Button("local_network.open_settings", symbol: "trail.settings") { store.openAppSettings() }
                 .buttonStyle(.glassProminent)
                 .controlSize(.regular)
                 .padding(.leading, 44)

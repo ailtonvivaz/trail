@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailMirror
 
 struct PermissionsInspectorView: View {
     @Bindable var controller: PermissionsController
@@ -51,7 +52,7 @@ struct PermissionsInspectorView: View {
                         Label {
                             Text(reconciliationError.localizationKey)
                         } icon: {
-                            Image(systemName: "exclamationmark.triangle")
+                            Image(symbol: "trail.warning")
                         }
                         .foregroundStyle(.orange)
                     }
@@ -70,7 +71,7 @@ struct PermissionsInspectorView: View {
                     if controller.isRefreshing || controller.isMutating || biometricsController.isMutating {
                         ProgressView().controlSize(.mini)
                     } else if controller.lastReceipt != nil {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(symbol: "trail.success-fill")
                             .foregroundStyle(.green)
                             .accessibilityLabel(Text("permissions.change_confirmed"))
                     }
@@ -99,11 +100,11 @@ struct PermissionsInspectorView: View {
             switch controller.presentationState {
             case .inactive:
                 ContentUnavailableView {
-                    Label("permissions.inactive", systemImage: "hand.raised")
+                    Label("permissions.inactive", symbol: "trail.permissions")
                 }
             case .requiresApplication:
                 ContentUnavailableView {
-                    Label("permissions.requires_application", systemImage: "app.dashed")
+                    Label("permissions.requires_application", symbol: "trail.no-app")
                 } description: {
                     Text("permissions.requires_application_description")
                 } actions: {
@@ -113,7 +114,7 @@ struct PermissionsInspectorView: View {
                 }
             case .loading:
                 ContentUnavailableView {
-                    Label("permissions.loading", systemImage: "hand.raised")
+                    Label("permissions.loading", symbol: "trail.permissions")
                 } actions: {
                     ProgressView()
                         .controlSize(.small)
@@ -126,13 +127,13 @@ struct PermissionsInspectorView: View {
                 }
             case .empty:
                 ContentUnavailableView {
-                    Label("permissions.empty", systemImage: "hand.raised")
+                    Label("permissions.empty", symbol: "trail.permissions")
                 } description: {
                     Text("permissions.empty_description")
                 }
             case let .failed(error):
                 ContentUnavailableView {
-                    Label("permissions.failed", systemImage: "exclamationmark.triangle")
+                    Label("permissions.failed", symbol: "trail.warning")
                 } description: {
                     Text(error.localizationKey)
                 }
@@ -151,7 +152,7 @@ struct PermissionsInspectorView: View {
                     }
                 } else {
                     ContentUnavailableView {
-                        Label("permissions.loading", systemImage: "hand.raised")
+                        Label("permissions.loading", symbol: "trail.permissions")
                     } actions: {
                         ProgressView()
                             .controlSize(.small)
@@ -173,7 +174,7 @@ struct PermissionsInspectorView: View {
             Label {
                 Text(sensor.title(on: platform))
             } icon: {
-                Image(systemName: sensor.systemImage)
+                Image(symbol: sensor.systemImage)
             }
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
@@ -192,11 +193,11 @@ struct PermissionsInspectorView: View {
         switch biometricsController.presentationState {
         case .inactive:
             ContentUnavailableView {
-                Label("biometrics.inactive", systemImage: sensor.systemImage)
+                Label("biometrics.inactive", symbol: sensor.systemImage)
             }
         case .loading:
             ContentUnavailableView {
-                Label("biometrics.loading", systemImage: sensor.systemImage)
+                Label("biometrics.loading", symbol: sensor.systemImage)
             } actions: {
                 ProgressView()
                     .controlSize(.small)
@@ -214,7 +215,7 @@ struct PermissionsInspectorView: View {
             }
         case let .failed(error):
             ContentUnavailableView {
-                Label("biometrics.failed", systemImage: "exclamationmark.triangle")
+                Label("biometrics.failed", symbol: "trail.warning")
             } description: {
                 Text(error.localizationKey)
             }
@@ -240,7 +241,7 @@ struct PermissionsInspectorView: View {
                             .textSelection(.enabled)
                     }
                 } icon: {
-                    Image(systemName: "exclamationmark.triangle")
+                    Image(symbol: "trail.warning")
                 }
             }
         }
@@ -337,7 +338,7 @@ struct PermissionsInspectorView: View {
         Label {
             Text(resource)
         } icon: {
-            Image(systemName: "info.circle")
+            Image(symbol: "trail.info")
         }
         .foregroundStyle(.secondary)
     }
@@ -393,7 +394,7 @@ private struct PermissionRowView: View {
             Label {
                 Text(row.kind.title)
             } icon: {
-                Image(systemName: row.kind.symbolName)
+                Image(symbol: row.kind.symbolName)
             }
         }
         .help(Text(verbatim: row.nativeIdentifiers.joined(separator: "\n")))

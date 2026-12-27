@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// The inspector column for a device: its groups in the column's toolbar (a segmented picker that
 /// stays when the inspector is closed; the shown group closes it, any other opens it) and its tools as a tab
@@ -47,7 +48,7 @@ struct DeviceInspectorColumn: View {
                     ToolbarItem(placement: .principal) {
                         Picker(selection: groupSelection) {
                             ForEach(InspectorGroup.allCases) { group in
-                                Image(systemName: group.systemImage)
+                                Image(symbol: group.systemImage)
                                     .accessibilityLabel(Text(group.localizedTitle))
                                     .help(Text(group.localizedTitle))
                                     .tag(Optional(group))

@@ -13,7 +13,7 @@ product logic lives in the daemon (`rust/crates`), what the apps share in the pa
   Apps/TrailMobile/Scripts/generate-project.sh
   ```
 
-  The scripts also write the local signing file and `Generated/*.xcconfig` (the version from `/VERSION` for both
+  The scripts build the Rust icon generator for the SwiftPM plugin and write the local signing file and `Generated/*.xcconfig` (the version from `/VERSION` for both
   apps, and the Desktop's per-checkout Debug bundle id). Rerun after changing `project.yml`, adding or removing files, or pulling changes
   that do.
 - Release builds carry no debug or sample content: scenarios, sample data, mock screens and debug launch arguments
@@ -33,6 +33,12 @@ product logic lives in the daemon (`rust/crates`), what the apps share in the pa
   component.
 - No new visual styles. No hardcoded colors, spacing or radii; use the semantic system colors and the values the
   components already use. No colored side borders as state accents.
+- **Icons**: only common ideas (back, search, add, trash, share), marked `data-system` in `Design/Icons`, are the system's own
+  symbols. Everything else (a device, its connection, its buttons, who uses it, its controls, sound and windows, an
+  inspector area, a scenario, a sign such as success, error, power or stop) uses the icons in `Design/Icons`, the same
+  in every client. If one is missing, draw it there (`create-trail-icon` skill) instead of borrowing the closest system
+  symbol. In code: `Image(symbol: "trail.usb")`, `Label(…, symbol:)`, `Button(…, symbol:)`; `systemImage:` only draws the system's.
+  SF Symbols are licensed only for apps on Apple platforms: never use one on the web, Windows or Android.
 - **A switch whose change waits on the daemon is pending until it lands**: `PendingToggle` (or `PendingSwitch` in a
   `SettingsRow`), moved to the person's value at once with the spinner, and disabled until the change finishes. A
   plain `Toggle` is only for a value the app keeps itself.

@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// What a screen hidden from captures (Android `FLAG_SECURE`) shows, written on the mirror's
 /// black screen itself: nothing shows behind it, so glass would only add a layer. It lives inside
@@ -75,7 +76,7 @@ struct ProtectedScreenContent: View {
             locked(credential, compact: compact)
         case let .biometricPrompt(needsApplication):
             notice(
-                systemImage: "touchid",
+                systemImage: "trail.fingerprint",
                 title: "protected.biometric.title",
                 detail: needsApplication ? "protected.biometric.select_app" : "protected.biometric.hidden",
                 compact: compact
@@ -84,7 +85,7 @@ struct ProtectedScreenContent: View {
             }
         case let .application(appName):
             notice(
-                systemImage: "eye.slash",
+                systemImage: "trail.protected-screen",
                 title: "protected.app.title",
                 detail: appName.map { name -> LocalizedStringResource in "protected.app.detail \(name)" }
                     ?? "protected.app.detail_unknown",
@@ -115,7 +116,7 @@ struct ProtectedScreenContent: View {
         switch lock {
         case .pin, .password:
             notice(
-                systemImage: "lock.shield",
+                systemImage: "trail.secure-field",
                 title: lock == .pin ? "protected.confirm.title_pin" : "protected.confirm.title_password",
                 detail: lock == .pin ? "protected.confirm.pin_detail" : "protected.confirm.password_detail",
                 compact: compact
@@ -124,7 +125,7 @@ struct ProtectedScreenContent: View {
             }
         case .pattern:
             notice(
-                systemImage: "lock.shield",
+                systemImage: "trail.secure-field",
                 title: "protected.confirm.title_pattern",
                 detail: "protected.confirm.pattern_detail",
                 compact: compact
@@ -133,7 +134,7 @@ struct ProtectedScreenContent: View {
             }
         case nil:
             notice(
-                systemImage: "lock.shield",
+                systemImage: "trail.secure-field",
                 title: "protected.confirm.title_unknown",
                 detail: "protected.confirm.unknown_detail",
                 compact: compact
@@ -194,7 +195,7 @@ struct ProtectedScreenContent: View {
         switch lock {
         case .pin, .password:
             notice(
-                systemImage: "lock.fill",
+                systemImage: "trail.device-locked",
                 title: "protected.locked.title",
                 detail: lock == .pin ? "protected.locked.pin_detail" : "protected.locked.password_detail",
                 compact: compact
@@ -204,7 +205,7 @@ struct ProtectedScreenContent: View {
             }
         case .pattern:
             notice(
-                systemImage: "lock.fill",
+                systemImage: "trail.device-locked",
                 title: "protected.locked.title",
                 detail: "protected.locked.pattern_detail",
                 compact: compact
@@ -214,7 +215,7 @@ struct ProtectedScreenContent: View {
         case nil:
             // Which credential is unknown: a field could take a pattern's place, so only say it.
             notice(
-                systemImage: "lock.fill",
+                systemImage: "trail.device-locked",
                 title: "protected.locked.title",
                 detail: "protected.locked.unknown_detail",
                 compact: compact
@@ -234,7 +235,7 @@ struct ProtectedScreenContent: View {
         VStack(spacing: compact ? 6 : 10) {
             Group {
                 if let systemImage {
-                    Image(systemName: systemImage)
+                    Image(symbol: systemImage)
                         .font(.system(size: compact ? 24 : 34))
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)

@@ -135,10 +135,10 @@ struct MirrorView: View {
                 DetachDeviceButton(device: device)
             }
             Menu("input.more", systemImage: "ellipsis") {
-                Button("input.shake", systemImage: "iphone.radiowaves.left.and.right") { workspace.shake() }
+                Button("input.shake", symbol: "trail.shake") { workspace.shake() }
                     .disabled(!workspace.controls.acceptsInput)
                 Divider()
-                Button("mirror.full_screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+                Button("mirror.full_screen", symbol: "trail.full-screen") {
                     enterFullScreen()
                 }
                 .disabled(!fullScreenEligibility.available)

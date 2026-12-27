@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// Settings › Network: physical devices on the same Wi-Fi open the domains here through this Mac's network and
 /// VPN. Off by default.
@@ -51,7 +52,7 @@ struct NetworkSharingSettingsView: View {
             // No switch until there is something to share: the row says what to add, with the field ready.
             if status.domains.isEmpty {
                 SettingsRow(title: "network_sharing.enabled", subtitle: "network_sharing.needs_domain") {
-                    Image(systemName: "network").foregroundStyle(.secondary)
+                    Image(symbol: "trail.network").foregroundStyle(.secondary)
                 } trailing: {
                     EmptyView()
                 }
@@ -72,7 +73,7 @@ struct NetworkSharingSettingsView: View {
                     SettingsRow(
                         title: "network_sharing.address_changed.title", subtitle: "network_sharing.address_changed.help"
                     ) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Image(symbol: "trail.warning-fill").foregroundStyle(.orange)
                     } trailing: {
                         EmptyView()
                     }
@@ -87,10 +88,10 @@ struct NetworkSharingSettingsView: View {
     private func statusRow(_ status: TrailNetworkSharingStatus) -> some View {
         switch status.issue {
         case .noLocalNetwork:
-            Label("network_sharing.no_local_network", systemImage: "exclamationmark.triangle.fill")
+            Label("network_sharing.no_local_network", symbol: "trail.warning-fill")
                 .foregroundStyle(.orange)
         case .portUnavailable:
-            Label("network_sharing.port_unavailable \(String(status.port))", systemImage: "exclamationmark.triangle.fill")
+            Label("network_sharing.port_unavailable \(String(status.port))", symbol: "trail.warning-fill")
                 .foregroundStyle(.orange)
         case nil:
             let inUse = status.devices.count { $0.inUse }
@@ -146,7 +147,7 @@ struct NetworkSharingSettingsView: View {
         Section {
             if status.devices.isEmpty {
                 SettingsRow(title: "network_sharing.no_devices.title", subtitle: "network_sharing.no_devices.help") {
-                    Image(systemName: "iphone.and.arrow.forward").foregroundStyle(.secondary)
+                    Image(symbol: "trail.connect-phone").foregroundStyle(.secondary)
                 } trailing: {
                     Button("network_sharing.add_device") { showsAddDevice = true }.disabled(!status.listening)
                 }
@@ -172,7 +173,7 @@ struct NetworkSharingSettingsView: View {
     private func deviceRow(_ device: TrailNetworkSharingDevice) -> some View {
         let detail = [device.ipAddress, String(localized: device.useText)].compactMap(\.self).joined(separator: " · ")
         return SettingsRow(verbatimTitle: device.displayName, verbatimSubtitle: detail) {
-            Image(systemName: device.systemImage).foregroundStyle(.secondary)
+            Image(symbol: device.systemImage).foregroundStyle(.secondary)
         } trailing: {
             Menu {
                 Button("network_sharing.remove", role: .destructive) {
@@ -216,9 +217,9 @@ extension TrailNetworkSharingDevice {
 
     var systemImage: String {
         switch kind {
-        case .iphone: "iphone"
-        case .ipad: "ipad"
-        case .android, .other: "smartphone"
+        case .iphone: "trail.iphone"
+        case .ipad: "trail.tablet"
+        case .android, .other: "trail.android-phone"
         }
     }
 

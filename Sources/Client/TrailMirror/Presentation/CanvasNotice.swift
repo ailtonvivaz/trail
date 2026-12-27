@@ -67,10 +67,11 @@ public struct CanvasNoticeContent<Actions: View, Accessory: View>: View {
             if showsProgress {
                 ProgressView()
             } else if let systemImage {
-                Image(systemName: systemImage)
+                Image(symbol: systemImage)
                     .font(.title)
                     .symbolRenderingMode(.multicolor)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             Text(title)
                 .font(.headline)

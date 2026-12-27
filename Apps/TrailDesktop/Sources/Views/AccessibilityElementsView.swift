@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// The screen's accessibility tree: the outline on top, the selected element's details below,
 /// search and options in a bar at the bottom. Unnamed single-child containers fold into their
@@ -33,7 +34,7 @@ struct AccessibilityElementsView: View {
         switch controller.presentationState {
         case .idle, .loading:
             ContentUnavailableView {
-                Label("accessibility.elements.loading", systemImage: "viewfinder")
+                Label("accessibility.elements.loading", symbol: "trail.fit-view")
             } actions: {
                 ProgressView().controlSize(.small)
             }
@@ -50,13 +51,13 @@ struct AccessibilityElementsView: View {
             unavailable(
                 title: "accessibility.elements.failed",
                 description: error.localizationKey,
-                systemImage: "exclamationmark.triangle"
+                systemImage: "trail.warning"
             )
         case .empty:
             unavailable(
                 title: "accessibility.elements.empty",
                 description: "accessibility.elements.empty_description",
-                systemImage: "viewfinder"
+                systemImage: "trail.fit-view"
             )
         case .live, .refreshing:
             observationContent
@@ -145,7 +146,7 @@ struct AccessibilityElementsView: View {
                     Label {
                         Text(verbatim: focused.title ?? "")
                     } icon: {
-                        Image(systemName: "scope")
+                        Image(symbol: "trail.focus")
                     }
                     .lineLimit(1)
                     .foregroundStyle(.secondary)
@@ -231,7 +232,7 @@ struct AccessibilityElementsView: View {
         GlassEffectContainer {
             HStack {
                 if !controller.isLive {
-                    Button("accessibility.elements.refresh", systemImage: "arrow.clockwise") {
+                    Button("accessibility.elements.refresh", symbol: "trail.restart") {
                         controller.refresh()
                     }
                     .symbolEffect(.rotate, value: controller.refreshCount)
@@ -244,7 +245,7 @@ struct AccessibilityElementsView: View {
                 }
                 Toggle(
                     "accessibility.elements.live",
-                    systemImage: "dot.radiowaves.left.and.right",
+                    symbol: "trail.live",
                     isOn: Binding(get: { controller.isLive }, set: { controller.setLive($0) })
                 )
                 .toggleStyle(.button)
@@ -267,7 +268,7 @@ struct AccessibilityElementsView: View {
         switch controller.serviceRestart {
         case .restarting:
             ContentUnavailableView {
-                Label("accessibility.service.restarting", systemImage: "arrow.clockwise")
+                Label("accessibility.service.restarting", symbol: "trail.restart")
             } description: {
                 Text("accessibility.service.restarting_description")
             } actions: {
@@ -275,7 +276,7 @@ struct AccessibilityElementsView: View {
             }
         case .notRecovered:
             ContentUnavailableView {
-                Label("accessibility.service.not_recovered", systemImage: "exclamationmark.triangle")
+                Label("accessibility.service.not_recovered", symbol: "trail.warning")
             } description: {
                 Text("accessibility.service.not_recovered_description")
             } actions: {
@@ -283,7 +284,7 @@ struct AccessibilityElementsView: View {
             }
         case .idle:
             ContentUnavailableView {
-                Label("accessibility.service.unresponsive", systemImage: "exclamationmark.triangle")
+                Label("accessibility.service.unresponsive", symbol: "trail.warning")
             } description: {
                 Text("error.accessibility_service_unresponsive")
             } actions: {
@@ -301,7 +302,7 @@ struct AccessibilityElementsView: View {
             Label {
                 Text(title)
             } icon: {
-                Image(systemName: systemImage)
+                Image(symbol: systemImage)
             }
         } description: {
             Text(description)
@@ -383,14 +384,14 @@ private struct AccessibilityElementRow: View {
             }
             .help(tooltip)
         } icon: {
-            Image(systemName: tree.systemImage).foregroundStyle(.secondary)
+            Image(symbol: tree.systemImage).foregroundStyle(.secondary)
         }
         .opacity(tree.node.enabled == false ? 0.55 : 1)
         .listRowSeparator(.hidden)
         .listItemTint(.secondary)
         .contextMenu {
             if !tree.children.isEmpty {
-                Button("accessibility.elements.focus_branch", systemImage: "scope") { onFocus(tree) }
+                Button("accessibility.elements.focus_branch", symbol: "trail.focus") { onFocus(tree) }
                 Button("accessibility.elements.expand_below") { onExpand(tree, true) }
                 Button("accessibility.elements.collapse_below") { onExpand(tree, false) }
                 Divider()
@@ -439,7 +440,7 @@ private struct AccessibilityElementDetail: View {
                 Label {
                     if let title = tree.title { Text(verbatim: title) } else { Text("accessibility.element.unnamed") }
                 } icon: {
-                    Image(systemName: tree.systemImage)
+                    Image(symbol: tree.systemImage)
                 }
             }
 
@@ -490,7 +491,7 @@ private struct AccessibilityElementDetail: View {
                     Text("accessibility.element.trait.unknown_bit \(item.bit)")
                 }
             } icon: {
-                Image(systemName: item.systemImage)
+                Image(symbol: item.systemImage)
             }
             .foregroundStyle(item.isSignal ? HierarchicalShapeStyle.primary : .secondary)
             .help(item.help)

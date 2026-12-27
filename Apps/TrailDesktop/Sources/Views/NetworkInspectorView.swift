@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// The selected app's traffic: the interception switch and its proxy on top, the requests below,
 /// search and filters in a bar at the bottom. A request opens its details by push.
@@ -24,7 +25,7 @@ struct NetworkInspectorView: View {
                     if let flow = controller.flows.first(where: { $0.id == id }) {
                         NetworkFlowDetailView(flow: flow, readBody: controller.readBody) { controller.selectFlow(nil) }
                     } else {
-                        ContentUnavailableView("network.flow.gone", systemImage: "network")
+                        ContentUnavailableView("network.flow.gone", symbol: "trail.network")
                     }
                 }
         }
@@ -48,7 +49,7 @@ struct NetworkInspectorView: View {
     private var root: some View {
         if applicationID == nil {
             ContentUnavailableView {
-                Label("network.requires_application", systemImage: "app.dashed")
+                Label("network.requires_application", symbol: "trail.no-app")
             } description: {
                 Text("network.requires_application_description")
             } actions: {
@@ -61,7 +62,7 @@ struct NetworkInspectorView: View {
             case let .unavailable(error):
                 errorContent(title: "network.capability_unavailable", error: error, systemImage: "nosign")
             case let .failed(error):
-                errorContent(title: "network.failed", error: error, systemImage: "exclamationmark.triangle")
+                errorContent(title: "network.failed", error: error, systemImage: "trail.warning")
             default:
                 Form {
                     if controller.usesJavaScriptSource {
@@ -158,7 +159,7 @@ struct NetworkInspectorView: View {
                 // The message takes the rest of the row, leading, so a narrow inspector never
                 // centers it beside the button.
                 HStack {
-                    Label("network.reattach.required", systemImage: "exclamationmark.triangle.fill")
+                    Label("network.reattach.required", symbol: "trail.warning-fill")
                         .foregroundStyle(.orange)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("network.reattach.button") {
@@ -168,14 +169,14 @@ struct NetworkInspectorView: View {
             }
 
             if case let .reconnecting(attempt) = controller.presentationState {
-                Label("network.status.reconnecting \(attempt)", systemImage: "arrow.triangle.2.circlepath")
+                Label("network.status.reconnecting \(attempt)", symbol: "trail.reconnect")
                     .foregroundStyle(.orange)
             }
 
             if case let .inactive(intercepting) = controller.presentationState {
                 Label(
                     intercepting ? "network.inactive_intercepting" : "network.inactive",
-                    systemImage: intercepting ? "network.badge.shield.half.filled" : "pause.circle"
+                    symbol: intercepting ? "trail.intercepting" : "trail.pause"
                 )
                 .foregroundStyle(.secondary)
             }
@@ -192,7 +193,7 @@ struct NetworkInspectorView: View {
                             Label("network.certificate.installed", systemImage: "checkmark.seal.fill")
                                 .foregroundStyle(.green)
                         } else {
-                            Label("network.certificate.missing", systemImage: "exclamationmark.triangle.fill")
+                            Label("network.certificate.missing", symbol: "trail.warning-fill")
                                 .foregroundStyle(.orange)
                         }
                     }
@@ -244,7 +245,7 @@ struct NetworkInspectorView: View {
             }
 
             if controller.trafficState?.verified == false {
-                Label("network.source.metro.reconnecting", systemImage: "arrow.triangle.2.circlepath")
+                Label("network.source.metro.reconnecting", symbol: "trail.reconnect")
                     .foregroundStyle(.orange)
             }
         } footer: {
@@ -292,17 +293,17 @@ struct NetworkInspectorView: View {
         Section {
             if controller.droppedEventCount > 0 {
                 let count = controller.droppedEventCount
-                Label("network.dropped \(count)", systemImage: "exclamationmark.triangle.fill")
+                Label("network.dropped \(count)", symbol: "trail.warning-fill")
                     .foregroundStyle(.orange)
             }
             if controller.capability?.isDegraded == true {
-                Label("network.degraded", systemImage: "info.circle")
+                Label("network.degraded", symbol: "trail.info")
                     .foregroundStyle(.secondary)
             }
             if controller.flows.isEmpty {
                 ContentUnavailableView(
                     "network.empty",
-                    systemImage: "network",
+                    symbol: "trail.network",
                     description: Text("network.empty_description")
                 )
                 // A grouped Form row keeps its content's own width, leading: fill it to center.
@@ -316,10 +317,10 @@ struct NetworkInspectorView: View {
                         .accessibilityIdentifier("network.flow.\(flow.id)")
                         .contextMenu {
                             if let url = flow.url {
-                                Button("network.copy.url", systemImage: "link") { NetworkPasteboard.copy(url) }
+                                Button("network.copy.url", symbol: "trail.deep-links") { NetworkPasteboard.copy(url) }
                             }
                             if let command = flow.cURLCommandWithoutBody {
-                                Button("network.copy.curl_without_body", systemImage: "terminal") {
+                                Button("network.copy.curl_without_body", symbol: "trail.command-line") {
                                     NetworkPasteboard.copy(command)
                                 }
                             }
@@ -401,7 +402,7 @@ struct NetworkInspectorView: View {
             Label {
                 Text(title)
             } icon: {
-                Image(systemName: systemImage)
+                Image(symbol: systemImage)
             }
         } description: {
             Text(error.localizationKey)

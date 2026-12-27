@@ -30,7 +30,7 @@ struct ScreenReaderInspectorView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case let .failed(error):
             ContentUnavailableView {
-                Label("screen_reader.unavailable_title", systemImage: "exclamationmark.triangle")
+                Label("screen_reader.unavailable_title", symbol: "trail.warning")
             } description: {
                 Text(error.localizationKey)
             }
@@ -118,13 +118,13 @@ struct ScreenReaderInspectorView: View {
                     activationMenu
                 }
             } icon: {
-                Image(systemName: node.map { AccessibilityElementTree(node: $0, children: []).systemImage } ?? "dot.viewfinder")
+                Image(symbol: node.map { AccessibilityElementTree(node: $0, children: []).systemImage } ?? "trail.reader-cursor")
                     .foregroundStyle(.secondary)
             }
             .help(Text(verbatim: [title, node?.role, node?.identifier ?? cursor.elementID].compactMap { $0 }.joined(separator: "\n")))
             .contextMenu {
                 if let frame = cursor.frame {
-                    Button("screen_reader.show_in_elements", systemImage: "list.bullet.indent") {
+                    Button("screen_reader.show_in_elements", symbol: "trail.elements") {
                         showInElements(CGPoint(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2))
                     }
                 }
@@ -164,7 +164,7 @@ struct ScreenReaderInspectorView: View {
             Label {
                 Text(ScreenReaderCommandRows.title(command))
             } icon: {
-                Image(systemName: ScreenReaderCommandRows.symbol(command))
+                Image(symbol: ScreenReaderCommandRows.symbol(command))
             }
         }
     }
@@ -273,7 +273,7 @@ struct ScreenReaderCommandRows: View {
             Label {
                 Text(Self.title(command))
             } icon: {
-                Image(systemName: Self.symbol(command))
+                Image(symbol: Self.symbol(command))
             }
         }
     }
@@ -314,7 +314,7 @@ struct ScreenReaderCommandRows: View {
         case .previous: "chevron.left"
         case .first: "chevron.left.to.line"
         case .last: "chevron.right.to.line"
-        case .activate: "hand.tap"
+        case .activate: "trail.use"
         case .longPress: "hand.point.up"
         case .rotorNext: "chevron.right"
         case .rotorPrevious: "chevron.left"
@@ -365,10 +365,10 @@ private struct ScreenReaderSpeechRateRow: View {
             ) {
                 Text("screen_reader.speech_rate")
             } minimumValueLabel: {
-                Image(systemName: "tortoise")
+                Image(symbol: "trail.slow")
                     .accessibilityHidden(true)
             } maximumValueLabel: {
-                Image(systemName: "hare")
+                Image(symbol: "trail.fast")
                     .accessibilityHidden(true)
             } onEditingChanged: { isEditing in
                 editing = isEditing
@@ -404,7 +404,7 @@ private struct ScreenReaderSpeechRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if let origin = entry.origin {
-                Image(systemName: origin.symbol)
+                Image(symbol: origin.symbol)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(Text(origin.title))
             }
@@ -437,9 +437,9 @@ private struct ScreenReaderSpeechRow: View {
 private extension ScreenReaderUtteranceOrigin {
     var symbol: String {
         switch self {
-        case .element: "dot.viewfinder"
-        case .announcement: "megaphone"
-        case .system: "gearshape"
+        case .element: "trail.reader-cursor"
+        case .announcement: "trail.announcement"
+        case .system: "trail.settings"
         }
     }
 

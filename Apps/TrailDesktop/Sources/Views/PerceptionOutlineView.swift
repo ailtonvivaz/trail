@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+import TrailClient
+import TrailMirror
 
 /// A narrow AppKit bridge for the navigation behavior SwiftUI's `OutlineGroup`
 /// does not expose: controlled expansion, reveal, and horizontal scrolling.
@@ -457,10 +459,7 @@ private final class PerceptionOutlineCellView: NSTableCellView {
         secondaryLabel.stringValue = element.platformRole == element.role
             ? element.role
             : "\(element.role)  \(element.platformRole)"
-        symbolView.image = NSImage(
-            systemSymbolName: Self.roleSymbol(for: element.role),
-            accessibilityDescription: nil
-        )
+        symbolView.image = DeviceSymbol.menuImage((PerceptionRole(rawValue: element.role) ?? .other).symbol)
         setAccessibilityLabel("\(element.displayName), \(secondaryLabel.stringValue)")
         setSelected(selected)
     }
@@ -473,18 +472,5 @@ private final class PerceptionOutlineCellView: NSTableCellView {
         symbolView.contentTintColor = selected
             ? .alternateSelectedControlTextColor.withAlphaComponent(0.85)
             : .secondaryLabelColor
-    }
-
-    private static func roleSymbol(for role: String) -> String {
-        switch role {
-        case "button": "button.horizontal"
-        case "textField", "searchField": "text.cursor"
-        case "text": "textformat"
-        case "image": "photo"
-        case "list": "list.bullet"
-        case "scrollView": "scroll"
-        case "switch": "switch.2"
-        default: "square.dashed"
-        }
     }
 }

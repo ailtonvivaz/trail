@@ -1,6 +1,7 @@
 import AppKit
 import Charts
 import SwiftUI
+import TrailMirror
 
 /// One request, pushed over the list: back and copy on top, then failure, summary, timing,
 /// headers and bodies. Events carry a body summary; the bytes are read from the daemon on demand.
@@ -257,7 +258,7 @@ private struct NetworkBodySection: View {
                 LabeledContent("network.detail.kept_size") {
                     Text(verbatim: NetworkFormat.bytes(summary.capturedByteCount))
                 }
-                Label("network.detail.body_truncated", systemImage: "exclamationmark.triangle")
+                Label("network.detail.body_truncated", symbol: "trail.warning")
                     .foregroundStyle(.orange)
             }
             if summary.reference != nil {
@@ -271,7 +272,7 @@ private struct NetworkBodySection: View {
     private var preview: some View {
         switch content {
         case nil where failed:
-            Label("network.detail.body_unavailable", systemImage: "exclamationmark.triangle")
+            Label("network.detail.body_unavailable", symbol: "trail.warning")
                 .foregroundStyle(.secondary)
         case nil:
             ProgressView().controlSize(.small)

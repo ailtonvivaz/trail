@@ -157,7 +157,7 @@ struct OnboardingPhoneCard: Equatable {
     /// A phone with USB debugging off is invisible to adb, so "no device" can hide one (D6): the button
     /// opens the way to turn it on.
     private static let generic = OnboardingPhoneCard(
-        identity: "none", title: .generic, symbol: "cable.connector", tone: .secondary,
+        identity: "none", title: .generic, symbol: "trail.usb", tone: .secondary,
         detail: "onboarding.phone.detail_none",
         button: .init(title: "onboarding.phone.no_device", help: .usbDebugging)
     )
@@ -179,7 +179,7 @@ private func waiting(
     _ identity: String, _ device: DesktopDevice, _ detail: LocalizedStringResource, _ facts: [Fact]
 ) -> OnboardingPhoneCard {
     OnboardingPhoneCard(
-        identity: identity, title: .device(device.name), symbol: "exclamationmark.circle.fill", tone: .attention,
+        identity: identity, title: .device(device.name), symbol: "trail.alert-fill", tone: .attention,
         detail: detail, waiting: true, facts: facts
     )
 }
@@ -189,7 +189,7 @@ private func step(
     button: OnboardingPhoneCard.Button? = nil, _ facts: [Fact]
 ) -> OnboardingPhoneCard {
     OnboardingPhoneCard(
-        identity: identity, title: .device(device.name), symbol: "exclamationmark.circle.fill", tone: .attention,
+        identity: identity, title: .device(device.name), symbol: "trail.alert-fill", tone: .attention,
         detail: detail, button: button, facts: facts
     )
 }
@@ -200,7 +200,7 @@ private func checking(_ device: DesktopDevice, _ facts: [Fact]) -> OnboardingPho
 
 private func ready(_ device: DesktopDevice, _ facts: [Fact]) -> OnboardingPhoneCard {
     OnboardingPhoneCard(
-        identity: "ready", title: .device(device.name), symbol: "checkmark.circle.fill", tone: .ready,
+        identity: "ready", title: .device(device.name), symbol: "trail.success-fill", tone: .ready,
         detail: "onboarding.phone.ready", facts: facts, isReady: true, readyDeviceID: device.id
     )
 }

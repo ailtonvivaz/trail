@@ -130,6 +130,7 @@ struct DeviceCanvasView: View {
 /// An app install over the device area: the dashed drop zone and a notice while a file is
 /// dragged over it, then the install's progress and result in the same notice.
 struct ApplicationInstallFeedback: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var workspace: DeviceWorkspaceController
     let isTargeted: Bool
 
@@ -176,7 +177,8 @@ struct ApplicationInstallFeedback: View {
         VStack(spacing: 8) {
             switch phase {
             case .dragging where DeviceCanvasView.draggedScenario:
-                Image(systemName: "play.rectangle")
+                Image(symbol: "trail.scenario")
+                    .transition(reduceMotion ? .identity : AnyTransition(.symbolEffect(.drawOn.individually)))
                     .font(.title)
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
@@ -200,7 +202,7 @@ struct ApplicationInstallFeedback: View {
                 Text("app_pill.busy.install")
                     .font(.headline)
             case let .succeeded(generation):
-                Image(systemName: "checkmark.circle.fill")
+                Image(symbol: "trail.success-fill")
                     .font(.title)
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
@@ -234,7 +236,7 @@ struct ApplicationInstallFeedback: View {
                     .padding(.top, 4)
                 }
             case let .failed(error):
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(symbol: "trail.warning-fill")
                     .font(.title)
                     .symbolRenderingMode(.multicolor)
                     .accessibilityHidden(true)

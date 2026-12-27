@@ -82,25 +82,12 @@ struct AccessibilityElementTree: Identifiable, Hashable, Sendable {
         return nil
     }
 
-    /// A symbol for the node's kind, read from the platform role (`AXButton`, `android.widget.Button`…).
+    /// The icon of the role Trail reads for the element. A secure field and a title are not roles of their own.
     var systemImage: String {
-        let role = [node.role, node.subrole].compactMap { $0 }.joined(separator: " ").lowercased()
-        if node.secure { return "lock" }
-        if role.contains("button") || role.contains("link") { return "cursorarrow.click" }
-        if role.contains("switch") || role.contains("toggle") || role.contains("checkbox") { return "switch.2" }
-        if role.contains("textfield") || role.contains("edittext") || role.contains("searchfield") {
-            return "character.cursor.ibeam"
-        }
-        if role.contains("heading") || role.contains("header") { return "textformat.size" }
-        if role.contains("statictext") || role.contains("textview") || role.contains("text") { return "textformat" }
-        if role.contains("image") { return "photo" }
-        if role.contains("navigationbar") || role.contains("toolbar") || role.contains("tabbar") {
-            return "menubar.rectangle"
-        }
-        if role.contains("scroll") || role.contains("recycler") { return "rectangle.stack" }
-        if role.contains("table") || role.contains("list") || role.contains("collection") { return "list.bullet" }
-        if role.contains("window") || role.contains("application") { return "macwindow" }
-        if isWrapper { return "square.dashed" }
-        return isUnnamed ? "questionmark.square.dashed" : "square.on.square"
+        if node.secure { return "trail.secure-field" }
+        if node.heading == true { return "trail.title" }
+        guard node.canonicalRole == .group || node.canonicalRole == .other else { return node.canonicalRole.symbol }
+        if isWrapper { return "trail.container" }
+        return isUnnamed ? "trail.unknown-element" : "trail.group"
     }
 }

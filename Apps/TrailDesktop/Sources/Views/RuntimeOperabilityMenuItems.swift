@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// The runtime's status and recovery actions, as menu items: the device sidebar's context menu
 /// carries them, so the toolbar stays for working on the device.
@@ -11,7 +12,7 @@ struct RuntimeOperabilityMenuItems: View {
             Label {
                 Text(controller.statusTitle)
             } icon: {
-                Image(systemName: controller.statusSystemImage)
+                Image(symbol: controller.statusSystemImage)
             }
             Text(activitySummary)
         }
@@ -24,7 +25,7 @@ struct RuntimeOperabilityMenuItems: View {
                     Label {
                         Text(action.localizedTitle)
                     } icon: {
-                        Image(systemName: action.systemImage)
+                        Image(symbol: action.systemImage)
                     }
                 }
             }

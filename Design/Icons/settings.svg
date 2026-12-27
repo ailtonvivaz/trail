@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="screen" data-level="3" data-color="gray" fill="#8e8e93" fill-rule="evenodd" fill-opacity=".28" d="M8.369 3.915L8.63 1.814L11.37 1.814L11.631 3.915L13.15 4.544L14.82 3.243L16.757 5.18L15.456 6.85L16.085 8.369L18.186 8.63L18.186 11.37L16.085 11.631L15.456 13.15L16.757 14.82L14.82 16.757L13.15 15.456L11.631 16.085L11.37 18.186L8.63 18.186L8.369 16.085L6.85 15.456L5.18 16.757L3.243 14.82L4.544 13.15L3.915 11.631L1.814 11.37L1.814 8.63L3.915 8.369L4.544 6.85L3.243 5.18L5.18 3.243L6.85 4.544Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M8.369 3.915L8.63 1.814L11.37 1.814L11.631 3.915L13.15 4.544L14.82 3.243L16.757 5.18L15.456 6.85L16.085 8.369L18.186 8.63L18.186 11.37L16.085 11.631L15.456 13.15L16.757 14.82L14.82 16.757L13.15 15.456L11.631 16.085L11.37 18.186L8.63 18.186L8.369 16.085L6.85 15.456L5.18 16.757L3.243 14.82L4.544 13.15L3.915 11.631L1.814 11.37L1.814 8.63L3.915 8.369L4.544 6.85L3.243 5.18L5.18 3.243L6.85 4.544Z"/>
+    <path data-role="line" data-level="2" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M12.7 10C12.7 11.491 11.491 12.7 10 12.7C8.509 12.7 7.3 11.491 7.3 10C7.3 8.509 8.509 7.3 10 7.3C11.491 7.3 12.7 8.509 12.7 10Z"/>
+  </g>
+</svg>

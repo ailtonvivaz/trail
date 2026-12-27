@@ -1,0 +1,11 @@
+<svg data-system="text.badge.xmark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="solid" data-level="2" data-color="red" fill="#ff3b30" fill-rule="evenodd" d="M9.031 5.577C9.031 7.895 7.152 9.774 4.834 9.774C2.516 9.774 0.637 7.895 0.637 5.577C0.637 3.259 2.516 1.38 4.834 1.38C7.152 1.38 9.031 3.259 9.031 5.577Z"/>
+    <path data-role="cut" fill="#fff" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M3.327 4.07L6.341 7.084Z"/>
+    <path data-role="cut" fill="#fff" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M6.341 4.07L3.327 7.084Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M11.722 3.425L18.825 3.425"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M11.722 7.945L18.825 7.945"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M1.175 13.111L18.825 13.111"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M1.175 17.846L18.825 17.846"/>
+  </g>
+</svg>

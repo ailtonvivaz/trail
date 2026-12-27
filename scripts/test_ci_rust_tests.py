@@ -18,6 +18,8 @@ CRATES = {
     "tools": crate("tools", "session"),
     "cli": crate("cli", "tools"),
     "sound": crate("sound"),
+    "trail-icons": crate("trail-icons"),
+    "web": crate("web", "trail-icons"),
 }
 BEFORE = {f"rust/crates/{name}/src/lib.rs": "one" for name in CRATES} | {
     "Contracts/openapi.yaml": "one", "rust/AGENTS.md": "one", "Apps/TrailDesktop/Sources/App.swift": "one",
@@ -44,10 +46,21 @@ class RustTestSelectionTests(unittest.TestCase):
                 self.assertIsNone(self.affected(path))
         self.assertIsNone(tests.affected(CRATES, None, BEFORE)[0])
 
+    def test_drawings_test_the_generator_and_its_consumers_even_when_removed(self):
+        path = "Design/Icons/usb.svg"
+        expected = {"trail-icons", "web"}
+        self.assertEqual(self.affected(path), expected)
+        self.assertEqual(tests.affected(CRATES, BEFORE | {path: "one"}, BEFORE)[0], expected)
+        self.assertEqual(self.affected("rust/crates/trail-icons/src/apple.rs"), expected)
+        self.assertEqual(self.affected(path, "rust/crates/sound/src/lib.rs"), expected | {"sound"})
+        without_generator = {name: crate for name, crate in CRATES.items() if name != "trail-icons"}
+        self.assertIsNone(tests.affected(without_generator, BEFORE, BEFORE | {path: "one"})[0])
+
     def test_what_rust_never_reads_tests_nothing(self):
         self.assertEqual(self.affected(), set())
         self.assertEqual(self.affected("rust/AGENTS.md", "Apps/TrailDesktop/Sources/App.swift",
-                                       "Sources/Client/TrailClient/Client.swift", "README.md"), set())
+                                       "Sources/Client/TrailClient/Client.swift", "README.md", "Design/Icons/README.md",
+                                       "scripts/build-icons.sh", "Plugins/TrailIconsPlugin/plugin.swift"), set())
 
     def test_the_test_support_a_crate_uses_comes_along(self):
         self.assertEqual(tests.arguments(CRATES, {"cli"}),

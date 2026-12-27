@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// What the window toolbar's Record shows for the selected device. The window controller owns it
 /// and flips `recording` only after pinning `width` to what the toolbar shows now: the toolbar
@@ -55,7 +56,7 @@ struct ClipRecordToolbarControl: View {
 
             if model.recording {
                 Button(action: model.toggle) {
-                    Image(systemName: "stop.fill")
+                    Image(symbol: "trail.stop")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.white)
                         .padding(6)
@@ -90,7 +91,7 @@ private struct ClipRecordDot: View {
 
     var body: some View {
         let active = !recording && isEnabled && (hovered || pressed)
-        Image(systemName: "record.circle")
+        Image(symbol: "trail.record")
             .font(.title3.weight(.medium))
             .symbolEffect(.pulse, options: .repeat(.continuous), isActive: recording)
             // Absolute colors: the label around it is tinted red, so a hierarchical `.tertiary`

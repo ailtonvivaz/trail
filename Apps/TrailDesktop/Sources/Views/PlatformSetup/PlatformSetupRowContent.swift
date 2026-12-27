@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// What one platform-setup row says and offers, derived from the daemon's `PlatformSetupEntry`.
 /// The daemon sends codes, never text: every sentence here is a `platform_setup.*` catalog key
@@ -122,7 +123,7 @@ private struct Builder {
         } else {
             detail = "platform_setup.ready"
         }
-        return .init(identity: "ready", symbol: "checkmark.circle.fill", tint: .green, detail: detail)
+        return .init(identity: "ready", symbol: "trail.success-fill", tint: .green, detail: detail)
     }
 
     private func needsAction() -> PlatformSetupRowContent? {
@@ -183,7 +184,7 @@ private struct Builder {
         _ button: PlatformSetupRowContent.Command
     ) -> PlatformSetupRowContent {
         var content = PlatformSetupRowContent(
-            identity: identity, symbol: "exclamationmark.circle.fill", tint: attention, detail: detail, primary: button
+            identity: identity, symbol: "trail.alert-fill", tint: attention, detail: detail, primary: button
         )
         content.isXcodeProblem = identity.hasPrefix("xcode_")
         return content
@@ -249,7 +250,7 @@ private struct Builder {
         }
         return startRow(
             "tools_outdated", detail,
-            get(update: true), symbol: "exclamationmark.circle.fill", tint: attention
+            get(update: true), symbol: "trail.alert-fill", tint: attention
         )
     }
 
@@ -257,7 +258,7 @@ private struct Builder {
         var button = get(update: true)
         button.disabled = true
         return .init(
-            identity: "device_in_use", symbol: "exclamationmark.circle.fill", tint: attention,
+            identity: "device_in_use", symbol: "trail.alert-fill", tint: attention,
             detail: "platform_setup.device_in_use",
             primary: button
         )
@@ -268,7 +269,7 @@ private struct Builder {
         button.disabled = true
         button.compactTitle = "platform_setup.action.storage"
         return .init(
-            identity: "disk_short", symbol: "exclamationmark.circle.fill", tint: attention,
+            identity: "disk_short", symbol: "trail.alert-fill", tint: attention,
             detail: "platform_setup.disk_short \(Self.bytes(need)) \(Self.bytes(free))",
             primary: button, storage: true
         )
@@ -289,7 +290,7 @@ private struct Builder {
         case (.tool, _), (.unknown, _): "platform_setup.failed.unknown"
         }
         var content = PlatformSetupRowContent(
-            identity: "failed.\(failure.rawValue)", symbol: "exclamationmark.circle.fill", tint: .red,
+            identity: "failed.\(failure.rawValue)", symbol: "trail.alert-fill", tint: .red,
             detail: detail, failed: true,
             primary: retry, storage: failure == .disk
         )
@@ -304,7 +305,7 @@ private struct Builder {
 
     private func interrupted(job: TrailPlatformSetupJob) -> PlatformSetupRowContent {
         var content = PlatformSetupRowContent(
-            identity: "interrupted", symbol: "exclamationmark.circle.fill", tint: attention,
+            identity: "interrupted", symbol: "trail.alert-fill", tint: attention,
             detail: "platform_setup.interrupted",
             primary: retry
         )

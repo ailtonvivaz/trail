@@ -85,12 +85,12 @@ final class DesktopRuntimeOperabilityController {
 
     var statusSystemImage: String {
         switch phase {
-        case .probing: "waveform.path.ecg"
-        case .retrying: "arrow.clockwise.circle"
-        case .ready where requiresConfiguration: "wrench.and.screwdriver"
-        case .ready where snapshot?.isDegraded == false: "checkmark.circle"
-        case .ready: "exclamationmark.triangle"
-        case .idle, .failed: "xmark.circle"
+        case .probing: "trail.observe"
+        case .retrying: "trail.restart"
+        case .ready where requiresConfiguration: "trail.setup"
+        case .ready where snapshot?.isDegraded == false: "trail.success"
+        case .ready: "trail.warning"
+        case .idle, .failed: "trail.error"
         }
     }
 

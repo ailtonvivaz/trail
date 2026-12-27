@@ -1,6 +1,7 @@
 import SwiftUI
 import TrailAppUI
 import TrailClient
+import TrailMirror
 
 /// Info › Sound: where the device plays on this Mac, and whether agents are heard.
 struct SoundSection: View {
@@ -106,7 +107,7 @@ struct SoundMuteMenuItem: View {
             let silent = sound.isSilent
             Button(
                 silent ? LocalizedStringResource("sound.unmute") : LocalizedStringResource("sound.mute"),
-                systemImage: silent ? "speaker.wave.2" : "speaker.slash"
+                symbol: silent ? "trail.sound" : "trail.sound-off"
             ) { sound.setMuted(!silent) }
         }
     }

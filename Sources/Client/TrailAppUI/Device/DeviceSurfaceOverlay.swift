@@ -65,7 +65,7 @@ public struct DeviceSurfaceOverlay<Model: DeviceCanvasModel, Slots: DeviceCanvas
             VStack(spacing: 12) {
                 slots.offActions()
                 Button { perform(.start) } label: {
-                    Label("surface.start", systemImage: "power")
+                    Label("surface.start", symbol: "trail.power")
                 }
                 .buttonStyle(.glassProminent)
             }
@@ -76,7 +76,7 @@ public struct DeviceSurfaceOverlay<Model: DeviceCanvasModel, Slots: DeviceCanvas
             VStack(spacing: 12) {
                 slots.useActions(route: route)
                 Button { perform(.use) } label: {
-                    Label("surface.use", systemImage: "rectangle.inset.filled.and.person.filled")
+                    Label("surface.use", symbol: "trail.use")
                 }
                 .buttonStyle(.glassProminent)
             }
@@ -84,7 +84,7 @@ public struct DeviceSurfaceOverlay<Model: DeviceCanvasModel, Slots: DeviceCanvas
             // Retrying a failed use is asking to use the device again.
             retryButton(.use)
             Button { perform(.stopUsing) } label: {
-                Label("surface.usage.stop", systemImage: "stop.fill")
+                Label("surface.usage.stop", symbol: "trail.stop")
             }
         case .mirrorTaken:
             Button { perform(.showScreen) } label: {
@@ -94,15 +94,15 @@ public struct DeviceSurfaceOverlay<Model: DeviceCanvasModel, Slots: DeviceCanvas
         case let .cameraPermissionRequired(denied):
             if denied {
                 Button { perform(.openCameraSettings) } label: {
-                    Label("surface.mirror.camera_permission.open_settings", systemImage: "gear")
+                    Label("surface.mirror.camera_permission.open_settings", symbol: "trail.settings")
                 }
                 .buttonStyle(.glassProminent)
                 Button { perform(.retryMirror) } label: {
-                    Label("action.retry", systemImage: "arrow.clockwise")
+                    Label("action.retry", symbol: "trail.restart")
                 }
             } else {
                 Button { perform(.requestCameraAccess) } label: {
-                    Label("surface.mirror.camera_permission.allow", systemImage: "camera")
+                    Label("surface.mirror.camera_permission.allow", symbol: "trail.camera")
                 }
                 .buttonStyle(.glassProminent)
             }
@@ -121,7 +121,7 @@ public struct DeviceSurfaceOverlay<Model: DeviceCanvasModel, Slots: DeviceCanvas
 
     private func retryButton(_ action: DeviceSurfaceAction) -> some View {
         Button { perform(action) } label: {
-            Label("action.retry", systemImage: "arrow.clockwise")
+            Label("action.retry", symbol: "trail.restart")
         }
         .buttonStyle(.glassProminent)
     }

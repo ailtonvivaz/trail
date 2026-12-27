@@ -3,6 +3,7 @@ import AVKit
 import SwiftUI
 import TrailClient
 import TrailMedia
+import TrailMirror
 
 enum VideosFormat {
     /// The video's first panel picture, raw, for the preview before it plays.
@@ -106,7 +107,7 @@ struct VideoDetail: View {
                 }
                 .formStyle(.grouped)
             } else {
-                ContentUnavailableView("captures.no_video_selected", systemImage: "film")
+                ContentUnavailableView("captures.no_video_selected", symbol: "trail.video-file")
             }
         }
         // Always there, disabled with nothing selected, so the toolbar never changes shape.
@@ -114,7 +115,7 @@ struct VideoDetail: View {
             ToolbarSpacer(.flexible)
             // Its own item, apart from the actions.
             ToolbarItem {
-                Button("captures.quick_look", systemImage: "arrow.up.left.and.arrow.down.right") {
+                Button("captures.quick_look", symbol: "trail.full-screen") {
                     if let capture { quickLook(capture) }
                 }
                 .disabled(capture.map { $0.capture.phase == .recording || ($0.capture.foldable && !canDrawFold) } ?? true)
@@ -123,7 +124,7 @@ struct VideoDetail: View {
             ToolbarSpacer(.fixed)
             ToolbarItemGroup {
                 if let capture, capture.capture.phase == .recording {
-                    Button("captures.stop_recording", systemImage: "stop.circle") {
+                    Button("captures.stop_recording", symbol: "trail.stop") {
                         Task { await library.toggleRecording(deviceID: capture.deviceID) }
                     }
                 } else {
@@ -652,7 +653,7 @@ private struct VideoPlayerControls: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(playing ? LocalizedStringResource("captures.pause") : "captures.play", systemImage: playing ? "pause.fill" : "play.fill") {
+            Button(playing ? LocalizedStringResource("captures.pause") : "captures.play", symbol: playing ? "trail.pause" : "trail.play") {
                 if playing {
                     player.pause()
                 } else {
@@ -685,7 +686,7 @@ private struct VideoPlayerControls: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                Label("captures.speed", systemImage: "gauge.with.dots.needle.67percent")
+                Label("captures.speed", symbol: "trail.performance")
             }
             .menuIndicator(.hidden)
             .menuStyle(.borderlessButton)

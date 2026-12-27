@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from ci_impact import select
+from ci_impact import apple_icon_build, icon_drawing, select
 from ci_rust_cache import TARGET, inputs, signatures
 
 # In the folder the cache keeps.
@@ -35,6 +35,8 @@ def members():
 
 
 def concerns_rust(path):
+    if apple_icon_build(path):
+        return False
     if path.startswith("Sources/") and not path.startswith(("Sources/Media/", "Sources/Core/")):
         return False
     plan, _ = select([path])
@@ -59,8 +61,10 @@ def affected(crates, before, now):
     owners = {crate["folder"]: name for name, crate in crates.items()}
     found = set()
     for path in changed:
-        if path.startswith(CRATES):
-            owner = owners.get(path.removeprefix(CRATES).split("/")[0])
+        drawing = icon_drawing(path)
+        if drawing or path.startswith(CRATES):
+            folder = "trail-icons" if drawing else path.removeprefix(CRATES).split("/")[0]
+            owner = owners.get(folder)
             if owner is None:
                 return None, "A crate was added, renamed or removed"
             found.add(owner)

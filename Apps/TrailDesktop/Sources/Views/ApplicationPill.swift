@@ -90,7 +90,7 @@ struct ApplicationPill: View {
                 Section("apps.load_failed") {
                     Text(error.localizationKey)
                     if error.retryable {
-                        Button("action.retry", systemImage: "arrow.clockwise") {
+                        Button("action.retry", symbol: "trail.restart") {
                             controller.retryInventory()
                         }
                     }
@@ -103,7 +103,7 @@ struct ApplicationPill: View {
             Button("app_pill.install", systemImage: "square.and.arrow.down") { installing = true }
             Divider()
             ForEach(ApplicationPillAction.allCases) { action in
-                Button(action.menuTitle, systemImage: action.systemImage) { confirming = action }
+                Button(action.menuTitle, symbol: action.systemImage) { confirming = action }
                     .disabled(
                         controller.selectedApplicationID == nil
                             || (action == .terminate && controller.selectedPresence == .notRunning)
@@ -118,7 +118,7 @@ struct ApplicationPill: View {
                         .contentTransition(.interpolate)
                 } else {
                     // Same slot as the logo, so the pill keeps its shape; reads as a placeholder.
-                    Image(systemName: "app.dashed")
+                    Image(symbol: "trail.no-app")
                         .font(.system(size: 18))
                         .frame(width: 22, height: 22)
                         .foregroundStyle(.secondary)
@@ -183,7 +183,7 @@ struct ApplicationPill: View {
         } else if controller.inventory == nil {
             if let error = controller.inventoryError {
                 HStack(spacing: 8) {
-                    Label("apps.load_failed", systemImage: "exclamationmark.triangle")
+                    Label("apps.load_failed", symbol: "trail.warning")
                         .labelStyle(.titleAndIcon)
                         .foregroundStyle(.secondary)
                         .help(Text(error.localizationKey))
@@ -212,7 +212,7 @@ struct ApplicationPill: View {
             .padding(.leading, 6)
         } else if controller.selectedIsBehindAnotherApplication {
             HStack(spacing: 8) {
-                Label("app_pill.not_in_front", systemImage: DesktopApplicationPresence.background.pillSystemImage)
+                Label("app_pill.not_in_front", symbol: DesktopApplicationPresence.background.pillSystemImage)
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(.secondary)
                 Button("app_pill.open", action: controller.bringSelectedApplicationForward)
@@ -223,7 +223,7 @@ struct ApplicationPill: View {
             let presence = controller.selectedPresence
             let opens = presence == .notRunning || presence == .background
             HStack(spacing: 8) {
-                Label(presence.localizationKey, systemImage: presence.pillSystemImage)
+                Label(presence.localizationKey, symbol: presence.pillSystemImage)
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(.secondary)
                 if opens {
@@ -274,7 +274,7 @@ enum ApplicationPillAction: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .relaunch: "arrow.clockwise"
+        case .relaunch: "trail.restart"
         case .terminate: "xmark.square"
         case .reset: "arrow.counterclockwise"
         case .uninstall: "trash"
@@ -335,9 +335,9 @@ extension ApplicationLifecycleOperation {
 extension DesktopApplicationPresence {
     var pillSystemImage: String {
         switch self {
-        case .background: "rectangle.on.rectangle"
+        case .background: "trail.in-background"
         case .obscured: "rectangle.stack"
-        case .notRunning: "stop.circle"
+        case .notRunning: "trail.stop"
         case .foreground: "circle.fill"
         case .unknown: "questionmark.circle"
         }
@@ -352,7 +352,7 @@ struct ApplicationIcon: View {
     /// A menu row's icon: the app's, rounded like the pill's, or the generic app symbol.
     static func menuImage(_ icon: DesktopApplicationIcon?, size: CGFloat = 16) -> NSImage {
         guard let icon, let source = NSImage(data: icon.data) else {
-            return NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage()
+            return DeviceSymbol.menuImage("trail.no-app") ?? NSImage()
         }
         return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
             NSBezierPath(roundedRect: rect, xRadius: size * 0.225, yRadius: size * 0.225).addClip()

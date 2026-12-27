@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import Testing
+import TrailClient
+import TrailMirror
 @testable import TrailDesktop
 
 @Suite("Accessibility elements presentation")
@@ -83,16 +85,32 @@ struct AccessibilityElementsPresentationTests {
         #expect(DesktopIOSAccessibilityTraitTable.byBit[8]?.aliases == [])
     }
 
-    @Test("Every trait icon is an SF Symbol that exists")
-    func systemImagesExist() {
-        let images = DesktopIOSAccessibilityTraitTable.definitions.map(\.systemImage)
+    @Test("Every trait and role icon exists") @MainActor
+    func symbolsExist() {
+        let names = DesktopIOSAccessibilityTraitTable.definitions.map(\.systemImage)
             + [DesktopIOSAccessibilityTraitTable.unknownSystemImage]
-        for image in images {
-            #expect(
-                NSImage(systemSymbolName: image, accessibilityDescription: nil) != nil,
-                "Missing SF Symbol: \(image)"
+            + AccessibilityElementRole.allCases.map(\.symbol)
+            + PerceptionRole.allCases.map(\.symbol)
+        #expect(names.filter { DeviceSymbol.menuImage($0) == nil } == [])
+    }
+
+    @Test("The icon follows the role Trail reads, whatever name the platform gives it")
+    func iconFollowsTheRole() {
+        func icon(_ role: AccessibilityElementRole, named native: String, secure: Bool = false, heading: Bool? = nil) -> String {
+            let node = DesktopAccessibilityNode(
+                index: 0, parentIndex: nil, depth: 0, role: native, canonicalRole: role, subrole: nil, label: "Page 1 of 2",
+                identifier: nil, value: nil, help: nil, placeholder: nil, roleDescription: nil, frame: nil, enabled: nil,
+                focused: nil, selected: nil, heading: heading, secure: secure
             )
+            return AccessibilityElementTree(node: node, children: []).systemImage
         }
+
+        #expect(icon(.slider, named: "AXSlider") == "trail.slider")
+        #expect(icon(.slider, named: "android.widget.SeekBar") == "trail.slider")
+        #expect(icon(.radioButton, named: "AXRadioButton") == "trail.radio")
+        #expect(icon(.textField, named: "AXTextField", secure: true) == "trail.secure-field")
+        #expect(icon(.text, named: "AXHeading", heading: true) == "trail.title")
+        #expect(icon(.group, named: "AXGroup") == "trail.group")
     }
 
     @Test("Search finds Apple names, spaced words and aliases")

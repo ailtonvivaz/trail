@@ -27,18 +27,18 @@ struct DriverAppearanceTests {
         #expect(grok.color == .systemTeal)
     }
 
-    @Test("CLI and unknown agents fall back to terminal/sparkles and systemPurple")
+    @Test("The command line and unknown agents have distinct purple symbols")
     func fallbackBrands() {
         let cli = DriverAppearance.brand(for: TrailClientAuthor(kind: .cli, instanceID: "6", name: nil))
-        #expect(cli.symbolName == "terminal")
+        #expect(cli.symbolName == "trail.command-line")
         #expect(cli.color == .systemPurple)
 
         let namedCLI = DriverAppearance.brand(for: TrailClientAuthor(kind: .cli, instanceID: "7", name: "Ghostty"))
-        #expect(namedCLI.symbolName == "terminal")
+        #expect(namedCLI.symbolName == "trail.command-line")
         #expect(namedCLI.color == .systemPurple)
 
         let unknownMCP = DriverAppearance.brand(for: TrailClientAuthor(kind: .mcp, instanceID: "8", name: "Custom Agent"))
-        #expect(unknownMCP.symbolName == "sparkles")
+        #expect(unknownMCP.symbolName == "trail.agent")
         #expect(unknownMCP.color == .systemPurple)
     }
 

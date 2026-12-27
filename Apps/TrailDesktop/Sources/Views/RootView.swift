@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// The detail column: the Gallery, or the device canvas (or the state shown instead of it). A
 /// function of the sidebar's selection: switching recreates the view, and the mirror's stream
@@ -81,7 +82,7 @@ struct RootView: View {
             }
         case .noDevices:
             ContentUnavailableView {
-                Label("device.first_run.none_title", systemImage: "iphone.gen3.slash")
+                Label("device.first_run.none_title", symbol: "trail.no-device")
             } description: {
                 Text("device.first_run.none_description")
             }
@@ -100,7 +101,7 @@ struct RootView: View {
             // as a device that is off). Not inspected while away (the inspector says so).
             let deviceID = workspace.device.id
             ContentUnavailableView {
-                Label("window.detached_title \(workspace.device.name)", systemImage: "pip")
+                Label("window.detached_title \(workspace.device.name)", symbol: "trail.detached-window")
             } description: {
                 Text("window.detached_description")
             } actions: {
@@ -127,6 +128,7 @@ struct RootView: View {
 /// pill under the device. The first two wait for a workspace.
 struct DeviceDetailToolbar: ToolbarContent {
     let state: DesktopAppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some ToolbarContent {
         ToolbarItem {
@@ -139,7 +141,9 @@ struct DeviceDetailToolbar: ToolbarContent {
                 Label {
                     Text(title)
                 } icon: {
-                    Image(systemName: detached ? "pip.exit" : "pip.enter")
+                    Image(symbol: detached ? "trail.attach-window" : "trail.detach-window")
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.magic(fallback: .downUp)))
+                        .animation(reduceMotion ? nil : .default, value: detached)
                 }
             }
             .help(Text(help))

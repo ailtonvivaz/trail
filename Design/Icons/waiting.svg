@@ -1,0 +1,12 @@
+<svg data-system="circle.dotted" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="line" data-level="1" data-color="gray" fill="none" stroke="#8e8e93" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M18.185 8.11C18.472 9.354 18.472 10.646 18.185 11.89"/>
+    <path data-role="line" data-level="1" data-color="gray" fill="none" stroke="#8e8e93" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M17.123 14.451C16.447 15.534 15.534 16.447 14.451 17.123"/>
+    <path data-role="line" data-level="1" data-color="gray" fill="none" stroke="#8e8e93" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M11.89 18.185C10.646 18.472 9.354 18.472 8.11 18.185"/>
+    <path data-role="line" data-level="1" data-color="gray" fill="none" stroke="#8e8e93" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M5.549 17.123C4.466 16.447 3.553 15.534 2.877 14.451"/>
+    <path data-role="line" data-level="1" data-color="gray" fill="none" stroke="#8e8e93" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M1.815 11.89C1.528 10.646 1.528 9.354 1.815 8.11"/>
+    <path data-role="line" data-level="1" data-color="gray" fill="none" stroke="#8e8e93" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M2.877 5.549C3.553 4.466 4.466 3.553 5.549 2.877"/>
+    <path data-role="line" data-level="1" data-color="gray" fill="none" stroke="#8e8e93" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M8.11 1.815C9.354 1.528 10.646 1.528 11.89 1.815"/>
+    <path data-role="line" data-level="1" data-color="gray" fill="none" stroke="#8e8e93" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M14.451 2.877C15.534 3.553 16.447 4.466 17.123 5.549"/>
+  </g>
+</svg>

@@ -1,0 +1,10 @@
+<svg data-system="finder" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="screen" data-level="3" data-color="gray" fill="#8e8e93" fill-rule="evenodd" fill-opacity=".28" d="M1.175 4.163C1.175 3.245 1.939 2.482 2.857 2.482L7.241 2.482C7.729 2.482 8.218 2.726 8.544 3.133L9.892 4.849L17.143 4.849C18.061 4.849 18.825 5.612 18.825 6.532L18.825 15.652C18.825 16.569 18.061 17.334 17.143 17.334L2.856 17.334C1.939 17.334 1.175 16.569 1.175 15.652Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M1.175 4.163C1.175 3.245 1.939 2.482 2.857 2.482L7.241 2.482C7.729 2.482 8.218 2.726 8.544 3.133L9.892 4.849L17.143 4.849C18.061 4.849 18.825 5.612 18.825 6.532L18.825 15.652C18.825 16.569 18.061 17.334 17.143 17.334L2.856 17.334C1.939 17.334 1.175 16.569 1.175 15.652Z"/>
+    <path data-role="cut" fill="#fff" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M16.565 12.598C16.565 14.441 15.071 15.934 13.229 15.934C11.386 15.934 9.892 14.441 9.892 12.598C9.892 10.755 11.386 9.261 13.229 9.261C15.071 9.261 16.565 10.755 16.565 12.598Z"/>
+    <path data-role="screen" data-level="3" data-color="blue" fill="#007aff" fill-rule="evenodd" fill-opacity=".28" d="M16.565 12.598C16.565 14.441 15.071 15.934 13.229 15.934C11.386 15.934 9.892 14.441 9.892 12.598C9.892 10.755 11.386 9.261 13.229 9.261C15.071 9.261 16.565 10.755 16.565 12.598Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M16.565 12.598C16.565 14.441 15.071 15.934 13.229 15.934C11.386 15.934 9.892 14.441 9.892 12.598C9.892 10.755 11.386 9.261 13.229 9.261C15.071 9.261 16.565 10.755 16.565 12.598Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M15.764 15.133L18.024 17.393"/>
+  </g>
+</svg>

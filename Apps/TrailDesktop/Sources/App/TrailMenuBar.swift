@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// Trail's item in the macOS menu bar. The menu is the system's
 /// NSMenu, built from SwiftUI (`NSHostingMenu`), the same one `MenuBarExtra(.menu)` draws; the item
@@ -311,13 +312,13 @@ struct TrailMenuBarMenu: View {
                         Menu {
                             Button(Self.localized("menubar.open_in_app")) { actions.open(device.id) }
                             if device.isDetached {
-                                Button(Self.localized("window.show_detached"), systemImage: "pip") { actions.openSeparate(device.id) }
+                                Button(Self.localized("window.show_detached"), symbol: "trail.detached-window") { actions.openSeparate(device.id) }
                             } else {
-                                Button(Self.localized("window.detach"), systemImage: "pip.enter") { actions.openSeparate(device.id) }
+                                Button(Self.localized("window.detach"), symbol: "trail.detach-window") { actions.openSeparate(device.id) }
                             }
                             Divider()
-                            Button(Self.localized("command.restart_device"), systemImage: "arrow.clockwise") { actions.restart(device.id) }
-                            Button(Self.localized("command.shutdown_device"), systemImage: "power") { actions.shutDown(device.id) }
+                            Button(Self.localized("command.restart_device"), symbol: "trail.restart") { actions.restart(device.id) }
+                            Button(Self.localized("command.shutdown_device"), symbol: "trail.power") { actions.shutDown(device.id) }
                         } label: {
                             label(device, detail: device.runtime.map { Text(verbatim: $0) })
                         }
@@ -328,7 +329,7 @@ struct TrailMenuBarMenu: View {
                 Menu(Self.localized("menubar.other_devices")) {
                     ForEach(presentation.otherDevices) { device in
                         Menu {
-                            Button(Self.localized("menubar.start_device"), systemImage: "power") { actions.start(device.id) }
+                            Button(Self.localized("menubar.start_device"), symbol: "trail.power") { actions.start(device.id) }
                                 .disabled(!device.canStart)
                             Button(Self.localized("menubar.open_in_app")) { actions.open(device.id) }
                         } label: {
@@ -407,7 +408,7 @@ struct TrailMenuBarMenu: View {
             Text(verbatim: device.name)
             if let detail { detail }
         } icon: {
-            Image(systemName: device.systemImage)
+            Image(symbol: device.systemImage)
         }
     }
 }

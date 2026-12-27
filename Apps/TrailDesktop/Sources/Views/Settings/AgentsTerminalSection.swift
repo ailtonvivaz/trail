@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import TrailClient
 import TrailInstallation
+import TrailMirror
 
 /// The Terminal section of a grouped `Form`: the `trail` command link, with its install, relink and
 /// remove actions. Settings › Agents and the onboarding's Agents page show this same section.
@@ -33,7 +34,7 @@ struct AgentsTerminalSection: View {
                 commandRow(link, location: location)
                 if link.state == .pointsHere, link.channel != .homebrew, let pathHint = settings.commandLinkPathHint {
                     SettingsCommandRow(
-                        icon: "exclamationmark.triangle.fill",
+                        icon: "trail.warning-fill",
                         iconColor: .orange,
                         title: "settings.agents.terminal.path_title \(folder)",
                         detail: "settings.agents.terminal.path_detail \(commandName)",
@@ -46,7 +47,7 @@ struct AgentsTerminalSection: View {
                     title: "settings.agents.terminal.title \(commandName)",
                     subtitle: "settings.agents.terminal.unavailable"
                 ) {
-                    Image(systemName: "terminal").foregroundStyle(.secondary)
+                    Image(symbol: "trail.command-line").foregroundStyle(.secondary)
                 } trailing: {
                     EmptyView()
                 }
@@ -125,15 +126,15 @@ struct AgentsTerminalSection: View {
     }
 
     private var terminalIcon: some View {
-        Image(systemName: "terminal").foregroundStyle(.secondary)
+        Image(symbol: "trail.command-line").foregroundStyle(.secondary)
     }
 
     private var warningIcon: some View {
-        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        Image(symbol: "trail.warning-fill").foregroundStyle(.orange)
     }
 
     private var installedBadge: some View {
-        Label("settings.agents.terminal.installed", systemImage: "checkmark.circle.fill")
+        Label("settings.agents.terminal.installed", symbol: "trail.success-fill")
             .foregroundStyle(.green)
     }
 

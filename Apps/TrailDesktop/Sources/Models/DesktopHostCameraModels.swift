@@ -31,12 +31,12 @@ enum DesktopHostCameraKind: String, CaseIterable, Identifiable, Hashable, Sendab
 
     var systemImage: String {
         switch self {
-        case .builtIn: "laptopcomputer"
-        case .external: "web.camera"
-        case .continuity: "iphone.gen3"
-        case .deskView: "rectangle.inset.filled.and.camera"
-        case .virtual: "camera.filters"
-        case .unknown: "camera"
+        case .builtIn: "trail.laptop"
+        case .external: "trail.webcam"
+        case .continuity: "trail.iphone"
+        case .deskView: "trail.desk-view"
+        case .virtual: "trail.virtual-camera"
+        case .unknown: "trail.camera"
         }
     }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import TrailMirror
 
 /// Camera: makes the selected app see an image, a video or a Mac camera instead of the device's
 /// camera. One switch, the source, the preview with the code read in it. Choosing applies it (no
@@ -79,31 +80,31 @@ struct CameraInspectorView: View {
         switch controller.presentationState {
         case .inactive:
             ContentUnavailableView {
-                Label("camera.inactive", systemImage: "camera")
+                Label("camera.inactive", symbol: "trail.camera")
             }
         case .loading:
             ContentUnavailableView {
-                Label("camera.loading", systemImage: "camera")
+                Label("camera.loading", symbol: "trail.camera")
             } actions: {
                 ProgressView()
                     .controlSize(.small)
             }
         case let .unavailable(error):
             ContentUnavailableView {
-                Label("capability.unavailable", systemImage: "camera.badge.ellipsis")
+                Label("capability.unavailable", symbol: "trail.camera-unavailable")
             } description: {
                 Text(error.localizationKey)
             }
         case let .failed(error):
             ContentUnavailableView {
-                Label("camera.failed", systemImage: "exclamationmark.triangle")
+                Label("camera.failed", symbol: "trail.warning")
             } description: {
                 Text(error.localizationKey)
             }
         case .ready:
             if applicationID == nil {
                 ContentUnavailableView {
-                    Label("camera.requires_application", systemImage: "app.dashed")
+                    Label("camera.requires_application", symbol: "trail.no-app")
                 } description: {
                     Text("camera.requires_application_description")
                 } actions: {
@@ -169,7 +170,7 @@ struct CameraInspectorView: View {
                     Label {
                         Text(source.title)
                     } icon: {
-                        Image(systemName: source.systemImage)
+                        Image(symbol: source.systemImage)
                     }
                     .tag(source)
                 }
@@ -204,7 +205,7 @@ struct CameraInspectorView: View {
                 .disabled(!state.hasSource || controller.isMutating)
             }
         } else {
-            Label("camera.sources.empty", systemImage: "camera.badge.ellipsis")
+            Label("camera.sources.empty", symbol: "trail.camera-unavailable")
                 .foregroundStyle(.secondary)
         }
     }
@@ -222,7 +223,7 @@ struct CameraInspectorView: View {
             LabeledContent {
                 EmptyView()
             } label: {
-                Label { Text(error.localizationKey) } icon: { Image(systemName: "exclamationmark.triangle") }
+                Label { Text(error.localizationKey) } icon: { Image(symbol: "trail.warning") }
                     .foregroundStyle(.secondary)
             }
         case .notDetermined:
@@ -358,7 +359,7 @@ struct CameraInspectorView: View {
             } else if overlay == nil {
                 if controller.description?.previewOrigin == nil {
                     overlayView(CameraPreviewOverlay(
-                        symbol: "eye.slash",
+                        symbol: "trail.protected-screen",
                         tint: .white.opacity(0.75),
                         title: "camera.placeholder.no_preview"
                     ))
@@ -366,7 +367,7 @@ struct CameraInspectorView: View {
                     ProgressView().controlSize(.small).tint(.white)
                 } else {
                     overlayView(CameraPreviewOverlay(
-                        symbol: "photo",
+                        symbol: "trail.image",
                         tint: .white.opacity(0.75),
                         title: "camera.preview.empty"
                     ))
@@ -410,7 +411,7 @@ struct CameraInspectorView: View {
 
     private func overlayView(_ overlay: CameraPreviewOverlay) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: overlay.symbol)
+            Image(symbol: overlay.symbol)
                 .font(.title2)
                 .foregroundStyle(overlay.tint)
                 .accessibilityHidden(true)
@@ -443,7 +444,7 @@ struct CameraInspectorView: View {
             switch hostCameraController.presentationState {
             case .notDetermined:
                 return CameraPreviewOverlay(
-                    symbol: "lock",
+                    symbol: "trail.permissions",
                     tint: .white.opacity(0.85),
                     title: "camera.preview.access.title",
                     message: "camera.host_catalog.authorization.not_determined.description",
@@ -453,7 +454,7 @@ struct CameraInspectorView: View {
                 )
             case .denied:
                 return CameraPreviewOverlay(
-                    symbol: "lock.slash",
+                    symbol: "trail.camera-off",
                     tint: .white.opacity(0.85),
                     title: "camera.placeholder.no_access",
                     message: "camera.host_catalog.authorization.denied.description",
@@ -462,7 +463,7 @@ struct CameraInspectorView: View {
                 )
             case .restricted:
                 return CameraPreviewOverlay(
-                    symbol: "lock.shield",
+                    symbol: "trail.camera-off",
                     tint: .white.opacity(0.85),
                     title: "camera.placeholder.blocked",
                     message: "camera.host_catalog.authorization.restricted.description"
@@ -473,7 +474,7 @@ struct CameraInspectorView: View {
         }
         if state.issue == .disconnected {
             return CameraPreviewOverlay(
-                symbol: "cable.connector.slash",
+                symbol: "trail.usb-off",
                 tint: .red,
                 title: "camera.preview.disconnected.title",
                 message: "camera.notice.disconnected"
@@ -503,7 +504,7 @@ struct CameraInspectorView: View {
                     )
                 }
                 return CameraPreviewOverlay(
-                    symbol: "web.camera",
+                    symbol: "trail.webcam",
                     tint: .white.opacity(0.8),
                     title: "camera.subtitle.choose_camera"
                 )
@@ -525,7 +526,7 @@ struct CameraInspectorView: View {
             let actionTitle: LocalizedStringResource? = canRestart ? "camera.cold_boot.restart_device" : nil
             let action: (() -> Void)? = canRestart ? { controller.requestColdBootConfirmation() } : nil
             return CameraPreviewOverlay(
-                symbol: "restart.circle.fill",
+                symbol: "trail.restart",
                 tint: .orange,
                 title: "camera.preview.cold_boot.title",
                 message: "camera.notice.cold_boot",
@@ -548,7 +549,7 @@ struct CameraInspectorView: View {
                 restartAction = nil
             }
             return CameraPreviewOverlay(
-                symbol: "exclamationmark.octagon.fill",
+                symbol: "trail.critical",
                 tint: .red,
                 title: "camera.preview.stalled.title",
                 message: "camera.notice.stalled",
@@ -562,7 +563,7 @@ struct CameraInspectorView: View {
                 ? "camera.preview.reopen.message"
                 : "camera.notice.pending"
             return CameraPreviewOverlay(
-                symbol: "arrow.clockwise.circle",
+                symbol: "trail.restart",
                 tint: .orange,
                 title: "camera.preview.reopen.title \(appName)",
                 message: pendingMessage,
@@ -573,7 +574,7 @@ struct CameraInspectorView: View {
         }
         if controller.selectedSourceKind == .webcam, state.phase == .waitingApp {
             return CameraPreviewOverlay(
-                symbol: "web.camera",
+                symbol: "trail.webcam",
                 tint: .white.opacity(0.8),
                 title: "camera.preview.waiting.title \(appName)",
                 message: "camera.preview.waiting.webcam_message"
@@ -581,7 +582,7 @@ struct CameraInspectorView: View {
         }
         if controller.selectedSourceKind == .webcam, state.phase == .appClosed {
             return CameraPreviewOverlay(
-                symbol: "web.camera",
+                symbol: "trail.webcam",
                 tint: .white.opacity(0.8),
                 title: "camera.preview.app_closed.title \(appName)",
                 message: "camera.preview.app_closed.webcam_message"
@@ -646,7 +647,7 @@ struct CameraInspectorView: View {
                 Label {
                     Text(warning.warningTitle)
                 } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    Image(symbol: "trail.warning-fill").foregroundStyle(.yellow)
                 }
                 .help(Text(verbatim: warning.message))
             }
@@ -661,7 +662,7 @@ struct CameraInspectorView: View {
     private func notice(_ state: CameraTabState) -> some View {
         if state.phase == .stopping, controller.isClearAwaitingColdBoot {
             VStack(alignment: .leading, spacing: 6) {
-                Label("camera.notice.clear_cold_boot", systemImage: "restart.circle.fill")
+                Label("camera.notice.clear_cold_boot", symbol: "trail.restart")
                     .foregroundStyle(.orange)
                 Button("camera.cold_boot.restart_device", action: controller.requestColdBootConfirmation)
                     .controlSize(.small)
@@ -846,7 +847,7 @@ struct CameraCodeRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "qrcode")
+            Image(symbol: "trail.qr-code")
                 .foregroundStyle(.green)
                 .accessibilityHidden(true)
             Text(verbatim: code)

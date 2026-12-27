@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// Under the device, apart from Capture: hears or silences the device on this Mac, with a small wave of
 /// what it plays. Shown only while there is something to decide (`SoundOutputController.showsControl`).
@@ -7,6 +8,7 @@ struct SoundControlPill: View {
     let glass: (id: String, namespace: Namespace.ID)
     /// The agent whose use keeps the device silent, for the help tag.
     let agentName: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let silent = sound.isSilent
@@ -15,9 +17,20 @@ struct SoundControlPill: View {
                 Label {
                     Text(silent ? LocalizedStringResource("sound.unmute") : LocalizedStringResource("sound.mute"))
                 } icon: {
-                    silent ? Image(systemName: "speaker.slash.fill") : Image(systemName: "speaker.wave.2")
+                    // On unmute, draw the two waves in order. Only SoundWave tracks the live level.
+                    KeyframeAnimator(initialValue: 1.0, trigger: silent) { progress in
+                        DeviceSymbol.image(
+                            silent ? "trail.sound-off" : "trail.sound",
+                            variableValue: silent || reduceMotion ? nil : progress
+                        )
+                        .symbolVariableValueMode(.draw)
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.magic(fallback: .downUp)))
+                        .animation(reduceMotion ? nil : .default, value: silent)
+                    } keyframes: { _ in
+                        MoveKeyframe(0.0)
+                        LinearKeyframe(1.0, duration: 0.4)
+                    }
                 }
-                .contentTransition(.symbolEffect(.replace))
             }
             .help(Text(help(silent: silent)))
             if sound.level != nil { SoundWave(sound: sound) }

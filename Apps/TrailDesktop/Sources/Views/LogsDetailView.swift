@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailMirror
 
 /// One log entry on its own page (pushed like a Network flow): compact header, then the message in
 /// a text view that only lays out what is visible, so a 2 MB JSON scrolls like a short line.
@@ -88,7 +89,7 @@ struct LogsDetailView: View {
                 Label {
                     Text(entry.severity.localizedTitle)
                 } icon: {
-                    Image(systemName: entry.severity.systemImage)
+                    Image(symbol: entry.severity.systemImage)
                 }
                 .foregroundStyle(entry.severity.color)
                 .fontWeight(.semibold)
@@ -160,7 +161,7 @@ struct LogsDetailView: View {
         if mode == .tree, entry.shape.isJSON {
             if entry.shape.isLarge {
                 ContentUnavailableView {
-                    Label("logs.tree_too_large", systemImage: "list.bullet.indent")
+                    Label("logs.tree_too_large", symbol: "trail.elements")
                 } description: {
                     Text("logs.tree_too_large_description \(Self.size(entry.shape.bytes))")
                 } actions: {
@@ -184,8 +185,8 @@ struct LogsDetailView: View {
         HStack(spacing: 8) {
             if entry.shape.isJSON {
                 Picker("logs.view_mode", selection: $mode) {
-                    Label("logs.view.text", systemImage: "text.alignleft").tag(Mode.text)
-                    Label("logs.view.tree", systemImage: "list.bullet.indent").tag(Mode.tree)
+                    Label("logs.view.text", symbol: "trail.logs").tag(Mode.text)
+                    Label("logs.view.tree", symbol: "trail.elements").tag(Mode.tree)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -212,7 +213,7 @@ struct LogsDetailView: View {
 
                 Menu {
                     Button("logs.copy_raw", systemImage: "doc.plaintext") { LogsPasteboard.copy(entry.raw) }
-                    Button("logs.open_in_editor", systemImage: "arrow.up.forward.app") {
+                    Button("logs.open_in_editor", symbol: "trail.open") {
                         LogsEditor.open(entry, id: recordID)
                     }
                 } label: {
@@ -445,7 +446,7 @@ private struct LogsJSONTree: View {
                 .font(.caption.monospaced())
                 .contextMenu {
                     Button("logs.copy_value", systemImage: "doc.on.doc") { LogsPasteboard.copy(node.copyText) }
-                    Button("logs.copy_path", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                    Button("logs.copy_path", symbol: "trail.route") {
                         LogsPasteboard.copy(node.id)
                     }
                 }

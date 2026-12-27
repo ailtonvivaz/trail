@@ -3,12 +3,11 @@ import Observation
 import SwiftUI
 
 /// The inspector's groups, chosen in the toolbar over the inspector column. One verb each: Device is how the device and app are set up, what the user chooses; Inspect is
-/// what is on screen now; Interact is using the app other than by touch; Simulate is what the
-/// world imposes; Observe is what happened over time.
+/// what the app has now, on screen, read aloud and stored; Simulate is what reaches the app from outside; Observe is
+/// what happened over time.
 enum InspectorGroup: String, CaseIterable, Identifiable, Hashable {
     case device
     case inspect
-    case interact
     case simulate
     case observe
 
@@ -18,7 +17,6 @@ enum InspectorGroup: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .device: "inspector.group.device"
         case .inspect: "inspector.group.inspect"
-        case .interact: "inspector.group.interact"
         case .simulate: "inspector.group.simulate"
         case .observe: "inspector.group.observe"
         }
@@ -26,20 +24,18 @@ enum InspectorGroup: String, CaseIterable, Identifiable, Hashable {
 
     var systemImage: String {
         switch self {
-        case .device: "iphone"
-        case .inspect: "magnifyingglass"
-        case .interact: "rectangle.and.hand.point.up.left"
-        case .simulate: "slider.horizontal.3"
-        case .observe: "waveform.path.ecg"
+        case .device: "trail.iphone"
+        case .inspect: "trail.inspect"
+        case .simulate: "trail.simulate"
+        case .observe: "trail.observe"
         }
     }
 
     var tools: [InspectorTool] {
         switch self {
         case .device: [.info, .applications, .permissions, .accessibilitySettings]
-        case .inspect: [.accessibilityElements, .appData]
-        case .interact: [.screenReader, .deepLinks]
-        case .simulate: [.location, .camera, .microphone]
+        case .inspect: [.accessibilityElements, .screenReader, .appData]
+        case .simulate: [.location, .deepLinks, .camera, .microphone]
         case .observe: [.logs, .crashes, .network, .performance]
         }
     }
@@ -69,10 +65,10 @@ enum InspectorTool: String, CaseIterable, Identifiable, Hashable {
     case permissions
     case accessibilitySettings
     case accessibilityElements
-    case appData
     case screenReader
-    case deepLinks
+    case appData
     case location
+    case deepLinks
     case camera
     case microphone
     case logs
@@ -142,21 +138,21 @@ enum InspectorTool: String, CaseIterable, Identifiable, Hashable {
 
     var systemImage: String {
         switch self {
-        case .info: "info.circle"
-        case .applications: "square.grid.2x2"
-        case .logs: "text.alignleft"
-        case .crashes: "bolt.trianglebadge.exclamationmark"
-        case .network: "network"
-        case .appData: "cylinder.split.1x2"
-        case .performance: "speedometer"
-        case .accessibilitySettings: "textformat.size"
-        case .accessibilityElements: "list.bullet.indent"
-        case .screenReader: "speaker.wave.2.bubble"
-        case .location: "location"
-        case .camera: "camera"
-        case .microphone: "microphone"
-        case .permissions: "hand.raised"
-        case .deepLinks: "link"
+        case .info: "trail.info"
+        case .applications: "trail.apps"
+        case .logs: "trail.logs"
+        case .crashes: "trail.crashes"
+        case .network: "trail.network"
+        case .appData: "trail.app-data"
+        case .performance: "trail.performance"
+        case .accessibilitySettings: "trail.text-size"
+        case .accessibilityElements: "trail.elements"
+        case .screenReader: "trail.screen-reader"
+        case .location: "trail.location"
+        case .camera: "trail.camera"
+        case .microphone: "trail.microphone"
+        case .permissions: "trail.permissions"
+        case .deepLinks: "trail.deep-links"
         }
     }
 }

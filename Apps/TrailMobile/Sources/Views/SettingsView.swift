@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailAppUI
+import TrailMirror
 
 struct SettingsView: View {
     @Environment(MobileStore.self) private var store
@@ -12,7 +13,7 @@ struct SettingsView: View {
                 Section("settings.macs") {
                     ForEach(store.hosts) { host in
                         HStack(spacing: 12) {
-                            Image(systemName: "desktopcomputer")
+                            Image(symbol: "trail.computer")
                                 .foregroundStyle(host.isUp ? Color.accentColor : Color.secondary)
                                 .frame(width: 28)
                                 .accessibilityHidden(true)

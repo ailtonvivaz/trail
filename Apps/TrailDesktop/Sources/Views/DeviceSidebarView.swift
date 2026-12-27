@@ -30,7 +30,7 @@ struct DeviceSidebarView: View {
     var body: some View {
         List(selection: selection) {
             if filter.query.isEmpty {
-                Label("captures.title", systemImage: "photo.on.rectangle")
+                Label("captures.title", symbol: "trail.captures")
                     .tag(SidebarDestination.gallery)
             }
             // A row of the list, not an overlay of it: the Gallery row above stays visible and
@@ -69,7 +69,7 @@ struct DeviceSidebarView: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .contextMenu(forSelectionType: SidebarDestination.self) { destinations in
             if destinations == [.gallery] {
-                Button("sidebar.gallery.open_in_new_window", systemImage: "macwindow.badge.plus") {
+                Button("sidebar.gallery.open_in_new_window", symbol: "trail.new-window") {
                     openGalleryInNewWindow()
                 }
                 Divider()
@@ -102,28 +102,28 @@ struct DeviceSidebarView: View {
     private func deviceMenu(for device: DesktopDevice) -> some View {
         let id = device.id
         if state.isDetached(id) {
-            Button("window.show_detached", systemImage: "pip") { state.detachDevice(id) }
-            Button("window.attach", systemImage: "pip.exit") { state.attachAndSelectDevice(id) }
+            Button("window.show_detached", symbol: "trail.detached-window") { state.detachDevice(id) }
+            Button("window.attach", symbol: "trail.attach-window") { state.attachAndSelectDevice(id) }
         } else {
-            Button("window.detach", systemImage: "pip.enter") { state.detachDevice(id) }
+            Button("window.detach", symbol: "trail.detach-window") { state.detachDevice(id) }
         }
         SoundMuteMenuItem(sound: state.soundOutputs[id])
         if device.canPowerOn {
-            Button("device.start.action", systemImage: "power") { state.startDevice(id) }
+            Button("device.start.action", symbol: "trail.power") { state.startDevice(id) }
         }
         if device.canPowerOff {
-            Button("command.shutdown_device", systemImage: "power") { state.shutDownDevice(id) }
+            Button("command.shutdown_device", symbol: "trail.power") { state.shutDownDevice(id) }
         }
         if device.canUse {
-            Button("surface.use", systemImage: "rectangle.inset.filled.and.person.filled") { state.useDevice(id) }
+            Button("surface.use", symbol: "trail.use") { state.useDevice(id) }
         }
         if device.canStopUsing {
-            Button("device.stop_using.action", systemImage: "stop.fill") {
+            Button("device.stop_using.action", symbol: "trail.stop") {
                 state.requestStopUsing(id, from: .sidebar)
             }
         }
         if device.isPhysical, device.holder != nil {
-            Button("surface.take_over", systemImage: "arrow.left.arrow.right") { state.takeOverDevice(id) }
+            Button("surface.take_over", symbol: "trail.take-over") { state.takeOverDevice(id) }
         }
         Button(
             device.platform == .android
@@ -268,13 +268,13 @@ struct DeviceSidebarView: View {
                 .controlSize(.small)
         case let .failed(error):
             ContentUnavailableView {
-                Label("device.catalog_failed", systemImage: "exclamationmark.triangle")
+                Label("device.catalog_failed", symbol: "trail.warning")
             } description: {
                 Text(error.localizationKey)
             }
         case .loaded:
             if state.devices.isEmpty, notConfigured.isEmpty {
-                ContentUnavailableView("device.empty", systemImage: "iphone.gen3.slash")
+                ContentUnavailableView("device.empty", symbol: "trail.no-device")
             } else if filteredDevices.isEmpty, notConfigured.isEmpty {
                 ContentUnavailableView.search(text: filter.query)
             }
@@ -329,13 +329,13 @@ private struct DesktopDeviceRow: View {
         DeviceRow(presentation) {
             // The same rule as the speaker under the device: it plays and nobody hears it.
             if let sound, sound.showsControl, sound.isSilent {
-                Image(systemName: "speaker.slash.fill")
+                Image(symbol: "trail.sound-off")
                     .foregroundStyle(.secondary)
                     .help(Text("sound.muted_badge"))
                     .accessibilityLabel(Text("sound.muted_badge"))
             }
             if isDetached {
-                Image(systemName: "pip")
+                Image(symbol: "trail.detached-window")
                     .foregroundStyle(.secondary)
                     .help(Text("window.detached_badge"))
                     .accessibilityLabel(Text("window.detached_badge"))
@@ -368,8 +368,8 @@ private struct DesktopDeviceRow: View {
 
     private var indicatorSymbol: String? {
         switch device.displayState {
-        case .inUseByOtherTrail: "person.2.fill"
-        case .needsAttention, .failed: "exclamationmark.triangle.fill"
+        case .inUseByOtherTrail: "trail.person-using"
+        case .needsAttention, .failed: "trail.warning-fill"
         // A physical device shows the route it is connected by, free to use or in use.
         case .connected, .inUse: device.isPhysical ? routeSymbol : nil
         case .starting, .stopping, .off, .disconnected, .on, .opening, .reconnecting: nil
@@ -381,7 +381,7 @@ private struct DesktopDeviceRow: View {
             || (device.activeTransport == nil && !device.transports.contains(.usb) && device.isOnWifi)
     }
 
-    private var routeSymbol: String { onWifi ? "wifi" : "cable.connector" }
+    private var routeSymbol: String { onWifi ? "trail.wifi" : "trail.usb" }
 
     private var indicatorHelp: LocalizedStringResource {
         guard device.displayState == .connected || device.displayState == .inUse, device.isPhysical else {

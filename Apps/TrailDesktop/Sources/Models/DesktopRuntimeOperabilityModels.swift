@@ -285,8 +285,8 @@ enum DesktopRuntimeRecoveryAction: String, CaseIterable, Hashable, Sendable {
 
     var systemImage: String {
         switch self {
-        case .retryBootstrap: "bolt.horizontal.circle"
-        case .reprobe: "stethoscope"
+        case .retryBootstrap: "trail.reconnect"
+        case .reprobe: "trail.diagnostics"
         }
     }
 }

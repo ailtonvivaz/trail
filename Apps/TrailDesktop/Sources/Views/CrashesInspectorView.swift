@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// Crashes: every crash the daemon kept for the selected app on this device, so one that happened
 /// with the inspector closed is still here. Scoped to the selected app, like the rest of the
@@ -42,11 +43,11 @@ struct CrashesInspectorView: View {
 
     static func symbol(_ kind: CrashKind) -> String {
         switch kind {
-        case .swiftFatal: "swift"
-        case .objcException, .javaException: "exclamationmark.octagon"
-        case .signal, .nativeSignal: "memorychip"
+        case .swiftFatal: "trail.code-error"
+        case .objcException, .javaException: "trail.native-crash"
+        case .signal, .nativeSignal: "trail.memory"
         case .jsFatal: "curlybraces"
-        case .anr: "hourglass"
+        case .anr: "trail.hang"
         case .unknown: "questionmark.circle"
         }
     }
@@ -70,7 +71,7 @@ private struct CrashListView: View {
             case .requiresApplication:
                 Section {
                     ContentUnavailableView {
-                        Label("crashes.requires_application", systemImage: "app.dashed")
+                        Label("crashes.requires_application", symbol: "trail.no-app")
                     } description: {
                         Text("crashes.requires_application_description")
                     } actions: {
@@ -87,7 +88,7 @@ private struct CrashListView: View {
             case let .failed(error) where controller.crashes.isEmpty:
                 Section {
                     ContentUnavailableView {
-                        Label("crashes.load_failed", systemImage: "exclamationmark.triangle")
+                        Label("crashes.load_failed", symbol: "trail.warning")
                     } description: {
                         Text(error.localizationKey)
                     }
@@ -97,7 +98,7 @@ private struct CrashListView: View {
                     Section {
                         ContentUnavailableView(
                             "crashes.empty.title",
-                            systemImage: "checkmark.shield",
+                            symbol: "trail.permissions",
                             description: Text("crashes.empty.description \(applicationName)")
                         )
                     }
@@ -169,7 +170,7 @@ private struct CrashRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: CrashesInspectorView.symbol(crash.kind))
+            Image(symbol: CrashesInspectorView.symbol(crash.kind))
                 .foregroundStyle(.secondary)
                 .frame(width: 18)
                 .accessibilityHidden(true)
@@ -217,7 +218,7 @@ private struct CrashDetailView: View {
                 content(summary)
             } else if case let .failed(error) = controller.detailState {
                 ContentUnavailableView {
-                    Label("crash.load_failed", systemImage: "exclamationmark.triangle")
+                    Label("crash.load_failed", symbol: "trail.warning")
                 } description: {
                     Text(error.localizationKey)
                 }
@@ -245,7 +246,7 @@ private struct CrashDetailView: View {
         return Form {
             Section {
                 HStack(spacing: 10) {
-                    Image(systemName: CrashesInspectorView.symbol(summary.kind))
+                    Image(symbol: CrashesInspectorView.symbol(summary.kind))
                         .font(.title2)
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
@@ -394,7 +395,7 @@ private struct CrashDetailView: View {
     private func actions(_ summary: CrashSummary) -> some View {
         HStack(spacing: 8) {
             if controller.applicationDownCrashID == summary.id {
-                Button("crash.relaunch", systemImage: "arrow.clockwise") {
+                Button("crash.relaunch", symbol: "trail.restart") {
                     applications.launch(relaunch: false)
                     controller.applicationRelaunched()
                 }
@@ -589,7 +590,7 @@ private struct CrashSourceRow: View {
     private var symbol: String {
         switch source.kind {
         case .processExit: "bolt.horizontal"
-        case .processLog, .crashBuffer: "text.alignleft"
+        case .processLog, .crashBuffer: "trail.logs"
         case .systemReport, .dropbox, .tombstone: "doc.text"
         }
     }
@@ -615,7 +616,7 @@ private struct CrashSourceRow: View {
                     }
                 }
             } icon: {
-                Image(systemName: symbol)
+                Image(symbol: symbol)
             }
         }
     }

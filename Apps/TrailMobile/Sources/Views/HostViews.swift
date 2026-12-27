@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// How a paired Mac's connection reads: a colored dot and a word, as the device list's footer
 /// and Settings show it.
@@ -79,9 +80,9 @@ struct HostActions: View {
 
     var body: some View {
         if case .revoked = host.state {
-            Button("host.pairAgain", systemImage: "qrcode.viewfinder") { store.pairAgain(host) }
+            Button("host.pairAgain", symbol: "trail.scan-code") { store.pairAgain(host) }
         } else if !host.isUp {
-            Button("host.reconnect", systemImage: "arrow.clockwise") { store.reconnect(host) }
+            Button("host.reconnect", symbol: "trail.reconnect") { store.reconnect(host) }
         }
         Button("settings.mac.forget", systemImage: "trash", role: .destructive) { forgetting = host }
     }
@@ -98,7 +99,7 @@ struct HostNoticeButton: View {
         case .connecting, .connected:
             EmptyView()
         case .unreachable, .incompatible, .revoked:
-            Button("host.notice.show", systemImage: "info.circle") { showsNotice = true }
+            Button("host.notice.show", symbol: "trail.info") { showsNotice = true }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .popover(isPresented: $showsNotice) {
@@ -130,7 +131,7 @@ struct HostProblem {
             // Bonjour tells whether the Mac is here at all: away, or here with Trail not answering.
             title = "mac.unreachable"
             detail = isOnNetwork ? "host.notice.unreachable.trail" : "host.notice.unreachable.away"
-            symbol = isOnNetwork ? "desktopcomputer.trianglebadge.exclamationmark" : "wifi.exclamationmark"
+            symbol = isOnNetwork ? "trail.computer-offline" : "trail.wifi-off"
             actionTitle = "action.retry"
             pairsAgain = false
         case .incompatible:
@@ -142,7 +143,7 @@ struct HostProblem {
         case .revoked:
             title = "host.notice.revoked.title \(ThisDevice.model)"
             detail = "host.notice.revoked"
-            symbol = "lock.slash"
+            symbol = "trail.device-forgotten"
             actionTitle = "host.pairAgain"
             pairsAgain = true
         }
@@ -191,7 +192,7 @@ struct HostNotice: View {
                     Text(detail).font(.footnote).foregroundStyle(.secondary)
                 }
             } icon: {
-                Image(systemName: symbol).foregroundStyle(.orange)
+                Image(symbol: symbol).foregroundStyle(.orange)
             }
             action()
                 .buttonStyle(.glass)

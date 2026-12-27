@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// The Macs' devices beside the selected device's mirror (a sidebar on iPad, a stack on iPhone),
 /// with pairing in a sheet over them: the first Mac and any other alike.
@@ -75,7 +76,7 @@ struct RootView: View {
                         ProgressView("host.status.connecting")
                     } else if store.allHostsDown {
                         ContentUnavailableView {
-                            Label("mac.unreachable", systemImage: "wifi.exclamationmark")
+                            Label("mac.unreachable", symbol: "trail.wifi-off")
                         } description: {
                             Text("host.notice.all_down")
                         } actions: {
@@ -83,7 +84,7 @@ struct RootView: View {
                                 .buttonStyle(.glassProminent)
                         }
                     } else {
-                        ContentUnavailableView("device.empty_selection", systemImage: "iphone.gen3")
+                        ContentUnavailableView("device.empty_selection", symbol: "trail.iphone")
                     }
                 }
                 .hidesStatusBarInFullScreen()

@@ -13,7 +13,7 @@ struct XcodeSubstitutionInfoButton: View {
 
     var body: some View {
         Button { shown.toggle() } label: {
-            Image(systemName: "info.circle")
+            Image(symbol: "trail.info")
         }
         .buttonStyle(.borderless)
         .controlSize(.small)
@@ -47,7 +47,7 @@ struct AdvisoryPathButton: View {
 
     var body: some View {
         Button { shown.toggle() } label: {
-            Image(systemName: "info.circle")
+            Image(symbol: "trail.info")
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
@@ -75,20 +75,20 @@ struct PhysicalDeviceAttentionRow: View {
 
     var body: some View {
         SettingsRow(verbatimTitle: device.name, subtitle: guidance?.title) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Image(symbol: "trail.warning-fill").foregroundStyle(.orange)
         } trailing: {
             HStack(spacing: 8) {
                 if let guidance {
                     AdvisoryPathButton(path: guidance.detail)
                 }
                 if transports.contains(.usb) {
-                    Image(systemName: "cable.connector")
+                    Image(symbol: "trail.usb")
                         .foregroundStyle(.secondary)
                         .help("settings.platforms.transport.usb")
                         .accessibilityLabel("settings.platforms.transport.usb")
                 }
                 if transports.contains(.network) {
-                    Image(systemName: "wifi")
+                    Image(symbol: "trail.wifi")
                         .foregroundStyle(.secondary)
                         .help("settings.platforms.transport.wifi")
                         .accessibilityLabel("settings.platforms.transport.wifi")
@@ -116,7 +116,7 @@ struct ADBLocalNetworkAdvisoryRow: View {
 
     var body: some View {
         SettingsRow(title: "sidebar.footer.local_network", subtitle: detail) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Image(symbol: "trail.warning-fill").foregroundStyle(.orange)
         } trailing: {
             if pairing.adbRestart == .restarting {
                 ProgressView().controlSize(.small)
@@ -136,7 +136,7 @@ struct RemoteLocalNetworkAdvisoryRow: View {
 
     var body: some View {
         SettingsRow(title: "remote.local_network_denied.title", subtitle: "remote.local_network_denied.detail") {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Image(symbol: "trail.warning-fill").foregroundStyle(.orange)
         } trailing: {
             if actionInline {
                 Button("remote.local_network_denied.action") { controller.openLocalNetworkSettings() }

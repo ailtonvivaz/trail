@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailMirror
 
 /// Logs: oldest on top and newest at the bottom (Xcode and Console order), following the tail
 /// while the list is at the bottom. A row opens its entry on a page of its own; filter, state and
@@ -63,11 +64,11 @@ private struct LogsListView: View {
     @ViewBuilder
     private var content: some View {
         if applicationID == nil {
-            unavailable("logs.requires_application", "logs.requires_application_description", "app.dashed")
+            unavailable("logs.requires_application", "logs.requires_application_description", "trail.no-app")
         } else {
             switch controller.presentationState {
             case .requiresApplication:
-                unavailable("logs.requires_application", "logs.requires_application_description", "app.dashed")
+                unavailable("logs.requires_application", "logs.requires_application_description", "trail.no-app")
             case .idle, .loading:
                 ContentUnavailableView {
                     Label("logs.loading", systemImage: "clock")
@@ -77,13 +78,13 @@ private struct LogsListView: View {
             case let .unavailable(error):
                 failure("logs.capability_unavailable", error, "nosign")
             case let .failed(error):
-                failure("logs.failed", error, "exclamationmark.triangle")
+                failure("logs.failed", error, "trail.warning")
             case .live, .reconnecting, .finite, .closed:
                 if rows.isEmpty {
                     if controller.hasActiveFilter {
                         unavailable("logs.filter_empty", "logs.filter_empty_description", "line.3.horizontal.decrease.circle")
                     } else {
-                        unavailable("logs.empty", "logs.empty_description", "text.alignleft")
+                        unavailable("logs.empty", "logs.empty_description", "trail.logs")
                     }
                 } else {
                     list
@@ -255,7 +256,7 @@ private struct LogsListView: View {
             Label {
                 Text(statusTitle)
             } icon: {
-                Image(systemName: statusSymbol)
+                Image(symbol: statusSymbol)
                     .foregroundStyle(controller.presentationState == .live && !controller.isPresentationPaused
                         ? Color.green : Color.secondary)
                     .imageScale(.small)
@@ -274,7 +275,7 @@ private struct LogsListView: View {
                 // Only while the stream reports a problem, tinted so it reads as a warning.
                 if hasDiagnostics {
                     Button { showsDiagnostics.toggle() } label: {
-                        Label("logs.diagnostic_codes", systemImage: "exclamationmark.triangle.fill")
+                        Label("logs.diagnostic_codes", symbol: "trail.warning-fill")
                     }
                     .foregroundStyle(.yellow)
                     .popover(isPresented: $showsDiagnostics) { diagnostics }
@@ -282,7 +283,7 @@ private struct LogsListView: View {
                 }
 
                 Button(action: controller.togglePause) {
-                    Label(pauseTitle, systemImage: controller.isExplicitlyPaused ? "play.fill" : "pause.fill")
+                    Label(pauseTitle, symbol: controller.isExplicitlyPaused ? "trail.play" : "trail.pause")
                 }
                 .help(Text(pauseTitle))
                 .accessibilityIdentifier("logs.pause-resume")
@@ -360,7 +361,7 @@ private struct LogsListView: View {
                 Label {
                     Text("logs.archive.done \(Int64(export.bytes).formatted(.byteCount(style: .file)))")
                 } icon: {
-                    Image(systemName: "checkmark.circle")
+                    Image(symbol: "trail.success")
                 }
                 Text(verbatim: export.path)
                     .font(.caption.monospaced())
@@ -386,7 +387,7 @@ private struct LogsListView: View {
                 Label {
                     Text(error.localizationKey)
                 } icon: {
-                    Image(systemName: "exclamationmark.triangle")
+                    Image(symbol: "trail.warning")
                 }
                 Button("action.dismiss", action: controller.dismissArchiveExport)
                     .buttonStyle(.borderless)
@@ -407,7 +408,7 @@ private struct LogsListView: View {
     private var diagnostics: some View {
         Form {
             if controller.isTruncated {
-                Label("logs.backfill_truncated", systemImage: "exclamationmark.triangle")
+                Label("logs.backfill_truncated", symbol: "trail.warning")
             }
             if controller.droppedLineCount > 0 {
                 Text("logs.dropped \(controller.droppedLineCount)")
@@ -432,7 +433,7 @@ private struct LogsListView: View {
         _ systemImage: String
     ) -> some View {
         ContentUnavailableView {
-            Label { Text(title) } icon: { Image(systemName: systemImage) }
+            Label { Text(title) } icon: { Image(symbol: systemImage) }
         } description: {
             Text(description)
         }
@@ -440,7 +441,7 @@ private struct LogsListView: View {
 
     private func failure(_ title: LocalizedStringResource, _ error: PresentationError, _ systemImage: String) -> some View {
         ContentUnavailableView {
-            Label { Text(title) } icon: { Image(systemName: systemImage) }
+            Label { Text(title) } icon: { Image(symbol: systemImage) }
         } description: {
             Text(error.localizationKey)
         } actions: {
@@ -494,14 +495,14 @@ private struct LogsListView: View {
     }
 
     private var statusSymbol: String {
-        if controller.isExplicitlyPaused { return "pause.circle" }
+        if controller.isExplicitlyPaused { return "trail.pause" }
         if controller.isPresentationPaused { return "clock.arrow.circlepath" }
         switch controller.presentationState {
         case .idle, .requiresApplication, .loading: return "clock"
         case .live: return "circle.fill"
-        case .reconnecting: return "arrow.clockwise"
+        case .reconnecting: return "trail.reconnect"
         case .finite: return "clock.arrow.circlepath"
-        case .closed, .unavailable, .failed: return "stop.circle"
+        case .closed, .unavailable, .failed: return "trail.stop"
         }
     }
 
@@ -553,7 +554,7 @@ private struct LogRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: entry.severity.systemImage)
+            Image(symbol: entry.severity.systemImage)
                 .foregroundStyle(entry.severity.color)
                 .imageScale(.small)
                 .frame(width: 16)
@@ -599,13 +600,13 @@ private struct LogRow: View {
 extension DesktopLogSeverity {
     var systemImage: String {
         switch self {
-        case .critical: "xmark.octagon.fill"
-        case .error: "exclamationmark.circle.fill"
-        case .warning: "exclamationmark.triangle.fill"
+        case .critical: "trail.critical"
+        case .error: "trail.alert-fill"
+        case .warning: "trail.warning-fill"
         case .notice: "bell.fill"
-        case .info: "info.circle.fill"
-        case .debug: "ladybug.fill"
-        case .trace: "point.topleft.down.to.point.bottomright.curvepath.fill"
+        case .info: "trail.info-fill"
+        case .debug: "trail.debug"
+        case .trace: "trail.route"
         case .unknown: "questionmark.circle.fill"
         }
     }

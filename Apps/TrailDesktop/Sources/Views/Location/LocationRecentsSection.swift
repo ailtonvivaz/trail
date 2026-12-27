@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// The recents: pinned first, then newest first (the controller's order). The whole row picks; a second click
 /// lets go. The picked recent opens its actions in its own row. Pin and remove: context menu, pin also by swipe.
@@ -108,7 +109,7 @@ struct LocationPlaceRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: icon)
+            Image(symbol: icon)
                 .foregroundStyle(.secondary)
                 .frame(width: 20)
                 .accessibilityHidden(true)

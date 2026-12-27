@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 /// "This Mac": one card per platform with what Trail found (`PlatformSetupRow`, card density), the
 /// total to download against the free disk, and the way to leave a platform for later. It reads the
@@ -33,7 +34,7 @@ struct OnboardingThisMacList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             // The list's header: what it costs, over the Get buttons' column.
-            Label { diskText } icon: { Image(systemName: "internaldrive") }
+            Label { diskText } icon: { Image(symbol: "trail.disk") }
                 .font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, 4)

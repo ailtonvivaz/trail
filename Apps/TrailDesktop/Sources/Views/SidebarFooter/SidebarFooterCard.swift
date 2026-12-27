@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailMirror
 
 /// The offer card (layout Label): icon + title on one line; description and actions below, at the
 /// card's edge. Nothing has a fixed height: row and card follow their content and grow with the text
@@ -13,7 +14,7 @@ struct SidebarFooterCard: View {
             Label {
                 Text(item.title).font(.subheadline.weight(.semibold))
             } icon: {
-                Image(systemName: item.symbol).foregroundStyle(item.tint).accessibilityHidden(true)
+                Image(symbol: item.symbol).foregroundStyle(item.tint).accessibilityHidden(true)
             }
             .padding(.trailing, item.dismissible ? 18 : 0)
             detail

@@ -15,13 +15,16 @@ def graph():
     return dict(products=[dict(name="TrailKit", targets=["TrailClient", "TrailMirror"])],
                 targets=[
                     target("Leaf", "Sources/Core"),
+                    target("TrailIcons", "Sources/Client"),
                     target("TrailLogging", "Sources/Core"),
                     target("TrailInstallation", "Sources/Core", "TrailLogging"),
                     target("TrailClient", "Sources/Client", "TrailInstallation"),
                     target("TrailAgentSetup", "Sources/Client"),
                     target("TrailMedia", "Sources/Media"),
-                    target("TrailMirror", "Sources/Client", "TrailClient", "TrailMedia"),
+                    target("TrailMirror", "Sources/Client", "TrailClient", "TrailMedia", "TrailIcons"),
+                    target("TrailAppUI", "Sources/Client", "TrailMirror"),
                     target("Support", "Tests/Support"),
+                    target("TrailAppUITests", "Tests/Client", "TrailAppUI"),
                     target("TrailLoggingTests", "Tests/Core", "TrailLogging"),
                     target("TrailInstallationTests", "Tests/Core", "TrailInstallation", "Support"),
                     target("TrailClientTests", "Tests/Client", "TrailClient", "Support"),
@@ -42,6 +45,12 @@ class ImpactTests(unittest.TestCase):
             ("scripts/build-rust.sh", ci.plan(["rust"])),
             (".github/workflows/packages.yml", ci.plan(["tools"])),
             ("scripts/install.sh", ci.plan(["tools"])),
+            ("Design/Icons/README.md", ci.plan([])),
+            ("Design/Icons/usb.svg", ci.plan(["repository", "rust", "tests"], "TrailAppUITests TrailMirrorTests")),
+            ("rust/crates/trail-icons/src/lib.rs",
+             ci.plan(["repository", "tools", "rust", "tests"], "TrailAppUITests TrailMirrorTests")),
+            ("scripts/build-icons.sh", ci.plan(["tests"], "TrailAppUITests TrailMirrorTests")),
+            ("Plugins/TrailIconsPlugin/plugin.swift", ci.plan(["tests"], "TrailAppUITests TrailMirrorTests")),
             ("Sources/Core/CLAUDE.md", ci.plan(["guides"])),
             ("rust/AGENTS.md", ci.plan(["guides"])),
             ("scripts/check-agents-md.sh", ci.plan(["guides"])),
@@ -56,12 +65,12 @@ class ImpactTests(unittest.TestCase):
             ("Tests/Support/pairing-sas-vectors.json", ci.plan(["tests", "rust"], "TrailClientTests")),
             ("Tests/Media/TrailMediaTests/Fixtures/a.md", ci.plan(["tests"], "TrailMediaTests")),
             ("Sources/Client/TrailClient/Models/TrailClientModels.swift",
-             ci.plan(["repository", "tests"], "TrailClientTests TrailMirrorTests")),
+             ci.plan(["repository", "tests"], "TrailAppUITests TrailClientTests TrailMirrorTests")),
             ("Sources/Media/TrailMedia/Removed.swift",
-             ci.plan(["repository", "tests", "rust"], "TrailMediaTests TrailMirrorTests")),
+             ci.plan(["repository", "tests", "rust"], "TrailAppUITests TrailMediaTests TrailMirrorTests")),
             ("Sources/Core/TrailLogging/Logger.swift",
              ci.plan(["repository", "tests", "rust"],
-                     "TrailClientTests TrailInstallationTests TrailLoggingTests TrailMirrorTests")),
+                     "TrailAppUITests TrailClientTests TrailInstallationTests TrailLoggingTests TrailMirrorTests")),
         ]:
             with self.subTest(path=path):
                 self.assertEqual(ci.select([path], graph)[0], expected)
@@ -111,8 +120,19 @@ class ImpactTests(unittest.TestCase):
 
     def test_graph_is_only_requested_for_swift_inputs(self):
         self.assertIsNone(ci.select(["Tests/Support/Support/Fake.swift"])[0])
+        self.assertIsNone(ci.select(["Design/Icons/usb.svg"])[0])
+        self.assertIsNone(ci.select(["rust/crates/trail-icons/src/apple.rs"])[0])
         self.assertEqual(ci.select(["AGENTS.md", "scripts/xcstrings.py"])[0],
                          ci.plan(["guides", "tools", "catalogs"]))
+
+    def test_a_missing_icon_dependency_keeps_full_checks_even_with_other_test_bundles(self):
+        broken = graph()
+        mirror = next(target for target in broken["targets"] if target["name"] == "TrailMirror")
+        mirror["target_dependencies"].remove("TrailIcons")
+        paths = ["Design/Icons/usb.svg", "Tests/Client/TrailClientTests/Other.swift"]
+        with patch.object(ci, "changed_files", return_value=paths), \
+                patch.dict(os.environ, BASE_SHA="base", GITHUB_SHA="head"):
+            self.assertEqual(ci.detect("pull_request", lambda: broken)[0], ci.FULL)
 
     def test_complete_when_uncertain(self):
         for path in ["Package.swift", "Tests/Repository/Package.swift",

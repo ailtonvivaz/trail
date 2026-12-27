@@ -87,11 +87,11 @@ public enum MirrorHardwareButton: String, Codable, Hashable, Sendable, CaseItera
     /// What the button does, as an SF Symbol: shown beside it when the pointer comes near.
     public var systemImage: String {
         switch self {
-        case .volumeUp: "speaker.plus"
-        case .volumeDown: "speaker.minus"
-        case .power: "lock"
-        case .action: "button.vertical.left.press"
-        case .cameraControl: "camera.shutter.button"
+        case .volumeUp: "trail.volume-up"
+        case .volumeDown: "trail.volume-down"
+        case .power: "trail.side-button"
+        case .action: "trail.action-button"
+        case .cameraControl: "trail.camera-control"
         }
     }
 }

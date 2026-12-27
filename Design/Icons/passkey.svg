@@ -1,0 +1,15 @@
+<svg data-system="person.badge.key" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <g id="regular">
+    <path data-role="screen" data-level="3" data-color="blue" fill="#007aff" fill-rule="evenodd" fill-opacity=".28" d="M11.771 5.328C11.771 7.388 10.101 9.057 8.041 9.057C5.983 9.057 4.313 7.388 4.313 5.328C4.313 3.269 5.983 1.6 8.041 1.6C10.101 1.6 11.771 3.269 11.771 5.328Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M11.771 5.328C11.771 7.388 10.101 9.057 8.041 9.057C5.983 9.057 4.313 7.388 4.313 5.328C4.313 3.269 5.983 1.6 8.041 1.6C10.101 1.6 11.771 3.269 11.771 5.328Z"/>
+    <path data-role="screen" data-level="3" data-color="blue" fill="#007aff" fill-rule="evenodd" fill-opacity=".28" d="M1.757 17.686C1.757 13.67 4.584 11.507 8.041 11.507C11.498 11.507 14.326 13.67 14.326 17.686Z"/>
+    <path data-role="line" data-level="1" data-color="label" fill="none" stroke="#1d1d1f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M1.757 17.686C1.757 13.67 4.584 11.507 8.041 11.507C11.498 11.507 14.326 13.67 14.326 17.686Z"/>
+    <path data-role="cut" fill="#fff" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M19.014 9.376C19.014 10.965 17.726 12.253 16.138 12.253C14.549 12.253 13.261 10.965 13.261 9.376C13.261 7.788 14.549 6.5 16.138 6.5C17.726 6.5 19.014 7.788 19.014 9.376Z"/>
+    <path data-role="cut" fill="#fff" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M16.138 11.933L16.138 18.325"/>
+    <path data-role="solid" data-level="2" data-color="orange" fill="#ff9500" fill-rule="evenodd" d="M19.014 9.376C19.014 10.965 17.726 12.253 16.138 12.253C14.549 12.253 13.261 10.965 13.261 9.376C13.261 7.788 14.549 6.5 16.138 6.5C17.726 6.5 19.014 7.788 19.014 9.376Z"/>
+    <path data-role="line" data-level="2" data-color="orange" fill="none" stroke="#ff9500" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M16.138 11.933L16.138 18.325"/>
+    <path data-role="line" data-level="2" data-color="orange" fill="none" stroke="#ff9500" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M16.138 15.129L18.268 15.129"/>
+    <path data-role="line" data-level="2" data-color="orange" fill="none" stroke="#ff9500" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M16.138 18.219L18.268 18.219"/>
+    <path data-role="cut" fill="#fff" stroke="#fff" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round" d="M16.883 8.737C16.883 9.149 16.55 9.483 16.138 9.483C15.726 9.483 15.392 9.149 15.392 8.737C15.392 8.325 15.726 7.992 16.138 7.992C16.55 7.992 16.883 8.325 16.883 8.737Z"/>
+  </g>
+</svg>

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TrailInstallation
+import TrailMirror
 
 struct RuntimeReadinessGateView: View {
     let controller: DesktopRuntimeOperabilityController
@@ -11,14 +12,14 @@ struct RuntimeReadinessGateView: View {
         switch controller.phase {
         case .idle, .probing:
             ContentUnavailableView {
-                Label("runtime.gate.checking_title", systemImage: "waveform.path.ecg")
+                Label("runtime.gate.checking_title", symbol: "trail.observe")
             } actions: {
                 ProgressView()
                     .controlSize(.small)
             }
         case let .retrying(retry):
             ContentUnavailableView {
-                Label("runtime.gate.retrying_title", systemImage: "arrow.clockwise.circle")
+                Label("runtime.gate.retrying_title", symbol: "trail.restart")
             } description: {
                 VStack(spacing: 6) {
                     Text(retry.error.localizationKey)
@@ -32,7 +33,7 @@ struct RuntimeReadinessGateView: View {
             newerTrail(error.newerTrail!)
         case let .failed(error):
             ContentUnavailableView {
-                Label("runtime.gate.failed_title", systemImage: "exclamationmark.triangle")
+                Label("runtime.gate.failed_title", symbol: "trail.warning")
             } description: {
                 Text(error.localizationKey)
             } actions: {
@@ -41,7 +42,7 @@ struct RuntimeReadinessGateView: View {
             }
         case .ready where controller.requiresConfiguration:
             ContentUnavailableView {
-                Label("runtime.gate.configuration_title", systemImage: "wrench.and.screwdriver")
+                Label("runtime.gate.configuration_title", symbol: "trail.setup")
             } description: {
                 VStack(spacing: 6) {
                     Text("runtime.gate.configuration_description")
@@ -67,7 +68,7 @@ struct RuntimeReadinessGateView: View {
     /// take over: the newer Trail keeps the daemon. The registry changing connects again by itself.
     private func newerTrail(_ info: NewerTrailInfo) -> some View {
         ContentUnavailableView {
-            Label("runtime.gate.newer_title", systemImage: "exclamationmark.triangle")
+            Label("runtime.gate.newer_title", symbol: "trail.warning")
         } description: {
             VStack(spacing: 6) {
                 Text(verbatim: info.runningLine)
@@ -81,7 +82,7 @@ struct RuntimeReadinessGateView: View {
         } actions: {
             NewerTrailUpdateButton(info: info)
                 .buttonStyle(.borderedProminent)
-            recoveryButton(.retryBootstrap, title: "runtime.action.try_again", systemImage: "arrow.clockwise")
+            recoveryButton(.retryBootstrap, title: "runtime.action.try_again", systemImage: "trail.restart")
         }
     }
 
@@ -96,7 +97,7 @@ struct RuntimeReadinessGateView: View {
             Label {
                 Text(title)
             } icon: {
-                Image(systemName: systemImage)
+                Image(symbol: systemImage)
             }
         }
     }
@@ -108,7 +109,7 @@ struct RuntimeReadinessGateView: View {
             Label {
                 Text(action.localizedTitle)
             } icon: {
-                Image(systemName: action.systemImage)
+                Image(symbol: action.systemImage)
             }
         }
     }

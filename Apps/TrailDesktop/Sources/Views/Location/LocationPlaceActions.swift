@@ -1,6 +1,7 @@
 import CoreLocation
 import SwiftUI
 import TrailClient
+import TrailMirror
 
 extension LocationCoordinates {
     var mapCoordinate: CLLocationCoordinate2D {
@@ -28,7 +29,7 @@ struct LocationPlaceActions: View {
                 let half = max((width - 8) / 2, 0)
                 HStack(spacing: 8) {
                     Button(action: onTeleport) {
-                        Label("location.action.teleport", systemImage: "scope").frame(maxWidth: .infinity)
+                        Label("location.action.teleport", symbol: "trail.focus").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .frame(width: half)
@@ -52,7 +53,7 @@ struct LocationPickedCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                LocationPlaceRow(place: place, icon: "mappin.circle.fill", nameLines: 2)
+                LocationPlaceRow(place: place, icon: "trail.location", nameLines: 2)
                 Spacer(minLength: 0)
                 Button("location.picked.close", systemImage: "xmark", action: onClose)
                     .labelStyle(.iconOnly)

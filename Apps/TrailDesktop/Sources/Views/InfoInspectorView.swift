@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailAppUI
+import TrailMirror
 
 /// Info: the device itself, read-mostly like Xcode's File inspector. What belongs to an app lives in
 /// its detail in the Apps tab.
@@ -86,7 +87,7 @@ struct InfoInspectorView: View {
                             .fixedSize()
                         if let stopUsing {
                             Button(action: stopUsing) {
-                                Image(systemName: "stop.circle")
+                                Image(symbol: "trail.stop")
                             }
                             .buttonStyle(.borderless)
                             .help(Text("surface.usage.stop"))
@@ -252,11 +253,11 @@ private struct PhysicalConnectionRow: View {
         LabeledContent("wifi.connection.title") {
             HStack(spacing: 10) {
                 if device.transports.contains(.usb) {
-                    routeIcon("cable.connector.horizontal", active: device.activeTransport == .usb,
+                    routeIcon("trail.usb", active: device.activeTransport == .usb,
                               activeTitle: "wifi.connection.usb_in_use", availableTitle: "wifi.connection.usb_available")
                 }
                 if device.transports.contains(.network) {
-                    routeIcon("wifi", active: device.activeTransport == .network,
+                    routeIcon("trail.wifi", active: device.activeTransport == .network,
                               activeTitle: "wifi.connection.wifi_in_use", availableTitle: "wifi.connection.wifi_available")
                 }
                 if device.platform == .android, pairing.isADBLocalNetworkBlocked {
@@ -275,7 +276,7 @@ private struct PhysicalConnectionRow: View {
         availableTitle: LocalizedStringResource
     ) -> some View {
         let title = active ? activeTitle : availableTitle
-        return Image(systemName: symbol)
+        return Image(symbol: symbol)
             .foregroundStyle(active ? .primary : .secondary)
             .fontWeight(active ? .semibold : .regular)
             .help(Text(title))
@@ -283,7 +284,7 @@ private struct PhysicalConnectionRow: View {
     }
 
     private var infoButton: some View {
-        Button("wifi.connection.local_network_blocked", systemImage: "info.circle") {
+        Button("wifi.connection.local_network_blocked", symbol: "trail.info") {
             showsDetails = true
         }
         .labelStyle(.iconOnly)
@@ -324,7 +325,7 @@ private struct PhysicalConnectionRow: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         if pairing.adbRestart == .failed {
-            Label("wifi.connection.restart_adb_failed", systemImage: "exclamationmark.triangle.fill")
+            Label("wifi.connection.restart_adb_failed", symbol: "trail.warning-fill")
                 .font(.callout)
                 .symbolRenderingMode(.multicolor)
                 .fixedSize(horizontal: false, vertical: true)

@@ -178,6 +178,30 @@ public struct DeviceControlsFit: Equatable, Sendable {
     }
 }
 
+/// The dot on Rotate marks the top of the lit screen. A foldable's inner
+/// panel is wide at rest, one quarter turn ahead of its cover.
+struct RotateIcon: Equatable {
+    let known: Bool
+    private let turns: Int
+
+    init(heldTurns: Int?, physicalOrientation: String?, screenShowsWide: Bool) {
+        let hold = heldTurns ?? physicalOrientation.flatMap(VideoTimeline.turns)
+        known = hold != nil
+        let upright = ((hold ?? 0) % 4 + 4) % 4
+        let sideways = !upright.isMultiple(of: 2)
+        let wideAtRest = screenShowsWide != sideways
+        turns = (upright + (wideAtRest ? 1 : 0)) % 4
+    }
+
+    /// Keep the angle running as the mirror does, taking a half turn clockwise.
+    func angle(after previous: Double? = nil) -> Double {
+        let target = Double(turns) * 90
+        guard let previous else { return target }
+        let delta = (target - previous).remainder(dividingBy: 360)
+        return previous + (delta == -180 ? 180 : delta)
+    }
+}
+
 /// The pills under the device: Home, Rotate, and (on a foldable) poses, plus Capture in `trailing`.
 /// While an agent controls the device, input pills morph smoothly inside `GlassEffectContainer`
 /// into `AgentControlPill` (`[ <logo> <Name> is using | Take Over ]`) beside Capture.
@@ -198,8 +222,8 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     @State private var optionHeld = false
     @State private var hingeEditing = false
     @State private var poseIconAngle: Double = 0
-    @State private var rotateIconAngle: Double = 0
-    @State private var rotateClockwise = true
+    @State private var rotateIconAngle: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var fit = DeviceControlsFit.default
     @Namespace private var glass
     @State private var showsPoses = lastShowedControlPoses
@@ -368,16 +392,16 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     private var systemPill: some View {
         let isAndroid = model.canvasDevice.platform == .android
         return ControlPill(glass: ("system", glass)) {
-            Button("input.home", systemImage: "house", action: pressHome)
+            Button("input.home", symbol: "trail.home", action: pressHome)
                 .help(Text(isAndroid ? "input.home_help.android" : "input.home_help"))
 
             if isAndroid {
                 Button("input.back", systemImage: "chevron.backward") { model.perform(.back) }
                     .help(Text("input.back_help"))
-                Button("input.recents", systemImage: "iphone.app.switcher") { model.perform(.appSwitcher) }
+                Button("input.recents", symbol: "trail.app-switcher") { model.perform(.appSwitcher) }
                     .help(Text("input.recents_help"))
             } else {
-                Button("input.app_switcher", systemImage: "iphone.app.switcher") { model.perform(.appSwitcher) }
+                Button("input.app_switcher", symbol: "trail.app-switcher") { model.perform(.appSwitcher) }
                     .help(Text("input.app_switcher_help"))
             }
         }
@@ -397,10 +421,15 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     // MARK: - Rotation
 
     private func rotationPill(_ controls: DeviceControlsState) -> some View {
-        ControlPill(glass: ("rotation", glass)) {
-            rotateControl
+        let icon = RotateIcon(
+            heldTurns: model.physicalAndroidHeldTurns ?? model.heldQuarterTurns,
+            physicalOrientation: controls.physicalOrientation ?? model.screenGeometry?.physicalOrientation,
+            screenShowsWide: controls.screenShowsWide
+        )
+        return ControlPill(glass: ("rotation", glass)) {
+            rotateControl(angle: rotateIconAngle ?? icon.angle())
             if let automatic = model.rotationLock.automatic {
-                Toggle("rotation_lock.locked", systemImage: "lock.rotation", isOn: Binding(
+                Toggle("rotation_lock.locked", symbol: "trail.rotation-lock", isOn: Binding(
                     get: { !automatic },
                     set: { model.perform(.setRotationAutomatic(!$0)) }
                 ))
@@ -408,9 +437,11 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                 .help(Text(rotationLockHelp(automatic: automatic)))
             }
         }
-        .onAppear { rotateIconAngle = controls.screenShowsWide ? 90 : 0 }
-        .onChange(of: controls.screenShowsWide) { _, _ in
-            withAnimation(.snappy) { rotateIconAngle += rotateClockwise ? 90 : -90 }
+        .onChange(of: icon, initial: true) { previous, current in
+            let animate = previous != current && previous.known && current.known && !reduceMotion
+            withAnimation(animate ? .snappy : nil) {
+                rotateIconAngle = current.angle(after: rotateIconAngle)
+            }
         }
     }
 
@@ -422,18 +453,17 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     }
 
     private func rotate(clockwise: Bool) {
-        rotateClockwise = clockwise
         model.perform(.rotate(clockwise: clockwise))
     }
 
     @ViewBuilder
-    private var rotateControl: some View {
+    private func rotateControl(angle: Double) -> some View {
         switch density {
         case .pointer:
             Button {
                 rotate(clockwise: !optionHeld)
             } label: {
-                rotateLabel(left: optionHeld)
+                rotateLabel(left: optionHeld, angle: angle)
             }
             .help(Text(optionHeld ? "input.rotate_left_help" : "input.rotate_option_help"))
         case .touch:
@@ -441,7 +471,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                 Button("input.rotate_left") { rotate(clockwise: false) }
                 Button("input.rotate_right") { rotate(clockwise: true) }
             } label: {
-                rotateLabel(left: false)
+                rotateLabel(left: false, angle: angle)
             } primaryAction: {
                 rotate(clockwise: true)
             }
@@ -449,13 +479,13 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         }
     }
 
-    private func rotateLabel(left: Bool) -> some View {
+    private func rotateLabel(left: Bool, angle: Double) -> some View {
         Label {
             Text(left ? "input.rotate_left" : "input.rotate_right")
         } icon: {
-            Image(systemName: "rectangle.portrait.rotate")
-                .scaleEffect(x: left ? 1 : -1)
-                .rotationEffect(.degrees(rotateIconAngle))
+            Image(symbol: "trail.rotate-portrait")
+                .scaleEffect(x: left ? -1 : 1)
+                .rotationEffect(.degrees(angle))
         }
     }
 

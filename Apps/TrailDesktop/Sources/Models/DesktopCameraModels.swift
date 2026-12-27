@@ -23,9 +23,9 @@ enum DesktopCameraSourceKind: String, CaseIterable, Identifiable, Hashable, Send
 
     var systemImage: String {
         switch self {
-        case .image: "photo"
-        case .video: "film"
-        case .webcam: "web.camera"
+        case .image: "trail.image"
+        case .video: "trail.video-file"
+        case .webcam: "trail.webcam"
         }
     }
 
@@ -179,7 +179,7 @@ struct DesktopCameraSurface: Identifiable, Hashable, Sendable {
     }
 
     var statusSystemImage: String {
-        supported ? "checkmark.circle" : "xmark.circle"
+        supported ? "trail.success" : "trail.error"
     }
 }
 

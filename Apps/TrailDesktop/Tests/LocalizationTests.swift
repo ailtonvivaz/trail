@@ -174,11 +174,10 @@ struct LocalizationTests {
 
     @Test("Inspector groups expose the stable Tool tabs")
     func inspectorToolCatalog() {
-        #expect(InspectorGroup.allCases.map(\.rawValue) == ["device", "inspect", "interact", "simulate", "observe"])
+        #expect(InspectorGroup.allCases.map(\.rawValue) == ["device", "inspect", "simulate", "observe"])
         #expect(InspectorGroup.allCases.map(\.localizedTitle.key) == [
             "inspector.group.device",
             "inspector.group.inspect",
-            "inspector.group.interact",
             "inspector.group.simulate",
             "inspector.group.observe",
         ])
@@ -189,10 +188,10 @@ struct LocalizationTests {
             "permissions",
             "accessibilitySettings",
             "accessibilityElements",
-            "appData",
             "screenReader",
-            "deepLinks",
+            "appData",
             "location",
+            "deepLinks",
             "camera",
             "microphone",
             "logs",
@@ -206,10 +205,10 @@ struct LocalizationTests {
             "inspector.permissions",
             "inspector.accessibility_settings",
             "inspector.accessibility_elements",
-            "inspector.app_data",
             "inspector.screen_reader",
-            "inspector.deep_links",
+            "inspector.app_data",
             "inspector.location",
+            "inspector.deep_links",
             "inspector.camera",
             "inspector.microphone",
             "inspector.logs",
