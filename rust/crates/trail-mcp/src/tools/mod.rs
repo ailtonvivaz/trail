@@ -27,6 +27,7 @@ pub(crate) mod diagnostics_tool;
 pub(crate) mod doctor_tool;
 pub(crate) mod fold_tool;
 pub(crate) mod input_tool;
+pub(crate) mod instance_tools;
 pub(crate) mod location_tool;
 pub(crate) mod logs_tool;
 pub(crate) mod microphone_tool;
@@ -109,6 +110,10 @@ pub(crate) fn definitions() -> Vec<Tool> {
         adb_server_restart_tool::restart_adb_server(),
         device_forget_tool::forget_device(),
         device_delete_tool::delete_device(),
+        instance_tools::open_instance(),
+        instance_tools::list_instances(),
+        instance_tools::get_instance(),
+        instance_tools::discard_instance(),
         device_use_tool::use_device(),
         device_use_tool::release_device(),
         device_use_tool::take_over_device(),
@@ -217,7 +222,7 @@ pub(crate) fn definitions() -> Vec<Tool> {
 /// The body of every tool, by name.
 pub(crate) fn handlers(context: ToolContext) -> Handlers {
     let mut handlers = Handlers::new(context);
-    let bodies: [fn(&mut Handlers); 55] = [
+    let bodies: [fn(&mut Handlers); 56] = [
         accessibility_tool::bind,
         adb_server_restart_tool::bind,
         app_data_tool::bind,
@@ -234,6 +239,7 @@ pub(crate) fn handlers(context: ToolContext) -> Handlers {
         deep_links_tool::bind,
         device_control_tool::bind,
         device_delete_tool::bind,
+        instance_tools::bind,
         device_forget_tool::bind,
         device_frame_tool::bind,
         device_pairing_tool::bind,

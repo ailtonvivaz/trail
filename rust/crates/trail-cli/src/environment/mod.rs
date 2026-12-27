@@ -86,6 +86,22 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No shutdown daemon and devices operation was configured."))
     }
 
+    async fn instances(&self) -> TrailClientResult<trail_client_models::TrailInstanceList> {
+        Err(unconfigured("No app instance operation was configured."))
+    }
+
+    async fn instance(&self, _device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        Err(unconfigured("No app instance operation was configured."))
+    }
+
+    async fn open_instance(&self, _build: &str) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        Err(unconfigured("No app instance operation was configured."))
+    }
+
+    async fn discard_instance(&self, _device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceList> {
+        Err(unconfigured("No app instance operation was configured."))
+    }
+
     async fn devices(&self) -> TrailClientResult<DeviceList> {
         Err(unconfigured("No devices operation was configured."))
     }
@@ -1257,6 +1273,10 @@ pub trait UpdateEnvironment: Send + Sync {
 #[allow(clippy::too_many_arguments, reason = "each parameter is one the client operation takes")]
 #[async_trait]
 pub trait ObservationEnvironment: Send + Sync {
+    fn instances(&self) -> Events<TrailObserved<api::AppInstancesResponse>> {
+        unobserved()
+    }
+
     fn devices(&self) -> Events<TrailObserved<api::DeviceListResponse>> {
         unobserved()
     }

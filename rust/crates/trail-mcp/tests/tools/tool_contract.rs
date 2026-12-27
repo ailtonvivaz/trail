@@ -10,13 +10,14 @@ use crate::tools::daemon::{FakeDaemon, Handlers as Scripts, tool};
 
 /// Tools whose operations include deleting something saved. The input verbs (tap, fill, ...) are
 /// writes, not destructive.
-const DESTRUCTIVE: [&str; 12] = [
+const DESTRUCTIVE: [&str; 13] = [
     "erase_app",
     "run_scenario",
     "run_batch",
     "delete_capture",
     "forget_device",
     "delete_device",
+    "discard_instance",
     "delete_deep_link",
     "delete_microphone_preset",
     "delete_location_place",
@@ -54,6 +55,20 @@ fn running_a_scenario_advertises_data_erasure_and_takes_confirm() {
     assert!(!scenario.annotations.idempotent_hint);
     assert!(scenario.description.contains("erase_app"));
     assert!(trail_mcp::confirmation::takes_confirm_argument("run_scenario"));
+}
+
+#[test]
+fn app_instances_are_explicit_and_only_discard_erases_data() {
+    for name in ["open_instance", "get_instance", "list_instances", "discard_instance"] {
+        let item = tool(name);
+        assert_eq!(item.annotations.read_only_hint, matches!(name, "get_instance" | "list_instances"));
+        assert_eq!(item.annotations.destructive_hint, name == "discard_instance");
+        assert_eq!(trail_mcp::confirmation::takes_confirm_argument(name), name == "discard_instance");
+        assert!(!ALWAYS_LOAD_TOOL_NAMES.contains(&name));
+        assert_eq!(trail_mcp::toolsets::toolset_containing(name), Some(trail_mcp::TrailToolset::Device));
+    }
+    assert!(!tool("open_instance").annotations.idempotent_hint);
+    assert!(tool("discard_instance").annotations.idempotent_hint);
 }
 
 #[test]

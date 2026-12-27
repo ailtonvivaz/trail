@@ -144,7 +144,7 @@ pub fn commands_reference(definitions: &[Tool]) -> String {
 }
 
 /// Tools that only do what cannot be undone start with one of these verbs.
-const IRREVERSIBLE_PREFIXES: [&str; 3] = ["erase_", "delete_", "forget_"];
+const IRREVERSIBLE_PREFIXES: [&str; 4] = ["erase_", "delete_", "forget_", "discard_"];
 
 fn line(tool: &Tool) -> String {
     let kind = if tool.annotations.read_only_hint {

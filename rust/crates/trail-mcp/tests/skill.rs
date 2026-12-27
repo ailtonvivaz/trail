@@ -19,6 +19,8 @@ fn every_tool_is_in_exactly_one_toolset_and_has_its_command() {
         assert!(skill::cli_command(&tool.name).is_some(), "{}", tool.name);
     }
     assert_eq!(skill::CLI_COMMANDS.len(), tools.len());
+    assert_eq!(skill::cli_command("list_instances"), Some("trail instance list"));
+    assert_eq!(skill::cli_command("discard_instance"), Some("trail instance discard --device <id> --confirm"));
 }
 
 #[test]

@@ -169,6 +169,9 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>, shared_domains: &str
             "Forget {}: Trail stops listing it until it is connected again",
             text("deviceId").unwrap_or("the device")
         ),
+        "discard_instance" => {
+            format!("Stop {} and delete its temporary app data", text("deviceId").unwrap_or("the instance"))
+        }
         "delete_device" => format!(
             "Delete {}: it is turned off if it is on and removed with its apps and data",
             text("deviceId").unwrap_or("the device")
@@ -401,6 +404,20 @@ impl TrailMcpHumanInput {
     pub async fn confirm(&self, tool: &Tool, mut arguments: Map<String, Value>) -> Result<Gate, ToolFailure> {
         if !requires_confirmation(&tool.name, &arguments) {
             return Ok(Gate::Proceed { arguments, note: None });
+        }
+        // Never ask a person to approve an effect the selected target cannot perform.
+        if let Some(id) = arguments.get("deviceId").and_then(Value::as_str) {
+            match tool.name.as_str() {
+                "delete_device" | "forget_device" | "take_over_device" | "release_device" => {
+                    trail_base::DeviceId::check_system_selector(id).map_err(TrailClientError::from)?;
+                }
+                "discard_instance" => {
+                    trail_base::DeviceId::parse(id)
+                        .and_then(|id| id.require_instance())
+                        .map_err(TrailClientError::from)?;
+                }
+                _ => {}
+            }
         }
         if arguments.remove(CONFIRM_ARGUMENT) == Some(Value::Bool(true)) {
             return Ok(Gate::Proceed { arguments, note: None });

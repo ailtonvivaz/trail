@@ -37,6 +37,7 @@ impl TrailCommand {
             .subcommand(DaemonCommand::command())
             .subcommand(DoctorCommand::command())
             .subcommand(DevicesCommand::command())
+            .subcommand(InstanceCommand::command())
             .subcommand(ToolsCommand::command())
             .subcommand(ApplicationCommand::command())
             .subcommand(LogsCommand::command())
@@ -683,6 +684,7 @@ impl TrailRun for DeviceTakeOverCommand {
         let device = &self.device;
         let outcome: Operation = async {
             // Without `--confirm` nothing runs: the same shape as forget and release.
+            trail_base::DeviceId::check_system_selector(device).map_err(TrailClientError::from)?;
             if !self.confirmation.confirm {
                 return Err(confirmation_required(
                     "Taking a device over needs your confirmation.",
@@ -727,6 +729,7 @@ impl TrailRun for DeviceForgetCommand {
         let device = &self.device;
         let outcome: Operation = async {
             // Without `--confirm` nothing runs: the same shape the daemon's own refusals print.
+            trail_base::DeviceId::check_system_selector(device).map_err(TrailClientError::from)?;
             if !self.confirmation.confirm {
                 return Err(confirmation_required(
                     "Forgetting a device needs your confirmation.",
@@ -751,6 +754,7 @@ impl TrailRun for DeviceDeleteCommand {
         let output = TrailCommandOutput::new(environment);
         let device = &self.device;
         let outcome: Operation = async {
+            trail_base::DeviceId::check_system_selector(device).map_err(TrailClientError::from)?;
             if !self.confirmation.confirm {
                 return Err(confirmation_required(
                     "Deleting a device needs your confirmation.",
@@ -804,6 +808,7 @@ impl TrailRun for DeviceReleaseCommand {
         let output = TrailCommandOutput::new(environment);
         let device = &self.device;
         let outcome: Operation = async {
+            trail_base::DeviceId::check_system_selector(device).map_err(TrailClientError::from)?;
             if !self.confirmation.confirm && interrupts_other_clients(device, environment).await? {
                 return Err(confirmation_required(
                     "Stopping use of a device other clients are using needs your confirmation.",

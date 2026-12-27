@@ -8,6 +8,7 @@ pub const CONFIRMED_TOOLS: &[&str] = &[
     "delete_microphone_preset",
     "forget_device",
     "delete_device",
+    "discard_instance",
     "restart_adb_server",
     "set_command_link",
     "release_device",

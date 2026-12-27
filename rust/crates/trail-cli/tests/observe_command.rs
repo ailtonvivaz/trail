@@ -92,6 +92,10 @@ impl ObservationEnvironment for ObserveBackend {
         self.state("devices".to_owned())
     }
 
+    fn instances(&self) -> Events<TrailObserved<api::AppInstancesResponse>> {
+        self.state("instances".to_owned())
+    }
+
     fn sessions(&self) -> Events<TrailObserved<api::ObserveSessionsValue>> {
         self.state("sessions".to_owned())
     }
@@ -578,6 +582,27 @@ async fn json_is_ndjson_with_one_typed_object_per_message() {
     assert_eq!(messages[1]["error"]["code"], "daemon_unavailable");
     assert_eq!(messages[1]["error"]["retryable"], true);
     assert_eq!(messages[3]["count"], 2);
+}
+
+#[tokio::test]
+async fn instances_publish_the_local_id_then_an_empty_snapshot_after_discard() {
+    let id = "android-instance:0123456789abcdef0123456789abcdef";
+    let backend = ObserveBackend::new(vec![
+        Item::Value(
+            json!({"metadata":metadata(),"instances":[{
+                "deviceId":id,"applicationId":"com.example.app","platform":"android",
+                "engine":"apksim","version":"1","state":"ready","operations":["snapshot","tap"]
+            }]}),
+            3,
+        ),
+        Item::Value(json!({"metadata":metadata(),"instances":[]}), 4),
+    ]);
+    let output = output_of(&backend, &["observe", "instances", "--json"]).await;
+    let messages = output.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()).collect::<Vec<_>>();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0]["value"]["instances"][0]["deviceId"], id);
+    assert_eq!(messages[1]["revision"], 4);
+    assert_eq!(messages[1]["value"]["instances"], json!([]));
 }
 
 #[tokio::test]

@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=trail-scenario.schema.json
+# The app is already running on the selected target.
+name: Open the modal
+app: com.example.app
+steps:
+  - tap: { query: { accessibilityIdentifier: modal-dismiss.entry } }
+  - assert_element: { query: { accessibilityIdentifier: modal-dismiss.open }, until: appears, timeoutMilliseconds: 2200 }

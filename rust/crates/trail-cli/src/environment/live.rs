@@ -128,6 +128,22 @@ impl DaemonEnvironment for LiveEnvironment {
         self.client.shutdown_daemon_and_devices(None).await
     }
 
+    async fn instances(&self) -> TrailClientResult<trail_client_models::TrailInstanceList> {
+        self.client.instances().await
+    }
+
+    async fn instance(&self, device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        self.client.instance(device_id).await
+    }
+
+    async fn open_instance(&self, build: &str) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        self.client.open_instance(build).await
+    }
+
+    async fn discard_instance(&self, device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceList> {
+        self.client.discard_instance(device_id).await
+    }
+
     async fn devices(&self) -> TrailClientResult<DeviceList> {
         self.client.devices().await
     }
@@ -1389,6 +1405,10 @@ fn update_feed_error(error: TrailUpdateFeedError) -> TrailClientError {
 
 #[async_trait]
 impl ObservationEnvironment for LiveEnvironment {
+    fn instances(&self) -> Events<TrailObserved<api::AppInstancesResponse>> {
+        self.client.observe(TrailObservationTopic::instances()).boxed()
+    }
+
     fn devices(&self) -> Events<TrailObserved<api::DeviceListResponse>> {
         self.client.observe(TrailObservationTopic::devices()).boxed()
     }
