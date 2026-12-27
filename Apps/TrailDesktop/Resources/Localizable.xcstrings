@@ -6215,7 +6215,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "JavaScript inspection"
+            "value" : "JavaScript Inspection"
           }
         },
         "pt-BR" : {
@@ -15867,13 +15867,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face down"
+            "value" : "Face Down"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tela para baixo"
+            "value" : "Tela para Baixo"
           }
         },
         "zh-Hans" : {
@@ -15890,13 +15890,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face up"
+            "value" : "Face Up"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tela para cima"
+            "value" : "Tela para Cima"
           }
         },
         "zh-Hans" : {
@@ -15913,13 +15913,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Landscape left"
+            "value" : "Landscape Left"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Paisagem à esquerda"
+            "value" : "Paisagem à Esquerda"
           }
         },
         "zh-Hans" : {
@@ -15936,13 +15936,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Landscape right"
+            "value" : "Landscape Right"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Paisagem à direita"
+            "value" : "Paisagem à Direita"
           }
         },
         "zh-Hans" : {
@@ -15982,13 +15982,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Portrait, upside down"
+            "value" : "Portrait, Upside Down"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retrato invertido"
+            "value" : "Retrato Invertido"
           }
         },
         "zh-Hans" : {
@@ -23282,7 +23282,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "JavaScript console"
+            "value" : "JavaScript Console"
           }
         },
         "pt-BR" : {
@@ -26714,13 +26714,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Network condition"
+            "value" : "Network Condition"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Condição da rede"
+            "value" : "Condição da Rede"
           }
         },
         "zh-Hans" : {
@@ -26852,13 +26852,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Added latency (ms)"
+            "value" : "Added Latency (ms)"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Latência adicionada (ms)"
+            "value" : "Latência Adicionada (ms)"
           }
         },
         "zh-Hans" : {
@@ -26875,13 +26875,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Packet loss (%)"
+            "value" : "Packet Loss (%)"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Perda de pacotes (%)"
+            "value" : "Perda de Pacotes (%)"
           }
         },
         "zh-Hans" : {
@@ -27036,13 +27036,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Added latency"
+            "value" : "Added Latency"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Latência adicionada"
+            "value" : "Latência Adicionada"
           }
         },
         "zh-Hans" : {
@@ -27059,13 +27059,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Packet loss"
+            "value" : "Packet Loss"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Perda de pacotes"
+            "value" : "Perda de Pacotes"
           }
         },
         "zh-Hans" : {
@@ -27220,13 +27220,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No connection"
+            "value" : "No Connection"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem conexão"
+            "value" : "Sem Conexão"
           }
         },
         "zh-Hans" : {
@@ -27243,13 +27243,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No limit"
+            "value" : "No Limit"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem limite"
+            "value" : "Sem Limite"
           }
         },
         "zh-Hans" : {
@@ -27312,13 +27312,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No limit"
+            "value" : "No Limit"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem limite"
+            "value" : "Sem Limite"
           }
         },
         "zh-Hans" : {
@@ -29606,19 +29606,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Each entry is one host. Use * for any characters: *.example.com covers its subdomains, hml-*.example.com the hosts that match. Everything else uses the device’s own internet connection, even when Trail is closed."
+            "value" : "Each entry is one host. Use * for any characters: \\*.example.com covers its subdomains, hml-\\*.example.com the hosts that match. Everything else uses the device’s own internet connection, even when Trail is closed."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cada entrada é um host. Use * para qualquer sequência de caracteres: *.example.com inclui os subdomínios, hml-*.example.com os hosts que combinam. O resto continua na internet do dispositivo, mesmo com o Trail fechado."
+            "value" : "Cada entrada é um host. Use * para qualquer sequência de caracteres: \\*.example.com inclui os subdomínios, hml-\\*.example.com os hosts que combinam. O resto continua na internet do dispositivo, mesmo com o Trail fechado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每个条目对应一个主机。用 * 表示任意字符：*.example.com包含其子域名，hml-*.example.com包含匹配的主机。其他内容使用设备自己的互联网连接，即使Trail已关闭。"
+            "value" : "每个条目对应一个主机。用 * 表示任意字符：\\*.example.com包含其子域名，hml-\\*.example.com包含匹配的主机。其他内容使用设备自己的互联网连接，即使Trail已关闭。"
           }
         }
       }
@@ -36687,13 +36687,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bytes read"
+            "value" : "Bytes Read"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bytes lidos"
+            "value" : "Bytes Lidos"
           }
         },
         "zh-Hans" : {
@@ -36709,13 +36709,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Read rate"
+            "value" : "Read Rate"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Taxa de leitura"
+            "value" : "Taxa de Leitura"
           }
         },
         "zh-Hans" : {
@@ -36731,13 +36731,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Write rate"
+            "value" : "Write Rate"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Taxa de gravação"
+            "value" : "Taxa de Gravação"
           }
         },
         "zh-Hans" : {
@@ -36753,13 +36753,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bytes written"
+            "value" : "Bytes Written"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bytes gravados"
+            "value" : "Bytes Gravados"
           }
         },
         "zh-Hans" : {
@@ -36797,13 +36797,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Frame deadline"
+            "value" : "Frame Deadline"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Limite por frame"
+            "value" : "Limite por Frame"
           }
         },
         "zh-Hans" : {
@@ -36819,13 +36819,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dropped frames"
+            "value" : "Dropped Frames"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Frames perdidos"
+            "value" : "Frames Perdidos"
           }
         },
         "zh-Hans" : {
@@ -36863,13 +36863,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Frame time p50"
+            "value" : "Frame Time p50"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tempo de frame p50"
+            "value" : "Tempo de Frame p50"
           }
         },
         "zh-Hans" : {
@@ -36885,13 +36885,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Frame time p90"
+            "value" : "Frame Time p90"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tempo de frame p90"
+            "value" : "Tempo de Frame p90"
           }
         },
         "zh-Hans" : {
@@ -36907,13 +36907,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Frame time p95"
+            "value" : "Frame Time p95"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tempo de frame p95"
+            "value" : "Tempo de Frame p95"
           }
         },
         "zh-Hans" : {
@@ -36929,13 +36929,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Frame time p99"
+            "value" : "Frame Time p99"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tempo de frame p99"
+            "value" : "Tempo de Frame p99"
           }
         },
         "zh-Hans" : {
@@ -36951,13 +36951,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Refresh rate"
+            "value" : "Refresh Rate"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Taxa de atualização"
+            "value" : "Taxa de Atualização"
           }
         },
         "zh-Hans" : {
@@ -36973,13 +36973,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Total frames"
+            "value" : "Total Frames"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Total de frames"
+            "value" : "Total de Frames"
           }
         },
         "zh-Hans" : {
@@ -37039,13 +37039,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reason code"
+            "value" : "Reason Code"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Código do motivo"
+            "value" : "Código do Motivo"
           }
         },
         "zh-Hans" : {
@@ -37105,13 +37105,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Observed stall"
+            "value" : "Observed Stall"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bloqueio observado"
+            "value" : "Bloqueio Observado"
           }
         },
         "zh-Hans" : {
@@ -37215,7 +37215,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Java heap"
+            "value" : "Java Heap"
           }
         },
         "pt-BR" : {
@@ -37237,13 +37237,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Native heap"
+            "value" : "Native Heap"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heap nativo"
+            "value" : "Heap Nativo"
           }
         },
         "zh-Hans" : {
@@ -37259,13 +37259,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Peak physical footprint"
+            "value" : "Peak Physical Footprint"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pico de memória física"
+            "value" : "Pico de Memória Física"
           }
         },
         "zh-Hans" : {
@@ -37281,13 +37281,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Physical footprint"
+            "value" : "Physical Footprint"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Memória física"
+            "value" : "Memória Física"
           }
         },
         "zh-Hans" : {
@@ -37369,13 +37369,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Virtual memory"
+            "value" : "Virtual Memory"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Memória virtual"
+            "value" : "Memória Virtual"
           }
         },
         "zh-Hans" : {
@@ -37391,13 +37391,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired memory"
+            "value" : "Wired Memory"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Memória não paginável"
+            "value" : "Memória Não Paginável"
           }
         },
         "zh-Hans" : {
@@ -37435,13 +37435,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Established connections"
+            "value" : "Established Connections"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conexões estabelecidas"
+            "value" : "Conexões Estabelecidas"
           }
         },
         "zh-Hans" : {
@@ -37457,13 +37457,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open sockets"
+            "value" : "Open Sockets"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sockets abertos"
+            "value" : "Sockets Abertos"
           }
         },
         "zh-Hans" : {
@@ -37479,13 +37479,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Receive rate"
+            "value" : "Receive Rate"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Taxa de recebimento"
+            "value" : "Taxa de Recebimento"
           }
         },
         "zh-Hans" : {
@@ -37501,13 +37501,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Send rate"
+            "value" : "Send Rate"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Taxa de envio"
+            "value" : "Taxa de Envio"
           }
         },
         "zh-Hans" : {
@@ -37545,13 +37545,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "File descriptors"
+            "value" : "File Descriptors"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Descritores de arquivo"
+            "value" : "Descritores de Arquivo"
           }
         },
         "zh-Hans" : {
@@ -37567,13 +37567,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Running threads"
+            "value" : "Running Threads"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Threads em execução"
+            "value" : "Threads em Execução"
           }
         },
         "zh-Hans" : {
@@ -38367,13 +38367,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Frame time p95"
+            "value" : "Frame Time p95"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tempo de frame p95"
+            "value" : "Tempo de Frame p95"
           }
         },
         "zh-Hans" : {
@@ -38528,13 +38528,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inspected time"
+            "value" : "Inspected Time"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tempo inspecionado"
+            "value" : "Tempo Inspecionado"
           }
         },
         "zh-Hans" : {
@@ -39007,13 +39007,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continuous segment"
+            "value" : "Continuous Segment"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Segmento contínuo"
+            "value" : "Segmento Contínuo"
           }
         },
         "zh-Hans" : {
@@ -46780,13 +46780,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Launch arguments"
+            "value" : "Launch Arguments"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Argumentos de abertura"
+            "value" : "Argumentos de Abertura"
           }
         },
         "zh-Hans" : {
@@ -46803,13 +46803,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Maximum swipes"
+            "value" : "Maximum Swipes"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Máximo de rolagens"
+            "value" : "Máximo de Rolagens"
           }
         },
         "zh-Hans" : {
@@ -46895,13 +46895,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quit first"
+            "value" : "Quit First"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encerrar antes"
+            "value" : "Encerrar Antes"
           }
         },
         "zh-Hans" : {
@@ -46941,13 +46941,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scroll to it first"
+            "value" : "Scroll to It First"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rolar até ele antes"
+            "value" : "Rolar até Ele Antes"
           }
         },
         "zh-Hans" : {

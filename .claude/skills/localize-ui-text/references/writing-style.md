@@ -7,8 +7,8 @@
 
 ## English
 
-- Title Case for buttons, menu items, tabs, headers and short titles (macOS convention); sentence case for
-  sentences and descriptions.
+- Title Case for buttons, menu items, tabs, headers, picker options, the labels of rows and fields ("Packet Loss") and
+  short titles (macOS convention); sentence case for sentences, descriptions, help and search placeholders.
 - Errors: "Couldn’t …", then what to do next when there is something to do. Typographic apostrophe (’).
 - No em dash. "·" only between metadata items. Ellipsis (…) only for a command that needs more input.
 - Empty state: the title says what is missing, the description says what to do and does not repeat the title.
@@ -25,7 +25,8 @@
 ## Other languages
 
 - `pt-BR`: capitalize like Apple's pt-BR, which is not sentence case everywhere.
-  - A short label (button, menu item, tab, column header, section, window or empty-state title, picker option) takes
+  - A short label (button, menu item, tab, column header, the label of a row or field, section, window or empty-state
+    title, picker option) takes
     Title Case: every main word capitalized, the small words (a, o, as, os, à, ao, e, ou, de, da, do, em, na, no, por,
     para, pelo, pela, com, sem, até, como, via, um, uma) lowercase. "Todos os Apps", "Capturar Tela", "Não Permitido",
     "Reproduzir Neste Mac", "Instalar sem Reiniciar".

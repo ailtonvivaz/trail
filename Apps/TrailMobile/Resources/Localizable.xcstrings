@@ -10241,13 +10241,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Maximum swipes"
+            "value": "Maximum Swipes"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Máximo de rolagens"
+            "value": "Máximo de Rolagens"
           }
         },
         "zh-Hans": {
@@ -10264,13 +10264,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scroll to it first"
+            "value": "Scroll to It First"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rolar até ele antes"
+            "value": "Rolar até Ele Antes"
           }
         },
         "zh-Hans": {
@@ -10333,13 +10333,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quit first"
+            "value": "Quit First"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Encerrar antes"
+            "value": "Encerrar Antes"
           }
         },
         "zh-Hans": {
@@ -10356,13 +10356,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Launch arguments"
+            "value": "Launch Arguments"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Argumentos de abertura"
+            "value": "Argumentos de Abertura"
           }
         },
         "zh-Hans": {

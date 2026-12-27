@@ -22,6 +22,8 @@
 ## Notes on the hard cases
 
 - **Capitalization goes in the text**, never in `.textCase` at runtime.
+- **`Text` reads Markdown in a localized text:** `*.example.com … hml-*.example.com` loses its asterisks and turns
+  italic. Escape them in the catalog (`\*`), only for a key that `Text` shows: `String(localized:)` keeps the backslash.
 - **Runtime-built keys:** `unused` reports them as dead because no literal mentions them. Check each candidate
   before `prune`; keep a short comment where the key is built.
 - **Menus hosted by `NSHostingMenu`:** the items are built in the development language even when the system
