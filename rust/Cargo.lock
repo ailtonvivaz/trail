@@ -4617,6 +4617,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-android-instance"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "trail-android",
+ "trail-base",
+ "trail-host",
+ "trail-instance",
+ "trail-logging",
+ "trail-runtime",
+ "uuid",
+]
+
+[[package]]
 name = "trail-android-runner"
 version = "0.6.0"
 dependencies = [
@@ -4925,6 +4947,7 @@ dependencies = [
  "trail-android",
  "trail-android-device",
  "trail-android-emulator",
+ "trail-android-instance",
  "trail-android-setup",
  "trail-android-stream",
  "trail-android-tools",

@@ -18,6 +18,7 @@ all = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
 trail-android = { path = "crates/trail-android" }
+trail-android-instance = { path = "crates/trail-android-instance" }
 trail-android-control = { path = "crates/trail-android-control" }
 trail-android-device = { path = "crates/trail-android-device" }
 trail-android-emulator = { path = "crates/trail-android-emulator" }
