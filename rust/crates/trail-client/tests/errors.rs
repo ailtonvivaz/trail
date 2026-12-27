@@ -227,6 +227,14 @@ fn a_scroll_that_ran_out_says_why_and_what_to_do() {
 }
 
 #[test]
+fn missing_app_data_suggests_another_app_on_both_surfaces() {
+    let missing = error(Code::TargetNotFound, &[("reason", "app_data_container_missing")]);
+    for surface in [Surface::CLI, Surface::MCP] {
+        assert_eq!(missing.guidance(&surface).as_deref(), Some("Choose another app to inspect."));
+    }
+}
+
+#[test]
 fn a_missing_entry_of_a_list_does_not_send_the_caller_to_the_screen() {
     let missing = error(Code::TargetNotFound, &[("reason", "not_listed")]);
     for surface in [Surface::MCP, Surface::CLI] {

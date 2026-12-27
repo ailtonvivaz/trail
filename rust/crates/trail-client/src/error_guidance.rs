@@ -226,6 +226,9 @@ impl TrailClientErrorGuidance {
         }
         if code == Code::TargetNotFound {
             match detail("reason") {
+                Some("app_data_container_missing") => {
+                    return Some("Choose another app to inspect.".to_owned());
+                }
                 Some("end_of_list") => {
                     return Some(format!(
                         "The list ended without the element: it is not in this list. Check the query \
