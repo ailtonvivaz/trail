@@ -17,7 +17,7 @@ import sys
 import time
 from urllib.parse import urlencode
 
-from ci_cache import timestamps
+from ci_cache import signature, timestamps
 
 TARGET = Path("rust/target")
 STAMP = TARGET / "ci-inputs.json"
@@ -80,6 +80,11 @@ def inputs():
     for raw in subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0"):
         if raw:
             yield Path(os.fsdecode(raw))
+
+
+def signatures(files):
+    """What each file holds, to tell in a later run which ones changed."""
+    return {file.as_posix(): signature(file) for file in files if file.is_file()}
 
 
 def omit_products(debug):

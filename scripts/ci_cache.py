@@ -112,6 +112,10 @@ def inputs():
             yield Path(os.fsdecode(raw))
 
 
+def signature(path):
+    return [path.stat().st_mode, hashlib.sha256(path.read_bytes()).hexdigest()]
+
+
 def timestamps(paths, previous=None):
     snapshot = {}
     for path in paths:
@@ -119,12 +123,12 @@ def timestamps(paths, previous=None):
             continue
         info = path.stat()
         key = str(path)
-        signature = [info.st_mode, hashlib.sha256(path.read_bytes()).hexdigest()]
+        current = signature(path)
         if previous is None:
-            snapshot[key] = [signature, info.st_mtime_ns]
+            snapshot[key] = [current, info.st_mtime_ns]
         elif key in previous:
             saved, stamp = previous[key]
-            if signature == saved:
+            if current == saved:
                 os.utime(path, ns=(info.st_atime_ns, stamp))
                 snapshot[key] = stamp
     return snapshot
