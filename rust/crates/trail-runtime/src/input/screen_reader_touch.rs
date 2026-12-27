@@ -39,6 +39,21 @@ impl ScreenReaderTouch {
         state.is_some_and(|s| s.enabled && s.touch_reaches_reader != Some(false))
     }
 
+    /// Whether `request` touches an element through the reader. Such a touch waits
+    /// `FOCUS_SETTLE_NANOSECONDS` after the touch before it: closer, the reader takes the two for one
+    /// gesture, and the element is activated twice or not at all.
+    pub fn touches_element(request: &PlatformInputActionRequest, reader: Option<&ScreenReaderState>) -> bool {
+        Self::reaches_reader(reader)
+            && matches!(
+                request.action,
+                PlatformInputAction::Element(
+                    PlatformElementInputAction::Tap { .. }
+                        | PlatformElementInputAction::DoubleTap { .. }
+                        | PlatformElementInputAction::LongPress { .. }
+                )
+            )
+    }
+
     /// The touch a person makes on the element before `request`'s gesture so the reader's gesture
     /// acts on it: a tap on the same grounded element. `None` when there is none to make: the
     /// reader does not take the touch, the action is a tap (the focusing touch itself), or it types

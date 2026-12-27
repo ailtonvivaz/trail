@@ -321,6 +321,7 @@ pub(crate) struct SessionSlot {
     restarted_boot: Mutex<Option<RestartedBoot>>,
     /// The touches of this device's actions, for its open screen streams.
     touch_hub: Arc<ScreenTouchHub>,
+    last_touch: Arc<output::LastTouch>,
     /// Live one-finger pointers held back while the screen reader decides what they are. Locked
     /// before the state, never the other way round.
     pointer_shaper: Mutex<ScreenReaderPointerShaper>,
@@ -359,6 +360,7 @@ impl SessionSlot {
             restore,
             restarted_boot: Mutex::new(None),
             touch_hub: Arc::new(ScreenTouchHub::new()),
+            last_touch: Arc::default(),
             pointer_shaper: Mutex::new(ScreenReaderPointerShaper::new()),
             state: Mutex::new(SlotState {
                 ownership: None,

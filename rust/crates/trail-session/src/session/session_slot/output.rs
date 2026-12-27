@@ -1,7 +1,7 @@
 //! What a lease reads from the device and the input it sends: the screen, Perception, visual
 //! samples, synchronized input and the waits that follow it.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio_util::sync::CancellationToken;
 use trail_application::{ApplicationSurfaceDiagnostics, SessionApplicationContext};
@@ -436,6 +436,7 @@ impl SessionSlot {
             application_context: connections.application_context,
             selection: lease.selection.clone(),
             touches,
+            last_touch: self.last_touch.clone(),
             input: connections.input,
             tolerant_regrounding: connections.tolerant_regrounding,
             perception: connections.perception,
@@ -506,6 +507,7 @@ impl SessionSlot {
         let platform_request = physical_platform_request(&request, &action);
         let operation_request = request.clone();
         let clock = self.clock.clone();
+        let last_touch = self.last_touch.clone();
         let completion = self
             .enqueue_mutation(lease, &label, true, false, move |_| async move {
                 if let Some(focus) = &focus {
@@ -514,6 +516,7 @@ impl SessionSlot {
                 touches.publish_touch(&action, &operation_request.action_id);
                 let platform_started_at = clock.now();
                 let platform = input.perform_input(platform_request).await?;
+                last_touch.record(&operation_request.action, &platform, clock.as_ref());
                 touches.publish_performed_touches(
                     &platform.touches,
                     &operation_request.action,
@@ -777,6 +780,25 @@ impl SessionSlot {
 }
 
 /// Everything a synchronized input runs with, taken before it is queued.
+/// When the last action that touched the screen ended, for the touch a screen reader must not join to
+/// it.
+#[derive(Default)]
+pub(super) struct LastTouch(Mutex<Option<u64>>);
+
+impl LastTouch {
+    fn ended_at(&self) -> Option<u64> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn record(&self, action: &InputAction, platform: &PlatformActionResult, clock: &dyn RuntimeClock) {
+        let touched = !platform.touches.is_empty()
+            || matches!(action, InputAction::Physical(action) if PerformedTouch::from_action(action, 0).is_some());
+        if touched {
+            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(clock.now());
+        }
+    }
+}
+
 struct SynchronizedInput {
     request: InputActionRequest,
     focus: Option<ApplicationFocus>,
@@ -792,6 +814,7 @@ struct SynchronizedInput {
     application_context: Option<SessionApplicationContext>,
     selection: ApplicationSelectionKey,
     touches: TouchPublisher,
+    last_touch: Arc<LastTouch>,
     input: Arc<dyn InputConnection>,
     tolerant_regrounding: bool,
     perception: Option<Arc<dyn PerceptionOutputConnection>>,
@@ -818,6 +841,7 @@ impl SynchronizedInput {
             application_context,
             selection,
             touches,
+            last_touch,
             input,
             tolerant_regrounding,
             perception,
@@ -954,6 +978,18 @@ impl SynchronizedInput {
         if let InputAction::Physical(action) = &request.action {
             touches.publish_touch(action, &request.action_id);
         }
+        if ScreenReaderTouch::touches_element(&platform_request, screen_reader.as_ref())
+            && let Some(touched_at) = last_touch.ended_at()
+        {
+            tokio::select! {
+                biased;
+                () = context.cancelled.cancelled() => return Err(cancellation_error()),
+                () = clock.sleep_until(touched_at.saturating_add(ScreenReaderTouch::FOCUS_SETTLE_NANOSECONDS)) => {}
+            }
+            if let Some(focus) = &focus {
+                focus.check()?;
+            }
+        }
         let mut dispatches = Vec::new();
         if let Some(focus_request) = ScreenReaderTouch::focus_request(&platform_request, screen_reader.as_ref()) {
             // The reader's double tap acts on the element that has its focus: a person touches the
@@ -994,6 +1030,7 @@ impl SynchronizedInput {
             },
         )
         .await?;
+        last_touch.record(&request.action, &platform, clock.as_ref());
         dispatches.push(PerformedDispatch { started_at: platform_started_at, touches: platform.touches.clone() });
         touches.publish_performed_touches(&platform.touches, &request.action, &request.action_id);
 

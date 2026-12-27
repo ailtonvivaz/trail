@@ -151,13 +151,17 @@ impl Fixture {
     }
 
     fn double_tap() -> InputActionRequest {
+        Self::double_tap_as(ACTION_ID)
+    }
+
+    fn double_tap_as(action_id: &str) -> InputActionRequest {
         let query = ElementQuery::new(ElementQueryFields {
             accessibility_identifier: Some("pay".to_owned()),
             ..ElementQueryFields::default()
         })
         .unwrap();
         InputActionRequest::new(
-            ACTION_ID,
+            action_id,
             InputAction::Element(Box::new(ElementInputAction::DoubleTap {
                 application: ApplicationTarget::identifier(APPLICATION).unwrap(),
                 query,
@@ -238,6 +242,33 @@ async fn with_the_reader_on_an_element_double_tap_touches_the_element_waits_then
             Recorded::new(ScreenReaderTouch::FOCUS_SETTLE_NANOSECONDS, "doubleTap", &[(0.5, 0.25, 0)]),
         ]
     );
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_element_touch_right_after_another_touch_waits_so_the_reader_does_not_join_the_two() {
+    let fixture = Fixture::new(Some(ScreenReaderState::new(true, ScreenReaderKind::TalkBack)));
+    let directory = fixture.directory.clone();
+    fixture
+        .with_session(|access| {
+            let directory = directory.clone();
+            async move {
+                let video = access.start_screen_video(directory, false, None).await?;
+                access.perform_input(Fixture::double_tap()).await?;
+                access.perform_input(Fixture::double_tap_as("8f0c2f9e-6f4a-4a7e-9d1b-3c2a5e7b9a11")).await?;
+                Ok(video.timeline)
+            }
+        })
+        .await;
+
+    let settle = ScreenReaderTouch::FOCUS_SETTLE_NANOSECONDS;
+    let touches: Vec<_> = fixture
+        .recorded_actions()
+        .into_iter()
+        .filter(|action| !action.points.is_empty())
+        .map(|action| action.t)
+        .collect();
+    assert_eq!(touches, [0, settle, 2 * settle, 3 * settle]);
     fixture.runtime.shutdown().await;
 }
 
