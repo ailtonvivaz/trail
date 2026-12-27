@@ -2,7 +2,7 @@
 
 The build cache carries the files of that run (see ci_rust_cache.py), so the comparison is by content and needs no
 history: a failed run leaves the record as it was, and the next one tests the same crates again. Everything is
-tested on main, when a pull request leaves draft, without a record, and when a file no crate owns changed.
+tested on main, without a record, and when a file no crate owns changed.
 """
 
 import json

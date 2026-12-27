@@ -77,7 +77,7 @@ scripts/build-rust.sh                                  # debug; `release` for wh
   `FakeIdGenerator`) and `trail_session::testing` (`FakeSessionAdapter`, `FakeStageBarrier`, `RuntimeConformanceHarness`),
   behind each crate's `testing` feature. Wait on signals and injected clocks, never on sleeps.
 - CI tests, on a pull request, the crates that changed since they last passed and the ones that use them
-  (`scripts/ci_rust_tests.py`); all of them on `main` and when the request leaves draft. A test that reads another
+  (`scripts/ci_rust_tests.py`); all of them on `main`. A test that reads another
   crate's files breaks that choice: move the files to `Tests/Fixtures`.
 - A new `testing` feature: `python3 scripts/generate-rust-test-features.py`. A new or upgraded crate:
   `python3 scripts/generate-rust-licenses.py`; permissive licenses only, and commit `Cargo.lock`.

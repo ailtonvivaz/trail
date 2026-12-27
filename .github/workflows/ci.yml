@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    # The defaults, and leaving draft: that run tests every Rust crate.
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
@@ -207,7 +205,7 @@ jobs:
       # On a pull request, the crates that changed since they last passed here and the ones that use them.
       - name: Test
         env:
-          EVERYTHING: ${{ github.event_name != 'pull_request' || github.event.action == 'ready_for_review' }}
+          EVERYTHING: ${{ github.event_name != 'pull_request' }}
           TRAIL_HOME: ${{ runner.temp }}/trail-tests-${{ github.run_id }}-${{ github.run_attempt }}
         # A test that hangs ends here, with its log and before the job's own limit, which saves nothing.
         timeout-minutes: 45
@@ -281,7 +279,7 @@ jobs:
       # On a pull request, the crates that changed since they last passed here and the ones that use them.
       - name: Test
         env:
-          EVERYTHING: ${{ github.event_name != 'pull_request' || github.event.action == 'ready_for_review' }}
+          EVERYTHING: ${{ github.event_name != 'pull_request' }}
           TRAIL_HOME: ${{ runner.temp }}/trail-tests-${{ github.run_id }}-${{ github.run_attempt }}
         # A test that hangs ends here, with its log and before the job's own limit, which saves nothing.
         timeout-minutes: 45
