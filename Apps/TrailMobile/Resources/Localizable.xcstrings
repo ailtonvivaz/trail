@@ -1641,13 +1641,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Device platform"
+            "value": "Device Platform"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plataforma do dispositivo"
+            "value": "Plataforma do Dispositivo"
           }
         },
         "zh-Hans": {

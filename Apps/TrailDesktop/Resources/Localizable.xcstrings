@@ -4491,13 +4491,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select active app"
+            "value" : "Select Active App"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Selecionar app ativo"
+            "value" : "Selecionar App Ativo"
           }
         },
         "zh-Hans" : {
@@ -15615,13 +15615,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Device platform"
+            "value" : "Device Platform"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plataforma do dispositivo"
+            "value" : "Plataforma do Dispositivo"
           }
         },
         "zh-Hans" : {
@@ -44038,13 +44038,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nearby requests paused"
+            "value" : "Nearby Requests Paused"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pedidos por perto pausados"
+            "value" : "Pedidos por Perto Pausados"
           }
         },
         "zh-Hans" : {
@@ -54867,13 +54867,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Approval required in System Settings"
+            "value" : "Approval Required in System Settings"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aprovação necessária em Ajustes do Sistema"
+            "value" : "Aprovação Necessária em Ajustes do Sistema"
           }
         },
         "zh-Hans" : {
@@ -54959,13 +54959,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Devices started by Trail"
+            "value" : "Devices Started by Trail"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dispositivos que o Trail ligou"
+            "value" : "Dispositivos Ligados pelo Trail"
           }
         },
         "zh-Hans" : {
