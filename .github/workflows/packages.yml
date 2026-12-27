@@ -14,7 +14,10 @@ on:
         required: true
       TRAIL_RUNNER_KEY_PASSWORD:
         required: true
-  # A rehearsal when the packaging itself changes. Its Runner has a throwaway key: never publish it.
+  # Two rehearsals: each night, of what reached main that day, and when the packaging itself changes. Their Runner
+  # has a throwaway key: never publish them.
+  schedule:
+    - cron: '23 6 * * *'
   pull_request:
     paths:
       - .github/workflows/packages.yml
@@ -30,8 +33,32 @@ permissions:
   contents: read
 
 jobs:
+  # Always runs: a skipped job would skip the ones after it.
+  news:
+    name: Anything to package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      package: ${{ steps.news.outputs.package }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # Two hours more than a day: GitHub starts a scheduled run late.
+      - id: news
+        run: |
+          age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] && (( age > 26 * 3600 )); then
+            echo "Nothing reached main since the last night." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "package=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "package=true" >> "$GITHUB_OUTPUT"
+          fi
+
   runner:
     name: Android Runner
+    needs: news
+    if: ${{ needs.news.outputs.package == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -46,11 +73,11 @@ jobs:
         working-directory: android
         env:
           # The build refuses to run in CI without the release key; only a rehearsal may.
-          CI: ${{ github.event_name != 'pull_request' }}
-          TRAIL_RUNNER_KEYSTORE_BASE64: ${{ secrets.TRAIL_RUNNER_KEYSTORE_BASE64 }}
-          TRAIL_RUNNER_KEYSTORE_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEYSTORE_PASSWORD }}
-          TRAIL_RUNNER_KEY_ALIAS: ${{ secrets.TRAIL_RUNNER_KEY_ALIAS }}
-          TRAIL_RUNNER_KEY_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEY_PASSWORD }}
+          CI: ${{ github.event_name != 'pull_request' && github.event_name != 'schedule' }}
+          TRAIL_RUNNER_KEYSTORE_BASE64: ${{ github.event_name != 'schedule' && secrets.TRAIL_RUNNER_KEYSTORE_BASE64 || '' }}
+          TRAIL_RUNNER_KEYSTORE_PASSWORD: ${{ github.event_name != 'schedule' && secrets.TRAIL_RUNNER_KEYSTORE_PASSWORD || '' }}
+          TRAIL_RUNNER_KEY_ALIAS: ${{ github.event_name != 'schedule' && secrets.TRAIL_RUNNER_KEY_ALIAS || '' }}
+          TRAIL_RUNNER_KEY_PASSWORD: ${{ github.event_name != 'schedule' && secrets.TRAIL_RUNNER_KEY_PASSWORD || '' }}
         run: ./gradlew :app:packageRunnerArtifact --console=plain
       - uses: actions/upload-artifact@v7
         with:
