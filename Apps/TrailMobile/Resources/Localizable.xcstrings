@@ -89,7 +89,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将设备关机"
+            "value": "关闭设备"
           }
         }
       }
@@ -382,7 +382,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sem conexão com o computador"
+            "value": "Sem Conexão com o Computador"
           }
         },
         "zh-Hans": {
@@ -491,19 +491,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The code may have expired. Show a new code in Trail Desktop and scan it again."
+            "value": "The code may have expired. Show a new code on the computer and scan it again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O código pode ter expirado. Mostre um novo código no Trail Desktop e escaneie novamente."
+            "value": "O código pode ter expirado. Mostre um novo código no computador e escaneie novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "代码可能已过期。请在Trail Desktop中显示新代码，然后重新扫描。"
+            "value": "代码可能已过期。请在电脑上显示新代码，然后重新扫描。"
           }
         }
       }
@@ -543,7 +543,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Computadores por perto"
+            "value": "Computadores por Perto"
           }
         },
         "zh-Hans": {
@@ -623,29 +623,6 @@
         }
       }
     },
-    "pairing.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect to a Computer"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conectar a um computador"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "连接电脑"
-          }
-        }
-      }
-    },
     "settings.mac.forget": {
       "extractionState": "manual",
       "localizations": {
@@ -658,7 +635,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esquecer este computador"
+            "value": "Esquecer Este Computador"
           }
         },
         "zh-Hans": {
@@ -825,7 +802,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail包含以下第三方软件，各自遵循所示的许可。许可文本附后。"
+            "value": "Trail包含以下第三方软件，每个软件均遵循所示的许可。许可文本附在后面。"
           }
         }
       }
@@ -986,7 +963,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "开始"
+            "value": "开机"
           }
         }
       }
@@ -1009,7 +986,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在启动…"
+            "value": "正在开机…"
           }
         }
       }
@@ -1210,7 +1187,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autorize o pedido no computador só se os códigos forem iguais."
+            "value": "Permita o pedido no computador só se os códigos forem iguais."
           }
         },
         "zh-Hans": {
@@ -1400,7 +1377,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拖移以打开或合上设备。"
+            "value": "拖移以展开或合上设备。"
           }
         }
       }
@@ -1578,7 +1555,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conectar a outro computador"
+            "value": "Conectar a Outro Computador"
           }
         },
         "zh-Hans": {
@@ -1677,52 +1654,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "设备平台"
-          }
-        }
-      }
-    },
-    "device.state.started": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Started"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ligado"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已启动"
-          }
-        }
-      }
-    },
-    "device.state.stopped": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stopped"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desligado"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已停止"
           }
         }
       }
@@ -1917,19 +1848,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail Desktop didn’t respond. Check that it’s open and remote access is on."
+            "value": "Trail on the computer didn’t respond. Check that it’s running and remote access is on."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Trail Desktop não respondeu. Confira se está aberto e com o acesso remoto ativado."
+            "value": "O Trail no computador não respondeu. Confira se está aberto e com o acesso remoto ativado."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail Desktop没有响应。请检查它是否已打开并已启用远程访问。"
+            "value": "电脑上的Trail没有响应。请检查它是否正在运行并已启用远程访问。"
           }
         }
       }
@@ -1940,19 +1871,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This computer isn’t on the network. Check that it’s awake and connected to the same Wi-Fi network."
+            "value": "The computer isn’t on this network. Check that it’s awake and on the same Wi-Fi network."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este computador não está na rede. Confira se está fora do repouso e conectado à mesma rede Wi-Fi."
+            "value": "O computador não está nesta rede. Confira se está fora do repouso e na mesma rede Wi-Fi."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台电脑不在此网络上。请检查它是否已唤醒并连接到同一Wi-Fi网络。"
+            "value": "电脑不在此网络上。请检查它是否已唤醒并连接到同一Wi-Fi网络。"
           }
         }
       }
@@ -1986,19 +1917,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update Trail Desktop and Trail Mobile, then try again."
+            "value": "Update Trail on the computer and on this device, then try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualize o Trail Desktop e o Trail Mobile e tente novamente."
+            "value": "Atualize o Trail no computador e neste dispositivo e tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请更新Trail Desktop和Trail Mobile，然后重试。"
+            "value": "请更新电脑和此设备上的Trail，然后重试。"
           }
         }
       }
@@ -2055,19 +1986,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "None of your computers responded. Check that they’re awake, on this network, and running Trail Desktop."
+            "value": "None of your computers responded. Check that they’re awake, on this network, and running Trail."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhum dos seus computadores respondeu. Confira se estão fora do repouso, nesta rede e com o Trail Desktop aberto."
+            "value": "Nenhum dos seus computadores respondeu. Confira se estão fora do repouso, nesta rede e com o Trail aberto."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的电脑均无响应。请检查它们是否已唤醒、连接到此网络并正在运行Trail Desktop。"
+            "value": "你的电脑均无响应。请检查它们是否已唤醒、连接到此网络并正在运行Trail。"
           }
         }
       }
@@ -2101,19 +2032,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Continue only if you copied this pairing link from Trail Desktop on that computer."
+            "value": "Continue only if you copied this pairing link from Trail on that computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Continue só se você copiou este link de emparelhamento do Trail Desktop nesse computador."
+            "value": "Continue só se você copiou este link de emparelhamento do Trail nesse computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅当此配对链接是你从那台电脑上的Trail Desktop拷贝的，才可继续。"
+            "value": "仅当此配对链接是你从那台电脑上的Trail拷贝的，才可继续。"
           }
         }
       }
@@ -2268,7 +2199,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conecte seu computador"
+            "value": "Conecte-se ao seu computador"
           }
         },
         "zh-Hans": {
@@ -2291,7 +2222,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conecte outro computador"
+            "value": "Conecte-se a outro computador"
           }
         },
         "zh-Hans": {
@@ -2360,7 +2291,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra o Trail Desktop ou escaneie o QR Code"
+            "value": "Abra o Trail Desktop ou escaneie o QR code"
           }
         },
         "zh-Hans": {
@@ -2406,7 +2337,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vá em Ajustes › Acesso remoto e clique em Emparelhar…"
+            "value": "Vá em Ajustes › Acesso Remoto e clique em Emparelhar…"
           }
         },
         "zh-Hans": {
@@ -2607,19 +2538,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To approve this %@, open Trail Desktop on your computer and try again."
+            "value": "To allow this %@, open Trail Desktop on your computer and try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para autorizar este %@, abra o Trail Desktop no computador e tente novamente."
+            "value": "Para permitir este %@, abra o Trail Desktop no computador e tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要批准这台%@，请在电脑上打开Trail Desktop，然后重试。"
+            "value": "要允许这台%@，请在电脑上打开Trail Desktop，然后重试。"
           }
         }
       }
@@ -2636,7 +2567,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Computador ocupado"
+            "value": "Computador Ocupado"
           }
         },
         "zh-Hans": {
@@ -2705,7 +2636,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aguarde alguns minutos ou escaneie o QR Code no computador."
+            "value": "Aguarde alguns minutos ou escaneie o QR code no computador."
           }
         },
         "zh-Hans": {
@@ -2751,7 +2682,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retome os pedidos de dispositivos próximos no Trail Desktop ou escaneie o QR Code no computador."
+            "value": "Retome os pedidos por perto no Trail Desktop ou escaneie o QR code no computador."
           }
         },
         "zh-Hans": {
@@ -2797,7 +2728,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Trail Desktop, ative o acesso remoto em Ajustes › Acesso remoto."
+            "value": "No Trail Desktop, ative o acesso remoto em Ajustes › Acesso Remoto."
           }
         },
         "zh-Hans": {
@@ -2843,7 +2774,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O computador não autorizou este %@."
+            "value": "O computador não permitiu este %@."
           }
         },
         "zh-Hans": {
@@ -2883,19 +2814,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No one approved the request on the computer in time. Try again."
+            "value": "No one allowed the request on the computer in time. Try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ninguém autorizou o pedido no computador a tempo. Tente novamente."
+            "value": "Ninguém permitiu o pedido no computador a tempo. Tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有人及时在电脑上批准此请求。请重试。"
+            "value": "没有人及时在电脑上允许此请求。请重试。"
           }
         }
       }
@@ -2929,19 +2860,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Another device on this network may be posing as your computer. Try again or scan the QR code in Trail Desktop."
+            "value": "Another device on this network may be posing as your computer. Try again or scan the QR code on your computer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Outro dispositivo nesta rede pode estar se passando pelo seu computador. Tente novamente ou escaneie o QR Code no Trail Desktop."
+            "value": "Outro dispositivo nesta rede pode estar se passando pelo seu computador. Tente novamente ou escaneie o QR code no computador."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此网络上的另一台设备可能在冒充你的电脑。请重试或扫描Trail Desktop中的二维码。"
+            "value": "此网络上的另一台设备可能在冒充你的电脑。请重试或扫描电脑上的二维码。"
           }
         }
       }
@@ -3004,7 +2935,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "São iguais"
+            "value": "São Iguais"
           }
         },
         "zh-Hans": {
@@ -3027,7 +2958,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "São diferentes"
+            "value": "São Diferentes"
           }
         },
         "zh-Hans": {
@@ -3125,7 +3056,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在关闭…"
+            "value": "正在关机…"
           }
         }
       }
@@ -3217,7 +3148,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "镜像画面已断开"
+            "value": "镜像画面已断开连接"
           }
         }
       }
@@ -3355,7 +3286,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请检查数据线或Wi-Fi网络。Trail会自动重新连接。"
+            "value": "请检查线缆或Wi-Fi网络。Trail会自动重新连接。"
           }
         }
       }
@@ -3401,7 +3332,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请重试，或停止使用该设备。"
+            "value": "请重试，或停止使用它。"
           }
         }
       }
@@ -3447,7 +3378,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xcode、Device Hub或其他镜像正在显示此设备的屏幕。"
+            "value": "Xcode、Device Hub或其他镜像画面正在显示此设备的屏幕。"
           }
         }
       }
@@ -3493,7 +3424,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "通过USB镜像iOS %@或更早版本的设备会使用macOS视频捕捉，这需要在Mac上授予相机权限。"
+            "value": "通过USB镜像iOS %@或更早版本的设备时会使用macOS视频捕获，这需要Mac上的相机权限。"
           }
         }
       }
@@ -3562,7 +3493,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在Mac上的“系统设置”中允许Trail访问相机，以通过USB镜像此设备（iOS %@或更早版本）。"
+            "value": "请在Mac的“系统设置”中允许Trail访问相机，以通过USB镜像此设备（iOS %@或更早版本）。"
           }
         }
       }
@@ -3837,7 +3768,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "厂商设置阻止了Trail"
+            "value": "制造商设置阻止了Trail"
           }
         }
       }
@@ -3860,7 +3791,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在设备上打开“设置” › “隐私与安全性” › “开发者模式”。"
+            "value": "在设备上打开“设置” › “隐私与安全” › “开发者模式”。"
           }
         }
       }
@@ -3906,7 +3837,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请检查数据线或Wi-Fi网络。Trail会自动重新连接。"
+            "value": "请检查线缆或Wi-Fi网络。Trail会自动重新连接。"
           }
         }
       }
@@ -3952,7 +3883,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用数据线连接设备即可再次使用。"
+            "value": "用线缆连接设备即可再次使用。"
           }
         }
       }
@@ -3998,7 +3929,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用数据线连接设备，Trail会继续使用它。"
+            "value": "使用线缆连接设备，Trail会继续使用它。"
           }
         }
       }
@@ -4320,7 +4251,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail绝不会解锁设备。你解锁后即会继续。"
+            "value": "Trail从不解锁设备。你解锁后它会立即继续。"
           }
         }
       }
@@ -4504,7 +4435,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "数据线已连接"
+            "value": "线缆已连接"
           }
         }
       }
@@ -4527,7 +4458,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "数据线已断开"
+            "value": "线缆已断开连接"
           }
         }
       }
@@ -4642,7 +4573,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在启动…"
+            "value": "正在开机…"
           }
         }
       }
@@ -4665,7 +4596,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在关闭…"
+            "value": "正在关机…"
           }
         }
       }
@@ -4688,7 +4619,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭"
+            "value": "已关机"
           }
         }
       }
@@ -4734,7 +4665,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "被另一个Trail使用中"
+            "value": "正被另一个Trail使用"
           }
         }
       }
@@ -4803,7 +4734,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开"
+            "value": "已开机"
           }
         }
       }
@@ -4832,7 +4763,7 @@
       }
     },
     "input.home_help": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -4872,13 +4803,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按下设备上的主屏幕按钮；点按两次显示最近使用"
+            "value": "按下设备上的主屏幕按钮；点按两次可查看最近使用的App"
           }
         }
       }
     },
     "input.back_help": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -5053,7 +4984,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将设备逆时针旋转90°"
+            "value": "将设备逆时针旋转四分之一圈"
           }
         }
       }
@@ -5075,7 +5006,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将设备顺时针旋转90°；按住Option键可逆时针旋转"
+            "value": "将设备顺时针旋转四分之一圈；按住Option键可逆时针旋转"
           }
         }
       }
@@ -5119,7 +5050,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拖移以打开或合上铰链，从合上（0°）到平展（180°）"
+            "value": "拖移以展开或合上铰链，从合上（0°）到展平（180°）"
           }
         }
       }
@@ -5165,7 +5096,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法将设备关机"
+            "value": "无法关闭设备"
           }
         }
       }
@@ -5240,7 +5171,7 @@
       }
     },
     "workspace.preparing": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -5263,7 +5194,7 @@
       }
     },
     "mirror.accessibility_label": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -5435,7 +5366,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Trail Desktop, ative o acesso remoto em Ajustes › Acesso remoto."
+            "value": "No Trail Desktop, ative o acesso remoto em Ajustes › Acesso Remoto."
           }
         },
         "zh-Hans": {
@@ -5596,7 +5527,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todos os computadores"
+            "value": "Todos os Computadores"
           }
         },
         "zh-Hans": {
@@ -5832,7 +5763,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail会通过USB打开它，之后无需数据线即可连接设备。无线调试之后会保持打开。"
+            "value": "Trail会通过USB打开它，之后无需线缆即可连接设备。无线调试会一直保持打开。"
           }
         }
       }
@@ -5855,7 +5786,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail会通过USB打开它，之后无需数据线即可连接设备。它之后会保持打开。"
+            "value": "Trail会通过USB打开它，之后无需线缆即可连接设备。它会一直保持打开。"
           }
         }
       }
@@ -5924,7 +5855,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在“隐私与安全性” › “本地网络”中，允许Trail访问。"
+            "value": "在“隐私与安全” › “本地网络”中允许Trail访问。"
           }
         }
       }
@@ -5970,7 +5901,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "adb未运行。请在终端中运行adb start-server启动它。"
+            "value": "adb未运行。请在“终端”中运行adb start-server启动它。"
           }
         }
       }
@@ -6016,7 +5947,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设备未及时扫描代码。"
+            "value": "设备未及时扫描二维码。"
           }
         }
       }
@@ -6108,7 +6039,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请解锁设备，然后重试。Trail绝不会解锁设备。"
+            "value": "请解锁设备，然后重试。Trail从不解锁设备。"
           }
         }
       }
@@ -6223,7 +6154,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用USB数据线连接设备，或通过Wi-Fi配对。"
+            "value": "请使用USB线缆连接设备，或通过Wi-Fi配对。"
           }
         }
       }
@@ -6263,7 +6194,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhum computador conectado"
+            "value": "Nenhum Computador Conectado"
           }
         },
         "zh-Hans": {
@@ -6309,7 +6240,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conectar a um computador"
+            "value": "Conectar a um Computador"
           }
         },
         "zh-Hans": {
@@ -6499,7 +6430,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail无法读取所选的文件。"
+            "value": "Trail无法读取所选的构建产物。"
           }
         }
       }
@@ -6545,7 +6476,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "为此构建版本签名的描述文件已过期。请在Xcode中重新签名，然后安装。"
+            "value": "为此构建版本签名的描述文件已过期。请在Xcode中重新签名，然后再安装。"
           }
         }
       }
@@ -6591,7 +6522,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此App是为模拟器构建的。物理设备需要设备构建版本。"
+            "value": "此App是为模拟器构建的。物理设备需要为设备构建的版本。"
           }
         }
       }
@@ -6660,7 +6591,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "所选设备不支持此文件类型。"
+            "value": "所选设备不支持此类型的构建产物。"
           }
         }
       }
@@ -6683,7 +6614,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "重启服务以再次读取屏幕。"
+            "value": "重启服务以重新读取屏幕。"
           }
         }
       }
@@ -6729,7 +6660,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备不向Trail报告App的变化。"
+            "value": "此设备不会向Trail报告App的变化。"
           }
         }
       }
@@ -6781,7 +6712,7 @@
       }
     },
     "error.application_unavailable": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -6821,7 +6752,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "相机访问被拒绝。请在“系统设置”中允许Trail访问相机，以镜像此设备（iOS %@或更早版本）。"
+            "value": "相机访问权限已被拒绝。请在“系统设置”中允许Trail访问相机，以镜像此设备（iOS %@或更早版本）。"
           }
         }
       }
@@ -6844,13 +6775,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "通过USB镜像iOS %@或更早版本的设备需要访问相机。"
+            "value": "通过USB镜像iOS %@或更早版本的设备需要相机访问权限。"
           }
         }
       }
     },
     "error.cancelled": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -6873,7 +6804,7 @@
       }
     },
     "error.capability_unavailable": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -6936,7 +6867,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接USB数据线以镜像此设备（iOS %@或更早版本）。其他工具仍可通过Wi-Fi使用。"
+            "value": "连接USB线缆以镜像此设备（iOS %@或更早版本）。其他工具仍可通过Wi-Fi使用。"
           }
         }
       }
@@ -6965,7 +6896,7 @@
       }
     },
     "error.daemon_unavailable": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -7005,7 +6936,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备缺少开发者磁盘映像。请在Xcode中准备，然后重试。"
+            "value": "此设备缺少开发者磁盘映像。请在Xcode中准备好它，然后重试。"
           }
         }
       }
@@ -7097,7 +7028,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail正在使用此设备。请停止使用，然后重试。"
+            "value": "Trail正在使用此设备。请停止使用它，然后重试。"
           }
         }
       }
@@ -7120,7 +7051,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在设备屏幕上解锁后才能使用此功能。"
+            "value": "在设备屏幕上解锁设备后即可使用。"
           }
         }
       }
@@ -7149,7 +7080,7 @@
       }
     },
     "error.device_unavailable": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -7189,7 +7120,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设备刚刚解锁。Trail正在准备设备。"
+            "value": "设备刚刚解锁，Trail正在准备。"
           }
         }
       }
@@ -7212,7 +7143,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此模拟器是在Trail之外打开的，因此Trail无法镜像它。请通过Trail重新打开。"
+            "value": "此模拟器是在Trail之外打开的，因此Trail无法对其镜像。请通过Trail重新打开。"
           }
         }
       }
@@ -7258,7 +7189,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "字段未获得键盘焦点，因此未输入任何内容。请检查它是否已启用且未被遮挡，然后重试。"
+            "value": "该字段未获得键盘焦点，因此未输入任何内容。请检查它已启用且未被遮挡，然后重试。"
           }
         }
       }
@@ -7281,13 +7212,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "旁白触控手势需要 iOS 27 或更高版本"
+            "value": "旁白触控手势需要iOS 27或更高版本"
           }
         }
       }
     },
     "error.invalid_request": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -7350,7 +7281,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "剪贴板文本仍由其App持有，尚未共享给Trail。请稍后重试。"
+            "value": "剪贴板文本仍由其App持有，尚未与Trail共享。请稍后重试。"
           }
         }
       }
@@ -7373,7 +7304,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备不提供该语言。"
+            "value": "此设备不支持该语言。"
           }
         }
       }
@@ -7396,7 +7327,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备在此语言下不提供该地区。请选择其他地区，或同时更改语言。"
+            "value": "此设备不支持在此语言下使用该地区。请选择其他地区，或同时更改语言。"
           }
         }
       }
@@ -7419,7 +7350,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在物理设备上，Trail只设置一种语言。"
+            "value": "在物理设备上，Trail只能设定一种语言。"
           }
         }
       }
@@ -7465,7 +7396,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "接受Android SDK许可以继续。"
+            "value": "请接受Android SDK许可以继续。"
           }
         }
       }
@@ -7580,7 +7511,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "较新的Trail正在运行。请更新此Trail以同时使用两者。"
+            "value": "有更新版本的Trail正在运行。更新这个Trail即可同时使用两者。"
           }
         }
       }
@@ -7603,7 +7534,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在物理设备上，Trail只更改所选的App。请选择此App，然后重试。"
+            "value": "在物理设备上，Trail只更改所选App。请选择此App，然后重试。"
           }
         }
       }
@@ -7649,7 +7580,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此App未进行开发签名，因此Trail无法执行此操作。请安装开发构建版本。"
+            "value": "此App未针对开发进行签名，因此Trail无法执行此操作。请安装开发构建版本。"
           }
         }
       }
@@ -7672,7 +7603,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要还原此App，请通过Trail安装其构建版本。由Xcode或App Store安装的App无法从这里重新安装。"
+            "value": "要还原此App，请通过Trail安装其构建版本。由Xcode或App Store安装的App无法在此处重新安装。"
           }
         }
       }
@@ -7758,7 +7689,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O leitor de tela não está no estado que esta ação espera, por isso nada rodou."
+            "value": "O leitor de tela não está no estado que esta ação espera, por isso nada foi executado."
           }
         },
         "zh-Hans": {
@@ -7873,7 +7804,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Um serviço do sistema necessário está desativado, por isso não rodou. Ative em Info › Serviços do sistema."
+            "value": "Um serviço do sistema necessário está desativado, por isso não rodou. Ative em Info › Serviços do Sistema."
           }
         },
         "zh-Hans": {
@@ -7902,7 +7833,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "与此设备的连接很慢。请使用USB数据线，或稍后重试。"
+            "value": "与此设备的连接较慢。请使用USB线缆，或稍后重试。"
           }
         }
       }
@@ -7931,7 +7862,7 @@
       }
     },
     "error.timeout": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -7971,13 +7902,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法读取App屏幕的方向，因此未执行轻点。请重试。"
+            "value": "无法读取App屏幕的方向，因此未执行任何轻点。请重试。"
           }
         }
       }
     },
     "error.unexpected": {
-      "extractionState": "stale",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -8017,7 +7948,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设备的屏幕锁定使用了Trail不认识的凭据。请在“设置” › “安全” › “屏幕锁定”中移除锁定。"
+            "value": "设备的屏幕锁定使用了Trail不认识的凭证。请在“设置” › “安全” › “屏幕锁定”中移除锁定。"
           }
         }
       }
@@ -8039,7 +7970,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此截屏或录屏由较新版本的Trail创建。请更新Trail以打开它。"
+            "value": "此截屏或录屏由更新版本的Trail制作。请更新Trail以打开它。"
           }
         }
       }
@@ -8062,7 +7993,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备上没有已安装的App可以打开此链接。请安装处理该链接的App，然后重试。"
+            "value": "此设备上没有已安装的App能打开此链接。请安装处理此链接的App，然后重试。"
           }
         }
       }
@@ -8085,7 +8016,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你已在Trail中停止使用此设备。再次使用以继续。"
+            "value": "你已在Trail中停止使用此设备。请再次使用它以继续。"
           }
         }
       }
@@ -11680,7 +11611,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "文件大于 %@。"
+            "value": "文件大于%@。"
           }
         }
       }
@@ -11703,7 +11634,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此文本超过 %@。"
+            "value": "此文本超过%@。"
           }
         }
       }
@@ -11726,7 +11657,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此处的列表和组嵌套超过 %lld 层。"
+            "value": "此处的列表和组嵌套超过%lld层。"
           }
         }
       }
@@ -11749,7 +11680,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "文件中以“*”开头的词超过 %lld 个。"
+            "value": "文件中以“*”开头的词超过%lld个。"
           }
         }
       }
@@ -11795,7 +11726,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一个场景最多有 %lld 个步骤。"
+            "value": "一个场景最多有%lld个步骤。"
           }
         }
       }
@@ -11818,7 +11749,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一个场景最多有 %lld 个变量。"
+            "value": "一个场景最多有%lld个变量。"
           }
         }
       }
@@ -11835,7 +11766,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A exportação ainda pode estar em andamento. Antes de exportar de novo, confira a pasta capture-exports no computador que executa o Trail."
+            "value": "A exportação ainda pode estar em andamento. Antes de exportar novamente, confira a pasta capture-exports no computador que executa o Trail."
           }
         },
         "zh-Hans": {

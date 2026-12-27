@@ -11,7 +11,7 @@ function Install-Trail {
     $ProgressPreference = 'SilentlyContinue'
     if ($env:OS -ne 'Windows_NT') { throw 'This installer is for Windows.' }
     # Windows on ARM runs this package too.
-    if (-not [Environment]::Is64BitOperatingSystem) { throw 'Trail needs a 64-bit Windows.' }
+    if (-not [Environment]::Is64BitOperatingSystem) { throw 'Trail needs 64-bit Windows.' }
 
     $releases = if ($env:TRAIL_RELEASES_URL) { $env:TRAIL_RELEASES_URL } else { 'https://github.com/ailtonvivaz/trail/releases' }
     $source = if ($env:TRAIL_VERSION) { "$releases/download/v$($env:TRAIL_VERSION -replace '^v')" } else { "$releases/latest/download" }

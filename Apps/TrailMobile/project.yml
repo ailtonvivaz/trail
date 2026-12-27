@@ -81,10 +81,10 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         # Permission messages are localized in Resources/InfoPlist.xcstrings.
-        NSLocalNetworkUsageDescription: Trail Mobile connects to Trail Desktop on your local network to mirror and control devices on your computer.
+        NSLocalNetworkUsageDescription: Trail connects to your computer over the local network to mirror and control its devices.
         NSBonjourServices:
           - _trail._tcp
-        NSCameraUsageDescription: Trail Mobile uses the camera to scan the pairing code in Trail Desktop.
+        NSCameraUsageDescription: Trail uses the camera to scan the pairing code shown on your computer.
         # The older pairing QR (trail://pair?…); the current one is the universal link https://gettrail.dev/pair#…
         CFBundleURLTypes:
           - CFBundleURLName: app.vivaz.Trail.pairing

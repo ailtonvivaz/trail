@@ -33,7 +33,7 @@ main() {
   link="$HOME/.local/bin/trail"
   # A file that is not a link was not put there by Trail.
   if [ -e "$link" ] && [ ! -L "$link" ]; then
-    fail "$link exists and is not Trail's. Move it and run this again."
+    fail "$link exists and is not Trail's. Move it and run the installer again."
   fi
 
   mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"

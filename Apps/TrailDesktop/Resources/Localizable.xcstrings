@@ -138,7 +138,7 @@
       }
     },
     "accessibility.element.enabled" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -161,7 +161,7 @@
       }
     },
     "accessibility.element.focused" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -206,7 +206,7 @@
       }
     },
     "accessibility.element.frame_value %@ %@ %@ %@" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -251,7 +251,7 @@
       }
     },
     "accessibility.element.help" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -274,7 +274,7 @@
       }
     },
     "accessibility.element.identifier" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -297,7 +297,7 @@
       }
     },
     "accessibility.element.label" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -343,7 +343,7 @@
       }
     },
     "accessibility.element.placeholder" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -366,7 +366,7 @@
       }
     },
     "accessibility.element.role" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -389,7 +389,7 @@
       }
     },
     "accessibility.element.role_description" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -435,7 +435,7 @@
       }
     },
     "accessibility.element.secure" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -481,7 +481,7 @@
       }
     },
     "accessibility.element.selected" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -527,7 +527,7 @@
       }
     },
     "accessibility.element.subrole" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -709,7 +709,7 @@
       }
     },
     "accessibility.element.value" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -900,7 +900,7 @@
       }
     },
     "accessibility.elements.empty" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -923,7 +923,7 @@
       }
     },
     "accessibility.elements.empty_description" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -992,7 +992,7 @@
       }
     },
     "accessibility.elements.failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1199,7 +1199,7 @@
       }
     },
     "accessibility.elements.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1291,7 +1291,7 @@
       }
     },
     "accessibility.elements.search" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1360,7 +1360,7 @@
       }
     },
     "accessibility.lens.elements" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1383,7 +1383,7 @@
       }
     },
     "accessibility.lens.settings" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1555,7 +1555,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reiniciando o serviço de acessibilidade…"
+            "value" : "Reiniciando o Serviço de Acessibilidade…"
           }
         },
         "zh-Hans" : {
@@ -1613,7 +1613,7 @@
       }
     },
     "accessibility.setting.appearance" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1636,7 +1636,7 @@
       }
     },
     "accessibility.setting.bold_text" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1659,7 +1659,7 @@
       }
     },
     "accessibility.setting.button_shapes" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1682,7 +1682,7 @@
       }
     },
     "accessibility.setting.color_filter" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1728,7 +1728,7 @@
       }
     },
     "accessibility.setting.increase_contrast" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1751,7 +1751,7 @@
       }
     },
     "accessibility.setting.invert_colors" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1796,7 +1796,7 @@
       }
     },
     "accessibility.setting.reduce_motion" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1819,7 +1819,7 @@
       }
     },
     "accessibility.setting.reduce_transparency" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1842,7 +1842,7 @@
       }
     },
     "accessibility.setting.text_size" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1887,7 +1887,7 @@
       }
     },
     "accessibility.settings.degraded" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1910,7 +1910,7 @@
       }
     },
     "accessibility.settings.empty" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1933,7 +1933,7 @@
       }
     },
     "accessibility.settings.failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1956,7 +1956,7 @@
       }
     },
     "accessibility.settings.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1979,7 +1979,7 @@
       }
     },
     "accessibility.settings.restore" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2002,7 +2002,7 @@
       }
     },
     "accessibility.unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2337,7 +2337,7 @@
       }
     },
     "action.cancel" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2406,7 +2406,7 @@
       }
     },
     "action.dismiss" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2496,7 +2496,7 @@
       }
     },
     "action.retry" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2541,7 +2541,7 @@
       }
     },
     "app.title" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4755,7 +4755,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此构建版本的描述文件不包括此设备。请将设备添加到描述文件，然后重新为构建版本签名。"
+            "value" : "此构建版本的描述文件不包含此设备。请将设备添加到描述文件，然后重新为构建版本签名。"
           }
         }
       }
@@ -5060,7 +5060,7 @@
       }
     },
     "applications.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5968,7 +5968,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iOS mínimo"
+            "value" : "iOS Mínimo"
           }
         },
         "zh-Hans" : {
@@ -7359,29 +7359,6 @@
         }
       }
     },
-    "biometrics.prompt" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prompt"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solicitação"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提示"
-          }
-        }
-      }
-    },
     "biometrics.prompt_degraded" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7609,7 +7586,7 @@
       }
     },
     "camera.choose_file" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7627,29 +7604,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选取…"
-          }
-        }
-      }
-    },
-    "camera.clear" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turn Off"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desativar"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭"
           }
         }
       }
@@ -7788,31 +7742,8 @@
         }
       }
     },
-    "camera.confirm" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confirm Source"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confirmar Fonte"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "确认来源"
-          }
-        }
-      }
-    },
     "camera.failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7835,7 +7766,7 @@
       }
     },
     "camera.file" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7950,7 +7881,7 @@
       }
     },
     "camera.fit" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7973,7 +7904,7 @@
       }
     },
     "camera.fit.contain" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7996,7 +7927,7 @@
       }
     },
     "camera.fit.cover" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8058,29 +7989,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Trail标准"
-          }
-        }
-      }
-    },
-    "camera.health" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Health"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saúde"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "运行状况"
           }
         }
       }
@@ -8374,7 +8282,7 @@
       }
     },
     "camera.inactive" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8397,7 +8305,7 @@
       }
     },
     "camera.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8673,7 +8581,7 @@
       }
     },
     "camera.open_applications" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8903,7 +8811,7 @@
       }
     },
     "camera.preview.decode_failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8949,7 +8857,7 @@
       }
     },
     "camera.preview.empty" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9063,7 +8971,7 @@
       }
     },
     "camera.preview.origin.device_frame" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9086,7 +8994,7 @@
       }
     },
     "camera.preview.origin.injected_source" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9178,7 +9086,7 @@
       }
     },
     "camera.preview.title" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9247,7 +9155,7 @@
       }
     },
     "camera.requires_application" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9292,7 +9200,7 @@
       }
     },
     "camera.runtime.restart" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9315,7 +9223,7 @@
       }
     },
     "camera.source" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9338,7 +9246,7 @@
       }
     },
     "camera.source.image" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9361,7 +9269,7 @@
       }
     },
     "camera.source.video" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9384,7 +9292,7 @@
       }
     },
     "camera.source.webcam" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9407,7 +9315,7 @@
       }
     },
     "camera.sources.empty" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -10164,7 +10072,7 @@
       }
     },
     "capability.unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -10336,7 +10244,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Legendas do leitor de tela"
+            "value" : "Legendas do Leitor de Tela"
           }
         },
         "zh-Hans" : {
@@ -10961,7 +10869,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use Capturar tela (⌘S) no menu Dispositivo."
+            "value" : "Use Capturar Tela (⌘S) no menu Dispositivo."
           }
         },
         "zh-Hans" : {
@@ -11444,7 +11352,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gravar o som do dispositivo está desativado"
+            "value" : "Gravar o Som do Dispositivo está desativado"
           }
         },
         "zh-Hans" : {
@@ -11674,7 +11582,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trechos parados"
+            "value" : "Trechos Parados"
           }
         },
         "zh-Hans" : {
@@ -11703,7 +11611,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "屏幕静止且无声持续 2 秒或以上的片段。两端各保留半秒，声音绝不会被剪掉。"
+            "value" : "屏幕静止且无声持续2秒或以上的片段。两端各保留半秒，声音绝不会被剪掉。"
           }
         }
       }
@@ -11950,7 +11858,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clique para abrir nas capturas"
+            "value" : "Clique para abrir nas Capturas"
           }
         },
         "zh-Hans" : {
@@ -12003,29 +11911,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "视频已存储"
-          }
-        }
-      }
-    },
-    "captures.show_in_captures" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show in Captures"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar nas Capturas"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在“截屏与录屏”中显示"
           }
         }
       }
@@ -12256,7 +12141,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use Gravar tela (⌥⌘R) no menu Dispositivo."
+            "value" : "Use Gravar Tela (⌥⌘R) no menu Dispositivo."
           }
         },
         "zh-Hans" : {
@@ -12379,7 +12264,7 @@
       }
     },
     "command.back" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12425,7 +12310,7 @@
       }
     },
     "command.device_menu" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12471,7 +12356,7 @@
       }
     },
     "command.home" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12629,7 +12514,7 @@
       }
     },
     "command.screenshot" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15828,7 +15713,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preparando o seu primeiro dispositivo"
+            "value" : "Preparando Seu Primeiro Dispositivo"
           }
         },
         "zh-Hans" : {
@@ -15954,7 +15839,7 @@
       }
     },
     "device.none_selected_title" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16184,7 +16069,7 @@
       }
     },
     "device.state.started" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16207,7 +16092,7 @@
       }
     },
     "device.state.stopped" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16230,7 +16115,7 @@
       }
     },
     "device.state.transitioning" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16253,7 +16138,7 @@
       }
     },
     "device.state.unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16276,7 +16161,7 @@
       }
     },
     "device.state.unknown" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16408,7 +16293,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "竖排方向锁定可能已打开"
+            "value" : "“竖排方向锁定”可能已打开"
           }
         }
       }
@@ -16431,7 +16316,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在小米、红米和POCO设备上，请在“开发者选项”中打开“USB调试（安全设置）”。"
+            "value" : "在小米、Redmi和POCO设备上，请在“开发者选项”中打开“USB调试（安全设置）”。"
           }
         }
       }
@@ -16477,7 +16362,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在设备上打开“设置”›“隐私与安全性”›“开发者模式”。"
+            "value" : "在设备上打开“设置” › “隐私与安全” › “开发者模式”。"
           }
         }
       }
@@ -16569,7 +16454,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用线缆连接设备以再次使用。"
+            "value" : "用线缆连接设备即可再次使用。"
           }
         }
       }
@@ -16707,7 +16592,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "解锁设备。询问“要信任此电脑吗？”时，轻点“信任”。"
+            "value" : "解锁设备。当设备询问“要信任此电脑吗？”时，轻点“信任”。"
           }
         }
       }
@@ -17426,7 +17311,7 @@
       }
     },
     "error.application_unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17495,7 +17380,7 @@
       }
     },
     "error.cancelled" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17518,7 +17403,7 @@
       }
     },
     "error.capability_unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17552,7 +17437,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A exportação ainda pode estar em andamento. Antes de exportar de novo, confira a pasta capture-exports no computador que executa o Trail."
+            "value" : "A exportação ainda pode estar em andamento. Antes de exportar novamente, confira a pasta capture-exports no computador que executa o Trail."
           }
         },
         "zh-Hans" : {
@@ -17633,7 +17518,7 @@
       }
     },
     "error.daemon_unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17890,7 +17775,7 @@
       }
     },
     "error.device_not_ready" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17936,7 +17821,7 @@
       }
     },
     "error.device_unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18022,7 +17907,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail无法通过“设置”完成指纹设置。请在“设置”›“安全”›“指纹”中设置指纹。"
+            "value" : "Trail无法通过“设置”完成指纹设置。请在“设置” › “安全” › “指纹”中设置指纹。"
           }
         }
       }
@@ -18073,7 +17958,7 @@
       }
     },
     "error.invalid_request" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18096,7 +17981,7 @@
       }
     },
     "error.invalid_url" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18228,7 +18113,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "旁白触控手势需要 iOS 27 或更高版本"
+            "value" : "旁白触控手势需要iOS 27或更高版本"
           }
         }
       }
@@ -18274,7 +18159,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iOS不允许Trail更改物理设备的时区。请在设备上更改：设置 › 通用 › 日期与时间。"
+            "value" : "iOS不允许Trail更改物理设备的时区。请在设备上更改：“设置” › “通用” › “日期与时间”。"
           }
         }
       }
@@ -18590,13 +18475,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O leitor de tela não está no estado que esta ação espera, por isso nada rodou."
+            "value" : "O leitor de tela não está no estado que esta ação espera, por isso nada foi executado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "屏幕阅读器不处于此操作预期的状态，因此未运行任何内容。"
+            "value" : "屏幕阅读器不处于此操作预期的状态，因此未执行任何操作。"
           }
         }
       }
@@ -18648,7 +18533,7 @@
       }
     },
     "error.screenshot_save" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18688,7 +18573,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail与此设备的服务失去链接。它会自动重新连接，请稍后重试。"
+            "value" : "Trail与此设备服务的连接已断开。它会自动重新连接；请稍后重试。"
           }
         }
       }
@@ -18728,13 +18613,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um serviço do sistema necessário está desativado, por isso não rodou. Ative em Info › Serviços do sistema."
+            "value" : "Um serviço do sistema necessário está desativado, por isso não rodou. Ative em Info › Serviços do Sistema."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所需的系统服务已关闭，因此未运行。请在“信息 › 系统服务”中打开它。"
+            "value" : "所需的系统服务已关闭，因此未执行。请在“信息” › “系统服务”中打开。"
           }
         }
       }
@@ -18786,7 +18671,7 @@
       }
     },
     "error.timeout" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18854,7 +18739,7 @@
       }
     },
     "error.unexpected" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18894,7 +18779,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "设备的屏幕锁定使用了Trail不知道的凭证。请在“设置”›“安全”›“屏幕锁定”中移除锁定。"
+            "value" : "设备的屏幕锁定使用了Trail不认识的凭证。请在“设置” › “安全” › “屏幕锁定”中移除锁定。"
           }
         }
       }
@@ -19727,7 +19612,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No app e na barra de status"
+            "value" : "No App e na Barra de Status"
           }
         },
         "zh-Hans" : {
@@ -20197,7 +20082,7 @@
       }
     },
     "input.back" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -20220,7 +20105,7 @@
       }
     },
     "input.back_help" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -20335,7 +20220,7 @@
       }
     },
     "input.home" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -20358,7 +20243,7 @@
       }
     },
     "input.home_help" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -20762,7 +20647,7 @@
       }
     },
     "inspector.camera" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -20876,7 +20761,7 @@
       }
     },
     "inspector.device_inactive" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21060,7 +20945,7 @@
       }
     },
     "inspector.location" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21083,7 +20968,7 @@
       }
     },
     "inspector.logs" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21129,7 +21014,7 @@
       }
     },
     "inspector.network" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21152,7 +21037,7 @@
       }
     },
     "inspector.no_device" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21175,7 +21060,7 @@
       }
     },
     "inspector.performance" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21198,7 +21083,7 @@
       }
     },
     "inspector.permissions" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21221,7 +21106,7 @@
       }
     },
     "inspector.preparing" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21267,7 +21152,7 @@
       }
     },
     "inspector.tools" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21359,7 +21244,7 @@
       }
     },
     "location.error.invalid_coordinates" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21382,7 +21267,7 @@
       }
     },
     "location.error.title" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21405,7 +21290,7 @@
       }
     },
     "location.failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21428,7 +21313,7 @@
       }
     },
     "location.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21761,7 +21646,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uma localização simulada continua ativa neste dispositivo. Usar localização real a desfaz, ou aguarde o Trail restaurá-la."
+            "value" : "Uma localização simulada continua ativa neste dispositivo. Usar Localização Real a desfaz, ou aguarde o Trail restaurá-la."
           }
         },
         "zh-Hans" : {
@@ -22578,7 +22463,7 @@
       }
     },
     "logs.backfill_truncated" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -22700,7 +22585,7 @@
       }
     },
     "logs.capability_unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -22723,7 +22608,7 @@
       }
     },
     "logs.category" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -22746,7 +22631,7 @@
       }
     },
     "logs.clear" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -22975,7 +22860,7 @@
       }
     },
     "logs.detail.close" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23020,7 +22905,7 @@
       }
     },
     "logs.dropped %lld" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -23073,7 +22958,7 @@
       }
     },
     "logs.empty" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23084,7 +22969,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ainda não há logs"
+            "value" : "Nenhum Log Ainda"
           }
         },
         "zh-Hans" : {
@@ -23096,7 +22981,7 @@
       }
     },
     "logs.empty_description" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23208,7 +23093,7 @@
       }
     },
     "logs.failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23231,7 +23116,7 @@
       }
     },
     "logs.filter" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23277,7 +23162,7 @@
       }
     },
     "logs.filter_empty" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23300,7 +23185,7 @@
       }
     },
     "logs.filter_empty_description" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23415,7 +23300,7 @@
       }
     },
     "logs.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23652,7 +23537,7 @@
       }
     },
     "logs.pause" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23675,7 +23560,7 @@
       }
     },
     "logs.pending %lld" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23766,7 +23651,7 @@
       }
     },
     "logs.requires_application" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23789,7 +23674,7 @@
       }
     },
     "logs.requires_application_description" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23812,7 +23697,7 @@
       }
     },
     "logs.resume" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23835,7 +23720,7 @@
       }
     },
     "logs.retry" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23858,7 +23743,7 @@
       }
     },
     "logs.severity" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23881,7 +23766,7 @@
       }
     },
     "logs.severity.critical" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23904,7 +23789,7 @@
       }
     },
     "logs.severity.debug" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23927,7 +23812,7 @@
       }
     },
     "logs.severity.error" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23950,7 +23835,7 @@
       }
     },
     "logs.severity.info" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23973,7 +23858,7 @@
       }
     },
     "logs.severity.notice" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23996,7 +23881,7 @@
       }
     },
     "logs.severity.trace" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24019,7 +23904,7 @@
       }
     },
     "logs.severity.unknown" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24042,7 +23927,7 @@
       }
     },
     "logs.severity.warning" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24226,7 +24111,7 @@
       }
     },
     "logs.status.closed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24249,7 +24134,7 @@
       }
     },
     "logs.status.finite" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24272,7 +24157,7 @@
       }
     },
     "logs.status.live" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24295,7 +24180,7 @@
       }
     },
     "logs.status.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24318,7 +24203,7 @@
       }
     },
     "logs.status.paused" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24341,7 +24226,7 @@
       }
     },
     "logs.status.reconnecting %lld" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24364,7 +24249,7 @@
       }
     },
     "logs.status.viewing_earlier" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24387,7 +24272,7 @@
       }
     },
     "logs.title" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24421,7 +24306,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grande demais para a visualização em árvore"
+            "value" : "Grande Demais para a Árvore"
           }
         },
         "zh-Hans" : {
@@ -24605,7 +24490,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem conexão com o computador"
+            "value" : "Sem Conexão com o Computador"
           }
         },
         "zh-Hans" : {
@@ -24772,7 +24657,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仍然退出"
+            "value" : "仍要退出"
           }
         }
       }
@@ -24795,7 +24680,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 仍在运行。你可以仍然退出 Trail，或返回。"
+            "value" : "%@仍在运行。你可以仍然退出Trail，或返回。"
           }
         }
       }
@@ -24818,7 +24703,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 仍在运行。你可以仍然退出 Trail，或返回。"
+            "value" : "%@仍在运行。你可以仍然退出Trail，或返回。"
           }
         }
       }
@@ -25134,7 +25019,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Instalar sem reiniciar"
+            "value" : "Instalar sem Reiniciar"
           }
         },
         "zh-Hans" : {
@@ -25157,7 +25042,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Instalar e reiniciar simuladores"
+            "value" : "Instalar e Reiniciar Simuladores"
           }
         },
         "zh-Hans" : {
@@ -25272,7 +25157,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remover sem reiniciar"
+            "value" : "Remover sem Reiniciar"
           }
         },
         "zh-Hans" : {
@@ -25295,7 +25180,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remover e reiniciar simuladores"
+            "value" : "Remover e Reiniciar Simuladores"
           }
         },
         "zh-Hans" : {
@@ -25410,7 +25295,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Atualizar sem reiniciar"
+            "value" : "Atualizar sem Reiniciar"
           }
         },
         "zh-Hans" : {
@@ -25433,7 +25318,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Atualizar e reiniciar simuladores"
+            "value" : "Atualizar e Reiniciar Simuladores"
           }
         },
         "zh-Hans" : {
@@ -25525,7 +25410,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhum arquivo"
+            "value" : "Nenhum Arquivo"
           }
         },
         "zh-Hans" : {
@@ -25801,7 +25686,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Padrão do sistema · %@"
+            "value" : "Padrão do Sistema · %@"
           }
         },
         "zh-Hans" : {
@@ -25824,7 +25709,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Padrão do sistema"
+            "value" : "Padrão do Sistema"
           }
         },
         "zh-Hans" : {
@@ -25893,7 +25778,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Carregando microfone…"
+            "value" : "Carregando Microfone…"
           }
         },
         "zh-Hans" : {
@@ -25939,13 +25824,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reproduzir neste Mac"
+            "value" : "Reproduzir Neste Mac"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在此Mac上播放"
+            "value" : "在这台Mac上播放"
           }
         }
       }
@@ -25968,7 +25853,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅在此Mac上播放在此窗口中选择的内容"
+            "value" : "仅在这台Mac上播放在此窗口中选择的内容"
           }
         }
       }
@@ -25991,7 +25876,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App收听时不在此Mac上播放"
+            "value" : "App收听时不在这台Mac上播放"
           }
         }
       }
@@ -26014,7 +25899,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App收听时在此Mac上播放"
+            "value" : "App收听时在这台Mac上播放"
           }
         }
       }
@@ -26123,7 +26008,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arquivo não encontrado"
+            "value" : "Arquivo Não Encontrado"
           }
         },
         "zh-Hans" : {
@@ -26330,7 +26215,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Simular microfone"
+            "value" : "Simular Microfone"
           }
         },
         "zh-Hans" : {
@@ -26376,7 +26261,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arquivo de áudio"
+            "value" : "Arquivo de Áudio"
           }
         },
         "zh-Hans" : {
@@ -26445,7 +26330,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Texto para fala"
+            "value" : "Texto para Fala"
           }
         },
         "zh-Hans" : {
@@ -26514,7 +26399,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Texto da fala"
+            "value" : "Texto da Fala"
           }
         },
         "zh-Hans" : {
@@ -26687,7 +26572,7 @@
       }
     },
     "mirror.accessibility_label" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -26710,7 +26595,7 @@
       }
     },
     "network.capability_unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27410,7 +27295,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ative Interceptar tráfego para degradar a rede. O proxy do Trail aplica a condição."
+            "value" : "Ative Interceptar Tráfego para degradar a rede. O proxy do Trail aplica a condição."
           }
         },
         "zh-Hans" : {
@@ -27523,7 +27408,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copiar cURL (sem body)"
+            "value" : "Copiar cURL (sem Body)"
           }
         },
         "zh-Hans" : {
@@ -27601,7 +27486,7 @@
       }
     },
     "network.degraded" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27670,7 +27555,7 @@
       }
     },
     "network.detail.body_size" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27693,7 +27578,7 @@
       }
     },
     "network.detail.body_truncated" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27739,7 +27624,7 @@
       }
     },
     "network.detail.content_type" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27807,7 +27692,7 @@
       }
     },
     "network.detail.error" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27830,7 +27715,7 @@
       }
     },
     "network.detail.error_code" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27853,7 +27738,7 @@
       }
     },
     "network.detail.failure_kind" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27876,7 +27761,7 @@
       }
     },
     "network.detail.failure_stage" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27899,7 +27784,7 @@
       }
     },
     "network.detail.kept_size" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27990,7 +27875,7 @@
       }
     },
     "network.detail.request_body" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28013,7 +27898,7 @@
       }
     },
     "network.detail.request_headers" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28036,7 +27921,7 @@
       }
     },
     "network.detail.response_body" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28059,7 +27944,7 @@
       }
     },
     "network.detail.response_headers" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28150,7 +28035,7 @@
       }
     },
     "network.detail.status" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28173,7 +28058,7 @@
       }
     },
     "network.detail.summary" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28219,7 +28104,7 @@
       }
     },
     "network.detail.timing" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28287,7 +28172,7 @@
       }
     },
     "network.dropped %lld" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28310,7 +28195,7 @@
       }
     },
     "network.empty" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28333,7 +28218,7 @@
       }
     },
     "network.empty_description" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28356,7 +28241,7 @@
       }
     },
     "network.error.observer_ended" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28379,7 +28264,7 @@
       }
     },
     "network.error.traffic_conflict" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28402,7 +28287,7 @@
       }
     },
     "network.error.traffic_failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28425,7 +28310,7 @@
       }
     },
     "network.error.transition_timeout" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28448,7 +28333,7 @@
       }
     },
     "network.failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28768,7 +28653,7 @@
       }
     },
     "network.inactive" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28791,7 +28676,7 @@
       }
     },
     "network.inactive_intercepting" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28814,7 +28699,7 @@
       }
     },
     "network.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28890,7 +28775,7 @@
       }
     },
     "network.open_applications" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -29028,7 +28913,7 @@
       }
     },
     "network.reattach.required" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -29097,7 +28982,7 @@
       }
     },
     "network.requires_application" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -29142,7 +29027,7 @@
       }
     },
     "network.search" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -29280,7 +29165,7 @@
       }
     },
     "network.starting" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -29303,7 +29188,7 @@
       }
     },
     "network.status.reconnecting %lld" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -29326,7 +29211,7 @@
       }
     },
     "network.stopping" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -29360,7 +29245,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ative Interceptar tráfego para ver as requests do app."
+            "value" : "Ative Interceptar Tráfego para ver as requests do app."
           }
         },
         "zh-Hans" : {
@@ -29733,7 +29618,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每个条目对应一个主机。用 * 表示任意字符：*.example.com 包含其子域名，hml-*.example.com 包含匹配的主机。其他内容使用设备自己的互联网连接，即使Trail已关闭。"
+            "value" : "每个条目对应一个主机。用 * 表示任意字符：*.example.com包含其子域名，hml-*.example.com包含匹配的主机。其他内容使用设备自己的互联网连接，即使Trail已关闭。"
           }
         }
       }
@@ -29750,7 +29635,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compartilhar a rede deste Mac"
+            "value" : "Compartilhar a Rede Deste Mac"
           }
         },
         "zh-Hans" : {
@@ -29842,7 +29727,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compartilhar a rede deste Mac…"
+            "value" : "Compartilhar a Rede Deste Mac…"
           }
         },
         "zh-Hans" : {
@@ -29934,7 +29819,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhum dispositivo adicionado"
+            "value" : "Nenhum Dispositivo Adicionado"
           }
         },
         "zh-Hans" : {
@@ -30187,7 +30072,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adicionar dispositivo"
+            "value" : "Adicionar Dispositivo"
           }
         },
         "zh-Hans" : {
@@ -30670,7 +30555,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Novo simulador iOS"
+            "value" : "Novo Simulador iOS"
           }
         },
         "zh-Hans" : {
@@ -32916,19 +32801,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Macs Nearby"
+            "value" : "Nearby Computers"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Macs por Perto"
+            "value" : "Computadores por Perto"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "附近的Mac"
+            "value" : "附近的电脑"
           }
         }
       }
@@ -33100,19 +32985,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Multiple Macs"
+            "value" : "Multiple Computers"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vários Macs"
+            "value" : "Vários Computadores"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "多台Mac"
+            "value" : "多台电脑"
           }
         }
       }
@@ -34331,7 +34216,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在设备上，打开“设置” › “隐私与安全性” › “开发者模式”并将其打开。"
+            "value" : "在设备上，打开“设置” › “隐私与安全” › “开发者模式”并将其打开。"
           }
         }
       }
@@ -36083,7 +35968,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在代理使用模拟器时将其静音，并可模拟麦克风。macOS 会要求输入管理员密码。"
+            "value" : "在智能体使用模拟器时将其静音，并可模拟麦克风。macOS会要求输入管理员密码。"
           }
         }
       }
@@ -36106,7 +35991,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS 无法安装音频驱动程序。"
+            "value" : "macOS无法安装音频驱动程序。"
           }
         }
       }
@@ -36129,7 +36014,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已安装。代理使用模拟器时，模拟器没有声音。"
+            "value" : "已安装。智能体使用模拟器时，模拟器没有声音。"
           }
         }
       }
@@ -36175,7 +36060,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更新后即可在代理使用模拟器时将其静音。macOS 会要求输入管理员密码。"
+            "value" : "更新后即可在智能体使用模拟器时将其静音。macOS会要求输入管理员密码。"
           }
         }
       }
@@ -36192,7 +36077,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Som dos simuladores"
+            "value" : "Som dos Simuladores"
           }
         },
         "zh-Hans" : {
@@ -36663,7 +36548,7 @@
       }
     },
     "performance.capability_unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -36686,7 +36571,7 @@
       }
     },
     "performance.clear" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -36709,7 +36594,7 @@
       }
     },
     "performance.cpu" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -38410,7 +38295,7 @@
       }
     },
     "performance.failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -38638,7 +38523,7 @@
       }
     },
     "performance.inspected_time" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -38661,7 +38546,7 @@
       }
     },
     "performance.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -38706,7 +38591,7 @@
       }
     },
     "performance.memory" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -38795,7 +38680,7 @@
       }
     },
     "performance.no_data" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -38818,7 +38703,7 @@
       }
     },
     "performance.no_data_description" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -38979,7 +38864,7 @@
       }
     },
     "performance.pause" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39002,7 +38887,7 @@
       }
     },
     "performance.process" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39025,7 +38910,7 @@
       }
     },
     "performance.requires_application" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39048,7 +38933,7 @@
       }
     },
     "performance.requires_application_description" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39071,7 +38956,7 @@
       }
     },
     "performance.resume" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39094,7 +38979,7 @@
       }
     },
     "performance.retrying %lld" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39117,7 +39002,7 @@
       }
     },
     "performance.segment" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39209,7 +39094,7 @@
       }
     },
     "performance.status.failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39232,7 +39117,7 @@
       }
     },
     "performance.status.idle" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39255,7 +39140,7 @@
       }
     },
     "performance.status.live" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39278,7 +39163,7 @@
       }
     },
     "performance.status.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39301,7 +39186,7 @@
       }
     },
     "performance.status.no_data" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39324,7 +39209,7 @@
       }
     },
     "performance.status.paused" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39347,7 +39232,7 @@
       }
     },
     "performance.status.requires_application" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39370,7 +39255,7 @@
       }
     },
     "performance.status.unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39393,7 +39278,7 @@
       }
     },
     "performance.time" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39504,7 +39389,7 @@
       }
     },
     "permissions.confirm_change" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39527,7 +39412,7 @@
       }
     },
     "permissions.confirm_change_title" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39550,7 +39435,7 @@
       }
     },
     "permissions.confirm_reset" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39573,7 +39458,7 @@
       }
     },
     "permissions.confirm_reset_title" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39619,7 +39504,7 @@
       }
     },
     "permissions.empty" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39664,7 +39549,7 @@
       }
     },
     "permissions.failed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39687,7 +39572,7 @@
       }
     },
     "permissions.impact.app_restart" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39710,7 +39595,7 @@
       }
     },
     "permissions.impact.none" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39733,7 +39618,7 @@
       }
     },
     "permissions.impact.springboard_restart" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39756,7 +39641,7 @@
       }
     },
     "permissions.inactive" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39779,7 +39664,7 @@
       }
     },
     "permissions.kind.bluetooth" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39802,7 +39687,7 @@
       }
     },
     "permissions.kind.calendar" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39825,7 +39710,7 @@
       }
     },
     "permissions.kind.camera" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39848,7 +39733,7 @@
       }
     },
     "permissions.kind.contacts" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39871,7 +39756,7 @@
       }
     },
     "permissions.kind.face_id" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39894,7 +39779,7 @@
       }
     },
     "permissions.kind.health" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39917,7 +39802,7 @@
       }
     },
     "permissions.kind.local_network" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39940,7 +39825,7 @@
       }
     },
     "permissions.kind.location" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39963,7 +39848,7 @@
       }
     },
     "permissions.kind.media_library" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39986,7 +39871,7 @@
       }
     },
     "permissions.kind.microphone" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40009,7 +39894,7 @@
       }
     },
     "permissions.kind.motion" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40032,7 +39917,7 @@
       }
     },
     "permissions.kind.nearby_devices" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40055,7 +39940,7 @@
       }
     },
     "permissions.kind.notifications" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40078,7 +39963,7 @@
       }
     },
     "permissions.kind.phone" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40101,7 +39986,7 @@
       }
     },
     "permissions.kind.photos" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40124,7 +40009,7 @@
       }
     },
     "permissions.kind.reminders" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40147,7 +40032,7 @@
       }
     },
     "permissions.kind.sensors" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40170,7 +40055,7 @@
       }
     },
     "permissions.kind.siri" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40193,7 +40078,7 @@
       }
     },
     "permissions.kind.sms" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40216,7 +40101,7 @@
       }
     },
     "permissions.kind.speech_recognition" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40239,7 +40124,7 @@
       }
     },
     "permissions.kind.storage" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40262,7 +40147,7 @@
       }
     },
     "permissions.kind.tracking" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40285,7 +40170,7 @@
       }
     },
     "permissions.kind.unknown" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40308,7 +40193,7 @@
       }
     },
     "permissions.list_degraded" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40331,7 +40216,7 @@
       }
     },
     "permissions.loading" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40354,7 +40239,7 @@
       }
     },
     "permissions.open_applications" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40377,7 +40262,7 @@
       }
     },
     "permissions.requires_application" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40445,7 +40330,7 @@
       }
     },
     "permissions.reset_degraded" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40468,7 +40353,7 @@
       }
     },
     "permissions.reset_unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40514,7 +40399,7 @@
       }
     },
     "permissions.set_degraded" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40537,7 +40422,7 @@
       }
     },
     "permissions.set_unavailable" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40582,7 +40467,7 @@
       }
     },
     "permissions.status.denied" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40605,7 +40490,7 @@
       }
     },
     "permissions.status.granted" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40628,7 +40513,7 @@
       }
     },
     "permissions.status.granted_always" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40651,7 +40536,7 @@
       }
     },
     "permissions.status.granted_approximate" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40674,7 +40559,7 @@
       }
     },
     "permissions.status.granted_limited" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40697,7 +40582,7 @@
       }
     },
     "permissions.status.granted_while_using" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40720,7 +40605,7 @@
       }
     },
     "permissions.status.mixed" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40743,7 +40628,7 @@
       }
     },
     "permissions.status.not_determined" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40766,7 +40651,7 @@
       }
     },
     "permissions.status.unknown" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40821,7 +40706,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iOS não configurado"
+            "value" : "iOS Não Configurado"
           }
         },
         "zh-Hans" : {
@@ -43491,7 +43376,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你可以在“设置”›“通用”中更改。"
+            "value" : "你可以在“设置” › “通用”中更改。"
           }
         }
       }
@@ -43807,7 +43692,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhones e iPads emparelhados"
+            "value" : "iPhones e iPads Emparelhados"
           }
         },
         "zh-Hans" : {
@@ -43891,13 +43776,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "1 iPhone ou iPad pareado não pode se conectar enquanto o acesso remoto estiver desativado."
+                  "value" : "1 iPhone ou iPad emparelhado não pode se conectar enquanto o acesso remoto estiver desativado."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld iPhones e iPads pareados não podem se conectar enquanto o acesso remoto estiver desativado."
+                  "value" : "%lld iPhones e iPads emparelhados não podem se conectar enquanto o acesso remoto estiver desativado."
                 }
               }
             }
@@ -43929,7 +43814,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permitir acesso pelo iPhone e iPad"
+            "value" : "Permitir Acesso pelo iPhone e iPad"
           }
         },
         "zh-Hans" : {
@@ -44320,7 +44205,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhum iPhone ou iPad emparelhado"
+            "value" : "Nenhum iPhone ou iPad Emparelhado"
           }
         },
         "zh-Hans" : {
@@ -47591,7 +47476,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não verificados"
+            "value" : "Não Verificados"
           }
         },
         "zh-Hans" : {
@@ -47614,7 +47499,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Com o app"
+            "value" : "Com o App"
           }
         },
         "zh-Hans" : {
@@ -47637,7 +47522,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem o app"
+            "value" : "Sem o App"
           }
         },
         "zh-Hans" : {
@@ -47988,7 +47873,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文件中以“*”开头的词超过 %lld 个。"
+            "value" : "文件中以“*”开头的词超过%lld个。"
           }
         }
       }
@@ -48011,7 +47896,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文件大于 %@。"
+            "value" : "文件大于%@。"
           }
         }
       }
@@ -48034,7 +47919,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此处的列表和组嵌套超过 %lld 层。"
+            "value" : "此处的列表和组嵌套超过%lld层。"
           }
         }
       }
@@ -48080,7 +47965,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一个场景最多有 %lld 个步骤。"
+            "value" : "一个场景最多有%lld个步骤。"
           }
         }
       }
@@ -48103,7 +47988,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此文本超过 %@。"
+            "value" : "此文本超过%@。"
           }
         }
       }
@@ -48126,7 +48011,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一个场景最多有 %lld 个变量。"
+            "value" : "一个场景最多有%lld个变量。"
           }
         }
       }
@@ -48288,7 +48173,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quando o arquivo for corrigido, o Trail o confere de novo sozinho."
+            "value" : "Quando o arquivo for corrigido, o Trail o verifica novamente."
           }
         },
         "zh-Hans" : {
@@ -48777,7 +48662,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此Mac上的另一个Trail正在使用“%@”。请退出它，以便在此处运行场景。"
+            "value" : "这台Mac上的另一个Trail正在使用“%@”。请退出它，以便在此处运行场景。"
           }
         }
       }
@@ -50970,7 +50855,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 语音提示"
+            "value" : "App语音提示"
           }
         }
       }
@@ -52958,13 +52843,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn off system services"
+            "value" : "Turn Off System Services"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desativar serviços do sistema"
+            "value" : "Desativar Serviços do Sistema"
           }
         },
         "zh-Hans" : {
@@ -53395,13 +53280,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save memory"
+            "value" : "Save Memory"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Economizar memória"
+            "value" : "Economizar Memória"
           }
         },
         "zh-Hans" : {
@@ -53838,7 +53723,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Substituir as Skills do Trail?"
+            "value" : "Substituir as skills do Trail?"
           }
         },
         "zh-Hans" : {
@@ -54873,7 +54758,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manter o Trail na barra de menus"
+            "value" : "Manter o Trail na Barra de Menus"
           }
         },
         "zh-Hans" : {
@@ -54942,7 +54827,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível alterar Abrir no início da sessão."
+            "value" : "Não foi possível alterar Abrir no Início da Sessão."
           }
         },
         "zh-Hans" : {
@@ -55915,7 +55800,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Instalando e reiniciando simuladores…"
+            "value" : "Instalando e Reiniciando Simuladores…"
           }
         },
         "zh-Hans" : {
@@ -56099,7 +55984,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Removendo e reiniciando simuladores…"
+            "value" : "Removendo e Reiniciando Simuladores…"
           }
         },
         "zh-Hans" : {
@@ -56145,7 +56030,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reiniciando simuladores…"
+            "value" : "Reiniciando Simuladores…"
           }
         },
         "zh-Hans" : {
@@ -56237,7 +56122,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Atualizando e reiniciando simuladores…"
+            "value" : "Atualizando e Reiniciando Simuladores…"
           }
         },
         "zh-Hans" : {
@@ -56260,7 +56145,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhum simulador iOS"
+            "value" : "Nenhum Simulador iOS"
           }
         },
         "zh-Hans" : {
@@ -56697,7 +56582,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ativar o Wi-Fi ao conectar um dispositivo por USB"
+            "value" : "Ativar o Wi-Fi ao Conectar um Dispositivo por USB"
           }
         },
         "zh-Hans" : {
@@ -56973,7 +56858,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Novo simulador de iPhone…"
+            "value" : "Novo Simulador de iPhone…"
           }
         },
         "zh-Hans" : {
@@ -57595,7 +57480,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此模拟器在 Trail 之外启动，直接播放自己的声音。通过 Trail 重新启动后即可选择输出。"
+            "value" : "此模拟器在Trail之外启动，直接播放自己的声音。通过Trail重新启动后即可选择输出。"
           }
         }
       }
@@ -57675,19 +57560,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muted on this Mac"
+            "value" : "Muted on This Mac"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem som neste Mac"
+            "value" : "Sem Som Neste Mac"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已在此 Mac 上静音"
+            "value" : "已在这台Mac上静音"
           }
         }
       }
@@ -57727,7 +57612,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem som"
+            "value" : "Sem Som"
           }
         },
         "zh-Hans" : {
@@ -59165,7 +59050,7 @@
       }
     },
     "toolbar.inspector" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59188,7 +59073,7 @@
       }
     },
     "toolbar.inspector_help" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59211,7 +59096,7 @@
       }
     },
     "value.dark" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59234,7 +59119,7 @@
       }
     },
     "value.deuteranopia" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59257,7 +59142,7 @@
       }
     },
     "value.grayscale" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59280,7 +59165,7 @@
       }
     },
     "value.light" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59303,7 +59188,7 @@
       }
     },
     "value.no" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59326,7 +59211,7 @@
       }
     },
     "value.none" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59349,7 +59234,7 @@
       }
     },
     "value.off" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59372,7 +59257,7 @@
       }
     },
     "value.on" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59395,7 +59280,7 @@
       }
     },
     "value.protanopia" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59418,7 +59303,7 @@
       }
     },
     "value.tritanopia" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59441,7 +59326,7 @@
       }
     },
     "value.yes" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59504,7 +59389,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "其他使用adb的程序会断开连接约一秒，然后自动重新连接。"
+            "value" : "使用adb的其他程序会断开连接约一秒，然后自动重新连接。"
           }
         }
       }
@@ -59849,7 +59734,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "adb无法在网络上查找设备。请使用Wi‑Fi配对码及其IP地址和端口进行配对。"
+            "value" : "adb无法在网络上查找设备。请使用WLAN配对码及其IP地址和端口进行配对。"
           }
         }
       }
@@ -59872,7 +59757,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "adb未运行。请在“终端”中使用adb start-server启动它。"
+            "value" : "adb未运行。请在“终端”中运行adb start-server启动它。"
           }
         }
       }
@@ -59941,7 +59826,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "设备拒绝了配对码。请检查Wi‑Fi配对码，然后重试。"
+            "value" : "设备拒绝了该代码。请检查WLAN配对码，然后重试。"
           }
         }
       }
@@ -60056,7 +59941,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已配对。请输入“无线调试”中显示的IP地址和端口。"
+            "value" : "已配对。请输入“无线调试”显示的IP地址和端口。"
           }
         }
       }
@@ -60079,7 +59964,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "设备未打开无线调试。请在“开发者选项”中将其打开。"
+            "value" : "设备未打开无线调试。请在“开发者选项”中打开。"
           }
         }
       }
@@ -60401,7 +60286,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@在另一个窗口中"
+            "value" : "“%@”在另一个窗口中"
           }
         }
       }
@@ -60544,7 +60429,7 @@
       }
     },
     "workspace.preparing" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -60803,13 +60688,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Silenciar enquanto um agente usa"
+            "value" : "Silenciar Enquanto um Agente Usa"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理使用时静音"
+            "value" : "智能体使用时静音"
           }
         }
       }
