@@ -1367,6 +1367,20 @@ extension APIProtocol {
         )
     }
 
+    func getWebMirror(
+        _ input: Operations.GetWebMirror.Input
+    ) async throws -> Operations.GetWebMirror.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement the web mirror.")
+    }
+
+    func changeWebMirror(
+        _ input: Operations.ChangeWebMirror.Input
+    ) async throws -> Operations.ChangeWebMirror.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement the web mirror.")
+    }
+
     func getQuitSettings(
         _ input: Operations.GetQuitSettings.Input
     ) async throws -> Operations.GetQuitSettings.Output {
