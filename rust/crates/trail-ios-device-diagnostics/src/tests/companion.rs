@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use trail_ios_device_contracts::{IosDeviceLogLines, IosDeviceServiceFailure};
+use trail_ios_device_contracts::{IosDeviceLogBatch, IosDeviceLogEntry, IosDeviceLogLines, IosDeviceServiceFailure};
 use trail_session::{RuntimeCoordinator, SessionHandle};
 
 use super::support::*;
@@ -162,5 +162,28 @@ async fn a_device_trail_stopped_using_is_followed_again_only_at_the_next_action(
 
     harness.device.activity.fire();
     assert!(eventually(|| harness.stream_pids() == [Some(412), Some(412)]).await);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_on_the_phone_keeps_following_and_other_lines_do_not() {
+    let harness = Harness::with_idle(script(&[412]), None, Duration::from_secs(60)).await;
+    assert!(eventually(|| harness.stream_pids() == [Some(412)]).await);
+    let push = |category: &str| {
+        let entry = IosDeviceLogEntry {
+            subsystem: Some("com.apple.UIKit".into()),
+            category: Some(category.into()),
+            ..log_entry(412, "notice", "line")
+        };
+        harness.device.push_batch(&IosDeviceLogBatch { entries: vec![entry], dropped: 0, malformed: 0 });
+    };
+
+    push("EventDispatch");
+    tokio::time::sleep(Duration::from_secs(70)).await;
+    assert_eq!(harness.first_log_close_count(), Some(0));
+
+    push("EventBus");
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(harness.first_log_close_count(), Some(1));
     harness.finish().await;
 }
