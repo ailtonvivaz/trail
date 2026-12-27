@@ -1,4 +1,5 @@
 import Foundation
+import TrailClient
 import TrailMirror
 
 struct DesktopAccessibilityCapability: Hashable, Sendable {
@@ -111,7 +112,10 @@ struct DesktopAccessibilityNode: Identifiable, Hashable, Sendable {
     let index: Int
     let parentIndex: Int?
     let depth: Int
+    /// The name the platform gives the role (`AXButton`, `android.widget.Button`).
     let role: String?
+    /// Trail's role, the same vocabulary on iOS and Android.
+    let canonicalRole: AccessibilityElementRole
     let subrole: String?
     let label: String?
     let identifier: String?
@@ -141,6 +145,7 @@ struct DesktopAccessibilityNode: Identifiable, Hashable, Sendable {
         parentIndex: Int?,
         depth: Int,
         role: String?,
+        canonicalRole: AccessibilityElementRole = .other,
         subrole: String?,
         label: String?,
         identifier: String?,
@@ -162,6 +167,7 @@ struct DesktopAccessibilityNode: Identifiable, Hashable, Sendable {
         self.parentIndex = parentIndex
         self.depth = depth
         self.role = role
+        self.canonicalRole = canonicalRole
         self.subrole = subrole
         self.label = label
         self.identifier = identifier

@@ -183,6 +183,7 @@ extension TrailDesktopService: DesktopAccessibilityServicing {
                 parentIndex: parentIndex,
                 depth: depth,
                 role: isIOS ? native.first ?? element.role.rawValue : element.nativeRole ?? element.role.rawValue,
+                canonicalRole: element.role,
                 subrole: isIOS && native.count > 1 ? native[1] : nil,
                 label: element.label,
                 identifier: element.identifier,

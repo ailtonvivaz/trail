@@ -82,25 +82,11 @@ struct AccessibilityElementTree: Identifiable, Hashable, Sendable {
         return nil
     }
 
-    /// A symbol for the node's kind, read from the platform role (`AXButton`, `android.widget.Button`…).
+    /// The icon of the role Trail reads for the element. A secure field and a title are not roles of their own.
     var systemImage: String {
-        let role = [node.role, node.subrole].compactMap { $0 }.joined(separator: " ").lowercased()
         if node.secure { return "trail.secure-field" }
-        if role.contains("button") || role.contains("link") { return "trail.button" }
-        if role.contains("switch") || role.contains("toggle") || role.contains("checkbox") { return "trail.switch" }
-        if role.contains("textfield") || role.contains("edittext") || role.contains("searchfield") {
-            return "trail.text-field"
-        }
-        if role.contains("heading") || role.contains("header") { return "trail.title" }
-        if role.contains("statictext") || role.contains("textview") || role.contains("text") { return "trail.text" }
-        if role.contains("image") { return "trail.image" }
-        if role.contains("tabbar") { return "trail.tab-bar" }
-        if role.contains("navigationbar") || role.contains("toolbar") {
-            return "trail.top-bar"
-        }
-        if role.contains("scroll") || role.contains("recycler") { return "trail.scroll-area" }
-        if role.contains("table") || role.contains("list") || role.contains("collection") { return "trail.list" }
-        if role.contains("window") || role.contains("application") { return "trail.window" }
+        if node.heading == true { return "trail.title" }
+        guard node.canonicalRole == .group || node.canonicalRole == .other else { return node.canonicalRole.symbol }
         if isWrapper { return "trail.container" }
         return isUnnamed ? "trail.unknown-element" : "trail.group"
     }

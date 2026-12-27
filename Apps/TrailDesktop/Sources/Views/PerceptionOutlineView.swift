@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailClient
 import TrailMirror
 
 /// A narrow AppKit bridge for the navigation behavior SwiftUI's `OutlineGroup`
@@ -458,7 +459,7 @@ private final class PerceptionOutlineCellView: NSTableCellView {
         secondaryLabel.stringValue = element.platformRole == element.role
             ? element.role
             : "\(element.role)  \(element.platformRole)"
-        symbolView.image = DeviceSymbol.menuImage(Self.roleSymbol(for: element.role))
+        symbolView.image = DeviceSymbol.menuImage((PerceptionRole(rawValue: element.role) ?? .other).symbol)
         setAccessibilityLabel("\(element.displayName), \(secondaryLabel.stringValue)")
         setSelected(selected)
     }
@@ -471,18 +472,5 @@ private final class PerceptionOutlineCellView: NSTableCellView {
         symbolView.contentTintColor = selected
             ? .alternateSelectedControlTextColor.withAlphaComponent(0.85)
             : .secondaryLabelColor
-    }
-
-    private static func roleSymbol(for role: String) -> String {
-        switch role {
-        case "button": "trail.button"
-        case "textField", "searchField": "trail.text-field"
-        case "text": "trail.text"
-        case "image": "trail.image"
-        case "list": "trail.list"
-        case "scrollView": "trail.scroll-area"
-        case "switch": "trail.switch"
-        default: "trail.container"
-        }
     }
 }

@@ -79,6 +79,7 @@ struct DesktopAccessibilityServiceTests {
         #expect(rows[1].parentIndex == 0)
         #expect(rows[1].depth == 1)
         #expect(rows[1].role == "AXCheckBox")
+        #expect(rows.map(\.canonicalRole) == [.application, .switch])
         #expect(rows[1].subrole == "AXSwitch")
         #expect(rows[1].frame == CGRect(x: 40, y: 200, width: 200, height: 40))
         #expect(rows[1].checkable == true)
