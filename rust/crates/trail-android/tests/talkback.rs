@@ -2,7 +2,7 @@
 
 use trail_android::{
     AndroidSpeechRateSetting, AndroidTalkBackKeymap, AndroidTalkBackObservation, AndroidTalkBackSettings,
-    AndroidTalkBackShortcut, AndroidTalkBackSpeechVolume, AndroidTalkBackVariant,
+    AndroidTalkBackShortcut, AndroidTalkBackSpeechVolume, AndroidTalkBackVariant, uhid_keyboard,
 };
 use trail_runtime::{ScreenReaderKind, ScreenReaderState, ScreenReaderVariant};
 
@@ -222,5 +222,24 @@ fn a_restore_record_keeps_the_volume_in_the_shared_form_and_loads_without_one() 
     ] {
         assert_eq!(serde_json::to_string(&volume).unwrap(), form);
         assert_eq!(serde_json::from_str::<AndroidTalkBackSpeechVolume>(form).unwrap(), volume);
+    }
+}
+
+/// Android hides the on-screen keyboard while a keyboard with letters is plugged, and Trail's stays
+/// plugged after a shortcut.
+#[test]
+fn the_shortcut_keyboard_has_every_shortcut_key_and_no_letter() {
+    const LETTERS: std::ops::RangeInclusive<u8> = 0x04..=0x1D;
+    // Usage and logical bounds of the key array, the last field of the descriptor. The bounds match:
+    // a report carries the usage itself.
+    let [.., 0x19, first, 0x29, last, 0x15, minimum, 0x25, maximum, 0x75, 0x08, 0x95, 0x06, 0x81, 0x00, 0xC0] =
+        uhid_keyboard::REPORT_DESCRIPTOR
+    else {
+        panic!("no key array at the end of the descriptor")
+    };
+    assert_eq!((minimum, maximum), (first, last));
+    assert!(last < *LETTERS.start() || first > *LETTERS.end(), "{first:#x}..={last:#x} has letters");
+    for key in ["Enter", "Backspace", " ", "ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"] {
+        assert!((first..=last).contains(&uhid_keyboard::usage(key).unwrap()), "{key:?}");
     }
 }

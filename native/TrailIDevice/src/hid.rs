@@ -39,6 +39,9 @@ const KEY_CHORD_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the device needs to attach a virtual keyboard after `create_keyboard_service` before it reads
 /// reports from it (proven on hardware; shorter and the first chord is lost). Only waited right after creation.
 const KEYBOARD_ATTACH_WAIT: Duration = Duration::from_millis(800);
+/// How long the virtual keyboard stays attached after its last chord. While it is attached iOS takes it for a
+/// hardware keyboard and hides the one on screen, so it goes soon; the next chord attaches it again.
+const KEYBOARD_IDLE: Duration = Duration::from_secs(5);
 /// Pause between two reports of one chord, so VoiceOver sees the modifiers before the key. Not after the last.
 /// Measured on iPad iOS 26: 60, 30, 20, 10, 5, 2 and 0 ms all read every chord; 10 ms keeps a
 /// margin and makes a three-key chord ~40 ms (60 ms made it ~300 ms, slower than the touch gesture).
@@ -112,6 +115,14 @@ pub(crate) enum HidAction {
     /// A chord on the Universal Control virtual keyboard (the one path VoiceOver reads from the host on iOS 26):
     /// every key down in order, then every key up in reverse. Validated by `chord_usages`.
     KeyChord(Vec<KeyboardUsage>),
+}
+
+impl HidAction {
+    /// Whether the action detaches the virtual keyboard first: a finger that goes down may open the keyboard on
+    /// screen, which iOS hides while a hardware one is attached. VoiceOver's own gestures are `MultiTouch`.
+    fn detaches_keyboard(&self) -> bool {
+        matches!(self, HidAction::Touch(TouchEvent::Down(_)))
+    }
 }
 
 /// What a completed request answers.
@@ -417,7 +428,7 @@ impl HidHost {
     }
 
     /// The virtual keyboard link, created on first use: connect, register the keyboard surface, then wait for the
-    /// device to attach it. Reused afterwards, so the wait is paid once per generation (or after a drop).
+    /// device to attach it. Reused by the chords that follow within `KEYBOARD_IDLE`; dropping it detaches it.
     async fn keyboard_link(&mut self) -> Result<&mut KeyboardLink, Failure> {
         if self.keyboard.is_none() {
             let mut client = self.connect().await?;
@@ -518,6 +529,9 @@ impl HidHost {
     }
 
     async fn perform(&mut self, action: HidAction, events: &EventSink) -> Result<HidReply, Failure> {
+        if action.detaches_keyboard() {
+            self.keyboard = None;
+        }
         match action {
             HidAction::Touch(event) => {
                 self.touch_with_timeout(TouchscreenSend::Single(event), events).await.map(|()| HidReply::Sent)
@@ -635,14 +649,29 @@ pub(crate) async fn run_hid(
 ) {
     let mut host = HidHost { adapter, rsd, client: None, keyboard: None, indigo: None, control: None };
     let mut lost = false;
-    while let Some(message) = messages.recv().await {
+    let mut last_chord = tokio::time::Instant::now();
+    loop {
+        let message = tokio::select! {
+            biased;
+            message = messages.recv() => message,
+            () = tokio::time::sleep_until(last_chord + KEYBOARD_IDLE), if host.keyboard.is_some() => {
+                host.keyboard = None;
+                continue;
+            }
+        };
+        let Some(message) = message else { return };
         match message {
             HidMsg::TunnelLost => lost = true,
             HidMsg::Touch(command) => {
                 let result = if lost {
                     Err(Probed::gone(("unavailable", "the tunnel to the device is closed".to_string())))
                 } else {
-                    match host.perform(command.action, &events).await {
+                    let chord = matches!(command.action, HidAction::KeyChord(_));
+                    let performed = host.perform(command.action, &events).await;
+                    if chord {
+                        last_chord = tokio::time::Instant::now();
+                    }
+                    match performed {
                         Ok(reply) => Ok(reply),
                         Err(failure) => Err(probed(&probe, &events, failure).await),
                     }
@@ -951,6 +980,16 @@ mod tests {
         for direction in [RotationDirection::Left, RotationDirection::Right] {
             assert_eq!(orientation_attempts(&OrientationAsk::Turn(direction)), 1);
         }
+    }
+
+    #[test]
+    fn a_finger_on_the_screen_detaches_the_virtual_keyboard_and_voice_overs_gestures_do_not() {
+        let point = TouchPoint::new(1, 2);
+        assert!(HidAction::Touch(TouchEvent::Down(point)).detaches_keyboard());
+        assert!(!HidAction::Touch(TouchEvent::Up(point)).detaches_keyboard());
+        let contact = MultiTouchContact { id: 1, touching: true, x: 1, y: 2 };
+        assert!(!HidAction::MultiTouch(vec![contact]).detaches_keyboard());
+        assert!(!HidAction::KeyChord(chord_usages(&[0x04]).unwrap()).detaches_keyboard());
     }
 
     #[test]
