@@ -12,7 +12,7 @@ function spring(seconds, bounce = 0) {
   return { duration: Math.round(end * 1000), easing: `linear(${points})` }
 }
 
-export const SMOOTH = spring(.5), SMOOTH_35 = spring(.35), SMOOTH_45 = spring(.45), SNAPPY_20 = spring(.2, .15), SNAPPY_30 = spring(.3, .15), GLOW = spring(.4)
+export const SMOOTH = spring(.5), SMOOTH_35 = spring(.35), SMOOTH_45 = spring(.45), SNAPPY_20 = spring(.2, .15), SNAPPY_30 = spring(.3, .15), GLOW = spring(.4), SETTLE = spring(.18, .3)
 export const transition = (property, curve) => calm.matches ? 'none' : `${property} ${curve.duration}ms ${curve.easing}`
 export const BLURRED = { opacity: 0, filter: 'blur(8px)' }, SHARP = { opacity: 1, filter: 'blur(0)' }
 

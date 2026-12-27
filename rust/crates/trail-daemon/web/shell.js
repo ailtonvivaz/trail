@@ -4,10 +4,12 @@ import { isAndroid, isPhysical } from './devices.js'
 import * as geometry from './geometry.js'
 import { ACCENT, BRANDS, glow } from './glow.js'
 import { icon } from './icons.js'
-import { GLOW, SMOOTH_45, animate, leave, transition } from './motion.js'
+import { GLOW, SETTLE, SMOOTH_45, animate, leave, transition } from './motion.js'
 import { text } from './text.js'
 import { TouchTrail, touchCursor } from './input.js'
 
+/** Shaken in the hand: sideways points and degrees of each swing, smaller every time. */
+const SWINGS = [[-7, -1.6], [7, 1.6], [-5, -1.1], [4, .7], [-2, -.3]], SWING = 60
 const PADDING = 22, BUTTON_ROOM = 40, REVEAL = 80, HIDE = 112
 const BUTTONS = { volumeUp: 'volume-up', volumeDown: 'volume-down', power: 'side-button', action: 'action-button', cameraControl: 'camera-control' }
 const dark = matchMedia('(prefers-color-scheme: dark)')
@@ -78,6 +80,7 @@ export class DeviceView {
   #angle = null
   #lightFor = ''
   #cursorFor = ''
+  #shaking = null
   #lightTimer = 0
   #box = { width: 0, height: 0 }
 
@@ -120,6 +123,18 @@ export class DeviceView {
 
   setPicture(value) { this.picture = value; this.layout() }
   setLock(value) { this.lock = value; this.layout(true) }
+
+  /** The device wobbles as it is shaken: sideways on the page, whichever way it is held. */
+  shake() {
+    const turned = (this.#angle ?? 0) * Math.PI / 180, duration = SWINGS.length * SWING + SETTLE.duration
+    const pose = ([x, roll], more) => ({ translate: `${x * Math.cos(turned)}px ${-x * Math.sin(turned)}px`, rotate: `${roll}deg`, ...more })
+    this.#shaking?.cancel()
+    this.#shaking = animate(this.body, [
+      pose([0, 0], { easing: 'ease-out' }),
+      ...SWINGS.map((swing, i) => pose(swing, { offset: (i + 1) * SWING / duration, easing: i === SWINGS.length - 1 ? SETTLE.easing : 'ease-in-out' })),
+      pose([0, 0]),
+    ], { duration })
+  }
 
   /** The turn a person just asked for shows at once; the device's own report takes over. */
   ask(turns) {

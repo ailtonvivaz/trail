@@ -293,6 +293,12 @@ const command = (name, fields) => shown.stream.command(name, fields).catch(error
 })
 const tell = (name, fields) => { if (!blocked()) command(name, fields).catch(() => toast(text.actionFailed, { drawing: 'alert' })) }
 
+function shake() {
+  if (blocked()) return
+  shown.view.shake()
+  tell('shake')
+}
+
 let homeAt = -Infinity
 function pressHome() {
   const again = performance.now() - homeAt < SECOND_PRESS
@@ -358,7 +364,7 @@ const ACTIONS = {
   choose: () => { picker = picker ?? new Picker(chip, () => ({ devices: devices ?? [], selected }), choose, () => { picker = null }) },
   more: () => {
     const device = find(selected)
-    openMenu(device, isLive(shown) && !shown.agent && !shown.run, choice => choice === 'shake' ? tell('shake') : change(device.deviceId, choice === 'shut-down' ? 'stop' : choice))
+    openMenu(device, isLive(shown) && !shown.agent && !shown.run, choice => choice === 'shake' ? shake() : change(device.deviceId, choice === 'shut-down' ? 'stop' : choice))
   },
   home: pressHome,
   back: () => tell('back'),
