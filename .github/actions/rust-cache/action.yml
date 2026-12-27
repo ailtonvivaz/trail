@@ -1,0 +1,58 @@
+name: Rust build cache
+description: Restore the crates already compiled on this system, so that a run compiles what changed and what uses it.
+inputs:
+  save-key:
+    required: false
+    description: Save the build under this key instead of restoring.
+    default: ''
+outputs:
+  key:
+    description: The key to save under when today's build is not there yet.
+    value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.keys.outputs.key || '' }}
+runs:
+  using: composite
+  steps:
+    - name: Identify the toolchain and the pinned crates
+      id: keys
+      if: inputs.save-key == ''
+      shell: bash
+      env:
+        PR: ${{ github.event.pull_request.number }}
+        LOCKS: ${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/rust-toolchain.toml') }}
+      run: python3 scripts/ci_rust_cache.py key
+
+    - name: Restore the compiled crates
+      id: restore
+      if: inputs.save-key == ''
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          rust/target/debug
+          rust/target/ci-inputs.json
+        key: ${{ steps.keys.outputs.key }}
+        restore-keys: |
+          ${{ steps.keys.outputs.pull-request }}
+          ${{ steps.keys.outputs.main }}
+
+    - name: Restore timestamps for identical sources
+      if: inputs.save-key == '' && steps.restore.outputs.cache-matched-key != ''
+      shell: bash
+      run: python3 scripts/ci_rust_cache.py restore
+
+    - name: Record input timestamps
+      if: inputs.save-key != ''
+      shell: bash
+      run: python3 scripts/ci_rust_cache.py save
+
+    - name: Save the compiled crates
+      if: inputs.save-key != ''
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          rust/target/debug
+          rust/target/ci-inputs.json
+        key: ${{ inputs.save-key }}

@@ -125,7 +125,7 @@ def timestamps(paths, previous=None):
         elif key in previous:
             saved, stamp = previous[key]
             if signature == saved:
-                os.utime(path, ns=(info.st_atime_ns, stamp), follow_symlinks=False)
+                os.utime(path, ns=(info.st_atime_ns, stamp))
                 snapshot[key] = stamp
     return snapshot
 
