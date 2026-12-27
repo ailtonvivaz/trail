@@ -3,10 +3,12 @@
 
 #![forbid(unsafe_code)]
 
+mod h264;
 mod observability;
 mod observation;
 mod stream;
 
+pub use h264::{H264AccessUnit, H264AnnexBConversionError, H264AnnexBConverter};
 pub use observability::runtime_lifecycle_event::{
     NoopRuntimeLifecycleEventSink, RuntimeLifecycleClaimContext, RuntimeLifecycleEvent, RuntimeLifecycleEventSink,
     RuntimeLifecycleOwnerContext, RuntimeLifecycleTerminal, RuntimeLifecycleTerminalReason, RuntimeLifecycleTransition,
