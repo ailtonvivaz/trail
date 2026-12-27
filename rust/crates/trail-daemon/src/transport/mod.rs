@@ -1,4 +1,4 @@
-//! The daemon's listeners: loopback, and the remote one on the local network.
+//! The daemon's listeners: loopback, the web mirror's, and the remote one on the local network.
 
 mod contract_routes;
 mod daemon_call_confirmation_middleware;
@@ -17,6 +17,7 @@ mod remote_connection_admission;
 mod remote_host_transport;
 mod screen_stream_connection;
 mod session_hold_connection;
+mod web_mirror_host_transport;
 
 pub use contract_routes::*;
 pub use daemon_call_confirmation_middleware::*;
@@ -31,3 +32,4 @@ pub use http_daemon_host_transport::DaemonWebSocketChannel;
 pub(crate) use http_daemon_host_transport::run_available_host_transport;
 pub use remote_connection_admission::*;
 pub use remote_host_transport::{RemoteHostTransport, RemoteHostTransportOptions};
+pub use web_mirror_host_transport::WebMirrorHostTransport;

@@ -18,6 +18,7 @@ use super::{
 };
 use crate::infrastructure::{
     DaemonBearerToken, DaemonRequestRejection, DaemonRequestSecurityPolicy, RemoteRequestSecurityPolicy,
+    WebMirrorRequestSecurityPolicy,
 };
 
 /// The body sent when even the error envelope could not be written.
@@ -50,6 +51,8 @@ enum GuardPolicy {
     Loopback(Mutex<GuardState>),
     /// The remote listener: the remote policy replaces the loopback host and token checks.
     Remote(RemoteRequestSecurityPolicy),
+    /// The web mirror's listener: its own host and origin instead of a token.
+    WebMirror(WebMirrorRequestSecurityPolicy),
 }
 
 pub struct DaemonRequestGuard {
@@ -88,12 +91,18 @@ impl DaemonRequestGuard {
         Self { policy: GuardPolicy::Remote(policy), correlation_generator, logger }
     }
 
-    /// The loopback listener's state; the remote listener has none to configure.
+    /// The guard of the web mirror's listener.
+    pub fn web_mirror(policy: WebMirrorRequestSecurityPolicy, logger: Logger) -> Self {
+        let correlation_generator = Arc::new(UuidDaemonCorrelationIdGenerator);
+        Self { policy: GuardPolicy::WebMirror(policy), correlation_generator, logger }
+    }
+
+    /// The loopback listener's state; the other listeners have none to configure.
     fn loopback(&self) -> TrailResult<MutexGuard<'_, GuardState>> {
         match &self.policy {
             GuardPolicy::Loopback(state) => Ok(state.lock().unwrap_or_else(PoisonError::into_inner)),
-            GuardPolicy::Remote(_) => {
-                Err(TrailError::new(TrailErrorCode::Internal, "The remote listener's guard has no loopback policy."))
+            GuardPolicy::Remote(_) | GuardPolicy::WebMirror(_) => {
+                Err(TrailError::new(TrailErrorCode::Internal, "This listener's guard has no loopback policy."))
             }
         }
     }
@@ -101,7 +110,7 @@ impl DaemonRequestGuard {
     /// The protocol versions this guard's listener speaks.
     fn accepted_versions(&self) -> RangeInclusive<ProtocolVersion> {
         match &self.policy {
-            GuardPolicy::Loopback(_) => DaemonWireProtocol::LOCAL_VERSIONS,
+            GuardPolicy::Loopback(_) | GuardPolicy::WebMirror(_) => DaemonWireProtocol::LOCAL_VERSIONS,
             GuardPolicy::Remote(_) => DaemonWireProtocol::REMOTE_VERSIONS,
         }
     }
@@ -177,21 +186,25 @@ impl DaemonRequestGuard {
         DaemonWireProtocol::negotiate(requested_protocol_version, &self.accepted_versions())
     }
 
-    /// [`Self::authorize`] for either listener. `operation_id` names a REST operation; `None` for a
-    /// WebSocket upgrade, which the remote policy decides by its path.
+    /// [`Self::authorize`] for any listener. `operation_id` names a REST operation; `None` for a
+    /// WebSocket upgrade, which the remote and web mirror policies decide by its path.
     pub fn authorize_request(
         &self,
         headers: &HeaderMap,
         operation_id: Option<&str>,
         path: &str,
     ) -> TrailResult<ProtocolVersion> {
-        let GuardPolicy::Remote(policy) = &self.policy else { return self.authorize(headers) };
-        policy.validate(
-            header_value(headers, header::ORIGIN.as_str()).as_deref(),
-            operation_id,
-            path,
-            DaemonRemoteRequest::caller().as_ref(),
-        )?;
+        let origin = header_value(headers, header::ORIGIN.as_str());
+        match &self.policy {
+            GuardPolicy::Loopback(_) => return self.authorize(headers),
+            GuardPolicy::Remote(policy) => {
+                policy.validate(origin.as_deref(), operation_id, path, DaemonRemoteRequest::caller().as_ref())?;
+            }
+            GuardPolicy::WebMirror(policy) => {
+                let host = header_value(headers, header::HOST.as_str());
+                policy.validate(host.as_deref(), origin.as_deref(), operation_id, path)?;
+            }
+        }
         DaemonWireProtocol::negotiate(
             header_value(headers, DaemonWireHeaders::PROTOCOL_VERSION).as_deref(),
             &self.accepted_versions(),

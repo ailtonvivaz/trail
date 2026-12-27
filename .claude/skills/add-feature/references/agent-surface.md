@@ -15,7 +15,7 @@ ids through `Sources/Client/TrailClient/TrailClient+Toolsets.swift`. Every publi
 | `network` | proxy, traffic, flows, network conditions, network sharing, React Native |
 | `logs` | app logs, crashes, performance, waits for state changes |
 | `capture` | videos, the capture library and its settings, scenarios |
-| `advanced` | Trail itself: daemon, doctor, platform setup, diagnostics, quit settings, stream, remote access, command link, Simulator services |
+| `advanced` | Trail itself: daemon, doctor, platform setup, diagnostics, quit settings, web mirror, stream, remote access, command link, Simulator services |
 
 - Toolsets filter only the MCP server. The CLI always has every command and is the agent's path when a toolset is
   off. `trail mcp --toolset <id>` pins one run; `trail integrations toolsets set` and Trail Desktop change the

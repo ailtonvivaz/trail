@@ -49,6 +49,7 @@ mod session_hold_controller;
 mod shared_ios_device_list;
 mod state_errors;
 mod text;
+mod web_mirror_service;
 
 pub use daemon_action_batch_controller::{DaemonActionBatchController, DaemonActionBatchEntry};
 pub use daemon_application_icon_store::{
@@ -118,3 +119,7 @@ pub use screen_stream_controller::{ScreenStreamController, ScreenStreamIdentity}
 pub use screen_stream_interactive_command::ScreenStreamInteractiveCommand;
 pub use session_hold_controller::SessionHoldController;
 pub use shared_ios_device_list::{SharedIosDevice, SharedIosDeviceList, SharedListRecordingKnownDeviceStore};
+pub use web_mirror_service::{
+    UnavailableWebMirrorListener, WEB_MIRROR_PORT_IN_USE_REASON, WebMirrorIssue, WebMirrorListening, WebMirrorService,
+    WebMirrorSnapshot,
+};

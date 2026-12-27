@@ -61,6 +61,7 @@ mod trail_stream_command;
 mod trail_tools_command;
 mod trail_update_command;
 mod trail_wait_commands;
+mod trail_web_command;
 
 pub(crate) use command_support::*;
 pub use invocation::*;
@@ -119,3 +120,4 @@ pub use trail_stream_command::*;
 pub use trail_tools_command::*;
 pub use trail_update_command::*;
 pub use trail_wait_commands::*;
+pub use trail_web_command::*;

@@ -338,6 +338,7 @@ impl RemoteHostTransport {
             stopping,
             connections,
             remote: Some(blueprint.remote.clone()),
+            web_mirror: None,
         });
         let accepting = accept(listener, shared, blueprint.tls.clone(), self.limiter.clone(), address.allowed_sources);
         Ok(AddressServer { bound_ip, stop, accepting: OwnedTask::spawn(accepting), connections_closed })

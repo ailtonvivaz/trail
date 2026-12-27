@@ -105,6 +105,7 @@ trail-h264.workspace = true
 trail-videotoolbox.workspace = true
 
 [build-dependencies]
+trail-icons = { path = "../trail-icons" }
 yaml-rust2 = { version = "0.10", default-features = false }
 
 [dev-dependencies]

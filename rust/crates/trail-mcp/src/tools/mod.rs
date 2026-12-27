@@ -55,6 +55,7 @@ pub(crate) mod synchronization_tool;
 pub(crate) mod tool_capabilities_tool;
 pub(crate) mod toolsets_tool;
 pub(crate) mod wait_for_change_tool;
+pub(crate) mod web_tool;
 
 use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolContext};
@@ -142,6 +143,8 @@ pub(crate) fn definitions() -> Vec<Tool> {
         network_sharing_tool::set_network_sharing(),
         network_sharing_tool::invite_network_sharing_device(),
         network_sharing_tool::disable_network_sharing(),
+        web_tool::get_web(),
+        web_tool::set_web(),
         doctor_tool::run_doctor(),
         diagnostics_tool::export_diagnostics(),
         quit_settings_tool::get_quit_settings(),
@@ -217,7 +220,7 @@ pub(crate) fn definitions() -> Vec<Tool> {
 /// The body of every tool, by name.
 pub(crate) fn handlers(context: ToolContext) -> Handlers {
     let mut handlers = Handlers::new(context);
-    let bodies: [fn(&mut Handlers); 55] = [
+    let bodies: [fn(&mut Handlers); 56] = [
         accessibility_tool::bind,
         adb_server_restart_tool::bind,
         app_data_tool::bind,
@@ -252,6 +255,7 @@ pub(crate) fn handlers(context: ToolContext) -> Handlers {
         network_flows_tool::bind,
         network_proxy_tool::bind,
         network_sharing_tool::bind,
+        web_tool::bind,
         network_traffic_tool::bind,
         output_perception_tools::bind,
         performance_tool::bind,

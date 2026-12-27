@@ -755,6 +755,7 @@ components:
         - $ref: "#/components/schemas/ObservePlatformSetupValue"
         - $ref: "#/components/schemas/ObserveToolsetsValue"
         - $ref: "#/components/schemas/ObserveNetworkSharingValue"
+        - $ref: "#/components/schemas/ObserveWebMirrorValue"
         - $ref: "#/components/schemas/ObserveCommandLinkValue"
     ObserveDeviceDriversValue:
       description: Topic `deviceDrivers`; the `DeviceDriversResponse` shape of who uses the device.
@@ -815,6 +816,10 @@ components:
       description: >-
         Topic `networkSharing`; the `GET /v0/network-sharing` shape.
       $ref: "./openapi.yaml#/components/schemas/NetworkSharingStatus"
+    ObserveWebMirrorValue:
+      description: >-
+        Topic `webMirror`; the `GET /v0/web-mirror` shape.
+      $ref: "./openapi.yaml#/components/schemas/WebMirrorStatus"
     ObserveCommandLinkValue:
       type: object
       additionalProperties: false
@@ -1061,6 +1066,14 @@ x-trail-upgrade-policy:
   screenStreamUpgradeFailure: >-
     Authentication, Host, Origin, or version failure rejects the HTTP upgrade. Because no
     WebSocket exists yet, no terminal text event or WebSocket close code is emitted.
+  webMirror:
+    listener: exact-loopback-127.0.0.1, only while the web mirror is on (/v0/web-mirror-changes)
+    canonicalHost: "127.0.0.1:<port of WebMirrorStatus>"
+    originPolicy: require http://canonicalHost
+    channels: [/v0/screen-streams, /v0/observations]
+    requestHeaders: >-
+      Host and Origin only. A browser cannot set the others on an upgrade, so the daemon serves the
+      page it built in at its own protocol version and names the client itself.
 x-trail-topics:
   - name: devices
     class: state
@@ -1512,6 +1525,14 @@ x-trail-topics:
       pushed by the daemon's network sharing service at every change: the person's (Desktop or CLI, off
       from the MCP), a device added or that starts or stops using the proxy, and this Mac's addresses;
       never read on a timer
+  - name: webMirror
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/WebMirrorStatus
+    source: >-
+      pushed by the daemon's web mirror service when the page is turned on or off (CLI or MCP) and when it
+      starts or stops answering; never read on a timer
   - name: commandLink
     class: state
     scope: global

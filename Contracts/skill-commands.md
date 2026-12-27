@@ -168,6 +168,8 @@ MCP lists the toolsets that are on in this session. Check `list_toolsets` and tu
 - `pair_remote_client` (changes) → `trail remote pair|allow|resume`
 - `disable_remote_access` (changes) → `trail remote`
 - `remove_remote_client` (changes) → `trail remote`
+- `get_web` (read) → `trail web status`
+- `set_web` (changes) → `trail web start|stop`
 - `run_doctor` (read) → `trail doctor`
 - `export_diagnostics` (changes) → `trail diagnostics export`
 - `get_quit_settings` (read) → `trail quit-settings`

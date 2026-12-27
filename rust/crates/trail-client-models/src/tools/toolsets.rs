@@ -27,8 +27,8 @@ crate::wire_enum! {
         Logs => "logs",
         // Video/capture library, scenarios.
         Capture => "capture",
-        // Daemon, doctor, diagnostics, quit settings, stream, remote access, command link,
-        // simulator services.
+        // Daemon, doctor, diagnostics, quit settings, web mirror, stream, remote access, command
+        // link, simulator services.
         Advanced => "advanced",
     }
 }

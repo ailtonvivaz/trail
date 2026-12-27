@@ -342,6 +342,13 @@ Protocol:
   use request opens the device; `applicationContext` ends with the error, and its observer subscribes again. `GET /v0/physical-device-preferences`
   and `POST /v0/physical-device-preference-changes` read and change `turnOnWirelessWhenPlugged` (default off); the global topic
   `physicalDevicePreferences` pushes the current value and every change. `forgetDevice` refuses a device with a use request; `POST /v0/device-deletions` (`deleteDevice`) shuts down and erases a virtual device (physical → `invalid_argument`, another Trail → `device_in_use`, agent/CLI operation in progress → `device_in_use_by_this_trail`); the device list of `/v0/observations` pushes the result;
+- the web mirror: `GET /v0/web-mirror` (`getWebMirror`) and `POST /v0/web-mirror-changes` (`changeWebMirror`,
+  `{enabled}`): the mirror page the daemon serves to browsers on this computer, at `http://127.0.0.1:7413/` (the next
+  free port when another process holds it; the port is kept). Off by default. CLI `trail web start|status|stop`, MCP
+  `get_web`/`set_web`; each change goes out on the global `webMirror` topic of `/v0/observations`. Its listener binds
+  `127.0.0.1` only and has its own policy: the exact `Host`; the page's own `Origin` on every `POST` and WebSocket
+  upgrade; no bearer token; and only the operations, channels and topics the mirror uses. A browser cannot send
+  Trail's headers on a WebSocket, so the listener fills in the current protocol version and the client's name;
 - the quit settings: `GET /v0/quit-settings` (`getQuitSettings`) and
   `POST /v0/quit-settings-changes` (`changeQuitSettings`, only the fields sent change): `keepInMenuBar`
   (default true: Trail Desktop's Quit, ⌘Q, closes only the Desktop and Trail stays in the menu bar) and

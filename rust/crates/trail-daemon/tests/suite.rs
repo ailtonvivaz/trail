@@ -30,3 +30,4 @@ mod screen_stream_wire_tests;
 mod security_boundary_matrix_tests;
 mod session_hold_wire_tests;
 mod traild_boot_tests;
+mod web_mirror_tests;

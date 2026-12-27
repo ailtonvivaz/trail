@@ -58,3 +58,4 @@ mod tools_command;
 mod toolsets_command;
 mod trail_command;
 mod update_command;
+mod web_command;

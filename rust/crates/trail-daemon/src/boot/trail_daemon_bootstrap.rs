@@ -149,6 +149,8 @@ impl TrailDaemonBootstrap {
         let stopping = resources.clone();
         let restoring = composition.remote_access.clone();
         let restoring_sharing = composition.application.network_sharing().clone();
+        let restoring_web_mirror = composition.application.web_mirror().clone();
+        let stopping_web_mirror = restoring_web_mirror.clone();
         let stopping_remote = composition.remote_access.clone();
         let stopping_sharing = composition.application.network_sharing().clone();
         let transport = DaemonHostTransport::run(DaemonHostTransportOptions {
@@ -170,13 +172,14 @@ impl TrailDaemonBootstrap {
                         "Daemon listening",
                         &[("port", LogValue::public(port)), ("boot", LogValue::id(&listening.daemon_boot_id))],
                     );
-                    // Remote access and network sharing left on come back once this daemon is ready.
+                    // Remote access, network sharing and the web mirror left on come back once this daemon is ready.
                     tokio::spawn(async move {
                         if let Some(remote) = restoring {
                             remote.service.restore().await;
                         }
                     });
                     tokio::spawn(async move { restoring_sharing.restore().await });
+                    tokio::spawn(async move { restoring_web_mirror.restore().await });
                     Ok(())
                 })
             }),
@@ -187,6 +190,7 @@ impl TrailDaemonBootstrap {
                         remote.listener.stop().await;
                     }
                     stopping_sharing.stop_listening().await;
+                    stopping_web_mirror.stop_listening().await;
                     Self::report_cleanup(&stopping.cleanup());
                     LOG.notice("Daemon stopped", &[]);
                 })

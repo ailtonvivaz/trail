@@ -85,7 +85,7 @@ impl TrailToolset {
             Self::Logs => "app logs, crashes, performance, waits for state changes",
             Self::Capture => "videos (with device sound) and the capture library and its settings, scenarios",
             Self::Advanced => {
-                "Trail itself: daemon, doctor, platform setup, diagnostics, quit settings, stream, remote access, command link, Simulator services"
+                "Trail itself: daemon, doctor, platform setup, diagnostics, quit settings, web mirror, stream, remote access, command link, Simulator services"
             }
         }
     }
@@ -252,6 +252,8 @@ impl TrailToolset {
                 "export_diagnostics",
                 "get_quit_settings",
                 "set_quit_settings",
+                "get_web",
+                "set_web",
                 "probe_stream",
                 "get_remote_access",
                 "enable_remote_access",

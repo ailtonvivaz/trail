@@ -92,6 +92,7 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
         devices::host_readiness(application),
         settings::toolsets(application),
         settings::network_sharing(application),
+        settings::web_mirror(application),
         command_link::command_link(TrailCommandLink::current()),
         applications::applications(application),
         tools::regional(application),

@@ -157,3 +157,25 @@ pub(super) fn network_sharing(application: &Arc<DaemonApplication>) -> Observati
         )
     })
 }
+
+/// `webMirror` (global, state): whether the mirror page is on and answers (`WebMirrorStatus` shape).
+/// Pushed by the service at each change; never read on a timer.
+pub(super) fn web_mirror(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
+    let application = application.clone();
+    global_state("webMirror", move |_| {
+        let (signals, reads) = (application.clone(), application.clone());
+        signaled_feed(
+            "webMirror",
+            None,
+            Duration::ZERO,
+            move || signals.web_mirror().changes(),
+            move || {
+                let application = reads.clone();
+                async move {
+                    let snapshot = application.web_mirror().snapshot();
+                    Ok(trail_wire::web_mirror_status_response(&snapshot, CORRELATION, VERSION))
+                }
+            },
+        )
+    })
+}

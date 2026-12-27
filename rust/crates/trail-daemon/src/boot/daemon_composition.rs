@@ -66,7 +66,7 @@ use crate::observations::{
     DaemonObservationChannelContext, ObservationHub, ObservationPollExceptionEntry, ObservationPollExceptions,
     ObservationTopicRegistry,
 };
-use crate::transport::{DaemonOperations, RemoteHostTransport, RemoteHostTransportOptions};
+use crate::transport::{DaemonOperations, RemoteHostTransport, RemoteHostTransportOptions, WebMirrorHostTransport};
 use crate::wire::ForeignWatchStreamRelay;
 
 static DEVICE_CATALOG_LOG: Logger = Logger::new(Area::Daemon, "device-catalog");
@@ -374,6 +374,8 @@ impl DaemonComposition {
         let hub = ObservationHub::new(daemon_boot_id.clone(), configuration.stream_clock.clone());
         configuration.features.push(Arc::new(hub.clone()));
         configuration.features.extend(ios.as_ref().map(IosDevices::feature));
+        let web_mirror = WebMirrorHostTransport::new(configuration.stream_clock.clone());
+        configuration.web_mirror_listener = web_mirror.clone();
         let application = DaemonApplication::new(configuration);
         application.start_device_follow().await;
         let mut operations: Arc<dyn DaemonOperations> = Arc::new(OperationTable::new(OperationServices {
@@ -386,6 +388,7 @@ impl DaemonComposition {
             registry = ios.topics(&registry);
         }
         let observation_channel = DaemonObservationChannelContext { hub, registry, daemon_boot_id };
+        web_mirror.attach(&application, &operations, observation_channel.clone());
         if let Some(remote) = &remote_access {
             remote.listener.attach(&application, &operations, &remote.service, observation_channel.clone());
         }
