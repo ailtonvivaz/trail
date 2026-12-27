@@ -9,11 +9,11 @@ import TrailIcons
 /// of an agent (`trail.agent.*`, in this module's catalog). Any other name is a system symbol, kept for common ideas such
 /// as back, search or trash.
 public enum DeviceSymbol {
-    public static func image(_ name: String) -> Image {
-        guard name.hasPrefix("trail.") else { return Image(systemName: name) }
+    public static func image(_ name: String, variableValue: Double? = nil) -> Image {
+        guard name.hasPrefix("trail.") else { return Image(systemName: name, variableValue: variableValue) }
         // Without a label VoiceOver reads the file name. An empty one, not `decorative`: that would drop the
         // `accessibilityLabel` a view gives the image.
-        return Image(name, bundle: bundle(of: name), label: Text(verbatim: ""))
+        return Image(name, variableValue: variableValue, bundle: bundle(of: name), label: Text(verbatim: ""))
     }
 
     #if canImport(AppKit)

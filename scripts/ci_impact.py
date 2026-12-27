@@ -12,7 +12,6 @@ TOOL_FILES = {
     "scripts/bench-ab.py", "scripts/benchmark-cli-e2e.py",
     "scripts/test_bench_ab.py", "scripts/test_benchmark_cli_e2e.py",
     "scripts/test_ci_listener_smoke.py",
-    "scripts/generate-icons.swift", "scripts/test_icons.py",
     "scripts/verification/perf/perf-result.schema.json",
 }
 # How Trail is packaged and published. packages.yml rehearses it: the tests of the product read none of it.
@@ -25,6 +24,14 @@ PACKAGING = {
 # Read by the Rust crates' tests.
 RUST_INPUTS = ("rust/", "native/", "Tests/Fixtures/")
 CATALOGS = {f"Apps/Trail{app}/Resources/Localizable.xcstrings" for app in ("Desktop", "Mobile")}
+
+
+def icon_drawing(path):
+    return path.startswith("Design/Icons/") and path.endswith(".svg")
+
+
+def apple_icon_build(path):
+    return path == "scripts/build-icons.sh" or path.startswith("Plugins/TrailIconsPlugin/")
 
 
 def plan(jobs, targets=""):
@@ -85,7 +92,7 @@ def affected(package, files, seeds):
             pending.append(consumer)
     declared = {name for name, target in targets.items() if target["type"] == "test"}
     tests = changed & declared
-    if not tests or not seeds <= tests:
+    if not tests or any(name not in tests and not reverse[name] for name in seeds):
         raise ValueError("no matching test bundle")
     # A single --build-tests avoids replanning each target when every bundle is affected.
     return "all" if tests == declared else " ".join(sorted(tests))
@@ -109,11 +116,13 @@ def select(paths, graph=None):
                 jobs.add("repository")
         elif path in ("scripts/xcstrings.py", "scripts/test_xcstrings.py"):
             jobs.update(("catalogs", "tools"))
-        elif path.startswith("Design/Icons/Generated/Apple/"):
-            # The TrailIcons target, and the names the apps may use.
-            jobs.update(("tools", "repository"))
-            files.append(path)
-        elif path in TOOL_FILES or path in PACKAGING or path.startswith(("Design/Icons/", ".claude/skills/localize-ui-text/scripts/lochness/")):
+        elif icon_drawing(path):
+            # Rust tests generate every format. SwiftPM builds the Apple catalog and the apps use its names.
+            jobs.update(("rust", "repository"))
+            seeds.add("TrailIcons")
+        elif apple_icon_build(path):
+            seeds.add("TrailIcons")
+        elif path in TOOL_FILES or path in PACKAGING or path.startswith(".claude/skills/localize-ui-text/scripts/lochness/"):
             jobs.add("tools")
         elif path == "scripts/ci-listener-smoke.sh":
             jobs.update(("tools", "rust"))
@@ -128,6 +137,8 @@ def select(paths, graph=None):
             seeds.add("TrailClientTests")
         elif path.startswith(RUST_INPUTS):
             jobs.update(("rust", "tools", "repository"))
+            if path.startswith("rust/crates/trail-icons/"):
+                seeds.add("TrailIcons")
         elif path.startswith("Tests/Repository/Checks/") or (
             path.startswith("Apps/TrailDesktop/Sources/") and path.endswith(".swift")
         ):
@@ -142,7 +153,7 @@ def select(paths, graph=None):
             # The daemon loads a library made of these modules to draw foldables in 3D.
             if path.startswith(("Sources/Media/", "Sources/Core/TrailLogging/", "Sources/Core/TrailVideoTiming/")):
                 jobs.add("rust")
-        elif (path in ("LICENSE", "NOTICE", "glama.json", "Tests/README.md") or
+        elif (path in ("LICENSE", "NOTICE", "glama.json", "Tests/README.md", "Design/Icons/README.md") or
               path.startswith(("docs/", ".github/ISSUE_TEMPLATE/")) or
               (path.endswith(".md") and ("/" not in path or path.startswith((".github/", ".claude/"))))):
             continue

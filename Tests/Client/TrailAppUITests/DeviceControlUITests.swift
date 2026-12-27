@@ -5,6 +5,56 @@ import TrailClient
 import TrailMirror
 @testable import TrailAppUI
 
+@Suite("Rotate icon")
+struct RotateIconTests {
+    @Test("The camera dot shows the current top edge, including on first display", arguments: [
+        (0, false, 0.0),
+        (1, true, 90.0),
+        (2, false, 180.0),
+        (3, true, 270.0),
+    ])
+    func initialHold(turns: Int, wide: Bool, expected: Double) {
+        let icon = RotateIcon(heldTurns: turns, physicalOrientation: nil, screenShowsWide: wide)
+        #expect(icon.angle() == expected)
+    }
+
+    @Test("The lit inner panel starts wide and turns with the fold", arguments: [
+        ("portrait", true, 90.0),
+        ("landscapeRight", false, 180.0),
+        ("portraitUpsideDown", true, 270.0),
+        ("landscapeLeft", false, 0.0),
+    ])
+    func innerPanel(orientation: String, wide: Bool, expected: Double) {
+        let icon = RotateIcon(heldTurns: nil, physicalOrientation: orientation, screenShowsWide: wide)
+        #expect(icon.angle() == expected)
+    }
+
+    @Test("The on-screen hold takes precedence over a stale reading")
+    func shownHold() {
+        let icon = RotateIcon(heldTurns: 3, physicalOrientation: "landscapeRight", screenShowsWide: true)
+        #expect(icon.angle() == 270)
+    }
+
+    @Test("Before a hold is known only the panel shape is shown", arguments: [(false, 0.0), (true, 90.0)])
+    func unknownHold(wide: Bool, expected: Double) {
+        let icon = RotateIcon(heldTurns: nil, physicalOrientation: nil, screenShowsWide: wide)
+        #expect(icon.angle() == expected)
+        #expect(!icon.known)
+    }
+
+    @Test("An observed turn follows the short arc even across portrait or after several revolutions", arguments: [
+        (0.0, 3, -90.0),
+        (270.0, 0, 360.0),
+        (180.0, 0, 360.0),
+        (-450.0, 0, -360.0),
+        (720.0, 2, 900.0),
+    ])
+    func observedTurn(previous: Double, turns: Int, expected: Double) {
+        let icon = RotateIcon(heldTurns: turns, physicalOrientation: nil, screenShowsWide: !turns.isMultiple(of: 2))
+        #expect(icon.angle(after: previous) == expected)
+    }
+}
+
 @Suite("Responsive bottom bar layout fit")
 struct DeviceControlLayoutFitTests {
     @Test("AgentBarFit prioritizes Capture, degrades full -> compact -> truncated -> icon, and never drops Capture while recording")

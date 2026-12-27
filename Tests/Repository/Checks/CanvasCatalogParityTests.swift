@@ -57,6 +57,8 @@ struct CanvasCatalogParityTests {
     private static let nonKeyArguments = try! NSRegularExpression(
         pattern: #"(?:(?:systemImage|systemName|symbol|verbatim):|leading:\s*\.symbol\()\s*"(?:[^"\\]|\\.)*""#
     )
+    // A symbol can be selected with a conditional on the next line. Only the first argument is a name.
+    private static let imageName = try! NSRegularExpression(pattern: #"\bDeviceSymbol\.image\(\s*[^,()]*"#)
 
     @Test("A toast symbol is not a catalog key, but its title still is")
     func toastSymbolAndTitle() {
@@ -64,6 +66,19 @@ struct CanvasCatalogParityTests {
         let code = Self.replace(Self.nonKeyArguments, in: line, with: "")
         #expect(!code.contains("hand.raised"))
         #expect(code.contains("message.title"))
+    }
+
+    @Test("A conditional symbol name can span lines without hiding nearby text keys")
+    func conditionalImageName() {
+        let source = """
+        DeviceSymbol.image(
+            silent ? "trail.sound-off" : "trail.sound",
+            variableValue: value
+        ).help("sound.help")
+        """
+        let code = Self.replace(Self.imageName, in: source, with: "")
+        #expect(!code.contains("trail.sound"))
+        #expect(code.contains("sound.help"))
     }
 
     private static let interpolation = try! NSRegularExpression(pattern: #"\\\(.*?\)"#)
@@ -78,7 +93,8 @@ struct CanvasCatalogParityTests {
         let enumerator = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
         var keys: Set<String> = []
         for case let url as URL in enumerator where url.pathExtension == "swift" {
-            let text = try String(contentsOf: url, encoding: .utf8)
+            let source = try String(contentsOf: url, encoding: .utf8)
+            let text = replace(imageName, in: source, with: "")
             for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 guard !trimmed.hasPrefix("//"), !trimmed.contains("privacy:"), !trimmed.contains("var systemImage") else { continue }

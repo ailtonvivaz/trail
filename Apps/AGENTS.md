@@ -13,7 +13,7 @@ product logic lives in the daemon (`rust/crates`), what the apps share in the pa
   Apps/TrailMobile/Scripts/generate-project.sh
   ```
 
-  The scripts also write the local signing file and `Generated/*.xcconfig` (the version from `/VERSION` for both
+  The scripts build the Rust icon generator for the SwiftPM plugin and write the local signing file and `Generated/*.xcconfig` (the version from `/VERSION` for both
   apps, and the Desktop's per-checkout Debug bundle id). Rerun after changing `project.yml`, adding or removing files, or pulling changes
   that do.
 - Release builds carry no debug or sample content: scenarios, sample data, mock screens and debug launch arguments

@@ -130,6 +130,7 @@ struct DeviceCanvasView: View {
 /// An app install over the device area: the dashed drop zone and a notice while a file is
 /// dragged over it, then the install's progress and result in the same notice.
 struct ApplicationInstallFeedback: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var workspace: DeviceWorkspaceController
     let isTargeted: Bool
 
@@ -177,6 +178,7 @@ struct ApplicationInstallFeedback: View {
             switch phase {
             case .dragging where DeviceCanvasView.draggedScenario:
                 Image(symbol: "trail.scenario")
+                    .transition(reduceMotion ? .identity : AnyTransition(.symbolEffect(.drawOn.individually)))
                     .font(.title)
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)

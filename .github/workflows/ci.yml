@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check source boundaries, protocol versions and shared catalog keys
+      - name: Check source boundaries, protocol versions, shared catalog keys and icon names
         run: |
           swift test --package-path Tests/Repository --disable-xctest --xunit-output "$RUNNER_TEMP/contracts.xml"
           python3 scripts/ci_gate.py --repository-report "$RUNNER_TEMP/contracts.xml"
@@ -141,6 +141,8 @@ jobs:
         uses: ./.github/actions/swift-cache
         with:
           kind: tests
+      - name: Build the icon generator for SwiftPM
+        run: scripts/build-icons.sh
       - name: Build selected test bundles
         id: build
         env:

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationXML)
+    import FoundationXML
+#endif
 import Testing
 
 /// A symbol name is text, so the compiler does not see a wrong one: the icon would be missing on screen.
@@ -8,7 +11,6 @@ struct IconNameTests {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
     private static let catalogs = [
-        "Design/Icons/Generated/Apple/Symbols.xcassets",
         "Sources/Client/TrailMirror/Resources/Symbols.xcassets",
         "Apps/TrailDesktop/Resources/Symbols.xcassets",
     ]
@@ -16,14 +18,31 @@ struct IconNameTests {
         "Apps/TrailDesktop/Sources", "Apps/TrailMobile/Sources", "Sources/Client/TrailAppUI", "Sources/Client/TrailMirror",
     ]
 
-    @Test("each \"trail.…\" name is in a symbol catalog, and none is drawn as a system symbol")
+    // The Apple catalog is built from the drawings. Common actions use the system's own symbol on Apple platforms.
+    private static func drawingNames() throws -> Set<String> {
+        let drawings = try FileManager.default.contentsOfDirectory(
+            at: root.appending(path: "Design/Icons"), includingPropertiesForKeys: nil
+        )
+        var names = Set<String>()
+        for drawing in drawings where drawing.pathExtension == "svg" {
+            let document = try XMLDocument(contentsOf: drawing, options: [.nodeLoadExternalEntitiesNever])
+            let svg = try #require(document.rootElement())
+            if svg.attribute(forName: "data-system") == nil {
+                names.insert("trail." + drawing.deletingPathExtension().lastPathComponent)
+            }
+        }
+        return names
+    }
+
+    @Test("each \"trail.…\" name has a drawing or a catalog entry, and none is drawn as a system symbol")
     func namesExist() throws {
-        let known = try Set(Self.catalogs.flatMap { catalog in
+        var known = try Self.drawingNames()
+        known.formUnion(try Self.catalogs.flatMap { catalog in
             try FileManager.default.contentsOfDirectory(atPath: Self.root.appending(path: catalog).path)
                 .filter { $0.hasSuffix(".symbolset") }.map { String($0.dropLast(".symbolset".count)) }
         })
         let name = /"(trail\.[a-z0-9.\-]+)"/
-        let system = /system(?:Name|SymbolName): "trail\./
+        let system = /system(?:Name|SymbolName)\s*:\s*"trail\./
         var used = 0
         var wrong: [String] = []
         for folder in Self.sources {

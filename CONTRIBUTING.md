@@ -16,6 +16,7 @@ for it:
   - `fix-bug`: reproduce, find the root cause, regression test first, fix, prove it.
   - `write-tests`: test levels, fakes, waiting on signals, naming.
   - `localize-ui-text`: any user-visible text or translation.
+  - `create-trail-icon`: draw and preview an icon for the apps.
   - `add-feature`: a feature end to end, the same in the apps, the CLI and the MCP server.
   - `verify-on-device`: your own build of Trail driving a simulator or emulator, with evidence.
 
@@ -82,6 +83,8 @@ Corrections to any language and new languages are welcome as pull requests.
 
 ## Before you open a pull request
 
+- For standalone Swift builds and tests, run `scripts/build-icons.sh` after cloning and when the Rust icon generator
+  changes. The Xcode project generation scripts already do this.
 - Run the tests of the targets you touched, not the whole suite, for example
   `(cd rust && cargo test -p trail-session)` or `timeout 900 swift test --filter TrailClientTests`.
 - Keep the change on one subject. Cleanups you noticed go in a separate pull request.

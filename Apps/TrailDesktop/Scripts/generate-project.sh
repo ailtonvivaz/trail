@@ -10,6 +10,7 @@ fi
 
 # The Debug configuration reads this worktree's slug from here (project.yml, configFiles), so a
 # build from Xcode and one from build_and_run.sh get the same bundle id.
+"$ROOT_DIR/../../scripts/build-icons.sh"
 bash "$ROOT_DIR/../../scripts/sync-version.sh"
 SLUG="$("$ROOT_DIR/Scripts/worktree-slug.sh" "$ROOT_DIR")"
 # The team and bundle id prefix come from Apps/Signing.xcconfig (and its local override). Both

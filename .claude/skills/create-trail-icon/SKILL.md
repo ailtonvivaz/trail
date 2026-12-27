@@ -5,8 +5,8 @@ description: Use when something in Trail (Desktop, iPhone, Android, web or Windo
 
 # Create a Trail icon
 
-Every icon of Trail is one SVG in `Design/Icons`, and `scripts/generate-icons.swift` makes each platform's format from it.
-`Design/Icons/README.md` has the SVG format: read it first. A maintainer approves a drawing before an app uses it.
+Each Trail icon has one SVG in `Design/Icons`. The `trail-icons` Rust crate generates each platform's format from it.
+Read `Design/Icons/README.md` for the SVG format. A maintainer approves a drawing before an app uses it.
 
 ## 1. Does it need a drawing?
 
@@ -68,12 +68,16 @@ speaker.
 
 ## 4. Look at it in place
 
+On a Mac with Rust and Xcode installed, run this from the repository root.
+
 ```sh
 bash .claude/skills/create-trail-icon/scripts/preview.sh <folder> <out.png> <sf.symbol for the idea> app-switcher,screenshot,record,sf:ellipsis
 ```
 
-It opens no window and does not change the repo. The last argument is the neighbors where the icon will sit; for one marked
-`data-system`, write the SF Symbol (`sf:trash`). It prints the size of each candidate against the SF Symbol: under 90%, use `data-size`.
+The script renders the candidates in a temporary catalog without opening a window or modifying the source SVGs.
+It includes even candidates marked `data-system` so you can compare the drawing with the system symbol.
+The last argument lists the neighbors where the icon will sit. For a neighbor marked `data-system`, write the SF Symbol (`sf:trash`).
+The script prints each candidate's size relative to the SF Symbol. Below 90%, use `data-size`.
 Read the PNG:
 
 | Column | Must be true |
@@ -105,9 +109,16 @@ first; say so instead of calling it clear.
 Show the preview PNG with, for each version, what it says and what the blind reader took it for, and recommend one. After the ok:
 
 1. Copy the SVG to `Design/Icons/<name>.svg`. English name, for what it means, not what it looks like (`detach-window`).
-2. `swift scripts/generate-icons.swift`, then `python3 scripts/test_icons.py`.
-3. Use `trail.<name>` (Apple), `trail_<name>` (Android) and `#<name>` (web, Windows) in every client that shows the idea, in the same
-   change. If the app mirrors the old symbol, check the direction again.
+2. Generate and check every format from the repository root. Commit only the source SVG for the drawing.
+
+   ```sh
+   cargo run --locked --manifest-path rust/Cargo.toml -p trail-icons -- all Design/Icons rust/target/icons
+   cargo test --locked --manifest-path rust/Cargo.toml -p trail-icons
+   ```
+
+3. In the same change, use `trail.<name>` on Apple platforms, `trail_<name>` on Android (replace hyphens with underscores)
+   and `#<name>` on the web and Windows. For `data-system`, use the native symbol on Apple platforms and Android.
+   If the app mirrors the old symbol, check the direction again.
 
 ## Motion
 

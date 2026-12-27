@@ -225,11 +225,12 @@ let package = Package(
             dependencies: ["TrailMedia", "TrailVideoTiming"],
             path: "Tests/Media/TrailMediaTests",
         ),
-        // Trail's own icons as SF Symbols, made from the drawings in Design/Icons.
+        // The build command declares both the symbol catalog and the matching Swift name table.
+        .plugin(name: "TrailIconsPlugin", capability: .buildTool()),
         .target(
             name: "TrailIcons",
-            path: "Design/Icons/Generated/Apple",
-            resources: [.process("Symbols.xcassets")],
+            path: "Sources/Client/TrailIcons",
+            plugins: [.plugin(name: "TrailIconsPlugin")],
         ),
         // The device mirror both clients show: stream decoding, screen geometry and the held device.
         // Trail Desktop on the Mac and Trail Mobile on iPhone and iPad (`Apps/TrailMobile`) share it.

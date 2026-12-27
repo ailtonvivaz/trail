@@ -12,6 +12,7 @@ FOLLOWERS = {"rust-hosts": "rust", "rust-lint": "rust"}
 
 REPOSITORY_CHECKS = {
     "CanvasCatalogParityTests.catalogsAgreeOnCanvasKeys",
+    "IconNameTests.namesExist",
     "PlatformBoundaryTests.platformChecksStayInPlatform",
     "TrailLoggingBoundaryTests.noOtherLogger",
     "TrailLoggingBoundaryTests.areaOwnership",

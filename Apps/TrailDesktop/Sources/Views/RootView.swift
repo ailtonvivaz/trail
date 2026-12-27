@@ -128,6 +128,7 @@ struct RootView: View {
 /// pill under the device. The first two wait for a workspace.
 struct DeviceDetailToolbar: ToolbarContent {
     let state: DesktopAppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some ToolbarContent {
         ToolbarItem {
@@ -141,6 +142,8 @@ struct DeviceDetailToolbar: ToolbarContent {
                     Text(title)
                 } icon: {
                     Image(symbol: detached ? "trail.attach-window" : "trail.detach-window")
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.magic(fallback: .downUp)))
+                        .animation(reduceMotion ? nil : .default, value: detached)
                 }
             }
             .help(Text(help))

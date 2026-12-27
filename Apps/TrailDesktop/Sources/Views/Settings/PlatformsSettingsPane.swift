@@ -218,7 +218,7 @@ struct PlatformsSettingsPane: View {
                             verbatimTitle: deviceDisplayName(for: advisory),
                             subtitle: nil
                         ) {
-                            Image(symbol: "trail.iphone")
+                            Image(symbol: "trail.android-phone")
                                 .foregroundStyle(.secondary)
                         } trailing: {
                             if isRepaired {

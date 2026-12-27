@@ -28,6 +28,7 @@ Requirements: macOS 26.3, Xcode 27 (Swift 6.4), Rust (rustup), XcodeGen. Buildin
 
 ```sh
 scripts/build-rust.sh                         # trail + traild, in rust/target/debug
+scripts/build-icons.sh                        # host tool for SwiftPM, also built by both project generators
 swift build                                   # the apps' packages
 Apps/TrailDesktop/Scripts/generate-project.sh # then Apps/TrailDesktop/script/build.sh, or xcodebuild on the project
 Apps/TrailMobile/Scripts/generate-project.sh

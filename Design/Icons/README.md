@@ -1,15 +1,25 @@
 # Trail icons
 
-One drawing per icon, original to Trail. Every platform's format is generated from it. How to draw a new one: the
-`create-trail-icon` skill.
+Each SVG in this folder is an original Trail drawing. Edit it here and commit only the source SVG.
+The [`create-trail-icon` skill](../../.claude/skills/create-trail-icon/SKILL.md) explains how to draw and preview one.
+
+## Generate and check the icons
+
+The [`trail-icons` crate](../../rust/crates/trail-icons) generates every format on macOS, Linux and Windows.
+Run these commands from the repository root with Rust installed.
 
 ```sh
-swift scripts/generate-icons.swift   # on a Mac, about two seconds
-python3 scripts/test_icons.py        # on any system: the generated files match the drawings
+cargo run --locked --manifest-path rust/Cargo.toml -p trail-icons -- all Design/Icons rust/target/icons
+cargo test --locked --manifest-path rust/Cargo.toml -p trail-icons
 ```
 
-Edit only the `.svg` files in this folder. `Generated` is committed because the cuts use Core Graphics: Android, web,
-Linux and Windows builds could not make the files themselves.
+The arguments after `--` are the format, the folder of source SVGs and a dedicated output folder.
+`all` creates `Apple`, `Android` and `Web` subfolders. To generate one format directly in the output folder, use
+`apple`, `android` or `web` instead of `all`. Compiling the Apple catalog and rendering the skill's previews require Xcode on a Mac.
+
+Both Xcode project generators build the host tool. For a standalone SwiftPM build, run
+`scripts/build-icons.sh` once and again whenever the Rust generator changes. The SwiftPM plugin tracks the drawings
+and generates the catalog and its Swift names in the build directory.
 
 ## Format
 
@@ -41,7 +51,13 @@ shape, such as the folding phones, also has `thin` and `black` groups with the s
 
 | Platform | Files | Color |
 | --- | --- | --- |
-| macOS, iOS | `Apple/Symbols.xcassets`, `trail.<name>`, every weight, in the `TrailIcons` module. Draw one with `Image(symbol: "trail.<name>")`, or with `symbol:` where SwiftUI takes `systemImage:` | monochrome, hierarchical, palette or multicolor |
-| | Each symbol has Apple's three scales and the guides the system needs to draw its strokes on and off | |
-| Android | `Android/drawable/trail_<name>.xml`; for `data-disc`, also `_outline` and `_screen`. Show each at its own size (24 dp, or more with `data-size`): enlarging one also thickens its stroke | tint |
-| Web | `Web/trail-icons.svg#<name>`; for `data-disc`, also `#<name>-disc`. The `<svg>` around `<use>` needs `overflow: visible`, for the icons with `data-size` | `--trail-icon-1`, `-2`, `-3`, `--trail-icon-screen`, `--trail-icon-screen-opacity`; the text color by default |
+| macOS, iOS | `Apple/Symbols.xcassets` and `Apple/TrailIcons.swift`. Each `trail.<name>` symbol supports every weight and all three scales, with guides for stroke animations. | monochrome, hierarchical, palette or multicolor |
+| Android | `Android/drawable/trail_<name>.xml`. Devices marked `data-disc` also get `_outline` and `_screen` drawables. | tint |
+| Web | `Web/trail-icons.svg#<name>`. Devices marked `data-disc` also get `#<name>-disc`. | `--trail-icon-1`, `--trail-icon-2`, `--trail-icon-3`, `--trail-icon-screen`, `--trail-icon-screen-opacity`. Colors default to the text color. |
+
+For example, `app-switcher.svg` becomes `Image(symbol: "trail.app-switcher")` in SwiftUI,
+`R.drawable.trail_app_switcher` on Android and `#app-switcher` in the web sprite.
+Apple platforms and Android use native symbols for drawings marked `data-system`, so only the sprite contains those drawings.
+
+On Android use each drawable's own size (24 dp, or more with `data-size`). Enlarging it also thickens its stroke.
+On the web set `overflow: visible` on the `<svg>` around `<use>` so larger icons fit.
