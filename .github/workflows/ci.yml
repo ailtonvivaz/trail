@@ -203,9 +203,76 @@ jobs:
           TRAIL_HOME: ${{ runner.temp }}/trail-tests-${{ github.run_id }}-${{ github.run_attempt }}
         run: cargo test --locked --workspace --no-fail-fast
 
+  # The same crates on the other systems Trail runs on.
+  rust-hosts:
+    name: ${{ matrix.system }} / Rust
+    needs: [changes, graph]
+    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').rust != 'skip' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-24.04
+          - system: Windows
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    env:
+      # The runner's disk holds one build without debug information.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 90
+    steps:
+      - name: Check files out as they are committed
+        if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # Without it the H.264 encoder is built without its fast paths.
+      - name: Install NASM
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            choco install nasm --yes --no-progress
+            echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq nasm
+          fi
+      - name: Restore the crate sources
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-v1-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: cargo-v1-${{ runner.os }}-
+      - name: Build trail and traild
+        run: scripts/build-rust.sh debug
+      - name: Check listener startup and shutdown
+        if: runner.os == 'Linux'
+        env:
+          TRAIL_HOME: ${{ runner.temp }}/trail-r1-${{ github.run_id }}-${{ github.run_attempt }}
+        run: scripts/ci-listener-smoke.sh rust/target/debug
+      - name: Lint
+        working-directory: rust
+        run: cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings
+      - name: Test
+        # A lint must not hide what the tests say.
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        env:
+          TRAIL_HOME: ${{ runner.temp }}/trail-tests-${{ github.run_id }}-${{ github.run_attempt }}
+        run: cargo test --locked --workspace --no-fail-fast
+
   ci:
     name: CI
-    needs: [changes, graph, repository, catalogs, tools, guides, tests, rust]
+    needs: [changes, graph, repository, catalogs, tools, guides, tests, rust, rust-hosts]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

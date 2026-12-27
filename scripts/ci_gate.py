@@ -7,6 +7,8 @@ from xml.etree import ElementTree
 
 from ci_impact import FULL, JOBS
 
+# Jobs that run whenever another one is planned: the Rust crates on Linux and Windows.
+FOLLOWERS = {"rust-hosts": "rust"}
 
 REPOSITORY_CHECKS = {
     "CanvasCatalogParityTests.catalogsAgreeOnCanvasKeys",
@@ -34,7 +36,7 @@ def check_repository(report):
 
 
 def check(needs, event):
-    if set(needs) != {"changes", "graph", *JOBS} or needs["changes"]["result"] != "success":
+    if set(needs) != {"changes", "graph", *JOBS, *FOLLOWERS} or needs["changes"]["result"] != "success":
         raise ValueError("Missing job or failed change detection")
     graph = needs["changes"]["outputs"]["graph"]
     if graph not in ("true", "false"):
@@ -49,8 +51,8 @@ def check(needs, event):
         raise ValueError("Test job and bundle selection disagree")
     if required and plan["tests"] != "run":
         raise ValueError("Graph analysis did not select any tests")
-    for name in JOBS:
-        expected = {"run": "success", "skip": "skipped"}[plan[name]]
+    for name in (*JOBS, *FOLLOWERS):
+        expected = {"run": "success", "skip": "skipped"}[plan[FOLLOWERS.get(name, name)]]
         actual = needs[name]["result"]
         print(f"{name} — {actual} (expected {expected})")
         if actual != expected:

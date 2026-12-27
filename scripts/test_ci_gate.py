@@ -12,6 +12,7 @@ import ci_impact as ci
 def results(plan, graph):
     outputs = {"plan": json.dumps(plan)}
     jobs = {key: {"result": "success" if plan[key] == "run" else "skipped"} for key in ci.JOBS}
+    jobs["rust-hosts"] = dict(jobs["rust"])
     jobs["changes"] = {"result": "success", "outputs": {"graph": "true" if graph else "false"}}
     jobs["graph"] = {"result": "success" if graph else "skipped", "outputs": {}}
     jobs["graph" if graph else "changes"]["outputs"].update(outputs)
@@ -38,7 +39,7 @@ class GateTests(unittest.TestCase):
         ci_gate.check(results(ci.plan(["tests", "rust"], "One"), True), "pull_request")
 
     def test_unexpected_results(self, _):
-        for name in [*ci.JOBS, "changes", "graph"]:
+        for name in [*ci.JOBS, *ci_gate.FOLLOWERS, "changes", "graph"]:
             for status in ["failure", "cancelled", "skipped", ""]:
                 jobs = results(ci.FULL, True)
                 jobs[name]["result"] = status
