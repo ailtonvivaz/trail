@@ -223,10 +223,16 @@ struct LocalizationTests {
 }
 
 extension LocalizationTests {
-    @Test("Physical-device diagnostic codes and error reasons map to catalog keys")
-    func physicalDeviceCodesMapToCatalogKeys() throws {
+    @Test("Device and simulator diagnostic codes and error reasons map to catalog keys")
+    func deviceCodesMapToCatalogKeys() throws {
         let catalogKeys = Set(try catalogStrings().keys)
         let performanceCodes = [
+            "ios_performance_target_unresolved", "ios_performance_process_unavailable",
+            "ios_performance_network_throughput_unavailable", "ios_performance_frames_unavailable",
+            "ios_performance_hang_unavailable", "ios_performance_memory_footprint_unavailable",
+            "ios_performance_disk_io_unavailable", "ios_performance_disk_io_rate_unavailable",
+            "ios_performance_file_descriptors_unavailable", "ios_performance_threads_unavailable",
+            "ios_performance_connections_unavailable", "ios_performance_process_detail_unavailable",
             "ios_device_performance_target_unresolved", "ios_device_process_metrics_unavailable",
             "ios_device_performance_cpu_unavailable", "ios_device_performance_memory_unavailable",
             "ios_device_performance_threads_unavailable", "ios_device_performance_disk_io_unavailable",

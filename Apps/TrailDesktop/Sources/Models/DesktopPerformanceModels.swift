@@ -178,10 +178,21 @@ struct DesktopPerformanceDiagnostic: Identifiable, Hashable, Sendable {
 
     var id: String { "\(code)|\(message)" }
 
-    /// The Desktop's own text for the codes a physical iPhone's and an Android's samplers raise; nil for any other code,
-    /// which falls back to the daemon's English `message`.
+    /// Unknown sampler codes fall back to the daemon’s English message.
     var localizedMessage: LocalizedStringResource? {
         switch code {
+        case "ios_performance_target_unresolved": "performance.diagnostic.ios_device_performance_target_unresolved"
+        case "ios_performance_process_unavailable": "performance.note.process_unavailable"
+        case "ios_performance_network_throughput_unavailable": "performance.diagnostic.ios_performance_network_throughput_unavailable"
+        case "ios_performance_frames_unavailable": "performance.diagnostic.ios_performance_frames_unavailable"
+        case "ios_performance_hang_unavailable": "performance.diagnostic.ios_performance_hang_unavailable"
+        case "ios_performance_memory_footprint_unavailable": "performance.diagnostic.ios_performance_memory_footprint_unavailable"
+        case "ios_performance_disk_io_unavailable": "performance.diagnostic.ios_device_performance_disk_io_unavailable"
+        case "ios_performance_disk_io_rate_unavailable": "performance.diagnostic.android_performance_disk_io_rate_unavailable"
+        case "ios_performance_file_descriptors_unavailable": "performance.diagnostic.android_performance_file_descriptors_unavailable"
+        case "ios_performance_threads_unavailable": "performance.diagnostic.ios_performance_threads_unavailable"
+        case "ios_performance_connections_unavailable": "performance.diagnostic.ios_performance_connections_unavailable"
+        case "ios_performance_process_detail_unavailable": "performance.diagnostic.android_performance_process_detail_unavailable"
         case "ios_device_performance_target_unresolved": "performance.diagnostic.ios_device_performance_target_unresolved"
         case "ios_device_process_metrics_unavailable": "performance.diagnostic.ios_device_process_metrics_unavailable"
         case "ios_device_performance_cpu_unavailable": "performance.diagnostic.ios_device_performance_cpu_unavailable"

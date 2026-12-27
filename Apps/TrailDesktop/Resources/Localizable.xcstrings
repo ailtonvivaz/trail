@@ -38250,6 +38250,144 @@
         }
       }
     },
+    "performance.diagnostic.ios_performance_connections_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The simulator didn’t report the network connections of this process."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O simulador não informou as conexões de rede deste processo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模拟器未报告此进程的网络连接。"
+          }
+        }
+      }
+    },
+    "performance.diagnostic.ios_performance_frames_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail can’t measure frame times for individual apps in the simulator."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No simulador, o Trail não consegue medir o tempo de frame de cada app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail无法在模拟器中测量每个App的帧时间。"
+          }
+        }
+      }
+    },
+    "performance.diagnostic.ios_performance_hang_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail can’t detect main thread hangs in the simulator."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No simulador, o Trail não consegue detectar travamentos da thread principal."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail无法在模拟器中检测主线程卡顿。"
+          }
+        }
+      }
+    },
+    "performance.diagnostic.ios_performance_memory_footprint_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The simulator didn’t report the physical memory footprint of this process."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O simulador não informou o uso de memória física deste processo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模拟器未报告此进程的物理内存占用。"
+          }
+        }
+      }
+    },
+    "performance.diagnostic.ios_performance_network_throughput_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail can’t measure network throughput for individual processes in the simulator."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No simulador, o Trail não consegue medir a taxa de transferência de rede por processo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail无法在模拟器中测量每个进程的网络吞吐量。"
+          }
+        }
+      }
+    },
+    "performance.diagnostic.ios_performance_threads_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The simulator didn’t report all thread counts for this process."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O simulador não informou todas as contagens de threads deste processo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模拟器未报告此进程的所有线程计数。"
+          }
+        }
+      }
+    },
     "performance.disk.read_rate" : {
       "localizations" : {
         "en" : {
