@@ -170,6 +170,8 @@ jobs:
       # Nobody debugs a runner's binaries, and debug information is most of rust/target. Not "0": see
       # profile.dev in rust/Cargo.toml.
       CARGO_PROFILE_DEV_DEBUG: line-directives-only
+      # What it keeps is bigger than the crates, and only helps a crate compiled twice in one place.
+      CARGO_INCREMENTAL: "0"
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6

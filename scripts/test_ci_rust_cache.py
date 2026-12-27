@@ -39,13 +39,13 @@ class RustCacheTests(unittest.TestCase):
             for name in ("deps", "build/crate-1"):
                 (debug / name).mkdir(parents=True)
             kept = {"deps/libone.rlib", "deps/libmacro.so", "deps/one.d", "build/crate-1/build-script-build.exe"}
-            left_out = {"trail.exe", "deps/test-1.exe", "deps/test-1.pdb"}
+            left_out = {"trail.exe", "deps/test-1.exe", "deps/test-1.pdb", "deps/one.rcgu.o"}
             if os.name == "posix":
                 left_out.add("deps/test-2")
             for name in kept | left_out:
                 (debug / name).write_bytes(b"1234")
                 (debug / name).chmod(0o755 if name in left_out else 0o644)
-            self.assertEqual(ci_rust_cache.omit_programs(debug), 4 * len(left_out))
+            self.assertEqual(ci_rust_cache.omit_products(debug), 4 * len(left_out))
             self.assertEqual({str(p.relative_to(debug).as_posix()) for p in debug.rglob("*") if p.is_file()}, kept)
 
 

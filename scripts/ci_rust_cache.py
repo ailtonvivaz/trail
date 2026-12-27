@@ -19,6 +19,9 @@ from ci_cache import timestamps
 TARGET = Path("rust/target")
 STAMP = TARGET / "ci-inputs.json"
 PREFIX = "rust-v1"
+# GitHub keeps 10 GB for the whole repository and drops the least used beyond that. Compiled crates pack to
+# about a quarter of this.
+LARGEST_BUILD = 12_000_000_000
 # What decides how every crate is compiled, besides the files.
 SETTINGS = ("CARGO_PROFILE_DEV_DEBUG", "CARGO_INCREMENTAL", "MACOSX_DEPLOYMENT_TARGET", "RUSTFLAGS")
 
@@ -38,15 +41,16 @@ def inputs():
             yield Path(os.fsdecode(raw))
 
 
-def omit_programs(debug):
-    """Linked programs are most of the folder and quick to link again. Returns the bytes left out."""
+def omit_products(debug):
+    """Linked programs are most of the folder and quick to link again; the objects beside them only serve a
+    debugger on the Mac. Returns the bytes left out."""
     freed = 0
     for folder in (debug, debug / "deps", debug / "examples"):
         for file in folder.iterdir() if folder.is_dir() else ():
             if not file.is_file() or file.is_symlink():
                 continue
             # A build script or a macro library is needed to compile; both live elsewhere or have an extension.
-            if file.suffix in (".exe", ".pdb") or (not file.suffix and os.access(file, os.X_OK)):
+            if file.suffix in (".exe", ".pdb", ".o") or (not file.suffix and os.access(file, os.X_OK)):
                 freed += file.stat().st_size
                 file.unlink()
     return freed
@@ -66,8 +70,15 @@ def main():
         count = len(timestamps(inputs(), json.loads(STAMP.read_text(encoding="utf-8"))))
         print(f"Restored timestamps for {count} unchanged inputs.")
     elif operation == "save":
-        print(f"Kept {omit_programs(TARGET / 'debug') // 1_000_000} MB of linked programs out of the cache.")
+        print(f"Kept {omit_products(TARGET / 'debug') // 1_000_000} MB of linked programs out of the cache.")
+        size = sum(file.lstat().st_size for file in (TARGET / "debug").rglob("*"))
+        print(f"The compiled crates take {size // 1_000_000} MB.")
+        if size > LARGEST_BUILD:
+            print("::warning::The compiled crates were not saved: they would push the other caches out.")
+            return
         STAMP.write_text(json.dumps(timestamps(inputs())), encoding="utf-8")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("save=true", file=output)
     else:
         raise ValueError("Unknown cache operation")
 

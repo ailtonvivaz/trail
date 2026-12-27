@@ -41,13 +41,14 @@ runs:
       shell: bash
       run: python3 scripts/ci_rust_cache.py restore
 
-    - name: Record input timestamps
+    - name: Leave out what is quick to make again and record input timestamps
+      id: prepare
       if: inputs.save-key != ''
       shell: bash
       run: python3 scripts/ci_rust_cache.py save
 
     - name: Save the compiled crates
-      if: inputs.save-key != ''
+      if: steps.prepare.outputs.save == 'true'
       uses: actions/cache/save@v5
       with:
         path: |
