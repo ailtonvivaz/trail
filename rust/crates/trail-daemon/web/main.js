@@ -336,14 +336,24 @@ function thumbnail({ view }) {
   return small.toDataURL('image/jpeg', .8)
 }
 
+/** Hands the browser the file of a Capture, drawn by the daemon: an image as PNG, a video as an MP4 that plays anywhere. */
+const downloadOf = (captureId, kind) => async framed => {
+  const exportId = crypto.randomUUID()
+  await post('/v0/capture-exports', { exportId, captureId, framed, ...(kind === 'video' ? { codec: 'h264' } : { background: 'none' }) })
+  const link = document.createElement('a')
+  link.href = `/captures/${captureId}/${exportId}`
+  link.download = ''
+  link.click()
+}
+
 let capturing = false
 async function capture() {
   if (capturing || !isLive(shown)) return
   capturing = true
   const picture = thumbnail(shown)
   try {
-    await post('/v0/captures', { deviceId: shown.id, kind: 'image', ...client })
-    toast(text.imageSaved, picture ? { picture } : { drawing: 'screenshot' })
+    const { capture: { captureId } } = await post('/v0/captures', { deviceId: shown.id, kind: 'image', ...client })
+    toast(text.imageSaved, { picture, drawing: 'screenshot', download: downloadOf(captureId, 'image') })
   } catch (error) {
     console.debug('Trail could not save the image', error.code, error.message)
     toast(text.captureFailed, { drawing: 'alert' })
@@ -357,7 +367,8 @@ async function stopRecording() {
   const recording = recordingOf(selected)
   if (!recording) return
   const picture = shown && thumbnail(shown)
-  if (await ask('/v0/capture-stops', { captureId: recording.captureId })) toast(text.videoSaved, picture ? { picture } : { drawing: 'video-file' })
+  if (!await ask('/v0/capture-stops', { captureId: recording.captureId })) return
+  toast(text.videoSaved, { picture, drawing: 'video-file', download: downloadOf(recording.captureId, 'video') })
 }
 
 const ACTIONS = {

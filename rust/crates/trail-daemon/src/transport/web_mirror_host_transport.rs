@@ -10,12 +10,15 @@ use async_trait::async_trait;
 use hyper::body::Incoming;
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch};
 use trail_api::ProtocolVersion;
 use trail_base::{OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_application::DaemonApplication;
-use trail_daemon_services::{WEB_MIRROR_PORT_IN_USE_REASON, WebMirrorListening};
+use trail_daemon_services::{
+    DaemonCaptureExportPhase, DaemonCaptureReference, WEB_MIRROR_PORT_IN_USE_REASON, WebMirrorListening,
+};
 use trail_logging::{Area, LogValue, Logger};
 
 use super::http_daemon_host_transport::{ServerShared, empty_response, serve};
@@ -106,6 +109,70 @@ impl WebMirrorServing {
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
         headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
         Some(response)
+    }
+
+    /// `GET /captures/<capture>/<export>`: the file of an export the page asked for, for the browser
+    /// to keep. The export's receipt names the file, never the request, and only the page that chose
+    /// the export's UUID knows it.
+    pub(super) fn download(
+        &self,
+        request: &Request<Incoming>,
+        application: &DaemonApplication,
+    ) -> Option<DaemonWireResponse> {
+        let (capture_id, export_id) = request.uri().path().strip_prefix("/captures/")?.split_once('/')?;
+        if request.method() != Method::GET && request.method() != Method::HEAD {
+            return Some(empty_response(StatusCode::METHOD_NOT_ALLOWED));
+        }
+        let host = request.headers().get(header::HOST).and_then(|host| host.to_str().ok());
+        if !self.policy.is_own_host(host) {
+            return Some(empty_response(StatusCode::FORBIDDEN));
+        }
+        let head = request.method() == Method::HEAD;
+        Some(Self::exported(application, capture_id, export_id, head).unwrap_or_else(|error| {
+            LOG.debug("Export not downloaded", &[("error.type", LogValue::error_type(&error))]);
+            empty_response(StatusCode::NOT_FOUND)
+        }))
+    }
+
+    fn exported(
+        application: &DaemonApplication,
+        capture_id: &str,
+        export_id: &str,
+        head: bool,
+    ) -> TrailResult<DaemonWireResponse> {
+        let gone = |cause: &str| TrailError::new(TrailErrorCode::InvalidArgument, cause.to_owned());
+        let capture = application.read_capture(&DaemonCaptureReference::Id(capture_id.to_owned()))?;
+        let export = capture
+            .exports
+            .unwrap_or_default()
+            .into_iter()
+            .find(|export| export.export_id == export_id && export.phase == DaemonCaptureExportPhase::Completed)
+            .and_then(|export| export.result)
+            .ok_or_else(|| gone("The export has no file to download."))?;
+        let file = std::fs::File::open(&export.file).map_err(|error| gone(&error.to_string()))?;
+        let name = export.file.file_name().unwrap_or_default().to_string_lossy();
+        let (kind, plain) = if export.file.extension().is_some_and(|extension| extension == "png") {
+            ("image/png", "Trail.png")
+        } else {
+            ("video/mp4", "Trail.mp4")
+        };
+        let disposition = format!(
+            "attachment; filename=\"{plain}\"; filename*=UTF-8''{}",
+            utf8_percent_encode(&name, NON_ALPHANUMERIC)
+        );
+        let mut response = Response::new(if head {
+            DaemonWireBody::empty()
+        } else {
+            DaemonWireBody::from_file(file.into(), export.byte_count)
+        });
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(
+            header::CONTENT_DISPOSITION,
+            HeaderValue::from_str(&disposition).map_err(|error| gone(&error.to_string()))?,
+        );
+        Ok(response)
     }
 
     /// `localhost` is this computer too, and what people type: it is sent to the address the page's

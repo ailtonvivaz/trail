@@ -585,7 +585,8 @@ async fn handle(
     first_request: bool,
 ) -> DaemonWireResponse {
     if let Some(web_mirror) = &shared.web_mirror {
-        if let Some(mut page) = web_mirror.page(&request) {
+        let own = web_mirror.page(&request).or_else(|| web_mirror.download(&request, &shared.application));
+        if let Some(mut page) = own {
             WebMirrorServing::protect(page.headers_mut());
             return page;
         }

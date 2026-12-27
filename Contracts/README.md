@@ -348,7 +348,9 @@ Protocol:
   `get_web`/`set_web`; each change goes out on the global `webMirror` topic of `/v0/observations`. Its listener binds
   `127.0.0.1` only and has its own policy: the exact `Host`; the page's own `Origin` on every `POST` and WebSocket
   upgrade; no bearer token; and only the operations, channels and topics the mirror uses. A browser cannot send
-  Trail's headers on a WebSocket, so the listener fills in the current protocol version and the client's name;
+  Trail's headers on a WebSocket, so the listener fills in the current protocol version and the client's name. Like the page's own files, and
+  not part of this contract, it also serves `GET /captures/<captureId>/<exportId>`: the finished file of an export the
+  page asked for, as a browser download;
 - the quit settings: `GET /v0/quit-settings` (`getQuitSettings`) and
   `POST /v0/quit-settings-changes` (`changeQuitSettings`, only the fields sent change): `keepInMenuBar`
   (default true: Trail Desktop's Quit, ⌘Q, closes only the Desktop and Trail stays in the menu bar) and

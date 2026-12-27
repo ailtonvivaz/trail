@@ -32,6 +32,7 @@ impl WebMirrorRequestSecurityPolicy {
         "changeDeviceFold",
         "startCapture",
         "stopCapture",
+        "exportCapture",
         // The keys a text field cannot hold: Return, Delete, Tab, Escape and the arrows.
         "performInputAction",
     ];

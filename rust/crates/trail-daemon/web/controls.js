@@ -3,7 +3,7 @@ import { moment } from './daemon.js'
 import { isAndroid, isPhysical } from './devices.js'
 import { BRANDS } from './glow.js'
 import { agentMark, icon } from './icons.js'
-import { BLURRED, SHARP, SMOOTH, SMOOTH_35, SNAPPY_20, animate, calm, leave, morph } from './motion.js'
+import { BLURRED, SHARP, SMOOTH, SMOOTH_35, SNAPPY_20, SNAPPY_50, animate, calm, leave, morph } from './motion.js'
 import { escaped, fill, text } from './text.js'
 
 const base = document.querySelector('.base'), notices = document.querySelector('.notices'), toasts = document.querySelector('.toasts')
@@ -162,26 +162,116 @@ export function drawNotice(surface) {
   animate(node, [smaller, { opacity: 1, scale: 1 }], SNAPPY_20)
 }
 
-export function toast(title, { picture, drawing } = {}) {
+/** Whether a download carries the device's frame: the person's last choice, on at first as in Trail Desktop. */
+const frameChoice = {
+  on: true,
+  // An editor's panel may refuse the page any storage.
+  read() { try { this.on = localStorage.getItem('download-frame') !== 'off' } catch (error) { console.debug('Trail cannot read the frame choice', error) } },
+  flip() {
+    this.on = !this.on
+    try { localStorage.setItem('download-frame', this.on ? 'on' : 'off') } catch (error) { console.debug('Trail cannot keep the frame choice', error) }
+  },
+}
+frameChoice.read()
+
+const LINGER = 4000, LINGER_TO_DOWNLOAD = 8000, LINGER_DONE = 2500, EXPORTING_AT_LEAST = 600, TICK_SHOWN = 260
+const SMALLER = { opacity: 0, scale: .94 }, WHOLE = { opacity: 1, scale: 1 }
+
+/** `download(framed)` gives the person the file; with it the toast has a button and stays longer. */
+export function toast(title, { picture, drawing, download } = {}) {
   const node = document.createElement('div'), low = { translate: '0 60px', opacity: 0 }, high = { translate: '0 0', opacity: 1 }
-  toasts.querySelectorAll('.toast:not([inert])').forEach(other => leave(other, [high, low], SMOOTH_35))
+  toasts.querySelectorAll('.toast:not([inert])').forEach(other => other.dismiss())
   node.className = 'toast glass'
-  node.setAttribute('role', 'status')
-  node.innerHTML = `${picture ? '<img alt="">' : icon(drawing ?? 'info', 18)}<span>${escaped(title)}</span>`
+  // The picture and the close button stay; only what is between them changes.
+  node.innerHTML = `${picture ? '<img alt="">' : icon(drawing ?? 'info', 18)}<span class="middle"><span>${escaped(title)}</span>${download ? `<button class="download">${text.download}</button><button class="unfold" aria-haspopup="menu" aria-expanded="false" title="${text.downloadOptions}" aria-label="${text.downloadOptions}">${icon('chevron-down', 12)}</button>` : ''}</span><button class="dismiss" title="${text.close}" aria-label="${text.close}">${icon('close', 12)}</button><span class="said" role="status"></span>`
   if (picture) node.firstChild.src = picture
+  const middle = node.querySelector('.middle'), unfold = node.querySelector('.unfold'), dismiss = node.querySelector('.dismiss'), said = node.querySelector('.said')
+  let timer = 0, linger = download ? LINGER_TO_DOWNLOAD : LINGER, hovered = false, exporting = false, options = null
+  const count = () => {
+    clearTimeout(timer)
+    if (!hovered && !exporting && !options && !node.inert) timer = setTimeout(() => node.dismiss(), linger)
+  }
+  const become = (sentence, part) => { morph(middle, `<span>${escaped(sentence)}</span>${part}`); said.textContent = sentence }
+
+  const outside = event => { if (!options.contains(event.target) && !unfold.contains(event.target)) fold() }
+  const fold = () => {
+    if (!options) return
+    const folding = options
+    options = null
+    unfold.setAttribute('aria-expanded', 'false')
+    removeEventListener('pointerdown', outside, true)
+    leave(folding, [WHOLE, SMALLER], SNAPPY_20)
+    count()
+  }
+  const showOptions = () => {
+    options = document.createElement('div')
+    options.className = 'choices glass'
+    options.setAttribute('role', 'menu')
+    options.innerHTML = `<button role="menuitemcheckbox" aria-checked="${frameChoice.on}"><i>${icon('check', 14)}</i>${text.deviceFrame}</button>`
+    const row = options.firstChild
+    row.onclick = () => {
+      frameChoice.flip()
+      row.setAttribute('aria-checked', frameChoice.on)
+      setTimeout(() => { fold(); if (!node.inert) unfold.focus({ focusVisible: false }) }, TICK_SHOWN)
+    }
+    options.onkeydown = event => { if (event.key === 'Escape') { fold(); unfold.focus() } }
+    node.append(options)
+    unfold.setAttribute('aria-expanded', 'true')
+    clearTimeout(timer)
+    animate(options, [SMALLER, WHOLE], SNAPPY_20)
+    row.focus({ focusVisible: false })
+    addEventListener('pointerdown', outside, true)
+  }
+  const deliver = async () => {
+    fold()
+    exporting = true
+    clearTimeout(timer)
+    dismiss.focus({ focusVisible: false })
+    become(text.exporting, '<i class="spinner"></i>')
+    // The change to this sentence ends before the next one begins.
+    const settled = new Promise(resolve => setTimeout(resolve, EXPORTING_AT_LEAST))
+    try {
+      await download(frameChoice.on)
+      await settled
+      if (node.inert) return
+      become(text.downloaded, icon('check', 14))
+      animate(middle.querySelector(':scope>.icon'), [{ opacity: 0, scale: .3 }, WHOLE], { ...SNAPPY_50, delay: 120 })
+      linger = LINGER_DONE
+    } catch (error) {
+      console.debug('Trail could not download the capture', error.code, error.message)
+      return toast(text.downloadFailed, { drawing: 'alert' })
+    } finally {
+      exporting = false
+    }
+    count()
+  }
+
+  node.dismiss = () => {
+    fold()
+    clearTimeout(timer)
+    leave(node, [high, low], SMOOTH_35)
+  }
+  dismiss.onclick = () => node.dismiss()
+  if (download) {
+    node.querySelector('.download').onclick = deliver
+    unfold.onclick = () => options ? fold() : showOptions()
+  }
+  node.onpointerenter = event => { if (event.pointerType === 'mouse') { hovered = true; clearTimeout(timer) } }
+  node.onpointerleave = () => { hovered = false; count() }
   toasts.append(node)
+  said.textContent = title
   animate(node, [low, high], SMOOTH_35)
-  let timer = 0
-  const count = () => { timer = setTimeout(() => leave(node, [high, low], SMOOTH_35), 4000) }
-  node.onpointerenter = () => clearTimeout(timer)
-  node.onpointerleave = () => { clearTimeout(timer); count() }
   count()
 }
 
+/** What else the device does, beside its name. Without it the name goes back to the middle by itself. */
 export function drawMore(shown) {
-  const place = document.querySelector('.more'), markup = shown ? button('more', icon('more'), text.more, 'aria-haspopup="menu"') : ''
-  if (place.markup !== markup) place.innerHTML = place.markup = markup
-  place.hidden = !shown
+  const place = document.querySelector('.options'), more = place.firstElementChild
+  if (!more.firstChild) more.innerHTML = button('more', icon('more'), text.more, 'aria-haspopup="menu" aria-expanded="false"')
+  if (place.inert === !shown) return
+  place.inert = !shown
+  place.classList.toggle('away', !shown)
+  if (!shown) document.querySelector('.menu[aria-modal]')?.dispatchEvent(new Event('cancel', { cancelable: true }))
 }
 
 export function openMenu(device, live, choose) {
@@ -194,8 +284,17 @@ export function openMenu(device, live, choose) {
   menu.setAttribute('role', 'menu')
   menu.setAttribute('aria-label', text.more)
   menu.innerHTML = items.map(([action, drawing, title]) => `<button role="menuitem" data-choice="${action}">${icon(drawing, 16)}${title}</button>`).join('')
+  menu.setAttribute('aria-modal', 'true')
   document.querySelector('.stage').append(menu)
-  const close = () => { menu.close(); menu.remove(); anchor?.focus({ preventScroll: true }) }
+  const close = () => {
+    // It leaves on its own while the page already answers.
+    menu.removeAttribute('aria-modal')
+    menu.close()
+    menu.setAttribute('open', '')
+    leave(menu, [WHOLE, SMALLER], SNAPPY_20)
+    anchor.setAttribute('aria-expanded', 'false')
+    anchor.focus({ preventScroll: true, focusVisible: false })
+  }
   menu.oncancel = event => { event.preventDefault(); close() }
   menu.onclick = event => {
     const choice = event.target.closest('[data-choice]')?.dataset.choice
@@ -209,5 +308,11 @@ export function openMenu(device, live, choose) {
     rows[(rows.indexOf(document.activeElement) + step + rows.length) % rows.length].focus()
   }
   menu.showModal()
-  animate(menu, [{ opacity: 0, scale: .94 }, { opacity: 1, scale: 1 }], SNAPPY_20)
+  anchor.setAttribute('aria-expanded', 'true')
+  const place = anchor.getBoundingClientRect(), middle = place.left + place.width / 2
+  const left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, middle - menu.offsetWidth / 2))
+  menu.style.left = `${left}px`
+  menu.style.top = `${place.bottom + 8}px`
+  menu.style.transformOrigin = `${middle - left}px 0`
+  animate(menu, [SMALLER, WHOLE], SNAPPY_20)
 }

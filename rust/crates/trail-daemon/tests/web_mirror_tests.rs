@@ -1,6 +1,7 @@
 //! The web mirror's listener: what its policy admits, and the page and channels over real sockets.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -9,9 +10,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use trail_base::ContinuousRuntimeClock;
+use trail_base::{ChangeSignal, ContinuousRuntimeClock};
 use trail_daemon::boot::DaemonComposition;
 use trail_daemon::infrastructure::WebMirrorRequestSecurityPolicy;
+use trail_daemon_services::{DaemonCaptureExport, DaemonCaptureExports, DaemonCaptureStore};
 
 use crate::support;
 
@@ -64,7 +66,7 @@ fn another_site_and_another_name_for_the_address_are_refused() {
 struct Page {
     port: u16,
     composition: DaemonComposition,
-    _home: tempfile::TempDir,
+    home: tempfile::TempDir,
 }
 
 /// A daemon with its mirror page on, at the first free port.
@@ -72,7 +74,7 @@ async fn page() -> Page {
     let home = tempfile::tempdir().unwrap();
     let composition = support::bare_composition("web-mirror", home.path(), ContinuousRuntimeClock::shared()).await;
     let port = composition.application.web_mirror().set_enabled(true).await.unwrap().port;
-    Page { port, composition, _home: home }
+    Page { port, composition, home }
 }
 
 impl Page {
@@ -162,6 +164,63 @@ async fn requests_need_the_pages_origin_and_no_token() {
     }
     let (head, _) = page.send("POST", "/v0/daemon/shutdown", &[("Origin", &origin)], "").await;
     assert!(head.starts_with("http/1.1 403"), "{head}");
+}
+
+#[tokio::test]
+async fn a_finished_export_downloads_whole_and_nothing_else_does() {
+    let page = page().await;
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../Tests/Fixtures/trailcapture/v1/image.trailcapture")
+        .canonicalize()
+        .unwrap();
+    let (capture, _) = page.composition.application.import_capture(&package).unwrap();
+    let capture_id = capture.manifest.id.clone();
+    let store = DaemonCaptureStore::new(page.home.path().join("captures"), page.home.path().join("capture-exports"));
+    let mut exports = DaemonCaptureExports::new(store, ChangeSignal::new(), ContinuousRuntimeClock::shared());
+    let export_id = "5f0c7d3e-3b8a-4a52-9a53-0d6f3c1e2b4a";
+    let job = exports.begin(&capture, Some(export_id)).unwrap();
+    let address = format!("/captures/{capture_id}/{export_id}");
+    let (head, _) = page.send("GET", &address, &[], "").await;
+    assert!(head.starts_with("http/1.1 404"), "not finished: {head}");
+
+    // More than one piece of a streamed body.
+    let picture = "Trail ".repeat(50_000);
+    let file = job.folder.join("Café 1.png");
+    std::fs::write(&file, &picture).unwrap();
+    let result = DaemonCaptureExport {
+        capture_id: capture_id.clone(),
+        kind: capture.manifest.kind,
+        file,
+        width: 1,
+        height: 1,
+        byte_count: picture.len() as u64,
+        codec: None,
+        duration_nanoseconds: None,
+        frames: None,
+        captions: false,
+        export_id: Some(export_id.to_owned()),
+    };
+    exports.finish(&job, Some(result), false).unwrap();
+
+    let (head, body) = page.send("GET", &address, &[], "").await;
+    assert!(head.starts_with("http/1.1 200 ok"), "{head}");
+    assert!(body == picture, "{} of {} bytes", body.len(), picture.len());
+    for header in [
+        format!("content-length: {}", picture.len()),
+        "content-type: image/png".to_owned(),
+        "content-disposition: attachment; filename=\"trail.png\"; filename*=utf-8''caf%c3%a9%201%2epng".to_owned(),
+        "cross-origin-resource-policy: same-origin".to_owned(),
+    ] {
+        assert!(head.contains(&header), "{header} in {head}");
+    }
+
+    let (head, body) = page.send("GET", &address, &[("Host", "example.com")], "").await;
+    assert!(head.starts_with("http/1.1 403") && body.is_empty(), "{head}");
+    let other = "00000000-0000-4000-8000-000000000000";
+    for wrong in [format!("/captures/{capture_id}/{other}"), format!("/captures/..%2F..%2Fhome/{export_id}")] {
+        let (head, body) = page.send("GET", &wrong, &[], "").await;
+        assert!(head.starts_with("http/1.1 404") && body.is_empty(), "{wrong}: {head}");
+    }
 }
 
 async fn next(
