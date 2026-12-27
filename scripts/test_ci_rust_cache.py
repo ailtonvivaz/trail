@@ -1,3 +1,4 @@
+from contextlib import chdir
 import json
 import os
 from pathlib import Path
@@ -32,12 +33,13 @@ class RustCacheTests(unittest.TestCase):
         self.assertEqual(ci_rust_cache.superseded(caches[1:], new), [])
 
     def test_only_a_folder_with_other_names_looks_new(self):
-        with tempfile.TemporaryDirectory() as root:
-            files = [Path(root, *names) for names in (("same", "a"), ("same", "deep", "b"), ("grown", "c"))]
+        # From the root of the checkout, as git names them.
+        with tempfile.TemporaryDirectory() as root, chdir(root):
+            files = [Path(*names) for names in (("same", "a"), ("same", "deep", "b"), ("grown", "c"))]
             for file in files:
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text("one")
-            same, deep, grown = Path(root, "same"), Path(root, "same", "deep"), Path(root, "grown")
+            same, deep, grown = Path("same"), Path("same", "deep"), Path("grown")
             for folder in (same, deep, grown):
                 os.utime(folder, ns=(10**18, 10**18))
             saved = json.loads(json.dumps(ci_rust_cache.folders(files)))
