@@ -257,6 +257,33 @@ async fn visual_observations_return_a_fresh_bounded_sample() {
 }
 
 #[tokio::test]
+async fn no_sample_from_before_an_action_is_left_for_the_read_after_it() {
+    let (source, hub) = hub();
+    let portrait = geometry(100, 200, 1.0);
+    let observation = hub.open_visual_observation(portrait).unwrap();
+    let mut answered = 0;
+    let mut answer_requests = |luma: u8| {
+        let requested = source.0.lock().unwrap().visual_requests;
+        for _ in answered..requested {
+            source.emit_visual(portrait, luma);
+        }
+        answered = requested;
+    };
+
+    let mut baseline = observation.latest();
+    assert!((&mut baseline).now_or_never().is_none());
+    answer_requests(5);
+    assert_eq!(baseline.await.unwrap().luma.first(), Some(&5));
+
+    let mut after_the_action = observation.latest();
+    assert!((&mut after_the_action).now_or_never().is_none());
+    answer_requests(9);
+    assert_eq!(after_the_action.await.unwrap().luma.first(), Some(&9));
+    observation.cancel();
+    assert!(hub.shutdown().await.resource_absence_proven);
+}
+
+#[tokio::test]
 async fn a_dropped_visual_wait_leaves_the_next_one_usable() {
     let (source, hub) = hub();
     let portrait = geometry(100, 200, 1.0);
@@ -265,8 +292,7 @@ async fn a_dropped_visual_wait_leaves_the_next_one_usable() {
     {
         let mut waiting = observation.latest();
         assert!((&mut waiting).now_or_never().is_none());
-        // The open requests one sample; the wait parked behind it requests another.
-        assert_eq!(source.0.lock().unwrap().visual_requests, 2);
+        assert_eq!(source.0.lock().unwrap().visual_requests, 1);
     }
 
     source.emit_visual(portrait, 5);

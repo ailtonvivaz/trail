@@ -71,6 +71,8 @@ type VisualDelivery = TrailResult<PlatformVisualSample>;
 
 struct VisualOwner {
     minimum_sequence: u64,
+    /// The sample asked for when the observation opened is still for its first `latest`.
+    asked_at_open: bool,
     waiter: Option<oneshot::Sender<VisualDelivery>>,
 }
 
@@ -596,7 +598,7 @@ impl AndroidScreenStreamHubbing for AndroidScreenStreamHub {
             state.require_open()?;
             state.declared_geometry = Some(geometry);
             let minimum_sequence = state.visual_sequence.wrapping_add(1);
-            state.visual_owners.insert(identifier, VisualOwner { minimum_sequence, waiter: None });
+            state.visual_owners.insert(identifier, VisualOwner { minimum_sequence, asked_at_open: true, waiter: None });
         }
         if let Err(error) = self.ensure_source_started() {
             self.remove_visual_subscriber(identifier);
@@ -719,7 +721,7 @@ impl PlatformVisualObservationSubscription for AndroidHubVisualObservationSubscr
         let Some(hub) = self.hub.upgrade() else {
             return Err(TrailError::new(TrailErrorCode::Cancelled, "Android visual observation is closed."));
         };
-        let receiver = {
+        let (receiver, asked_at_open) = {
             let mut state = hub.lock();
             if state.stopped || !state.visual_owners.contains_key(&self.identifier) {
                 return Err(state.terminal_error.clone().unwrap_or_else(visual_subscription_closed));
@@ -734,15 +736,20 @@ impl PlatformVisualObservationSubscription for AndroidHubVisualObservationSubscr
                     "An Android visual subscription supports one pending latest call.",
                 ));
             }
+            let asked_at_open = std::mem::take(&mut owner.asked_at_open);
             if let Some(sample) = cached.filter(|sample| sample.sequence >= owner.minimum_sequence) {
                 owner.minimum_sequence = sample.sequence.wrapping_add(1);
                 return Ok(sample);
             }
             let (sender, receiver) = oneshot::channel();
             owner.waiter = Some(sender);
-            receiver
+            (receiver, asked_at_open)
         };
-        hub.source.request_visual_sample();
+        // A second request here would leave one sample over: kept for the next `latest`, it would show
+        // the screen from before whatever happened in between.
+        if !asked_at_open {
+            hub.source.request_visual_sample();
+        }
         receiver.await.unwrap_or_else(|_| Err(visual_subscription_closed()))
     }
 
