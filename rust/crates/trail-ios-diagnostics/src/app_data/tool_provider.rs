@@ -123,6 +123,12 @@ impl IosSimulatorDiagnosticsProvider {
             .detail("applicationId", application_id));
         }
         let path = result.standard_output.trim();
+        if path.is_empty() || path == "(null)" {
+            return Err(TrailError::new(TrailErrorCode::TargetNotFound, "This app has no data to show.")
+                .detail("reason", "app_data_container_missing")
+                .detail("deviceId", device_id.as_str())
+                .detail("applicationId", application_id));
+        }
         if !path.starts_with('/') || path.contains('\n') {
             return Err(TrailError::new(
                 TrailErrorCode::HostTransportUnavailable,

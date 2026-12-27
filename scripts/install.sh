@@ -14,13 +14,13 @@ fail() {
 
 # Everything is inside a function called on the last line: a download cut in half runs nothing.
 main() {
-  [ "$(uname -s)" = Linux ] || fail "This installer is for Linux. On a Mac: brew install --cask ailtonvivaz/tap/trail"
+  [ "$(uname -s)" = Linux ] || fail "This installer is for Linux. On a Mac, run brew install --cask ailtonvivaz/tap/trail"
   case "$(uname -m)" in
     x86_64 | amd64) machine=x86_64 ;;
-    *) fail "Trail has no package for $(uname -m) yet." ;;
+    *) fail "This installer requires x86_64 Linux. This system uses $(uname -m)." ;;
   esac
   for tool in curl tar sha256sum; do
-    command -v "$tool" >/dev/null 2>&1 || fail "$tool is required."
+    command -v "$tool" >/dev/null 2>&1 || fail "Install $tool and run the installer again."
   done
 
   releases="${TRAIL_RELEASES_URL:-https://github.com/ailtonvivaz/trail/releases}"
@@ -33,7 +33,7 @@ main() {
   link="$HOME/.local/bin/trail"
   # A file that is not a link was not put there by Trail.
   if [ -e "$link" ] && [ ! -L "$link" ]; then
-    fail "$link exists and is not Trail's. Move it and run the installer again."
+    fail "$link already exists. Move or rename it and run the installer again."
   fi
 
   mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"
@@ -47,11 +47,11 @@ main() {
   fetch "$source/$archive" "$work/$archive"
   fetch "$source/$archive.sha256" "$work/$archive.sha256"
   (cd "$work" && sha256sum -c "$archive.sha256" >/dev/null 2>&1) \
-    || fail "The download does not match its checksum. Nothing was installed."
+    || fail "Checksum verification failed. Nothing was installed. Download Trail again."
 
   mkdir "$work/new"
   tar -xzf "$work/$archive" -C "$work/new" --strip-components 1
-  version="$("$work/new/trail" --version)" || fail "This package does not run on this system. Nothing was installed."
+  version="$("$work/new/trail" --version)" || fail "Could not run Trail on this system. Nothing was installed."
 
   # A daemon that is running keeps its own files until a newer command replaces it.
   if [ -e "$library" ]; then mv "$library" "$work/old"; fi
@@ -63,12 +63,12 @@ main() {
 
   echo "Installed ${version%% (*}"
   case ":$PATH:" in
-    *":$HOME/.local/bin:"*) echo "Next: trail doctor" ;;
+    *":$HOME/.local/bin:"*) echo "Run trail doctor to check your setup." ;;
     *)
-      # shellcheck disable=SC2016 # Shown as it goes in the profile.
-      echo 'Add this line to your shell profile, then open a new terminal and run: trail doctor'
+      echo 'Add this line to your shell profile to put trail on your PATH.'
       # shellcheck disable=SC2016
       echo '  export PATH="$HOME/.local/bin:$PATH"'
+      echo 'Then open a new terminal and run trail doctor to check your setup.'
       ;;
   esac
 }
@@ -78,7 +78,7 @@ fetch() {
     https://*) curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1" || fail "Could not download $1" ;;
     # A folder on this computer, to try a package before it is published.
     file://*) curl -fsS -o "$2" "$1" || fail "Could not read $1" ;;
-    *) fail "Trail is only downloaded over HTTPS." ;;
+    *) fail "Use an HTTPS URL for TRAIL_RELEASES_URL." ;;
   esac
 }
 

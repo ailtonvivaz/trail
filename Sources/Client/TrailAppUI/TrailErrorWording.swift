@@ -91,6 +91,7 @@ public enum TrailErrorWording {
     public static func reasonKey(_ reason: String) -> LocalizedStringResource? {
         switch reason {
         case newerDaemonRunningReason: "error.newer_daemon_running"
+        case "app_data_container_missing": "error.app_data_container_missing"
         case "capture_export_timeout": "error.capture_export_timeout"
         case "device_locked": "error.device_locked_until_unlock"
         // A physical iPhone's accessibility service went silent; the Elements tool offers the restart.

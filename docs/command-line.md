@@ -2,11 +2,13 @@
 
 ## Choosing the device
 
-With one device in use, Trail remembers its ID for this session while the daemon runs. A running simulator or
-emulator counts, a phone only after `trail devices use <device>`: Trail never picks an idle phone, so name it. With
-several, set `export TRAIL_DEVICE=ios` in one shell and `export TRAIL_DEVICE=android` in another if each
-platform has one running device. For automation, use canonical IDs from `trail devices list`. Pass `--device`
-for a single command. If the default goes offline, reconnect it or choose another device explicitly.
+If only one device is in use, Trail remembers it for this session until the daemon restarts.
+Running simulators and emulators count as devices in use. To keep a physical device in use, run
+`trail devices use <device>`. To target an idle phone for one command, pass `--device <device>`.
+
+If you have one device in use per platform, set `export TRAIL_DEVICE=ios` in one shell and
+`export TRAIL_DEVICE=android` in another. For automation, use canonical IDs from `trail devices list`.
+If the default goes offline, reconnect it or choose another device explicitly.
 
 A launcher that starts a fresh CLI process for each step can pass the same `TRAIL_SESSION_ID` to every step
 of one task (1–64 ASCII letters, digits, dots, underscores or hyphens). Use a different ID for each task.

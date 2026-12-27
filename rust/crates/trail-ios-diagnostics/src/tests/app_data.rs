@@ -1,10 +1,40 @@
 use std::path::Path;
 
-use trail_diagnostics::{AppDataContent, AppDataSourceKind};
+use trail_base::TrailErrorCode;
+use trail_diagnostics::{AppDataContent, AppDataListSourcesRequest, AppDataSourceKind, AppDataToolProvider};
+
+use super::support::{ScriptedExecutor, Session, output, provider};
 
 use crate::IosSimulatorAppDataReader;
 
 const APP: &str = "com.example.fixture";
+
+#[tokio::test]
+async fn an_app_without_a_data_container_has_no_data_to_show() {
+    let session = Session::open().await;
+    let request = AppDataListSourcesRequest::new(APP).unwrap();
+    for response in ["(null)\n", "\n"] {
+        let diagnostics = provider(ScriptedExecutor::new([output(response)]));
+        let error = diagnostics.list_app_data_sources(&request, &session.context()).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::TargetNotFound);
+        assert_eq!(error.detail_value("reason"), Some("app_data_container_missing"));
+        assert_eq!(error.detail_value("applicationId"), Some(APP));
+        assert_eq!(error.message, "This app has no data to show.");
+        assert!(!error.retryable);
+    }
+}
+
+#[tokio::test]
+async fn a_malformed_container_path_is_still_a_transport_error() {
+    let session = Session::open().await;
+    let request = AppDataListSourcesRequest::new(APP).unwrap();
+    for response in ["relative", "/first\n/second"] {
+        let diagnostics = provider(ScriptedExecutor::new([output(response)]));
+        let error = diagnostics.list_app_data_sources(&request, &session.context()).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::HostTransportUnavailable);
+        assert!(error.retryable);
+    }
+}
 
 #[test]
 fn discovers_and_reads_user_defaults_and_async_storage() {

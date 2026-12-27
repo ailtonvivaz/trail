@@ -17425,6 +17425,29 @@
         }
       }
     },
+    "error.app_data_container_missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app has no data to show."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este app não tem dados para mostrar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此App没有可显示的数据。"
+          }
+        }
+      }
+    },
     "error.capture_export_timeout" : {
       "extractionState" : "manual",
       "localizations" : {
