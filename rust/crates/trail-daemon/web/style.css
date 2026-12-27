@@ -4,7 +4,7 @@
   --stage: #1c1d1f; --sheet: #292a2d; --glass: #303135; --edge: rgb(255 255 255 / .13); --line: rgb(255 255 255 / .1); --fill: rgb(255 255 255 / .08);
   --label: rgb(255 255 255 / .88); --second: rgb(255 255 255 / .64); --third: rgb(255 255 255 / .28);
   --accent: #4c9bff; --selection: #3478f6; --alert: #ff453a;
-  --disc-lit: #5e5f61; --disc: #333437; --outline-off: rgb(235 235 245 / .34); --screen-off: rgb(120 120 128 / .32); --lit-1: #62a8fa; --lit-2: #87dbf9;
+  --list: #292a2d; --disc-lit: rgb(255 255 255 / .25); --disc-chosen: rgb(255 255 255 / .33); --disc: rgb(255 255 255 / .05); --outline-off: rgb(255 255 255 / .25); --screen-off: rgb(255 255 255 / .08); --lit-1: #159fff; --lit-2: #41cefe;
   --bare-edge: #48484a; --breath: .58; --medium: 510; --semibold: 590;
 }
 @media (prefers-color-scheme: light) {
@@ -12,7 +12,7 @@
     --stage: #f0f0f2; --sheet: #fff; --glass: #fff; --edge: rgb(0 0 0 / .1); --line: rgb(0 0 0 / .09); --fill: rgb(0 0 0 / .055);
     --label: rgb(0 0 0 / .86); --second: rgb(0 0 0 / .58); --third: rgb(0 0 0 / .28);
     --accent: #0068d9; --alert: #d70015;
-    --disc-lit: #d3d5da; --disc: #eeeef0; --outline-off: rgb(60 60 67 / .32); --screen-off: rgb(120 120 128 / .18); --lit-1: #3f96f3; --lit-2: #47c3f1;
+    --list: #efeeed; --disc-lit: #fff; --disc-chosen: #fff; --disc: rgb(0 0 0 / .05); --outline-off: rgb(0 0 0 / .26); --screen-off: rgb(0 0 0 / .08); --lit-1: #007def; --lit-2: #08a2d5;
     --bare-edge: rgb(0 0 0 / .2); --breath: .74;
   }
 }
@@ -159,7 +159,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .menu button:is(:hover, :focus-visible) { color: #fff; background: var(--selection); outline: none; }
 
 /* List of devices: the Desktop's sidebar, section 11 px, name 13 and system 11 */
-.picker { position: fixed; inset: calc(52px + env(safe-area-inset-top)) 0 auto; z-index: 21; margin: 0 auto; width: min(320px, calc(100vw - 24px)); max-height: min(600px, 100dvh - 66px); padding: 0; overflow: hidden; color: var(--label); background: var(--sheet); border: 1px solid var(--edge); border-radius: 19px; box-shadow: 0 16px 55px #0009; transform-origin: 50% 0; }
+.picker { position: fixed; inset: calc(52px + env(safe-area-inset-top)) 0 auto; z-index: 21; margin: 0 auto; width: min(320px, calc(100vw - 24px)); max-height: min(600px, 100dvh - 66px); padding: 0; overflow: hidden; color: var(--label); background: var(--list); border: 1px solid var(--edge); border-radius: 19px; box-shadow: 0 16px 55px #0009; transform-origin: 50% 0; }
 .picker[open], .picker.echo { display: flex; flex-direction: column; }
 .picker::backdrop { background: #0005; animation: appear .25s ease-out; }
 .picker.echo { pointer-events: none; }
@@ -195,8 +195,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .device[aria-current=true], .device[aria-current=true]:hover:enabled { color: #fff; background: var(--selection); }
 .device[aria-current=true]:hover { filter: brightness(1.05); }
 .device[aria-current=true] :is(small, .connection) { color: rgb(255 255 255 / .8); }
-.device[aria-current=true] .art { background: #c2d7fc; }
-.device[aria-current=true]:not([data-lit=true]) .art .icon { --trail-icon-1: rgb(60 60 67 / .5); }
+.device[aria-current=true][data-lit=true] .art { background: var(--disc-chosen); }
+.device[aria-current=true]:not([data-lit=true]) .art { background: rgb(255 255 255 / .1); }
+.device[aria-current=true]:not([data-lit=true]) .art .icon { --trail-icon-1: rgb(255 255 255 / .3); --trail-icon-screen: rgb(255 255 255 / .1); }
 .device[aria-current=true]:focus-visible { outline-color: #fff; }
 @media (max-width: 520px) {
   .picker { inset: auto 0 8px; width: calc(100vw - 16px); max-height: calc(100dvh - 24px); padding-bottom: env(safe-area-inset-bottom); }
