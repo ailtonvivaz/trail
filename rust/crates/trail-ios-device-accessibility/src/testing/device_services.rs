@@ -13,6 +13,8 @@ pub struct FakeDeviceScript {
     pub installed: Vec<IosDeviceInstalledApp>,
     pub processes: Vec<IosDeviceProcess>,
     pub foreground: Vec<IosDeviceForegroundProcess>,
+    /// What the readings after the next one list.
+    pub next_foreground: Option<Vec<IosDeviceForegroundProcess>>,
     /// Answers a launch; without it, launching is not supported.
     pub launch: Option<Arc<dyn Fn() -> IosDeviceLaunchedProcess + Send + Sync>>,
     /// Answers what the configuration service says of VoiceOver; without it, there is no such service.
@@ -120,7 +122,12 @@ impl IosDeviceServices for FakeDeviceServices {
 
     async fn foreground_processes(&self) -> Result<Vec<IosDeviceForegroundProcess>, IosDeviceServiceFailure> {
         self.record()?;
-        Ok(self.script.lock().unwrap().foreground.clone())
+        let mut script = self.script.lock().unwrap();
+        let foreground = script.foreground.clone();
+        if let Some(next) = script.next_foreground.take() {
+            script.foreground = next;
+        }
+        Ok(foreground)
     }
 
     async fn signal_process(

@@ -76,5 +76,20 @@ async fn what_a_process_draws_is_read_once() {
     for _ in 0..2 {
         assert_eq!(lookup.foreign_surface(7).await.unwrap(), None);
     }
-    assert_eq!((lookup.web_content(), *services.calls.lock().unwrap()), (HashSet::from([99]), 2));
+    assert_eq!((lookup.web_content(), *services.calls.lock().unwrap()), (HashSet::from([99]), 3));
+}
+
+#[tokio::test]
+async fn a_web_page_that_started_during_the_reading_is_found_in_the_next_one() {
+    let services = Arc::new(FakeDeviceServices::default());
+    services.script.lock().unwrap().next_foreground = Some(vec![IosDeviceForegroundProcess {
+        name: "com.apple.WebKit.WebContent".to_owned(),
+        ..IosDeviceForegroundProcess::new(99)
+    }]);
+    let lookup = IosDeviceApplicationProcessLookup::new(services, Arc::new(|_, _| false));
+
+    let surface = lookup.foreign_surface(99).await.unwrap();
+
+    assert_eq!(surface, Some(IosDeviceForeignAccessibilitySurface::WebContent));
+    assert_eq!(lookup.web_content(), HashSet::from([99]));
 }
