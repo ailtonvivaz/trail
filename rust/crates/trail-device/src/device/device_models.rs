@@ -201,7 +201,10 @@ impl PhysicalDeviceDiagnostic {
     fn message(self) -> &'static str {
         match self {
             Self::DeviceUntrusted => "The device does not trust this computer yet.",
-            Self::DeviceDisconnected => "The device is no longer connected.",
+            Self::DeviceDisconnected => {
+                "The device is no longer connected. Plug it back in, or reconnect it over Wi-Fi if it was set up for \
+                 that (`trail devices wifi <device>`, once, with the cable in)."
+            }
             Self::LocalNetworkDenied => {
                 "Local Network access is denied for Trail, so it cannot reach the device on Wi-Fi."
             }

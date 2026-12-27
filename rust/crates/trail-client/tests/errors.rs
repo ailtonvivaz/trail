@@ -99,6 +99,36 @@ fn a_foldable_without_its_model_names_the_repair_that_downloads_it() {
 }
 
 #[test]
+fn a_capture_without_its_frame_points_to_an_export_without_it() {
+    let missing = error(Code::CapabilityUnavailable, &[("reason", "frame_missing")]);
+    assert_eq!(
+        cli(&missing).as_deref(),
+        Some(
+            "The device's frame is not available for this Capture. Repeat this command with --no-framed to export the \
+             screen alone; background, aspect and touches need the frame."
+        )
+    );
+    assert!(mcp(&missing).unwrap().contains("Repeat this tool with framed: false"));
+}
+
+#[test]
+fn a_disconnected_device_says_how_to_bring_it_back() {
+    let gone = error(Code::DeviceNotReady, &[("reason", "device_disconnected")]);
+    assert_eq!(
+        cli(&gone).as_deref(),
+        Some(
+            "The device is no longer connected. Plug it back in, or reconnect it over Wi-Fi if it was set up for that \
+             (trail devices wifi, once, with the cable in), then retry this command."
+        )
+    );
+    let text = mcp(&gone).unwrap();
+    assert!(text.contains("wifi_on_device") && text.ends_with("then retry this tool."), "{text}");
+    // An action that may have reached the device is never told to be retried.
+    let unknown = error(Code::ActionOutcomeUnknown, &[("reason", "device_disconnected")]);
+    assert!(cli(&unknown).unwrap().contains("Do not repeat an action with an uncertain outcome"));
+}
+
+#[test]
 fn an_emulator_that_closed_on_its_own_points_to_its_log() {
     let closed = error(Code::HostTransportUnavailable, &[("reason", "emulator_exited")]);
     let text = cli(&closed).unwrap();

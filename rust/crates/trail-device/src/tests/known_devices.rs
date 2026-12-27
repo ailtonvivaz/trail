@@ -277,6 +277,15 @@ fn a_device_that_disappears_is_listed_disconnected_and_stamped_on_the_way_out() 
 }
 
 #[test]
+fn a_disconnected_device_is_listed_with_how_to_bring_it_back() {
+    let first = merge(vec![physical()], Vec::new(), 1_000);
+    let gone = next(&first, Vec::new(), 2_000);
+    let message = &physical_entry(&gone).diagnostic.as_ref().unwrap().message;
+    assert!(message.contains("Plug it back in"), "{message}");
+    assert!(message.contains("trail devices wifi <device>"), "{message}");
+}
+
+#[test]
 fn a_record_read_at_startup_is_listed_disconnected_without_a_rewrite() {
     let mut old = record("old", "Old", "iOS 26.4");
     old.first_seen_milliseconds = 10;
