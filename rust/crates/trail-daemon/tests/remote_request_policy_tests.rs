@@ -38,6 +38,16 @@ fn code(result: TrailResult<()>) -> Option<TrailErrorCode> {
 }
 
 #[test]
+fn app_instance_management_and_the_global_feed_are_local_only() {
+    for caller in [paired(), pairing()] {
+        for name in ["openInstance", "listInstances", "discardInstance"] {
+            assert_eq!(code(operation(name, &caller)), Some(TrailErrorCode::Forbidden));
+        }
+    }
+    assert!(!RemoteRequestSecurityPolicy::PAIRED_OBSERVATION_TOPICS.contains(&"instances"));
+}
+
+#[test]
 fn a_paired_client_runs_the_allowed_operations_and_streams() {
     let paired = paired();
     for name in RemoteRequestSecurityPolicy::PAIRED_OPERATIONS {

@@ -66,19 +66,23 @@ impl Call {
         self.request.protocol_version
     }
 
-    /// The device a Session operation names: it must be started.
-    pub(crate) async fn device(&self, selector: &str) -> TrailResult<DeviceId> {
+    async fn resolve_device(&self, selector: &str, scope: DeviceSelectionScope) -> TrailResult<DeviceId> {
         if self.through_remote()
             && let Ok(id) = DeviceId::parse(selector)
         {
             id.check_access(true)?;
         }
-        self.application().resolve_device_selector(selector, DeviceSelectionScope::Started).await
+        self.application().resolve_device_selector(selector, scope).await
+    }
+
+    /// The device a Session operation names: it must be started.
+    pub(crate) async fn device(&self, selector: &str) -> TrailResult<DeviceId> {
+        self.resolve_device(selector, DeviceSelectionScope::Started).await
     }
 
     /// The device a life cycle operation names, in any state.
     pub(crate) async fn device_in_any_state(&self, selector: &str) -> TrailResult<DeviceId> {
-        self.application().resolve_device_selector(selector, DeviceSelectionScope::Discovered).await
+        self.resolve_device(selector, DeviceSelectionScope::Discovered).await
     }
 
     pub(crate) fn client_kind(&self, kind: api::ClientKind) -> TrailResult<SessionClientKind> {

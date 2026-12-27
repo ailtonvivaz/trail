@@ -275,3 +275,34 @@ async fn the_daemons_own_settings_change_one_field_at_a_time_and_say_what_is_kep
     assert_eq!(refused.message, "Unknown toolset 'unknown'.");
     assert_eq!(daemon.json("getToolsets", &json!({})).await["enabled"], json!(["basic", "device", "network"]));
 }
+
+#[tokio::test]
+async fn a_remote_caller_cannot_address_an_instance_even_for_cached_assets_or_a_run() {
+    let daemon = Daemon::new();
+    for namespace in ["ios-instance", "android-instance"] {
+        let id = format!("{namespace}:{}", "a".repeat(32));
+        let screen = client(json!({"deviceId": id, "clientKind": "remote"}));
+        let mut frame = screen.clone();
+        frame["revision"] = json!("a".repeat(64));
+        frame["sha256"] = json!("b".repeat(64));
+        let mut model = screen.clone();
+        model["sha256"] = json!("c".repeat(64));
+        model["offset"] = json!(0);
+        model["length"] = json!(16);
+        for (operation, body) in [
+            ("getScreenInfo", screen.clone()),
+            ("resolveDeviceFrame", screen),
+            ("readDeviceFrameAsset", frame),
+            ("readDeviceModelAsset", model),
+            ("cancelScenarioRun", json!({"deviceId": id})),
+        ] {
+            match daemon.serve_remote(operation, &body).await {
+                Err(OperationFailure::Trail(error)) => {
+                    assert_eq!(error.code, TrailErrorCode::Forbidden, "{operation}");
+                    assert_eq!(error.message, "App instances are local to this host.", "{operation}");
+                }
+                other => panic!("{operation} should refuse the instance before lookup: {other:?}"),
+            }
+        }
+    }
+}
