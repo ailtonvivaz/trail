@@ -156,7 +156,6 @@ jobs:
           save-key: ${{ steps.cache.outputs.key }}
           token: ${{ github.token }}
           save-repositories: ${{ steps.cache.outputs.repositories }}
-          token: ${{ github.token }}
 
   # The daemon, the command line and the MCP server.
   rust:
