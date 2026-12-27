@@ -1,6 +1,7 @@
 //! The published catalog: every tool definition, decorated the same way whoever reads it.
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use serde_json::Value;
 
@@ -36,12 +37,16 @@ pub fn definitions(context: ToolContext) -> Vec<ToolDefinition> {
 
 /// Every tool, as published when every toolset is on.
 pub fn current() -> Vec<Tool> {
-    tools::definitions()
-        .into_iter()
-        .map(loading_drive_tools_upfront)
-        .map(accepting_confirmation)
-        .map(reporting_user_decision)
-        .collect()
+    // Writing every schema costs far more than copying them, and one server start asks more than once.
+    static PUBLISHED: LazyLock<Vec<Tool>> = LazyLock::new(|| {
+        tools::definitions()
+            .into_iter()
+            .map(loading_drive_tools_upfront)
+            .map(accepting_confirmation)
+            .map(reporting_user_decision)
+            .collect()
+    });
+    PUBLISHED.clone()
 }
 
 fn loading_drive_tools_upfront(mut tool: Tool) -> Tool {
