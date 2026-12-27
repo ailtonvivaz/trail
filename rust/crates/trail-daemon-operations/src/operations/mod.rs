@@ -12,6 +12,7 @@ mod device_control;
 mod device_frames;
 mod devices;
 mod input;
+mod instances;
 mod location;
 mod microphone;
 mod network;
@@ -87,6 +88,7 @@ impl OperationTable {
             microphone::OPERATIONS,
             posture::OPERATIONS,
             remote_access::OPERATIONS,
+            instances::OPERATIONS,
             scenarios::OPERATIONS,
             sessions::OPERATIONS,
             settings::OPERATIONS,

@@ -147,6 +147,18 @@ impl DaemonRuntimeService {
     /// not connected resolves for listing and forgetting only (`resolve_known_device_selector`):
     /// every other operation reports `device_not_ready` with `reason=disconnected`.
     pub async fn resolve_device_selector(&self, selector: &str, scope: DeviceSelectionScope) -> TrailResult<DeviceId> {
+        if let Ok(id) = DeviceId::parse(selector)
+            && id.is_instance()
+        {
+            if !matches!(scope, DeviceSelectionScope::Started) {
+                return Err(trail_instance::unavailable("instance_lifecycle"));
+            }
+            return self
+                .instances
+                .device(&id)
+                .map(|device| device.device_id)
+                .ok_or_else(|| trail_instance::missing(&id));
+        }
         let device = self.device_catalog.resolve(selector, scope).await?;
         if device.presence == Some(DevicePresence::Disconnected) {
             return Err(disconnected_error(&device));

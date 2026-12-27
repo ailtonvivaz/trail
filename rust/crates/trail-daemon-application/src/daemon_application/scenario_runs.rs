@@ -25,6 +25,27 @@ impl DaemonApplication {
         self.scenario_runs.start(start, device_id, owner, client).await
     }
 
+    /// Never withdraw the target while a Run is admitting or performing steps.
+    pub async fn discard_instance(&self, id: DeviceId) -> TrailResult<()> {
+        use trail_base::{TrailError, TrailErrorCode};
+        use trail_runtime::{ConfirmableEffect, ConfirmationRequest, ConfirmationScope, SessionCallConfirmation};
+        self.require_admission()?;
+        if !id.is_instance() {
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Name a local app instance to discard."));
+        }
+        if !SessionCallConfirmation::is_confirmed() {
+            return Err(ConfirmationRequest {
+                scope: ConfirmationScope::EveryCall,
+                ..ConfirmationRequest::new(
+                    ConfirmableEffect::new("instance.discard"),
+                    "Stops this app instance and deletes its temporary data.",
+                )
+            }
+            .required_error());
+        }
+        self.scenario_runs.discard_instance(id).await
+    }
+
     pub fn read_scenario_run(&self, selector: &ScenarioRunSelector) -> TrailResult<ScenarioRun> {
         self.scenario_runs.read(selector)
     }

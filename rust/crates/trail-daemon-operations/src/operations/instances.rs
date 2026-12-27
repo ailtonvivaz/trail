@@ -1,0 +1,46 @@
+//! The build path is meaningful only on the host where the caller selected it.
+use trail_api as api;
+use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
+
+use super::operations;
+use crate::call::Call;
+use crate::{OperationReply, OperationResult};
+
+operations! {
+    "listInstances" => list,
+    "openInstance" => open,
+    "discardInstance" => discard,
+}
+
+fn local(call: &Call) -> TrailResult<()> {
+    if call.through_remote() {
+        return Err(TrailError::new(TrailErrorCode::Forbidden, "App instances require a local connection."));
+    }
+    call.application().require_admission()
+}
+
+async fn list(call: Call) -> OperationResult {
+    local(&call)?;
+    OperationReply::json(&trail_wire::instances_response(
+        call.application().runtime().instances().list(),
+        call.correlation_id(),
+        call.version(),
+    ))
+}
+
+async fn open(call: Call) -> OperationResult {
+    local(&call)?;
+    let request: api::OpenInstanceRequest = call.body()?;
+    let instance = call.application().runtime().instances().open(request.build.into()).await?;
+    OperationReply::json(&api::AppInstanceResponse {
+        instance: trail_wire::app_instance(instance),
+        metadata: trail_wire::metadata(call.correlation_id(), call.version()),
+    })
+}
+
+async fn discard(call: Call) -> OperationResult {
+    local(&call)?;
+    let request: api::DiscardInstanceRequest = call.body()?;
+    call.application().discard_instance(DeviceId::parse(&request.device_id)?).await?;
+    list(call).await
+}

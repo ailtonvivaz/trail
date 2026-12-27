@@ -9,6 +9,7 @@ mod crashes;
 mod device_topic;
 mod devices;
 mod drivers;
+mod instances;
 mod location;
 mod microphone;
 mod pairings;
@@ -82,6 +83,7 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
         posture::screen_geometry(application),
         location::location_trip(application),
         location::location_trip_path(application),
+        instances::instances(application),
         scenarios::scenario_run(application),
         drivers::device_drivers(application),
         captures::captures(application),

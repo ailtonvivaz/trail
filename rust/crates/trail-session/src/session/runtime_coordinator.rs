@@ -513,6 +513,22 @@ impl RuntimeCoordinator {
         }
     }
 
+    /// Fence the last Session before an instance engine disposes of its app. The instance
+    /// registry has withdrawn the ID, so a new generation can no longer attach.
+    pub async fn retire_instance(&self, device_id: &DeviceId) -> TrailResult<()> {
+        if !device_id.is_instance() {
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "An app instance ID is required."));
+        }
+        if let Some(keeper) = self.usage_keeper_if_created() {
+            keeper.withdraw(device_id, true).await;
+        }
+        let (_, slot) = self.begin_device_transition(device_id, true)?;
+        let _transition = self.end_device_transition_on_drop(device_id);
+        Self::retire(slot, device_id, DeviceTransition::Stop).await?;
+        self.device_control.device_stopped(device_id);
+        Ok(())
+    }
+
     pub async fn stop_device(&self, device_id: &DeviceId) -> TrailResult<DeviceStopResult> {
         let coordinator = self.arc();
         let target = device_id.clone();

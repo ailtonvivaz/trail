@@ -5061,6 +5061,7 @@ dependencies = [
  "trail-daemon-services",
  "trail-device",
  "trail-diagnostics",
+ "trail-instance",
  "trail-location",
  "trail-logging",
  "trail-network",
@@ -5226,6 +5227,24 @@ dependencies = [
  "plist",
  "serde_json",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "trail-instance"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "image",
+ "sha2",
+ "tokio",
+ "tokio-util",
+ "trail-application",
+ "trail-base",
+ "trail-device",
+ "trail-logging",
+ "trail-runtime",
+ "trail-session",
  "uuid",
 ]
 
@@ -6577,6 +6596,7 @@ dependencies = [
  "trail-daemon-services",
  "trail-device",
  "trail-diagnostics",
+ "trail-instance",
  "trail-location",
  "trail-logging",
  "trail-network",
