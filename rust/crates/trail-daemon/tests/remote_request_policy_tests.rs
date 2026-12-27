@@ -39,9 +39,9 @@ fn code(result: TrailResult<()>) -> Option<TrailErrorCode> {
 
 #[test]
 fn app_instance_management_and_the_global_feed_are_local_only() {
-    for caller in [paired(), pairing()] {
+    for (caller, refusal) in [(paired(), TrailErrorCode::Forbidden), (pairing(), TrailErrorCode::Unauthenticated)] {
         for name in ["openInstance", "listInstances", "discardInstance"] {
-            assert_eq!(code(operation(name, &caller)), Some(TrailErrorCode::Forbidden));
+            assert_eq!(code(operation(name, &caller)), Some(refusal), "{name}");
         }
     }
     assert!(!RemoteRequestSecurityPolicy::PAIRED_OBSERVATION_TOPICS.contains(&"instances"));

@@ -405,8 +405,8 @@ mod tests {
             assert_eq!((id.is_instance(), id.namespace().platform(), id.as_str()), (true, platform, raw));
         }
         assert!(DeviceId::check_system_selector("Example Phone").is_ok());
-        assert!(DeviceId::check_system_selector("ios:1").is_ok());
-        assert!(DeviceId::parse("ios:1").unwrap().require_instance().is_err());
+        assert!(DeviceId::check_system_selector("ios-simulator:1").is_ok());
+        assert!(DeviceId::parse("ios-simulator:1").unwrap().require_instance().is_err());
         for invalid in ["ios-instance:example", "android-instance:0123456789ABCDEF0123456789ABCDEF", "ios-instance:%2F"]
         {
             assert!(DeviceId::parse(invalid).is_err());
