@@ -227,13 +227,19 @@ mod tests {
 
 #[cfg(all(test, windows))]
 mod windows_tests {
+    use std::io::BufRead as _;
+
     use super::*;
 
     #[test]
     fn a_process_is_known_by_the_environment_it_was_started_with() {
         let mut command = detached_command(OsStr::new("cmd.exe"));
-        command.args(["/d", "/c", "pause"]).env("TRAIL_EXAMPLE", "Ada").stdin(Stdio::piped()).stdout(Stdio::null());
+        command.args(["/d", "/c", "echo started& pause"]);
+        command.env("TRAIL_EXAMPLE", "Ada").stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = command.spawn().unwrap();
+        // The environment moves while a process starts, and cannot be read then.
+        let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+        output.read_line(&mut String::new()).unwrap();
         assert!(environment_contains(child.id(), "TRAIL_EXAMPLE=Ada"));
         assert!(!environment_contains(child.id(), "TRAIL_EXAMPLE=Bob"));
         child.kill().unwrap();
