@@ -12657,19 +12657,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ is using"
+            "value" : "%@ is using this device"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ está usando"
+            "value" : "%@ está usando este dispositivo"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@正在使用"
+            "value" : "%@正在使用此设备"
           }
         }
       }
@@ -53004,13 +53004,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "all off"
+            "value" : "All Off"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "todos desativados"
+            "value" : "Todos Desativados"
           }
         },
         "zh-Hans" : {
@@ -53027,13 +53027,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "all on"
+            "value" : "All On"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "todos ativados"
+            "value" : "Todos Ativados"
           }
         },
         "zh-Hans" : {
@@ -53050,13 +53050,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld off"
+            "value" : "%lld Off"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld desativados"
+            "value" : "%lld Desativados"
           }
         },
         "zh-Hans" : {

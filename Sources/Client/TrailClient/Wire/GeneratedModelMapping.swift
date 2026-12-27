@@ -1277,9 +1277,8 @@ extension GeneratedModelMapper {
               generation > 0,
               source.applicationId.map({ !$0.isEmpty && $0.utf8.count <= 255 }) ?? true,
               source.selectedProcessId.map({ $0 > 0 }) ?? true,
-              source.metrics.cpuPercent.map({ $0.isFinite && $0 >= 0 }) ?? true,
-              source.metrics.residentMemoryBytes.map({ $0 > 0 }) ?? true,
               source.note.map({ !$0.isEmpty && $0.utf8.count <= 4096 }) ?? true,
+              source.diagnostics?.allSatisfy(validDiagnostic) ?? true,
               let targetSource = PerformanceTargetSource(rawValue: source.targetSource.rawValue),
               !source.metadata.correlationId.isEmpty
         else {
@@ -1293,25 +1292,139 @@ extension GeneratedModelMapper {
             applicationID: source.applicationId,
             selectedProcessID: source.selectedProcessId,
             targetSource: targetSource,
-            metrics: PerformanceMetrics(
-                cpuPercent: source.metrics.cpuPercent,
-                residentMemoryBytes: source.metrics.residentMemoryBytes.flatMap {
-                    UInt64(exactly: $0)
-                },
-            ),
+            metrics: performanceMetrics(source.metrics),
             note: source.note,
             noteCode: source.noteCode?.rawValue,
+            diagnostics: source.diagnostics?.map(diagnostic) ?? [],
             metadata: metadata(source.metadata),
         )
+    }
+
+    private static func performanceMetrics(_ source: Components.Schemas.PerformanceMetrics) throws -> PerformanceMetrics {
+        func bytes(_ value: Int?, minimum: Int = 0) throws -> UInt64? {
+            guard let value else { return nil }
+            guard value >= minimum, let count = UInt64(exactly: value) else {
+                throw invalidOutputValue("performanceSample.response")
+            }
+            return count
+        }
+
+        func validRate(_ value: Double?) -> Bool {
+            value.map { $0.isFinite && $0 >= 0 && $0 < Double(Int64.max) } ?? true
+        }
+
+        func fits(_ part: Int?, in total: Int?) -> Bool {
+            guard let part, let total else { return true }
+            return part <= total
+        }
+
+        guard source.cpuPercent.map({ $0.isFinite && $0 >= 0 }) ?? true else {
+            throw invalidOutputValue("performanceSample.response")
+        }
+        return try PerformanceMetrics(
+            cpuPercent: source.cpuPercent,
+            residentMemoryBytes: bytes(source.residentMemoryBytes, minimum: 1),
+            memory: source.memory.map { memory in
+                guard fits(memory.physicalFootprintBytes, in: memory.peakPhysicalFootprintBytes) else {
+                    throw invalidOutputValue("performanceSample.response")
+                }
+                return try PerformanceMemoryMetrics(
+                    physicalFootprintBytes: bytes(memory.physicalFootprintBytes, minimum: 1),
+                    peakPhysicalFootprintBytes: bytes(memory.peakPhysicalFootprintBytes, minimum: 1),
+                    virtualMemoryBytes: bytes(memory.virtualMemoryBytes, minimum: 1),
+                    wiredMemoryBytes: bytes(memory.wiredMemoryBytes),
+                    totalPSSBytes: bytes(memory.totalPSSBytes, minimum: 1),
+                    javaHeapBytes: bytes(memory.javaHeapBytes),
+                    nativeHeapBytes: bytes(memory.nativeHeapBytes),
+                    graphicsBytes: bytes(memory.graphicsBytes),
+                    codeBytes: bytes(memory.codeBytes),
+                    stackBytes: bytes(memory.stackBytes),
+                    systemBytes: bytes(memory.systemBytes)
+                )
+            },
+            process: source.process.map { process in
+                guard process.threadCount.map({ $0 > 0 }) ?? true,
+                      process.runningThreadCount.map({ $0 >= 0 }) ?? true,
+                      process.fileDescriptorCount.map({ $0 >= 0 }) ?? true,
+                      fits(process.runningThreadCount, in: process.threadCount)
+                else { throw invalidOutputValue("performanceSample.response") }
+                return PerformanceProcessMetrics(
+                    threadCount: process.threadCount,
+                    runningThreadCount: process.runningThreadCount,
+                    fileDescriptorCount: process.fileDescriptorCount
+                )
+            },
+            diskIO: source.diskIo.map { disk in
+                guard validRate(disk.readBytesPerSecond), validRate(disk.writtenBytesPerSecond) else {
+                    throw invalidOutputValue("performanceSample.response")
+                }
+                return try PerformanceDiskIOMetrics(
+                    readBytes: bytes(disk.readBytes),
+                    writtenBytes: bytes(disk.writtenBytes),
+                    readBytesPerSecond: disk.readBytesPerSecond,
+                    writtenBytesPerSecond: disk.writtenBytesPerSecond
+                )
+            },
+            network: source.network.map { network in
+                guard validRate(network.receivedBytesPerSecond), validRate(network.sentBytesPerSecond),
+                      network.openSocketCount.map({ $0 >= 0 }) ?? true,
+                      network.establishedConnectionCount.map({ $0 >= 0 }) ?? true,
+                      fits(network.establishedConnectionCount, in: network.openSocketCount)
+                else { throw invalidOutputValue("performanceSample.response") }
+                return PerformanceNetworkMetrics(
+                    receivedBytesPerSecond: network.receivedBytesPerSecond,
+                    sentBytesPerSecond: network.sentBytesPerSecond,
+                    openSocketCount: network.openSocketCount,
+                    establishedConnectionCount: network.establishedConnectionCount
+                )
+            },
+            frames: source.frames.map { frames in
+                let percentiles = [
+                    frames.p50Milliseconds, frames.p90Milliseconds, frames.p95Milliseconds, frames.p99Milliseconds,
+                ].compactMap { $0 }
+                guard frames.jankPercent.map({ (0 ... 100).contains($0) }) ?? true,
+                      frames.droppedFrameCount.map({ $0 >= 0 }) ?? true,
+                      frames.totalFrameCount.map({ $0 > 0 }) ?? true,
+                      fits(frames.droppedFrameCount, in: frames.totalFrameCount),
+                      percentiles.allSatisfy({ $0.isFinite && $0 > 0 }),
+                      percentiles == percentiles.sorted(),
+                      frames.frameDeadlineMilliseconds.map({ $0.isFinite && $0 > 0 }) ?? true,
+                      frames.refreshRateHz.map({ $0.isFinite && $0 > 0 }) ?? true
+                else { throw invalidOutputValue("performanceSample.response") }
+                return PerformanceFrameMetrics(
+                    jankPercent: frames.jankPercent,
+                    droppedFrameCount: frames.droppedFrameCount,
+                    totalFrameCount: frames.totalFrameCount,
+                    p50Milliseconds: frames.p50Milliseconds,
+                    p90Milliseconds: frames.p90Milliseconds,
+                    p95Milliseconds: frames.p95Milliseconds,
+                    p99Milliseconds: frames.p99Milliseconds,
+                    frameDeadlineMilliseconds: frames.frameDeadlineMilliseconds,
+                    refreshRateHz: frames.refreshRateHz
+                )
+            },
+            hang: source.hang.map { hang in
+                guard let state = PerformanceHangState(rawValue: hang.state.rawValue),
+                      hang.observedStallMilliseconds.map({ $0.isFinite && $0 >= 0 }) ?? true,
+                      hang.reasonCode.map({ !$0.isEmpty && $0.utf8.count <= 256 }) ?? true
+                else { throw invalidOutputValue("performanceSample.response") }
+                return PerformanceHangMetrics(
+                    state: state,
+                    observedStallMilliseconds: hang.observedStallMilliseconds,
+                    reasonCode: hang.reasonCode
+                )
+            }
+        )
+    }
+
+    private static func validDiagnostic(_ source: Components.Schemas.SafeDiagnostic) -> Bool {
+        !source.code.isEmpty && !source.message.isEmpty && (source.fields?.allSatisfy { !$0.key.isEmpty } ?? true)
     }
 
     private static func logBackfillDiagnostic(
         _ source: Components.Schemas.SafeDiagnostic,
     ) throws -> SafeDiagnostic {
-        guard !source.code.isEmpty,
-              !source.message.isEmpty,
-              source.fields?.allSatisfy({ !$0.key.isEmpty }) ?? true
-        else {
+        guard validDiagnostic(source) else {
             throw invalidOutputValue("logBackfill.diagnostic")
         }
         return diagnostic(source)

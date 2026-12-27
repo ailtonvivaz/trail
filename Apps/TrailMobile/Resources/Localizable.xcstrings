@@ -8028,19 +8028,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ is using"
+            "value": "%@ is using this device"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ está usando"
+            "value": "%@ está usando este dispositivo"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@正在使用"
+            "value": "%@正在使用此设备"
           }
         }
       }
