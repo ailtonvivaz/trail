@@ -57,6 +57,26 @@ struct RotateIconTests {
 
 @Suite("Responsive bottom bar layout fit")
 struct DeviceControlLayoutFitTests {
+    @Test("A target without system navigation reserves only the width of its capture buttons")
+    func captureOnlyBar() {
+        let width = DeviceControlsFit.iconPillWidth(slots: 2)
+        for android in [true, false] {
+            func fit(system: Bool, recording: Bool = false) -> DeviceControlsFit {
+                DeviceControlsFit.resolve(
+                    inputs: .init(
+                        agentWidths: nil, allowsCapture: true, recording: recording,
+                        isAndroid: android, showsSystemControls: system, canRotate: false,
+                        hasRotationLock: false, foldable: false, foldSlots: 0
+                    ),
+                    availableWidth: width
+                )
+            }
+            #expect(fit(system: false).showsNormalCapture)
+            #expect(!fit(system: true).showsNormalCapture)
+            #expect(fit(system: false, recording: true).showsNormalCapture)
+        }
+    }
+
     @Test("AgentBarFit prioritizes Capture, degrades full -> compact -> truncated -> icon, and never drops Capture while recording")
     func agentBarFitTiers() {
         // Wide enough for full sentence + Capture.

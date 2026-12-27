@@ -28,6 +28,8 @@ public struct CanvasDevice: Sendable, Hashable {
 public struct DeviceControlsState: Sendable, Equatable {
     /// Whether the session takes input now; every pill but the Desktop's gallery waits for it.
     public var acceptsInput: Bool
+    /// Temporary app targets have no system navigation bar.
+    public var showsSystemControls: Bool
     /// Whether the device turns through Trail's rotate control.
     public var canRotate: Bool
     /// Whether the device folds; nil until anything tells (the live geometry or a cached shell).
@@ -45,6 +47,7 @@ public struct DeviceControlsState: Sendable, Equatable {
 
     public init(
         acceptsInput: Bool,
+        showsSystemControls: Bool = true,
         canRotate: Bool,
         foldability: Bool?,
         supportedPoses: [FoldPoseName],
@@ -54,6 +57,7 @@ public struct DeviceControlsState: Sendable, Equatable {
         inputBlockers: [String] = []
     ) {
         self.acceptsInput = acceptsInput
+        self.showsSystemControls = showsSystemControls
         self.canRotate = canRotate
         self.foldability = foldability
         self.supportedPoses = supportedPoses

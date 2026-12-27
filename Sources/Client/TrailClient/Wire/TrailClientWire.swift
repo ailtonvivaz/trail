@@ -16,6 +16,9 @@ protocol TrailClientWire: TrailClientCoreWire {
     func endNetworkSharingInvitations() async throws
     func hostReadiness() async throws -> HostReadinessReport
     func devices() async throws -> DeviceList
+    func appInstances() async throws -> AppInstanceList
+    func openAppInstance(build: String) async throws -> AppInstanceReceipt
+    func discardAppInstance(deviceID: String) async throws -> AppInstanceList
     func simulatorProfileCatalog() async throws -> TrailSimulatorProfileCatalog
     func simulatorProfile(
         deviceID: String?,

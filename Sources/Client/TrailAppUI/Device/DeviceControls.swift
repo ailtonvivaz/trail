@@ -20,6 +20,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
         public let allowsCapture: Bool
         public let recording: Bool
         public let isAndroid: Bool
+        public let showsSystemControls: Bool
         public let canRotate: Bool
         public let hasRotationLock: Bool
         public let foldable: Bool
@@ -34,6 +35,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
             allowsCapture: Bool,
             recording: Bool,
             isAndroid: Bool,
+            showsSystemControls: Bool = true,
             canRotate: Bool,
             hasRotationLock: Bool,
             foldable: Bool,
@@ -46,6 +48,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
             self.allowsCapture = allowsCapture
             self.recording = recording
             self.isAndroid = isAndroid
+            self.showsSystemControls = showsSystemControls
             self.canRotate = canRotate
             self.hasRotationLock = hasRotationLock
             self.foldable = foldable
@@ -108,11 +111,11 @@ public struct DeviceControlsFit: Equatable, Sendable {
             agentFit = (inputs.allowsCapture || inputs.recording) ? .fullWithCapture : .fullOnly
         }
 
-        let systemWidth = iconPillWidth(
+        let systemWidth = inputs.showsSystemControls ? iconPillWidth(
             slots: inputs.isAndroid ? 3 : 2,
             buttonSide: inputs.buttonSide,
             buttonSpacing: inputs.buttonSpacing
-        )
+        ) : 0
         let rotationWidth: CGFloat = inputs.canRotate
             ? iconPillWidth(
                 slots: inputs.hasRotationLock ? 2 : 1,
@@ -120,7 +123,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
                 buttonSpacing: inputs.buttonSpacing
             )
             : 0
-        let baseNormalWidth = systemWidth + (rotationWidth > 0 ? 8 + rotationWidth : 0)
+        let baseNormalWidth = systemWidth + rotationWidth + (systemWidth > 0 && rotationWidth > 0 ? 8 : 0)
 
         let defaultFold: FoldBodyFit = .all
         guard availableWidth > 0 else {
@@ -131,8 +134,8 @@ public struct DeviceControlsFit: Equatable, Sendable {
             )
         }
         guard inputs.foldable, inputs.foldSlots > 0 else {
-            let fitsCapture = inputs.allowsCapture
-                && (inputs.recording || baseNormalWidth + captureTotal <= availableWidth)
+            let width = baseNormalWidth == 0 ? captureWidth : baseNormalWidth + captureTotal
+            let fitsCapture = inputs.allowsCapture && (inputs.recording || width <= availableWidth)
             return DeviceControlsFit(
                 agent: agentFit,
                 fold: defaultFold,
@@ -268,6 +271,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             allowsCapture: hasCapture && watchedTrail == nil,
             recording: isRecording,
             isAndroid: model.canvasDevice.platform == .android,
+            showsSystemControls: controls.showsSystemControls,
             canRotate: controls.canRotate,
             hasRotationLock: model.rotationLock.automatic != nil,
             foldable: showsPoses && !shown.isEmpty,
@@ -328,8 +332,10 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                                     trailing(glass)
                                 }
                             } else {
-                                systemPill
-                                    .disabled(!controls.acceptsInput)
+                                if controls.showsSystemControls {
+                                    systemPill
+                                        .disabled(!controls.acceptsInput)
+                                }
                                 if controls.canRotate {
                                     rotationPill(controls)
                                         .disabled(!controls.acceptsInput)
