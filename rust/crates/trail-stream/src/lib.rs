@@ -6,6 +6,7 @@
 mod h264;
 mod observability;
 mod observation;
+mod single_panel_mailbox;
 mod stream;
 
 pub use h264::{H264AccessUnit, H264AnnexBConversionError, H264AnnexBConverter};
@@ -18,6 +19,7 @@ pub use observability::spawn_ledger::{
     SpawnLedger, SpawnLedgerEntry, SpawnLedgerReporter, SpawnLedgerWindow, SpawnOutcome, SpawnSignature,
 };
 pub use observation::observation_source::{ObservationTopicClass, PollingObservationSource};
+pub use single_panel_mailbox::SinglePanelStreamMailbox;
 pub use stream::screen_stream::ScreenStream;
 pub use stream::screen_stream_connection::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
 pub use stream::screen_stream_metrics::{
