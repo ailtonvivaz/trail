@@ -887,11 +887,7 @@ private class AndroidInputDispatcher(
       downTime,
     )
     if (holdMilliseconds > 0) SystemClock.sleep(holdMilliseconds)
-    val movementBase = if (holdMilliseconds > 0) {
-      max(downTime + holdMilliseconds, SystemClock.uptimeMillis())
-    } else {
-      downTime
-    }
+    val movementBase = movementStart(downTime, holdMilliseconds, SystemClock.uptimeMillis())
     val frames = syntheticMoveFrames(movementBase, durationMilliseconds)
     var next = 0
     while (next < frames.size) {

@@ -231,6 +231,13 @@ internal fun syntheticMoveFrames(
 }
 
 /**
+ * When the finger starts to move. Android holds a touch until the window animations end, for up to 5 s, so the
+ * finger may land long after [downTimeMilliseconds]: a movement counted from there would be over before it starts.
+ */
+internal fun movementStart(downTimeMilliseconds: Long, holdMilliseconds: Long, landedMilliseconds: Long): Long =
+  maxOf(downTimeMilliseconds + holdMilliseconds, landedMilliseconds)
+
+/**
  * The frame to send at [nowMilliseconds], from [index] on: the newest one already due, or the one at
  * [index] while it is still ahead. Each frame waits for the app to take it, so an app slower than the
  * frames would otherwise stretch the gesture past its duration. The last frame is never skipped.

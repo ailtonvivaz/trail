@@ -264,6 +264,18 @@ class RunnerInputModelsTest {
   }
 
   @Test
+  fun aFingerThatLandsLateStillTravelsTheWholePath() {
+    val landed = 6_000L
+    for (hold in listOf(0L, 500L)) {
+      val start = movementStart(downTimeMilliseconds = 1_000, holdMilliseconds = hold, landedMilliseconds = landed)
+      val frames = syntheticMoveFrames(start, durationMilliseconds = 700)
+      assertEquals("hold=$hold", 0, dueMoveFrame(frames, 0, landed))
+      assertEquals("hold=$hold", 0.0, moveProgress(start, 700, landed), 0.0)
+    }
+    assertEquals(1_500L, movementStart(downTimeMilliseconds = 1_000, holdMilliseconds = 500, landedMilliseconds = 1_500))
+  }
+
+  @Test
   fun aLateFrameIsWhereTheFingerIsByThen() {
     assertEquals(0.5, moveProgress(1_000, 700, 1_350), 0.0)
     assertEquals(0.54, moveProgress(1_000, 700, 1_378), 0.0)
