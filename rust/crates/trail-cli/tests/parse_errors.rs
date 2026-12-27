@@ -1,3 +1,6 @@
+mod host_texts;
+
+use host_texts::comparable;
 use trail_args::{Context, parse};
 use trail_cli::TrailCommand;
 
@@ -17,7 +20,8 @@ fn wrong_invocations_print_what_is_expected() {
         };
         assert_eq!(exit.code, expected["exit"].as_i64().unwrap() as i32, "{line:?}");
         let cut = |s: &str| s.chars().take(1400).collect::<String>();
-        assert_eq!(cut(&exit.stdout), cut(expected["stdout"].as_str().unwrap()), "{line:?}");
-        assert_eq!(exit.stderr, expected["stderr"].as_str().unwrap(), "{line:?}");
+        let texts = |s: &str| cut(&comparable(s));
+        assert_eq!(texts(&exit.stdout), texts(expected["stdout"].as_str().unwrap()), "{line:?}");
+        assert_eq!(comparable(&exit.stderr), comparable(expected["stderr"].as_str().unwrap()), "{line:?}");
     }
 }

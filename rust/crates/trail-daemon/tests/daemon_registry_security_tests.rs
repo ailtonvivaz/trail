@@ -113,7 +113,9 @@ fn registry_json_matches_the_versioned_contract() {
     ];
     expected.sort_unstable();
     assert_eq!(keys, expected);
-    assert!(object["buildIdentity"].as_str().unwrap().starts_with("uuid:"));
+    // Only a Mac's executables carry an identity of their own.
+    let scheme = if cfg!(target_os = "macos") { "uuid:" } else { "file:" };
+    assert!(object["buildIdentity"].as_str().unwrap().starts_with(scheme));
     assert_eq!(object["pid"], 42);
     assert_eq!(object["processStartIdentity"], identity().raw_value.as_str());
     assert_eq!(object["daemonBootId"], BOOT_ID);

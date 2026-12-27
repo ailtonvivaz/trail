@@ -25,6 +25,11 @@ fn info_plist(identifier: &str, executable: Option<&str>, padding: usize) -> Vec
 
 /// Zips `root/Payload` into `root/App.ipa` with the system `zip`.
 fn zip(root: &Path) -> PathBuf {
+    zip_of(root, &["Payload"])
+}
+
+/// Zips these entries of `root`, in this order.
+fn zip_of(root: &Path, entries: &[&str]) -> PathBuf {
     let ipa = root.join("App.ipa");
     let mut command = if cfg!(windows) {
         let mut tar = Command::new(trail_ios_toolchain::tar_program());
@@ -35,7 +40,7 @@ fn zip(root: &Path) -> PathBuf {
         zip.args(["-q", "-r"]);
         zip
     };
-    let status = command.current_dir(root).arg(&ipa).arg("Payload").status().unwrap();
+    let status = command.current_dir(root).arg(&ipa).args(entries).status().unwrap();
     assert!(status.success());
     ipa
 }
@@ -97,12 +102,12 @@ fn member_names_are_escaped_so_unzip_matches_exactly_one_entry() {
 #[test]
 fn an_app_folder_named_with_wildcard_characters_reads_its_own_info_plist() {
     let root = tempfile::tempdir().unwrap();
-    // "A[_]" sorts before "A_" (0x5B < 0x5F), so the bracketed folder is the one the reader picks;
-    // unescaped, its pattern also matches the decoy.
+    // The reader picks the first app of the archive; unescaped, its pattern also matches the decoy.
     for (name, identifier) in [("A[_].app", "com.example.real"), ("A_.app", "com.example.decoy")] {
         app_folder(root.path(), &format!("Payload/{name}"), &info_plist(identifier, None, 0));
     }
-    let info = IosDeviceArtifactReader::read(&zip(root.path())).unwrap();
+    let ipa = zip_of(root.path(), &["Payload/A[_].app", "Payload/A_.app"]);
+    let info = IosDeviceArtifactReader::read(&ipa).unwrap();
     assert_eq!(info.bundle_identifier.as_deref(), Some("com.example.real"));
 }
 

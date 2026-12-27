@@ -1,6 +1,5 @@
 //! The sampling turns, the folder watch, the process watch and the merged follow.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -177,6 +176,7 @@ async fn a_folder_that_is_gone_ends_the_stream() {
 #[cfg(unix)]
 mod processes {
     use super::*;
+    use std::collections::HashSet;
     use std::process::{Child, Command};
 
     /// How long a test watches for a signal that must not come.

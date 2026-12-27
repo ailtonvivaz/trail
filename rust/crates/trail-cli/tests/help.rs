@@ -1,3 +1,6 @@
+mod host_texts;
+
+use host_texts::comparable;
 use trail_args::{Context, parse};
 use trail_cli::TrailCommand;
 
@@ -43,15 +46,6 @@ fn the_dumped_tree_matches() {
     let got: serde_json::Value = serde_json::from_str(&dump).unwrap();
     compare("trail", &got["command"], &golden["command"]);
     assert_eq!(got["serializationVersion"], golden["serializationVersion"]);
-}
-
-/// The golden texts are the Mac's. Another host has its own name in them, so its lines break elsewhere.
-fn comparable(help: &str) -> String {
-    if cfg!(target_os = "macos") {
-        return help.to_owned();
-    }
-    let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
-    words.replace(trail_base::THIS_HOST, "this Mac").replace(trail_base::THE_HOST, "the Mac")
 }
 
 /// Reports the first command that differs instead of the whole tree.
