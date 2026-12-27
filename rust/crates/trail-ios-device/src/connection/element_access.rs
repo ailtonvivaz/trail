@@ -216,13 +216,24 @@ impl IosDeviceSessionConnection {
             LOG.debug("Hit-test occupant has no readable frame; treating it as clear", &[]);
             return Ok(TapHitVerdict::Clear);
         };
-        Ok(TapHitTest::judge(
+        let verdict = TapHitTest::judge(
             grounding,
             &signature,
             &IosDeviceElementReading::cause(&occupant),
             point,
             Some(occupant.object.pid),
-        ))
+        );
+        // The hit test answers the text drawn in a control even when the control names itself
+        // otherwise. The app does not count such a text as an element of its own, as it does a text
+        // over the control: it is a part of the control and takes no touch.
+        let is_part = !occupant.is_element
+            && matches!(signature.role, PerceptionRole::Text | PerceptionRole::Image)
+            && grounding.holds(&signature.frame_in_screen_points);
+        if is_part && matches!(verdict, TapHitVerdict::Covered { .. }) {
+            LOG.debug("Hit-test found a part of the element that the app does not expose", &[]);
+            return Ok(TapHitVerdict::Clear);
+        }
+        Ok(verdict)
     }
 }
 

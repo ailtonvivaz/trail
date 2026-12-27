@@ -227,6 +227,29 @@ async fn a_tap_goes_where_the_element_takes_a_touch() {
 }
 
 #[tokio::test]
+async fn a_text_the_app_does_not_expose_is_a_part_of_the_element_it_lies_in() {
+    let inside = (130.0, 310.0, 80.0, 20.0);
+    let beyond = (130.0, 100.0, 80.0, 400.0);
+    for (is_element, frame, touches) in [(false, inside, 1), (true, inside, 0), (false, beyond, 0)] {
+        let rig = Rig::new("Ada", Focus::AlreadyThere);
+        let text = FakeRemoteAxElement {
+            label: "Tap once".to_owned(),
+            frame: Some(frame),
+            automation_type: IosAutomationElementType::StaticText.raw_value(),
+            is_element,
+            ..FakeRemoteAxElement::default()
+        };
+        rig.phone.ax.add(WRAPPER, text);
+        rig.phone.ax.set_hit(Some(Arc::new(|_, _| Some(WRAPPER))));
+        let tap = PlatformElementInputAction::Tap { application_id: APP.to_owned(), target: field_target().unwrap() };
+        let tapped = rig.perform(tap, rig.grounding().unwrap()).await;
+        assert_eq!(tapped.err().map(|error| error.code), (touches == 0).then_some(TrailErrorCode::TargetNotActionable));
+        assert_eq!(rig.touches(), touches, "element: {is_element}, {frame:?}");
+        rig.phone.connection.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn a_scroll_brakes_its_finger_and_a_persons_swipe_does_not() {
     let rig = Rig::new("Ada", Focus::AlreadyThere);
     let swipe = async |scrolls| {

@@ -124,6 +124,11 @@ impl GroundedElement {
                 >= 0.5
     }
 
+    /// Whether `part` lies wholly inside the element.
+    pub fn holds(&self, part: &ScreenRect) -> bool {
+        contains_rect(&self.signature.frame_in_screen_points, part)
+    }
+
     /// A text or image lying inside the element is its own content (a cell's title, a button's
     /// icon), even when the tree read leaves the element's parts out: it takes no touch, so the tap
     /// reaches the element. A text counts only when the element's label says it (a whole element's
