@@ -129,11 +129,15 @@ impl IosDeviceApplicationProcessLookup {
         &self,
         pid: i64,
     ) -> Result<Option<IosDeviceForeignAccessibilitySurface>, IosDeviceServiceFailure> {
-        if let Some(surface) = self.lock().listed.get(&pid) {
-            return Ok(*surface);
+        // The first list can be of a reading that was already running, from before the process
+        // started; the second one begins after the process drew.
+        for _ in 0..2 {
+            if let Some(surface) = self.lock().listed.get(&pid) {
+                return Ok(*surface);
+            }
+            let processes = self.services.foreground_processes().await?;
+            self.keep(&processes);
         }
-        let processes = self.services.foreground_processes().await?;
-        self.keep(&processes);
         Ok(*self.lock().listed.entry(pid).or_default())
     }
 

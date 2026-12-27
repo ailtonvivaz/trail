@@ -358,9 +358,9 @@ struct MirrorInputSurface: ViewModifier {
     }
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
-        guard mirrorFocused,
-              interactionPolicy.route(.type) == .device
-        else { return .ignored }
+        // A key gets here only when no other view of the window takes it. `mirrorFocused` is not asked: a click
+        // can leave the keyboard with the window's pane, which hands its keys on, and it stays false.
+        guard interactionPolicy.route(.type) == .device else { return .ignored }
         if workspace.refusesKeyInput() { return .handled }
         guard workspace.isReady else { return .ignored }
         guard let input = ScreenKeyboardInputMapper.input(
