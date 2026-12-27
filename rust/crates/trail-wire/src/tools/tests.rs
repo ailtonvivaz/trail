@@ -380,12 +380,10 @@ fn a_capture_is_named_by_exactly_one_of_an_id_and_an_absolute_path() {
         capture_reference(Some("01M66EEAKTB3TXZXX72CD7QS49"), None).unwrap(),
         DaemonCaptureReference::Id("01M66EEAKTB3TXZXX72CD7QS49".into())
     );
-    assert_eq!(
-        capture_reference(None, Some("/tmp/a.trailcapture")).unwrap(),
-        DaemonCaptureReference::Path(PathBuf::from("/tmp/a.trailcapture"))
-    );
+    let absolute = std::path::absolute("/tmp/a.trailcapture").unwrap();
+    assert_eq!(capture_reference(None, absolute.to_str()).unwrap(), DaemonCaptureReference::Path(absolute.clone()));
     assert!(capture_reference(None, Some("relative.trailcapture")).is_err());
-    assert!(capture_reference(Some("x"), Some("/tmp/a.trailcapture")).is_err());
+    assert!(capture_reference(Some("x"), absolute.to_str()).is_err());
     assert!(capture_reference(None, None).is_err());
 }
 
