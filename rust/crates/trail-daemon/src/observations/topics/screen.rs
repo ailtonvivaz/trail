@@ -302,9 +302,10 @@ async fn protected_screen_changes(
                 }
             }
         }
-        DeviceNamespace::AndroidEmulator | DeviceNamespace::IosSimulator => {
-            application.observe_screen_content_changes(&device_id, &owner).await
-        }
+        DeviceNamespace::AndroidEmulator
+        | DeviceNamespace::IosSimulator
+        | DeviceNamespace::IosInstance
+        | DeviceNamespace::AndroidInstance => application.observe_screen_content_changes(&device_id, &owner).await,
     }
 }
 
@@ -346,7 +347,7 @@ fn device_lock(application: &Application) -> ObservationTopicDescriptor {
                         DeviceEnvironment::Physical => {
                             application.observe_device_lock_changes(&device_id, &owner).await
                         }
-                        DeviceEnvironment::Emulator | DeviceEnvironment::Simulator => {
+                        DeviceEnvironment::Emulator | DeviceEnvironment::Simulator | DeviceEnvironment::Instance => {
                             application.observe_screen_content_changes(&device_id, &owner).await
                         }
                     }

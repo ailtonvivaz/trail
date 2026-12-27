@@ -10,7 +10,8 @@ use trail_device::{
 
 /// Whether a canonical device id names an iOS device; `false` for any other selector.
 pub fn is_ios(device_id: &str) -> bool {
-    DeviceId::parse(device_id).is_ok_and(|device_id| device_id.namespace().platform() == DevicePlatform::Ios)
+    DeviceId::parse(device_id)
+        .is_ok_and(|device_id| !device_id.is_instance() && device_id.namespace().platform() == DevicePlatform::Ios)
 }
 
 /// `list` without what the provider says of other platforms.

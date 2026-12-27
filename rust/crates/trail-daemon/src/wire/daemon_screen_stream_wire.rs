@@ -808,6 +808,11 @@ impl DaemonScreenStreamWireSession {
         &self,
         request: &api::ScreenStreamOpen,
     ) -> Result<Option<DaemonScreenStreamOutbound>, StreamError> {
+        if self.through_remote
+            && let Ok(id) = trail_base::DeviceId::parse(&request.device_id)
+        {
+            id.check_access(true)?;
+        }
         let device_id =
             self.application.resolve_device_selector(&request.device_id, DeviceSelectionScope::Started).await?;
         let watch = request.watch == Some(true);

@@ -8,6 +8,11 @@ apps' client; `info.version` 0.8.0 in both contracts). Rotating any device over 
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 
+Local clients can open a trusted build with `POST /v0/instances`, read the collection with
+`GET /v0/instances` or the `instances` topic, and close a copy with `POST /v0/instance-discards`
+and `Trail-Confirm: true`. Each instance has an explicit temporary ID for Session operations and
+Scenarios. Instances never enter device discovery, automatic selection or the remote listener.
+
 The authorized flow is **schema → Rust and Swift**. Domain types do not generate YAML.
 
 - Rust: `rust/crates/trail-api/build.rs` generates the types at build time; `trail-wire` maps them to the daemon's

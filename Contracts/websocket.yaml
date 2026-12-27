@@ -803,6 +803,9 @@ components:
       description: >-
         Topic `captureSettings`; the `GET /v0/capture-settings` shape.
       $ref: "./openapi.yaml#/components/schemas/CaptureSettings"
+    ObserveInstancesValue:
+      description: Temporary app instances on the local host.
+      $ref: "./openapi.yaml#/components/schemas/AppInstancesResponse"
     ObservePlatformSetupValue:
       description: >-
         Topic `platformSetup`; the `GET /v0/platform-setup` shape.
@@ -1478,6 +1481,13 @@ x-trail-topics:
     source: >-
       pushed by the daemon's capture settings store at every change (Desktop, CLI or MCP) and when the
       System Audio Recording permission outcome changes; never read on a timer
+  - name: instances
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/AppInstancesResponse
+    source: >-
+      local clients only, snapshot on subscribe and updates on admission, loss and disposal
   - name: platformSetup
     class: state
     scope: global

@@ -241,7 +241,9 @@ impl Inner {
                 match namespace {
                     DeviceNamespace::IosDevice | DeviceNamespace::AndroidDevice => "physicalDevice",
                     DeviceNamespace::AndroidEmulator => "androidCaptureUnavailable",
-                    DeviceNamespace::IosSimulator => "unavailable",
+                    DeviceNamespace::IosSimulator | DeviceNamespace::IosInstance | DeviceNamespace::AndroidInstance => {
+                        "unavailable"
+                    }
                 }
                 .to_owned(),
             )

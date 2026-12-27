@@ -68,6 +68,11 @@ impl Call {
 
     /// The device a Session operation names: it must be started.
     pub(crate) async fn device(&self, selector: &str) -> TrailResult<DeviceId> {
+        if self.through_remote()
+            && let Ok(id) = DeviceId::parse(selector)
+        {
+            id.check_access(true)?;
+        }
         self.application().resolve_device_selector(selector, DeviceSelectionScope::Started).await
     }
 

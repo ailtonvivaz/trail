@@ -3707,6 +3707,72 @@ paths:
                 $ref: "#/components/schemas/ElementAssertionResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/instances:
+    get:
+      operationId: listInstances
+      description: Lists temporary app instances on this host. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      responses:
+        "200":
+          description: The current local instances.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppInstancesResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+    post:
+      operationId: openInstance
+      description: Runs a trusted local app build in a temporary instance. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenInstanceRequest"
+      responses:
+        "200":
+          description: The app is ready for interaction.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppInstanceResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/instance-discards:
+    post:
+      operationId: discardInstance
+      description: Stops the named local instance and discards its temporary data. Requires confirmation.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+        - $ref: "#/components/parameters/TrailConfirm"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscardInstanceRequest"
+      responses:
+        "200":
+          description: The current local instances.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppInstancesResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/scenario-validations:
     post:
       operationId: validateScenario
@@ -5421,7 +5487,7 @@ components:
       enum: [ios, android]
     DeviceEnvironment:
       type: string
-      enum: [simulator, emulator, physical]
+      enum: [simulator, emulator, physical, instance]
     DeviceTransport:
       type: string
       enum: [usb, network]
@@ -5514,7 +5580,7 @@ components:
       properties:
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
         reference:
           type: string
           pattern: "^[a-f0-9]{8,64}$"
@@ -11708,7 +11774,7 @@ components:
           $ref: "#/components/schemas/PerceptionProjection"
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
         applicationId:
           type: string
           minLength: 1
@@ -12290,7 +12356,7 @@ components:
         snapshotId: { type: string, minLength: 1 }
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
         applicationId: { type: string, minLength: 1, maxLength: 255 }
         sessionId: { type: string, minLength: 1 }
         generation: { type: integer, minimum: 1 }
@@ -12310,7 +12376,7 @@ components:
       properties:
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
         sessionId: { type: string, minLength: 1 }
         generation: { type: integer, minimum: 1 }
         mutationSequence: { type: integer, minimum: 0 }
@@ -14612,6 +14678,67 @@ components:
         healthy: { type: boolean }
         runtime:
           $ref: "#/components/schemas/CameraRuntimeSnapshot"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    OpenInstanceRequest:
+      type: object
+      additionalProperties: false
+      required: [build]
+      properties:
+        build:
+          description: Absolute path to a trusted simulator app bundle or Android package on this host.
+          type: string
+          minLength: 1
+    DiscardInstanceRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId]
+      properties:
+        deviceId:
+          type: string
+          pattern: "^(ios-instance|android-instance):[0-9a-f]{32}$"
+    AppInstance:
+      description: >-
+        A temporary target, reachable only by its explicit local ID. It has no system device
+        lifecycle. Operations are the supported subset of the regular Session capabilities.
+      type: object
+      additionalProperties: false
+      required: [deviceId, applicationId, platform, engine, version, state, operations]
+      properties:
+        deviceId:
+          type: string
+          pattern: "^(ios-instance|android-instance):[0-9a-f]{32}$"
+        applicationId: { type: string, minLength: 1 }
+        platform:
+          $ref: "#/components/schemas/DevicePlatform"
+        engine: { type: string, minLength: 1 }
+        version: { type: string, minLength: 1 }
+        state:
+          $ref: "#/components/schemas/AppInstanceState"
+        operations:
+          type: array
+          items: { type: string }
+    AppInstanceState:
+      type: string
+      enum: [ready, discarding, cleanupRequired]
+    AppInstanceResponse:
+      type: object
+      additionalProperties: false
+      required: [instance, metadata]
+      properties:
+        instance:
+          $ref: "#/components/schemas/AppInstance"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    AppInstancesResponse:
+      type: object
+      additionalProperties: false
+      required: [instances, metadata]
+      properties:
+        instances:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppInstance"
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     ScenarioValidationRequest:

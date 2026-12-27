@@ -497,6 +497,7 @@ public enum DeviceEnvironment: String, Codable, Hashable, Sendable, CaseIterable
     case emulator
     /// Real hardware. Trail never starts, stops or erases it.
     case physical
+    case instance
 }
 
 public enum DeviceTransport: String, Codable, Hashable, Sendable {
