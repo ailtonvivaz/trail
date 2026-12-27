@@ -787,6 +787,7 @@ impl RuntimeCoordinator {
                 TrailErrorCode::InvalidArgument,
                 "Only a physical device is used on demand; a virtual device is turned on and off.",
             )
+            .detail("reason", "physical_device_only")
             .detail("deviceId", device_id.as_str()));
         }
         if let Some(holder) = self.ownership.foreign_holder(device_id) {

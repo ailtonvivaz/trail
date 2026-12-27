@@ -459,7 +459,9 @@ async fn a_virtual_device_is_not_used_on_demand_its_use_is_a_clients_long_lease(
     let clock = Arc::new(FakeRuntimeClock::new(0));
     let runtime = runtime_over("daemon-usage-virtual", adapter, clock.clone(), registry.clone());
 
-    runtime.use_device(&device_id, Duration::from_secs(1)).await.unwrap_err();
+    let refused = runtime.use_device(&device_id, Duration::from_secs(1)).await.unwrap_err();
+    assert_eq!(refused.code, TrailErrorCode::InvalidArgument);
+    assert_eq!(refused.detail_value("reason"), Some("physical_device_only"));
 
     let handle = runtime.open_session(&device_id, &cli_owner("desktop-mirror")).await.unwrap();
     let held = runtime.device_usage().remove(&device_id).unwrap();

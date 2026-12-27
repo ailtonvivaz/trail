@@ -345,6 +345,10 @@ impl TrailClientErrorGuidance {
                 "Only iOS Simulators have this, and they run on a Mac. {capabilities} lists what a device supports. \
                  Do not retry {call} here."
             )),
+            "physical_device_only" => Some(format!(
+                "Only a physical device is put in use this way. A simulator or emulator is ready once it is on: \
+                 {start_device} turns it on. Do not repeat {call} for it."
+            )),
             "location_no_route" => Some(format!(
                 "Trail found no road from the device's position to that place in this mode, so no trip \
                  started. Pick another mode or another place: {search_places} lists the \

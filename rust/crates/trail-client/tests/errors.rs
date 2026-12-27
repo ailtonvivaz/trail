@@ -77,6 +77,17 @@ fn what_only_a_simulator_has_says_so_instead_of_the_generic_message() {
 }
 
 #[test]
+fn a_virtual_device_asked_to_be_used_points_to_turning_it_on() {
+    let failure = error(Code::InvalidArgument, &[("reason", "physical_device_only")]);
+    assert_eq!(
+        cli(&failure).unwrap(),
+        "Only a physical device is put in use this way. A simulator or emulator is ready once it is on: \
+         trail devices start turns it on. Do not repeat this command for it."
+    );
+    assert!(mcp(&failure).unwrap().contains("start_device turns it on. Do not repeat this tool for it."));
+}
+
+#[test]
 fn a_foldable_without_its_model_names_the_repair_that_downloads_it() {
     let missing = error(Code::CapabilityUnavailable, &[("reason", "model_unavailable")]);
     assert_eq!(
