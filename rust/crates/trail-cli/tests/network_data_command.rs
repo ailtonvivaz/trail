@@ -1,7 +1,6 @@
 //! `trail network condition`, `har`, `flows` and `body`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::path::PathBuf;
 use std::sync::Mutex;

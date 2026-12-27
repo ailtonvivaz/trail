@@ -8,7 +8,7 @@ use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_mcp::tool_context::ToolContext;
 use trail_mcp::{ServerOptions, TrailMcpServer, catalog};
 
-use crate::daemon::{FakeDaemon, Handlers, HangingCall, Server};
+use crate::tools::daemon::{FakeDaemon, Handlers, HangingCall, Server};
 
 #[tokio::test]
 async fn an_unknown_tool_is_a_protocol_error_and_bad_arguments_are_a_tool_error() {

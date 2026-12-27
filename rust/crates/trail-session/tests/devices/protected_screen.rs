@@ -14,7 +14,7 @@ use trail_runtime::{
 };
 use trail_session::{RuntimePolicy, SessionAdapter};
 
-use crate::support::{device_id, owner, runtime_with, started_device};
+use crate::devices::support::{device_id, owner, runtime_with, started_device};
 
 /// A guest that shows a protected screen, or a platform without such screens (`None`).
 struct ProtectingConnection {

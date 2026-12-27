@@ -10,8 +10,8 @@ use trail_client::TrailClientResult;
 use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::{metadata, model};
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::{metadata, model};
+use crate::tools::more_support::{Log, Session};
 
 const TOOLS: [&str; 2] = ["list_crashes", "get_crash"];
 const ID: &str = "01JCRASH000000000000000000";

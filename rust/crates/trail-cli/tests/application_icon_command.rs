@@ -1,7 +1,6 @@
 //! `trail app icon`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::path::PathBuf;
 

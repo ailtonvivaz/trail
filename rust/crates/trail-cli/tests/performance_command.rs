@@ -1,7 +1,6 @@
 //! `trail performance`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use async_trait::async_trait;
 use support::{Harness, run};

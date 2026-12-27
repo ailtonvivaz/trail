@@ -1,6 +1,6 @@
 //! Node validation and the settings catalog.
 
-mod support;
+use crate::support;
 
 use support::*;
 use trail_base::TrailErrorCode;

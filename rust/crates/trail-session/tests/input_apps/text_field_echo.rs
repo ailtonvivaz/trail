@@ -17,8 +17,8 @@ use trail_runtime::{
 use trail_session::RuntimeCoordinator;
 use trail_session::testing::{FakeInputFixture, FakeOutputFixture, FakeSessionAdapter, FakeSessionStage};
 
-use crate::common::{screenshot, short_sleep_runtime, small_geometry};
-use crate::support::{owner, started_device};
+use crate::input_apps::common::{screenshot, short_sleep_runtime, small_geometry};
+use crate::input_apps::support::{owner, started_device};
 
 const APPLICATION: &str = "com.example.app";
 

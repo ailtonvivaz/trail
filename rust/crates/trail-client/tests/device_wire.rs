@@ -1,6 +1,6 @@
 //! Known devices, screen info and the Desktop parity operations.
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{FakeDaemon, Raw, failure, metadata};

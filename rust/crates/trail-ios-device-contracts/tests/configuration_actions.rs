@@ -1,6 +1,5 @@
 #![cfg(any(target_os = "macos", target_os = "linux", windows))]
-
-mod support;
+use crate::support;
 
 use std::io::Cursor;
 use std::sync::Arc;

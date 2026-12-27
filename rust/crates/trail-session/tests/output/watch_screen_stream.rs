@@ -15,8 +15,8 @@ use trail_session::testing::{FakeIdGenerator, FakeOutputFixture, FakeRuntimeCloc
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy};
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamEvent, ScreenStreamTerminal};
 
-use crate::helpers::{png_header, rect};
-use crate::support::{device_id, owner as session_owner, started_device, started_phone};
+use crate::output::helpers::{png_header, rect};
+use crate::output::support::{device_id, owner as session_owner, started_device, started_phone};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

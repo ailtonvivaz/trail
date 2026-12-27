@@ -1,7 +1,6 @@
 //! Devices through the Runtime: control, use on demand, ownership, lifecycle and passive access.
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 mod device_control;
 mod device_fold;

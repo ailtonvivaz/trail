@@ -1,8 +1,7 @@
 //! Leases, generation races, confirmations, lifecycle events, shutdown deadlines and device restore
 //! through the Runtime.
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 mod device_restore;
 mod helpers;

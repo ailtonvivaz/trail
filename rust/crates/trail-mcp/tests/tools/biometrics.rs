@@ -11,8 +11,8 @@ use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::schema::DIALECT;
 
-use crate::daemon::tool;
-use crate::more_support::{Log, Session, branches, operations, property_names, response_metadata, set};
+use crate::tools::daemon::tool;
+use crate::tools::more_support::{Log, Session, branches, operations, property_names, response_metadata, set};
 
 const DEVICE: &str = "ios-simulator:biometrics";
 const TOOLS: [&str; 3] = ["get_biometrics", "set_biometric_enrollment", "respond_biometric_prompt"];

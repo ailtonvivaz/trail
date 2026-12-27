@@ -1,6 +1,6 @@
 //! Android physical device descriptor.
 
-mod support;
+use crate::support;
 
 use support::{first, identity, moto};
 use trail_android_device::{AndroidDeviceDescriptorMapper, AndroidDeviceIdentity, AndroidPhysicalDeviceObservation};

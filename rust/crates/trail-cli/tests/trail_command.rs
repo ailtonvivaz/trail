@@ -1,7 +1,6 @@
 //! The root command: daemon, device list, device selection, Sessions and the command surface.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

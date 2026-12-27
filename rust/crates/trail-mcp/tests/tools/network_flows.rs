@@ -9,8 +9,8 @@ use trail_client::TrailClientResult;
 use trail_client_models::{NetworkFlowQueryFilter, NetworkFlowQueryResult};
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::{metadata, model, tool};
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::{metadata, model, tool};
+use crate::tools::more_support::{Log, Session};
 
 #[derive(Debug, Clone, PartialEq)]
 struct Invocation {

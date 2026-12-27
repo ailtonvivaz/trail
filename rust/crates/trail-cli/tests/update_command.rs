@@ -1,7 +1,6 @@
 //! `trail update`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::path::{Path, PathBuf};
 

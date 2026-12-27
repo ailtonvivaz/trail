@@ -1,7 +1,6 @@
 //! `trail devices control`, and the command line of `trail devices frame`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};

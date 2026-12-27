@@ -14,8 +14,8 @@ use trail_runtime::{
 use trail_session::RuntimeCoordinator;
 use trail_session::testing::{FakeInputFixture, FakeSessionAdapter, FakeSessionStage};
 
-use crate::helpers::{geometry, point};
-use crate::support::{device_id, owner, runtime_with, started_device};
+use crate::output::helpers::{geometry, point};
+use crate::output::support::{device_id, owner, runtime_with, started_device};
 
 struct Fixture {
     device: DeviceDescriptor,

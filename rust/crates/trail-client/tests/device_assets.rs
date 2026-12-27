@@ -1,7 +1,7 @@
 //! The frame and the 3D model of a device: what the daemon describes, and the bytes that must match
 //! the description before the client hands them out.
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{FakeDaemon, Raw, metadata};

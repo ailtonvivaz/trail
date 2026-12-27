@@ -7,7 +7,7 @@ use trail_runtime::{
     SessionCallConfirmation, SessionClaimKind, SessionClientKind, SessionOperationKind, SessionOwnerRequest,
 };
 
-use crate::support::{device_id, owner, runtime_with, started_device};
+use crate::session::support::{device_id, owner, runtime_with, started_device};
 use trail_session::testing::{FakeSessionAdapter, FakeSessionStage, FakeStageBarrier, FakeStageFault};
 use trail_session::{RuntimeCoordinator, RuntimePolicy, SessionHandle};
 

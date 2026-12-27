@@ -9,9 +9,9 @@ use trail_runtime::{DeviceUsageState, SessionClientKind};
 use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter};
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionHandle};
 
-use crate::ownership_registry::RecordingOwnershipRegistry;
-use crate::support::{device_id, owner, started_device, started_phone};
-use crate::waiting::eventually;
+use crate::devices::ownership_registry::RecordingOwnershipRegistry;
+use crate::devices::support::{device_id, owner, started_device, started_phone};
+use crate::devices::waiting::eventually;
 
 const SECOND: u64 = 1_000_000_000;
 const WATCH: u64 = RuntimePolicy::DEFAULT.device_power_watch_interval_nanoseconds;

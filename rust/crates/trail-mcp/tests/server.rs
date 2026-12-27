@@ -1,6 +1,6 @@
 //! The server over an in-memory stdio.
 
-mod support;
+use crate::support;
 
 use std::sync::{Arc, Mutex};
 

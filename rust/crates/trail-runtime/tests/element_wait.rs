@@ -1,6 +1,6 @@
 //! Tolerant search, the element wait's evaluator and its loop.
 
-mod support;
+use crate::support;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

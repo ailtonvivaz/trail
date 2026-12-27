@@ -9,8 +9,8 @@ use trail_client::TrailClientResult;
 use trail_client_models::PhysicalDeviceConnectionResult;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::{metadata, model, tool};
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::{metadata, model, tool};
+use crate::tools::more_support::{Log, Session};
 
 const DEVICE: &str = "android-device:TESTSERIAL01";
 const ADDRESS: &str = "192.0.2.20:41555";

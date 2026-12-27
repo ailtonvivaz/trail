@@ -32,7 +32,7 @@ use trail_session::{
     ActionStepPerformer, DeviceSessionAccess, RuntimeCoordinator, SecretMask,
 };
 
-use crate::support::{owner, runtime_with, started_device};
+use crate::plan::support::{owner, runtime_with, started_device};
 
 const APPLICATION_ID: &str = "com.example.app";
 

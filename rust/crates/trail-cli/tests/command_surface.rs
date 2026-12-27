@@ -1,7 +1,6 @@
 //! The parsed form of command lines.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use support::parsed;
 

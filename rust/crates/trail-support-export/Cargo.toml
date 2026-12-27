@@ -7,6 +7,10 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+# No examples in its documentation: nothing to run.
+doctest = false
+
 [lints]
 workspace = true
 

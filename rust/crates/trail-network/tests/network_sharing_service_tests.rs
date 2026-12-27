@@ -1,5 +1,4 @@
-#[path = "support/network_sharing.rs"]
-mod support;
+use crate::support;
 
 use std::time::Duration;
 

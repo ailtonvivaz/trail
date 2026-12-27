@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use trail_daemon::observations::ObservationTopicRegistry;
 use yaml_rust2::{Yaml, YamlLoader};
 
-use crate::support::Daemon;
+use crate::observation_topics::support::Daemon;
 
 fn contract_topics() -> BTreeMap<String, (String, String)> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../Contracts/websocket.yaml");

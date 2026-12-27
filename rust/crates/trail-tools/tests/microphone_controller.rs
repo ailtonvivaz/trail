@@ -239,9 +239,14 @@ impl Fixture {
     }
 }
 
+/// `path` as this system writes an absolute path: Windows adds the drive.
+fn absolute(path: &str) -> String {
+    std::path::absolute(path).unwrap().to_string_lossy().into_owned()
+}
+
 fn file() -> MicrophoneSelection {
     let mut selection = MicrophoneSelection::of("file", Some("com.example.app"));
-    selection.path = Some("/tmp/test.wav".to_owned());
+    selection.path = Some(absolute("/tmp/test.wav"));
     selection
 }
 
@@ -715,12 +720,12 @@ async fn an_invalid_selection_never_reaches_the_provider() {
     };
     for invalid in [
         selection("host", None),
-        with_path("host", "/tmp/input.wav"),
+        with_path("host", &absolute("/tmp/input.wav")),
         selection("host", Some("com.example.app,other")),
         with_path("file", "relative"),
         with_text(" ".to_owned()),
         with_text("x".repeat(257)),
-        with_input(with_path("file", "/tmp/a.wav"), "built-in"),
+        with_input(with_path("file", &absolute("/tmp/a.wav")), "built-in"),
         with_input(selection("host", app), ""),
     ] {
         let error = fixture.set(invalid.clone()).await.unwrap_err();

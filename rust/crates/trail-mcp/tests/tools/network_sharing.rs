@@ -8,8 +8,8 @@ use trail_client::TrailClientResult;
 use trail_client_models::{TrailNetworkSharingChange, TrailNetworkSharingInvitation, TrailNetworkSharingStatus};
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::model;
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::model;
+use crate::tools::more_support::{Log, Session};
 
 #[derive(Default)]
 struct Client {

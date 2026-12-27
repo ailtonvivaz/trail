@@ -17,8 +17,8 @@ use trail_runtime::{
 use trail_session::RuntimeCoordinator;
 use trail_session::testing::{FakeInputFixture, FakeOutputFixture, FakeScreenVideoDevice, FakeSessionAdapter};
 
-use crate::helpers::{geometry, png_header, point, rect, request};
-use crate::support::{device_id, runtime_with, started_device};
+use crate::output::helpers::{geometry, png_header, point, rect, request};
+use crate::output::support::{device_id, runtime_with, started_device};
 
 const APPLICATION_ID: &str = "com.example.app";
 

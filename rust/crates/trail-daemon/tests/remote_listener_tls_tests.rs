@@ -1,6 +1,5 @@
 //! The remote listener over TLS: who is admitted, the caps on a request's body, revocation and
 //! a port that is taken.
-
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,7 +17,7 @@ use trail_daemon::infrastructure::RemoteRequestSecurityPolicy;
 use trail_daemon::transport::RemoteConnectionLimits;
 use trail_remote::{RemoteAccessService, RemoteAccessServiceOptions, RemoteListenerControlling};
 
-mod remote_support;
+use crate::remote_support;
 
 use remote_support::{Device, Fixture, Settings, version};
 

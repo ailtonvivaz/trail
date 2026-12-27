@@ -12,7 +12,7 @@ use trail_runtime::{SessionClientKind, SessionOperationKind, SessionOwnerRequest
 use trail_session::testing::{FakeRuntimeClock, FakeSessionAdapter, FakeSessionStage};
 use trail_session::{DeviceControlHolder, DeviceControlState, RuntimeCoordinator, RuntimeCoordinatorConfiguration};
 
-use crate::support::runtime_with;
+use crate::devices::support::runtime_with;
 
 const SECOND: u64 = 1_000_000_000;
 const GRACE: u64 = DeviceControlState::DEFAULT_GRACE_NANOSECONDS;

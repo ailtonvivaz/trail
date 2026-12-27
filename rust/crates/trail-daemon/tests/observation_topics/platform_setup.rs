@@ -10,7 +10,7 @@ use trail_device::{
     PlatformSetupRunInput, PlatformSetupStatus, PlatformSetupStep, PlatformSetupStepKind,
 };
 
-use crate::support::Daemon;
+use crate::observation_topics::support::Daemon;
 
 /// A platform that needs one download, which holds until cancelled.
 struct Provider;

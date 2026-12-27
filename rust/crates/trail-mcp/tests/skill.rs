@@ -1,13 +1,11 @@
 //! The skill, its installation and the agents it is installed for.
-
 use std::collections::HashSet;
 
 use trail_mcp::agent_integration::{self, Environment, RegistrationState, TrailAgent};
 use trail_mcp::skill::{self, installation};
 use trail_mcp::{TrailToolset, catalog, instructions, toolsets};
 
-#[path = "support/schema.rs"]
-mod schema;
+use crate::schema;
 
 #[test]
 fn every_tool_is_in_exactly_one_toolset_and_has_its_command() {
@@ -144,10 +142,43 @@ fn the_checked_in_command_map_is_the_one_of_the_catalog() {
 #[test]
 fn the_guides_name_only_tools_this_trail_serves() {
     const VERBS: &[&str] = &[
-        "get", "list", "set", "start", "stop", "launch", "terminate", "install", "select", "erase", "export", "use",
-        "release", "take", "forget", "connect", "disconnect", "restart", "run", "cancel", "probe", "show", "rotate",
-        "save", "delete", "control", "respond", "perform", "capture", "transfer", "sample", "disable", "remove",
-        "reset", "repair", "confirm", "wait",
+        "get",
+        "list",
+        "set",
+        "start",
+        "stop",
+        "launch",
+        "terminate",
+        "install",
+        "select",
+        "erase",
+        "export",
+        "use",
+        "release",
+        "take",
+        "forget",
+        "connect",
+        "disconnect",
+        "restart",
+        "run",
+        "cancel",
+        "probe",
+        "show",
+        "rotate",
+        "save",
+        "delete",
+        "control",
+        "respond",
+        "perform",
+        "capture",
+        "transfer",
+        "sample",
+        "disable",
+        "remove",
+        "reset",
+        "repair",
+        "confirm",
+        "wait",
     ];
     // Operation values that share a verb prefix with a tool name are not tool names.
     const OPERATIONS: &[&str] = &["start_video", "stop_video", "restart_service"];

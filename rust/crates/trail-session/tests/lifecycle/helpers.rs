@@ -2,7 +2,7 @@ use trail_base::{DeviceId, DeviceNamespace};
 use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 
-use crate::support::owner;
+use crate::lifecycle::support::owner;
 
 /// A started device whose boot is `boot-<native>`.
 pub fn named_device(namespace: DeviceNamespace, native: &str, name: &str, runtime: &str) -> DeviceDescriptor {

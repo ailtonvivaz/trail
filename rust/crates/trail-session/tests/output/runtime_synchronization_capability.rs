@@ -25,8 +25,8 @@ use trail_session::testing::{
 };
 use trail_session::{DeviceSessionAccess, RuntimeCoordinator};
 
-use crate::helpers::{center_tap, geometry, png_header, point, rect, request};
-use crate::support::{device_id, owner as session_owner, runtime_with, started_device};
+use crate::output::helpers::{center_tap, geometry, png_header, point, rect, request};
+use crate::output::support::{device_id, owner as session_owner, runtime_with, started_device};
 
 const APPLICATION_ID: &str = "app.trail.fixture";
 

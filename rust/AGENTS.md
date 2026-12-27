@@ -67,10 +67,12 @@ serve Android devices and physical iPhones, on Windows Android devices.
 
 ```sh
 scripts/build-rust.sh                                  # debug; `release` for what ships
-(cd rust && cargo test -p <crate> [--test <file>] [name])
+(cd rust && cargo test -p <crate> [--test suite] [<file>::<name>])
 (cd rust && cargo clippy -p <crate> --all-targets)
 ```
 
+- `tests/*.rs` of a crate are one program, `tests/suite.rs`: linking the crate once per file was most of a test build. A
+  new file goes in its list (`scripts/test_rust_suites.py` fails otherwise) and shares helpers with `use crate::support`.
 - Run the tests you wrote or changed, not the workspace. Fakes: `trail_base::testing` (`FakeRuntimeClock`,
   `FakeIdGenerator`) and `trail_session::testing` (`FakeSessionAdapter`, `FakeStageBarrier`, `RuntimeConformanceHarness`),
   behind each crate's `testing` feature. Wait on signals and injected clocks, never on sleeps.

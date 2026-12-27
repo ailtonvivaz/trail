@@ -9,8 +9,8 @@ use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::schema::DIALECT;
 
-use crate::daemon::{metadata, model, tool};
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::{metadata, model, tool};
+use crate::tools::more_support::{Log, Session};
 
 const TOOL: &str = "get_app_data";
 const APPLICATION: &str = "com.example.app";

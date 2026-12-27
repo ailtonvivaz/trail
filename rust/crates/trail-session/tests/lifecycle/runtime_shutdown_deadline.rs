@@ -6,7 +6,7 @@ use trail_runtime::{CleanupFailure, SessionLifecycleState, SessionOwnerRequest};
 use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter, FakeSessionStage};
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy};
 
-use crate::helpers::{named_device, suffixed_owner};
+use crate::lifecycle::helpers::{named_device, suffixed_owner};
 
 #[tokio::test]
 async fn shutdown_bounds_owner_drain_and_a_connection_that_ignores_cancellation() {

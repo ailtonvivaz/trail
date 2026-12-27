@@ -10,8 +10,8 @@ use trail_client_models::*;
 use trail_mcp::result::ToolFailure;
 use trail_mcp::tool_context::ToolContext;
 
-use crate::daemon::{FakeDaemon, Handlers, Invocation, Server, model};
-use crate::fixtures;
+use crate::tools::daemon::{FakeDaemon, Handlers, Invocation, Server, model};
+use crate::tools::fixtures;
 
 const DEVICE: &str = "ios-simulator:batch";
 

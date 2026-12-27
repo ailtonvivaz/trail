@@ -15,7 +15,7 @@ use trail_runtime::{
 use trail_session::testing::FakeStageBarrier;
 use trail_session::{RuntimeCoordinator, RuntimePolicy, SessionAdapter};
 
-use crate::support::{device_id, owner, runtime_with, started_device};
+use crate::input_apps::support::{device_id, owner, runtime_with, started_device};
 
 /// What reached the device, in order.
 #[derive(Clone, Default)]

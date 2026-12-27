@@ -17,8 +17,7 @@ fn read(source: &str) -> Scenario {
 
 #[test]
 fn model_to_yaml_to_model_is_stable_for_every_valid_file() {
-    let directory =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/valid");
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/valid");
     let mut tools = BTreeSet::new();
     for entry in fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();

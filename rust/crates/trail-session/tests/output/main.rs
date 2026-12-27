@@ -1,8 +1,7 @@
 //! What a Session hands back: screen, screenshot, Perception, waits, the screen reader, and its
 //! long screen operations (streams and videos).
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 mod helpers;
 mod runtime_android_portability;

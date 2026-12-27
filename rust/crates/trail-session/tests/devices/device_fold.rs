@@ -13,7 +13,7 @@ use trail_runtime::{
 use trail_session::testing::{FakeFoldFixture, FakeSessionAdapter};
 use trail_session::{DeviceSessionAccess, RuntimeCoordinator};
 
-use crate::support::{Harness, device_id, owner, runtime_with, started_device};
+use crate::devices::support::{Harness, device_id, owner, runtime_with, started_device};
 
 const fn milliseconds(value: u64) -> u64 {
     value * 1_000_000

@@ -8,9 +8,9 @@ use trail_client::TrailClientResult;
 use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::{model, tool};
-use crate::more_support::{Log, Session, response_metadata, route};
-use crate::schema;
+use crate::tools::daemon::{model, tool};
+use crate::tools::more_support::{Log, Session, response_metadata, route};
+use crate::tools::schema;
 
 const CONDITION_TOOLS: [&str; 2] = ["get_network_condition", "set_network_condition"];
 const EXPORT: &str = "export_network_flows";

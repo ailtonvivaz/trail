@@ -78,7 +78,7 @@ yes. Input schema at most 5 KiB per tool.
 name: `("get_screen_reader", "trail screen-reader")`, `("release_device", "trail devices release <device> [--confirm]")`.
 After changing it, write `Contracts/skill-commands.md` again with `trail guide commands`: Trail Desktop installs that
 list. The guides agents read are in `skills/trail*/`; cite a tool there only by its real catalog
-name. `cargo test -p trail-mcp --test skill` fails when the map's keys differ from the catalog, when a guide names a tool that does not
+name. `cargo test -p trail-mcp --test suite skill` fails when the map's keys differ from the catalog, when a guide names a tool that does not
 exist, or when a generated reference grows past its size limit.
 
 ## A name is already taken

@@ -1,5 +1,4 @@
 //! What the remote listener admits, by operation, path and observation topic.
-
 use std::collections::HashSet;
 use std::time::SystemTime;
 
@@ -163,4 +162,4 @@ fn a_request_the_remote_listener_did_not_resolve_is_refused() {
     assert_eq!(code(resolved), Some(TrailErrorCode::Forbidden));
 }
 
-mod support;
+use crate::support;

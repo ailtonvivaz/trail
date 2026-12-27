@@ -110,6 +110,11 @@ async fn an_unlisted_device_is_not_found() {
     assert_eq!(error.code, TrailErrorCode::DeviceNotFound);
 }
 
+/// The data folder of one Trail, as this system writes an absolute path.
+fn home(name: &str) -> String {
+    std::path::absolute(format!("/homes/{name}")).unwrap().to_string_lossy().into_owned()
+}
+
 fn registry(folder: &Path, process_id: i32, home: &str) -> Arc<FileDeviceOwnershipRegistry> {
     let mut configuration = FileDeviceOwnershipRegistryConfiguration::new(folder.to_owned(), home.into());
     configuration.executable = Some(format!("/w/{home}/traild").into());
@@ -123,15 +128,15 @@ fn registry(folder: &Path, process_id: i32, home: &str) -> Arc<FileDeviceOwnersh
 async fn a_device_another_trail_holds_is_refused_with_device_in_use_and_nothing_is_deleted() {
     let folder = TempDir::new().unwrap();
     let simulator = simulator(DeviceObservedState::Started);
-    let other = registry(folder.path(), 101, "/homes/other");
+    let other = registry(folder.path(), 101, home("other").as_str());
     let held = other.acquire(&simulator.device_id).unwrap();
-    let rig = rig(vec![simulator.clone()], Vec::new(), Some(registry(folder.path(), 202, "/homes/this")));
+    let rig = rig(vec![simulator.clone()], Vec::new(), Some(registry(folder.path(), 202, home("this").as_str())));
     rig.service.discover_devices().await;
 
     let error = rig.service.delete_device(&simulator.device_id).await.unwrap_err();
 
     assert_eq!(error.code, TrailErrorCode::DeviceInUse);
-    assert_eq!(error.detail_value("holderDataHome"), Some("/homes/other"));
+    assert_eq!(error.detail_value("holderDataHome"), Some(home("other").as_str()));
     assert!(rig.simulators.deleted_devices().is_empty());
     held.release();
 }

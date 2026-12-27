@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::support::Daemon;
+use crate::observation_topics::support::Daemon;
 
 #[tokio::test(start_paused = true)]
 async fn a_device_has_no_run_until_its_first_and_the_topic_refuses_parameters() {

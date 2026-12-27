@@ -9,7 +9,7 @@ use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 use trail_session::DeviceSessionAccess;
 use trail_tools::{MicrophoneEventSink, MicrophoneProvider, MicrophoneSelection};
 
-use crate::support::Daemon;
+use crate::observation_topics::support::Daemon;
 
 struct Provider;
 

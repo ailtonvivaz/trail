@@ -5,7 +5,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use trail_mcp::tool_context::ToolContext;
 use trail_mcp::{ServerOptions, TrailMcpServer, catalog};
 
-use crate::daemon::{FakeDaemon, Handlers};
+use crate::tools::daemon::{FakeDaemon, Handlers};
 
 fn server() -> TrailMcpServer {
     let daemon = FakeDaemon::new(Handlers::default());

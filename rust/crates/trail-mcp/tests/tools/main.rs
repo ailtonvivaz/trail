@@ -1,11 +1,11 @@
 //! The tools, called through the server against a scripted daemon.
 
+use crate::schema;
+
 #[path = "../support/daemon.rs"]
 mod daemon;
 #[path = "../support/fixtures.rs"]
 mod fixtures;
-#[path = "../support/schema.rs"]
-mod schema;
 
 mod accessibility;
 mod agent_detection;

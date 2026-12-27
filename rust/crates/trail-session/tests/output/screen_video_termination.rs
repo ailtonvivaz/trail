@@ -15,8 +15,8 @@ use trail_session::testing::{
 use trail_session::{RuntimeCoordinator, SessionHandle};
 use trail_stream::RuntimeLifecycleTerminalReason;
 
-use crate::helpers::{png_header, rect};
-use crate::support::{device_id, owner, runtime_with, started_device};
+use crate::output::helpers::{png_header, rect};
+use crate::output::support::{device_id, owner, runtime_with, started_device};
 
 struct Fixture {
     screen: Arc<FakeScreenVideoDevice>,

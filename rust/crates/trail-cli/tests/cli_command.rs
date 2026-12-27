@@ -1,9 +1,7 @@
 //! `trail cli`: the managed command link, with a temporary folder as the installation.
-
 #![cfg(unix)]
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::collections::HashMap;
 use std::os::unix::fs::{PermissionsExt as _, symlink};

@@ -31,7 +31,7 @@ scripts/build-rust.sh                         # trail + traild, in rust/target/d
 swift build                                   # the apps' packages
 Apps/TrailDesktop/Scripts/generate-project.sh # then Apps/TrailDesktop/script/build.sh, or xcodebuild on the project
 Apps/TrailMobile/Scripts/generate-project.sh
-(cd rust && cargo test -p <crate> --test <file>)                 # filter to the new/modified tests
+(cd rust && cargo test -p <crate> --test suite <file>::)         # filter to the new/modified tests
 timeout 900 swift test --filter '^TrailClientTests\.<Suite>'
 ```
 

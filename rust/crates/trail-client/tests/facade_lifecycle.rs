@@ -739,5 +739,5 @@ fn trail_home_remains_the_highest_priority_data_directory() {
         _ => None,
     };
     let configuration = TrailClientConfiguration::development_default(&environment, Path::new("/ignored/home"));
-    assert_eq!(configuration.data_directory, Path::new("/tmp/trail-test"));
+    assert_eq!(configuration.data_directory, std::path::absolute("/tmp/trail-test").unwrap());
 }

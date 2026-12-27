@@ -13,7 +13,7 @@ use trail_tools::{
     ToolProvider, ToolSessionContext,
 };
 
-use crate::support::{Daemon, owner};
+use crate::observation_topics::support::{Daemon, owner};
 
 /// A Camera kept in memory, as far as a wire test needs one.
 pub struct CameraTools(Mutex<CameraRuntimeSnapshot>);

@@ -1,7 +1,6 @@
 //! `trail tap`, `type`, `fill`, the other input verbs and `trail wait`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::Mutex;
 

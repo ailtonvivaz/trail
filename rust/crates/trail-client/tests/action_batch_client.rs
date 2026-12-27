@@ -1,6 +1,6 @@
 //! Action batches as the client reads and sends them, and where their `${NAME}` values come from.
 
-mod support;
+use crate::support;
 
 use std::collections::{BTreeMap, BTreeSet};
 

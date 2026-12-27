@@ -31,8 +31,8 @@ use trail_session::{
     DeviceSessionAccess, RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter,
 };
 
-use crate::common::capture_trail_error;
-use crate::support::{owner, started_device};
+use crate::input_apps::common::capture_trail_error;
+use crate::input_apps::support::{owner, started_device};
 
 const TARGET: &str = "com.example.app";
 const OTHER: &str = "com.example.other";

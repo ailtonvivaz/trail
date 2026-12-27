@@ -1,6 +1,6 @@
 //! The requests of the microphone and network operations, and the device a selector resolves to.
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{FakeDaemon, metadata};

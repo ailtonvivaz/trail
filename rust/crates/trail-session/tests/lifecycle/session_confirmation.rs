@@ -9,7 +9,7 @@ use trail_runtime::{
 };
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter};
 
-use crate::helpers::{named_device, suffixed_owner};
+use crate::lifecycle::helpers::{named_device, suffixed_owner};
 
 fn uninstall() -> ConfirmationRequest {
     ConfirmationRequest::new(ConfirmableEffect::APPLICATION_UNINSTALL, "Uninstalls com.example.app from this device.")

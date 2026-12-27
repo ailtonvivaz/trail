@@ -1,7 +1,6 @@
 //! `trail remote`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::Mutex;
 

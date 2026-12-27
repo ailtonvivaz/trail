@@ -494,10 +494,11 @@ async fn an_app_refusing_the_interception_certificate_shows_as_its_connect_with_
     let events = Collector::new();
     let (proxy, endpoint) = started(configuration(&events)).await;
 
-    // Without --insecure curl rejects the proxy's leaf, as an app pinning certificates does.
-    let url = format!("https://127.0.0.1:{}/pinned", origin.port);
-    let output = curl(&curl_arguments(&endpoint, &url, &[]), b"").await;
-    assert!(!output.status.success());
+    // An app pinning certificates trusts another authority. It answers with a TLS alert on every
+    // system; curl over Schannel closes without one.
+    let connector = TlsConnector::from(origin.trust());
+    let name = ServerName::try_from("127.0.0.1").unwrap();
+    assert!(connector.connect(name, tunnel(&endpoint, origin.port).await).await.is_err());
 
     let captured = events.wait_for_kinds(&[NetworkEventKind::Request, NetworkEventKind::Error]).await;
     let connect = first(&captured, NetworkEventKind::Request);

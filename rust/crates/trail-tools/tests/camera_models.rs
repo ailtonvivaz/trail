@@ -1,6 +1,6 @@
 //! Camera values: validation and wire forms.
 
-mod support;
+use crate::support;
 
 use support::text;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};

@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+# No examples in its documentation: nothing to run.
+doctest = false
+
 [target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
 trail-base.workspace = true
 trail-device.workspace = true

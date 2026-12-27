@@ -1,7 +1,6 @@
 //! `trail devices frame`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use support::parsed;
 

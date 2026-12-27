@@ -11,8 +11,8 @@ use trail_mcp::client::TrailMcpClient;
 use trail_mcp::tool_context::ToolContext;
 use trail_mcp::{ServerOptions, TrailMcpServer, TrailMcpToolSelection, catalog};
 
-use crate::daemon::{Outcome, model, tool};
-use crate::schema;
+use crate::tools::daemon::{Outcome, model, tool};
+use crate::tools::schema;
 
 /// What a client double was asked, in order.
 pub struct Log<T>(Mutex<Vec<T>>);

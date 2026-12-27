@@ -11,7 +11,7 @@ use trail_client_models::{
 };
 use trail_mcp::human_input::ADB_SERVER_RESTART_WARNING;
 
-use crate::daemon::{FakeDaemon, Handlers, Person, Server, metadata, model, tool};
+use crate::tools::daemon::{FakeDaemon, Handlers, Person, Server, metadata, model, tool};
 
 #[derive(Debug, Default)]
 struct Recorded {
@@ -200,7 +200,7 @@ fn daemon(recorder: &Recorder, devices: &'static [&'static str], asks: bool) -> 
         })),
         wait_for_synchronization: Some(Box::new({
             let recorder = r();
-            move |request: crate::daemon::WaitRequest| {
+            move |request: crate::tools::daemon::WaitRequest| {
                 let device = request.device_id;
                 recorder.read(|state| state.waited_on.push(device.clone()));
                 if device == "@started" && device_count > 1 {

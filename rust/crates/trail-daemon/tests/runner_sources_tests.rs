@@ -10,6 +10,11 @@ const RESOURCES: &str = "/Applications/Trail.app/Contents/Resources";
 const BUNDLED_ANDROID: &str = "/Applications/Trail.app/Contents/Resources/runners/android";
 const WORKTREE_ROOT: &str = "/work/Trail";
 
+/// `path` as this system writes an absolute path: Windows adds the drive.
+fn absolute(path: &str) -> PathBuf {
+    std::path::absolute(path).unwrap()
+}
+
 fn sources(name: &str, override_path: Option<&str>, exists: &dyn Fn(&Path) -> bool) -> PathBuf {
     TrailDaemonConfiguration::runner_sources(
         name,
@@ -23,13 +28,15 @@ fn sources(name: &str, override_path: Option<&str>, exists: &dyn Fn(&Path) -> bo
 
 #[test]
 fn the_environment_wins_over_everything() {
-    assert_eq!(sources("ios", Some("/somewhere/else"), &|_| true), PathBuf::from("/somewhere/else"));
+    assert_eq!(sources("ios", Some("/somewhere/else"), &|_| true), absolute("/somewhere/else"));
 }
 
 #[test]
 fn a_shipped_app_takes_the_sources_it_carries_not_the_authors_worktree() {
-    let resolved = sources("ios", None, &|path| path.starts_with("/Applications/Trail.app/"));
-    assert_eq!(resolved, PathBuf::from("/Applications/Trail.app/Contents/Resources/runners/ios"));
+    let resolved = sources("ios", None, &|path| {
+        path.starts_with(absolute("/Applications/Trail.app")) || path.starts_with("/Applications/Trail.app")
+    });
+    assert_eq!(resolved, absolute("/Applications/Trail.app/Contents/Resources/runners/ios"));
 }
 
 #[test]
@@ -51,12 +58,13 @@ fn a_debug_desktop_takes_the_worktrees_ios_runner_sources_over_its_build_copy() 
     let resolve = |override_path: Option<&str>, exists: &dyn Fn(&Path) -> bool| {
         TrailDaemonConfiguration::runner_sources("ios", override_path, true, resources, worktree, exists)
     };
-    assert_eq!(resolve(None, &|_| true), PathBuf::from("/work/trail/ios"));
+    assert_eq!(resolve(None, &|_| true), absolute("/work/trail/ios"));
     assert_eq!(
-        resolve(None, &|path| path.starts_with("/Applications/Trail.app/")),
-        PathBuf::from("/Applications/Trail.app/Contents/Resources/runners/ios")
+        resolve(None, &|path| path.starts_with(absolute("/Applications/Trail.app"))
+            || path.starts_with("/Applications/Trail.app")),
+        absolute("/Applications/Trail.app/Contents/Resources/runners/ios")
     );
-    assert_eq!(resolve(Some("/somewhere/else"), &|_| true), PathBuf::from("/somewhere/else"));
+    assert_eq!(resolve(Some("/somewhere/else"), &|_| true), absolute("/somewhere/else"));
 }
 
 #[test]
@@ -111,7 +119,7 @@ fn a_shipped_build_never_reads_the_path_baked_from_the_authors_machine() {
 fn the_artifacts_override_always_wins_shipped_or_not() {
     for development in [true, false] {
         let resolved = artifacts(BUNDLED_ANDROID, None, Some("/custom/artifacts"), development, &|_| true);
-        assert_eq!(resolved, PathBuf::from("/custom/artifacts"));
+        assert_eq!(resolved, absolute("/custom/artifacts"));
     }
 }
 
@@ -126,7 +134,7 @@ fn a_shipped_app_installs_the_microphone_driver_it_carries() {
     let resources = Some(Path::new(RESOURCES));
     assert_eq!(
         TrailDaemonConfiguration::microphone_driver_bundle(None, resources, &|_| true),
-        Some(PathBuf::from("/Applications/Trail.app/Contents/Library/Audio/TrailMicrophone.driver"))
+        Some(absolute("/Applications/Trail.app/Contents/Library/Audio/TrailMicrophone.driver"))
     );
     assert_eq!(TrailDaemonConfiguration::microphone_driver_bundle(None, resources, &|_| false), None);
     assert_eq!(
@@ -135,7 +143,7 @@ fn a_shipped_app_installs_the_microphone_driver_it_carries() {
     );
     assert_eq!(
         TrailDaemonConfiguration::microphone_driver_bundle(Some("/tmp/driver"), resources, &|_| false),
-        Some(PathBuf::from("/tmp/driver"))
+        Some(absolute("/tmp/driver"))
     );
 }
 

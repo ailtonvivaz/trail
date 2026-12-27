@@ -1,6 +1,6 @@
 //! Android physical device inventory.
 
-mod support;
+use crate::support;
 
 use support::{first, identity, moto, observe};
 use trail_device::{DeviceTransport, PhysicalDeviceDiagnostic};

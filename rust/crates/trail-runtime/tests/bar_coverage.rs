@@ -3,7 +3,7 @@
 //! a title bar group listed before the content it is drawn over, rows wrapped in nested groups,
 //! sections with no children, and a tab bar container after the content.
 
-mod support;
+use crate::support;
 
 use std::collections::HashSet;
 

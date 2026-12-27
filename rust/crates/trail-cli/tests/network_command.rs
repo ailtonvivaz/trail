@@ -1,7 +1,6 @@
 //! `trail network configure`, `clear` and `probe`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::Mutex;
 

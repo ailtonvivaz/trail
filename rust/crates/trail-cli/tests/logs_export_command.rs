@@ -1,11 +1,10 @@
 //! `trail logs export`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use async_trait::async_trait;
 use serde_json::json;
-use support::{Harness, run};
+use support::{Harness, host_path, run};
 use trail_cli::environment::DaemonEnvironment;
 use trail_client::TrailClientResult;
 use trail_client_models::{LogArchiveExport, ResponseMetadata, TrailProtocolVersion};
@@ -46,8 +45,9 @@ async fn the_device_lookback_and_destination_reach_the_export_wherever_the_devic
     ] {
         let fake = Fake { harness: Harness::new() };
         assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
-        assert_eq!(fake.harness.calls(), ["ios:phone Some(120) /tmp/trail-archives"]);
-        assert_eq!(fake.harness.output(), "/tmp/trail-archives/device-x.logarchive\n  3.0 MB in 41.0 s\n");
+        assert_eq!(fake.harness.calls(), [format!("ios:phone Some(120) {}", host_path("/tmp/trail-archives"))]);
+        let archive = format!("{}/device-x.logarchive", host_path("/tmp/trail-archives"));
+        assert_eq!(fake.harness.output(), format!("{archive}\n  3.0 MB in 41.0 s\n"));
     }
 }
 
@@ -55,10 +55,10 @@ async fn the_device_lookback_and_destination_reach_the_export_wherever_the_devic
 async fn without_a_lookback_the_whole_archive_is_asked_for_and_json_carries_the_result() {
     let fake = Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:env") };
     assert_eq!(run(&fake, &["logs", "export", "--archive", "/tmp/a", "--json"]).await, 0);
-    assert_eq!(fake.harness.calls(), ["ios:env None /tmp/a"]);
+    assert_eq!(fake.harness.calls(), [format!("ios:env None {}", host_path("/tmp/a"))]);
     let envelope = fake.harness.json();
     assert_eq!(envelope["command"], json!("logs.export"));
-    assert_eq!(envelope["data"]["path"], json!("/tmp/a/device-x.logarchive"));
+    assert_eq!(envelope["data"]["path"], json!(format!("{}/device-x.logarchive", host_path("/tmp/a"))));
     assert_eq!(envelope["data"]["bytes"], json!(3_145_728));
 }
 
@@ -74,5 +74,5 @@ async fn a_lookback_below_one_second_fails_before_any_call() {
 async fn a_relative_archive_is_resolved_against_the_current_directory() {
     let fake = Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:env") };
     assert_eq!(run(&fake, &["logs", "export", "--archive", "out"]).await, 0);
-    assert_eq!(fake.harness.calls(), ["ios:env None /Users/dev/work/out"]);
+    assert_eq!(fake.harness.calls(), [format!("ios:env None {}", host_path("/Users/dev/work/out"))]);
 }

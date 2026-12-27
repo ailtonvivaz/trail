@@ -10,7 +10,7 @@ use trail_client_models::{
     DeviceStartReceipt, DeviceStopReceipt, SessionList, SessionProbeResult,
 };
 
-use crate::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model, tool};
+use crate::tools::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model, tool};
 
 const NAMES: [&str; 6] =
     ["list_devices", "start_device", "stop_device", "get_device_model", "list_sessions", "probe_session"];
@@ -310,7 +310,7 @@ async fn every_device_output_conforms_to_its_closed_schema() {
         ("get_device_model", json!({ "operation": "model", "deviceId": "ios:one" })),
     ] {
         let input = tool(name).input_schema;
-        assert_eq!(crate::schema::violations(&arguments, &input), Vec::<String>::new(), "{name}");
+        assert_eq!(crate::tools::schema::violations(&arguments, &input), Vec::<String>::new(), "{name}");
         // `Server::call` checks a successful answer against the tool's output schema.
         server.call(name, arguments).await.output();
     }

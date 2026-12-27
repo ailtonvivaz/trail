@@ -1,7 +1,6 @@
 //! `trail devices start`, `stop`, `restart` and `model`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::path::PathBuf;
 use std::sync::Mutex;

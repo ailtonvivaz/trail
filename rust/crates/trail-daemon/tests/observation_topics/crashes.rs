@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::support::Daemon;
+use crate::observation_topics::support::Daemon;
 
 #[tokio::test(start_paused = true)]
 async fn without_crash_capture_the_topic_opens_and_stays_silent() {

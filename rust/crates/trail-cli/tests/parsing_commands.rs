@@ -1,7 +1,6 @@
 //! What command lines parse to, and the descriptions that need no environment.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use support::parsed;
 use trail_cli::input_brief_description;

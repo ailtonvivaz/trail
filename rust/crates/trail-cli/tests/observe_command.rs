@@ -1,7 +1,6 @@
 //! `trail observe <topic>` and `trail devices --follow`: one line or NDJSON object per message.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::Arc;
 

@@ -1,7 +1,6 @@
 //! `trail scenario`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

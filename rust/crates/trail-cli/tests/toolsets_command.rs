@@ -1,7 +1,6 @@
 //! `trail integrations toolsets`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;

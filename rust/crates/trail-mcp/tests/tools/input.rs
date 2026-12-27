@@ -5,8 +5,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use trail_client_models::*;
 
-use crate::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model, tool};
-use crate::fixtures;
+use crate::tools::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model, tool};
+use crate::tools::fixtures;
 
 const DEVICE: &str = "ios-simulator:11111111-2222-3333-4444-555555555555";
 const ENVIRONMENT_DEVICE: &str = "ios-simulator:environment";

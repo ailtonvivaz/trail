@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 use trail_client_models::*;
 
-use crate::daemon::{metadata, model};
-use crate::fixtures;
+use crate::tools::daemon::{metadata, model};
+use crate::tools::fixtures;
 
 fn element(index: i64, role: &str, extra: Value) -> Value {
     let mut element = json!({

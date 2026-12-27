@@ -12,8 +12,8 @@ use trail_mcp::client::{Observations, TrailMcpClient};
 use trail_mcp::skill::CLI_COMMANDS;
 use trail_mcp::toolsets::toolset_containing;
 
-use crate::daemon::{model, tool};
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::{model, tool};
+use crate::tools::more_support::{Log, Session};
 
 const APPLICATION: &str = "com.example.app";
 const TOOLS: [&str; 5] = [

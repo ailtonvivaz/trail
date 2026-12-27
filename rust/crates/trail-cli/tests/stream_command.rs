@@ -1,7 +1,6 @@
 //! `trail stream`: the observed events as text or NDJSON, how a stream ends and how it is closed.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

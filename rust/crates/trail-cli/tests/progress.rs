@@ -1,7 +1,6 @@
 //! The spinner a person at a terminal sees while a command waits.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::time::Duration;
 

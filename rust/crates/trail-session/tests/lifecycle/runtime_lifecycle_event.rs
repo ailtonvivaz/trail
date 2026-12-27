@@ -10,7 +10,7 @@ use trail_stream::{
     RuntimeLifecycleTransition, RuntimeSessionLifecyclePhase as Phase,
 };
 
-use crate::helpers::{named_device, suffixed_owner};
+use crate::lifecycle::helpers::{named_device, suffixed_owner};
 
 fn session(from: Phase, to: Phase) -> RuntimeLifecycleTransition {
     RuntimeLifecycleTransition::Session { from, to }

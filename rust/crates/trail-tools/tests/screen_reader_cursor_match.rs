@@ -1,6 +1,6 @@
 //! Matching the reader's cursor to the tree by geometry.
 
-mod support;
+use crate::support;
 
 use support::*;
 use trail_base::TrailErrorCode;

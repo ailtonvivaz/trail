@@ -1,6 +1,6 @@
 //! The canonical tree contract.
 
-mod support;
+use crate::support;
 
 use std::collections::HashSet;
 

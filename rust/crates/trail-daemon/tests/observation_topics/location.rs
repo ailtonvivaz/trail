@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::support::Daemon;
+use crate::observation_topics::support::Daemon;
 
 #[tokio::test(start_paused = true)]
 async fn a_device_that_never_took_a_trip_reads_idle_with_an_empty_road() {

@@ -1,6 +1,6 @@
 //! What the client sends for each camera operation and how it reads the answer.
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{FakeDaemon, Raw, metadata};

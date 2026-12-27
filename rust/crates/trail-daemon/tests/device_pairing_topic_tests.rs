@@ -1,6 +1,6 @@
 //! The `devicePairings` topic as the daemon offers it.
 
-mod support;
+use crate::support;
 
 #[tokio::test]
 async fn device_pairings_is_a_global_state_topic() {

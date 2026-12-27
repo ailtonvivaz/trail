@@ -334,7 +334,7 @@ async fn an_install_forwards_the_standardized_path() {
     let (client, _) = daemon.client();
     client.install_application(DEVICE, Path::new("/Users/dev/build/../Example.apk")).await.unwrap();
     let sent = &daemon.bodies("/v0/application-operations")[0];
-    assert_eq!(sent["bundlePath"], json!("/Users/dev/Example.apk"));
+    assert_eq!(sent["bundlePath"], json!(std::path::absolute("/Users/dev/Example.apk").unwrap()));
     assert_eq!(sent["operation"], json!("install"));
     assert_eq!(sent["clientInstanceId"], json!("cli-test"));
 }

@@ -1,7 +1,6 @@
 //! `--confirm`, on every command that needs it.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use async_trait::async_trait;
 use support::{Harness, parsed, run};

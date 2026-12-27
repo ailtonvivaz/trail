@@ -10,8 +10,8 @@ use trail_client_models::LogBackfillResult;
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::schema::DIALECT;
 
-use crate::daemon::{metadata, model, tool};
-use crate::more_support::{Log, Session, property_names, set};
+use crate::tools::daemon::{metadata, model, tool};
+use crate::tools::more_support::{Log, Session, property_names, set};
 
 const TOOL: &str = "get_logs";
 

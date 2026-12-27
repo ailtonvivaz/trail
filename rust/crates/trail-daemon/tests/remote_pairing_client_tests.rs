@@ -1,6 +1,5 @@
 //! A device pairing with the daemon over the remote listener, as it does it: its own key, the
 //! authority pinned from the pairing link, the requests on TLS.
-
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
@@ -10,7 +9,7 @@ use trail_remote::{
     TrailPairingLinkFormat, TrailRemotePairingSAS,
 };
 
-mod remote_support;
+use crate::remote_support;
 
 use remote_support::{Device, Fixture};
 

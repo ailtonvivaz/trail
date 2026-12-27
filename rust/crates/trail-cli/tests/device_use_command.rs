@@ -1,7 +1,6 @@
 //! `trail devices use`, `release`, `take-over`, `wifi-on-plug` and the USE column.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::Mutex;
 

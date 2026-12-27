@@ -215,7 +215,7 @@ mod tests {
             ("TRAIL_DAEMON_MANAGED".to_owned(), "1".to_owned()),
         ]);
         let configuration = TrailDaemonConfiguration::resolve(&[], &environment, Path::new("/Users/dev")).unwrap();
-        assert_eq!(configuration.data_directory, PathBuf::from("/tmp/trail-home"));
+        assert_eq!(configuration.data_directory, std::path::absolute("/tmp/trail-home").unwrap());
         assert!(configuration.managed_launch);
         assert_eq!(configuration.bind_host, "127.0.0.1");
         assert_eq!(configuration.bind_port, 0);

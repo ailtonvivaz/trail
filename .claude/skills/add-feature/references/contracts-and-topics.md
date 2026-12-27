@@ -29,4 +29,4 @@ the UI as a topic on `/v0/observations`: a snapshot on subscribe, then every cha
 3. Add the client side in `rust/crates/trail-client/src/observations/topics.rs` and in
    `Sources/Client/TrailClient/Observations/TrailObservationTopic.swift`; the app subscribes
    through `TrailClient.observe(_:)`.
-4. `(cd rust && cargo test -p trail-daemon --test observation_topics)` fails when the contract and the registry differ.
+4. `(cd rust && cargo test -p trail-daemon --test suite observation_topics)` fails when the contract and the registry differ.

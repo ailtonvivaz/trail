@@ -15,7 +15,7 @@ use trail_session::{
     DeviceRecovery, RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter,
 };
 
-use crate::support::owner;
+use crate::devices::support::owner;
 
 #[derive(Debug, Clone, Copy)]
 struct Counts {

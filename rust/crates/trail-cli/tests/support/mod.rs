@@ -216,3 +216,8 @@ macro_rules! unused_families {
         $(impl trail_cli::environment::$family for $fake {})+
     };
 }
+
+/// `path` with this system's separators, as a command hands it on.
+pub fn host_path(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
+}

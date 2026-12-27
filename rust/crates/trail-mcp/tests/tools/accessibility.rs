@@ -11,9 +11,9 @@ use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::schema::{self, DIALECT};
 
-use crate::daemon::{model, tool};
-use crate::fixtures::full_geometry;
-use crate::more_support::{Log, Session, branches, property_names, response_metadata, set};
+use crate::tools::daemon::{model, tool};
+use crate::tools::fixtures::full_geometry;
+use crate::tools::more_support::{Log, Session, branches, property_names, response_metadata, set};
 
 const DEVICE: &str = "ios-simulator:accessibility-device";
 const ENVIRONMENT_DEVICE: &str = "ios-simulator:accessibility-environment";

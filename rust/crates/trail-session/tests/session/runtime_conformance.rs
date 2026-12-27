@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use trail_session::testing::{FakeSessionAdapter, RuntimeConformanceHarness};
 
-use crate::support::{device_id, runtime_with, started_device};
+use crate::session::support::{device_id, runtime_with, started_device};
 
 #[tokio::test]
 async fn the_fake_passes_the_adapter_neutral_shared_lifecycle() {

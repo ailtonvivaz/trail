@@ -1,7 +1,6 @@
 //! `trail scroll` and `--scroll-into-view`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::Mutex;
 

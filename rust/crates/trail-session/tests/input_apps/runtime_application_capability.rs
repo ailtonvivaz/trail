@@ -14,7 +14,7 @@ use trail_runtime::{
 };
 use trail_session::{RuntimePolicy, SessionAdapter};
 
-use crate::support::{owner, runtime_with, started_device};
+use crate::input_apps::support::{owner, runtime_with, started_device};
 
 struct InstallApplicationAdapter {
     device: DeviceDescriptor,

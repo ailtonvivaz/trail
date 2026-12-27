@@ -11,7 +11,7 @@ use trail_runtime::{SessionClientKind, SessionOwnerRequest, SessionReadiness};
 use trail_session::RuntimeCoordinator;
 use trail_session::testing::{FakeSessionAdapter, FakeSessionStage, FakeStageBarrier, FakeStageFault};
 
-use crate::support::{owner, runtime_with};
+use crate::devices::support::{owner, runtime_with};
 
 fn started_device(native: &str) -> DeviceDescriptor {
     let id = DeviceId::new(DeviceNamespace::IosSimulator, native).unwrap();

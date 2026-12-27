@@ -7,13 +7,13 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
 use trail_ios_microphone::{
-    IosSimulatorMicrophoneDependencies, IosSimulatorMicrophoneProvider, MicrophoneActivityHandler,
-    MicrophonePlayback, MicrophoneRoute,
+    IosSimulatorMicrophoneDependencies, IosSimulatorMicrophoneProvider, MicrophoneActivityHandler, MicrophonePlayback,
+    MicrophoneRoute,
 };
 use trail_ios_stream::INPUT_NOT_OFFERED;
 use trail_tools::{
-    HostMicrophone, HostMicrophoneRecording, MicrophoneEventSink, MicrophoneProvider,
-    MicrophoneProviderEvent as Event, MicrophoneSelection, PcmSink,
+    HostMicrophone, HostMicrophoneRecording, MicrophoneEventSink, MicrophoneProvider, MicrophoneProviderEvent as Event,
+    MicrophoneSelection, PcmSink,
 };
 
 const APP: &str = "com.example.app";
@@ -241,9 +241,7 @@ impl Fixture {
     }
 
     async fn apply(&self, selection: MicrophoneSelection) -> TrailResult<()> {
-        self.provider
-            .apply(&selection, &self.device_id, APP, &CancellationToken::new(), self.sink.clone())
-            .await
+        self.provider.apply(&selection, &self.device_id, APP, &CancellationToken::new(), self.sink.clone()).await
     }
 
     /// Silence plays nothing, so the route and the app monitor are all a choice changes.
@@ -417,9 +415,8 @@ async fn each_recording_plays_the_prepared_audio_from_the_start_and_reports_its_
 #[tokio::test]
 async fn a_trail_microphone_the_simulator_does_not_offer_asks_for_a_reinstall_and_plays_nothing() {
     let fixture = Fixture::new();
-    fixture.rig.state().select_error = Some(
-        TrailError::new(TrailErrorCode::CapabilityUnavailable, "not offered").detail("reason", INPUT_NOT_OFFERED),
-    );
+    fixture.rig.state().select_error =
+        Some(TrailError::new(TrailErrorCode::CapabilityUnavailable, "not offered").detail("reason", INPUT_NOT_OFFERED));
 
     let error = fixture.apply(speech()).await.unwrap_err();
 
@@ -472,8 +469,7 @@ async fn the_macs_microphone_plays_through_trail_microphone_asked_for_only_on_it
     assert_eq!(fixture.provider.supported_sources(&fixture.device_id), ["host", "file", "speech", "silence"]);
     assert_eq!(fixture.rig.log(), Vec::<String>::new(), "Reading the sources never asks for the microphone.");
 
-    let selection =
-        MicrophoneSelection { input: Some("usb-mic".into()), ..MicrophoneSelection::of("host", Some(APP)) };
+    let selection = MicrophoneSelection { input: Some("usb-mic".into()), ..MicrophoneSelection::of("host", Some(APP)) };
     fixture.apply(selection).await.unwrap();
     fixture.rig.activity(true);
     fixture.rig.activity(false);

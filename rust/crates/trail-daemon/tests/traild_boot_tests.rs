@@ -1,6 +1,5 @@
 //! `traild` from start to stop in process, on a data folder of its own: it publishes its registry
 //! and token once listening, answers with them, and removes both when it stops.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,7 +12,7 @@ use trail_daemon::boot::{DaemonComposer, TrailDaemonBootstrap, TrailDaemonRunFai
 use trail_daemon::infrastructure::{DaemonRegistry, DaemonRegistryStore, DaemonStatePaths, DaemonTokenStore};
 use trail_host::{DaemonInfrastructureError, DirectoryWatch, SystemDaemonProcessIdentityReader, current_process_id};
 
-mod support;
+use crate::support;
 
 /// The daemon with no platform, so nothing here reaches a device or a platform tool.
 fn bare_composer() -> DaemonComposer {

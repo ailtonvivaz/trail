@@ -1,7 +1,6 @@
 //! `trail microphone` and `trail observe microphone`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::Mutex;
 

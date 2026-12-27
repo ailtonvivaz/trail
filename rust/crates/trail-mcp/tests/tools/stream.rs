@@ -9,8 +9,8 @@ use trail_client::{ScreenStreamOpened, TrailClientError, TrailClientErrorCode, T
 use trail_mcp::client::{ScreenStreamHandle, TrailMcpClient};
 use trail_mcp::schema::DIALECT;
 
-use crate::daemon::tool;
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::tool;
+use crate::tools::more_support::{Log, Session};
 
 const SAMPLE_DEVICE: &str = "ios:sample";
 

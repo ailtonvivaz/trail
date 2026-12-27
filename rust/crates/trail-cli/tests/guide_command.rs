@@ -1,8 +1,7 @@
 //! The guides shipped with the skill against the command line that serves them, and the identity of
 //! the MCP server.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::Mutex;
 

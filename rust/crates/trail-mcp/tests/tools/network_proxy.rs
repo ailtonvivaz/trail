@@ -9,8 +9,8 @@ use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::schema::DIALECT;
 
-use crate::daemon::{metadata, model, tool};
-use crate::more_support::{Log, Session, branches};
+use crate::tools::daemon::{metadata, model, tool};
+use crate::tools::more_support::{Log, Session, branches};
 
 const DEVICE: &str = "ios-simulator:11111111-2222-3333-4444-555555555555";
 const ENVIRONMENT_DEVICE: &str = "ios-simulator:environment";

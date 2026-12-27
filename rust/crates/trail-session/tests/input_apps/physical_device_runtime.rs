@@ -20,7 +20,7 @@ use trail_session::{
     RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter, SessionHandle,
 };
 
-use crate::support::{owner, started_device};
+use crate::input_apps::support::{owner, started_device};
 
 fn device(state: DeviceObservedState, diagnostic: Option<SafeDiagnostic>) -> DeviceDescriptor {
     let id = DeviceId::new(DeviceNamespace::IosDevice, "00008150-0001").unwrap();

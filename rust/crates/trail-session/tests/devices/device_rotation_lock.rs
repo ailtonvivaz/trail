@@ -17,7 +17,7 @@ use trail_runtime::{
 };
 use trail_session::{DeviceSessionAccess, RuntimeCoordinator, RuntimePolicy, SessionAdapter};
 
-use crate::support::{owner, runtime_with};
+use crate::devices::support::{owner, runtime_with};
 
 fn device() -> DeviceDescriptor {
     let id = DeviceId::new(DeviceNamespace::AndroidDevice, "rotation-lock").unwrap();

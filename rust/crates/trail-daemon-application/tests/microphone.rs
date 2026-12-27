@@ -479,7 +479,7 @@ async fn a_saved_source_survives_reopening_and_stays_scoped_to_its_app() {
     assert_eq!(reopened.microphone_presets(APP).unwrap(), saved);
     assert!(reopened.microphone_presets("com.example.other").unwrap().presets.is_empty());
     let mut sound = MicrophoneSelection::of("file", Some(APP));
-    sound.path = Some("/tmp/example.wav".to_owned());
+    sound.path = Some(std::path::absolute("/tmp/example.wav").unwrap().to_string_lossy().into_owned());
     sound.r#loop = Some(true);
     let updated = reopened.save_microphone_preset(&id, "Sound", sound.clone(), true).unwrap();
     assert_eq!(updated.presets.len(), 1);

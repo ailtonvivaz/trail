@@ -18,7 +18,7 @@ use trail_runtime::{
 };
 use trail_session::{RuntimePolicy, SessionAdapter};
 
-use crate::support::{owner, runtime_with};
+use crate::devices::support::{owner, runtime_with};
 
 fn device() -> DeviceDescriptor {
     let id = DeviceId::new(DeviceNamespace::AndroidEmulator, "lock-state").unwrap();

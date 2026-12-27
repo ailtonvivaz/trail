@@ -8,7 +8,7 @@ use trail_client::TrailClientResult;
 use trail_client_models::{SoundOutput, SoundOutputChange, SoundOutputState};
 use trail_mcp::client::TrailMcpClient;
 
-use crate::more_support::{Log, Session};
+use crate::tools::more_support::{Log, Session};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Invocation {

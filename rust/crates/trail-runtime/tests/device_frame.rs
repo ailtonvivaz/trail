@@ -1,6 +1,6 @@
 //! The physical shell contract.
 
-mod support;
+use crate::support;
 
 use support::*;
 use trail_runtime::*;

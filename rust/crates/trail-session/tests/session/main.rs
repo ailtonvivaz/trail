@@ -1,7 +1,6 @@
 //! Session lifecycle through the fake adapter: creation, leases, invalidation and the power watch.
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 mod runtime_conformance;
 mod session_engine;

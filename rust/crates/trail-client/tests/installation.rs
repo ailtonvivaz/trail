@@ -59,7 +59,7 @@ fn product_roots_retain_their_layout() {
 fn the_override_always_wins() {
     for development in [false, true] {
         let resolved = data_home(&[("TRAIL_HOME", "/opt/trail-x")], "/a/traild", development);
-        assert_eq!(resolved, Path::new("/opt/trail-x"));
+        assert_eq!(resolved, std::path::absolute("/opt/trail-x").unwrap());
     }
 }
 
@@ -201,7 +201,8 @@ fn the_app_layout_finds_the_framework_and_its_resources_in_contents() {
 fn the_cli_only_layout_keeps_resources_in_bin_and_the_library_in_lib() {
     let (_folder, executable, library) = installation(&Layout::Bin);
     assert_eq!(build_identity_of(&executable), Some(joined(&executable, &library)));
-    assert_eq!(resources_directory(&executable).as_deref(), executable.parent());
+    let resources = resources_directory(&executable).unwrap();
+    assert_eq!(std::fs::canonicalize(resources).unwrap(), std::fs::canonicalize(executable.parent().unwrap()).unwrap());
 }
 
 #[test]

@@ -14,7 +14,7 @@ use trail_runtime::{
 };
 use trail_session::testing::{FakeFoldFixture, FakeOutputFixture};
 
-use crate::support::{Daemon, owner};
+use crate::observation_topics::support::{Daemon, owner};
 
 const HOUR: Duration = Duration::from_secs(3_600);
 const APPLICATION: (&str, &str) = ("applicationId", "com.example.app");

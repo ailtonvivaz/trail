@@ -1,6 +1,6 @@
 //! Nearby pairing: the commit-then-reveal protocol, its budgets, the pause and the approver.
 
-mod support;
+use crate::support;
 
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;

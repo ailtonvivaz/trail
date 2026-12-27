@@ -17,8 +17,8 @@ use trail_runtime::{
 use trail_session::testing::FakeStageBarrier;
 use trail_session::{DeviceSessionAccess, RuntimeCoordinator, RuntimePolicy, SessionAdapter};
 
-use crate::common::capture_trail_error;
-use crate::support::{owner, runtime_with, started_device};
+use crate::input_apps::common::capture_trail_error;
+use crate::input_apps::support::{owner, runtime_with, started_device};
 
 const PRIMARY: &str = "com.example.primary";
 const SECONDARY: &str = "com.example.secondary";

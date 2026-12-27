@@ -10,8 +10,8 @@ use trail_client::TrailClientResult;
 use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::{Outcome, metadata, model};
-use crate::more_support::Session;
+use crate::tools::daemon::{Outcome, metadata, model};
+use crate::tools::more_support::Session;
 
 struct Client {
     png: Vec<u8>,

@@ -8,9 +8,9 @@ use trail_client::TrailClientResult;
 use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::{metadata, model, tool};
-use crate::more_support::{Log, Session, route};
-use crate::schema;
+use crate::tools::daemon::{metadata, model, tool};
+use crate::tools::more_support::{Log, Session, route};
+use crate::tools::schema;
 
 const APPLICATION: &str = "com.example.app";
 const TOOLS: [&str; 3] = ["list_deep_links", "save_deep_link", "delete_deep_link"];

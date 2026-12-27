@@ -1,7 +1,6 @@
 //! The layouts here are POSIX ones: executable bits and links.
 #![cfg(unix)]
-
-mod support;
+use crate::support;
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};

@@ -1,7 +1,6 @@
 //! `trail location set`, `clear` and `trip`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::Mutex;
 

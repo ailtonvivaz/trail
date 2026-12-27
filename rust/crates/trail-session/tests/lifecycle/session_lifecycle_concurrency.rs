@@ -11,7 +11,7 @@ use trail_session::testing::{
 };
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionHandle};
 
-use crate::helpers::{named_device, suffixed_owner};
+use crate::lifecycle::helpers::{named_device, suffixed_owner};
 
 #[tokio::test]
 async fn every_setup_failure_rolls_back_in_reverse_and_permits_a_clean_retry() {

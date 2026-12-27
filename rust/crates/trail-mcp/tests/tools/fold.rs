@@ -9,8 +9,8 @@ use trail_client::TrailClientResult;
 use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::tool;
-use crate::more_support::{Log, Session, branches, response_metadata};
+use crate::tools::daemon::tool;
+use crate::tools::more_support::{Log, Session, branches, response_metadata};
 
 const DEVICE: &str = "ios-simulator:duo-device";
 const TOOLS: [&str; 2] = ["get_fold", "set_fold"];

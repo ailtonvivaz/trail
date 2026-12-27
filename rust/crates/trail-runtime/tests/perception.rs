@@ -1,6 +1,6 @@
 //! Building canonical snapshots: identity, validation, readiness, flags and activation points.
 
-mod support;
+use crate::support;
 
 use support::*;
 use trail_base::TrailErrorCode;

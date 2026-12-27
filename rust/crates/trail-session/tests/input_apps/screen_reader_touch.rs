@@ -20,8 +20,8 @@ use trail_runtime::{
 use trail_session::testing::{FakeInputFixture, FakeOutputFixture, FakeScreenVideoDevice, FakeSessionAdapter};
 use trail_session::{DeviceSessionAccess, RuntimeCoordinator};
 
-use crate::common::{screenshot, short_sleep_runtime, small_geometry};
-use crate::support::{owner, started_device};
+use crate::input_apps::common::{screenshot, short_sleep_runtime, small_geometry};
+use crate::input_apps::support::{owner, started_device};
 
 const APPLICATION: &str = "com.example.app";
 const ACTION_ID: &str = "8f0c2f9e-6f4a-4a7e-9d1b-3c2a5e7b9a10";

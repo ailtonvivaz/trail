@@ -4,8 +4,8 @@ use trail_base::{DeviceNamespace, SharedClock, TrailError, TrailErrorCode};
 use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter, FakeSessionStage};
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration};
 
-use crate::helpers::named_device;
-use crate::support::owner;
+use crate::lifecycle::helpers::named_device;
+use crate::lifecycle::support::owner;
 
 #[tokio::test]
 async fn one_thousand_create_acquire_release_and_invalidate_cycles_leave_no_owned_resources() {

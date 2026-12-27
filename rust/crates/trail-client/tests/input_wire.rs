@@ -1,6 +1,6 @@
 //! Input, scroll and waits as they cross the wire, and what the client makes of the answers.
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::input::*;

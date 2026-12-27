@@ -9,9 +9,9 @@ use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::state_resources;
 
-use crate::daemon::{Outcome, metadata, model};
-use crate::fixtures::full_geometry;
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::{Outcome, metadata, model};
+use crate::tools::fixtures::full_geometry;
+use crate::tools::more_support::{Log, Session};
 
 const DEVICE: &str = "ios-simulator:11111111-2222-3333-4444-555555555555";
 const IMAGE_ID: &str = "01JBX3K9Q8M2T7V5C4N6R1H0ZD";

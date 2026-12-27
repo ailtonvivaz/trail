@@ -16,8 +16,8 @@ use trail_session::testing::{
     RuntimeConformanceHarness,
 };
 
-use crate::common::{capture_trail_error, screenshot, small_geometry};
-use crate::support::{owner, runtime_with, started_device};
+use crate::input_apps::common::{capture_trail_error, screenshot, small_geometry};
+use crate::input_apps::support::{owner, runtime_with, started_device};
 
 struct Fixture {
     device: DeviceDescriptor,

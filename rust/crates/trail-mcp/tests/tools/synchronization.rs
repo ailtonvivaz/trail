@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_client_models::*;
 
-use crate::daemon::{FakeDaemon, Handlers, HangingCall, Invocation, Server, WaitRequest, metadata, model, tool};
-use crate::fixtures;
+use crate::tools::daemon::{FakeDaemon, Handlers, HangingCall, Invocation, Server, WaitRequest, metadata, model, tool};
+use crate::tools::fixtures;
 
 const DEVICE: &str = "ios:simulator-1";
 const APPLICATION: &str = "com.example.Sample";

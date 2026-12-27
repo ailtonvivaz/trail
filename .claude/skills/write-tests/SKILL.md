@@ -9,11 +9,12 @@ license: MIT (adapted from marekkirejczyk/skills refactor-tests; see LICENSE.txt
 The daemon, the CLI and the MCP server are tested in Rust; the apps and their packages in Swift. The levels and rules
 below hold for both; the examples are in Swift.
 
-**Rust.** Tests live in the crate: `src/**/tests*.rs` for what is private, `tests/*.rs` for its public surface. Name a
+**Rust.** Tests live in the crate: `src/**/tests*.rs` for what is private, `tests/*.rs` for its public surface,
+listed in `tests/suite.rs` (one program per crate). Name a
 test as the sentence it proves (`a_locked_phone_answers_device_locked`). Shared fakes are behind the `testing` features:
 `trail_base::testing` (`FakeRuntimeClock`, `FakeIdGenerator`) and `trail_session::testing` (`FakeSessionAdapter`,
 `FakeStageBarrier`, `RuntimeConformanceHarness`). Compare whole values with `assert_eq!`; a live test carries `#[ignore]`
-with the reason. Run it filtered: `(cd rust && cargo test -p <crate> [--test <file>] [name])`.
+with the reason. Run it filtered: `(cd rust && cargo test -p <crate> [--test suite] [<file>::<name>])`.
 
 **Swift.** Tests use Swift Testing (`@Suite`, `@Test`, `#expect`, `#require`). Package tests live in
 `Tests/<Area>/<Module>Tests`; shared fakes and harnesses in `Tests/Support`; the Desktop app's hosted tests in

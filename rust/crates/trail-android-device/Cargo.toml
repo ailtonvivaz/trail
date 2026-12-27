@@ -5,6 +5,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# One program for every file of tests/: see tests/suite.rs.
+autotests = false
+
+[lib]
+# No examples in its documentation: nothing to run.
+doctest = false
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
 
 [dependencies]
 async-trait.workspace = true

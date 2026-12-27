@@ -6,8 +6,8 @@ use base64::Engine;
 use serde_json::{Value, json};
 use trail_client_models::*;
 
-use crate::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model, tool};
-use crate::fixtures;
+use crate::tools::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model, tool};
+use crate::tools::fixtures;
 
 const APPLICATION: &str = "dev.trail.app";
 const NAMES: [&str; 3] = ["get_screen", "take_screenshot", "snapshot"];

@@ -17,7 +17,7 @@ use trail_runtime::{
 use trail_session::testing::FakeRuntimeClock;
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter};
 
-use crate::helpers::{named_device, suffixed_owner};
+use crate::lifecycle::helpers::{named_device, suffixed_owner};
 
 #[tokio::test]
 async fn a_sessions_change_is_undone_when_the_session_ends() {

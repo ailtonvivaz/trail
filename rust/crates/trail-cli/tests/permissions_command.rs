@@ -1,7 +1,6 @@
 //! `trail permissions`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;

@@ -7,7 +7,7 @@ use trail_mcp::catalog;
 use trail_mcp::result::ToolFailure;
 use trail_mcp::tool_context::ToolContext;
 
-use crate::daemon::{FakeDaemon, Handlers};
+use crate::tools::daemon::{FakeDaemon, Handlers};
 
 /// The dotted paths of every property a schema declares.
 fn property_paths(schema: &Value, prefix: &str, paths: &mut BTreeSet<String>) {

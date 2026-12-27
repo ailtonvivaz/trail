@@ -1,7 +1,7 @@
 //! Starting, stopping, restarting and using a device, restarting the adb server and reading the
 //! application context.
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{FakeDaemon, Raw, failure, metadata};

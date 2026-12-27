@@ -9,8 +9,8 @@ use trail_client::installation::{TrailCommandLinkAction, TrailCommandLinkReport}
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::{confirmation, human_input};
 
-use crate::daemon::{model, tool};
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::{model, tool};
+use crate::tools::more_support::{Log, Session};
 
 #[derive(Default)]
 struct Client {

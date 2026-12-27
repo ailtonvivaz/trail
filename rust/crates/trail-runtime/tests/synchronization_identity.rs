@@ -1,6 +1,6 @@
 //! Identity across captures, and resolving targets and queries against a snapshot.
 
-mod support;
+use crate::support;
 
 use support::*;
 use trail_base::TrailErrorCode;

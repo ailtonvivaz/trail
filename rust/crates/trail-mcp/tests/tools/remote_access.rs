@@ -8,8 +8,8 @@ use trail_client::{TrailClientResult, TrailRemoteAccessAction};
 use trail_client_models::TrailRemoteAccessStatus;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::model;
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::model;
+use crate::tools::more_support::{Log, Session};
 
 const TOOLS: [&str; 3] = ["get_remote_access", "disable_remote_access", "remove_remote_client"];
 

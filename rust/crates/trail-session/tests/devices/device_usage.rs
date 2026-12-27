@@ -21,9 +21,9 @@ use trail_session::{
     RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter, SessionHandle,
 };
 
-use crate::ownership_registry::RecordingOwnershipRegistry;
-use crate::support::owner;
-use crate::waiting::{eventually, settle};
+use crate::devices::ownership_registry::RecordingOwnershipRegistry;
+use crate::devices::support::owner;
+use crate::devices::waiting::{eventually, settle};
 
 const SECOND: u64 = 1_000_000_000;
 

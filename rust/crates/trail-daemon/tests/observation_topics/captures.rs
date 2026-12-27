@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::support::Daemon;
+use crate::observation_topics::support::Daemon;
 
 #[tokio::test(start_paused = true)]
 async fn an_empty_gallery_is_read_on_subscribe_and_stays_quiet() {

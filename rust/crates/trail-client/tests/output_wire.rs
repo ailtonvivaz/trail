@@ -1,6 +1,6 @@
 //! Screenshots, Perception snapshots and Capture exports as they cross the wire.
 
-mod support;
+use crate::support;
 
 use std::time::Duration;
 

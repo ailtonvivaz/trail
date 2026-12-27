@@ -1,8 +1,7 @@
 //! Input and applications through the Runtime: ordering, receipts, selection, the application
 //! context and what a physical device changes about a Session.
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 mod application_capability;
 mod application_context_teardown;

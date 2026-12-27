@@ -1,7 +1,6 @@
 //! `trail devices wifi`, `connect` and `disconnect`, and the `devicePairings` topic.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};

@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use trail_client_models::*;
 use trail_mcp::observation_memory::ObservationMemory;
 
-use crate::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model};
-use crate::fixtures;
+use crate::tools::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model};
+use crate::tools::fixtures;
 
 const DEVICE: &str = "ios-simulator:11111111-2222-3333-4444-555555555555";
 const APPLICATION: &str = "com.example.Sample";

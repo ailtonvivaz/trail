@@ -11,8 +11,8 @@ use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::schema::DIALECT;
 
-use crate::daemon::{model, tool};
-use crate::more_support::{Log, Session, branches, property_names, response_metadata, set};
+use crate::tools::daemon::{model, tool};
+use crate::tools::more_support::{Log, Session, branches, property_names, response_metadata, set};
 
 const DEVICE: &str = "ios-simulator:11111111-2222-3333-4444-555555555555";
 const APPLICATION: &str = "com.example.CameraFixture";

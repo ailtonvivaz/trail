@@ -1,7 +1,6 @@
 //! `trail screen`, `trail snapshot`, `trail capture` and the daemon notice every result carries.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::path::{Path, PathBuf};
 

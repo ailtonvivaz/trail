@@ -8,8 +8,8 @@ use trail_client::TrailClientResult;
 use trail_client_models::{DeviceRotationLockResult, DeviceRotationLockState};
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::tool;
-use crate::more_support::{Log, Session, response_metadata};
+use crate::tools::daemon::tool;
+use crate::tools::more_support::{Log, Session, response_metadata};
 
 const DEVICE: &str = "android-device:pixel";
 const TOOLS: [&str; 2] = ["get_rotation_lock", "set_rotation_lock"];

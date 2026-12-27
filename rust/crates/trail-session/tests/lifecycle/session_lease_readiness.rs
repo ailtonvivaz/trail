@@ -13,8 +13,8 @@ use trail_runtime::{
 };
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter};
 
-use crate::helpers::{named_device, suffixed_owner};
-use crate::recording_ownership_registry::RecordingOwnershipRegistry;
+use crate::lifecycle::helpers::{named_device, suffixed_owner};
+use crate::lifecycle::recording_ownership_registry::RecordingOwnershipRegistry;
 
 #[tokio::test]
 async fn publication_and_reacquire_use_the_lease_fence_never_the_functional_ping() {

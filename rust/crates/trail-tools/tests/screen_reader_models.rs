@@ -1,6 +1,6 @@
 //! The command family, operation identifiers and wire forms of the screen reader.
 
-mod support;
+use crate::support;
 
 use std::time::{Duration, UNIX_EPOCH};
 

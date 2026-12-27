@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use trail_client_models::*;
 
-use crate::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model, tool};
+use crate::tools::daemon::{FakeDaemon, Handlers, Invocation, Server, metadata, model, tool};
 
 const ENVIRONMENT: &str = "ios-simulator:environment";
 const SELECTOR: &str = "7639d677";
@@ -228,7 +228,7 @@ async fn each_application_operation_dispatches_once_and_matches_both_schemas() {
         arguments["operation"] = json!(operation);
         arguments["deviceId"] = json!(SELECTOR);
         let input = tool(name).input_schema;
-        assert_eq!(crate::schema::violations(&arguments, &input), Vec::<String>::new(), "{operation}");
+        assert_eq!(crate::tools::schema::violations(&arguments, &input), Vec::<String>::new(), "{operation}");
         let daemon = daemon();
         let mut server = Server::start(daemon.clone(), Some(ENVIRONMENT)).await;
         let result = server.call(name, arguments).await;
@@ -385,7 +385,7 @@ fn the_brief_info_drops_metadata_and_empty_lists_and_conforms() {
     let brief = wire(&ApplicationInfoBrief::from(&details));
     assert!(brief.get("metadata").is_none() && brief.get("urlSchemes").is_none());
     assert!(brief["installedAt"].is_string());
-    assert_eq!(crate::schema::violations(&brief, &schema), Vec::<String>::new());
+    assert_eq!(crate::tools::schema::violations(&brief, &schema), Vec::<String>::new());
 }
 
 #[test]
@@ -395,7 +395,7 @@ fn info_with_data_access_and_distribution_conforms() {
     let output = wire(&ApplicationInfoBrief::from(&details));
     assert_eq!(output["dataAccess"], "documents");
     assert_eq!(output["distribution"], "adHoc");
-    assert_eq!(crate::schema::violations(&output, &schema), Vec::<String>::new());
+    assert_eq!(crate::tools::schema::violations(&output, &schema), Vec::<String>::new());
 }
 
 #[test]

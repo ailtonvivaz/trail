@@ -12,9 +12,9 @@ use trail_mcp::client::TrailMcpClient;
 use trail_mcp::schema::DIALECT;
 use uuid::Uuid;
 
-use crate::daemon::tool;
-use crate::more_support::{Log, Session, branches, property_names, response_metadata, route, set};
-use crate::schema::violations;
+use crate::tools::daemon::tool;
+use crate::tools::more_support::{Log, Session, branches, property_names, response_metadata, route, set};
+use crate::tools::schema::violations;
 
 const DEVICE: &str = "ios-simulator:location-device";
 const ENVIRONMENT_DEVICE: &str = "ios-simulator:location-environment";

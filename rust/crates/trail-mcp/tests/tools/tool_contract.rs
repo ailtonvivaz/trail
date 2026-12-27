@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use trail_mcp::catalog::{self, ALWAYS_LOAD_METADATA_KEY, ALWAYS_LOAD_TOOL_NAMES};
 use trail_mcp::tool_context::{Handlers, ToolContext, ToolSplit, answer};
 
-use crate::daemon::{FakeDaemon, Handlers as Scripts, tool};
+use crate::tools::daemon::{FakeDaemon, Handlers as Scripts, tool};
 
 /// Tools whose operations include deleting something saved. The input verbs (tap, fill, ...) are
 /// writes, not destructive.

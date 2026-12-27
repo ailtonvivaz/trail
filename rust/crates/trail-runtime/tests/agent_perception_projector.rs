@@ -1,6 +1,6 @@
 //! The agent projection of a canonical snapshot.
 
-mod support;
+use crate::support;
 
 use std::collections::HashSet;
 

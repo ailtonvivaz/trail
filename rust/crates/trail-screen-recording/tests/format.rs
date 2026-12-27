@@ -1,4 +1,4 @@
-mod support;
+use crate::support;
 
 use support::avcc;
 use trail_runtime::ScreenPixelSize;

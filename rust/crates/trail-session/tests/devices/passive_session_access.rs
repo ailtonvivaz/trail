@@ -12,7 +12,7 @@ use trail_session::{
     PassiveSessionAccess, RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionGenerationEvent,
 };
 
-use crate::support::owner;
+use crate::devices::support::owner;
 
 /// What the fake's plain connection offers; a passive read asks the connection for a capability.
 type Connection = dyn RuntimeShutdownPreparingConnection;

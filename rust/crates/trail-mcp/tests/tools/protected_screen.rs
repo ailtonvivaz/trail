@@ -8,8 +8,8 @@ use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::{metadata, model};
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::{metadata, model};
+use crate::tools::more_support::{Log, Session};
 
 const DEVICE: &str = "android-emulator:Pixel_API_36";
 

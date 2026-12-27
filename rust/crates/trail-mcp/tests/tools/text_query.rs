@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use trail_client_models::*;
 use trail_mcp::support::text_queries;
 
-use crate::daemon::{FakeDaemon, Handlers, Invocation, Server, tool};
+use crate::tools::daemon::{FakeDaemon, Handlers, Invocation, Server, tool};
 
 fn rewritten(arguments: Value) -> Value {
     let Value::Object(arguments) = arguments else { panic!("arguments are an object") };

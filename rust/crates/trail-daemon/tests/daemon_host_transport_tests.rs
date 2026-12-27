@@ -1,6 +1,5 @@
 //! The loopback listener driven over real sockets: routing, the guard, health, the WebSocket
 //! channels and an orderly shutdown.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +22,7 @@ use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
 use trail_logging::{Area, Logger};
 use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter};
 
-mod support;
+use crate::support;
 
 const BOOT_ID: &str = "0f9a1c7e-3b5d-4e2a-9c8b-7d6e5f4a3b2c";
 const KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";

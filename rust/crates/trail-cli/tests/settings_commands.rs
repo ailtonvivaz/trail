@@ -1,12 +1,11 @@
 //! `trail quit-settings`, `trail capture settings` and `trail diagnostics export`.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::path::Path;
 
 use async_trait::async_trait;
-use support::{Harness, run};
+use support::{Harness, host_path, run};
 use trail_api as api;
 use trail_cli::environment::DaemonEnvironment;
 use trail_client::TrailClientResult;
@@ -123,9 +122,10 @@ async fn diagnostics_export_writes_into_the_current_folder_or_where_output_says(
     assert_eq!(run(&fake, &["diagnostics", "export"]).await, 0);
     assert_eq!(run(&fake, &["diagnostics", "export", "--output", "support"]).await, 0);
 
-    assert_eq!(fake.harness.calls(), ["/Users/dev/work", "/Users/dev/work/support"]);
+    assert_eq!(fake.harness.calls(), ["/Users/dev/work".to_owned(), host_path("/Users/dev/work/support")]);
     let output = fake.harness.output();
-    assert!(output.contains("/Users/dev/work/trail-diagnostics.zip"));
+    let archive = Path::new("/Users/dev/work").join("trail-diagnostics.zip");
+    assert!(output.contains(&archive.display().to_string()));
     assert!(output.contains("  logs: collected (3 files)"));
     assert!(output.contains("  doctor: skipped (The daemon is not running.)"));
 }

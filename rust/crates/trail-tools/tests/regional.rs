@@ -1,6 +1,6 @@
 //! Regional values: normalization, validation against capabilities, wire forms and effects.
 
-mod support;
+use crate::support;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

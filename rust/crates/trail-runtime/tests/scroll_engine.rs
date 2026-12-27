@@ -1,6 +1,6 @@
 //! Scrolling until an element: the algorithm over a list and a carousel kept in memory.
 
-mod support;
+use crate::support;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

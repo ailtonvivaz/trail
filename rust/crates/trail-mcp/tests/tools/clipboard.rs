@@ -9,8 +9,8 @@ use trail_client_models::{ClipboardReadResult, ClipboardWriteResult};
 use trail_mcp::client::TrailMcpClient;
 use trail_mcp::schema::DIALECT;
 
-use crate::daemon::tool;
-use crate::more_support::{Log, Session, branches, operations, property_names, response_metadata, set};
+use crate::tools::daemon::tool;
+use crate::tools::more_support::{Log, Session, branches, operations, property_names, response_metadata, set};
 
 const DEVICE: &str = "ios-simulator:clipboard";
 const TEXT: &str = "Trail clipboard \u{1F463}";

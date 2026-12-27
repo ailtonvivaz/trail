@@ -1,6 +1,6 @@
 //! What the daemon says about folding, locking and pairing a device, as the client's models.
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{FakeDaemon, metadata};

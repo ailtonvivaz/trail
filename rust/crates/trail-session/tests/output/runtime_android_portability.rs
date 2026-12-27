@@ -12,8 +12,8 @@ use trail_runtime::{
 };
 use trail_session::testing::{FakeInputFixture, FakeOutputFixture, FakeSessionAdapter, RuntimeConformanceHarness};
 
-use crate::helpers::{center_tap, png_header, rect, request};
-use crate::support::runtime_with;
+use crate::output::helpers::{center_tap, png_header, rect, request};
+use crate::output::support::runtime_with;
 
 const APPLICATION_ID: &str = "com.example.app";
 

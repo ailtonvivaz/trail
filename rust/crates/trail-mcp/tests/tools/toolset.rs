@@ -20,7 +20,7 @@ use trail_mcp::{
     catalog,
 };
 
-use crate::daemon::{Server, metadata, model};
+use crate::tools::daemon::{Server, metadata, model};
 
 /// A daemon that only knows the toolsets.
 #[derive(Default)]
@@ -74,7 +74,7 @@ async fn structure(definition: &ToolDefinition, arguments: Value) -> Value {
     let result = definition.handler.call(arguments).await.unwrap();
     let structure = result.structured_content.unwrap();
     let schema = definition.tool.output_schema.as_ref().unwrap();
-    assert_eq!(crate::schema::violations(&structure, schema), Vec::<String>::new());
+    assert_eq!(crate::tools::schema::violations(&structure, schema), Vec::<String>::new());
     structure
 }
 

@@ -1,7 +1,6 @@
 //! `trail setup`: its text, its operations and how it follows a started job.
 
-#[macro_use]
-mod support;
+use crate::support;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

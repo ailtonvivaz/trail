@@ -9,8 +9,8 @@ use trail_client::TrailClientResult;
 use trail_client_models::*;
 use trail_mcp::client::TrailMcpClient;
 
-use crate::daemon::{model, tool};
-use crate::more_support::{Log, Session};
+use crate::tools::daemon::{model, tool};
+use crate::tools::more_support::{Log, Session};
 
 const GET: &str = "get_platform_setup";
 const START: &str = "start_platform_setup";

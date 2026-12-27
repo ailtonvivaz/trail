@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use trail_client::{TrailClientError, TrailClientErrorCode};
 
-use crate::daemon::{Element, FakeDaemon, Handlers, Invocation, Observation, Server, metadata, tool};
+use crate::tools::daemon::{Element, FakeDaemon, Handlers, Invocation, Observation, Server, metadata, tool};
 
 const TOOL: &str = "wait_for_state_change";
 

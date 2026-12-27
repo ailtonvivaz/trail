@@ -1,7 +1,7 @@
 //! The fingerprint and stable ids of a fixed screen. The expected values come from the reference
 //! implementation of the protocol run over the same nodes.
 
-mod support;
+use crate::support;
 
 use support::*;
 use trail_runtime::*;

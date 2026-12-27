@@ -1,6 +1,5 @@
 //! The remote listener over real sockets on loopback: the addresses it follows, its ceilings and
 //! its deadlines.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +9,7 @@ use trail_base::testing::FakeRuntimeClock;
 use trail_daemon::transport::RemoteConnectionLimits;
 use trail_remote::{RemoteListenAddress, RemoteListenAddresses, RemoteListenerControlling, Subnet};
 
-mod remote_support;
+use crate::remote_support;
 
 use remote_support::{Fixture, Settings, closed, eventually, version};
 

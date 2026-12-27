@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use trail_base::TrailErrorCode;
 use trail_daemon::observations::ObservationKey;
 
-use crate::support::{Daemon, owner};
+use crate::observation_topics::support::{Daemon, owner};
 
 // MARK: Devices and Sessions
 

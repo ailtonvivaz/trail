@@ -1,6 +1,6 @@
 //! The one element resolver: what a query names in the snapshot is what input acts on.
 
-mod support;
+use crate::support;
 
 use support::*;
 use trail_base::{TrailError, TrailErrorCode, TrailErrorDetail};

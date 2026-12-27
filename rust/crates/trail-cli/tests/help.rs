@@ -1,4 +1,4 @@
-mod host_texts;
+use crate::host_texts;
 
 use host_texts::comparable;
 use trail_args::{Context, parse};

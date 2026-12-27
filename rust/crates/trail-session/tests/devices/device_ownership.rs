@@ -10,9 +10,9 @@ use trail_runtime::{SessionClientKind, SessionLifecycleState, SessionOwnerReques
 use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter, FakeSessionStage, FakeStageFault};
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy};
 
-use crate::ownership_registry::RecordingOwnershipRegistry;
-use crate::support::owner;
-use crate::waiting::eventually;
+use crate::devices::ownership_registry::RecordingOwnershipRegistry;
+use crate::devices::support::owner;
+use crate::devices::waiting::eventually;
 
 struct Fixture {
     adapter: Arc<FakeSessionAdapter>,

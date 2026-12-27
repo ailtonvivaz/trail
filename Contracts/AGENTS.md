@@ -52,11 +52,11 @@ Follow the `add-feature` skill, `references/contracts-and-topics.md`. In short:
 2. Topic: declare it under `x-trail-topics` in `websocket.yaml`, register an `ObservationTopicDescriptor` in
    `rust/crates/trail-daemon/src/observations/topics/`, add the client side in
    `rust/crates/trail-client/src/observations/topics.rs` and
-   `Sources/Client/TrailClient/Observations/TrailObservationTopic.swift`. `trail-daemon --test observation_topics` fails
+   `Sources/Client/TrailClient/Observations/TrailObservationTopic.swift`. `trail-daemon --test suite observation_topics` fails
    when the contract and the registry differ.
 3. Update the fixtures whose payload changed.
 
 ```sh
-(cd rust && cargo test -p trail-api -p trail-wire && cargo test -p trail-daemon --test observation_topics)
+(cd rust && cargo test -p trail-api -p trail-wire && cargo test -p trail-daemon --test suite observation_topics)
 timeout 900 swift test --filter 'TrailClientTests'
 ```

@@ -22,8 +22,8 @@ use trail_stream::{
     ScreenStreamFormat, ScreenStreamTerminal, ScreenStreamTerminalDisposition,
 };
 
-use crate::helpers::{png_header, rect};
-use crate::support::{device_id, owner as session_owner, runtime_with, started_device};
+use crate::output::helpers::{png_header, rect};
+use crate::output::support::{device_id, owner as session_owner, runtime_with, started_device};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

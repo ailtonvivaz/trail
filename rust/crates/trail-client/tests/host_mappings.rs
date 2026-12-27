@@ -1,7 +1,7 @@
 //! Protected screens, host readiness, exclusive control and the daemon-wide device settings as the
 //! client reads them.
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{FakeDaemon, Raw, metadata};

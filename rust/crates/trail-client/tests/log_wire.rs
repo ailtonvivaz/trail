@@ -1,6 +1,6 @@
 //! A log backfill as it crosses the wire, and the answers the client refuses.
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{FakeDaemon, Raw, failure, metadata};

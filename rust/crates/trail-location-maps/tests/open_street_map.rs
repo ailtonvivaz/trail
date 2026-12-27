@@ -6,9 +6,7 @@ use async_trait::async_trait;
 use trail_location::{
     LocationCoordinates, LocationGeoError, LocationGeoService, LocationPlace, LocationRoadPath, LocationRoadTransport,
 };
-use trail_location_maps::{
-    MapHttpClient, MapHttpError, MapHttpResponse, OpenStreetMapLocationGeoService, RequestGate,
-};
+use trail_location_maps::{MapHttpClient, MapHttpError, MapHttpResponse, OpenStreetMapLocationGeoService, RequestGate};
 
 type Headers = Vec<(String, String)>;
 
@@ -41,10 +39,8 @@ fn answer(status: u16, body: &str) -> Result<MapHttpResponse, MapHttpError> {
 fn service(
     answers: impl IntoIterator<Item = Result<MapHttpResponse, MapHttpError>>,
 ) -> (OpenStreetMapLocationGeoService, Arc<CannedClient>) {
-    let client = Arc::new(CannedClient {
-        answers: Mutex::new(answers.into_iter().collect()),
-        ..CannedClient::default()
-    });
+    let client =
+        Arc::new(CannedClient { answers: Mutex::new(answers.into_iter().collect()), ..CannedClient::default() });
     let service = OpenStreetMapLocationGeoService::new("Trail/1.2.3", client.clone())
         .with_endpoints("https://search.example.com", "https://routing.example.com")
         .with_request_gate(Arc::new(RequestGate::new(Duration::from_secs(1))));
@@ -75,10 +71,7 @@ async fn search_sends_the_query_around_the_point_and_reads_places() {
     );
     assert_eq!(
         client.requests.lock().unwrap()[0].1,
-        [
-            ("User-Agent".to_owned(), "Trail/1.2.3".to_owned()),
-            ("Accept".to_owned(), "application/json".to_owned())
-        ]
+        [("User-Agent".to_owned(), "Trail/1.2.3".to_owned()), ("Accept".to_owned(), "application/json".to_owned())]
     );
 }
 
@@ -132,7 +125,9 @@ async fn a_road_is_read_from_the_profile_of_its_transport() {
     );
     assert_eq!(
         client.urls(),
-        ["https://routing.example.com/routed-foot/route/v1/driving/20.0,10.0;20.25,10.5?overview=full&geometries=geojson"]
+        [
+            "https://routing.example.com/routed-foot/route/v1/driving/20.0,10.0;20.25,10.5?overview=full&geometries=geojson"
+        ]
     );
 }
 
