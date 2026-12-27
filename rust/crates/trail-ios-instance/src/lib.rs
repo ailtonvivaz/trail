@@ -29,7 +29,7 @@ static LOG: Logger = Logger::new(Area::Runtime, "ios-instance");
 
 pub struct IosInstanceEngine {
     engine: Engine,
-    file: PathBuf,
+    directory: PathBuf,
     clock: SharedClock,
 }
 
@@ -37,11 +37,7 @@ impl IosInstanceEngine {
     pub fn new(directory: PathBuf, clock: SharedClock) -> Self {
         let binary = std::env::var_os("TRAIL_APPSIM").map(PathBuf::from).unwrap_or_default();
         let manifest = std::env::var("TRAIL_APPSIM_SHA256").unwrap_or_default();
-        Self {
-            engine: Engine { binary, manifest, root: directory.join("state") },
-            file: directory.join("owner.json"),
-            clock,
-        }
+        Self { engine: Engine { binary, manifest, root: directory.join("state") }, directory, clock }
     }
 
     async fn connect(&self, journal: &Journal, path: &Path, cancel: CancellationToken) -> TrailResult<OpenedInstance> {
@@ -85,14 +81,14 @@ impl InstanceEngine for IosInstanceEngine {
     }
 
     async fn recover(&self) -> TrailResult<()> {
-        if !self.file.try_exists().map_err(|_| cleanup_required())? {
-            return Ok(());
-        }
-        self.engine.verify().await?;
-        if let Some(journal) = Journal::read(self.file.clone())? {
-            lifecycle::recover(&self.engine, journal, self.clock.clone()).await?;
-        }
-        Ok(())
+        trail_instance::recover_owners(&self.directory, |file| async move {
+            if let Some(journal) = Journal::read(file)? {
+                self.engine.verify().await?;
+                lifecycle::recover(&self.engine, journal, self.clock.clone()).await?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     async fn open(&self, path: &Path, id: &DeviceId, cancel: CancellationToken) -> TrailResult<OpenedInstance> {
@@ -105,12 +101,12 @@ impl InstanceEngine for IosInstanceEngine {
                 "Select a local iOS Simulator .app directory containing Info.plist.",
             ));
         }
-        let directory = self.file.parent().ok_or_else(cleanup_required)?;
-        DaemonSecureFile::prepare_directory(directory).map_err(|_| cleanup_required())?;
-        if Journal::read(self.file.clone())?.is_some() {
+        let file = trail_instance::owner_file(&self.directory, id)?;
+        DaemonSecureFile::prepare_directory(&self.directory).map_err(|_| cleanup_required())?;
+        if Journal::read(file.clone())?.is_some() {
             return Err(cleanup_required());
         }
-        let journal = lifecycle::prepare(&self.engine, path, id, self.file.clone()).await?;
+        let journal = lifecycle::prepare(&self.engine, path, id, file).await?;
         match self.connect(&journal, path, cancel).await {
             Ok(opened) => Ok(opened),
             Err(error) => {

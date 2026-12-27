@@ -3,9 +3,11 @@
 
 mod connection;
 mod hub;
+mod owners;
 mod registry;
 mod video;
 
+pub use owners::{check_owner, owner_file, recover_owners};
 pub use video::{Frame, MAX_FRAME_BYTES, Video};
 
 use std::path::Path;

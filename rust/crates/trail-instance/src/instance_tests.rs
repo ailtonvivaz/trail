@@ -6,6 +6,11 @@ use trail_base::testing::FakeRuntimeClock;
 
 #[derive(Default)]
 struct Engine {
+    recoveries: AtomicUsize,
+    live: std::sync::Mutex<std::collections::BTreeMap<DeviceId, CancellationToken>>,
+    pause_discard: AtomicBool,
+    disposing: Notify,
+    release: Notify,
     opened: Notify,
     pause_open: AtomicBool,
     discarded: Notify,
@@ -29,19 +34,23 @@ impl InstanceEngine for Adapter {
         DeviceNamespace::IosInstance
     }
     async fn recover(&self) -> TrailResult<()> {
+        self.0.recoveries.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
-    async fn open(&self, _: &Path, _: &DeviceId, cancel: CancellationToken) -> TrailResult<OpenedInstance> {
+    async fn open(&self, _: &Path, id: &DeviceId, cancel: CancellationToken) -> TrailResult<OpenedInstance> {
+        let pause = self.0.pause_open.swap(false, Ordering::SeqCst);
         self.0.opened.notify_one();
-        if self.0.pause_open.load(Ordering::SeqCst) {
+        if pause {
             // The engine has admitted the launch just as the client disconnects.
             cancel.cancelled().await;
         }
+        let ended = CancellationToken::new();
+        self.0.live.lock().unwrap().insert(id.clone(), ended.clone());
         Ok(OpenedInstance {
             application_id: "com.example.app".into(),
             engine: "test".into(),
             version: "1".into(),
-            control: Arc::new(Control { engine: self.0.clone(), ended: CancellationToken::new() }),
+            control: Arc::new(Control { engine: self.0.clone(), ended }),
         })
     }
 }
@@ -77,6 +86,10 @@ impl InstanceControl for Control {
     }
     async fn discard(&self) -> TrailResult<()> {
         self.engine.discards.fetch_add(1, Ordering::SeqCst);
+        if self.engine.pause_discard.swap(false, Ordering::SeqCst) {
+            self.engine.disposing.notify_one();
+            self.engine.release.notified().await;
+        }
         self.ended.cancel();
         if self.engine.fail_once.swap(false, Ordering::SeqCst) {
             return Err(cleanup_required());
@@ -97,7 +110,7 @@ fn build() -> PathBuf {
 }
 
 #[tokio::test]
-async fn a_dropped_open_rolls_back_the_launch_before_releasing_the_slot() {
+async fn cancelling_an_open_only_rolls_back_its_own_launch() {
     let (engine, registry) = host();
     engine.pause_open.store(true, Ordering::SeqCst);
     let task = tokio::spawn({
@@ -105,28 +118,31 @@ async fn a_dropped_open_rolls_back_the_launch_before_releasing_the_slot() {
         async move { registry.open(build()).await }
     });
     engine.opened.notified().await;
-    assert_eq!(registry.open(build()).await.unwrap_err().code, TrailErrorCode::ClaimConflict);
+    let sibling = registry.open(build()).await.unwrap();
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
     engine.discarded.notified().await;
+    assert_eq!(registry.list(), [sibling]);
+    assert_eq!(engine.discards.load(Ordering::SeqCst), 1);
     registry.shutdown().await.unwrap();
     assert!(registry.list().is_empty());
-    assert_eq!(engine.discards.load(Ordering::SeqCst), 1);
+    assert_eq!(engine.discards.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]
-async fn one_explicit_id_is_visible_to_sessions_but_never_system_discovery() {
+async fn copies_of_the_same_build_have_independent_sessions_and_never_enter_system_discovery() {
     let (engine, registry) = host();
     let id = registry.open(build()).await.unwrap().device_id;
     assert!(registry.device(&id).is_some());
     assert!(registry.adapters()[0].discover_devices().await.unwrap().is_empty());
-    assert_eq!(registry.open(build()).await.unwrap_err().code, TrailErrorCode::ClaimConflict);
-    let removal = registry.discard(id.clone());
-    assert!(registry.device(&id).is_none());
-    assert_eq!(registry.list()[0].state, InstanceState::Discarding);
-    removal.await.unwrap();
     let next = registry.open(build()).await.unwrap().device_id;
     assert_ne!(next, id);
+    assert_eq!(registry.list().len(), 2);
+    let removal = registry.discard(id.clone());
+    assert!(registry.device(&id).is_none());
+    assert_eq!(registry.list().iter().find(|e| e.device_id == id).unwrap().state, InstanceState::Discarding);
+    assert!(registry.device(&next).is_some());
+    removal.await.unwrap();
     registry.discard(id.clone()).await.unwrap();
     assert!(registry.device(&id).is_none());
     assert!(registry.device(&next).is_some());
@@ -145,10 +161,13 @@ async fn failed_cleanup_withdraws_operations_and_retains_the_id_for_retry() {
     assert!(registry.device(&id).is_none());
     assert_eq!(registry.list()[0].state, InstanceState::CleanupRequired);
     assert!(registry.list()[0].operations.is_empty());
-    assert_eq!(registry.open(build()).await.unwrap_err().code, TrailErrorCode::ClaimConflict);
+    let other = registry.open(build()).await.unwrap();
     registry.discard(id).await.unwrap();
-    assert!(registry.list().is_empty());
+    assert_eq!(registry.list(), [other]);
     assert_eq!(engine.discards.load(Ordering::SeqCst), 2);
+    registry.shutdown().await.unwrap();
+    assert!(registry.list().is_empty());
+    assert_eq!(engine.discards.load(Ordering::SeqCst), 3);
 }
 
 #[tokio::test]
@@ -330,4 +349,94 @@ async fn a_mirror_and_a_recorder_share_one_encoder_and_stop_independently() {
     assert!(next.next().await.unwrap().is_none());
     assert!(!engine.video_open.load(Ordering::SeqCst));
     assert_eq!(engine.video_count.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn closing_one_copy_never_serializes_the_others_or_repeats_recovery() {
+    let (engine, registry) = host();
+    let first = registry.open(build()).await.unwrap().device_id;
+    engine.pause_discard.store(true, Ordering::SeqCst);
+    let closing = registry.discard(first.clone());
+    engine.disposing.notified().await;
+    let duplicate = registry.discard(first.clone());
+    let sibling = registry.open(build()).await.unwrap();
+    let other = registry.open(build()).await.unwrap();
+    registry.discard(other.device_id.clone()).await.unwrap();
+    registry.recover().await;
+    assert_eq!(engine.recoveries.load(Ordering::SeqCst), 1);
+    assert!(registry.device(&first).is_none());
+    assert!(registry.device(&sibling.device_id).is_some());
+    engine.release.notify_one();
+    closing.await.unwrap();
+    duplicate.await.unwrap();
+    registry.discard(other.device_id).await.unwrap();
+    assert_eq!(registry.list(), [sibling]);
+    assert_eq!(engine.discards.load(Ordering::SeqCst), 2);
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_process_exit_only_retires_its_own_target() {
+    let (engine, registry) = host();
+    let first = registry.open(build()).await.unwrap();
+    let other = registry.open(build()).await.unwrap();
+    engine.live.lock().unwrap()[&first.device_id].cancel();
+    engine.discarded.notified().await;
+    registry.discard(first.device_id).await.unwrap();
+    assert_eq!(registry.list(), [other]);
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn shutdown_drains_every_launch_and_attempts_all_cleanups_even_when_one_fails() {
+    let (engine, registry) = host();
+    let count = 24;
+    let mut copies = tokio::task::JoinSet::new();
+    for _ in 0..count {
+        let registry = registry.clone();
+        copies.spawn(async move { registry.open(build()).await.unwrap().device_id });
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    while let Some(result) = copies.join_next().await {
+        assert!(ids.insert(result.unwrap()));
+    }
+    assert_eq!(registry.list().len(), count);
+    assert_eq!(engine.recoveries.load(Ordering::SeqCst), 1);
+    engine.fail_once.store(true, Ordering::SeqCst);
+    assert!(registry.shutdown().await.is_err());
+    assert_eq!(engine.discards.load(Ordering::SeqCst), count);
+    assert_eq!(registry.list().len(), 1);
+    assert_eq!(registry.list()[0].state, InstanceState::CleanupRequired);
+    registry.shutdown().await.unwrap();
+    assert!(registry.list().is_empty());
+    assert_eq!(engine.discards.load(Ordering::SeqCst), count + 1);
+}
+
+#[tokio::test]
+async fn recovery_checks_each_owner_including_legacy_records_and_skips_engine_storage() {
+    use std::fs;
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().simple().to_string());
+    let a = DeviceId::new(DeviceNamespace::IosInstance, "a".repeat(32)).unwrap();
+    let b = DeviceId::new(DeviceNamespace::IosInstance, "b".repeat(32)).unwrap();
+    fs::create_dir(&root).unwrap();
+    let first = owner_file(&root, &a).unwrap();
+    let other = owner_file(&root, &b).unwrap();
+    let legacy = root.join("owner.json");
+    for file in [&first, &other, &legacy, &root.join("owner-incomplete.json")] {
+        fs::write(file, b"test").unwrap();
+    }
+    fs::create_dir(root.join("state")).unwrap();
+    fs::write(root.join("state/owner.json"), b"test").unwrap();
+    assert!(check_owner(&first, b.native_identifier()).is_err());
+    assert!(check_owner(&first, a.native_identifier()).is_ok());
+    assert!(check_owner(&legacy, a.native_identifier()).is_ok());
+    let mut seen = std::collections::BTreeSet::new();
+    let result = recover_owners(&root, |file| {
+        seen.insert(file.clone());
+        std::future::ready(if file == first { Err(cleanup_required()) } else { Ok(()) })
+    })
+    .await;
+    assert!(result.is_err());
+    assert_eq!(seen, [first, other, legacy].into_iter().collect());
+    fs::remove_dir_all(&root).unwrap();
 }

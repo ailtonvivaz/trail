@@ -1,9 +1,10 @@
 use super::{Instance, InstanceControl, InstanceEngine, InstanceState, disconnected, unavailable};
 use crate::connection::Connection;
 use async_trait::async_trait;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, OnceCell, RwLock};
 use tokio_util::sync::CancellationToken;
 use trail_base::{
     Capabilities, ChangeSignal, DeviceId, DeviceNamespace, EventStream, SharedClock, TrailError, TrailErrorCode,
@@ -26,6 +27,7 @@ struct Entry {
     info: Instance,
     device: DeviceDescriptor,
     control: Arc<dyn InstanceControl>,
+    disposal: Arc<AsyncMutex<()>>,
 }
 
 /// The host also retains observers, streams and Session holds above the coordinator.
@@ -36,18 +38,21 @@ pub trait InstanceRetirement: Send + Sync {
 
 #[derive(Default)]
 struct State {
-    current: Option<Entry>,
-    last_discarded: Option<DeviceId>,
+    current: BTreeMap<DeviceId, Entry>,
+    // Lost replies may be retried after other instances have already closed.
+    recently_discarded: VecDeque<DeviceId>,
     runtime: Weak<RuntimeCoordinator>,
     host: Option<Weak<dyn InstanceRetirement>>,
 }
 
-/// One lifecycle transition at a time. Snapshot and Session access never wait on an engine.
+/// Opens can overlap. Only shutdown drains admissions, and only the target being
+/// discarded waits for its own teardown. Reads never take an engine lock.
 pub struct Instances {
     engines: Vec<Arc<dyn InstanceEngine>>,
     clock: SharedClock,
     state: Mutex<State>,
-    transition: AsyncMutex<()>,
+    admissions: RwLock<()>,
+    recovered: OnceCell<()>,
     changes: ChangeSignal<()>,
     shutdown: CancellationToken,
 }
@@ -58,7 +63,8 @@ impl Instances {
             engines,
             clock,
             state: Mutex::default(),
-            transition: AsyncMutex::new(()),
+            admissions: RwLock::new(()),
+            recovered: OnceCell::new(),
             changes: ChangeSignal::new(),
             shutdown: CancellationToken::new(),
         })
@@ -86,7 +92,7 @@ impl Instances {
     }
 
     pub fn list(&self) -> Vec<Instance> {
-        self.state().current.iter().map(|entry| entry.info.clone()).collect()
+        self.state().current.values().map(|entry| entry.info.clone()).collect()
     }
 
     pub fn changes(&self) -> EventStream<()> {
@@ -96,13 +102,13 @@ impl Instances {
     fn ready(&self, id: &DeviceId) -> Option<Entry> {
         self.state()
             .current
-            .as_ref()
-            .filter(|entry| {
-                entry.info.device_id == *id
-                    && entry.info.state == InstanceState::Ready
-                    && !entry.control.ended().is_cancelled()
-            })
+            .get(id)
+            .filter(|entry| entry.info.state == InstanceState::Ready && !entry.control.ended().is_cancelled())
             .cloned()
+    }
+
+    fn is_published(&self, id: &DeviceId) -> bool {
+        self.state().current.get(id).is_some_and(|entry| entry.info.state == InstanceState::Ready)
     }
 
     pub fn device(&self, id: &DeviceId) -> Option<DeviceDescriptor> {
@@ -110,15 +116,24 @@ impl Instances {
     }
 
     pub async fn recover(&self) {
-        for engine in &self.engines {
-            if let Err(error) = engine.recover().await {
-                LOG.debug("App instance recovery needs attention", &[("error.code", LogValue::public(error.code))]);
-            }
-        }
+        // A recovery scan is a boot operation. Once new owners are admitted their
+        // journals belong to live controls and must never be swept by a later open.
+        self.recovered
+            .get_or_init(|| async {
+                for engine in &self.engines {
+                    if let Err(error) = engine.recover().await {
+                        LOG.debug(
+                            "App instance recovery needs attention",
+                            &[("error.code", LogValue::public(error.code))],
+                        );
+                    }
+                }
+            })
+            .await;
     }
 
-    /// Dropping the caller requests cancellation. The owned task keeps the admission slot
-    /// through rollback, even when the CLI has already gone away.
+    /// Dropping the caller requests cancellation. The owned task finishes rollback
+    /// even when the CLI has already gone away.
     pub async fn open(self: &Arc<Self>, build: PathBuf) -> TrailResult<Instance> {
         let cancel = self.shutdown.child_token();
         let guard = cancel.clone().drop_guard();
@@ -161,19 +176,11 @@ impl Instances {
             .iter()
             .find(|e| e.namespace() == namespace)
             .ok_or_else(|| unavailable("instance_host_unsupported"))?;
-        let busy = || {
-            TrailError::new(TrailErrorCode::ClaimConflict, "Discard the current app instance before opening another.")
-                .detail("reason", "instance_in_use")
-        };
-        let _transition = self.transition.try_lock().map_err(|_| busy())?;
-        if self.state().current.is_some() {
-            return Err(busy());
-        }
+        let _admission = self.admissions.read().await;
+        self.recover().await;
         if cancel.is_cancelled() {
             return Err(cancelled());
         }
-        // A previous process may have died between admission and publication.
-        engine.recover().await?;
         let id = DeviceId::new(namespace, uuid::Uuid::new_v4().simple().to_string())?;
         let opened = engine.open(&build, &id, cancel.clone()).await?;
         let validate = || {
@@ -211,13 +218,16 @@ impl Instances {
             operations: opened.control.operations(),
         };
         let ended = opened.control.ended();
-        self.state().current = Some(Entry { info: info.clone(), device, control: opened.control });
+        self.state().current.insert(
+            id.clone(),
+            Entry { info: info.clone(), device, control: opened.control, disposal: Arc::default() },
+        );
         self.changes.notify_all();
         let weak = Arc::downgrade(&self);
         tokio::spawn(async move {
             ended.cancelled().await;
             if let Some(instances) = weak.upgrade()
-                && instances.list().iter().any(|item| item.device_id == id && item.state == InstanceState::Ready)
+                && instances.is_published(&id)
                 && let Err(error) = instances.close(&id).await
             {
                 LOG.debug("An ended instance could not be reclaimed", &[("error.code", LogValue::public(error.code))]);
@@ -231,7 +241,7 @@ impl Instances {
     pub fn discard(self: &Arc<Self>, id: DeviceId) -> impl Future<Output = TrailResult<()>> + Send + 'static {
         {
             let mut state = self.state();
-            if let Some(entry) = state.current.as_mut().filter(|entry| entry.info.device_id == id) {
+            if let Some(entry) = state.current.get_mut(&id) {
                 entry.info.state = InstanceState::Discarding;
                 entry.info.operations.clear();
             }
@@ -242,14 +252,20 @@ impl Instances {
     }
 
     async fn close(&self, id: &DeviceId) -> TrailResult<()> {
-        let _transition = self.transition.lock().await;
-        let (control, host, runtime) = {
-            let mut state = self.state();
-            if state.last_discarded.as_ref() == Some(id) {
+        let disposal = {
+            let state = self.state();
+            if state.recently_discarded.contains(id) {
                 return Ok(());
             }
-            let entry =
-                state.current.as_mut().filter(|entry| entry.info.device_id == *id).ok_or_else(|| missing(id))?;
+            state.current.get(id).ok_or_else(|| missing(id))?.disposal.clone()
+        };
+        let _guard = disposal.lock().await;
+        let (control, host, runtime) = {
+            let mut state = self.state();
+            // A concurrent discard of the same target finished while we waited.
+            let Some(entry) = state.current.get_mut(id) else {
+                return Ok(());
+            };
             entry.info.state = InstanceState::Discarding;
             entry.info.operations.clear();
             (entry.control.clone(), state.host.as_ref().and_then(Weak::upgrade), state.runtime.upgrade())
@@ -267,9 +283,10 @@ impl Instances {
         {
             let mut state = self.state();
             if result.is_ok() {
-                state.current = None;
-                state.last_discarded = Some(id.clone());
-            } else if let Some(entry) = state.current.as_mut() {
+                state.current.remove(id);
+                state.recently_discarded.push_front(id.clone());
+                state.recently_discarded.truncate(256);
+            } else if let Some(entry) = state.current.get_mut(id) {
                 entry.info.state = InstanceState::CleanupRequired;
             }
         }
@@ -277,16 +294,25 @@ impl Instances {
         result
     }
 
-    pub async fn shutdown(&self) -> TrailResult<()> {
+    pub async fn shutdown(self: &Arc<Self>) -> TrailResult<()> {
         self.shutdown.cancel();
-        let id = {
-            let _transition = self.transition.lock().await;
-            self.state().current.as_ref().map(|entry| entry.info.device_id.clone())
+        let targets = {
+            let _drain = self.admissions.write().await;
+            self.state().current.keys().cloned().collect::<Vec<_>>()
         };
-        if let Some(id) = id {
-            self.close(&id).await?;
+        let mut pending = tokio::task::JoinSet::new();
+        for id in targets {
+            let this = self.clone();
+            pending.spawn(async move { this.close(&id).await });
         }
-        Ok(())
+        let mut result = Ok(());
+        while let Some(joined) = pending.join_next().await {
+            if let Err(error) = joined.unwrap_or_else(|_| Err(super::cleanup_required())) {
+                LOG.debug("App instance shutdown needs cleanup", &[("error.code", LogValue::public(error.code))]);
+                result = Err(error);
+            }
+        }
+        result
     }
 }
 

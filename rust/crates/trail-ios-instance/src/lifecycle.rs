@@ -33,8 +33,8 @@ pub(crate) struct Record {
     dispose: Option<(String, String)>,
 }
 
-/// Only one instance can be admitted on this host. The engine root is separate from the
-/// small authority file and never traversed, copied or removed by the client.
+/// A single owner authorizes just this target. Its engine root is separate from the
+/// recovery record and never traversed, copied or removed by the client.
 #[derive(Clone)]
 pub(crate) struct Journal {
     path: PathBuf,
@@ -50,6 +50,7 @@ impl Journal {
         }
         let data = DaemonSecureFile::read_user_only(&path, 16 * 1024).map_err(|_| cleanup_required())?;
         let record: Record = serde_json::from_slice(&data).map_err(|_| cleanup_required())?;
+        trail_instance::check_owner(&path, &record.name)?;
         if !hex(&record.owner, 64)
             || !hex(&record.launch, 32)
             || !hex(&record.build, 64)
