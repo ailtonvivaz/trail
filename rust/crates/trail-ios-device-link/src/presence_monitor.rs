@@ -422,13 +422,24 @@ impl Inner {
     }
 
     /// One `Listen` connection, until usbmuxd goes away.
-    async fn listen(weak: &Weak<Self>, client: &UsbMuxdClient) -> TrailResult<()> {
+    async fn listen(weak: &Weak<Self>, client: &UsbMuxdClient) -> TrailResult<ListenEnd> {
         // Listen first, snapshot second: events that arrive meanwhile stay buffered in the stream
         // and are applied after the snapshot, so nothing between the two is lost (a detach of an id
         // the snapshot lacks is ignored; a replayed attach is idempotent).
-        let mut events = client.listen().await;
+        let mut events = match client.open_events().await {
+            Ok(events) => events,
+            Err(_) if client.is_off_without_devices().await => {
+                if let Some(inner) = weak.upgrade() {
+                    inner.apply_snapshot(&[]);
+                    inner.state().is_synced = true;
+                }
+                return Ok(ListenEnd::OffWithoutDevices);
+            }
+            // It may have started since. A device is only listed with a connection that hears it leave.
+            Err(_) => client.open_events().await?,
+        };
         let snapshot = client.list_devices().await?;
-        let Some(inner) = weak.upgrade() else { return Ok(()) };
+        let Some(inner) = weak.upgrade() else { return Ok(ListenEnd::Lost) };
         inner.apply_snapshot(&snapshot);
         inner.state().is_synced = true;
         inner.offer_devices(&snapshot);
@@ -440,23 +451,44 @@ impl Inner {
                 inner.offer_devices(std::slice::from_ref(device));
             }
         }
-        Ok(())
+        Ok(ListenEnd::Lost)
     }
+}
+
+/// Why a `Listen` connection is no more.
+enum ListenEnd {
+    Lost,
+    /// There was none: usbmuxd was off for lack of a device.
+    OffWithoutDevices,
 }
 
 async fn listen_loop(weak: Weak<Inner>) {
     while let Some(inner) = weak.upgrade() {
         let (client, delay) = (inner.client.clone(), inner.reconnect_delay);
         drop(inner);
-        match Inner::listen(&weak, &client).await {
-            Ok(()) => LOG.debug("usbmuxd Listen stream ended; reconnecting", &[]),
-            Err(error) => LOG.debug("usbmuxd listener lost; reconnecting", &[("error", LogValue::error(&error))]),
-        }
+        let was_off = match Inner::listen(&weak, &client).await {
+            Ok(ListenEnd::OffWithoutDevices) => {
+                LOG.debug("usbmuxd is off until a device is connected", &[]);
+                true
+            }
+            Ok(ListenEnd::Lost) => {
+                LOG.debug("usbmuxd Listen stream ended; reconnecting", &[]);
+                false
+            }
+            Err(error) => {
+                LOG.debug("usbmuxd listener lost; reconnecting", &[("error", LogValue::error(&error))]);
+                false
+            }
+        };
         // usbmuxd is gone: nothing is known to be attached until it is back.
         if let Some(inner) = weak.upgrade() {
             inner.state().publish(IosDeviceRegistry::clear);
         }
-        client.wait_until_back(delay).await;
+        if was_off {
+            client.wait_until_started(delay).await;
+        } else {
+            client.wait_until_back(delay).await;
+        }
     }
 }
 

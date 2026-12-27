@@ -157,7 +157,7 @@ impl UsbMuxdClient {
         Ok(self.list_devices().await?.len())
     }
 
-    async fn is_off_without_devices(&self) -> bool {
+    pub(crate) async fn is_off_without_devices(&self) -> bool {
         if self.pair_records.is_none() {
             return false;
         }
@@ -174,7 +174,17 @@ impl UsbMuxdClient {
     /// Returns when usbmuxd may listen again: one that is off for lack of a device when its socket is
     /// back, any other after `delay`.
     pub(crate) async fn wait_until_back(&self, delay: Duration) {
-        if cfg!(unix) && self.is_off_without_devices().await {
+        if self.is_off_without_devices().await {
+            self.wait_until_started(delay).await;
+        } else {
+            tokio::time::sleep(delay).await;
+        }
+    }
+
+    /// For a usbmuxd that was found off for lack of a device: returns when its socket is there, at once
+    /// if it started meanwhile, or after `delay` where the socket cannot be watched.
+    pub(crate) async fn wait_until_started(&self, delay: Duration) {
+        if cfg!(unix) {
             match self.wait_for_socket().await {
                 Ok(()) => return,
                 Err(error) => {
@@ -267,18 +277,24 @@ impl UsbMuxdClient {
     /// Ends with an error when usbmuxd goes away (or refuses to listen); dropping the stream closes
     /// the connection. When this returns, usbmuxd already counts the client as listening.
     pub async fn listen(&self) -> ThrowingEventStream<UsbMuxdEvent, TrailError> {
-        let (sender, stream) = throwing_event_stream(Buffering::Unbounded);
+        self.open_events().await.unwrap_or_else(|error| {
+            let (sender, stream) = throwing_event_stream(Buffering::Unbounded);
+            sender.fail(error);
+            stream
+        })
+    }
+
+    /// `listen`, failing at once when usbmuxd cannot be reached or refuses.
+    pub(crate) async fn open_events(&self) -> TrailResult<ThrowingEventStream<UsbMuxdEvent, TrailError>> {
         let path = self.socket_path.clone();
         let opened = tokio::task::spawn_blocking(move || open_listener(&path)).await;
-        match opened {
-            Ok(Ok(socket)) => start_reader(Arc::new(socket), sender),
-            Ok(Err(error)) => sender.fail(error),
-            Err(error) => {
-                LOG_USBMUXD.debug("usbmuxd Listen ended early", &[("error", LogValue::error(&error))]);
-                sender.fail(unavailable("The usbmuxd connection could not be opened."));
-            }
-        }
-        stream
+        let socket = opened.map_err(|error| {
+            LOG_USBMUXD.debug("usbmuxd Listen ended early", &[("error", LogValue::error(&error))]);
+            unavailable("The usbmuxd connection could not be opened.")
+        })??;
+        let (sender, stream) = throwing_event_stream(Buffering::Unbounded);
+        start_reader(Arc::new(socket), sender);
+        Ok(stream)
     }
 
     async fn request_reply<T: Send + 'static>(

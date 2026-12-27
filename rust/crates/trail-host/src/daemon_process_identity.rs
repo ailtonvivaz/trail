@@ -218,6 +218,10 @@ mod platform {
             Ok(contents) => {
                 let command_end = contents.rfind(')').ok_or_else(|| unavailable("malformed_proc_stat".into()))?;
                 let fields: Vec<&str> = contents[command_end + 1..].split_whitespace().collect();
+                // One that exited keeps its entry until its parent collects it.
+                if matches!(fields.first(), Some(&("Z" | "X"))) {
+                    return Ok(DaemonProcessIdentityLookup::NotRunning);
+                }
                 let ticks = fields
                     .get(19)
                     .and_then(|field| field.parse::<u64>().ok())
@@ -331,6 +335,25 @@ mod tests {
         assert_eq!(reader.lookup(current_process_id()).unwrap(), DaemonProcessIdentityLookup::Running(current));
         assert!(process_is_alive(current_process_id()));
         assert!(!process_is_alive(0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_exited_is_not_running_before_its_parent_collects_it() {
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let process_id = i32::try_from(child.id()).unwrap();
+        let is_running = || {
+            matches!(SystemDaemonProcessIdentityReader.lookup(process_id), Ok(DaemonProcessIdentityLookup::Running(_)))
+        };
+        assert!(is_running());
+        child.kill().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while is_running() && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        let running = is_running();
+        child.wait().unwrap();
+        assert!(!running);
     }
 
     #[test]
