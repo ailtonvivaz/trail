@@ -68,6 +68,11 @@ fn is_one_time_link(tool: &str, path: &str) -> bool {
     )
 }
 
+/// The mirror page's address on this computer, which the tool is there to give: it carries no secret.
+fn is_mirror_page_address(tool: &str, path: &str) -> bool {
+    matches!(tool, "get_web" | "set_web") && path == "url"
+}
+
 /// The only file paths an agent may pass.
 fn is_allowed_path(tool: &str, path: &str) -> bool {
     matches!(
@@ -94,7 +99,9 @@ fn schemas_expose_no_infrastructure_secret_and_only_domain_paths() {
         found += all.len();
         for path in &all {
             let lower = path.to_lowercase();
-            let expected = is_domain_property(&tool.name, path) || is_one_time_link(&tool.name, path);
+            let expected = is_domain_property(&tool.name, path)
+                || is_one_time_link(&tool.name, path)
+                || is_mirror_page_address(&tool.name, path);
             if !expected && TERMS.iter().any(|term| lower.contains(term)) {
                 violations.push(format!("{}:{path}", tool.name));
             }
