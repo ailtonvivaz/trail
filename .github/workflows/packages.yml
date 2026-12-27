@@ -1,0 +1,146 @@
+name: Packages
+
+# The command line for Linux (.tar.gz) and Windows (.zip): the Android Runner is built once, each system
+# builds its own package and installs it with the script a person runs. release.yml publishes the result.
+
+on:
+  workflow_call:
+    secrets:
+      TRAIL_RUNNER_KEYSTORE_BASE64:
+        required: true
+      TRAIL_RUNNER_KEYSTORE_PASSWORD:
+        required: true
+      TRAIL_RUNNER_KEY_ALIAS:
+        required: true
+      TRAIL_RUNNER_KEY_PASSWORD:
+        required: true
+  # A rehearsal when the packaging itself changes. Its Runner has a throwaway key: never publish it.
+  pull_request:
+    paths:
+      - .github/workflows/packages.yml
+      - scripts/package-cli.py
+      - scripts/install.sh
+      - scripts/install.ps1
+
+concurrency:
+  group: packages-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    name: Android Runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Package the Runner
+        working-directory: android
+        env:
+          # The build refuses to run in CI without the release key; only a rehearsal may.
+          CI: ${{ github.event_name != 'pull_request' }}
+          TRAIL_RUNNER_KEYSTORE_BASE64: ${{ secrets.TRAIL_RUNNER_KEYSTORE_BASE64 }}
+          TRAIL_RUNNER_KEYSTORE_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEYSTORE_PASSWORD }}
+          TRAIL_RUNNER_KEY_ALIAS: ${{ secrets.TRAIL_RUNNER_KEY_ALIAS }}
+          TRAIL_RUNNER_KEY_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEY_PASSWORD }}
+        run: ./gradlew :app:packageRunnerArtifact --console=plain
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trail-runner-android
+          path: android/app/build/trail-artifacts
+          if-no-files-found: error
+          retention-days: 3
+
+  package:
+    name: ${{ matrix.system }} package
+    needs: runner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu: the program runs on systems with its C library or a newer one.
+          - system: Linux
+            runner: ubuntu-22.04
+          - system: Windows
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 60
+    steps:
+      - name: Check files out as they are committed
+        if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # Without it the H.264 encoder is built without its fast paths.
+      - name: Install NASM
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            choco install nasm --yes --no-progress
+            echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq nasm
+          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: trail-runner-android
+          path: android/app/build/trail-artifacts
+      - name: Build, package and start it from another folder
+        run: python3 scripts/package-cli.py --output dist
+      - name: Install it with the Linux script
+        if: runner.os == 'Linux'
+        run: |
+          releases="$RUNNER_TEMP/releases/latest/download"
+          mkdir -p "$releases"
+          cp dist/* "$releases/"
+          export HOME="$RUNNER_TEMP/person" TRAIL_RELEASES_URL="file://$RUNNER_TEMP/releases"
+          mkdir -p "$HOME"
+          for _ in install update; do
+            sh scripts/install.sh
+            "$HOME/.local/bin/trail" --version | grep -F "$(cat VERSION)"
+          done
+          echo "$(printf '0%.0s' {1..64})  trail-linux-x86_64.tar.gz" > "$releases/trail-linux-x86_64.tar.gz.sha256"
+          if sh scripts/install.sh; then echo "a damaged download was installed" >&2; exit 1; fi
+          "$HOME/.local/bin/trail" --version
+      - name: Install it with the Windows script
+        if: runner.os == 'Windows'
+        # The PowerShell every Windows has.
+        shell: powershell
+        run: |
+          $releases = "$env:RUNNER_TEMP\releases\latest\download"
+          New-Item -ItemType Directory -Force $releases | Out-Null
+          Copy-Item dist\* $releases
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\person"
+          $env:TRAIL_RELEASES_URL = ([Uri]"$env:RUNNER_TEMP\releases").AbsoluteUri
+          $trail = "$env:LOCALAPPDATA\Programs\Trail\trail.exe"
+          foreach ($pass in 'install', 'update') {
+            Get-Content -Raw scripts\install.ps1 | Invoke-Expression
+            if ((& $trail --version) -notmatch [regex]::Escape((Get-Content VERSION).Trim())) { throw 'wrong version' }
+          }
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+          if (@($path -eq "$env:LOCALAPPDATA\Programs\Trail").Count -ne 1) { throw 'PATH does not have Trail once' }
+          Set-Content "$releases\trail-windows-x86_64.zip.sha256" ('0' * 64)
+          $refused = $false
+          try { Get-Content -Raw scripts\install.ps1 | Invoke-Expression } catch { $refused = $true; "Refused: $_" }
+          if (-not $refused) { throw 'a damaged download was installed' }
+          & $trail --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trail-package-${{ matrix.system }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 14

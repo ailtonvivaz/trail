@@ -3,7 +3,8 @@ name: Release
 # Releases the Trail Mac app: build, Developer ID signature, notarization with an App Store
 # Connect API key (no logged-in account), DMG, dSYMs, SHA-256, GitHub Release, Homebrew cask.
 # The recipe is Apps/TrailDesktop/Scripts/package-dmg.sh; this file only gives it a clean Mac,
-# the credentials and somewhere to publish.
+# the credentials and somewhere to publish. packages.yml makes the command line for Linux and Windows,
+# which the same GitHub Release carries with its installers.
 #
 # Triggers
 #   workflow_dispatch   dry run. Builds everything and leaves the DMG as a DRAFT release (publish = false),
@@ -326,9 +327,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  packages:
+    name: Linux and Windows
+    needs: preflight
+    uses: ./.github/workflows/packages.yml
+    secrets:
+      TRAIL_RUNNER_KEYSTORE_BASE64: ${{ secrets.TRAIL_RUNNER_KEYSTORE_BASE64 }}
+      TRAIL_RUNNER_KEYSTORE_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEYSTORE_PASSWORD }}
+      TRAIL_RUNNER_KEY_ALIAS: ${{ secrets.TRAIL_RUNNER_KEY_ALIAS }}
+      TRAIL_RUNNER_KEY_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEY_PASSWORD }}
+
   release:
     name: GitHub Release
-    needs: [preflight, build]
+    needs: [preflight, build, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -340,6 +351,21 @@ jobs:
           name: trail-mac-release
           path: dist
 
+      - name: Download the Linux and Windows packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: trail-package-*
+          merge-multiple: true
+          path: packages
+
+      # The installers go with the packages they install.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+          path: source
+
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -350,6 +376,7 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           (cd dist && shasum -a 256 -c "Trail-$VERSION.dmg.sha256")
+          (cd packages && shasum -a 256 -c trail-linux-x86_64.tar.gz.sha256 trail-windows-x86_64.zip.sha256)
           flags=(--repo "$REPOSITORY" --title "Trail $VERSION" --notes-file dist/release-notes.md --target "$SHA")
           # A draft keeps the tag out of the repository and the DMG URL private: the dry run.
           [[ "$PUBLISH" == "true" ]] || flags+=(--draft)
@@ -358,7 +385,7 @@ jobs:
           # appcast keep the versioned file.
           cp "dist/Trail-$VERSION.dmg" dist/Trail.dmg
           files=("dist/Trail-$VERSION.dmg" "dist/Trail.dmg" "dist/Trail-$VERSION.dmg.sha256" "dist/Trail-$VERSION-dSYMs.zip"
-            "dist/appcast.xml")
+            "dist/appcast.xml" packages/trail-* source/scripts/install.sh source/scripts/install.ps1)
           # A re-run must not fail on what an earlier run left: a stale draft is replaced, and a
           # published release gets its assets overwritten (so a failed tap job can be re-dispatched).
           if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
