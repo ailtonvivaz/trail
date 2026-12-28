@@ -71,15 +71,28 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Package the Runner
+      - name: Package the Runner with a temporary key
+        if: github.event_name == 'pull_request' || github.event_name == 'schedule'
         working-directory: android
         env:
-          # The build refuses to run in CI without the release key; only a rehearsal may.
-          CI: ${{ github.event_name != 'pull_request' && github.event_name != 'schedule' }}
-          TRAIL_RUNNER_KEYSTORE_BASE64: ${{ github.event_name != 'schedule' && secrets.TRAIL_RUNNER_KEYSTORE_BASE64 || '' }}
-          TRAIL_RUNNER_KEYSTORE_PASSWORD: ${{ github.event_name != 'schedule' && secrets.TRAIL_RUNNER_KEYSTORE_PASSWORD || '' }}
-          TRAIL_RUNNER_KEY_ALIAS: ${{ github.event_name != 'schedule' && secrets.TRAIL_RUNNER_KEY_ALIAS || '' }}
-          TRAIL_RUNNER_KEY_PASSWORD: ${{ github.event_name != 'schedule' && secrets.TRAIL_RUNNER_KEY_PASSWORD || '' }}
+          CI: "false"
+        run: |
+          # Gradle uses a configured key even when CI is false.
+          if [[ -n "${!TRAIL_RUNNER_KEY*}" ]]; then
+            echo "A test package must use a temporary Android signing key." >&2
+            exit 1
+          fi
+          ./gradlew :app:packageRunnerArtifact --console=plain
+      - name: Sign the Runner for distribution
+        # A reusable workflow sees the event that started its caller, release.yml.
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: android
+        env:
+          CI: "true"
+          TRAIL_RUNNER_KEYSTORE_BASE64: ${{ secrets.TRAIL_RUNNER_KEYSTORE_BASE64 }}
+          TRAIL_RUNNER_KEYSTORE_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEYSTORE_PASSWORD }}
+          TRAIL_RUNNER_KEY_ALIAS: ${{ secrets.TRAIL_RUNNER_KEY_ALIAS }}
+          TRAIL_RUNNER_KEY_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEY_PASSWORD }}
         run: ./gradlew :app:packageRunnerArtifact --console=plain
       - uses: actions/upload-artifact@v7
         with:
