@@ -252,7 +252,7 @@ fn assertion(value: &str, index: usize) -> ActionPlanStep {
 
 /// Like `assertion`, but finds the element by its label.
 fn label_assertion(label: &str, index: usize) -> ActionPlanStep {
-    let mut step = assertion("", index);
+    let mut step = assertion("placeholder", index);
     let ActionPlanStepCall::AssertElement(request) = &mut step.call else { unreachable!() };
     let query = ElementQuery::new(ElementQueryFields { label: Some(label.to_owned()), ..Default::default() }).unwrap();
     request.element = Some(ElementWaitCondition::new(query, ElementWaitUntil::Appears, None).unwrap());
@@ -524,7 +524,9 @@ impl SessionAdapter for ApplicationAdapter {
 #[tokio::test]
 async fn a_run_that_passes_takes_no_screenshot_and_reads_the_screen_no_more_than_its_steps_do() {
     let plan = || ActionPlan::new(vec![assertion("Continue", 0), assertion("Continue", 1)]);
-    let scenario = parse("steps:\n  - assert_element: { query: Continue }\n  - assert_element: { query: Continue }\n");
+    let scenario = parse(
+        "steps:\n  - assert_element: { query: Continue, until: appears }\n  - assert_element: { query: Continue, until: appears }\n",
+    );
 
     let fixture = fixture();
     let (run, _) = fixture.run(&scenario, plan(), &[], &[]).await;
@@ -584,7 +586,9 @@ async fn a_step_that_read_no_screen_has_no_evidence_and_no_error() {
 #[tokio::test]
 async fn a_failure_takes_a_new_screenshot_and_snapshot_and_the_steps_before_it_keep_the_screen_they_read() {
     let fixture = fixture();
-    let scenario = parse("steps:\n  - assert_element: { query: Continue }\n  - assert_element: { query: Missing }\n");
+    let scenario = parse(
+        "steps:\n  - assert_element: { query: Continue, until: appears }\n  - assert_element: { query: Missing, until: appears }\n",
+    );
     let plan = ActionPlan::new(vec![assertion("Continue", 0), assertion("Missing", 1)]);
     let (run, _) = fixture.run(&scenario, plan, &[], &[50, 100, 150, 200]).await;
 

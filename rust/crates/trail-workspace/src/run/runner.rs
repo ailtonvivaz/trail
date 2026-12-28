@@ -431,7 +431,7 @@ mod tests {
         mask_texts(&mut value, &mask);
 
         let written = serde_json::to_string(&value).unwrap();
-        assert!(!written.contains("word"), "{written}");
+        assert!(!written.contains("ss\\\\w") && !written.contains('ñ'), "{written}");
         assert_eq!(value["label"], "Password ••••");
         assert_eq!(value["children"][0]["value"], "••••");
         assert_eq!(value["count"], 2);

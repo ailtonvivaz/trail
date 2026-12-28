@@ -30,17 +30,15 @@ verdict!(ScenarioRunStepVerdict {
     Pending => "pending", Running => "running", Passed => "passed", Failed => "failed", Skipped => "skipped",
 });
 
-verdict!(
-    /// What a Run records of each step: `failure` keeps the screen the step read for a step that
-    /// passed and a fresh screenshot and snapshot for the one that failed; `all` captures a fresh
-    /// screenshot and snapshot after every step.
-    ScenarioEvidenceMode { Failure => "failure", All => "all" }
-);
-
-impl Default for ScenarioEvidenceMode {
-    fn default() -> Self {
-        Self::Failure
-    }
+/// What a Run records of each step: `failure` keeps the screen the step read for a step that
+/// passed and a fresh screenshot and snapshot for the one that failed; `all` captures a fresh
+/// screenshot and snapshot after every step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScenarioEvidenceMode {
+    #[default]
+    Failure,
+    All,
 }
 
 /// ISO 8601 in whole seconds, as `run.json` writes dates.
