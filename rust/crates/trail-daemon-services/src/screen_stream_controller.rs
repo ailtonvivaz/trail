@@ -114,6 +114,10 @@ impl ScreenStreamController {
         self.stream.request_keyframe();
     }
 
+    pub fn set_rate(&self, maximum_per_second: Option<u8>) {
+        self.stream.set_rate(maximum_per_second);
+    }
+
     /// The device's touches from anyone but this stream's own lease (`ScreenStream::take_touches`);
     /// none on a watch-only stream.
     pub fn take_touches(&self) -> Option<EventStream<ScreenTouchEvent>> {

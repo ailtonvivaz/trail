@@ -12790,6 +12790,25 @@ components:
           const: stream.requestKeyframe
         requestId:
           $ref: "#/components/schemas/ScreenStreamRequestId"
+    ScreenStreamSetRate:
+      type: object
+      additionalProperties: false
+      required: [type, requestId]
+      properties:
+        type:
+          type: string
+          const: stream.setRate
+        requestId:
+          $ref: "#/components/schemas/ScreenStreamRequestId"
+        maximumFramesPerSecond:
+          type: integer
+          minimum: 1
+          maximum: 60
+          description: >-
+            The most pictures per second this viewer needs. Absent: every picture. The producer
+            serves the most demanding viewer, and a recording always needs every picture, so a
+            viewer can still receive more than it asked for. No answer is sent. A device whose
+            video has one fixed rate ignores it.
     ScreenStreamPing:
       type: object
       additionalProperties: false

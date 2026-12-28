@@ -65,6 +65,8 @@ public final class MirrorStreamSession {
     private let pipeline = ScreenStreamPipeline()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var draining: Task<Void, Never>?
+    @ObservationIgnored private var maximumFramesPerSecond: Int?
+    @ObservationIgnored private var rateChange: Task<Void, Never>?
     @ObservationIgnored private var shouldRun = false
     private let requiresVisibleSurface: Bool
     @ObservationIgnored private lazy var visibility = MirrorVisibility { [weak self] hidden in
@@ -100,6 +102,18 @@ public final class MirrorStreamSession {
     public func start(measuringFrom origin: ContinuousClock.Instant = .now) {
         shouldRun = true
         openIfWanted(measuringFrom: origin)
+    }
+
+    /// Limits the pictures of a mirror nobody is working in; nil is every picture.
+    public func setMaximumFramesPerSecond(_ maximum: Int?) {
+        guard maximumFramesPerSecond != maximum else { return }
+        maximumFramesPerSecond = maximum
+        let previous = rateChange
+        rateChange = Task { [weak self, pipeline] in
+            await previous?.value
+            guard let self else { return }
+            await pipeline.setMaximumFramesPerSecond(maximumFramesPerSecond)
+        }
     }
 
     public func updateVisibility(of surface: UUID, hidden: MirrorHiddenReason?) {

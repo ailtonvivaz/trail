@@ -1,13 +1,15 @@
 //! A dedicated authenticated channel switches from checked lines to big-endian video frames.
 //! A still screen can be idle indefinitely. A partial packet cannot.
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
+use tokio::sync::Mutex;
 use tokio::time::timeout;
 use trail_base::TrailResult;
-use trail_instance::{Frame, MAX_FRAME_BYTES, Video, disconnected, invalid_reply};
+use trail_instance::{Frame, MAX_FRAME_BYTES, Pacer, Video, disconnected, invalid_reply};
 use trail_runtime::{ScreenGeometry, ScreenPixelSize};
 
 use super::channel::Channel;
@@ -16,8 +18,25 @@ type Panels = tokio::sync::watch::Receiver<Option<ScreenGeometry>>;
 
 struct Feed {
     panels: Option<Panels>,
-    stream: BufReader<TcpStream>,
+    stream: ReadHalf<BufReader<TcpStream>>,
+    pace: Arc<Pace>,
     geometry: ScreenGeometry,
+}
+
+/// The engine reads these lines on the video channel itself and answers none of them.
+struct Pace(Mutex<WriteHalf<BufReader<TcpStream>>>);
+
+/// The shortest time between two pictures, in the engine's milliseconds; 0 is every picture.
+fn pace_line(maximum_per_second: Option<u8>) -> String {
+    format!("pace {}\n", maximum_per_second.map_or(0, |rate| 1000 / u16::from(rate.max(1))))
+}
+
+#[async_trait]
+impl Pacer for Pace {
+    async fn pace(&self, maximum_per_second: Option<u8>) -> TrailResult<()> {
+        let mut stream = self.0.lock().await;
+        stream.write_all(pace_line(maximum_per_second).as_bytes()).await.map_err(|_| disconnected())
+    }
 }
 
 pub(super) async fn open(
@@ -25,7 +44,8 @@ pub(super) async fn open(
     geometry: ScreenGeometry,
     panels: Option<Panels>,
 ) -> TrailResult<Box<dyn Video>> {
-    Ok(Box::new(Feed { stream: channel.into_video().await?, geometry, panels }))
+    let (stream, writer) = tokio::io::split(channel.into_video().await?);
+    Ok(Box::new(Feed { stream, pace: Arc::new(Pace(Mutex::new(writer))), geometry, panels }))
 }
 
 #[async_trait]
@@ -34,6 +54,10 @@ impl Video for Feed {
         let frame = read_packet(&mut self.stream, self.geometry, self.panels.as_mut()).await?;
         self.geometry = frame.geometry;
         Ok(frame)
+    }
+
+    fn pacer(&self) -> Option<Arc<dyn Pacer>> {
+        Some(self.pace.clone())
     }
 }
 
@@ -109,6 +133,13 @@ async fn read_packet(
 mod instance_tests {
     use super::*;
     use crate::surface::display;
+
+    #[test]
+    fn a_rate_becomes_the_shortest_time_between_pictures() {
+        assert_eq!(pace_line(Some(1)), "pace 1000\n");
+        assert_eq!(pace_line(Some(60)), "pace 16\n");
+        assert_eq!(pace_line(None), "pace 0\n");
+    }
 
     #[tokio::test]
     async fn a_panel_switch_requires_the_control_reading_and_a_keyframe() {

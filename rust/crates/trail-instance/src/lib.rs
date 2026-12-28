@@ -16,7 +16,7 @@ pub mod audio;
 mod video;
 
 pub use owners::{check_owner, owner_file, recover_owners};
-pub use video::{Frame, MAX_FRAME_BYTES, Video};
+pub use video::{Frame, MAX_FRAME_BYTES, Pacer, Video};
 
 use std::path::Path;
 use std::sync::Arc;

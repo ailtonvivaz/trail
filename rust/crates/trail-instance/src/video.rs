@@ -1,5 +1,7 @@
 //! H.264 framing for the shared instance feed. Partial packets live on the producer,
 //! independently of each consumer's next read.
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use bytes::Bytes;
 use trail_base::{SharedClock, TrailResult};
@@ -27,6 +29,39 @@ pub trait Video: Send {
     fn retired(&self) -> bool {
         false
     }
+    /// Changes this video's rate while a frame is being read. `None`: the engine has one rate.
+    fn pacer(&self) -> Option<Arc<dyn Pacer>> {
+        None
+    }
+}
+
+#[async_trait]
+pub trait Pacer: Send + Sync {
+    /// At most this many pictures per second; `None` is every picture.
+    async fn pace(&self, maximum_per_second: Option<u8>) -> TrailResult<()>;
+}
+
+/// The next frame, applying the viewers' rate as it changes. The frame's read is never dropped
+/// for it: a packet can be half read.
+async fn next(source: &mut Box<dyn Video>, feed: &Feed, paced: &mut Option<u8>) -> TrailResult<Frame> {
+    let pacer = source.pacer();
+    let mut frame = std::pin::pin!(source.frame());
+    loop {
+        let wanted = feed.rate();
+        if let Some(pacer) = pacer.as_ref().filter(|_| wanted != *paced) {
+            // The rate only saves work. Without it the picture is still right.
+            if let Err(error) = pacer.pace(wanted).await {
+                super::registry::LOG.debug("The app video keeps its rate",
+                    &[("error.code", trail_logging::LogValue::public(error.code))]);
+            }
+            *paced = wanted;
+        }
+        tokio::select! {
+            biased;
+            _ = feed.paced.notified() => {}
+            frame = &mut frame => return frame,
+        }
+    }
 }
 
 pub(super) async fn produce(
@@ -40,6 +75,8 @@ pub(super) async fn produce(
     // A short-lived encoder connection must not retire the app's shared Session.
     // Retry one transport loss. Only a stable replacement earns another retry.
     let mut reattached_at: Option<u64> = None;
+    // Each new channel starts at every picture.
+    let mut paced: Option<u8> = None;
     loop {
         let frame = tokio::select! {
             biased;
@@ -48,15 +85,17 @@ pub(super) async fn produce(
                 drop(source);
                 source = control.video().await?;
                 encoder.fresh = true;
+                paced = None;
                 continue;
             }
-            frame = source.frame() => match frame {
+            frame = next(&mut source, feed, &mut paced) => match frame {
                 Err(error) if source.retired() && !control.ended().is_cancelled() => {
                     super::registry::LOG.debug("Reattaching the viewer after an app relaunch",
                         &[("error.code", trail_logging::LogValue::public(error.code))]);
                     drop(source);
                     source = control.video().await?;
                     encoder.fresh = true;
+                paced = None;
                     continue;
                 }
                 Err(error) if error.detail_value("reason") == Some("instance_disconnected")
@@ -69,6 +108,7 @@ pub(super) async fn produce(
                     source = control.video().await?;
                     reattached_at = Some(clock.now());
                     encoder.fresh = true;
+                paced = None;
                     continue;
                 }
                 result => result?,

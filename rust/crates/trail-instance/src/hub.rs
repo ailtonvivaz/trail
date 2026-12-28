@@ -65,6 +65,7 @@ impl Hub {
             redraw: self.redraw.clone(),
             viewers: Mutex::default(),
             synchronize: Arc::default(),
+            paced: Notify::new(),
             closed,
         });
         let subscription = feed.join(&consumer).ok_or_else(disconnected)?;
@@ -102,12 +103,25 @@ impl Hub {
 struct Viewers {
     live: Vec<Arc<Mailbox>>,
     joining: Vec<Arc<Mailbox>>,
+    /// The mirrors that need less than every picture. A viewer not listed needs them all.
+    rates: Vec<(Arc<Mailbox>, u8)>,
+}
+
+impl Viewers {
+    /// What serves the most demanding viewer: `None` is every picture.
+    fn rate(&self) -> Option<u8> {
+        if self.live.len() + self.joining.len() > self.rates.len() {
+            return None;
+        }
+        self.rates.iter().map(|(_, rate)| *rate).max()
+    }
 }
 
 pub(super) struct Feed {
     redraw: ChangeSignal<()>,
     viewers: Mutex<Viewers>,
     pub(super) synchronize: Arc<Notify>,
+    pub(super) paced: Notify,
     closed: CancellationToken,
 }
 
@@ -134,14 +148,29 @@ impl Feed {
             self.synchronize.notify_one();
         }
         viewers.joining.push(mailbox.clone());
+        self.paced.notify_one();
         Some(Arc::new(Subscription { feed: self.clone(), mailbox }))
+    }
+
+    pub(super) fn rate(&self) -> Option<u8> {
+        self.viewers().rate()
+    }
+
+    fn set_rate(&self, mailbox: &Arc<Mailbox>, rate: Option<u8>) {
+        let mut viewers = self.viewers();
+        if !viewers.live.iter().chain(&viewers.joining).any(|viewer| Arc::ptr_eq(viewer, mailbox)) {
+            return;
+        }
+        viewers.rates.retain(|(viewer, _)| !Arc::ptr_eq(viewer, mailbox));
+        viewers.rates.extend(rate.map(|rate| (mailbox.clone(), rate)));
+        self.paced.notify_one();
     }
 
     pub(super) fn publish(&self, chunks: &[EncodedScreenChunk]) {
         let mut viewers = self.viewers();
         match chunks {
             [configuration, keyframe] => {
-                let Viewers { live, joining } = &mut *viewers;
+                let Viewers { live, joining, .. } = &mut *viewers;
                 live.append(joining);
                 for mailbox in live.iter() {
                     mailbox.offer_synchronization_point(configuration.clone(), keyframe.clone());
@@ -163,6 +192,8 @@ impl Feed {
         let mut viewers = self.viewers();
         viewers.joining.retain(|viewer| !Arc::ptr_eq(viewer, mailbox));
         viewers.live.retain(|viewer| !Arc::ptr_eq(viewer, mailbox));
+        viewers.rates.retain(|(viewer, _)| !Arc::ptr_eq(viewer, mailbox));
+        self.paced.notify_one();
         if viewers.live.is_empty() && viewers.joining.is_empty() {
             self.closed.cancel();
         }
@@ -171,7 +202,7 @@ impl Feed {
     fn finish(&self, terminal: Option<ScreenStreamTerminal>) {
         let mut viewers = self.viewers();
         self.closed.cancel();
-        let Viewers { live, joining } = std::mem::take(&mut *viewers);
+        let Viewers { live, joining, .. } = std::mem::take(&mut *viewers);
         drop(viewers);
         for mailbox in live.into_iter().chain(joining) {
             mailbox.finish(terminal.clone());
@@ -198,6 +229,10 @@ impl PlatformScreenStreamSubscription for Subscription {
 
     fn request_keyframe(&self) {
         self.mailbox.request_keyframe();
+    }
+
+    fn set_rate(&self, maximum_per_second: Option<u8>) {
+        self.feed.set_rate(&self.mailbox, maximum_per_second);
     }
 
     fn cancel(&self) {

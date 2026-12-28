@@ -61,6 +61,8 @@ channels:
         $ref: "#/components/messages/ScreenStreamOpen"
       requestKeyframe:
         $ref: "#/components/messages/ScreenStreamRequestKeyframe"
+      setRate:
+        $ref: "#/components/messages/ScreenStreamSetRate"
       ping:
         $ref: "#/components/messages/ScreenStreamPing"
       pointer:
@@ -208,6 +210,7 @@ operations:
       $ref: "#/channels/screenStreams"
     messages:
       - $ref: "#/channels/screenStreams/messages/requestKeyframe"
+      - $ref: "#/channels/screenStreams/messages/setRate"
       - $ref: "#/channels/screenStreams/messages/ping"
       - $ref: "#/channels/screenStreams/messages/pointer"
       - $ref: "#/channels/screenStreams/messages/command"
@@ -413,6 +416,12 @@ components:
       contentType: application/json
       payload:
         $ref: "./openapi.yaml#/components/schemas/ScreenStreamRequestKeyframe"
+    ScreenStreamSetRate:
+      name: ScreenStreamSetRate
+      title: Say how many pictures per second this viewer needs
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamSetRate"
     ScreenStreamPing:
       name: ScreenStreamPing
       title: Verify the owned Session remains functional

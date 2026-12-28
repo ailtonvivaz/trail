@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::time::timeout;
 use trail_base::TrailResult;
-use trail_instance::{Frame, MAX_FRAME_BYTES, Video, disconnected, invalid_reply, unavailable};
+use trail_instance::{Frame, MAX_FRAME_BYTES, Pacer, Video, disconnected, invalid_reply, unavailable};
 use trail_runtime::{ScreenGeometry, ScreenPixelSize};
 
 use super::{Inner, channel::Bridge, negotiate, surface};
@@ -101,10 +101,30 @@ async fn attach(inner: Arc<Inner>) -> TrailResult<Box<dyn Video>> {
     Ok(Box::new(Feed { bridge, inner, scale, geometry }))
 }
 
+/// The rate belongs to the control channel: after its header, the video channel carries only pictures.
+struct Pace(Arc<Inner>);
+
+#[async_trait]
+impl Pacer for Pace {
+    async fn pace(&self, maximum_per_second: Option<u8>) -> TrailResult<()> {
+        let rate = maximum_per_second.unwrap_or(0);
+        let reply = self.0.exchange("stream_rate", "", json!({"fps":rate})).await?;
+        if reply.value["fps"] != rate {
+            return Err(invalid_reply("ios_stream_rate"));
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl Video for Feed {
     fn retired(&self) -> bool {
         self.inner.ended.is_cancelled()
+    }
+
+    fn pacer(&self) -> Option<Arc<dyn Pacer>> {
+        let commands = self.inner.hello["commands"].as_array()?;
+        commands.iter().any(|name| name == "stream_rate").then(|| Arc::new(Pace(self.inner.clone())) as Arc<dyn Pacer>)
     }
 
     async fn frame(&mut self) -> TrailResult<Frame> {
