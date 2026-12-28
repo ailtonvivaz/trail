@@ -118,11 +118,14 @@ fn a_disconnected_device_says_how_to_bring_it_back() {
         cli(&gone).as_deref(),
         Some(
             "The device is no longer connected. Plug it back in, or reconnect it over Wi-Fi if it was set up for that \
-             (trail devices wifi, once, with the cable in), then retry this command."
+             (trail devices wifi <device>, once, with the cable in). An Android device that is already paired, with \
+             Wireless debugging on, reconnects without a cable: trail devices connect <ip:port>. Then retry this \
+             command."
         )
     );
     let text = mcp(&gone).unwrap();
-    assert!(text.contains("wifi_on_device") && text.ends_with("then retry this tool."), "{text}");
+    assert!(text.contains("wifi_on_device") && text.contains("operation address"), "{text}");
+    assert!(text.ends_with("Then retry this tool."), "{text}");
     // An action that may have reached the device is never told to be retried.
     let unknown = error(Code::ActionOutcomeUnknown, &[("reason", "device_disconnected")]);
     assert!(cli(&unknown).unwrap().contains("Do not repeat an action with an uncertain outcome"));

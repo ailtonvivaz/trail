@@ -82,7 +82,7 @@ impl Surface {
         call: "this command",
         confirmation: "--confirm",
         connect_device: "trail devices connect <ip:port>",
-        use_over_wifi: "trail devices wifi",
+        use_over_wifi: "trail devices wifi <device>",
         set_screen_reader: "trail screen-reader",
         search_places: "trail location search",
         release_device_control: "trail devices control release --confirm",
@@ -114,7 +114,7 @@ impl TrailClientErrorGuidance {
             recovery_reference,
             call,
             confirmation,
-            connect_device: _,
+            connect_device,
             use_over_wifi,
             set_screen_reader,
             search_places,
@@ -310,7 +310,8 @@ impl TrailClientErrorGuidance {
             )),
             "device_disconnected" => Some(format!(
                 "The device is no longer connected. Plug it back in, or reconnect it over Wi-Fi if it was set up \
-                 for that ({use_over_wifi}, once, with the cable in), then retry {call}."
+                 for that ({use_over_wifi}, once, with the cable in). An Android device that is already paired, with \
+                 Wireless debugging on, reconnects without a cable: {connect_device}. Then retry {call}."
             )),
             "physical_unsupported" => {
                 // Permanent for the device.
