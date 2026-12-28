@@ -147,6 +147,24 @@ fn process_counts_are_optional_and_only_total_threads_must_be_positive() {
 }
 
 #[test]
+fn a_scenario_start_may_ask_for_the_evidence_of_every_step() {
+    let base = json!({
+        "deviceId": "ios:one", "clientKind": "cli", "clientInstanceId": "one", "source": "name: A", "fileName": "a.trail",
+        "env": {}
+    });
+    let without: ScenarioRunStartRequest = round_trip(&base);
+    assert_eq!(without.evidence, None);
+    for (text, mode) in [("failure", ScenarioEvidenceMode::Failure), ("all", ScenarioEvidenceMode::All)] {
+        let mut request = base.clone();
+        request["evidence"] = json!(text);
+        assert_eq!(round_trip::<ScenarioRunStartRequest>(&request).evidence, Some(mode));
+    }
+    let mut unknown = base;
+    unknown["evidence"] = json!("some");
+    assert!(serde_json::from_value::<ScenarioRunStartRequest>(unknown).is_err());
+}
+
+#[test]
 fn current_protocol_version_is_the_contract_version() {
     let text = std::fs::read_to_string(contracts().join("openapi.yaml")).unwrap();
     let document = yaml_rust2::YamlLoader::load_from_str(&text).unwrap();

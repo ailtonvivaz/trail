@@ -1082,6 +1082,7 @@ pub trait TrailMcpClient: Send + Sync {
         _source: &str,
         _file_name: &str,
         _environment: &BTreeMap<String, String>,
+        _evidence: TrailScenarioEvidence,
     ) -> TrailClientResult<TrailScenarioRunStart> {
         Err(unavailable())
     }
@@ -2476,8 +2477,9 @@ impl TrailMcpClient for TrailClient {
         source: &str,
         file_name: &str,
         environment: &BTreeMap<String, String>,
+        evidence: TrailScenarioEvidence,
     ) -> TrailClientResult<TrailScenarioRunStart> {
-        TrailClient::start_scenario_run(self, device_id, source, file_name, environment).await
+        TrailClient::start_scenario_run(self, device_id, source, file_name, environment, evidence).await
     }
 
     async fn read_scenario_run(

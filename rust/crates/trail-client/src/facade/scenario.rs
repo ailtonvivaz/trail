@@ -7,8 +7,8 @@ use tokio::time::Instant;
 use trail_api as api;
 use trail_base::TrailErrorCode;
 use trail_client_models::{
-    TrailScenarioRunResult, TrailScenarioRunSelector, TrailScenarioRunStart, TrailScenarioValidation,
-    TrailScenarioVariable,
+    TrailScenarioEvidence, TrailScenarioRunResult, TrailScenarioRunSelector, TrailScenarioRunStart,
+    TrailScenarioValidation, TrailScenarioVariable,
 };
 
 use super::{invalid_argument, mapped, send};
@@ -79,6 +79,7 @@ impl TrailClient {
         source: &str,
         file_name: &str,
         environment: &BTreeMap<String, String>,
+        evidence: TrailScenarioEvidence,
     ) -> TrailClientResult<TrailScenarioRunStart> {
         let state = self.ensure_daemon_state().await?;
         let current = api::ProtocolVersion::CURRENT;
@@ -96,6 +97,10 @@ impl TrailClient {
             source: source.to_owned(),
             file_name: file_name.to_owned(),
             env: environment.clone(),
+            evidence: Some(match evidence {
+                TrailScenarioEvidence::Failure => api::ScenarioEvidenceMode::Failure,
+                TrailScenarioEvidence::All => api::ScenarioEvidenceMode::All,
+            }),
         };
         mapped(wire.start_scenario_run(&request).await?)
     }

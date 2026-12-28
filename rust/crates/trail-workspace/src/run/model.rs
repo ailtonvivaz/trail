@@ -30,6 +30,17 @@ verdict!(ScenarioRunStepVerdict {
     Pending => "pending", Running => "running", Passed => "passed", Failed => "failed", Skipped => "skipped",
 });
 
+/// What a Run records of each step: `failure` keeps the screen the step read for a step that
+/// passed and a fresh screenshot and snapshot for the one that failed; `all` captures a fresh
+/// screenshot and snapshot after every step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScenarioEvidenceMode {
+    #[default]
+    Failure,
+    All,
+}
+
 /// ISO 8601 in whole seconds, as `run.json` writes dates.
 mod seconds {
     use serde::{Deserialize, Deserializer, Serializer, de::Error as _, ser::Error as _};
@@ -82,6 +93,10 @@ pub struct ScenarioRun {
     /// A problem of the Run itself, before or between steps (platform mismatch, Session lost).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ScenarioRunFailure>,
+    /// How much evidence the Run recorded; absent in a Run written before the choice existed. It is
+    /// kept in run.json only: the wire form of a Run does not carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_mode: Option<ScenarioEvidenceMode>,
     pub steps: Vec<ScenarioRunStep>,
 }
 

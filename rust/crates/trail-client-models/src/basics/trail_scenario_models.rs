@@ -8,6 +8,17 @@ use serde_json::Value;
 
 use super::{Timestamp, TrailClientKind};
 
+/// What a Run records for each step: `failure` (the default) the snapshot of the screen a passed
+/// step already read and a fresh screenshot and snapshot for the one that failed; `all` a fresh
+/// screenshot and snapshot after every step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrailScenarioEvidence {
+    #[default]
+    Failure,
+    All,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TrailScenarioDiagnostic {
     pub line: i64,

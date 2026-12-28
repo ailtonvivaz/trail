@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use support::{Harness, run};
 use trail_cli::environment::{DaemonEnvironment, ScenarioEnvironment};
 use trail_client::{TrailCallConfirmation, TrailClientError, TrailClientErrorCode, TrailClientResult};
-use trail_client_models::{TrailScenarioRunStart, TrailScenarioValidation};
+use trail_client_models::{TrailScenarioEvidence, TrailScenarioRunStart, TrailScenarioValidation};
 
 struct Fake {
     harness: Harness,
@@ -34,10 +34,12 @@ impl ScenarioEnvironment for Fake {
         source: &str,
         _file_name: &str,
         _variables: &BTreeMap<String, String>,
+        evidence: TrailScenarioEvidence,
     ) -> TrailClientResult<TrailScenarioRunStart> {
         assert_eq!(source, SOURCE);
         assert_eq!(device_id, "ios:one");
         self.harness.record(TrailCallConfirmation::is_confirmed().to_string());
+        self.harness.record(format!("{evidence:?}"));
         Err(TrailClientError::new(
             TrailClientErrorCode::ClaimConflict,
             "A Scenario Run is already running on this device.",
@@ -66,7 +68,23 @@ async fn run_confirm_reaches_the_start_as_the_confirmation_of_the_call() {
             arguments.push("--confirm");
         }
         assert_eq!(run(&fake, &arguments).await, 1);
-        assert_eq!(fake.harness.calls(), [confirmed.to_string()]);
+        assert_eq!(fake.harness.calls(), [confirmed.to_string(), "Failure".to_owned()]);
+        std::fs::remove_file(&file).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn run_records_only_failures_unless_evidence_all_is_asked() {
+    for (flag, expected) in [(None, "Failure"), (Some("failure"), "Failure"), (Some("all"), "All")] {
+        let fake = Fake {
+            harness: Harness::new(),
+            validation: r#"{"valid":true,"diagnostics":[],"summary":{"name":"Example","app":"com.example.app","steps":1,"variables":[]}}"#,
+        };
+        let file = scenario_file();
+        let mut arguments = vec!["scenario", "run", file.to_str().unwrap(), "--device", "ios:one"];
+        arguments.extend(flag.into_iter().flat_map(|value| ["--evidence", value]));
+        run(&fake, &arguments).await;
+        assert_eq!(fake.harness.calls(), ["false", expected]);
         std::fs::remove_file(&file).unwrap();
     }
 }

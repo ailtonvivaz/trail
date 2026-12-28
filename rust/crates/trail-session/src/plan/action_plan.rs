@@ -1,13 +1,14 @@
 //! An ordered list of tool calls run on one device, and what running it gave.
 
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use async_trait::async_trait;
 use trail_application::{ApplicationLaunchOptions, ApplicationOperationReceipt};
 use trail_base::TrailResult;
 use trail_runtime::{
-    ActionReceipt, InputAction, InputActionRequest, InputCompletionPolicy, ScreenReaderExpectation, ScrollRequest,
-    ScrollResult, SynchronizationResult, SynchronizationWaitRequest,
+    ActionReceipt, InputAction, InputActionRequest, InputCompletionPolicy, PerceptionSnapshot, ScreenReaderExpectation,
+    ScrollRequest, ScrollResult, SynchronizationResult, SynchronizationWaitRequest,
 };
 
 /// An ordered list of tool calls run on one device, each through the same runtime operation as its
@@ -189,6 +190,10 @@ pub struct ActionPlanStepResult {
     pub note: Option<String>,
     /// The step's full answer, as its own call gives it.
     pub detail: Option<ActionPlanStepDetail>,
+    /// The screen the step read to do its work: the one it waited on before acting; else, for a step
+    /// that waits for nothing first (a point, a scroll into view), the one it settled on after
+    /// acting. `None` when it read none. Not masked: the screen is the platform's.
+    pub screen: Option<Arc<PerceptionSnapshot>>,
 }
 
 /// What one step's own call answered.

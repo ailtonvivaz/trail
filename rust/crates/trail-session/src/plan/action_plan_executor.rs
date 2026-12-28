@@ -12,7 +12,7 @@ use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     ApplicationTarget, ElementInputAction, ElementWaitCondition, ElementWaitOutcome, ElementWaitState,
     ElementWaitUntil, InputAction, InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields,
-    SynchronizationMode, SynchronizationResult, SynchronizationSignal, SynchronizationTerminal,
+    PerceptionSnapshot, SynchronizationMode, SynchronizationResult, SynchronizationSignal, SynchronizationTerminal,
     SynchronizationWaitRequest,
 };
 
@@ -73,6 +73,8 @@ struct Outcome {
     synchronization: Option<SynchronizationResult>,
     /// The app in focus when the step read the screen before acting.
     application: Option<String>,
+    /// The screen the step read to do its work, for the caller's evidence.
+    screen: Option<Arc<PerceptionSnapshot>>,
 }
 
 impl Outcome {
@@ -86,6 +88,8 @@ struct Readiness {
     failure: Option<Failure>,
     /// The app the screen showed.
     application: Option<String>,
+    /// The screen the wait last read.
+    screen: Option<Arc<PerceptionSnapshot>>,
 }
 
 impl ActionPlanExecutor {
@@ -133,6 +137,7 @@ impl ActionPlanExecutor {
                     effect_uncertain: false,
                     note: None,
                     detail: None,
+                    screen: None,
                 })
                 .collect(),
             synchronization: None,
@@ -182,6 +187,7 @@ impl ActionPlanExecutor {
             let step_result = &mut result.steps[position];
             step_result.duration_milliseconds = Some(self.uptime_milliseconds().wrapping_sub(started));
             step_result.detail = outcome.detail;
+            step_result.screen = outcome.screen;
             if let Some(synchronization) = outcome.synchronization {
                 result.synchronization = Some(synchronization);
             }
@@ -264,6 +270,7 @@ impl ActionPlanExecutor {
         match &step.call {
             ActionPlanStepCall::Input { action, completion, scroll_into_view, expect_screen_reader } => {
                 let mut focused = application.map(str::to_owned);
+                let mut screen = None;
                 // A reference (`@e3`) names one element of the screen the caller was shown: it does
                 // not come back by waiting, and the action itself answers `stale_ref` at once.
                 if let InputAction::Element(element) = action
@@ -275,6 +282,7 @@ impl ActionPlanExecutor {
                         return Ok(Outcome::failed(failure));
                     }
                     focused = actionable.application.or(focused);
+                    screen = actionable.screen;
                 }
                 let policy = match completion {
                     Some(completion) => completion.clone(),
@@ -291,7 +299,12 @@ impl ActionPlanExecutor {
                 sent.store(true, Ordering::Release);
                 let receipt = self.performer.perform_input(request).await?;
                 let synchronization = receipt.synchronization.as_deref().cloned();
+                // The screen the step waited on before acting; else the one it settled on.
+                let screen = screen.or_else(|| {
+                    synchronization.as_ref().and_then(SynchronizationResult::shared_snapshot_after_settling)
+                });
                 Ok(Outcome {
+                    screen,
                     note: Self::settle_note(synchronization.as_ref(), timeout),
                     detail: Some(ActionPlanStepDetail::Input(receipt)),
                     synchronization,
@@ -329,13 +342,20 @@ impl ActionPlanExecutor {
                         ),
                     )),
                 });
-                Ok(Outcome { failure, detail: Some(ActionPlanStepDetail::Scroll(result)), ..Outcome::default() })
+                let screen = result.terminal_snapshot.clone();
+                Ok(Outcome {
+                    failure,
+                    screen,
+                    detail: Some(ActionPlanStepDetail::Scroll(result)),
+                    ..Outcome::default()
+                })
             }
             ActionPlanStepCall::Application(operation) => {
                 sent.store(true, Ordering::Release);
                 let receipt = self.performer.perform_application_operation(operation).await?;
                 let (settled, note) = self.settle_after(operation, &receipt, timeout).await;
                 Ok(Outcome {
+                    screen: settled.as_ref().and_then(SynchronizationResult::shared_snapshot_after_settling),
                     note,
                     detail: Some(ActionPlanStepDetail::Application { receipt, settled: settled.clone() }),
                     synchronization: settled,
@@ -348,11 +368,12 @@ impl ActionPlanExecutor {
     async fn await_actionable(&self, element: &ElementInputAction, timeout: u64) -> TrailResult<Readiness> {
         let result = self.wait_for(element, timeout).await?;
         if let Some(failure) = Self::unmet(&result, element, timeout) {
-            return Ok(Readiness { failure: Some(failure), application: None });
+            return Ok(Readiness { failure: Some(failure), application: None, screen: None });
         }
         Ok(Readiness {
             failure: None,
             application: result.snapshot_after_settling().map(|snapshot| snapshot.application_id.clone()),
+            screen: result.shared_snapshot_after_settling(),
         })
     }
 
@@ -481,6 +502,7 @@ impl ActionPlanExecutor {
         };
         Outcome {
             failure,
+            screen: result.shared_snapshot_after_settling(),
             detail: Some(ActionPlanStepDetail::Synchronization(result.clone())),
             synchronization: Some(result),
             ..Outcome::default()

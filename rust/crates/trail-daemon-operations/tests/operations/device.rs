@@ -31,7 +31,7 @@ async fn health_and_the_device_list_answer_the_contract() {
     assert_eq!(health["daemonBootId"], "daemon-operations");
     assert_eq!(
         health["metadata"],
-        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 7 } })
+        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 8 } })
     );
 
     let list = daemon.json("listDevices", &Value::Null).await;
