@@ -216,7 +216,7 @@ async fn the_welcome_goes_first_and_lists_every_topic_with_its_class_scope_and_l
     assert_eq!(topics.iter().map(|topic| topic["name"].as_str().unwrap()).collect::<Vec<_>>(), vec!["alpha", "beta"]);
     assert!(topics.iter().all(|topic| topic["class"] == "state" && topic["scope"] == "global"));
     assert!(topics.iter().all(|topic| topic.get("since").is_none()));
-    assert_eq!(welcome["limits"]["maximumSubscriptions"], 64);
+    assert_eq!(welcome["limits"]["maximumSubscriptions"], 1024);
     assert_eq!(welcome["limits"]["maximumMessageBytes"], MAXIMUM_MESSAGE_BYTES);
     assert_eq!(
         welcome["limits"]["maximumServerMessageBytes"],
@@ -272,6 +272,19 @@ async fn several_subscriptions_share_one_connection_and_each_gets_its_own_values
     assert_eq!(counter(&state["value"]), Some(2));
     assert!(state["revision"].as_u64().unwrap() > opened_revision);
     assert!(state["observedAtMonotonicNanoseconds"].is_u64());
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn one_connection_follows_many_open_apps_at_once() {
+    let harness = Harness::plain().await;
+    // Forty apps with five topics each.
+    for index in 0..200 {
+        harness.send(&format!(r#"{{"type":"observe.subscribe","id":"s{index}","topic":"alpha"}}"#));
+    }
+    for _ in 0..200 {
+        assert_eq!(harness.next().await["type"], "observe.subscribed");
+    }
     harness.close().await;
 }
 

@@ -729,7 +729,7 @@ components:
           additionalProperties: false
           required: [maximumSubscriptions, maximumMessageBytes, maximumServerMessageBytes]
           properties:
-            maximumSubscriptions: { type: integer, const: 64 }
+            maximumSubscriptions: { type: integer, const: 1024 }
             maximumMessageBytes:
               type: integer
               const: 1048576
@@ -1579,7 +1579,7 @@ x-trail-observations-lifecycle:
   requestErrors: observe.error with id (duplicate subscribe id, unknown unsubscribe id); the connection stays open
   oversizedClientMessage: the transport closes the socket without an observe.error
   limits:
-    maximumSubscriptions: 64
+    maximumSubscriptions: 1024
     maximumMessageBytes: 1048576
     maximumServerMessageBytes: 16777216
     subscriptionIdBytes: 1..64

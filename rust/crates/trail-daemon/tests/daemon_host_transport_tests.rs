@@ -349,7 +349,7 @@ async fn the_observation_channel_welcomes_answers_and_ends_on_a_protocol_error()
             "version": {"major": 0, "minor": 8},
             "daemonBootId": BOOT_ID,
             "topics": topics,
-            "limits": {"maximumSubscriptions": 64, "maximumMessageBytes": 1_048_576, "maximumServerMessageBytes": 16_777_216},
+            "limits": {"maximumSubscriptions": 1024, "maximumMessageBytes": 1_048_576, "maximumServerMessageBytes": 16_777_216},
         })
     );
 
