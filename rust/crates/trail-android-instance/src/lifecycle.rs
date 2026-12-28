@@ -62,6 +62,8 @@ fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) 
         "fake",
         "--audio",
         "mute",
+        "--max-fps",
+        &crate::drawing::UNWATCHED.to_string(),
         "--control",
         "auto",
         "--control-bind",

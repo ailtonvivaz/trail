@@ -13,6 +13,7 @@ use trail_instance::{Frame, MAX_FRAME_BYTES, Pacer, Video, disconnected, invalid
 use trail_runtime::{ScreenGeometry, ScreenPixelSize};
 
 use super::channel::Channel;
+use super::drawing::{Drawing, UNWATCHED, WATCHED};
 
 type Panels = tokio::sync::watch::Receiver<Option<ScreenGeometry>>;
 
@@ -23,24 +24,35 @@ struct Feed {
     geometry: ScreenGeometry,
 }
 
-/// The engine reads these lines on the video channel itself and answers none of them.
-struct Pace(Mutex<WriteHalf<BufReader<TcpStream>>>);
+impl Drop for Feed {
+    fn drop(&mut self) {
+        self.pace.drawing.release();
+    }
+}
 
-/// A viewer that takes every picture shows no more than this. Left alone, the engine draws and
-/// encodes as many as it can, at the expense of the other apps.
-const MAXIMUM_PER_SECOND: u8 = 60;
+struct Pace {
+    /// The engine reads the pace on the video channel itself and does not answer it.
+    stream: Mutex<WriteHalf<BufReader<TcpStream>>>,
+    drawing: Arc<Drawing>,
+}
 
 /// The shortest time between two pictures, in the engine's milliseconds.
 fn pace_line(maximum_per_second: Option<u8>) -> String {
-    let rate = maximum_per_second.unwrap_or(MAXIMUM_PER_SECOND).clamp(1, MAXIMUM_PER_SECOND);
+    let rate = maximum_per_second.unwrap_or(WATCHED).clamp(1, WATCHED);
     format!("pace {}\n", 1000 / u16::from(rate))
+}
+
+/// The app draws at least as often as its video needs.
+fn drawing_rate(maximum_per_second: Option<u8>) -> u8 {
+    if maximum_per_second.is_some_and(|rate| rate <= UNWATCHED) { UNWATCHED } else { WATCHED }
 }
 
 #[async_trait]
 impl Pacer for Pace {
     async fn pace(&self, maximum_per_second: Option<u8>) -> TrailResult<()> {
-        let mut stream = self.0.lock().await;
-        stream.write_all(pace_line(maximum_per_second).as_bytes()).await.map_err(|_| disconnected())
+        let line = pace_line(maximum_per_second);
+        self.stream.lock().await.write_all(line.as_bytes()).await.map_err(|_| disconnected())?;
+        self.drawing.set(drawing_rate(maximum_per_second)).await
     }
 }
 
@@ -48,11 +60,12 @@ pub(super) async fn open(
     channel: Channel,
     geometry: ScreenGeometry,
     panels: Option<Panels>,
+    drawing: Arc<Drawing>,
 ) -> TrailResult<Box<dyn Video>> {
     let (stream, writer) = tokio::io::split(channel.into_video().await?);
-    let pace = Arc::new(Pace(Mutex::new(writer)));
-    pace.pace(None).await?;
-    Ok(Box::new(Feed { stream, pace, geometry, panels }))
+    let feed = Feed { stream, pace: Arc::new(Pace { stream: Mutex::new(writer), drawing }), geometry, panels };
+    feed.pace.pace(None).await?;
+    Ok(Box::new(feed))
 }
 
 #[async_trait]
@@ -146,6 +159,7 @@ mod instance_tests {
         assert_eq!(pace_line(Some(1)), "pace 1000\n");
         assert_eq!(pace_line(Some(60)), "pace 16\n");
         assert_eq!(pace_line(None), "pace 16\n");
+        assert_eq!([Some(1), Some(30), Some(31), None].map(drawing_rate), [UNWATCHED, UNWATCHED, WATCHED, WATCHED]);
     }
 
     #[tokio::test]

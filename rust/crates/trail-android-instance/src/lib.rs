@@ -2,6 +2,7 @@
 mod audio;
 mod camera;
 mod channel;
+mod drawing;
 mod fold;
 mod gestures;
 mod input;
@@ -122,6 +123,7 @@ impl InstanceEngine for AndroidInstanceEngine {
                     cpu: Mutex::default(),
                     #[cfg(unix)]
                     data,
+                    drawing: Arc::new(drawing::Drawing::new(port, running.journal.record.token.clone())),
                     clock: self.clock.clone(),
                     running,
                     app,
@@ -140,6 +142,7 @@ impl InstanceEngine for AndroidInstanceEngine {
 }
 
 struct Control {
+    drawing: Arc<drawing::Drawing>,
     clock: SharedClock,
     application: trail_instance::InstanceApplication,
     declarations: Vec<String>,
@@ -376,7 +379,7 @@ impl InstanceControl for Control {
         let profile = self.fold.as_ref().map(|fold| fold.changes());
         let geometry =
             if profile.is_some() { self.geometry().await? } else { self.display(&mut channel).await?.geometry };
-        video::open(channel, geometry, profile).await
+        video::open(channel, geometry, profile, self.drawing.clone()).await
     }
 
     async fn geometry(&self) -> TrailResult<ScreenGeometry> {
