@@ -123,7 +123,7 @@ extension GeneratedModelMapper {
         }
         let port: UInt16?
         if let requested = value.loopbackPort {
-            guard platform == .ios, let valid = UInt16(exactly: requested), valid > 0 else {
+            guard let valid = UInt16(exactly: requested), valid > 0 else {
                 throw invalidOutputValue("instance.loopbackPort")
             }
             port = valid

@@ -58,7 +58,11 @@ impl Control {
             }
             self.exchange(async |channel| {
                 let display = self.display(channel).await?;
-                if display.geometry != geometry || surface::revision(channel).await? != revision {
+                // The system buttons act on the instance itself. An animated list, clock or
+                // keyboard can change its revision without changing where Home or Back goes.
+                if needs_surface(&gesture)
+                    && (display.geometry != geometry || surface::revision(channel).await? != revision)
+                {
                     return Err(surface::stale_input());
                 }
                 if cancel.is_cancelled() {
@@ -191,6 +195,10 @@ async fn play(
     result
 }
 
+fn needs_surface(action: &Gesture) -> bool {
+    !matches!(action, Gesture::Back | Gesture::Home)
+}
+
 #[cfg(test)]
 mod instance_tests {
     use super::*;
@@ -202,5 +210,12 @@ mod instance_tests {
         let a = NormalizedPoint::new(0.0, 0.5).unwrap();
         let b = NormalizedPoint::new(1.0, 0.25).unwrap();
         assert_eq!(movement(&display, &[a, b, a]), "touch move 0 200 1 199 100 2 0 200");
+    }
+
+    #[test]
+    fn system_buttons_have_no_screen_target_but_touches_still_require_the_snapshot() {
+        assert!(!needs_surface(&Gesture::Home));
+        assert!(!needs_surface(&Gesture::Back));
+        assert!(needs_surface(&Gesture::DoubleTap(trail_runtime::NormalizedPoint::new(0.5, 0.5).unwrap())));
     }
 }

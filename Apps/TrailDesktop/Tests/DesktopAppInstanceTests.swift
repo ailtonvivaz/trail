@@ -8,6 +8,50 @@ import TrailMirror
 @Suite("App instances in the Desktop")
 @MainActor
 struct DesktopAppInstanceTests {
+    @Test("The port field only grants a single explicit, valid localhost port")
+    func localPort() {
+        let empty = InstanceLocalPort(text: " ")
+        #expect(empty.isValid)
+        #expect(empty.value == nil)
+        for invalid in ["0", "-1", "+32", "80,81", "65536", "１２３", "http://localhost"] {
+            #expect(!InstanceLocalPort(text: invalid).isValid)
+        }
+        #expect(InstanceLocalPort(text: " 4001 ").value == 4001)
+        #expect(InstanceLocalPort(text: "65535").value == 65535)
+    }
+
+    @Test("The app can withhold its address without exposing a replay command")
+    func privateFlowAddress() async throws {
+        let accumulator = NetworkFlowAccumulator()
+        let result = await accumulator.ingest(.request(
+            flowID: "flow", observedAt: "2026-01-01T12:00:00Z", monotonicNanoseconds: nil,
+            method: "GET", url: "urn:trail:redacted", headers: [:], body: nil
+        ))
+        let flow = try #require(result.flows.first)
+        #expect(flow.addressWithheld)
+        #expect(flow.url == nil)
+        #expect(flow.cURLCommandWithoutBody == nil)
+    }
+
+    @Test("An app sample with no host process ID still draws, an unresolved sample does not")
+    func instanceHistory() {
+        var history = DesktopPerformanceHistory()
+        func sample(_ target: DesktopPerformanceTargetSource, generation: UInt64 = 1) -> DesktopPerformanceSample {
+            DesktopPerformanceSample(
+                deviceID: "ios-instance:" + String(repeating: "d", count: 32),
+                sessionID: "session", generation: generation, capturedAt: Date(),
+                applicationID: "com.example.app", selectedProcessID: nil, targetSource: target,
+                cpuPercent: 12, residentMemoryBytes: 128, diagnosticNote: nil, correlationID: "test"
+            )
+        }
+        #expect(history.append(sample(.unresolved)) == .ignoredMissingProcess)
+        #expect(history.append(sample(.application)) == .inserted)
+        #expect(history.points.first?.cpuPercent == 12)
+        #expect(history.epoch?.processID == nil)
+        #expect(history.append(sample(.application, generation: 2)) == .resetAndInserted)
+        #expect(history.points.count == 1)
+    }
+
     @Test("The grid and its inspector use symbols available to the app and its native menus")
     func sharedSymbols() {
         let grid = [

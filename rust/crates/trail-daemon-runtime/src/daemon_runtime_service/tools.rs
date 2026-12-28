@@ -303,6 +303,16 @@ impl DaemonRuntimeService {
         .await
     }
 
+    /// Open the app’s traffic reader on the session that owns the selected target.
+    pub async fn read_app_traffic_using(
+        &self,
+        access: &DeviceSessionAccess,
+        application_id: &str,
+        sink: trail_tools::AppTrafficSink,
+    ) -> TrailResult<trail_tools::AppTrafficReader> {
+        self.toolbox.read_app_traffic(application_id, sink, access).await
+    }
+
     /// True when the device dropped its connections: `access` is gone and a new Session is needed.
     pub async fn prepare_network_proxy_using(&self, access: &DeviceSessionAccess) -> TrailResult<bool> {
         self.toolbox.prepare_network_proxy(access).await

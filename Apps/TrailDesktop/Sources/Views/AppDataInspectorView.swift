@@ -214,7 +214,11 @@ struct AppDataInspectorView: View {
                 set: { controller.selectTable($0) }
             )) {
                 ForEach(controller.visibleTables) { table in
-                    Text("app_data.table_option \(table.id) \(table.rowCount)").tag(table.id)
+                    if table.rowCountIsLowerBound {
+                        Text(verbatim: table.id).tag(table.id)
+                    } else {
+                        Text("app_data.table_option \(table.id) \(table.rowCount)").tag(table.id)
+                    }
                 }
             } label: {
                 Label("app_data.table", systemImage: "tablecells")
@@ -289,7 +293,13 @@ struct AppDataInspectorView: View {
         if let page = controller.tablePage {
             let start = page.rows.isEmpty ? Int64(0) : Int64(page.offset + 1)
             let end = Int64(page.offset + page.rows.count)
-            Text("app_data.page_range \(start) \(end) \(page.totalRows)")
+            Group {
+                if page.totalRowsIsLowerBound {
+                    Text("instance.data.page_range \(start) \(end)")
+                } else {
+                    Text("app_data.page_range \(start) \(end) \(page.totalRows)")
+                }
+            }
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -490,6 +500,7 @@ private extension DesktopAppDataSourceKind {
         case .userDefaults: "slider.horizontal.3"
         case .asyncStorage: "shippingbox"
         case .mmkv: "bolt.horizontal"
+        case .file: "doc"
         case .sqlite, .room, .coreData: "trail.app-data"
         }
     }
@@ -499,6 +510,7 @@ private extension DesktopAppDataSourceKind {
         case .userDefaults: "app_data.kind.user_defaults.summary"
         case .asyncStorage: "app_data.kind.async_storage.summary"
         case .mmkv: "app_data.kind.mmkv.summary"
+        case .file: "instance.data.file.summary"
         case .sqlite, .room, .coreData: "app_data.kind.database.summary"
         }
     }

@@ -58,7 +58,7 @@ struct TrailClientAppInstanceTests {
         #expect(try GeneratedModelMapper.appInstance(value).statusBar?.style == .light)
     }
 
-    @Test("An offline iOS instance reports the exact port selected at launch")
+    @Test("An offline app instance reports the exact port selected at launch")
     func loopbackPort() async throws {
         let api = InstancesAPI()
         let wire = OpenAPIWireClient(api: api)
@@ -70,10 +70,12 @@ struct TrailClientAppInstanceTests {
             invalid.loopbackPort = value
             #expect(throws: TrailClientError.self) { try GeneratedModelMapper.appInstance(invalid) }
         }
-        invalid.loopbackPort = 4001
-        invalid.platform = .android
-        invalid.deviceId = "android-instance:" + String(repeating: "a", count: 32)
-        #expect(throws: TrailClientError.self) { try GeneratedModelMapper.appInstance(invalid) }
+        var android = InstancesAPI.instance
+        android.loopbackPort = 4001
+        android.platform = .android
+        android.engine = "apksim"
+        android.deviceId = "android-instance:" + String(repeating: "a", count: 32)
+        #expect(try GeneratedModelMapper.appInstance(android).loopbackPort == 4001)
     }
 
     @Test("A discard that still lists the requested target is not success")

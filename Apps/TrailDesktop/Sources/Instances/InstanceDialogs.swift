@@ -36,6 +36,20 @@ private struct InstanceDialogs: ViewModifier {
     }
 }
 
+struct InstanceLocalPort: Equatable {
+    var text = ""
+
+    private var digits: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var value: UInt16? {
+        guard digits.utf8.allSatisfy({ (48...57).contains($0) }),
+              let port = UInt16(digits), port != 0 else { return nil }
+        return port
+    }
+
+    var isValid: Bool { digits.isEmpty || value != nil }
+}
+
 private struct NewInstanceSheet: View {
     let state: DesktopAppState
     @Environment(\.dismiss) private var dismiss
@@ -44,6 +58,7 @@ private struct NewInstanceSheet: View {
     @State private var picker = false
     @State private var file: URL?
     @State private var count = 1
+    @State private var localPort = InstanceLocalPort()
     @State private var problem: LocalizedStringResource?
 
     var body: some View {
@@ -62,6 +77,24 @@ private struct NewInstanceSheet: View {
                 Stepper("instance.new.quantity", value: $count, in: 1...Int.max)
                     .labelsHidden()
             }
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("instance.port")
+                    Spacer()
+                    TextField("instance.port", text: $localPort.text, prompt: Text("instance.port.optional"))
+                        .labelsHidden()
+                        .monospacedDigit()
+                        .frame(width: 100)
+                }
+                if localPort.isValid {
+                    Text(localPort.value == nil ? LocalizedStringResource("instance.port.offline") : "instance.port.allowed")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Label("instance.port.invalid", symbol: "trail.warning")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
             Text("instance.new.data")
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -69,7 +102,7 @@ private struct NewInstanceSheet: View {
                 Button("action.cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button {
                     guard let file else { return }
-                    if state.openAppBuild(Array(repeating: file, count: count)) {
+                    if state.openAppBuild(Array(repeating: file, count: count), loopbackPort: localPort.value) {
                         dismiss()
                     } else {
                         problem = "instance.new.invalid"
@@ -77,7 +110,7 @@ private struct NewInstanceSheet: View {
                 } label: {
                     if count == 1 { Text("instance.new.open") } else { Text("instance.new.open_many \(count)") }
                 }
-                .disabled(file == nil || problem != nil)
+                .disabled(file == nil || problem != nil || !localPort.isValid)
                 .keyboardShortcut(.defaultAction)
             }
         }

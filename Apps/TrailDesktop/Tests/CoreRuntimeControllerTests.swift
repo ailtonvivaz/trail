@@ -3698,7 +3698,10 @@ struct DesktopAppInstanceFeedTests {
             return updates.stream
         }
 
-        func openAppInstance(build: URL) async throws -> AppInstance {
+        private(set) var launchPorts: [UInt16?] = []
+
+        func openAppInstance(build: URL, loopbackPort: UInt16?) async throws -> AppInstance {
+            launchPorts.append(loopbackPort)
             if build.lastPathComponent == "Invalid.apk" {
                 throw TrailClientError(
                     code: .invalidArgument,
@@ -3850,11 +3853,13 @@ struct DesktopAppInstanceFeedTests {
         try #require(await eventually { state.catalogState == .loaded })
         let apk = URL(fileURLWithPath: "/tmp/Example.apk")
         let ios = URL(fileURLWithPath: "/tmp/Example.app")
-        try #require(state.openAppBuild([apk, apk]))
+        #expect(!state.openAppBuild([apk], loopbackPort: 0))
+        try #require(state.openAppBuild([apk, apk], loopbackPort: 4001))
         try #require(await eventually { await feed.opening.count == 2 })
         try #require(state.openAppBuild([ios]))
         try #require(await eventually { await feed.opening.count == 3 })
         #expect(state.openingAppBuilds.map(\.file) == [apk, apk, ios])
+        #expect(await feed.launchPorts == [4001, 4001, nil])
         await feed.publish([third])
         await feed.respond(third, at: 2)
         try #require(await eventually { state.selectedDeviceID == third.id })

@@ -193,9 +193,6 @@ impl Instances {
                 ));
             }
         };
-        if options.loopback_port.is_some() && namespace != DeviceNamespace::IosInstance {
-            return Err(unavailable("instance_loopback_port"));
-        }
         let engine = self
             .engines
             .iter()

@@ -50,12 +50,14 @@ struct TrailClientAppDataMappingTests {
             columns: ["id", "value"],
             rows: [["2", "two"]],
             totalRows: 3,
+            totalRowsIsLowerBound: true,
             offset: 1,
             truncated: false,
             metadata: metadata()
         ))
         #expect(result.offset == 1)
         #expect(result.totalRows == 3)
+        #expect(result.totalRowsIsLowerBound == true)
         #expect(result.rows == [["2", "two"]])
     }
 }

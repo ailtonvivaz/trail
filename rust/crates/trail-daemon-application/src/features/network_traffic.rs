@@ -1,5 +1,7 @@
 //! Network traffic: at most one per device, holding the Session it reads through, from the
-//! intercepting proxy or from a React Native app's JavaScript.
+//! intercepting proxy, a single app instance or a React Native app's JavaScript.
+mod instance;
+use instance::AppTraffic;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -176,6 +178,7 @@ fn certificate_directory(data_directory: &std::path::Path) -> PathBuf {
 enum TrafficSource {
     Proxy(Arc<dyn NetworkProxyServing>),
     ReactNative(Arc<ReactNativeTrafficSource>),
+    Instance(Arc<AppTraffic>),
 }
 
 #[derive(Clone)]
@@ -303,7 +306,7 @@ impl DaemonNetworkTrafficController {
     }
 
     async fn start_traffic(
-        &self,
+        self: &Arc<Self>,
         device_id: &DeviceId,
         request: &NetworkTrafficStartRequest,
         owner: &SessionOwnerRequest,
@@ -391,7 +394,7 @@ impl DaemonNetworkTrafficController {
     }
 
     async fn attach(
-        &self,
+        self: &Arc<Self>,
         device_id: &DeviceId,
         traffic_id: &str,
         application_id: &str,
@@ -409,6 +412,10 @@ impl DaemonNetworkTrafficController {
 
         self.configuration.broker.activate(device_id, traffic_id)?;
         attempt.broker_activated = true;
+        // An instance has no guest proxy and must never attach to another app via Metro.
+        if device_id.is_instance() {
+            return self.attach_instance(device_id, traffic_id, application_id, opened, store).await;
+        }
         let (event_sink, dropped_sink) = self.sinks(device_id, traffic_id);
 
         if let Some(state) = self
@@ -682,6 +689,12 @@ impl DaemonNetworkTrafficController {
         let entry = state.entries.values().find(|entry| entry.state().traffic_id.as_deref() == Some(traffic_id));
         match entry {
             Some(Entry::Active(ActiveTraffic { source: TrafficSource::Proxy(proxy), .. })) => Ok(proxy.clone()),
+            Some(Entry::Active(ActiveTraffic { source: TrafficSource::Instance(_), .. })) => Err(TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "This app instance reports HTTP traffic only.",
+            )
+            .detail("trafficId", traffic_id)
+            .detail("source", NetworkTrafficSource::Instance.as_str())),
             Some(Entry::Active(_)) => Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "Network conditions need the proxy; this traffic reads the app's JavaScript through Metro.",
@@ -707,6 +720,14 @@ impl DaemonNetworkTrafficController {
     }
 
     async fn stop_traffic(&self, device_id: &DeviceId) -> NetworkTrafficState {
+        self.stop_matching(device_id, None).await
+    }
+
+    async fn stop_matching(
+        &self,
+        device_id: &DeviceId,
+        expected: Option<std::sync::Weak<AppTraffic>>,
+    ) -> NetworkTrafficState {
         let off = NetworkTrafficState::new(device_id.clone(), NetworkTrafficLifecycle::Off);
         enum Stop {
             Nothing,
@@ -714,6 +735,9 @@ impl DaemonNetworkTrafficController {
             CleanUp(Box<ActiveTraffic>),
         }
         let stop = self.change(device_id, |state| match state.entries.get(device_id).cloned() {
+            entry if expected.as_ref().is_some_and(|expected| !matches!(entry.as_ref(),
+                Some(Entry::Active(ActiveTraffic {source:TrafficSource::Instance(source),..})) if expected.ptr_eq(&Arc::downgrade(source))
+            )) => Stop::Nothing,
             None => Stop::Nothing,
             Some(Entry::Transition(mut stopping)) => {
                 state.termination_requests.insert(device_id.clone());
@@ -763,6 +787,7 @@ impl DaemonNetworkTrafficController {
         let mut refreshed = traffic.state.clone();
         refreshed.open_connection_count = 0;
         match &traffic.source {
+            TrafficSource::Instance(_) => {}
             TrafficSource::Proxy(proxy) => {
                 let host = proxy.probe();
                 let request = NetworkProxyProbeRequest::new(
@@ -826,6 +851,7 @@ impl DaemonNetworkTrafficController {
     async fn clean_up(&self, traffic: ActiveTraffic, terminal: NetworkEventStreamCloseReason) -> Option<String> {
         let mut reason = None;
         match &traffic.source {
+            TrafficSource::Instance(source) => source.stop().await,
             TrafficSource::ReactNative(source) => source.stop().await,
             TrafficSource::Proxy(proxy) => {
                 let access = traffic.opened.handle.access();

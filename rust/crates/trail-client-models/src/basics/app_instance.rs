@@ -108,7 +108,7 @@ impl TryFrom<trail_api::AppInstance> for TrailInstance {
             loopback_port: value
                 .loopback_port
                 .map(|port| {
-                    if platform.as_str() != "ios" || !(1..=65535).contains(&port) {
+                    if !(1..=65535).contains(&port) {
                         return Err(invalid_output("instance.loopbackPort"));
                     }
                     Ok(port as u16)

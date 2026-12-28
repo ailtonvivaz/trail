@@ -2,6 +2,7 @@
 mod channel;
 mod gestures;
 mod input;
+mod inspection;
 mod lifecycle;
 mod simulation;
 mod storage;
@@ -58,7 +59,7 @@ impl InstanceEngine for AndroidInstanceEngine {
         options: trail_instance::LaunchOptions,
         cancel: CancellationToken,
     ) -> TrailResult<OpenedInstance> {
-        if options.loopback_port.is_some() {
+        if !cfg!(target_os = "macos") && options.loopback_port.is_some() {
             return Err(trail_instance::unavailable("instance_loopback_port"));
         }
         let engine = self.package.clone();
@@ -76,7 +77,7 @@ impl InstanceEngine for AndroidInstanceEngine {
             lifecycle::clear(journal).await?;
             return Err(lifecycle::cancelled());
         }
-        let running = match Running::launch(&self.package, journal).await {
+        let running = match Running::launch(&self.package, journal, options).await {
             Ok(running) => running,
             Err(error) => {
                 LOG.debug("Rolling back Android startup", &[("error.code", LogValue::public(error.code))]);
@@ -88,21 +89,30 @@ impl InstanceEngine for AndroidInstanceEngine {
             let (port, mut channel) = running.ready(self.clock.clone(), &cancel).await?;
             channel.screen().await?;
             surface::revision(&mut channel).await?;
+            #[cfg(unix)]
+            let data = inspection::data::open(&running, &app, &mut channel).await;
+            #[cfg(not(unix))]
+            let data = ();
             if cancel.is_cancelled() {
                 return Err(lifecycle::cancelled());
             }
-            Ok((port, channel))
+            let network = inspection::network::available(&running, port).await;
+            Ok((port, channel, data, network))
         }
         .await;
         match start {
-            Ok((port, channel)) => Ok(OpenedInstance {
+            Ok((port, channel, data, network)) => Ok(OpenedInstance {
                 application_id: app.clone(),
                 engine: "apksim".into(),
                 version: VERSION.into(),
                 control: Arc::new(Control {
                     application,
                     declarations,
+                    network,
                     initial_zone: Default::default(),
+                    cpu: Mutex::default(),
+                    #[cfg(unix)]
+                    data,
                     clock: self.clock.clone(),
                     running,
                     app,
@@ -124,7 +134,11 @@ struct Control {
     clock: SharedClock,
     application: trail_instance::InstanceApplication,
     declarations: Vec<String>,
+    network: bool,
     initial_zone: std::sync::OnceLock<String>,
+    cpu: Mutex<trail_instance::CpuTime>,
+    #[cfg(unix)]
+    data: Option<inspection::data::Storage>,
     running: Running,
     app: String,
     port: u16,
@@ -162,6 +176,10 @@ impl InstanceControl for Control {
         self.running.ended.clone()
     }
 
+    fn inspection(&self) -> Option<&dyn trail_instance::Inspection> {
+        Some(self)
+    }
+
     fn simulation(&self) -> Option<&dyn trail_instance::Simulation> {
         Some(self)
     }
@@ -169,6 +187,14 @@ impl InstanceControl for Control {
     fn features(&self) -> Vec<trail_instance::Feature> {
         let mut features = gestures::features();
         features.extend(simulation::features(&self.declarations));
+        features.extend([trail_instance::Feature::Performance, trail_instance::Feature::Logs]);
+        #[cfg(unix)]
+        if self.data.is_some() {
+            features.push(trail_instance::Feature::AppData);
+        }
+        if self.network {
+            features.push(trail_instance::Feature::Network);
+        }
         features
     }
 

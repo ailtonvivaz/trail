@@ -326,7 +326,9 @@ final class DeviceWorkspaceController {
             isPhysical: device.isPhysical,
             service: service
         )
-        self.network = NetworkController(deviceID: device.id, platform: device.platform, service: service)
+        self.network = NetworkController(
+            deviceID: device.id, platform: device.platform, service: service, isInstance: device.isInstance
+        )
         self.reactNative = ReactNativeController(deviceID: device.id, service: service)
         self.camera = CameraController(deviceID: device.id, service: service)
         self.hostCamera = HostCameraController(deviceID: device.id, service: service)

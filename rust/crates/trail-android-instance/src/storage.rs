@@ -228,6 +228,12 @@ impl Journal {
         self.record.process.as_ref().ok_or_else(cleanup_required)
     }
 
+    #[cfg(unix)]
+    pub fn owns_directory(&self, file: &File) -> TrailResult<bool> {
+        let id = open_file_identity(file).map_err(|_| cleanup_required())?;
+        Ok(id.is_directory && id.volume == self.record.volume && id.inode == self.record.inode)
+    }
+
     fn owned(&self) -> TrailResult<bool> {
         match file_identity(&self.root) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),

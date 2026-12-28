@@ -16,7 +16,7 @@ same_names!(fn lifecycle(NetworkTrafficLifecycle) -> api::NetworkTrafficStateRes
     Off, Starting, Intercepting, ReattachRequired, Stopping, Failed,
 });
 same_names!(pub fn network_traffic_source(NetworkTrafficSource) -> api::NetworkTrafficSource {
-    Proxy, Javascript,
+    Proxy, Javascript, Instance,
 });
 same_names!(pub(crate) fn event_kind(NetworkEventKind) -> api::NetworkEventKind {
     Request, Response, Timing, Error,

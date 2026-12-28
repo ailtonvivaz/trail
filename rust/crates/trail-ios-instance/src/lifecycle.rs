@@ -172,14 +172,21 @@ pub(crate) async fn launch(
     cancel: &CancellationToken,
 ) -> TrailResult<Target> {
     let mut record = journal.record();
-    let mut extended = true;
+    let mut profile = 2_u8;
     let target = loop {
         let mut args = launch_arguments(path, &record, options);
-        if extended {
+        if profile >= 1 {
             // These simulated facilities are local to one app and use no host sensors.
             args["synthetic_biometrics"] = true.into();
             args["synthetic_motion"] = true.into();
             args["simulated_clock"] = true.into();
+        }
+        if profile >= 2 {
+            args["inspect_data"] = true.into();
+            args["diagnostics"] = true.into();
+            if options.loopback_port.is_some() {
+                args["capture_network"] = true.into();
+            }
         }
         let response = tokio::select! {
             biased;
@@ -194,7 +201,7 @@ pub(crate) async fn launch(
                 if let Some(target) = operation_target(&operation)? {
                     break target;
                 }
-                if !extended || error.detail_value("reason") != Some("instance_request") {
+                if profile == 0 || error.detail_value("reason") != Some("instance_request") {
                     return Err(error);
                 }
                 // A v1 engine can reject optional fields before binding the ticket. Only
@@ -212,7 +219,7 @@ pub(crate) async fn launch(
                 let ticket = engine.reserve(&record.owner).await?;
                 journal.update(|r| r.launch = ticket.clone())?;
                 record.launch = ticket;
-                extended = false;
+                profile -= 1;
             }
         }
     };
@@ -268,14 +275,16 @@ impl Lease {
         &self,
         options: trail_instance::LaunchOptions,
         cancel: &CancellationToken,
-    ) -> TrailResult<()> {
+    ) -> TrailResult<bool> {
         let record = self.journal.record();
         let readiness = async {
             loop {
                 let status = self.engine.manage(&record.owner, Some(&self.target), "status", "", json!({})).await?;
                 record.check_status(&self.target, &status)?;
                 if status["stage"] == "running" && status["health"] == "interactive" {
-                    return check_launch_policy(&status, options);
+                    check_launch_policy(&status, options)?;
+                    // Only management can grant inspection of the app's isolated storage.
+                    return Ok(status["inspect_data"] == true);
                 }
                 if status["stage"] == "exited" || status["cleanup"] == "blocked" {
                     let reason = status["reason"].as_str().unwrap_or_default();
@@ -299,6 +308,14 @@ impl Lease {
                 _ = self.clock.sleep_for(RENEW) => self.renew().await?,
             }
         }
+    }
+
+    pub async fn read_app_data(&self, operation: &str, args: Value) -> TrailResult<Value> {
+        if !matches!(operation, "data_sources" | "data_content" | "data_table") {
+            return Err(invalid_reply("app_data_operation"));
+        }
+        let owner = self.journal.record().owner;
+        self.engine.manage(&owner, Some(&self.target), operation, "", args).await
     }
 
     pub async fn driver(&self) -> TrailResult<String> {
@@ -393,6 +410,7 @@ impl Lease {
         options: trail_instance::LaunchOptions,
         language: Option<&str>,
         hello: &Value,
+        inspect_data: bool,
     ) -> TrailResult<Lease> {
         let record = self.journal.record();
         if self.stop().await?["storage"] != "retained" {
@@ -408,7 +426,10 @@ impl Lease {
         })?;
         let mut args = launch_arguments(path, &record, options);
         args.as_object_mut().ok_or_else(cleanup_required)?.remove("name");
-        for flag in ["synthetic_biometrics", "synthetic_motion", "simulated_clock"] {
+        if inspect_data {
+            args["inspect_data"] = true.into();
+        }
+        for flag in ["synthetic_biometrics", "synthetic_motion", "simulated_clock", "diagnostics", "capture_network"] {
             if hello[flag] == true {
                 args[flag] = true.into();
             }

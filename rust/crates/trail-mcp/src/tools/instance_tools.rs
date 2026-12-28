@@ -58,7 +58,7 @@ fn selector() -> Value {
 pub(crate) fn open_instance() -> Tool {
     let title = "Open an app instance";
     let mut port = schema::integer_range(Some(1), Some(65535));
-    port["description"] = "Allow this localhost port only for the offline iOS app.".into();
+    port["description"] = "Allow this localhost port only for the offline app.".into();
     Tool {
         name: "open_instance".into(), title: title.into(),
         description:"Runs one trusted local build with appsim or apksim. Use the returned deviceId for supported operations. Check list_instances before retrying an interrupted call.".into(),

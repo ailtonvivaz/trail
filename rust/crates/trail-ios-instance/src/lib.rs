@@ -3,6 +3,7 @@ mod active;
 mod channel;
 mod gestures;
 mod input;
+mod inspection;
 mod lifecycle;
 mod simulation;
 mod status;
@@ -55,7 +56,7 @@ impl IosInstanceEngine {
     ) -> TrailResult<OpenedInstance> {
         let target = lifecycle::launch(&self.engine, journal, path, options, &cancel).await?;
         let lease = Lease { engine: self.engine.clone(), target, journal: journal.clone(), clock: self.clock.clone() };
-        lease.wait_ready(options, &cancel).await?;
+        let inspect_data = lease.wait_ready(options, &cancel).await?;
         let driver = lease.driver().await?;
         let (bridge, hello) = negotiate(&lease, &driver).await?;
         lifecycle::check_launch_policy(&hello, options)?;
@@ -65,7 +66,7 @@ impl IosInstanceEngine {
         let application_id = journal.record().bundle;
         let control = Control {
             application: presentation(path, id, &application_id).await,
-            run: Active::start(lease, driver, bridge, hello, path, options),
+            run: Active::start(lease, driver, bridge, hello, path, options, inspect_data),
         };
         Ok(OpenedInstance {
             application_id,
@@ -159,6 +160,7 @@ struct Inner {
     driver: String,
     app: String,
     bridge: Mutex<Option<Bridge>>,
+    cpu: Mutex<trail_instance::CpuTime>,
     // A detached input can outlive a cancelled caller. Drain it before retiring its journal.
     action: Mutex<()>,
     pointer: Mutex<Option<input::Pointer>>,
@@ -173,7 +175,18 @@ struct Inner {
 fn can_repeat_read(cmd: &str, ticket: &str, error: &trail_base::TrailError) -> bool {
     ticket.is_empty()
         && error.detail_value("reason") == Some("instance_disconnected")
-        && matches!(cmd, "tree" | "hit_test" | "geometry" | "regional_clock" | "shot")
+        && matches!(
+            cmd,
+            "tree"
+                | "hit_test"
+                | "geometry"
+                | "regional_clock"
+                | "shot"
+                | "diagnostics"
+                | "diagnostic_logs"
+                | "network_flows"
+                | "network_flow"
+        )
 }
 
 impl Inner {
@@ -280,6 +293,10 @@ impl InstanceControl for Control {
         self.run.display.subscribe()
     }
 
+    fn inspection(&self) -> Option<&dyn trail_instance::Inspection> {
+        Some(self)
+    }
+
     fn simulation(&self) -> Option<&dyn trail_instance::Simulation> {
         Some(self)
     }
@@ -287,6 +304,9 @@ impl InstanceControl for Control {
     fn features(&self) -> Vec<trail_instance::Feature> {
         let mut features = gestures::features(&self.run.capabilities);
         features.extend(simulation::features(&self.run.capabilities));
+        if self.run.inspect_data {
+            features.push(trail_instance::Feature::AppData);
+        }
         features.push(trail_instance::Feature::Relaunch);
         features
     }

@@ -33,6 +33,10 @@ pub enum Feature {
     Clock,
     Biometrics,
     Camera,
+    Performance,
+    Logs,
+    AppData,
+    Network,
 }
 
 impl Feature {
@@ -66,6 +70,12 @@ impl Feature {
             Self::Clock => &["get_regional_settings", "set_regional_settings.clock"],
             Self::Biometrics => &["get_biometrics", "set_biometric_enrollment", "respond_biometric_prompt"],
             Self::Camera => &["get_camera", "set_camera_source"],
+            Self::Performance => &["sample_performance"],
+            Self::Logs => &["get_logs"],
+            Self::AppData => &["get_app_data"],
+            Self::Network => {
+                &["get_network_traffic", "set_network_traffic", "list_network_flows", "export_network_flows"]
+            }
         }
     }
 }

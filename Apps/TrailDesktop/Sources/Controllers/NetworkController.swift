@@ -31,7 +31,8 @@ final class NetworkController {
     }
 
     private let deviceID: String
-    private let platform: DesktopDevicePlatform
+    let platform: DesktopDevicePlatform
+    let isInstance: Bool
     private let service: any DesktopNetworkServicing
     private let accumulator: NetworkFlowAccumulator
     private let maximumReconnectCount: Int
@@ -106,6 +107,7 @@ final class NetworkController {
         deviceID: String,
         platform: DesktopDevicePlatform,
         service: any DesktopNetworkServicing,
+        isInstance: Bool = false,
         flowLimit: Int = 200,
         maximumReconnectCount: Int = 3,
         maximumStatePollCount: Int = 20,
@@ -118,6 +120,7 @@ final class NetworkController {
         precondition(pollInterval > .zero)
         self.deviceID = deviceID
         self.platform = platform
+        self.isInstance = isInstance
         self.service = service
         networkCondition = NetworkConditionController(deviceID: deviceID, service: service)
         accumulator = NetworkFlowAccumulator(capacity: flowLimit)
@@ -387,6 +390,7 @@ final class NetworkController {
 
     /// Best effort: without an answer the app is treated as native and the proxy applies.
     private func reactNativeStatus(applicationID: String) async -> DesktopReactNativeStatus? {
+        guard !isInstance else { return nil }
         do {
             return try await service.reactNativeStatus(deviceID: deviceID, applicationID: applicationID)
         } catch {

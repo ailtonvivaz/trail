@@ -123,6 +123,11 @@ struct InfoInspectorView: View {
                 }
                 if let instance = device.appInstance {
                     LabeledContent("instance.engine", value: "\(instance.engine) \(instance.version)")
+                    if let port = instance.loopbackPort {
+                        LabeledContent("instance.port") {
+                            Text(verbatim: String(port)).monospacedDigit().textSelection(.enabled)
+                        }
+                    }
                 } else if let version = device.runtimeVersion {
                     LabeledContent("info.system", value: "\(device.platform == .iOS ? "iOS" : "Android") \(version)")
                 }

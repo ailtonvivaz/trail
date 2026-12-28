@@ -8,7 +8,9 @@ pub use features::{Axis, Feature, Gesture};
 mod owners;
 mod registry;
 mod tools;
-pub use tools::{PermissionChange, Simulation, SimulationEvents};
+pub use tools::{
+    CpuTime, Inspection, PermissionChange, ProcessSample, Simulation, SimulationEvents, app_logs, traffic,
+};
 mod video;
 
 pub use owners::{check_owner, owner_file, recover_owners};
@@ -143,6 +145,9 @@ pub trait InstanceControl: Send + Sync {
             }
         }
         names.into_iter().map(String::from).collect()
+    }
+    fn inspection(&self) -> Option<&dyn Inspection> {
+        None
     }
     fn simulation(&self) -> Option<&dyn Simulation> {
         None

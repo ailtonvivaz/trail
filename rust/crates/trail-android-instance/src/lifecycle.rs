@@ -10,7 +10,7 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult, monotonic_deadline};
 use trail_host::identity::{self, IdentityEvidence};
-use trail_instance::{cleanup_required, disconnected, invalid_reply};
+use trail_instance::{LaunchOptions, cleanup_required, disconnected, invalid_reply};
 use trail_logging::LogValue;
 
 use crate::channel::Channel;
@@ -32,40 +32,54 @@ fn launch_error() -> TrailError {
     .detail("reason", "android_launch_failed")
 }
 
-fn launch_command(package: &Package, journal: &Journal) -> Command {
+pub(crate) const DATA_SLOT: &str = if cfg!(target_os = "macos") { "beam-0" } else { "default" };
+
+fn isolate_network(cmd: &mut Command, options: LaunchOptions) {
+    cmd.arg("--no-network");
+    if cfg!(target_os = "macos") {
+        // The ordinary offline profile still permits connections to every localhost port.
+        // This stricter profile denies those too, except for a single port the caller chose.
+        cmd.env("APKSIM_BEAM_SANDBOX", "1").args(["--data-slots", "beam", "--no-autofill"]);
+        if let Some(port) = options.loopback_port {
+            cmd.env("APKSIM_BEAM_LOOPBACK", port.get().to_string());
+        }
+    }
+}
+
+fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) -> Command {
     // A lost parent closes stdin before the gate. Paths are positional arguments only.
     let mut cmd = Command::new("/bin/sh");
-    cmd.args(["-c", r#"read -r ready && [ "$ready" = go ] && exec "$@""#, "trail"])
-        .arg(&package.binary)
-        .args([
-            "--no-defaults",
-            "--headless",
-            "--no-network",
-            "--audio",
-            "off",
-            "--control",
-            "auto",
-            "--control-bind",
-            "127.0.0.1",
-            "--control-token-file",
-        ])
-        .arg(journal.root.join("control.token"))
-        .args(["--timeout", "3600"])
-        .arg(journal.root.join("app.apk"))
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
-        .env("APKSIM_HOME", journal.root.join("state"))
-        .env("APKSIM_STANDBY", "0")
-        .env("APKSIM_STANDBY_REFILL", "0")
-        .env("APKSIM_APK_AOT", "0")
-        .env("APKSIM_NO_PIN", "1")
-        .env("APKSIM_NO_TRAIN", "1")
-        .env("APKSIM_NO_CORE", "1")
-        .current_dir(&journal.root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
+    cmd.args(["-c", r#"read -r ready && [ "$ready" = go ] && exec "$@""#, "trail"]).arg(&package.binary).env_clear();
+    isolate_network(&mut cmd, options);
+    cmd.args([
+        "--no-defaults",
+        "--headless",
+        "--network-inspect",
+        "--audio",
+        "off",
+        "--control",
+        "auto",
+        "--control-bind",
+        "127.0.0.1",
+        "--control-token-file",
+    ])
+    .arg(journal.root.join("control.token"))
+    .args(["--timeout", "3600"])
+    .arg(journal.root.join("app.apk"))
+    .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    .env("APKSIM_LOGCAT", "1")
+    .env("APKSIM_HOME", journal.root.join("state"))
+    .env("APKSIM_STANDBY", "0")
+    .env("APKSIM_STANDBY_REFILL", "0")
+    .env("APKSIM_APK_AOT", "0")
+    .env("APKSIM_NO_PIN", "1")
+    .env("APKSIM_NO_TRAIN", "1")
+    .env("APKSIM_NO_CORE", "1")
+    .current_dir(&journal.root)
+    .stdin(Stdio::piped())
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
     // The engine's host sandbox uses the real home to protect user files.
     for key in ["HOME", "LANG", "TMPDIR", "USER"] {
         if let Some(value) = std::env::var_os(key) {
@@ -92,6 +106,7 @@ pub(crate) async fn connect(journal: &Journal, port: u16) -> TrailResult<Channel
 
 pub(crate) struct Running {
     pub journal: Journal,
+    pub logs: crate::inspection::logs::Logs,
     pub ended: CancellationToken,
     force: CancellationToken,
 }
@@ -103,10 +118,11 @@ impl Drop for Running {
 }
 
 impl Running {
-    pub async fn launch(package: &Package, mut journal: Journal) -> TrailResult<Self> {
-        let mut child = launch_command(package, &journal).spawn().map_err(|_| unavailable())?;
+    pub async fn launch(package: &Package, mut journal: Journal, options: LaunchOptions) -> TrailResult<Self> {
+        let mut child = launch_command(package, &journal, options).spawn().map_err(|_| unavailable())?;
+        let pid = child.id().ok_or_else(launch_error)?;
+        let logs = crate::inspection::logs::Logs::start(child.stderr.take().ok_or_else(launch_error)?, pid);
         let start = async {
-            let pid = child.id().ok_or_else(launch_error)?;
             let start = identity::process_start_identity(pid).ok_or_else(launch_error)?;
             journal.record.process = Some(Process { pid, start });
             journal.persist()?;
@@ -119,7 +135,7 @@ impl Running {
             timeout(STOP, child.wait()).await.map_err(|_| cleanup_required())?.map_err(|_| cleanup_required())?;
             return Err(error);
         }
-        let running = Self { journal, ended: CancellationToken::new(), force: CancellationToken::new() };
+        let running = Self { journal, logs, ended: CancellationToken::new(), force: CancellationToken::new() };
         tokio::spawn(watch(child, running.force.clone(), running.ended.clone()));
         Ok(running)
     }
@@ -214,4 +230,23 @@ pub(crate) async fn recover(file: PathBuf, clock: SharedClock) -> TrailResult<()
         }
     }
     clear(journal).await
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod instance_tests {
+    use super::*;
+
+    #[test]
+    fn offline_launch_policy_never_opens_an_implicit_local_port() {
+        for port in [None, std::num::NonZeroU16::new(4455)] {
+            let mut cmd = Command::new("app");
+            cmd.env_clear();
+            isolate_network(&mut cmd, LaunchOptions { loopback_port: port });
+            let env: std::collections::BTreeMap<_, _> =
+                cmd.as_std().get_envs().map(|(k, v)| (k.to_str().unwrap(), v.unwrap().to_str().unwrap())).collect();
+            assert!(cmd.as_std().get_args().any(|arg| arg == "--no-network"));
+            assert_eq!(env["APKSIM_BEAM_SANDBOX"], "1");
+            assert_eq!(env.get("APKSIM_BEAM_LOOPBACK").copied(), port.map(|_| "4455"));
+        }
+    }
 }

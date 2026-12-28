@@ -36,12 +36,12 @@ struct Control {
     ended: CancellationToken,
 }
 
-struct Adapter(Arc<Engine>);
+struct Adapter(Arc<Engine>, DeviceNamespace);
 
 #[async_trait]
 impl InstanceEngine for Adapter {
     fn namespace(&self) -> DeviceNamespace {
-        DeviceNamespace::IosInstance
+        self.1
     }
     async fn recover(&self) -> TrailResult<()> {
         self.0.recoveries.fetch_add(1, Ordering::SeqCst);
@@ -117,7 +117,7 @@ impl InstanceControl for Control {
 
 fn host() -> (Arc<Engine>, Arc<Instances>) {
     let state = Arc::new(Engine::default());
-    let engine = Arc::new(Adapter(state.clone()));
+    let engine = Arc::new(Adapter(state.clone(), DeviceNamespace::IosInstance));
     (state, Instances::new(vec![engine], Arc::new(FakeRuntimeClock::new(1))))
 }
 
@@ -126,15 +126,18 @@ fn build() -> PathBuf {
 }
 
 #[tokio::test]
-async fn loopback_access_is_an_explicit_per_launch_ios_option() {
+async fn loopback_access_is_an_explicit_per_launch_option_for_both_engines() {
     let (engine, registry) = host();
     for value in [-1, 0, 65536, i64::MAX] {
         let error = registry.open_with_port(build(), Some(value)).await.unwrap_err();
         assert_eq!(error.code, TrailErrorCode::InvalidArgument);
     }
-    let error = registry.open_with_port(build().with_extension("apk"), Some(4333)).await.unwrap_err();
-    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
     assert!(engine.live.lock().unwrap().is_empty());
+    let apk = Arc::new(Adapter(engine.clone(), DeviceNamespace::AndroidInstance));
+    let android = Instances::new(vec![apk], Arc::new(FakeRuntimeClock::new(1)));
+    let opened = android.open_with_port(build().with_extension("apk"), Some(4333)).await.unwrap();
+    assert_eq!(opened.loopback_port.unwrap().get(), 4333);
+    android.shutdown().await.unwrap();
     let selected = registry.open_with_port(build(), Some(65535)).await.unwrap();
     let another = registry.open(build()).await.unwrap();
     assert_eq!(selected.loopback_port.unwrap().get(), 65535);

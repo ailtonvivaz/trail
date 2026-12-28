@@ -106,6 +106,14 @@ impl Channel {
         Ok(next)
     }
 
+    pub async fn into_network(mut self) -> TrailResult<BufReader<TcpStream>> {
+        let reply = timeout(TIMEOUT, self.line("netwatch")).await.map_err(|_| disconnected())??;
+        if reply != "ok netwatch" {
+            return Err(trail_instance::unavailable("instance_network"));
+        }
+        Ok(self.io)
+    }
+
     pub async fn into_video(mut self) -> TrailResult<BufReader<TcpStream>> {
         let reply = timeout(TIMEOUT, self.line("stream 80 h264 4000")).await.map_err(|_| disconnected())??;
         if reply != "ok stream h264" {

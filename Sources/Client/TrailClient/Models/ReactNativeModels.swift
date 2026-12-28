@@ -1,9 +1,8 @@
-/// Where a Network traffic's requests come from. Chosen automatically by the
-/// daemon: a React Native app in Debug with a reachable Metro is read from its JavaScript; any
-/// other app goes through the proxy.
+/// The daemon selects the app runtime, the React Native inspector, or the device proxy.
 public enum NetworkTrafficSource: String, Codable, Hashable, Sendable, CaseIterable {
     case proxy
     case javascript
+    case instance
 }
 
 /// The React Native inspector a `javascript` traffic reads from.

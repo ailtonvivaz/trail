@@ -10,11 +10,12 @@ pub enum AppDataSourceKind {
     Room,
     CoreData,
     Mmkv,
+    File,
 }
 
 impl AppDataSourceKind {
-    pub const ALL: [Self; 6] =
-        [Self::UserDefaults, Self::AsyncStorage, Self::Sqlite, Self::Room, Self::CoreData, Self::Mmkv];
+    pub const ALL: [Self; 7] =
+        [Self::UserDefaults, Self::AsyncStorage, Self::Sqlite, Self::Room, Self::CoreData, Self::Mmkv, Self::File];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -24,6 +25,7 @@ impl AppDataSourceKind {
             Self::Room => "room",
             Self::CoreData => "coreData",
             Self::Mmkv => "mmkv",
+            Self::File => "file",
         }
     }
 
@@ -61,6 +63,8 @@ pub struct AppDataGroup {
 pub struct AppDataTable {
     pub name: String,
     pub row_count: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub row_count_is_lower_bound: bool,
     pub is_internal: bool,
 }
 
@@ -76,6 +80,8 @@ pub struct AppDataTablePage {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<String>>,
     pub total_rows: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub total_rows_is_lower_bound: bool,
     pub offset: i64,
     pub truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

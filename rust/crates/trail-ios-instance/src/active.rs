@@ -15,6 +15,7 @@ use trail_logging::LogValue;
 pub(super) struct Active {
     pub current: RwLock<Arc<Inner>>,
     pub capabilities: Value,
+    pub inspect_data: bool,
     pub ended: CancellationToken,
     pub display: crate::status::Display,
     pub location: Mutex<simulation::DeviceLocation>,
@@ -40,6 +41,7 @@ fn generation(
         ended,
         display,
         bridge: Mutex::new(Some(bridge)),
+        cpu: Mutex::default(),
         action: Mutex::new(()),
         pointer: Mutex::new(None),
         watcher: Mutex::new(Some(watcher)),
@@ -54,6 +56,7 @@ impl Active {
         capabilities: Value,
         path: &Path,
         options: LaunchOptions,
+        inspect_data: bool,
     ) -> Arc<Self> {
         let ended = CancellationToken::new();
         let display = crate::status::Display::new(&capabilities);
@@ -62,6 +65,7 @@ impl Active {
             current: RwLock::new(current),
             location: Mutex::default(),
             capabilities,
+            inspect_data,
             ended,
             path: path.to_owned(),
             options,
@@ -107,12 +111,13 @@ impl Active {
 
     async fn replacement(&self, old: &Inner, language: Option<&str>) -> TrailResult<Arc<Inner>> {
         old.drain().await?;
-        let lease = old.lease.relaunch(&self.path, self.options, language, &old.hello).await?;
-        lease.wait_ready(self.options, &self.ended).await?;
+        let lease = old.lease.relaunch(&self.path, self.options, language, &old.hello, self.inspect_data).await?;
+        let inspect_data = lease.wait_ready(self.options, &self.ended).await?;
         let driver = lease.driver().await?;
         let (bridge, hello) = negotiate(&lease, &driver).await?;
         lifecycle::check_launch_policy(&hello, self.options)?;
         if language.is_some_and(|value| hello["language"] != value)
+            || inspect_data != self.inspect_data
             || gestures::features(&old.hello) != gestures::features(&hello)
             || simulation::features(&old.hello) != simulation::features(&hello)
             || video::scale(&old.hello) != video::scale(&hello)

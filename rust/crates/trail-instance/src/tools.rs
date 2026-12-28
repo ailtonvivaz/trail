@@ -1,8 +1,12 @@
 //! One toolbox per namespace. Capabilities come from the *opened* generation. Each
 //! call borrows the same Session as input, inspection and video, including trip playback.
 mod accessibility;
+pub mod app_logs;
 mod environment;
+mod inspection;
 mod interactions;
+pub mod traffic;
+pub use inspection::{CpuTime, Inspection, ProcessSample};
 
 use crate::{Feature, Instances, connection::Connection, unavailable};
 use async_trait::async_trait;
@@ -73,6 +77,7 @@ pub struct SimulationEvents {
     pub(super) background: std::sync::atomic::AtomicBool,
     pub(super) application: ChangeSignal<()>,
     clipboard: ChangeSignal<()>,
+    app_data: ChangeSignal<()>,
     pub(super) permissions: ChangeSignal<()>,
     pub(super) accessibility: ChangeSignal<()>,
     pub(super) regional: ChangeSignal<()>,
@@ -90,6 +95,7 @@ impl SimulationEvents {
 
     pub(crate) fn input(&self) {
         self.clipboard.notify_all();
+        self.app_data.notify_all();
         self.permissions.notify_all();
     }
 }
@@ -147,6 +153,7 @@ impl Provider {
 
 impl Capabilities for Provider {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
+        self.offer_inspection(request);
         request.offer::<dyn AccessibilityToolProvider>(|| self.clone());
         request.offer::<dyn AccessibilitySettingsChangeObserving>(|| self.clone());
         request.offer::<dyn ClipboardToolProvider>(|| self.clone());
@@ -192,6 +199,18 @@ fn catalog(features: &[Feature]) -> Vec<ToolCapabilityAvailability> {
         accessibility.extend(["settings.read", "settings.restore", "settings.set"]);
     }
     offer(Id::Accessibility, &accessibility);
+    if features.contains(&Feature::Network) {
+        offer(Id::Network, &["traffic.start", "traffic.stop", "traffic.events"]);
+    }
+    if features.contains(&Feature::Logs) {
+        offer(Id::Logs, &["backfill", "follow"]);
+    }
+    if features.contains(&Feature::Performance) {
+        offer(Id::Performance, &["sample"]);
+    }
+    if features.contains(&Feature::AppData) {
+        offer(Id::AppData, &["listSources", "readContent", "readTable"]);
+    }
     if features.contains(&Feature::Location) {
         offer(Id::Location, &["clear", "current", "set"]);
     }

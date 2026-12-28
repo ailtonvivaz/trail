@@ -25,8 +25,62 @@ pub(super) static LOG: Logger = Logger::new(Area::Android, "app-data.reader");
 /// How many databases a listing opens to tell Room from plain SQLite.
 const MAXIMUM_DISCOVERY_CLASSIFICATIONS: usize = 16;
 
-pub struct AndroidAppDataReader {
-    pub client: AndroidAppDataCommandClient,
+/// The transport supplies only bounded reads from one application. File formats,
+/// source IDs, discovery limits and consistency checks are shared by all transports.
+#[async_trait::async_trait]
+pub trait AndroidAppDataStorage: Send + Sync {
+    async fn list_sources(&self, application_id: &str) -> TrailResult<Option<[String; 3]>>;
+    async fn preferences(&self, application_id: &str) -> TrailResult<Option<String>>;
+    async fn read_binary(
+        &self,
+        relative_path: &str,
+        application_id: &str,
+        maximum_bytes: usize,
+    ) -> TrailResult<Vec<u8>>;
+    async fn remote_file_exists(&self, relative_path: &str, application_id: &str) -> TrailResult<bool>;
+    async fn verify_boot_fence(&self) -> TrailResult<()>;
+}
+
+#[async_trait::async_trait]
+impl AndroidAppDataStorage for AndroidAppDataCommandClient {
+    async fn list_sources(&self, application_id: &str) -> TrailResult<Option<[String; 3]>> {
+        let command = discovery_command(application_id);
+        let result = self.text_result(&["shell", &command], 2 * 1_024 * 1_024, "app-data-discovery").await?;
+        if !result.termination.succeeded() {
+            LOG.debug(
+                "Android App Data run-as discovery was denied",
+                &[
+                    ("applicationId", LogValue::private(application_id)),
+                    ("stderr", LogValue::private(&result.standard_error)),
+                ],
+            );
+            return Ok(None);
+        }
+        let mut blocks = result.standard_output.split(DISCOVERY_SEPARATOR);
+        Ok(Some(std::array::from_fn(|_| blocks.next().unwrap_or("").to_owned())))
+    }
+    async fn preferences(&self, application_id: &str) -> TrailResult<Option<String>> {
+        let result = self.list_container_directory("shared_prefs", application_id).await?;
+        Ok(result.termination.succeeded().then_some(result.standard_output))
+    }
+    async fn read_binary(
+        &self,
+        relative_path: &str,
+        application_id: &str,
+        maximum_bytes: usize,
+    ) -> TrailResult<Vec<u8>> {
+        AndroidAppDataCommandClient::read_binary(self, relative_path, application_id, maximum_bytes).await
+    }
+    async fn remote_file_exists(&self, relative_path: &str, application_id: &str) -> TrailResult<bool> {
+        AndroidAppDataCommandClient::remote_file_exists(self, relative_path, application_id).await
+    }
+    async fn verify_boot_fence(&self) -> TrailResult<()> {
+        AndroidAppDataCommandClient::verify_boot_fence(self).await
+    }
+}
+
+pub struct AndroidAppDataReader<C = AndroidAppDataCommandClient> {
+    pub client: C,
     pub application_id: String,
     pub temporary_directory: PathBuf,
 }
@@ -79,8 +133,8 @@ fn source(kind: AppDataSourceKind, name: impl Into<String>, source_id: impl Into
     AppDataSource { kind, name: name.into(), source_id: source_id.into() }
 }
 
-impl AndroidAppDataReader {
-    pub fn new(client: AndroidAppDataCommandClient, application_id: impl Into<String>) -> Self {
+impl<C: AndroidAppDataStorage> AndroidAppDataReader<C> {
+    pub fn new(client: C, application_id: impl Into<String>) -> Self {
         Self { client, application_id: application_id.into(), temporary_directory: std::env::temp_dir() }
     }
 
@@ -198,18 +252,7 @@ impl AndroidAppDataReader {
     }
 
     pub(super) async fn discover(&self) -> TrailResult<Discovery> {
-        let command = discovery_command(&self.application_id);
-        let result = self.client.text_result(&["shell", &command], 2 * 1_024 * 1_024, "app-data-discovery").await?;
-        if !result.termination.succeeded() {
-            if !result.standard_error.is_empty() {
-                LOG.debug(
-                    "Android App Data run-as discovery was denied",
-                    &[
-                        ("applicationId", LogValue::private(&self.application_id)),
-                        ("stderr", LogValue::private(&result.standard_error)),
-                    ],
-                );
-            }
+        let Some(blocks) = self.client.list_sources(&self.application_id).await? else {
             return Ok(Discovery {
                 sources: Vec::new(),
                 sqlite_candidates: Vec::new(),
@@ -218,10 +261,8 @@ impl AndroidAppDataReader {
                 ),
                 truncated: false,
             });
-        }
-
-        let mut blocks = result.standard_output.split(DISCOVERY_SEPARATOR);
-        let blocks: [&str; 3] = std::array::from_fn(|_| blocks.next().unwrap_or(""));
+        };
+        let blocks = blocks.each_ref().map(String::as_str);
         let mut truncated = blocks.iter().any(|block| {
             block.split(is_newline).filter(|line| !line.is_empty()).count() > AppDataLimits::MAXIMUM_SOURCES
         });
@@ -261,15 +302,14 @@ impl AndroidAppDataReader {
     }
 
     async fn read_shared_preferences(&self) -> TrailResult<AppDataContent> {
-        let result = self.client.list_container_directory("shared_prefs", &self.application_id).await?;
-        if !result.termination.succeeded() {
+        let Some(listing) = self.client.preferences(&self.application_id).await? else {
             return Ok(AppDataContent::KeyValue {
                 groups: Vec::new(),
                 note: Some("SharedPreferences is unavailable or Android denied run-as access.".to_owned()),
                 truncated: false,
             });
-        }
-        let mut files = AndroidAppDataSourceToken::safe_remote_names(&result.standard_output);
+        };
+        let mut files = AndroidAppDataSourceToken::safe_remote_names(&listing);
         files.retain(|name| name.ends_with(".xml"));
         files.sort();
         let mut truncated = files.len() > AppDataLimits::MAXIMUM_GROUPS;

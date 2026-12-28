@@ -13,6 +13,7 @@ crate::wire_enum! {
         Room => "room",
         CoreData => "coreData",
         Mmkv => "mmkv",
+        File => "file",
     }
 }
 
@@ -45,6 +46,8 @@ pub struct AppDataTable {
     pub name: String,
     #[serde(rename = "rowCount")]
     pub row_count: i64,
+    #[serde(rename = "rowCountIsLowerBound", skip_serializing_if = "Option::is_none")]
+    pub row_count_is_lower_bound: Option<bool>,
     #[serde(rename = "internal")]
     pub is_internal: bool,
 }
@@ -108,6 +111,8 @@ pub struct AppDataTableResult {
     pub rows: Vec<Vec<String>>,
     #[serde(rename = "totalRows")]
     pub total_rows: i64,
+    #[serde(rename = "totalRowsIsLowerBound", skip_serializing_if = "Option::is_none")]
+    pub total_rows_is_lower_bound: Option<bool>,
     pub offset: i64,
     pub truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -190,6 +195,7 @@ impl TryFrom<trail_api::AppDataSource> for AppDataSource {
             Wire::Room => AppDataSourceKind::Room,
             Wire::CoreData => AppDataSourceKind::CoreData,
             Wire::Mmkv => AppDataSourceKind::Mmkv,
+            Wire::File => AppDataSourceKind::File,
         };
         if source.name.is_empty()
             || source.name.len() > 1024
@@ -273,7 +279,12 @@ impl TryFrom<trail_api::AppDataContentResponse> for AppDataContentResult {
             tables: source
                 .tables
                 .into_iter()
-                .map(|table| AppDataTable { name: table.name, row_count: table.row_count, is_internal: table.internal })
+                .map(|table| AppDataTable {
+                    name: table.name,
+                    row_count: table.row_count,
+                    row_count_is_lower_bound: table.row_count_is_lower_bound,
+                    is_internal: table.internal,
+                })
                 .collect(),
             note: source.note,
             truncated: source.truncated,
@@ -307,6 +318,7 @@ impl TryFrom<trail_api::AppDataTableResponse> for AppDataTableResult {
             columns: source.columns,
             rows: source.rows,
             total_rows: source.total_rows,
+            total_rows_is_lower_bound: source.total_rows_is_lower_bound,
             offset: source.offset,
             truncated: source.truncated,
             note: source.note,
@@ -368,6 +380,7 @@ mod tests {
             columns: vec!["id".to_owned(), "value".to_owned()],
             rows: vec![vec!["2".to_owned(), "two".to_owned()]],
             total_rows: 3,
+            total_rows_is_lower_bound: Some(true),
             offset: 1,
             truncated: false,
             note: None,
@@ -376,6 +389,7 @@ mod tests {
         .unwrap();
         assert_eq!(result.offset, 1);
         assert_eq!(result.total_rows, 3);
+        assert_eq!(result.total_rows_is_lower_bound, Some(true));
         assert_eq!(result.rows, [["2", "two"]]);
     }
 }

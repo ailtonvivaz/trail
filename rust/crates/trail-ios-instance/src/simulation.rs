@@ -25,6 +25,20 @@ pub(super) fn features(hello: &Value) -> Vec<Feature> {
         |name: &str| hello["commands"].as_array().is_some_and(|list| list.iter().filter(|v| *v == name).count() == 1);
     let fidelity = &hello["fidelity"];
     let mut result = Vec::new();
+    if hello["diagnostics"] == true && fidelity["diagnostics"] == "process_sample" && has("diagnostics") {
+        result.push(Feature::Performance);
+        if has("diagnostic_logs") {
+            result.push(Feature::Logs);
+        }
+    }
+    if hello["capture_network"] == true
+        && hello["loopback_port"].as_u64().is_some_and(|port| (1..=65535).contains(&port))
+        && fidelity["network_flows"] == "partial"
+        && has("network_flows")
+        && has("network_flow")
+    {
+        result.push(Feature::Network);
+    }
     if has("hit_test") && fidelity["hit_test"] == "partial" {
         result.push(Feature::HitTest);
     }

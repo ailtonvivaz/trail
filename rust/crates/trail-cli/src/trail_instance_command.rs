@@ -32,7 +32,7 @@ impl InstanceCommand {
 arguments! {
     pub struct InstanceOpen {
         build: String = Arg::option().help("Path to an iOS Simulator .app or Android .apk."),
-        loopback_port: Option<i64> = Arg::option().help("Allow this local TCP port for the offline iOS app (1–65535)."),
+        loopback_port: Option<i64> = Arg::option().help("Allow this local TCP port for the offline app (1–65535)."),
         json: bool = Arg::flag().help(help::JSON),
     }
 }

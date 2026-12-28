@@ -108,6 +108,7 @@ closed_enum!(AppDataSourceKind {
     Room => "room",
     CoreData => "coreData",
     Mmkv => "mmkv",
+    File => "file",
 });
 
 closed_enum!(AppOperation {
@@ -477,6 +478,7 @@ closed_enum!(NetworkTrafficLifecycle {
 closed_enum!(NetworkTrafficSource {
     Proxy => "proxy",
     Javascript => "javascript",
+    Instance => "instance",
 });
 
 closed_enum!(AccessibilityOperation {

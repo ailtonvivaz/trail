@@ -8159,7 +8159,7 @@ components:
           $ref: "#/components/schemas/ResponseMetadata"
     AppDataSourceKind:
       type: string
-      enum: [userDefaults, asyncStorage, sqlite, room, coreData, mmkv]
+      enum: [userDefaults, asyncStorage, sqlite, room, coreData, mmkv, file]
     AppDataSource:
       type: object
       additionalProperties: false
@@ -8220,6 +8220,9 @@ components:
           type: integer
           format: int64
           minimum: 0
+        rowCountIsLowerBound:
+          type: boolean
+          description: True when only a minimum count is known. Zero then means the table has not been counted.
         internal:
           type: boolean
     AppDataContentKind:
@@ -8451,6 +8454,9 @@ components:
           type: integer
           format: int64
           minimum: 0
+        totalRowsIsLowerBound:
+          type: boolean
+          description: True when totalRows is a minimum. Use offset plus the number of returned rows for the next page.
         offset:
           type: integer
           minimum: 0
@@ -13766,9 +13772,9 @@ components:
         reason: { type: string, minLength: 1, maxLength: 512 }
         source:
           description: >-
-            Where the traffic's requests come from, chosen automatically when it starts:
-            `javascript` for a React Native app in Debug with a reachable Metro (read over its
-            inspector, no proxy), `proxy` for anything else.
+            The daemon selects one source when traffic starts. An app runtime reports
+            `instance` traffic directly. A React Native debug app can report `javascript`
+            traffic over its inspector. Device interception uses `proxy`.
           $ref: "#/components/schemas/NetworkTrafficSource"
         inspector:
           $ref: "#/components/schemas/NetworkTrafficInspector"
@@ -13776,7 +13782,7 @@ components:
           $ref: "#/components/schemas/ResponseMetadata"
     NetworkTrafficSource:
       type: string
-      enum: [proxy, javascript]
+      enum: [proxy, javascript, instance]
     NetworkTrafficInspector:
       description: The React Native inspector a `javascript` traffic reads from.
       type: object
@@ -14691,7 +14697,7 @@ components:
           type: string
           minLength: 1
         loopbackPort:
-          description: Allow only this localhost TCP port for an offline iOS app. Leave unset to keep network access disabled.
+          description: Allow only this localhost TCP port for an offline app. Leave unset to keep network access disabled.
           type: integer
           minimum: 1
           maximum: 65535

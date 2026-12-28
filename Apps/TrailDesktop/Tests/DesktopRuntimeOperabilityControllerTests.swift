@@ -260,13 +260,24 @@ struct DesktopRuntimeOperabilityControllerTests {
         #expect(InspectorTool.deepLinks.group == .simulate)
         #expect(InspectorTool.screenReader.group == .inspect)
         #expect(InspectorGroup.simulate.tools(availability: availability) == [.deepLinks])
-        await service.setToolCapabilities([capability("accessibility", ["tree"]), capability("biometrics", ["match"])])
+        #expect(availability.hides(.network))
+        #expect(availability.hides(.logs))
+        await service.setToolCapabilities([
+            capability("accessibility", ["tree"]), capability("biometrics", ["match"]),
+            capability("network", ["traffic.start", "traffic.stop", "traffic.events"]),
+            capability("performance", ["sample"]), capability("logs", ["backfill", "follow"]),
+            capability("appData", ["listSources", "readContent", "readTable"])
+        ])
         availability.refresh()
         #expect(await operabilityEventually { availability.reportedOperations != nil })
         #expect(!availability.hides(.accessibilityElements))
         #expect(availability.hides(.accessibilitySettings))
         #expect(!availability.hides(.permissions))
         #expect(availability.isUnsupported("permissions"))
+        #expect(!availability.hides(.network))
+        #expect(!availability.hides(.performance))
+        #expect(!availability.hides(.logs))
+        #expect(!availability.hides(.appData))
         #expect(availability.hides(.location))
         await service.setToolCapabilities([capability("accessibility", ["settings.read"]), capability("location", ["set"])])
         availability.refresh()

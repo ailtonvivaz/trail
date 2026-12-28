@@ -88,7 +88,7 @@ impl GeometryFeed {
 pub(crate) struct Connection {
     video: Hub,
     geometry: Arc<GeometryFeed>,
-    app: String,
+    pub(super) app: String,
     pub(super) control: Arc<dyn InstanceControl>,
     pub(super) events: Arc<super::SimulationEvents>,
     generation: u64,

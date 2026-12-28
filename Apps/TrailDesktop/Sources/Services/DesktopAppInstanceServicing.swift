@@ -5,7 +5,7 @@ import TrailClient
 /// temporary builds never participate in setup, device discovery or automatic selection.
 protocol DesktopAppInstanceServicing: Sendable {
     func observeAppInstances() async -> AsyncThrowingStream<DesktopObserved<[AppInstance]>, any Error>
-    func openAppInstance(build: URL) async throws -> AppInstance
+    func openAppInstance(build: URL, loopbackPort: UInt16?) async throws -> AppInstance
     func discardAppInstance(deviceID: String) async throws
 }
 
@@ -17,8 +17,8 @@ extension TrailDesktopService: DesktopAppInstanceServicing {
         ) { $0.instances }
     }
 
-    func openAppInstance(build: URL) async throws -> AppInstance {
-        try await client.openAppInstance(build: build).instance
+    func openAppInstance(build: URL, loopbackPort: UInt16?) async throws -> AppInstance {
+        try await client.openAppInstance(build: build, loopbackPort: loopbackPort).instance
     }
 
     func discardAppInstance(deviceID: String) async throws {

@@ -9,6 +9,7 @@ import TrailMirror
 final class InstanceCard: Identifiable {
     let id: UUID
     let file: URL?
+    let requestedPort: UInt16?
     let batch: UUID?
     let createdAt = ContinuousClock.now
     private(set) var instance: AppInstance?
@@ -18,7 +19,8 @@ final class InstanceCard: Identifiable {
     var cancelling = false
     var turned = false
 
-    init(id: UUID = UUID(), file: URL? = nil, batch: UUID? = nil) {
+    init(id: UUID = UUID(), file: URL? = nil, requestedPort: UInt16? = nil, batch: UUID? = nil) {
+        self.requestedPort = requestedPort
         self.batch = batch
         self.id = id
         self.file = file
@@ -78,7 +80,9 @@ final class InstanceBoard {
         filterPresented = false
         lastBatch = Set(builds.map(\.id))
         let batch = UUID()
-        cards.append(contentsOf: builds.map { InstanceCard(id: $0.id, file: $0.file, batch: batch) })
+        cards.append(contentsOf: builds.map {
+            InstanceCard(id: $0.id, file: $0.file, requestedPort: $0.loopbackPort, batch: batch)
+        })
     }
 
     /// Either the response or the push can arrive first. Only the latter authorizes a screen.
