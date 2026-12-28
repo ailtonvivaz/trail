@@ -76,6 +76,10 @@ async fn sleep_until_next_poll(clock: &dyn RuntimeClock, poll: u64, deadline: u6
 }
 
 impl SynchronizationEngine {
+    /// How long one coverage probe of the element wait may take. A hit-test answers in a few
+    /// milliseconds; one held longer is dropped and probed again at the next poll.
+    pub const COVERAGE_PROBE_NANOSECONDS: u64 = 1_000_000_000;
+
     /// The element wait: reads the queried element until the condition holds, the deadline passes,
     /// or a read fails. Same clock, deadline, polling and failure rules as `observe_signals`, with
     /// an element condition in place of a fingerprint comparison.
@@ -212,8 +216,22 @@ impl SynchronizationEngine {
             } else if verdict.needs_coverage
                 && let Some(grounding) = &sighting.grounding
             {
-                match probe_coverage((**grounding).clone()).await {
-                    Ok(coverage) => {
+                let probe_deadline = deadline.min(clock.now().saturating_add(Self::COVERAGE_PROBE_NANOSECONDS));
+                let probed = tokio::select! {
+                    biased;
+                    probed = probe_coverage((**grounding).clone()) => Some(probed),
+                    () = clock.sleep_until(probe_deadline) => None,
+                };
+                match probed {
+                    // A probe the platform holds (iOS answers a hit-test late while the app brings
+                    // up a keyboard) neither confirms nor refutes the target: it stays unconfirmed
+                    // and the next poll reads and probes again.
+                    None => {
+                        LOG.debug("element_wait_coverage_timed_out", &[("until", LogValue::public(until))]);
+                        (verdict, covered_by) =
+                            ElementWaitEvaluator::applying(Some(&ElementCoverage::Unconfirmed), verdict);
+                    }
+                    Some(Ok(coverage)) => {
                         if coverage.is_none() {
                             LOG.debug(
                                 "element_wait_coverage_unknown",
@@ -227,7 +245,7 @@ impl SynchronizationEngine {
                     }
                     // Best effort: an unanswered probe is not proof that something covers the
                     // element. Logged so a wrong `actionable` is traceable.
-                    Err(error) => LOG.debug(
+                    Some(Err(error)) => LOG.debug(
                         "element_wait_coverage_failed",
                         &[("until", LogValue::public(until)), ("error", LogValue::public(error.code))],
                     ),

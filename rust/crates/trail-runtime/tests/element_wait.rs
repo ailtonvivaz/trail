@@ -413,6 +413,42 @@ async fn actionable_needs_two_steady_reads_and_a_clear_hit_test() {
     }
 }
 
+#[tokio::test]
+async fn a_coverage_probe_the_platform_holds_is_dropped_and_probed_again_at_the_next_poll() {
+    let next = condition(by_value("Next", None), ElementWaitUntil::Actionable);
+    let settled = snapshot(&[labelled("Next")]);
+    let probes = AtomicUsize::new(0);
+    let clock = AdvancingClock::default();
+    let run = SynchronizationEngine::observe_element(
+        &next,
+        &policy(10_000),
+        10 * SECOND,
+        &clock,
+        || {
+            let read = read_of(&next, &settled);
+            async move { Ok(read) }
+        },
+        |_| {
+            // The first hit-test never answers; the second one does.
+            let held = probes.fetch_add(1, Ordering::SeqCst) == 0;
+            async move {
+                if held {
+                    std::future::pending::<()>().await;
+                }
+                Ok(Some(ElementCoverage::Clear))
+            }
+        },
+    )
+    .await;
+    assert_eq!(run.terminal, SynchronizationTerminal::Satisfied);
+    assert_eq!(state(&run), Some(ElementWaitState::Actionable));
+    // present; steady, its probe held until the budget; steady again and clear.
+    assert_eq!(run.observation_count, 3);
+    assert_eq!(probes.load(Ordering::SeqCst), 2);
+    // Two polls and one probe budget, not the wait's ten seconds.
+    assert_eq!(run.total_nanoseconds, 200 * MS + SynchronizationEngine::COVERAGE_PROBE_NANOSECONDS);
+}
+
 /// An actionable wait on `Next` whose every read takes `read_time`.
 async fn slow_reads(read_time: u64) -> ElementWaitRun {
     let next = condition(by_value("Next", None), ElementWaitUntil::Actionable);
