@@ -86,15 +86,16 @@ struct R1ArchitectureContractTests {
         let rustClient = try repository.read("rust/crates/trail-client-models/src/basics/trail_client_models.rs")
         let client = try repository.read("Sources/Client/TrailClient/Models/TrailClientModels.swift")
         let infoVersion = #"(?m)^\s+version:\s*([0-9_]+)\.([0-9_]+)\.[0-9_]+\s*$"#
-        let rustCurrent = #"const CURRENT: Self = Self \{ major: ([0-9_]+), minor: ([0-9_]+) \}"#
         let openAPIVersion = try version(pattern: infoVersion, in: openAPI)
         let webSocketVersion = try version(pattern: infoVersion, in: webSocket)
         let webSocketProtocol = try version(
             pattern: #"(?m)^\s+protocolVersion:\s*"([0-9_]+)\.([0-9_]+)"\s*$"#,
             in: webSocket
         )
-        let runtimeVersion = try version(pattern: rustCurrent, in: runtime)
-        let rustClientVersion = try version(pattern: rustCurrent, in: rustClient)
+        let runtimeVersion = try version(
+            pattern: #"const CURRENT: Self = Self \{ major: ([0-9_]+), minor: ([0-9_]+) \}"#,
+            in: runtime
+        )
         let conformanceVersion = try version(
             pattern: #"const PROTOCOL_VERSION: &str = "([0-9_]+)\.([0-9_]+)";"#,
             in: try repository.read("rust/crates/trail-conformance/src/http.rs")
@@ -107,7 +108,11 @@ struct R1ArchitectureContractTests {
         #expect(webSocketVersion == openAPIVersion)
         #expect(webSocketProtocol == openAPIVersion)
         #expect(runtimeVersion == openAPIVersion)
-        #expect(rustClientVersion == openAPIVersion)
+        // The Rust client takes its version from the daemon's instead of repeating the number.
+        #expect(captures(
+            #"const CURRENT: Self =\s*Self \{ major: trail_api::ProtocolVersion::CURRENT\.major, minor: trail_api::ProtocolVersion::CURRENT\.minor \}"#,
+            in: rustClient
+        ).count == 1)
         #expect(conformanceVersion == openAPIVersion)
         #expect(clientVersion == openAPIVersion)
 
