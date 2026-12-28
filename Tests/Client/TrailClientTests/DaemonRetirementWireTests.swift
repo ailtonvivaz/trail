@@ -46,7 +46,35 @@ struct DaemonRetirementWireTests {
         }
     }
 
-    private func makeWire(transport: RetirementTransport, version: TrailProtocolVersion) throws -> OpenAPIWireClient {
+    @Test("a daemon that predates retirement is stopped only when nothing uses it", arguments: PublishedActivity.allCases)
+    func publishedDaemon(activity: PublishedActivity) async throws {
+        let transport = PublishedDaemonTransport(activity: activity)
+        let wire = try makeWire(transport: transport, version: PublishedDaemonTransport.version)
+        let reads = ["/v0/sessions", "/v0/platform-setup"]
+        switch activity {
+        case .none, .passiveReaders, .finishedDownload:
+            try await wire.retireIfIdle(bootID: "registered")
+            #expect(await transport.paths == reads + ["/v0/daemon/shutdown"])
+        case .recording, .deviceInUse, .scenarioClaim, .download:
+            let error = await #expect(throws: TrailClientError.self) { try await wire.retireIfIdle(bootID: "registered") }
+            #expect(error?.code == .daemonUnavailable)
+            #expect(error?.details == [.init(key: "reason", value: "daemon_busy")])
+            #expect(await transport.paths == reads)
+        case .unreadable:
+            let error = await #expect(throws: TrailClientError.self) { try await wire.retireIfIdle(bootID: "registered") }
+            #expect(error?.code == .internal)
+            #expect(await transport.paths == ["/v0/sessions"])
+        }
+    }
+
+    @Test("a daemon with the retirement route decides by itself")
+    func currentDaemonDecides() async throws {
+        let transport = RetirementTransport(version: .current, reply: .accepted)
+        try await makeWire(transport: transport, version: .current).retireIfIdle(bootID: "registered")
+        #expect(await transport.paths == ["/v0/daemon/retire"])
+    }
+
+    private func makeWire(transport: any ClientTransport, version: TrailProtocolVersion) throws -> OpenAPIWireClient {
         let endpoint = DaemonEndpoint(
             baseURL: try #require(URL(string: "http://127.0.0.1:1")), canonicalHost: "127.0.0.1:1",
             bearerToken: "registered-token", daemonBootID: "registered", processID: 1, protocolVersion: version
@@ -102,5 +130,89 @@ private actor RetirementTransport: ClientTransport {
         response.headerFields[.contentType] = "application/json"
         response.headerFields[header] = version.description
         return (response, HTTPBody(Data(payload.utf8)))
+    }
+}
+
+enum PublishedActivity: CaseIterable, Sendable {
+    case none, passiveReaders, finishedDownload
+    case recording, deviceInUse, scenarioClaim, download
+    case unreadable
+}
+
+/// A daemon of the last protocol without the retirement route, doing `activity`.
+private actor PublishedDaemonTransport: ClientTransport {
+    static let version = TrailProtocolVersion(major: 0, minor: 6)
+
+    private let activity: PublishedActivity
+    private(set) var paths: [String] = []
+
+    init(activity: PublishedActivity) {
+        self.activity = activity
+    }
+
+    func send(
+        _ request: HTTPRequest, body _: HTTPBody?, baseURL _: URL, operationID: String
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        let header = try #require(HTTPField.Name("X-Trail-Protocol-Version"))
+        paths.append(request.path ?? "")
+        #expect(request.headerFields[header] == Self.version.description)
+        let metadata = #""metadata":{"protocolVersion":{"major":0,"minor":6},"correlationId":"corr-published"}"#
+        var response = HTTPResponse(status: operationID == "shutdownDaemon" ? .accepted : .ok)
+        let payload: String
+        switch operationID {
+        case _ where activity == .unreadable:
+            response.status = .internalServerError
+            payload = """
+            {"ok":false,"error":{"code":"internal","message":"Failed","retryable":false,
+            "correlationId":"corr-failed","details":[],"causes":[]}}
+            """
+        case "listSessions":
+            payload = "{\"sessions\":[\(session)],\(metadata)}"
+        case "getPlatformSetup":
+            payload = """
+            {"platforms":[{"platform":"ios","status":"ready","plan":[]\(job)}],
+            "disk":{"freeBytes":1,"volume":"Data"},\(metadata)}
+            """
+        default:
+            payload = "{\"accepted\":true,\"daemonBootId\":\"registered\",\(metadata)}"
+        }
+        response.headerFields[.contentType] = "application/json"
+        response.headerFields[header] = Self.version.description
+        return (response, HTTPBody(Data(payload.utf8)))
+    }
+
+    private var session: String {
+        let owners = switch activity {
+        case .recording: [owner("cli", "cli-1", "capture.video")]
+        case .deviceInUse: [owner("daemon", "daemon-registered", "device.use")]
+        case .passiveReaders: [
+            owner("daemon", "traild-observations", "applications.observe-changes"),
+            owner("daemon", "traild-crash-capture", "crash-capture.applications"),
+        ]
+        default: [String]()
+        }
+        let claims = activity == .scenarioClaim ? #"{"claimId":"claim-1","kind":"scenarioRun","ownerId":"owner-1"}"# : ""
+        return """
+        {"deviceId":"ios-simulator:11111111-2222-3333-4444-555555555555","sessionId":"session-1",
+        "daemonBootId":"registered","generation":1,"state":"ready","readiness":"ready",
+        "owners":[\(owners.joined(separator: ","))],"claims":[\(claims)],"refcount":\(owners.count),
+        "health":"healthy","createdMonotonicNanoseconds":1,"staleReleaseCount":0}
+        """
+    }
+
+    private var job: String {
+        guard activity == .download || activity == .finishedDownload else { return "" }
+        let outcome = activity == .finishedDownload ? #","outcome":"succeeded""# : ""
+        return """
+        ,"job":{"id":"job-1","platform":"ios","steps":["download"],"phase":"downloading","consecutiveFailures":0,
+        "startedAtMilliseconds":1,"updatedAtMilliseconds":2\(outcome)}
+        """
+    }
+
+    private func owner(_ kind: String, _ instance: String, _ operation: String) -> String {
+        """
+        {"ownerId":"owner-1","clientKind":"\(kind)","clientInstanceId":"\(instance)","operation":"\(operation)",
+        "correlationId":"corr-owner","acquiredMonotonicNanoseconds":1}
+        """
     }
 }

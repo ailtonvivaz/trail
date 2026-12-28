@@ -156,18 +156,17 @@ async fn serve(mut stream: TcpStream, route: Arc<Route>, log: Arc<Mutex<Vec<Rece
             .unwrap_or_default()
             .to_owned();
         let (status, answer) = route(&path, &token);
-        let version =
-            if path.starts_with("/v0/daemon/") { protocol.clone() } else { ProtocolVersion::CURRENT.to_string() };
         let shutdown_intent = head.lines().find_map(|line| {
             let (name, value) = line.split_once(':')?;
             name.eq_ignore_ascii_case("X-Trail-Shutdown-Intent").then(|| value.trim().to_owned())
         });
-        log.lock().unwrap().push(Received { method, path, protocol, token, body, shutdown_intent });
+        log.lock().unwrap().push(Received { method, path, protocol: protocol.clone(), token, body, shutdown_intent });
         let answer = answer.to_string();
+        // As the daemon does: it answers in the version it was asked in.
         let response = format!(
             "HTTP/1.1 {status} Status\r\nContent-Length: {}\r\nX-Trail-Protocol-Version: {}\r\n\r\n{answer}",
             answer.len(),
-            version
+            protocol
         );
         if stream.write_all(response.as_bytes()).await.is_err() {
             return;
@@ -420,10 +419,12 @@ async fn conditional_retirement_and_explicit_stop_use_distinct_authenticated_rou
         )
     })
     .await;
-    let state = daemon.state_with("registered-token", "boot-one", 1, previous, previous);
-    let error = SystemDaemonReplacer.request_retirement(&state.endpoint, 2_000_000_000).await.unwrap_err();
+    let unsupported = daemon.state("registered-token");
+    let error = SystemDaemonReplacer.request_retirement(&unsupported.endpoint, 2_000_000_000).await.unwrap_err();
     assert_eq!(error.code, Code::CapabilityUnavailable);
     assert_eq!(daemon.paths(), ["/v0/daemon/retire"]);
+
+    let state = daemon.state_with("registered-token", "boot-one", 1, previous, previous);
 
     let lifecycle = Lifecycle::existing([Some(state)]);
     let result = client(&lifecycle).shutdown_daemon().await.unwrap().unwrap();
@@ -432,11 +433,121 @@ async fn conditional_retirement_and_explicit_stop_use_distinct_authenticated_rou
     assert_eq!(daemon.paths(), ["/v0/daemon/retire", "/v0/daemon/shutdown"]);
     assert_eq!(daemon.received()[0].shutdown_intent, None);
     assert_eq!(daemon.received()[1].shutdown_intent.as_deref(), Some("stop"));
-    for request in daemon.received() {
+    for (request, version) in daemon.received().into_iter().zip([current, previous]) {
         assert_eq!(request.method, "POST");
-        assert_eq!(request.protocol, previous.to_string());
+        assert_eq!(request.protocol, version.to_string());
         assert_eq!(request.token, "registered-token");
     }
+}
+
+/// The protocol of the last daemons without `/v0/daemon/retire`.
+const BEFORE_RETIREMENT: ProtocolVersion = ProtocolVersion { major: 0, minor: 6 };
+
+fn session_of(owners: &[(&str, &str, &str)], claims: Value) -> Value {
+    let owners: Vec<Value> = owners
+        .iter()
+        .map(|(kind, instance, operation)| {
+            json!({
+                "ownerId": "owner-1", "clientKind": kind, "clientInstanceId": instance, "operation": operation,
+                "correlationId": "corr-owner", "acquiredMonotonicNanoseconds": 1
+            })
+        })
+        .collect();
+    json!({
+        "deviceId": DEVICE, "sessionId": "session-1", "daemonBootId": "boot-one", "generation": 1,
+        "state": "ready", "readiness": "ready", "owners": owners, "claims": claims, "refcount": owners.len(),
+        "health": "healthy", "createdMonotonicNanoseconds": 1, "staleReleaseCount": 0
+    })
+}
+
+fn setup_with(job: Option<Value>) -> Value {
+    let mut entry = json!({ "platform": "ios", "status": "ready", "plan": [] });
+    if let Some(job) = job {
+        entry["job"] = job;
+    }
+    json!([entry])
+}
+
+fn setup_job(outcome: Option<&str>) -> Value {
+    let mut job = json!({
+        "id": "job-1", "platform": "ios", "steps": ["download"], "phase": "downloading", "consecutiveFailures": 0,
+        "startedAtMilliseconds": 1, "updatedAtMilliseconds": 2
+    });
+    if let Some(outcome) = outcome {
+        job["outcome"] = outcome.into();
+    }
+    job
+}
+
+/// Asks a daemon that predates retirement to go; answers the result and the paths it was asked.
+async fn retire_published(
+    sessions: Option<Value>,
+    platforms: Value,
+    boot: &'static str,
+) -> (TrailClientResult<()>, Vec<String>) {
+    let daemon = FakeDaemon::start(move |path, _| {
+        let metadata = json!({ "protocolVersion": BEFORE_RETIREMENT, "correlationId": "corr-published" });
+        match (path, &sessions) {
+            ("/v0/sessions", Some(sessions)) => (200, json!({ "sessions": sessions, "metadata": metadata })),
+            ("/v0/platform-setup", _) => (
+                200,
+                json!({
+                    "platforms": platforms, "disk": { "freeBytes": 1, "volume": "Data" }, "metadata": metadata
+                }),
+            ),
+            ("/v0/daemon/shutdown", _) => {
+                (202, json!({ "accepted": true, "daemonBootId": boot, "metadata": metadata }))
+            }
+            _ => (500, failure("internal")),
+        }
+    })
+    .await;
+    let state = daemon.state_with("registered-token", "boot-one", 1, BEFORE_RETIREMENT, BEFORE_RETIREMENT);
+    let result = SystemDaemonReplacer.request_retirement(&state.endpoint, 2_000_000_000).await;
+    assert!(daemon.received().iter().all(|request| request.protocol == BEFORE_RETIREMENT.to_string()));
+    (result, daemon.paths())
+}
+
+#[tokio::test]
+async fn an_idle_daemon_that_predates_retirement_is_stopped() {
+    let passive = [
+        ("daemon", "traild-observations", "applications.observe-changes"),
+        ("daemon", "traild-crash-capture", "crash-capture.applications"),
+    ];
+    for sessions in [json!([]), json!([session_of(&[], json!([]))]), json!([session_of(&passive, json!([]))])] {
+        for platforms in [setup_with(None), setup_with(Some(setup_job(Some("succeeded"))))] {
+            let (result, paths) = retire_published(Some(sessions.clone()), platforms, "boot-one").await;
+            result.unwrap();
+            assert_eq!(paths, ["/v0/sessions", "/v0/platform-setup", "/v0/daemon/shutdown"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_daemon_that_predates_retirement_keeps_running_while_anything_uses_it() {
+    let claim = json!([{ "claimId": "claim-1", "kind": "scenarioRun", "ownerId": "owner-1" }]);
+    let busy = [
+        (json!([session_of(&[("cli", "cli-1", "capture.video")], json!([]))]), setup_with(None)),
+        (json!([session_of(&[("daemon", "daemon-boot-one", "device.use")], json!([]))]), setup_with(None)),
+        (json!([session_of(&[], json!([])), session_of(&[], claim)]), setup_with(None)),
+        (json!([]), setup_with(Some(setup_job(None)))),
+    ];
+    for (sessions, platforms) in busy {
+        let (result, paths) = retire_published(Some(sessions), platforms, "boot-one").await;
+        let error = result.unwrap_err();
+        assert_eq!((error.code, error.detail_value("reason")), (Code::DaemonUnavailable, Some("daemon_busy")));
+        assert_eq!(paths, ["/v0/sessions", "/v0/platform-setup"]);
+    }
+}
+
+#[tokio::test]
+async fn a_daemon_that_predates_retirement_is_left_alone_when_its_activity_is_unknown() {
+    let (result, paths) = retire_published(None, setup_with(None), "boot-one").await;
+    assert_eq!(result.unwrap_err().code, Code::Internal);
+    assert_eq!(paths, ["/v0/sessions"]);
+
+    let (result, _) = retire_published(Some(json!([])), setup_with(None), "different-boot").await;
+    assert_eq!(result.unwrap_err().code, Code::ProtocolMismatch);
 }
 
 #[tokio::test]

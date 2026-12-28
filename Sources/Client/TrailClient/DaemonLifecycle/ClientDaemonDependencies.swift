@@ -88,7 +88,7 @@ protocol ClientDaemonReplacing: Sendable {
     /// Asks the daemon to shut down, as `trail daemon stop` does. Best effort: the caller waits
     /// for the process to go either way.
     func requestShutdown(endpoint: DaemonEndpoint, timeoutNanoseconds: UInt64) async throws
-    /// Atomically close admission only if idle. A refusal leaves the daemon running.
+    /// Stops the daemon only if it is idle. A refusal leaves the daemon running.
     func requestRetirement(endpoint: DaemonEndpoint, timeoutNanoseconds: UInt64) async throws
     /// SIGTERM, for a daemon that did not go after being asked. The caller has just proved the
     /// process identity.
@@ -136,7 +136,7 @@ struct SystemClientDaemonReplacer: ClientDaemonReplacing {
         defer { session.invalidateAndCancel() }
         let client = OpenAPIWireClient(endpoint: endpoint, session: session)
         if onlyIfIdle {
-            try await client.retireDaemon(bootID: endpoint.daemonBootID)
+            try await client.retireIfIdle(bootID: endpoint.daemonBootID)
         } else {
             _ = try await client.shutdown()
         }

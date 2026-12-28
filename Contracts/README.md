@@ -42,7 +42,9 @@ Protocol:
 - on one Mac, client and daemon only speak the same version: any other fails closed with `protocol_mismatch`.
   For automatic replacement, `POST /v0/daemon/retire` asks the local daemon to stop only when idle.
   A busy daemon keeps serving and reports `daemon_unavailable` with reason `daemon_busy`.
-  A refusal or an older daemon without this route never authorizes a forced stop.
+  A daemon older than 0.7 has no such route: the client reads its sessions and platform setup, and uses the
+  explicit stop only when no client, claim, device in use or download holds it. A refusal, or activity that
+  cannot be read, never authorizes a forced stop.
   An explicit stop uses `POST /v0/daemon/shutdown` with `X-Trail-Shutdown-Intent: stop`.
   Older clients used the same route for replacement. Without the header, shutdown also checks for active work.
   A confirmation for a device operation never counts as an instruction to stop the daemon.

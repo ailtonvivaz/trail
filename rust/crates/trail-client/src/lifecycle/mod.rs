@@ -2,6 +2,7 @@
 
 mod daemon_lifecycle;
 mod dependencies;
+mod published_daemon;
 mod registry;
 mod startup_lock;
 
