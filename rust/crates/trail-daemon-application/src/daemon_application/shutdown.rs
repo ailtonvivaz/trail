@@ -91,6 +91,11 @@ impl DaemonApplication {
         Ok(self.shutdown.work.track())
     }
 
+    /// Counts work the daemon owes itself, which goes on while it stops. Requests use `admit_work`.
+    pub(super) fn track_work(&self) -> DaemonWorkPermit {
+        self.shutdown.work.track()
+    }
+
     /// Reserves an idle daemon for replacement and closes admission in the same critical section.
     /// A refusal leaves the daemon accepting work. Concurrent stops join the same shutdown.
     pub fn retire_if_idle(&self) -> TrailResult<Shared<BoxFuture<'static, DaemonShutdownResult>>> {

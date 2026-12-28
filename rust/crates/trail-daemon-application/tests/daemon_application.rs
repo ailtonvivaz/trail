@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
@@ -164,9 +165,15 @@ async fn an_agents_reservation_defers_replacement_only_until_its_grace_expires()
 }
 
 /// Opens an app that shows nothing and only ends when discarded.
-struct QuietEngine;
+#[derive(Default)]
+struct QuietEngine {
+    discards: Arc<AtomicUsize>,
+}
 
-struct QuietApp(CancellationToken);
+struct QuietApp {
+    ended: CancellationToken,
+    discards: Arc<AtomicUsize>,
+}
 
 #[async_trait]
 impl InstanceEngine for QuietEngine {
@@ -189,7 +196,7 @@ impl InstanceEngine for QuietEngine {
             application_id: "com.example.app".to_owned(),
             engine: "test".to_owned(),
             version: "1".to_owned(),
-            control: Arc::new(QuietApp(CancellationToken::new())),
+            control: Arc::new(QuietApp { ended: CancellationToken::new(), discards: self.discards.clone() }),
         })
     }
 }
@@ -197,7 +204,7 @@ impl InstanceEngine for QuietEngine {
 #[async_trait]
 impl InstanceControl for QuietApp {
     fn ended(&self) -> CancellationToken {
-        self.0.clone()
+        self.ended.clone()
     }
 
     async fn geometry(&self) -> TrailResult<ScreenGeometry> {
@@ -217,19 +224,35 @@ impl InstanceControl for QuietApp {
     }
 
     async fn discard(&self) -> TrailResult<()> {
-        self.0.cancel();
+        self.discards.fetch_add(1, Ordering::SeqCst);
+        self.ended.cancel();
         Ok(())
     }
 }
 
 #[tokio::test]
 async fn an_open_app_instance_defers_replacement_until_it_is_discarded() {
-    let instances = Instances::new(vec![Arc::new(QuietEngine)], Arc::new(FakeRuntimeClock::new(0)));
+    let instances = Instances::new(vec![Arc::new(QuietEngine::default())], Arc::new(FakeRuntimeClock::new(0)));
     let fixture = Fixture::with_instances(Some(instances.clone()));
     let app = instances.open(std::env::temp_dir().join("Example.app")).await.unwrap();
     assert_busy(&fixture.application);
     instances.discard(app.device_id).await.unwrap();
     fixture.application.retire_if_idle().unwrap().await;
+}
+
+/// The daemon refuses new work from the moment it starts to stop, before it ends the open apps.
+#[tokio::test]
+async fn stopping_the_daemon_discards_every_open_app_instance() {
+    let engine = Arc::new(QuietEngine::default());
+    let instances = Instances::new(vec![engine.clone()], Arc::new(FakeRuntimeClock::new(0)));
+    let fixture = Fixture::with_instances(Some(instances.clone()));
+    for _ in 0..2 {
+        instances.open(std::env::temp_dir().join("Example.app")).await.unwrap();
+    }
+    let result = fixture.application.begin_shutdown().await;
+    assert_eq!(result.runtime_report.cleanup_failures, []);
+    assert_eq!(engine.discards.load(Ordering::SeqCst), 2);
+    assert_eq!(instances.list(), []);
 }
 
 #[tokio::test]

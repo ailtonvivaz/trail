@@ -33,6 +33,8 @@ impl trail_instance::InstanceLifecycle for DaemonApplication {
     }
 
     async fn retire(&self, id: &DeviceId) -> TrailResult<()> {
+        // Not admission: a stopping daemon refuses new work but still has to end the apps it opened.
+        let _work = self.track_work();
         self.sound_outputs.controller.instance_stopped(id).await;
         self.transition_device(id, "instance.discard", false, |runtime, id| async move {
             runtime.retire_instance(&id).await
@@ -143,6 +145,7 @@ impl DaemonApplication {
         // stop`, which ends the screen streams, holds and observers first. A stopped device only
         // answers `already_stopped`.
         self.stop_device(device_id).await?;
+        let _work = self.admit_work()?;
         let crashes = self.crashes.clone();
         self.transition_device(device_id, "delete", false, |runtime, device_id| async move {
             crashes.expecting_device_exit(&device_id, runtime.delete_device(&device_id)).await
@@ -159,6 +162,7 @@ impl DaemonApplication {
     pub async fn stop_device(&self, device_id: &DeviceId) -> TrailResult<DaemonDeviceStopResult> {
         self.require_admission()?;
         device_id.require_system()?;
+        let _work = self.admit_work()?;
         let crashes = self.crashes.clone();
         self.transition_device(device_id, "stop", false, |runtime, device_id| async move {
             crashes.expecting_device_exit(&device_id, runtime.stop_device(&device_id)).await
@@ -175,6 +179,7 @@ impl DaemonApplication {
         device_id.require_system()?;
         self.runtime.check_restart(device_id)?;
         let keeps_session = self.runtime.restart_keeps_session(device_id);
+        let _work = self.admit_work()?;
         let crashes = self.crashes.clone();
         self.transition_device(device_id, "restart", keeps_session, |runtime, device_id| async move {
             crashes.expecting_device_exit(&device_id, runtime.restart_device(&device_id)).await
@@ -246,7 +251,7 @@ impl DaemonApplication {
 
     /// A power transition (stop, restart, delete) of one device. Runtime admission is fenced
     /// immediately: the provider cannot run until its removed slot has drained, while the daemon
-    /// concurrently closes every owner retained above that slot.
+    /// concurrently closes every owner retained above that slot. The caller holds the work permit.
     async fn transition_device<T, F, Fut>(
         &self,
         device_id: &DeviceId,
@@ -259,7 +264,6 @@ impl DaemonApplication {
         F: FnOnce(Arc<DaemonRuntimeService>, DeviceId) -> Fut,
         Fut: Future<Output = TrailResult<T>> + Send + 'static,
     {
-        let _work = self.admit_work()?;
         let transition = DeviceTransition { device_id: device_id.clone(), operation, keeps_session };
         let runtime_stop = OwnedTask::spawn(runtime_transition(self.runtime.clone(), device_id.clone()));
         let occupants = self.occupants.of_device(device_id, keeps_session);
