@@ -221,4 +221,16 @@ final class InstanceBoard {
     func acceptsInput(on item: InstanceCard) -> Bool {
         item.canExpand && selection == [item.id] && (focused == nil || focused == item.id)
     }
+
+    /// Many apps run at once, so only the card in use shows every picture. The others only need
+    /// to tell what their app is doing.
+    func maximumFramesPerSecond(for item: InstanceCard) -> Int? {
+        acceptsInput(on: item) ? nil : 1
+    }
+
+    /// A card nobody can see needs no video and keeps its last picture.
+    func hiddenReason(inView: Bool) -> MirrorHiddenReason? {
+        if focused != nil { return .covered }
+        return inView ? nil : .scrolledAway
+    }
 }

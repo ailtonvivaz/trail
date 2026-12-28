@@ -27,6 +27,7 @@ trail-stream.workspace = true
 bytes = "1"
 trail-logging.workspace = true
 async-trait.workspace = true
+futures-util.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true

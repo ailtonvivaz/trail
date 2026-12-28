@@ -104,8 +104,7 @@ public final class MirrorStreamSession {
         openIfWanted(measuringFrom: origin)
     }
 
-    /// Limits the pictures of a mirror nobody is working in; nil is every picture.
-    public func setMaximumFramesPerSecond(_ maximum: Int?) {
+    private func limitFrames(to maximum: Int?) {
         guard maximumFramesPerSecond != maximum else { return }
         maximumFramesPerSecond = maximum
         let previous = rateChange
@@ -116,8 +115,14 @@ public final class MirrorStreamSession {
         }
     }
 
-    public func updateVisibility(of surface: UUID, hidden: MirrorHiddenReason?) {
-        visibility.update(surface, hidden: hidden)
+    /// `maximumFramesPerSecond`: what this surface needs at most, for a mirror nobody is working in;
+    /// nil is every picture. The stream serves the most demanding visible surface.
+    public func updateVisibility(
+        of surface: UUID, hidden: MirrorHiddenReason?, maximumFramesPerSecond: Int? = nil
+    ) {
+        visibility.update(surface, hidden: hidden, maximumFramesPerSecond: maximumFramesPerSecond)
+        // The last surface to leave does not raise the rate of a stream about to pause.
+        if visibility.hasVisibleSurface { limitFrames(to: visibility.maximumFramesPerSecond) }
     }
 
     /// Lets a backgrounding client give a pending close time to finish before OS suspension.

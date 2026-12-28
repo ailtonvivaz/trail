@@ -28,6 +28,22 @@ struct MirrorVisibilityTests {
         #expect(changes == [nil, .windowMinimized, nil])
     }
 
+    @Test("The stream serves the most demanding visible surface")
+    func rateAcrossSurfaces() {
+        let visibility = MirrorVisibility(grace: .zero) { _ in }
+        let card = UUID()
+        let expanded = UUID()
+
+        visibility.update(card, hidden: nil, maximumFramesPerSecond: 1)
+        #expect(visibility.maximumFramesPerSecond == 1)
+        visibility.update(expanded, hidden: nil, maximumFramesPerSecond: 30)
+        #expect(visibility.maximumFramesPerSecond == 30)
+        visibility.update(expanded, hidden: nil)
+        #expect(visibility.maximumFramesPerSecond == nil)
+        visibility.update(expanded, hidden: .surfaceRemoved)
+        #expect(visibility.maximumFramesPerSecond == 1)
+    }
+
     @Test("A replacement surface cancels a pending pause")
     func replaceSurfaceDuringGrace() async {
         var changes: [MirrorHiddenReason?] = []

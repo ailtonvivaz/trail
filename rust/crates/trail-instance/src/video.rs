@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use futures_util::future::BoxFuture;
 use trail_base::{SharedClock, TrailResult};
 use trail_runtime::ScreenGeometry;
 use trail_stream::{
@@ -41,27 +42,54 @@ pub trait Pacer: Send + Sync {
     async fn pace(&self, maximum_per_second: Option<u8>) -> TrailResult<()>;
 }
 
-/// The next frame, applying the viewers' rate as it changes. The frame's read is never dropped
-/// for it: a packet can be half read.
-async fn next(source: &mut Box<dyn Video>, feed: &Feed, paced: &mut Option<u8>) -> TrailResult<Frame> {
-    let pacer = source.pacer();
-    let mut frame = std::pin::pin!(source.frame());
-    loop {
-        let wanted = feed.rate();
-        if let Some(pacer) = pacer.as_ref().filter(|_| wanted != *paced) {
-            // The rate only saves work. Without it the picture is still right.
-            if let Err(error) = pacer.pace(wanted).await {
-                super::registry::LOG.debug(
-                    "The app video keeps its rate",
-                    &[("error.code", trail_logging::LogValue::public(error.code))],
-                );
-            }
-            *paced = wanted;
+/// The rate one video channel was asked for. A change runs beside the frames, which never wait
+/// for the engine to answer it.
+struct Rate {
+    /// `None`: not known, so the next frame asks again.
+    asked: Option<Option<u8>>,
+    change: Option<BoxFuture<'static, TrailResult<()>>>,
+    failed: bool,
+}
+
+impl Rate {
+    /// Every channel starts at every picture.
+    fn new() -> Self {
+        Self { asked: Some(None), change: None, failed: false }
+    }
+
+    /// The next frame, following the viewers' rate as it changes. Neither read is dropped for the
+    /// other: a packet or a command can be half done.
+    async fn next(&mut self, source: &mut Box<dyn Video>, feed: &Feed) -> TrailResult<Frame> {
+        let pacer = source.pacer();
+        let mut frame = std::pin::pin!(source.frame());
+        // Without this a mirror in use could stay slow. One attempt per frame bounds it.
+        if std::mem::take(&mut self.failed) {
+            self.asked = None;
         }
-        tokio::select! {
-            biased;
-            _ = feed.paced.notified() => {}
-            frame = &mut frame => return frame,
+        loop {
+            let wanted = feed.rate();
+            if self.change.is_none()
+                && self.asked != Some(wanted)
+                && let Some(pacer) = pacer.clone()
+            {
+                self.asked = Some(wanted);
+                self.change = Some(Box::pin(async move { pacer.pace(wanted).await }));
+            }
+            tokio::select! {
+                biased;
+                _ = feed.paced.notified() => {}
+                changed = async { self.change.as_mut().expect("a running change").await }, if self.change.is_some() => {
+                    self.change = None;
+                    if let Err(error) = changed {
+                        self.failed = true;
+                        super::registry::LOG.debug(
+                            "The app video keeps its rate",
+                            &[("error.code", trail_logging::LogValue::public(error.code))],
+                        );
+                    }
+                }
+                frame = &mut frame => return frame,
+            }
         }
     }
 }
@@ -77,8 +105,7 @@ pub(super) async fn produce(
     // A short-lived encoder connection must not retire the app's shared Session.
     // Retry one transport loss. Only a stable replacement earns another retry.
     let mut reattached_at: Option<u64> = None;
-    // Each new channel starts at every picture.
-    let mut paced: Option<u8> = None;
+    let mut rate = Rate::new();
     loop {
         let frame = tokio::select! {
             biased;
@@ -87,17 +114,17 @@ pub(super) async fn produce(
                 drop(source);
                 source = control.video().await?;
                 encoder.fresh = true;
-                paced = None;
+                rate = Rate::new();
                 continue;
             }
-            frame = next(&mut source, feed, &mut paced) => match frame {
+            frame = rate.next(&mut source, feed) => match frame {
                 Err(error) if source.retired() && !control.ended().is_cancelled() => {
                     super::registry::LOG.debug("Reattaching the viewer after an app relaunch",
                         &[("error.code", trail_logging::LogValue::public(error.code))]);
                     drop(source);
                     source = control.video().await?;
                     encoder.fresh = true;
-                paced = None;
+                    rate = Rate::new();
                     continue;
                 }
                 Err(error) if error.detail_value("reason") == Some("instance_disconnected")
@@ -110,7 +137,7 @@ pub(super) async fn produce(
                     source = control.video().await?;
                     reattached_at = Some(clock.now());
                     encoder.fresh = true;
-                paced = None;
+                    rate = Rate::new();
                     continue;
                 }
                 result => result?,

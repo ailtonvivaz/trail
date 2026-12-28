@@ -157,6 +157,7 @@ struct InstanceSurface: View {
     let size: CGSize
     /// Off while an app is expanded over the grid.
     let active: Bool
+    @State private var inView = true
 
     var body: some View {
         let live = owner.stream.hasPresentedFrame && !owner.canvasMirrorIsDown
@@ -168,7 +169,18 @@ struct InstanceSurface: View {
             .screenOnly
             .environment(\.mirrorTakesInput, interactive)
             .frame(width: size.width, height: size.height)
-            .background { MirrorWindowVisibility(stream: owner.stream) }
+            .background {
+                MirrorWindowVisibility(
+                    stream: owner.stream, hidden: state.instanceBoard.hiddenReason(inView: inView),
+                    maximumFramesPerSecond: state.instanceBoard.maximumFramesPerSecond(for: item)
+                )
+            }
+            .onGeometryChange(for: Bool.self) { proxy in
+                guard let shown = proxy.bounds(of: .scrollView) else { return true }
+                return shown.intersects(CGRect(origin: .zero, size: proxy.size))
+            } action: {
+                inView = $0
+            }
             .environment(\.instanceSelection, InstanceClickSelection(state: state, item: item))
             .overlay {
                 if !selected {

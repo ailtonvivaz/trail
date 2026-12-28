@@ -49,6 +49,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[derive(Default)]
 struct SubscriptionState {
+    rates: Vec<Option<u8>>,
     events: VecDeque<ScreenStreamEvent>,
     cancelled: bool,
     cancel_count: usize,
@@ -113,6 +114,10 @@ impl PlatformScreenStreamSubscription for TestSubscription {
 
     fn request_keyframe(&self) {
         lock(&self.state).keyframe_request_count += 1;
+    }
+
+    fn set_rate(&self, maximum_per_second: Option<u8>) {
+        lock(&self.state).rates.push(maximum_per_second);
     }
 
     fn cancel(&self) {
@@ -496,6 +501,12 @@ async fn open_media_keyframe_ping_and_close_share_one_owned_session() {
     assert_eq!(keyframe["correlationId"], "request-keyframe");
     assert_eq!(keyframe["sequence"], 2);
     assert_eq!(subscription.keyframe_request_count(), 1);
+
+    // A rate has no answer and takes no event number.
+    let slow = json!({"type": "stream.setRate", "requestId": "rate-1", "maximumFramesPerSecond": 1}).to_string();
+    assert!(wire.receive_text(&slow).await.unwrap().is_none());
+    assert!(wire.receive_text(&control_text("stream.setRate", "rate-2")).await.unwrap().is_none());
+    assert_eq!(lock(&subscription.state).rates, [Some(1), None]);
 
     let pong = answer(&wire, &control_text("ping", "request-ping")).await;
     assert_eq!(pong["type"], "stream.pong");

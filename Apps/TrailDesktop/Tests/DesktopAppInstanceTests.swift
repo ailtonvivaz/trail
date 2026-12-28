@@ -37,6 +37,27 @@ struct DesktopAppInstanceTests {
         #expect(board.pendingRelaunch == nil)
     }
 
+    @Test("Only the card in use shows every picture and a card out of view shows none")
+    func videoDemand() throws {
+        let board = InstanceBoard()
+        board.reconcile([app("a", .ios), app("b", .android)])
+        let first = try #require(board.cards.first)
+        let second = try #require(board.cards.last)
+        #expect(board.cards.map(board.maximumFramesPerSecond) == [1, 1])
+
+        board.select(first)
+        #expect(board.cards.map(board.maximumFramesPerSecond) == [nil, 1])
+        board.select(second, toggling: true)
+        #expect(board.cards.map(board.maximumFramesPerSecond) == [1, 1])
+
+        #expect(board.hiddenReason(inView: true) == nil)
+        #expect(board.hiddenReason(inView: false) == .scrolledAway)
+        board.expand(first)
+        #expect(board.hiddenReason(inView: true) == .covered)
+        board.showGrid()
+        #expect(board.hiddenReason(inView: true) == nil)
+    }
+
     @Test("The sound menu follows a live app output independently of video support, siblings and host refreshes")
     func soundOutputsByInstance() throws {
         struct Service: SoundOutputServicing {}

@@ -51,6 +51,9 @@ struct Engine {
     video_disconnects: AtomicUsize,
     bad_video: AtomicBool,
     next_picture: Notify,
+    rates: std::sync::Mutex<Vec<Option<u8>>>,
+    rated: Notify,
+    refuse_rate: AtomicBool,
 }
 
 struct Control {
@@ -112,6 +115,9 @@ impl InstanceControl for Control {
             return Err(unavailable("only_one_encoder"));
         }
         self.engine.video_count.fetch_add(1, Ordering::SeqCst);
+        // A new channel starts at every picture.
+        self.engine.rates.lock().unwrap().push(None);
+        self.engine.rated.notify_one();
         Ok(Box::new(TestVideo { engine: self.engine.clone(), initial: true }))
     }
 
@@ -437,8 +443,23 @@ impl Drop for TestVideo {
     }
 }
 
+struct TestPacer(Arc<Engine>);
+
+#[async_trait]
+impl Pacer for TestPacer {
+    async fn pace(&self, maximum_per_second: Option<u8>) -> TrailResult<()> {
+        self.0.rates.lock().unwrap().push(maximum_per_second);
+        self.0.rated.notify_one();
+        if self.0.refuse_rate.swap(false, Ordering::SeqCst) { Err(disconnected()) } else { Ok(()) }
+    }
+}
+
 #[async_trait]
 impl Video for TestVideo {
+    fn pacer(&self) -> Option<Arc<dyn Pacer>> {
+        Some(Arc::new(TestPacer(self.engine.clone())))
+    }
+
     async fn frame(&mut self) -> TrailResult<Frame> {
         use trail_runtime::ScreenRect;
         let keyframe = std::mem::take(&mut self.initial);
@@ -520,6 +541,49 @@ async fn a_mirror_and_a_recorder_share_one_encoder_and_stop_independently() {
     assert!(next.next().await.unwrap().is_none());
     assert!(!engine.video_open.load(Ordering::SeqCst));
     assert_eq!(engine.video_count.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn the_engine_serves_the_most_demanding_viewer_and_a_recording_gets_every_picture() {
+    use crate::hub::{Consumer, Hub};
+
+    let engine = Arc::new(Engine::default());
+    let closed = CancellationToken::new();
+    let control = Arc::new(Control { metro: false, engine: engine.clone(), ended: closed.clone() });
+    let hub = Hub::new(SimulationEvents::default().screen);
+    let subscribe = |kind| {
+        hub.subscribe(kind, control.clone(), closed.child_token(), Arc::new(FakeRuntimeClock::new(1)), Arc::default())
+    };
+    let rated = async |expected: Option<u8>| {
+        let reached = async {
+            while engine.rates.lock().unwrap().last() != Some(&expected) {
+                engine.rated.notified().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(2), reached).await.expect("the engine never got the rate");
+    };
+
+    let card = subscribe(Consumer::Mirror).await.unwrap();
+    card.set_rate(Some(1));
+    rated(Some(1)).await;
+
+    let recorder = subscribe(Consumer::Recorder).await.unwrap();
+    rated(None).await;
+    recorder.cancel();
+    rated(Some(1)).await;
+
+    // A refused change must not leave a mirror in use slow: the next picture asks again.
+    engine.refuse_rate.store(true, Ordering::SeqCst);
+    card.set_rate(Some(30));
+    rated(Some(30)).await;
+    engine.rates.lock().unwrap().clear();
+    engine.next_picture.notify_one();
+    rated(Some(30)).await;
+
+    card.set_rate(None);
+    rated(None).await;
+    closed.cancel();
+    hub.stop().await;
 }
 
 #[tokio::test]

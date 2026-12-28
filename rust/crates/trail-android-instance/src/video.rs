@@ -26,9 +26,14 @@ struct Feed {
 /// The engine reads these lines on the video channel itself and answers none of them.
 struct Pace(Mutex<WriteHalf<BufReader<TcpStream>>>);
 
-/// The shortest time between two pictures, in the engine's milliseconds; 0 is every picture.
+/// A viewer that takes every picture shows no more than this. Left alone, the engine draws and
+/// encodes as many as it can, at the expense of the other apps.
+const MAXIMUM_PER_SECOND: u8 = 60;
+
+/// The shortest time between two pictures, in the engine's milliseconds.
 fn pace_line(maximum_per_second: Option<u8>) -> String {
-    format!("pace {}\n", maximum_per_second.map_or(0, |rate| 1000 / u16::from(rate.max(1))))
+    let rate = maximum_per_second.unwrap_or(MAXIMUM_PER_SECOND).clamp(1, MAXIMUM_PER_SECOND);
+    format!("pace {}\n", 1000 / u16::from(rate))
 }
 
 #[async_trait]
@@ -45,7 +50,9 @@ pub(super) async fn open(
     panels: Option<Panels>,
 ) -> TrailResult<Box<dyn Video>> {
     let (stream, writer) = tokio::io::split(channel.into_video().await?);
-    Ok(Box::new(Feed { stream, pace: Arc::new(Pace(Mutex::new(writer))), geometry, panels }))
+    let pace = Arc::new(Pace(Mutex::new(writer)));
+    pace.pace(None).await?;
+    Ok(Box::new(Feed { stream, pace, geometry, panels }))
 }
 
 #[async_trait]
@@ -138,7 +145,7 @@ mod instance_tests {
     fn a_rate_becomes_the_shortest_time_between_pictures() {
         assert_eq!(pace_line(Some(1)), "pace 1000\n");
         assert_eq!(pace_line(Some(60)), "pace 16\n");
-        assert_eq!(pace_line(None), "pace 0\n");
+        assert_eq!(pace_line(None), "pace 16\n");
     }
 
     #[tokio::test]

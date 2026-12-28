@@ -527,6 +527,20 @@ struct ScreenStreamProtocolTests {
         #expect(await socket.closeCount() == 1)
     }
 
+    @Test("A rate is sent without waiting for an answer")
+    func setRate() async throws {
+        let socket = FakeScreenStreamSocket(identity: .first)
+        let stream = try await openStream(
+            factory: FakeScreenStreamSocketFactory(actions: [.socket(socket)])
+        )
+        try await stream.setRate(maximumFramesPerSecond: 1)
+        try await stream.setRate(maximumFramesPerSecond: nil)
+        try await stream.close()
+
+        let controls = await socket.sentEnvelopes()
+        #expect(controls.filter { $0.type == "stream.setRate" }.count == 2)
+    }
+
     @Test("ping and pong are correlated on the same persistent connection")
     func pingPong() async throws {
         let socket = FakeScreenStreamSocket(identity: .first)
@@ -1680,6 +1694,8 @@ private actor FakeScreenStreamSocket: ScreenStreamSocket {
                 correlationID: envelope.requestID,
                 protocolVersion: eventProtocolVersion
             ))))
+        case "stream.setRate":
+            if let controlSendFailure { throw controlSendFailure }
         case "ping":
             if let controlSendFailure { throw controlSendFailure }
             guard acknowledgeControls else { return }
