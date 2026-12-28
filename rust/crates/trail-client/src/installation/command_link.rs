@@ -14,7 +14,10 @@ use trail_host::process::executable_name;
 use trail_logging::{Area, LogValue, Logger};
 
 use super::channel::resolve_links;
-use super::{TrailInstallationChannel, TrailProduct, current_executable, host_links, resolve_command_executable};
+use super::{
+    NativeInstallation, TrailInstallationChannel, TrailProduct, current_executable, host_links,
+    resolve_command_executable,
+};
 
 static LOG: Logger = Logger::new(Area::Install, "command-link");
 
@@ -106,9 +109,50 @@ impl TrailCommandLink {
         Self::new(home, environment, cfg!(debug_assertions), executable.as_deref())
     }
 
-    /// The link's path, or `None` for a development build without `TRAIL_COMMAND_LINK_DIR`.
+    pub(super) fn variable(&self, name: &str) -> Option<&str> {
+        self.environment
+            .get(name)
+            .or_else(|| {
+                if cfg!(windows) {
+                    self.environment.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value)
+                } else {
+                    None
+                }
+            })
+            .map(String::as_str)
+            .filter(|value| !value.is_empty())
+    }
+
+    /// The per-user installer is independent of the daemon's data directory. A build with
+    /// an isolated command link must not modify the person's real installation.
+    pub fn native_root(&self) -> Option<PathBuf> {
+        if self.development || self.variable(Self::DIRECTORY_ENVIRONMENT_KEY).is_some() {
+            return None;
+        }
+        if cfg!(windows) {
+            let local = PathBuf::from(self.variable("LOCALAPPDATA")?);
+            return local.is_absolute().then(|| local.join("Programs").join("Trail"));
+        }
+        (cfg!(target_os = "linux") && self.home.is_absolute()).then(|| self.home.join(".local/lib/trail"))
+    }
+
+    /// The Windows installer exposes a regular launcher on PATH, without requiring permission
+    /// to create symlinks. Never unlink that file from a command that manages symbolic links.
+    fn native_launcher_path(&self) -> Option<PathBuf> {
+        if !cfg!(windows) {
+            return None;
+        }
+        Some(self.native_root()?.join(executable_name(TrailProduct::COMMAND_NAME)))
+    }
+
+    /// The terminal entry's path, or `None` for a development build without an override.
     pub fn location(&self) -> Option<PathBuf> {
-        let directory = match self.environment.get(Self::DIRECTORY_ENVIRONMENT_KEY).filter(|value| !value.is_empty()) {
+        if let Some(launcher) = self.native_launcher_path()
+            && launcher.with_file_name("installation.json").is_file()
+        {
+            return Some(launcher);
+        }
+        let directory = match self.variable(Self::DIRECTORY_ENVIRONMENT_KEY) {
             Some(directory) => PathBuf::from(directory),
             None if self.development => return None,
             None => self.home.join(".local").join("bin"),
@@ -120,7 +164,11 @@ impl TrailCommandLink {
     pub fn directory_is_on_path(&self) -> bool {
         let Some(location) = self.location() else { return false };
         let Some(directory) = location.parent() else { return false };
-        self.path_entries().iter().any(|entry| standardized(entry) == directory)
+        self.path_entries().iter().any(|entry| {
+            let candidate = standardized(entry);
+            candidate == directory
+                || (cfg!(windows) && candidate.as_os_str().eq_ignore_ascii_case(directory.as_os_str()))
+        })
     }
 
     /// The line to put in a shell profile (Trail never edits it) so the link's folder is on `PATH`
@@ -149,15 +197,38 @@ impl TrailCommandLink {
             .find(|candidate| host_links::is_executable(candidate))
     }
 
-    fn path_entries(&self) -> Vec<PathBuf> {
-        let path = self.environment.get("PATH").map(String::as_str).unwrap_or_default();
+    pub(super) fn path_entries(&self) -> Vec<PathBuf> {
+        let path = self.variable("PATH").unwrap_or_default();
         std::env::split_paths(path).filter(|entry| !entry.as_os_str().is_empty()).collect()
+    }
+
+    /// A GUI app may not have the shell's PATH. In particular, the Homebrew cask can
+    /// expose the app's command through its own link even when the app is in Applications.
+    pub(super) fn homebrew_commands(&self) -> Vec<PathBuf> {
+        let mut commands = Vec::new();
+        if cfg!(target_os = "macos") && self.variable(Self::DIRECTORY_ENVIRONMENT_KEY).is_none() {
+            commands.extend([PathBuf::from("/opt/homebrew/bin/trail"), PathBuf::from("/usr/local/bin/trail")]);
+        }
+        if cfg!(unix)
+            && let Some(prefix) = self.variable("HOMEBREW_PREFIX").map(Path::new).filter(|path| path.is_absolute())
+        {
+            commands.push(prefix.join("bin/trail"));
+        }
+        commands
+    }
+
+    pub(super) fn has_other_command(&self) -> bool {
+        self.first_on_path().is_some()
+            || self.homebrew_commands().iter().any(|command| host_links::is_executable(command))
     }
 
     /// Where the link points, as the link itself says (standardized, not followed further), whether or
     /// not that file exists; `None` when there is no link there or it is not a symbolic link.
     pub fn link_target(&self) -> Option<PathBuf> {
         let location = self.location()?;
+        if self.native_launcher_path().as_ref() == Some(&location) {
+            return NativeInstallation::for_executable(&location).map(|installation| installation.command());
+        }
         match destination(&location) {
             Ok(target) => Some(target),
             Err(error) => {
@@ -173,8 +244,28 @@ impl TrailCommandLink {
 
     pub fn state(&self) -> TrailCommandLinkState {
         let Some(location) = self.location() else { return TrailCommandLinkState::Absent };
+        self.state_at(&location)
+    }
+
+    fn state_at(&self, location: &Path) -> TrailCommandLinkState {
+        if self.native_launcher_path().as_deref() == Some(location) {
+            let Some(installation) = NativeInstallation::for_executable(location) else {
+                return TrailCommandLinkState::NotTrails("an inactive or incomplete Trail installation".to_owned());
+            };
+            if self
+                .executable
+                .as_ref()
+                .is_some_and(|path| *path == installation.command() || *path == installation.launcher())
+            {
+                return TrailCommandLinkState::PointsHere;
+            }
+            return TrailCommandLinkState::PointsToAnotherTrail {
+                target: location.to_string_lossy().into_owned(),
+                exists: true,
+            };
+        }
         // Does not follow a final link.
-        let metadata = match std::fs::symlink_metadata(&location) {
+        let metadata = match std::fs::symlink_metadata(location) {
             Ok(metadata) => metadata,
             Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
                 return TrailCommandLinkState::Absent;
@@ -191,7 +282,7 @@ impl TrailCommandLink {
             let what = if metadata.is_dir() { "a folder" } else { "a regular file" };
             return TrailCommandLinkState::NotTrails(what.to_owned());
         }
-        let target = match destination(&location) {
+        let target = match destination(location) {
             Ok(target) => target,
             Err(error) => {
                 LOG.debug(
@@ -231,20 +322,29 @@ impl TrailCommandLink {
             return true;
         }
         exists
-            && resolved.parent().is_some_and(|directory| {
-                host_links::is_executable(&directory.join(executable_name(TrailProduct::DAEMON_NAME)))
-            })
+            && (NativeInstallation::for_executable(&resolved).is_some()
+                || resolved.parent().is_some_and(|directory| {
+                    host_links::is_executable(&directory.join(executable_name(TrailProduct::DAEMON_NAME)))
+                }))
     }
 
     /// Links this installation as the command. Refuses a translocated app, a link to a live other Trail
     /// unless `replacing_another_trail`, and anything that is not Trail's.
     pub fn install(&self, replacing_another_trail: bool) -> Result<TrailCommandLinkState, TrailCommandLinkError> {
         let location = self.location().ok_or(TrailCommandLinkError::DevelopmentBuild)?;
+        if self.native_launcher_path().as_ref() == Some(&location) {
+            if self.state_at(&location) == TrailCommandLinkState::PointsHere && self.directory_is_on_path() {
+                return Ok(TrailCommandLinkState::PointsHere);
+            }
+            return Err(TrailCommandLinkError::Failed(
+                "Run the PowerShell installer to configure the Trail command.".into(),
+            ));
+        }
         let executable = self.executable.as_deref().ok_or(TrailCommandLinkError::ExecutableUnknown)?;
         if Self::is_translocated(executable) {
             return Err(TrailCommandLinkError::Translocated);
         }
-        match self.state() {
+        match self.state_at(&location) {
             TrailCommandLinkState::Absent | TrailCommandLinkState::PointsToAnotherTrail { exists: false, .. } => {}
             TrailCommandLinkState::PointsHere => return Ok(TrailCommandLinkState::PointsHere),
             TrailCommandLinkState::PointsToAnotherTrail { target, exists: true } => {
@@ -254,7 +354,8 @@ impl TrailCommandLink {
             }
             TrailCommandLinkState::NotTrails(what) => return Err(TrailCommandLinkError::NotTrails(what)),
         }
-        replace_atomically(&location, executable)?;
+        let stable = NativeInstallation::for_executable(executable).map(|installation| installation.launcher());
+        replace_atomically(&location, stable.as_deref().unwrap_or(executable))?;
         LOG.debug(
             "Command link installed",
             &[("path", LogValue::private(location.display())), ("target", LogValue::private(executable.display()))],
@@ -266,7 +367,13 @@ impl TrailCommandLink {
     /// not Trail's alone.
     pub fn remove(&self) -> Result<TrailCommandLinkState, TrailCommandLinkError> {
         let location = self.location().ok_or(TrailCommandLinkError::DevelopmentBuild)?;
-        match self.state() {
+        if self.native_launcher_path().as_ref() == Some(&location) {
+            return Err(TrailCommandLinkError::Failed(
+                "The PowerShell installer manages this command. Remove its PATH entry to hide it from the terminal."
+                    .into(),
+            ));
+        }
+        match self.state_at(&location) {
             TrailCommandLinkState::Absent => Ok(TrailCommandLinkState::Absent),
             TrailCommandLinkState::PointsHere | TrailCommandLinkState::PointsToAnotherTrail { exists: false, .. } => {
                 std::fs::remove_file(&location).map_err(|error| TrailCommandLinkError::Failed(error.to_string()))?;
@@ -283,7 +390,7 @@ impl TrailCommandLink {
     /// A broken Trail link is re-pointed here; an absent link is not recreated and nothing else is
     /// touched. Returns whether the link was changed.
     pub fn repair_if_broken(&self) -> bool {
-        if self.development && !self.environment.contains_key(Self::DIRECTORY_ENVIRONMENT_KEY) {
+        if self.development && self.variable(Self::DIRECTORY_ENVIRONMENT_KEY).is_none() {
             return false;
         }
         // Homebrew links the command itself: a link into a versioned Cellar breaks again on the next
@@ -294,6 +401,9 @@ impl TrailCommandLink {
         let TrailCommandLinkState::PointsToAnotherTrail { target, exists: false } = self.state() else {
             return false;
         };
+        if self.has_other_command() {
+            return false;
+        }
         match self.install(false) {
             Ok(_) => {
                 LOG.debug("Broken command link repaired", &[("target", LogValue::private(&target))]);
@@ -318,9 +428,15 @@ impl TrailCommandLink {
         }
     }
 
-    /// The app version a target inside an `.app` bundle declares; `None` outside a bundle.
+    /// Read the installation's own metadata without executing a program found on PATH.
     pub fn version_of_target(target: &Path) -> Option<String> {
         let resolved = resolve_links(target);
+        if let Some(installation) = NativeInstallation::for_executable(&resolved) {
+            return Some(installation.receipt.version);
+        }
+        if let Some(version) = TrailInstallationChannel::homebrew_version(&resolved) {
+            return Some(version);
+        }
         let directory = resolved.parent()?;
         let contents = directory.parent()?;
         if !(directory.file_name().is_some_and(|name| name == "MacOS")
@@ -329,8 +445,16 @@ impl TrailCommandLink {
             return None;
         }
         let path = contents.join("Info.plist");
+        if !std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file() && metadata.len() <= 1024 * 1024) {
+            return None;
+        }
         match plist::Value::from_file(&path) {
-            Ok(info) => info.as_dictionary()?.get("CFBundleShortVersionString")?.as_string().map(str::to_owned),
+            Ok(info) => info
+                .as_dictionary()?
+                .get("CFBundleShortVersionString")?
+                .as_string()
+                .filter(|value| value.len() <= 64 && !value.chars().any(char::is_control))
+                .map(str::to_owned),
             Err(error) => {
                 // A removed or damaged bundle: the version is unknown, the link is still reported.
                 LOG.debug(

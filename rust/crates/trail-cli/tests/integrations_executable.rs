@@ -60,7 +60,9 @@ fn an_agent_configuration_reads_registered_through_the_link_the_physical_path_or
             "mcpServers": { "trail": { "command": registered.to_string_lossy(), "args": ["mcp"] } },
         });
         std::fs::write(home.join(".claude.json"), serde_json::to_vec(&configuration).unwrap()).unwrap();
-        agent_integration::state(TrailAgent::ClaudeCode, &home, &HashMap::new(), &stable)
+        let (state, written) = agent_integration::status(TrailAgent::ClaudeCode, &home, &HashMap::new(), &stable);
+        assert_eq!(written.as_deref(), registered.to_str());
+        state
     };
     assert_eq!(state(&managed_link), RegistrationState::Registered);
     assert_eq!(state(&physical), RegistrationState::Registered);

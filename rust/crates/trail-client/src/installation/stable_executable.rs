@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use trail_logging::{Area, LogValue, Logger};
 
 use super::channel::resolve_links;
-use super::{TrailCommandLink, TrailCommandLinkState, TrailInstallationChannel};
+use super::{NativeInstallation, TrailCommandLink, TrailCommandLinkState, TrailInstallationChannel};
 
 static LOG: Logger = Logger::new(Area::Install, "stable-executable");
 
@@ -22,12 +22,16 @@ impl TrailStableExecutable {
         Self { path: path.to_string_lossy().into_owned(), warning: None }
     }
 
-    /// The stable path of this Trail, in this order: the managed command link when it points here; the
+    /// The stable path of this Trail, in this order: the native entry point, the managed command link when it points here; the
     /// path as invoked when it is a link that resolves here (Homebrew's `bin/trail`, the same in every
     /// version); Homebrew's own `bin/trail` when it links here; the physical path. Inside a Homebrew
     /// Cellar the physical path changes with each version, so when Homebrew's link is not there the
     /// answer carries a warning that names it.
     pub fn resolve(link: &TrailCommandLink, invoked: Option<&Path>, current: Option<&Path>) -> Self {
+        if let Some(installation) = current.or(link.executable.as_deref()).and_then(NativeInstallation::for_executable)
+        {
+            return Self::at(&installation.launcher());
+        }
         if link.state() == TrailCommandLinkState::PointsHere
             && let Some(location) = link.location()
         {
@@ -75,6 +79,9 @@ impl TrailStableExecutable {
     pub fn ensure_command_link(link: &TrailCommandLink, invoked: Option<&Path>, current: Option<&Path>) -> Self {
         if link.location().is_some()
             && link.state() == TrailCommandLinkState::Absent
+            // Connecting an agent must not change which program a person's terminal starts.
+            && !link.has_other_command()
+            && link.executable.as_deref().and_then(NativeInstallation::for_executable).is_none()
             // Homebrew links the command itself, into a path that changes with each version.
             && TrailInstallationChannel::detect(link.executable.as_deref()) != TrailInstallationChannel::Homebrew
             && let Err(error) = link.install(false)

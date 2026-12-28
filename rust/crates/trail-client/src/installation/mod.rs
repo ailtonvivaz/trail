@@ -9,6 +9,8 @@ mod command_link_report;
 mod command_link_status;
 mod executable;
 mod host_links;
+mod inventory;
+mod native;
 mod shared_files;
 mod stable_executable;
 mod version;
@@ -20,6 +22,8 @@ pub use command_link::{TrailCommandLink, TrailCommandLinkError, TrailCommandLink
 pub use command_link_report::{TrailCommandLinkAction, TrailCommandLinkReport};
 pub use command_link_status::{TrailCommandLinkStatus, TrailCommandLinkStatusState};
 pub use executable::{current_executable, resolve_command_executable, resolve_daemon_executable};
+pub use inventory::{Installation, TrailInstallationInventory};
+pub use native::{NativeInstallation, NativeReceipt};
 pub use shared_files::{adb_server_record_file, device_owners_directory, shared_ios_device_list_file};
 pub use stable_executable::TrailStableExecutable;
 pub use version::TrailProductVersion;

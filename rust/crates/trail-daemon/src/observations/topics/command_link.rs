@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use trail_base::{Buffering, ContinuousRuntimeClock, EventSender, EventStream, OwnedTask, event_stream};
-use trail_client::installation::TrailCommandLink;
+use trail_client::installation::{NativeInstallation, TrailCommandLink};
 use trail_diagnostics::{FileTreeDepth, FileTreeWatcher, FileTreeWatching};
 use trail_logging::{Area, LogValue, Logger};
 
@@ -15,7 +15,7 @@ use crate::observations::ObservationTopicDescriptor;
 static LOG: Logger = Logger::new(Area::Daemon, "command-link-signals");
 
 /// `commandLink` (global, state): the managed `trail` command link in the user's terminal folder,
-/// evaluated against this daemon's own installation (daemon and clients are the same build). Events
+/// evaluated against this daemon's installation. A client can re-evaluate it locally. Events
 /// only, no timer: the link's folder is watched (an entry comes, goes or is renamed) and so is the
 /// folder of the link's target (the Trail it points to removed, moved or replaced). A folder that
 /// does not exist is watched through its nearest existing parent. Where the host has no folder
@@ -109,6 +109,30 @@ fn watched_folders(link: &TrailCommandLink) -> Vec<PathBuf> {
     if let Some(folder) = link.location().as_deref().and_then(Path::parent) {
         folders.push(nearest_existing_folder(folder));
     }
+    // A native update replaces the selector without touching the PATH entry. Watch its
+    // parent as well, so installing or moving the entire root also refreshes this topic.
+    if let Some(root) = link.native_root() {
+        let mut watch = |folder: &Path| {
+            let existing = nearest_existing_folder(folder);
+            if !folders.contains(&existing) {
+                folders.push(existing);
+            }
+        };
+        watch(&root);
+        if let Some(parent) = root.parent() {
+            watch(parent);
+        }
+        if root.join("installation.json").is_file() {
+            let versions = root.join("versions");
+            watch(&versions);
+            match NativeInstallation::at(&root) {
+                Ok(installation) => watch(&versions.join(installation.receipt.active)),
+                Err(error) => {
+                    LOG.debug("No active native Trail package to watch", &[("error", LogValue::error(&error))])
+                }
+            }
+        }
+    }
     let Some(target) = link.link_target() else { return folders };
     // Inside an app bundle, every folder up to the one that holds the `.app`: trashing the bundle
     // removes the whole chain at once, and only the folder that holds it sees that as an entry
@@ -151,6 +175,18 @@ mod tests {
     fn a_missing_folder_is_watched_through_its_nearest_parent() {
         let home = tempfile::tempdir().unwrap();
         assert_eq!(watched_folders(&link(&home.path().join("local/bin"))), [home.path()]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn watches_the_selector_even_when_the_terminal_link_is_missing() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join(".local/lib/trail");
+        fs::create_dir_all(&root).unwrap();
+        let link = TrailCommandLink::new(home.path(), HashMap::new(), false, None);
+        let folders = watched_folders(&link);
+        assert!(folders.contains(&root));
+        assert!(folders.contains(&home.path().join(".local/lib")));
     }
 
     #[test]

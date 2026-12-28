@@ -5,6 +5,8 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
+use trail_client::installation::NativeInstallation;
+use trail_host::process::{executable_name, is_executable_file};
 use trail_logging::{Area, LogValue, Logger};
 
 static DETECTION_LOG: Logger = Logger::new(Area::Mcp, "agent-detection");
@@ -12,6 +14,14 @@ static REGISTRATION_LOG: Logger = Logger::new(Area::Mcp, "agent-registration");
 
 /// Environment variables of the person's shell, as the caller read them.
 pub type Environment = HashMap<String, String>;
+
+fn variable<'a>(environment: &'a Environment, key: &str) -> Option<&'a String> {
+    if cfg!(windows) {
+        environment.iter().find(|(name, _)| name.eq_ignore_ascii_case(key)).map(|(_, value)| value)
+    } else {
+        environment.get(key)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TrailAgent {
@@ -38,9 +48,9 @@ impl TrailAgent {
     pub fn configuration_directory(self, home: &Path, environment: &Environment) -> PathBuf {
         match self {
             Self::ClaudeCode => {
-                directory(environment.get("CLAUDE_CONFIG_DIR"), home).unwrap_or_else(|| home.join(".claude"))
+                directory(variable(environment, "CLAUDE_CONFIG_DIR"), home).unwrap_or_else(|| home.join(".claude"))
             }
-            Self::Codex => directory(environment.get("CODEX_HOME"), home).unwrap_or_else(|| home.join(".codex")),
+            Self::Codex => directory(variable(environment, "CODEX_HOME"), home).unwrap_or_else(|| home.join(".codex")),
         }
     }
 
@@ -53,7 +63,7 @@ impl TrailAgent {
     pub fn mcp_configuration(self, home: &Path, environment: &Environment) -> PathBuf {
         match self {
             // With CLAUDE_CONFIG_DIR, Claude Code keeps `.claude.json` inside that folder.
-            Self::ClaudeCode => directory(environment.get("CLAUDE_CONFIG_DIR"), home)
+            Self::ClaudeCode => directory(variable(environment, "CLAUDE_CONFIG_DIR"), home)
                 .map_or_else(|| home.join(".claude.json"), |folder| folder.join(".claude.json")),
             Self::Codex => self.configuration_directory(home, environment).join("config.toml"),
         }
@@ -76,17 +86,16 @@ impl TrailAgent {
             DETECTION_LOG.debug("Agent detected by its folder", &[("agent", LogValue::public(self.as_str()))]);
             return true;
         }
-        let path = environment.get("PATH").map(String::as_str).unwrap_or("");
+        let path = variable(environment, "PATH").map(String::as_str).unwrap_or("");
         let mut folders: Vec<PathBuf> = std::env::split_paths(path).collect();
         folders.extend([
             PathBuf::from("/opt/homebrew/bin"),
             PathBuf::from("/usr/local/bin"),
             home.join(".local").join("bin"),
         ]);
-        let binary = trail_host::process::executable_name(self.binary_name());
-        let found = folders.iter().any(|folder| {
-            !folder.as_os_str().is_empty() && trail_host::process::is_executable_file(&folder.join(&binary))
-        });
+        let binary = executable_name(self.binary_name());
+        let found =
+            folders.iter().any(|folder| !folder.as_os_str().is_empty() && is_executable_file(&folder.join(&binary)));
         DETECTION_LOG.debug(
             "Agent detection by its command",
             &[("agent", LogValue::public(self.as_str())), ("found", LogValue::public(found))],
@@ -116,6 +125,8 @@ pub enum RegistrationState {
     Registered,
     /// Registered to start another command (another Trail install or build).
     RegisteredElsewhere(String),
+    /// The agent has settings Trail cannot reproduce through its CLI.
+    Customized,
     Unreadable(String),
 }
 
@@ -137,15 +148,72 @@ pub type Runner<'a> = dyn Fn(&str, &[String]) -> std::io::Result<(i32, String)> 
 
 pub const SERVER_NAME: &str = "trail";
 
+#[derive(Debug, PartialEq, Eq)]
+enum Registration {
+    Absent,
+    Standard(String),
+    Customized(Option<String>),
+}
+
+impl Registration {
+    fn classify(command: Option<String>, standard_options: bool) -> Self {
+        match command {
+            Some(command) if standard_options && is_trail_command(&command) => Self::Standard(command),
+            command => Self::Customized(command),
+        }
+    }
+
+    fn command(self) -> Option<String> {
+        match self {
+            Self::Absent => None,
+            Self::Standard(command) => Some(command),
+            Self::Customized(command) => command,
+        }
+    }
+
+    fn standard(self, agent: TrailAgent) -> Result<Option<String>, RegistrationError> {
+        match self {
+            Self::Absent => Ok(None),
+            Self::Standard(command) => Ok(Some(command)),
+            Self::Customized(_) => Err(RegistrationError {
+                description: format!(
+                    "The trail MCP server has custom settings. Manage it with {} to keep those settings.",
+                    agent.binary_name()
+                ),
+            }),
+        }
+    }
+}
+
+fn is_trail_command(command: &str) -> bool {
+    let name = executable_name(SERVER_NAME);
+    let path = Path::new(command);
+    command == SERVER_NAME
+        || command == name
+        || (path.is_absolute() && path.file_name().is_some_and(|file| file == name.as_str()))
+}
+
 pub fn state(agent: TrailAgent, home: &Path, environment: &Environment, trail_executable: &str) -> RegistrationState {
-    match registered_command(agent, home, environment) {
-        Err(error) => RegistrationState::Unreadable(error.description),
-        Ok(None) => RegistrationState::NotRegistered,
-        Ok(Some(command)) => {
+    status(agent, home, environment, trail_executable).0
+}
+
+/// Read once so the displayed command and the registration state come from the same file.
+/// Only a standard entry can be shown without exposing custom configuration.
+pub fn status(
+    agent: TrailAgent,
+    home: &Path,
+    environment: &Environment,
+    trail_executable: &str,
+) -> (RegistrationState, Option<String>) {
+    match registration(agent, home, environment) {
+        Err(error) => (RegistrationState::Unreadable(error.description), None),
+        Ok(Registration::Absent) => (RegistrationState::NotRegistered, None),
+        Ok(Registration::Customized(_)) => (RegistrationState::Customized, None),
+        Ok(Registration::Standard(command)) => {
             if same_executable(&command, trail_executable) {
-                RegistrationState::Registered
+                (RegistrationState::Registered, Some(command))
             } else {
-                RegistrationState::RegisteredElsewhere(command)
+                (RegistrationState::RegisteredElsewhere(command.clone()), Some(command))
             }
         }
     }
@@ -157,39 +225,44 @@ pub fn registered_command(
     home: &Path,
     environment: &Environment,
 ) -> Result<Option<String>, RegistrationError> {
+    Ok(registration(agent, home, environment)?.command())
+}
+
+fn registration(agent: TrailAgent, home: &Path, environment: &Environment) -> Result<Registration, RegistrationError> {
     let path = agent.mcp_configuration(home, environment);
-    let unreadable = |error: &std::io::Error| {
-        REGISTRATION_LOG.debug("Agent configuration not read", &[("error", LogValue::error(error))]);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => {
+            REGISTRATION_LOG.debug("Agent configuration not found", &[("error", LogValue::error(&error))]);
+            return Ok(Registration::Absent);
+        }
+        Err(error) => {
+            return Err(RegistrationError { description: format!("Could not read {}: {error}", path.display()) });
+        }
     };
     match agent {
         TrailAgent::ClaudeCode => {
-            let data = match std::fs::read(&path) {
-                Ok(data) => data,
-                Err(error) => {
-                    unreadable(&error);
-                    return Ok(None);
-                }
-            };
-            let not_object = || RegistrationError { description: format!("{} is not a JSON object", path.display()) };
-            let root: Value = serde_json::from_slice(&data).map_err(|error| {
+            let invalid =
+                || RegistrationError { description: format!("Check the MCP configuration in {}.", path.display()) };
+            let root: Value = serde_json::from_str(&text).map_err(|error| {
                 REGISTRATION_LOG.debug("Agent configuration is not JSON", &[("error", LogValue::error(&error))]);
-                not_object()
+                invalid()
             })?;
-            let root = root.as_object().ok_or_else(not_object)?;
-            Ok(root
-                .get("mcpServers")
-                .and_then(|servers| servers.get(SERVER_NAME))
-                .and_then(|server| server.get("command"))
-                .and_then(Value::as_str)
-                .map(str::to_owned))
+            let Some(servers) = root.as_object().ok_or_else(invalid)?.get("mcpServers") else {
+                return Ok(Registration::Absent);
+            };
+            let Some(server) = servers.as_object().ok_or_else(invalid)?.get(SERVER_NAME) else {
+                return Ok(Registration::Absent);
+            };
+            let server = server.as_object().ok_or_else(invalid)?;
+            let command = server.get("command").and_then(Value::as_str).map(str::to_owned);
+            let standard = server.get("args").is_some_and(|args| *args == serde_json::json!(["mcp"]))
+                && server.get("type").is_none_or(|kind| kind == "stdio")
+                && server.get("env").is_none_or(|env| env.as_object().is_some_and(|values| values.is_empty()))
+                && server.keys().all(|key| matches!(key.as_str(), "command" | "args" | "type" | "env"));
+            Ok(Registration::classify(command, standard))
         }
-        TrailAgent::Codex => match std::fs::read_to_string(&path) {
-            Ok(text) => Ok(codex_command(&text)),
-            Err(error) => {
-                unreadable(&error);
-                Ok(None)
-            }
-        },
+        TrailAgent::Codex => Ok(codex_registration(&text)),
     }
 }
 
@@ -203,7 +276,14 @@ pub fn same_executable(left: &str, right: &str) -> bool {
     if !Path::new(left).is_absolute() || !Path::new(right).is_absolute() {
         return false;
     }
-    resolving_links(left) == resolving_links(right)
+    let left = resolving_links(left);
+    let right = resolving_links(right);
+    // On Windows the stable launcher is a separate executable. Only a verified receipt
+    // makes it equivalent to the selected payload. Older generations remain distinct.
+    left == right
+        || (cfg!(windows)
+            && NativeInstallation::for_executable(&left)
+                .is_some_and(|installation| right == installation.launcher() || right == installation.command()))
 }
 
 fn resolving_links(path: &str) -> PathBuf {
@@ -213,8 +293,47 @@ fn resolving_links(path: &str) -> PathBuf {
     })
 }
 
-/// Registers `trail_executable mcp` as the agent's `trail` server (user scope), replacing a `trail`
-/// entry that starts something else.
+/// Keep a stable alias that already starts this Trail. A physical path can still move to a
+/// stable link or launcher even when both paths currently select the same generation.
+fn keep_registration(written: &str, target: &str) -> bool {
+    if written == target {
+        return true;
+    }
+    if !same_executable(written, target) {
+        return false;
+    }
+    let path = Path::new(written);
+    path.is_symlink()
+        || (cfg!(windows)
+            && NativeInstallation::for_executable(path)
+                .is_some_and(|installation| installation.launcher() == resolving_links(written)))
+}
+
+/// Preflight every requested agent before a batch change. The writer checks again before
+/// touching an entry so a custom registration added in the meantime is protected too.
+pub fn check_change(
+    agent: TrailAgent,
+    home: &Path,
+    environment: &Environment,
+    trail_executable: &str,
+    remove: bool,
+) -> Result<Option<String>, RegistrationError> {
+    let previous = registration(agent, home, environment)?.standard(agent)?;
+    if remove
+        && let Some(command) = &previous
+        && !same_executable(command, trail_executable)
+    {
+        return Err(RegistrationError {
+            description: format!(
+                "The MCP server uses {command}. Remove it with that copy of Trail or with {}.",
+                agent.binary_name()
+            ),
+        });
+    }
+    Ok(previous)
+}
+
+/// Explicitly connects this Trail. Only the standard entry can be reproduced by the agent's CLI.
 pub fn register(
     agent: TrailAgent,
     home: &Path,
@@ -222,28 +341,72 @@ pub fn register(
     trail_executable: &str,
     run: &Runner<'_>,
 ) -> Result<RegistrationState, RegistrationError> {
-    let current = state(agent, home, environment, trail_executable);
-    // Registered through this Trail but by another path (the physical one, which a package upgrade
-    // moves): rewrite it to the stable path so it keeps working after an update.
-    let written = match registered_command(agent, home, environment) {
-        Ok(command) => command,
-        Err(error) => {
-            // Unreadable config: registered again below, as for any other path.
-            REGISTRATION_LOG.debug(
-                "Agent MCP registration could not be read",
-                &[("agent", LogValue::private(agent.as_str())), ("reason", LogValue::private(&error))],
-            );
-            None
-        }
-    };
-    if current == RegistrationState::Registered && written.as_deref() == Some(trail_executable) {
+    let read = || registration(agent, home, environment);
+    let previous = check_change(agent, home, environment, trail_executable, false)?;
+    let target = validated_target(trail_executable)?;
+    if previous.as_deref().is_some_and(|written| keep_registration(written, trail_executable)) {
         return Ok(RegistrationState::Registered);
     }
-    if matches!(current, RegistrationState::Registered | RegistrationState::RegisteredElsewhere(_)) {
-        invoke(agent, remove_arguments(agent), run)?;
+
+    let add = |command: &str| -> Result<(), RegistrationError> {
+        if read()? != Registration::Absent {
+            return Err(registration_changed());
+        }
+        if command == trail_executable && validated_target(command)? != target {
+            return Err(registration_changed());
+        }
+        invoke(agent, add_arguments(agent, command), run)?;
+        if read()? != Registration::Standard(command.to_owned()) {
+            return Err(registration_changed());
+        }
+        Ok(())
+    };
+    if let Some(previous) = previous {
+        // An update may have changed the link or the agent's entry while we were resolving it.
+        if read()? != Registration::Standard(previous.clone()) {
+            return Err(registration_changed());
+        }
+        let replace = || {
+            invoke(agent, remove_arguments(agent), run)?;
+            add(trail_executable)
+        };
+        if let Err(error) = replace() {
+            // A failed command may still have written the file. Restore only an empty slot.
+            let recovery = match read() {
+                Ok(Registration::Absent) => match add(&previous) {
+                    Ok(()) => "The previous MCP server was restored.".to_owned(),
+                    Err(reason) => format!("Could not restore the previous MCP server. {reason}"),
+                },
+                Ok(Registration::Standard(command)) if command == previous => {
+                    "The previous MCP server is unchanged.".to_owned()
+                }
+                Ok(_) => "The MCP server changed. Check the agent’s settings before trying again.".to_owned(),
+                Err(reason) => format!("Could not verify the MCP server. {reason}"),
+            };
+            return Err(RegistrationError { description: format!("{error} {recovery}") });
+        }
+    } else {
+        add(trail_executable)?;
     }
-    invoke(agent, add_arguments(agent, trail_executable), run)?;
-    Ok(state(agent, home, environment, trail_executable))
+    Ok(RegistrationState::Registered)
+}
+
+fn validated_target(command: &str) -> Result<PathBuf, RegistrationError> {
+    let path = Path::new(command);
+    if !path.is_absolute() || !is_trail_command(command) || !is_executable_file(path) {
+        return Err(RegistrationError {
+            description: format!("Check that {command} is an absolute path to the Trail executable."),
+        });
+    }
+    trail_host::paths::canonicalize(path)
+        .map_err(|error| RegistrationError { description: format!("Could not resolve {command}: {error}") })
+}
+
+fn registration_changed() -> RegistrationError {
+    RegistrationError {
+        description: "The MCP server or executable changed. Check `trail integrations status` and try again."
+            .to_owned(),
+    }
 }
 
 pub fn unregister(
@@ -253,13 +416,18 @@ pub fn unregister(
     trail_executable: &str,
     run: &Runner<'_>,
 ) -> Result<RegistrationState, RegistrationError> {
-    if matches!(
-        state(agent, home, environment, trail_executable),
-        RegistrationState::Registered | RegistrationState::RegisteredElsewhere(_)
-    ) {
-        invoke(agent, remove_arguments(agent), run)?;
+    let read = || registration(agent, home, environment);
+    let Some(command) = check_change(agent, home, environment, trail_executable, true)? else {
+        return Ok(RegistrationState::NotRegistered);
+    };
+    if read()? != Registration::Standard(command) {
+        return Err(registration_changed());
     }
-    Ok(state(agent, home, environment, trail_executable))
+    invoke(agent, remove_arguments(agent), run)?;
+    if read()? != Registration::Absent {
+        return Err(registration_changed());
+    }
+    Ok(RegistrationState::NotRegistered)
 }
 
 /// The command a person can run when Trail cannot run the agent's CLI.
@@ -289,8 +457,9 @@ pub fn remove_arguments(agent: TrailAgent) -> Vec<String> {
 
 fn invoke(agent: TrailAgent, arguments: Vec<String>, run: &Runner<'_>) -> Result<(), RegistrationError> {
     let program = agent.binary_name();
-    let (status, output) = run(program, &arguments)
-        .map_err(|error| RegistrationError { description: format!("Could not run {program}: {error}") })?;
+    let (status, output) = run(program, &arguments).map_err(|error| RegistrationError {
+        description: format!("Could not run {program}: {error}. Check that {program} is on PATH."),
+    })?;
     if status == 0 {
         return Ok(());
     }
@@ -301,31 +470,92 @@ fn invoke(agent: TrailAgent, arguments: Vec<String>, run: &Runner<'_>) -> Result
 
 /// `command` of the `[mcp_servers.trail]` table in Codex's `config.toml`.
 pub fn codex_command(text: &str) -> Option<String> {
-    let table = format!("[mcp_servers.{SERVER_NAME}]");
+    codex_registration(text).command()
+}
+
+/// Recognize the two fields emitted by `codex mcp add`. An inline table, dotted key,
+/// nested environment or ambiguous table must never look like an empty slot.
+fn codex_registration(text: &str) -> Registration {
+    let mut found = false;
     let mut in_table = false;
-    for raw_line in text.split('\n') {
-        let line = raw_line.trim();
-        if line.starts_with('[') {
-            in_table = line == table;
+    let mut in_servers = false;
+    let mut command = None;
+    let mut mcp_args = false;
+    let mut custom = false;
+    for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if !in_table || !line.starts_with("command") {
+        // Table-like lines inside a multiline string cannot be trusted as registration data.
+        if line.contains("\"\"\"") || line.contains("'''") {
+            return Registration::Customized(None);
+        }
+        if line.starts_with('[') {
+            let header = line.split('#').next().unwrap_or_default().replace([' ', '\t', '"', '\'', '[', ']'], "");
+            in_servers = header == "mcp_servers";
+            in_table = header == "mcp_servers.trail";
+            if in_table {
+                custom |= found || line != "[mcp_servers.trail]";
+                found = true;
+            } else if header.starts_with("mcp_servers.trail.")
+                || (header.starts_with("mcp_servers.") && header.contains('\\'))
+                || header.split('.').next().is_some_and(|key| key.contains('\\'))
+            {
+                custom = true;
+            }
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
+            custom |= in_table;
             continue;
         };
-        if key.trim() != "command" {
+        if !in_table {
+            let key = key.replace([' ', '\t', '"', '\''], "");
+            if key == "mcp_servers"
+                || key == "mcp_servers.trail"
+                || key.starts_with("mcp_servers.trail.")
+                || (key.starts_with("mcp_servers.") && key.contains('\\'))
+                || key.split('.').next().is_some_and(|key| key.contains('\\'))
+                || (in_servers && (key == "trail" || key.starts_with("trail.") || key.contains('\\')))
+            {
+                custom = true;
+            }
             continue;
         }
         let value = value.trim();
-        let quote = value.chars().next().filter(|quote| matches!(quote, '"' | '\''))?;
-        if value.len() < 2 || !value.ends_with(quote) {
-            return None;
+        match key.trim() {
+            "command" if command.is_none() => {
+                command = codex_string(value);
+                custom |= command.is_none();
+            }
+            "args" if !mcp_args => {
+                mcp_args = value
+                    .strip_prefix('[')
+                    .and_then(|args| args.strip_suffix(']'))
+                    .is_some_and(|args| matches!(args.trim(), "\"mcp\"" | "'mcp'"));
+                custom |= !mcp_args;
+            }
+            _ => custom = true,
         }
-        return Some(value[1..value.len() - 1].to_owned());
     }
-    None
+    if !found && !custom {
+        return Registration::Absent;
+    }
+    Registration::classify(command, !custom && mcp_args)
+}
+
+fn codex_string(value: &str) -> Option<String> {
+    if let Some(literal) = value.strip_prefix('\'') {
+        return literal.strip_suffix('\'').filter(|text| !text.contains('\'')).map(str::to_owned);
+    }
+    // Codex escapes the backslashes of Windows paths in double-quoted strings.
+    match serde_json::from_str::<String>(value) {
+        Ok(command) => Some(command),
+        Err(error) => {
+            REGISTRATION_LOG.debug("Cannot read the Codex MCP command", &[("error", LogValue::error(&error))]);
+            None
+        }
+    }
 }
 
 /// Runs the agent's CLI found on `PATH`.

@@ -22,6 +22,7 @@ mod installation;
 mod lifecycle_wire;
 mod log_wire;
 mod media_network_wire;
+mod native_installation;
 mod output_wire;
 mod pairing_qr_code;
 mod screen_image;

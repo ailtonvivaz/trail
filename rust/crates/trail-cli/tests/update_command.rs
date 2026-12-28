@@ -104,6 +104,18 @@ async fn confirm_on_a_standalone_install_prints_the_download_instruction() {
 }
 
 #[tokio::test]
+async fn manual_channels_link_to_the_selected_release_and_never_to_the_mac_disk_image() {
+    for executable in ["/usr/local/bin/trail", "/opt/homebrew/Cellar/trail/0.1.0/bin/trail"] {
+        let fake = fake(executable);
+        assert_eq!(run(&fake, &["update", "--confirm", "--json"]).await, 0);
+        let report = fake.harness.json();
+        assert_eq!(report["data"]["action"], "manual");
+        assert_eq!(report["data"]["downloadURL"], "https://github.com/ailtonvivaz/Trail/releases/tag/v0.1.1");
+        assert!(fake.harness.calls().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn up_to_date_says_so_and_does_not_open_the_app() {
     let mut fake = fake(APP_EXECUTABLE);
     fake.installed = "0.1.1";
@@ -120,6 +132,7 @@ async fn json_carries_the_command_name_and_the_report() {
     assert_eq!(envelope["command"], "update");
     assert_eq!(envelope["data"]["updateAvailable"], true);
     assert_eq!(envelope["data"]["channel"], "app");
+    assert_eq!(envelope["data"]["downloadURL"], "https://example.com/Trail.dmg");
     assert_eq!(envelope["data"]["action"], "none");
     assert_eq!(envelope["data"]["requiresNewerSystem"], false);
 }

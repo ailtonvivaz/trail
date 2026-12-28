@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::TrailProduct;
+use super::{NativeInstallation, TrailProduct, TrailProductVersion};
 
 const RELEASES: &str = "https://github.com/ailtonvivaz/Trail/releases";
 
@@ -70,8 +70,21 @@ impl TrailInstallationChannel {
                 let option = if is_brew_installation(&components, "Caskroom") { "--cask " } else { "" };
                 format!("brew upgrade {option}{}", TrailProduct::FORMULA_NAME)
             }
+            Self::Standalone if executable.and_then(NativeInstallation::for_executable).is_some() => {
+                let installer = if cfg!(windows) { "install.ps1" } else { "install.sh" };
+                format!("Run the {installer} installer again from the release for your system at {RELEASES}")
+            }
             Self::App | Self::Standalone => format!("Download the latest release from {RELEASES}"),
         }
+    }
+
+    pub(super) fn homebrew_version(resolved: &Path) -> Option<String> {
+        let parts = names(resolved);
+        let triple = parts.windows(3).find(|parts| {
+            matches!(parts[0].as_str(), "Cellar" | "Caskroom") && parts[1] == TrailProduct::FORMULA_NAME
+        })?;
+        let version = &triple[2];
+        TrailProductVersion::new(version).components().map(|_| version.clone())
     }
 }
 

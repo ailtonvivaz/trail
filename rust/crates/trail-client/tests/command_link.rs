@@ -240,6 +240,94 @@ fn the_path_is_read_with_and_without_the_folder() {
 }
 
 #[test]
+fn the_inventory_groups_aliases_but_keeps_independent_copies_of_the_same_version() {
+    let sandbox = Sandbox::new();
+    let second = sandbox.root.join("Other/Trail.app/Contents/MacOS/trail");
+    let formula = sandbox.root.join("Cellar/trail/1.2.3/libexec/trail");
+    let manual = sandbox.root.join("manual/trail");
+    for command in [&second, &formula, &manual, &manual.with_file_name("traild")] {
+        make_executable(command);
+    }
+    for command in [&sandbox.app_executable, &second] {
+        std::fs::write(
+            command.parent().unwrap().parent().unwrap().join("Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>"#,
+        )
+        .unwrap();
+    }
+    sandbox.point_at(&sandbox.app_executable);
+    let alias = sandbox.root.join("prefix/bin/trail");
+    std::fs::create_dir_all(alias.parent().unwrap()).unwrap();
+    symlink(&sandbox.app_executable, &alias).unwrap();
+    let managed = sandbox.location();
+    let path = std::env::join_paths(
+        [&formula, &managed, &alias, &managed, &second, &manual].map(|command| command.parent().unwrap()),
+    )
+    .unwrap();
+    let link = sandbox.link_from(&sandbox.app_executable, false, path.to_str());
+    let report = link.report(None);
+    assert_eq!(report.first_on_path.as_deref(), formula.to_str());
+    let copies = &report.inventory.installations;
+    assert_eq!(copies.len(), 4);
+    assert_eq!(copies[0].source, "app");
+    assert!(copies[0].current);
+    assert!(!copies[0].first_on_path);
+    assert_eq!(copies[0].path_commands, [managed.to_str().unwrap(), alias.to_str().unwrap()]);
+    assert_eq!(copies[1].source, "homebrew");
+    assert_eq!(copies[1].version.as_deref(), Some("1.2.3"));
+    assert!(copies[1].first_on_path);
+    assert_eq!(copies[2].source, "app");
+    assert_eq!(copies[2].version.as_deref(), Some("1.2.3"));
+    assert_eq!(copies[2].version, copies[0].version);
+    assert_ne!(copies[2].command, copies[0].command);
+    assert_eq!(copies[3].source, "standalone");
+    assert!(report.inventory.warnings[0].contains("another Trail installation"));
+    assert_eq!(sandbox.destination(), sandbox.app_executable);
+}
+
+#[test]
+fn a_foreign_command_can_shadow_trail_without_being_run_or_claimed() {
+    let sandbox = Sandbox::new();
+    let foreign = sandbox.root.join("foreign/trail");
+    let marker = sandbox.root.join("ran");
+    make_executable(&foreign);
+    std::fs::write(&foreign, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+    sandbox.point_at(&sandbox.app_executable);
+    let path = std::env::join_paths([foreign.parent().unwrap(), &sandbox.link_directory]).unwrap();
+    for development in [false, true] {
+        let report = sandbox.link_from(&sandbox.app_executable, development, path.to_str()).report(None);
+        assert_eq!(report.first_on_path.as_deref(), foreign.to_str());
+        assert_eq!(report.inventory.installations.len(), 1);
+        assert!(!report.inventory.installations[0].first_on_path);
+        assert_eq!(report.inventory.warnings.is_empty(), development);
+        assert!(!marker.exists());
+    }
+}
+
+#[test]
+fn an_explicit_homebrew_prefix_is_visible_even_outside_path() {
+    let sandbox = Sandbox::new();
+    let prefix = sandbox.root.join("custom brew");
+    let formula = prefix.join("Cellar/trail/1.2.3/libexec/trail");
+    make_executable(&formula);
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    symlink(&formula, prefix.join("bin/trail")).unwrap();
+    let mut link = sandbox.link_from(&sandbox.app_executable, false, Some(""));
+    link.environment.insert("HOMEBREW_PREFIX".to_owned(), prefix.to_string_lossy().into_owned());
+    let report = link.report(None);
+    assert_eq!(report.first_on_path, None);
+    assert_eq!(report.path_hint, None);
+    assert_eq!(report.inventory.installations.len(), 2);
+    let brew = &report.inventory.installations[1];
+    assert_eq!(brew.source, "homebrew");
+    assert_eq!(brew.command, formula.to_string_lossy());
+    assert!(brew.path_commands.is_empty());
+    assert!(!brew.first_on_path);
+    assert!(!sandbox.location().exists());
+}
+
+#[test]
 fn a_translocated_app_is_refused() {
     let sandbox = Sandbox::new();
     let translocated = sandbox.root.join("AppTranslocation/ABC/d/Trail.app/Contents/MacOS/trail");

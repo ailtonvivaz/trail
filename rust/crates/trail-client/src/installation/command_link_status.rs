@@ -6,9 +6,8 @@
 //! from its own [`TrailCommandLink`], never from a shared payload.
 //!
 //! `state` is `points_here` when the link points to the installation of whoever evaluated it. The
-//! daemon evaluates it against its own installation: a daemon and the clients that talk to it are the
-//! same build (a client of another build replaces the daemon), so "here" means the same `trail`
-//! command for all of them.
+//! daemon evaluates it against its own installation. A compatible client can run from another
+//! installation, so clients evaluate the link again against their own command when displaying it.
 
 use std::path::Path;
 

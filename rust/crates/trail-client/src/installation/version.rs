@@ -22,7 +22,7 @@ impl TrailProductVersion {
         &self.0
     }
 
-    fn components(&self) -> Option<[u64; 3]> {
+    pub(super) fn components(&self) -> Option<[u64; 3]> {
         let mut numbers = [0; 3];
         let mut parts = self.0.split('.');
         for number in &mut numbers {

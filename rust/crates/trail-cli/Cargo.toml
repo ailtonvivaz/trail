@@ -1,5 +1,6 @@
 [package]
 name = "trail-cli"
+default-run = "trail"
 description = "The trail command line: every command's definition, checks and output."
 version.workspace = true
 edition.workspace = true
@@ -22,6 +23,15 @@ workspace = true
 [[bin]]
 name = "trail"
 path = "src/main.rs"
+
+[features]
+native-launcher = []
+
+[[bin]]
+name = "trail-launcher"
+path = "src/launcher.rs"
+required-features = ["native-launcher"]
+test = false
 
 [dependencies]
 trail-api.workspace = true

@@ -79,16 +79,28 @@ pub(crate) async fn update_report(environment: &dyn CommandEnvironment, confirm:
     let channel = TrailInstallationChannel::detect(executable.as_deref());
     let instruction = channel.update_instruction(executable.as_deref());
     let latest = status.latest.as_str().to_owned();
+    // The shared release feed describes a Mac app. Its enclosure is never a package
+    // for another installer. Link to the selected tag without promising a specific asset.
+    let download_url = match channel {
+        TrailInstallationChannel::App => status.download_url.clone(),
+        TrailInstallationChannel::Homebrew | TrailInstallationChannel::Standalone => {
+            format!("{}/tag/v{latest}", TrailInstallationChannel::RELEASES_URL)
+        }
+    };
 
     let report = |action: TrailUpdateAction, message: String, instruction: Option<String>| TrailUpdateReport {
         installed: status.installed.as_str().to_owned(),
         latest: latest.clone(),
         update_available: status.is_update_available,
         requires_newer_system: status.requires_newer_system,
-        minimum_system_version: status.minimum_system_version.clone(),
+        minimum_system_version: if channel == TrailInstallationChannel::Standalone {
+            None
+        } else {
+            status.minimum_system_version.clone()
+        },
         channel: channel.as_str().to_owned(),
         action,
-        download_url: status.download_url.clone(),
+        download_url: download_url.clone(),
         instruction,
         message,
     };
@@ -124,7 +136,7 @@ pub(crate) async fn update_report(environment: &dyn CommandEnvironment, confirm:
         }
         // Never executes: a package manager or a download is the person's to run.
         TrailInstallationChannel::Homebrew | TrailInstallationChannel::Standalone => {
-            let message = format!("Trail {latest} is available. Update with:");
+            let message = format!("Trail {latest} is available.");
             Ok(report(TrailUpdateAction::Manual, message, Some(instruction)))
         }
     }

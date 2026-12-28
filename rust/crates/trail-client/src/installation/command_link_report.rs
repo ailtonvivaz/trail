@@ -3,7 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{TrailCommandLink, TrailCommandLinkError, TrailCommandLinkStatusState, TrailInstallationChannel};
+use super::{
+    TrailCommandLink, TrailCommandLinkError, TrailCommandLinkStatusState, TrailInstallationChannel,
+    TrailInstallationInventory,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrailCommandLinkReport {
@@ -23,6 +26,9 @@ pub struct TrailCommandLinkReport {
     #[serde(rename = "firstOnPath", skip_serializing_if = "Option::is_none")]
     pub first_on_path: Option<String>,
     pub channel: TrailInstallationChannel,
+    /// Local observations, never part of the daemon's shared commandLink topic.
+    #[serde(default)]
+    pub inventory: TrailInstallationInventory,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
@@ -59,6 +65,21 @@ impl TrailCommandLink {
     pub fn report(&self, message: Option<&str>) -> TrailCommandLinkReport {
         let status = self.status(message);
         let directory_on_path = self.directory_is_on_path();
+        let first = self.first_on_path();
+        let inventory = TrailInstallationInventory::inspect(self, &status, first.as_deref());
+        let channel = TrailInstallationChannel::detect(self.executable.as_deref());
+        // Putting a directory first can silently change which installation a terminal starts.
+        let path_hint = if !directory_on_path
+            && first.is_none()
+            && channel != TrailInstallationChannel::Homebrew
+            && matches!(status.state, TrailCommandLinkStatusState::Absent | TrailCommandLinkStatusState::PointsHere)
+            && !inventory.installations.iter().any(|copy| copy.current && copy.cli_requested == Some(false))
+            && !self.has_other_command()
+        {
+            self.path_hint()
+        } else {
+            None
+        };
         TrailCommandLinkReport {
             location: status.location,
             state: status.state,
@@ -66,9 +87,10 @@ impl TrailCommandLink {
             target_exists: status.target_exists,
             target_version: status.target_version,
             directory_on_path,
-            path_hint: if directory_on_path { None } else { self.path_hint() },
-            first_on_path: self.first_on_path().map(|path| path.to_string_lossy().into_owned()),
-            channel: TrailInstallationChannel::detect(self.executable.as_deref()),
+            path_hint,
+            first_on_path: first.map(|path| path.to_string_lossy().into_owned()),
+            channel,
+            inventory,
             message: status.message,
         }
     }
@@ -82,7 +104,7 @@ impl TrailCommandLink {
                     return Err(TrailCommandLinkError::ManagedByHomebrew);
                 }
                 self.install(action == TrailCommandLinkAction::Replace)?;
-                Ok(self.report(Some("Linked.")))
+                Ok(self.report(Some(if cfg!(windows) { "Command available." } else { "Linked." })))
             }
             TrailCommandLinkAction::Remove => {
                 self.remove()?;

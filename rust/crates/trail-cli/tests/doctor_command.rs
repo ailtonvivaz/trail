@@ -102,11 +102,12 @@ fn doctor_report(can_use_trail: bool) -> HostReadinessReport {
 
 #[tokio::test]
 async fn doctor_prints_each_platform_and_the_verdict_and_one_ready_platform_passes() {
-    let fake = fake(Some(doctor_report(true)));
+    let mut fake = fake(Some(doctor_report(true)));
+    fake.harness.executable = Some(std::env::current_exe().unwrap());
     assert_eq!(run(&fake, &["doctor"]).await, 0, "{}", fake.harness.errors());
     assert_eq!(fake.harness.calls(), ["hostReadiness"]);
     let output = fake.harness.output();
-    for expected in ["iOS: ready (available devices: 2)", "Android", "Ready: iOS\n"] {
+    for expected in ["iOS: ready (available devices: 2)", "Android", "Ready: iOS\n", "Installations:", "(current)"] {
         assert!(output.contains(expected), "{expected}: {output}");
     }
 }
@@ -170,7 +171,8 @@ async fn doctor_warns_when_the_data_folder_is_the_old_trails() {
 
 #[tokio::test]
 async fn doctor_json_emits_the_canonical_report_in_one_envelope() {
-    let fake = fake(Some(doctor_report(true)));
+    let mut fake = fake(Some(doctor_report(true)));
+    fake.harness.executable = Some(std::env::current_exe().unwrap());
     assert_eq!(run(&fake, &["doctor", "--json"]).await, 0, "{}", fake.harness.errors());
     assert_eq!(fake.harness.output().lines().count(), 1);
     let envelope = fake.harness.json();
@@ -178,6 +180,10 @@ async fn doctor_json_emits_the_canonical_report_in_one_envelope() {
     assert_eq!(envelope["status"], "success");
     assert_eq!(envelope["data"]["canUseTrail"], true);
     assert_eq!(envelope["data"]["probes"].as_array().unwrap().len(), 2);
+    let command = &envelope["data"]["commandLink"];
+    assert_eq!(command["inventory"]["installations"][0]["current"], true);
+    assert_eq!(command["inventory"]["installations"][0]["firstOnPath"], false);
+    assert_eq!(fake.harness.calls(), ["hostReadiness"]);
 }
 
 #[tokio::test]

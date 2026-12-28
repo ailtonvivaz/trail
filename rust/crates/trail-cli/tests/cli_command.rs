@@ -106,12 +106,18 @@ async fn status_reads_absent_and_then_installed_as_json() {
     assert_eq!(absent["state"], "absent");
     assert_eq!(absent["directoryOnPath"], false);
     assert!(absent["pathHint"].as_str().unwrap().contains("export PATH"), "{absent}");
+    let current = &absent["inventory"]["installations"][0];
+    assert_eq!(current["command"], sandbox.executable().to_string_lossy().as_ref());
+    assert_eq!(current["source"], "app");
+    assert_eq!(current["current"], true);
+    assert_eq!(current["firstOnPath"], false);
 
     let (output, errors, failed) = sandbox.run(&["cli", "install", "--json"]).await;
     assert!(!failed, "{errors}");
     let data = envelope(&output)["data"].clone();
     assert_eq!(data["state"], "points_here");
     assert_eq!(data["target"], sandbox.executable().to_string_lossy().as_ref());
+    assert_eq!(data["inventory"]["installations"].as_array().unwrap().len(), 1);
     assert!(sandbox.location().exists());
 }
 
@@ -122,6 +128,25 @@ async fn the_default_subcommand_is_status_and_the_human_text_is_english() {
     assert!(!failed, "{errors}");
     assert!(output.contains("State:   not installed"), "{output}");
     assert!(output.contains("Add to your shell profile: export PATH"), "{output}");
+    assert!(output.contains("Trail Desktop") && output.contains("(current)"), "{output}");
+}
+
+#[tokio::test]
+async fn status_explains_path_precedence_without_suggesting_a_second_link() {
+    let sandbox = Sandbox::new();
+    let other = sandbox.file("Cellar/trail/1.2.3/libexec/trail");
+    std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut harness = Harness::new();
+    harness.variables = sandbox.variables();
+    harness.variables.insert("PATH".to_owned(), other.parent().unwrap().to_string_lossy().into_owned());
+    harness.executable = Some(sandbox.executable());
+    let fake = Fake { harness };
+    assert_eq!(run(&fake, &["cli", "status"]).await, 0);
+    let output = fake.harness.output();
+    assert!(output.contains("Homebrew") && output.contains("(first on PATH)"), "{output}");
+    assert!(output.contains("PATH selects another Trail installation."), "{output}");
+    assert!(!output.contains("Add to your shell profile"), "{output}");
+    assert!(!sandbox.location().exists());
 }
 
 #[tokio::test]
@@ -186,4 +211,5 @@ async fn status_shows_a_broken_link() {
     let data = envelope(&output)["data"].clone();
     assert_eq!(data["state"], "points_to_another_trail");
     assert_eq!(data["targetExists"], false);
+    assert!(data["inventory"]["warnings"][0].as_str().unwrap().contains("missing Trail"));
 }

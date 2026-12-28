@@ -4,7 +4,7 @@ use trail_base::this_host;
 use async_trait::async_trait;
 use serde::Serialize;
 use trail_args::{Arg, arg_enum, arguments};
-use trail_client::installation::{current_executable, resolve_daemon_executable};
+use trail_client::installation::{TrailCommandLinkReport, current_executable, resolve_daemon_executable};
 use trail_client::{TrailCallConfirmation, modeled_error};
 use trail_client_models::{
     HostReadinessReport, HostReadinessStatus, ObservationPollException, TrailPlatformSetupSnapshot,
@@ -14,6 +14,7 @@ use trail_logging::{Area, LogValue, Logger};
 use trail_mcp::human_input::ADB_SERVER_RESTART_WARNING;
 
 use crate::environment::CommandEnvironment;
+use crate::trail_cli_command::installation_lines;
 use crate::trail_setup_formatting as setup_text;
 use crate::*;
 
@@ -48,6 +49,8 @@ impl DoctorCommand {
 struct DoctorPayload<'a> {
     #[serde(flatten)]
     report: &'a HostReadinessReport,
+    #[serde(rename = "commandLink")]
+    command_link: &'a TrailCommandLinkReport,
     #[serde(skip_serializing_if = "Option::is_none")]
     setup: Option<&'a TrailPlatformSetupSnapshot>,
     /// Why `setup` is missing, when the setup state could not be read.
@@ -179,9 +182,17 @@ impl TrailRun for DoctorCommand {
                     (None, Some(TrailPlatformSetupUnavailable::from(&modeled_error(error))))
                 }
             };
-            let payload = DoctorPayload { report: &report, setup: setup.as_ref(), setup_unavailable: failure.as_ref() };
+            let command_link = environment.command_link().report(None);
+            let payload = DoctorPayload {
+                report: &report,
+                command_link: &command_link,
+                setup: setup.as_ref(),
+                setup_unavailable: failure.as_ref(),
+            };
             let mut lines = doctor_lines(&report);
             lines.extend(doctor_setup_lines(setup.as_ref(), failure.as_ref()));
+            lines.push(String::new());
+            lines.extend(installation_lines(&command_link));
             let home = trail_host::paths::user_home().unwrap_or_default();
             lines.extend(legacy_data_home_lines(&|name| environment.variable(name), &home));
             output.success("doctor", &payload, self.json, &lines.join("\n"))?;

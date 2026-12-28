@@ -100,13 +100,19 @@ fn describe_skill(state: &installation::State) -> String {
     }
 }
 
-fn describe_registration(state: &RegistrationState) -> String {
+fn display_command(command: &str) -> String {
+    command.chars().filter(|character| !character.is_control()).collect()
+}
+
+fn describe_registration(state: &RegistrationState, registered: Option<&str>) -> String {
     match state {
         RegistrationState::NotRegistered => "not registered".to_owned(),
-        RegistrationState::Registered => "registered".to_owned(),
+        RegistrationState::Registered => registered
+            .map_or_else(|| "registered".to_owned(), |command| format!("registered to {}", display_command(command))),
         RegistrationState::RegisteredElsewhere(command) => {
-            format!("registered to {command} (connect points it here)")
+            format!("registered to {} (connect points it here)", display_command(command))
         }
+        RegistrationState::Customized => "custom settings (manage the trail server in the agent)".to_owned(),
         RegistrationState::Unreadable(reason) => format!("unknown: {reason}"),
     }
 }
@@ -117,10 +123,10 @@ impl TrailRun for IntegrationsStatusCommand {
         // `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pick the agent folder, as they do for the agents.
         let host = TrailCommandLink::current();
         let files = skill::files();
+        let executable = TrailStableExecutable::current().path;
         for agent in TrailAgent::ALL {
             let skill_state = installation::state(agent, &host.home, &host.environment, &files);
-            let executable = TrailStableExecutable::current().path;
-            let registration = agent_integration::state(agent, &host.home, &host.environment, &executable);
+            let (registration, command) = agent_integration::status(agent, &host.home, &host.environment, &executable);
             let folder = agent.configuration_directory(&host.home, &host.environment);
             environment.write_standard_output(&format!(
                 "{} ({})\n  detected  {}\n  skill  {}\n  mcp    {}\n",
@@ -128,7 +134,7 @@ impl TrailRun for IntegrationsStatusCommand {
                 folder.display(),
                 agent.is_detected(&host.home, &host.environment),
                 describe_skill(&skill_state),
-                describe_registration(&registration)
+                describe_registration(&registration, command.as_deref())
             ));
         }
         Ok(())
@@ -163,26 +169,41 @@ impl TrailRun for IntegrationsInstallSkillCommand {
 #[async_trait]
 impl TrailRun for IntegrationsConnectCommand {
     async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let agents = agents(&self.agent)?;
+        let host = TrailCommandLink::current();
+        let current = TrailStableExecutable::current();
+        // Check both agents before creating a link or changing the first registration.
+        for &agent in &agents {
+            let _ = agent_integration::check_change(agent, &host.home, &host.environment, &current.path, self.remove)
+                .map_err(|error| CommandFailure::Usage(format!("{}: {}", agent.as_str(), error.description)))?;
+        }
         // Connecting is the first reason an agent needs `trail` on a path that stays: install the
         // command link when it is missing (removing a registration changes nothing on disk).
-        let stable = if self.remove { TrailStableExecutable::current() } else { trail_executable_ensuring_link() };
+        let stable = if self.remove { current } else { trail_executable_ensuring_link() };
         let executable = stable.path;
         if let Some(warning) = stable.warning.filter(|_| !self.remove) {
             environment.write_standard_error(&format!("warning: {warning}\n"));
         }
-        let host = TrailCommandLink::current();
-        for agent in agents(&self.agent)? {
+        for agent in agents {
+            // The terminal link can move between selecting it and calling an agent.
+            if !host
+                .executable
+                .as_deref()
+                .and_then(|path| path.to_str())
+                .is_some_and(|running| agent_integration::same_executable(running, &executable))
+            {
+                return Err(CommandFailure::Usage(
+                    "Could not verify this copy of Trail. Check `trail cli status` and try again.".to_owned(),
+                ));
+            }
             let change = if self.remove { agent_integration::unregister } else { agent_integration::register };
             let state = change(agent, &host.home, &host.environment, &executable, &agent_integration::run_agent_cli)
-                .map_err(|error| {
-                    CommandFailure::Usage(format!(
-                        "{}: {}\nRun it yourself: {}",
-                        agent.as_str(),
-                        error.description,
-                        agent_integration::manual_command(agent, &executable)
-                    ))
-                })?;
-            environment.write_standard_output(&format!("{}: mcp {}\n", agent.as_str(), describe_registration(&state)));
+                .map_err(|error| CommandFailure::Usage(format!("{}: {}", agent.as_str(), error.description)))?;
+            environment.write_standard_output(&format!(
+                "{}: mcp {}\n",
+                agent.as_str(),
+                describe_registration(&state, None)
+            ));
         }
         Ok(())
     }
