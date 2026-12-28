@@ -14798,7 +14798,7 @@ components:
     ScenarioRun:
       type: object
       additionalProperties: false
-      description: One execution of a Scenario on one device; the content of its run.json. Secrets are masked.
+      description: One execution of a Scenario on one device; the content of its run.json, which also records the evidence mode it ran with. Secrets are masked.
       required: [id, scenario, device, app, startedAt, verdict, steps]
       properties:
         id: { type: string, minLength: 1 }

@@ -248,14 +248,15 @@ impl ScenarioRunner {
         })
     }
 
-    /// The snapshot as `run.json`'s folder keeps it, with every secret hidden.
+    /// The snapshot as the Run's folder keeps it, with every secret hidden. The secrets are hidden in
+    /// the texts themselves, before they are written as JSON: escaped, a secret with a quote, a
+    /// backslash or a line break would no longer match.
     fn encode_snapshot(snapshot: &PerceptionSnapshot, mask: &SecretMask) -> Result<Vec<u8>, String> {
-        let data = ScenarioRunStore::encode(snapshot).map_err(|error| error.to_string())?;
-        if mask.is_empty() {
-            return Ok(data);
+        let mut value = serde_json::to_value(snapshot).map_err(|error| error.to_string())?;
+        if !mask.is_empty() {
+            mask_texts(&mut value, mask);
         }
-        let text = String::from_utf8(data).map_err(|error| error.to_string())?;
-        Ok(mask.apply(&text).into_bytes())
+        ScenarioRunStore::encode(&value).map_err(|error| error.to_string())
     }
 
     /// A fresh screenshot and snapshot of the screen after a step, as the device shows it. Missing
@@ -384,6 +385,18 @@ fn sha256(text: &str) -> String {
     })
 }
 
+/// Hides every secret in the texts of a JSON value. Keys, numbers and flags are the snapshot's own
+/// structure, never screen text: a short or numeric secret must not rewrite them.
+fn mask_texts(value: &mut serde_json::Value, mask: &SecretMask) {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => *text = mask.apply(text),
+        Value::Array(values) => values.iter_mut().for_each(|value| mask_texts(value, mask)),
+        Value::Object(entries) => entries.values_mut().for_each(|entry| mask_texts(entry, mask)),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
 /// The arguments with every secret inside their texts hidden.
 fn masked_object(arguments: &ToolCallObject, mask: &SecretMask) -> ToolCallObject {
     arguments.iter().map(|(key, value)| (key.clone(), masked(value, mask))).collect()
@@ -400,5 +413,37 @@ fn masked(value: &ToolCallValue, mask: &SecretMask) -> ToolCallValue {
         ToolCallValue::Null | ToolCallValue::Bool(_) | ToolCallValue::Integer(_) | ToolCallValue::Number(_) => {
             value.clone()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_secret_with_characters_json_escapes_is_hidden_in_every_text() {
+        let secret = "pa\"ss\\word\nñ";
+        let mask = SecretMask::new([secret]);
+        let mut value = json!({ "label": format!("Password {secret}"), "children": [{ "value": secret }], "count": 2 });
+
+        mask_texts(&mut value, &mask);
+
+        let written = serde_json::to_string(&value).unwrap();
+        assert!(!written.contains("word"), "{written}");
+        assert_eq!(value["label"], "Password ••••");
+        assert_eq!(value["children"][0]["value"], "••••");
+        assert_eq!(value["count"], 2);
+    }
+
+    #[test]
+    fn a_short_or_numeric_secret_never_changes_keys_or_numbers() {
+        let mask = SecretMask::new(["100", "width"]);
+        let mut value = json!({ "width": 100, "label": "width 100" });
+
+        mask_texts(&mut value, &mask);
+
+        assert_eq!(value, json!({ "width": 100, "label": "•••• ••••" }));
     }
 }

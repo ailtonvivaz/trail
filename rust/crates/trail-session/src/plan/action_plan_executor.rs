@@ -342,7 +342,13 @@ impl ActionPlanExecutor {
                         ),
                     )),
                 });
-                Ok(Outcome { failure, detail: Some(ActionPlanStepDetail::Scroll(result)), ..Outcome::default() })
+                let screen = result.terminal_snapshot.clone();
+                Ok(Outcome {
+                    failure,
+                    screen,
+                    detail: Some(ActionPlanStepDetail::Scroll(result)),
+                    ..Outcome::default()
+                })
             }
             ActionPlanStepCall::Application(operation) => {
                 sent.store(true, Ordering::Release);
