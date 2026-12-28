@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the Trail command line on Linux, for this user only:
 #
-#   curl -fsSL https://github.com/ailtonvivaz/trail/releases/latest/download/install.sh | sh
+#   installer=$(curl -qfsSL --proto '=https' https://github.com/ailtonvivaz/trail/releases/latest/download/install.sh) && sh -c "$installer"
 #
 # TRAIL_VERSION=X.Y.Z installs that version instead of the latest.
 # The program goes to ~/.local/lib/trail and the command to ~/.local/bin/trail. No sudo.
@@ -38,7 +38,7 @@ main() {
   fi
   library="$HOME/.local/lib/trail"
   link="$HOME/.local/bin/trail"
-  if [ -L "$library" ] || { [ -e "$library" ] && [ ! -f "$library/trail" ]; }; then
+  if [ -L "$library" ] || { [ -e "$library" ] && ! is_package "$library"; }; then
     fail "$library already exists. Move or rename it and run the installer again."
   fi
   if [ -L "$link" ]; then
@@ -64,7 +64,7 @@ main() {
 
   tar -xzf "$work/$archive" -C "$work"
   new="$work/trail-linux-$machine"
-  [ -x "$new/trail" ] && [ -x "$new/traild" ] && [ -d "$new/runners/android/Artifacts" ] \
+  is_package "$new" \
     || fail "The Trail package is incomplete. Download Trail again."
   version="$("$new/trail" --version)" || fail "Could not run Trail on this system. Nothing was installed."
   if [ -n "$requested" ] && [ "${version%% (*}" != "trail $requested" ]; then
@@ -89,6 +89,11 @@ main() {
       echo 'Then open a new terminal and run trail doctor to check your setup.'
       ;;
   esac
+}
+
+is_package() {
+  [ -f "$1/trail" ] && [ -x "$1/trail" ] && [ -f "$1/traild" ] && [ -x "$1/traild" ] &&
+    [ -d "$1/runners/android/Artifacts" ]
 }
 
 cleanup() {

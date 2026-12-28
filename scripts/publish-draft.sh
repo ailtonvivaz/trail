@@ -44,6 +44,11 @@ if [[ "$draft" == true ]]; then
   fi
   passed="$(gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&status=success" --jq .total_count)"
   [[ "$passed" -gt 0 ]] || refuse "CI has not passed on $commit, which the draft was built from."
+  # Compare the scripts people execute with the source of this draft, even if main has advanced.
+  for name in install.sh install.ps1; do
+    gh api "repos/$REPOSITORY/contents/scripts/$name?ref=$commit" -H 'Accept: application/vnd.github.raw+json' |
+      cmp -s "$name" - || refuse "$name does not match the source at $commit."
+  done
   gh release edit "$tag" --repo "$REPOSITORY" --draft=false --latest --target "$commit"
 else
   echo "$tag is already public."

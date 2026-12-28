@@ -27,6 +27,8 @@
 
 ## 快速开始
 
+### macOS
+
 ```sh
 brew install --cask ailtonvivaz/tap/trail
 ```
@@ -38,6 +40,35 @@ brew install --cask ailtonvivaz/tap/trail
 ```text
 在这台 Mac 上安装 Trail，并把它连接到你自己。按照 https://gettrail.dev/install.md 操作。
 ```
+
+### Linux 和 Windows
+
+[0.5.1 版](https://github.com/ailtonvivaz/trail/releases/tag/v0.5.1)仅适用于 Mac。**只有当[最新版本](https://github.com/ailtonvivaz/trail/releases/latest)包含对应系统的安装脚本和软件包时，以下命令才有效。**
+
+<details>
+<summary>安装详情</summary>
+
+这些命令会以当前用户的权限下载并运行脚本。如需先检查脚本，请从发布页下载脚本，与该版本对应的提交中的源代码比对后再运行本地副本。安装脚本使用同一版本提供的 SHA-256 校验值检查软件包。这样可以发现文件损坏，但无法验证发布者的身份。
+
+**Linux x86_64** 需要 `curl`、`tar` 和 `sha256sum`。[install.sh](scripts/install.sh) 将命令行和 MCP 服务器安装到 `~/.local/lib/trail`，并创建符号链接 `~/.local/bin/trail`，不会修改 shell 配置文件。
+
+```sh
+installer=$(curl -qfsSL --proto '=https' https://github.com/ailtonvivaz/trail/releases/latest/download/install.sh) && sh -c "$installer"
+```
+
+**Windows x64** 需要 PowerShell。[install.ps1](scripts/install.ps1) 将命令行和 MCP 服务器安装到 `%LOCALAPPDATA%\Programs\Trail`，并将该目录加入用户 PATH。如需保留原有的用户 PATH，请在安装前设置 `$env:TRAIL_NO_MODIFY_PATH = '1'`。
+
+```powershell
+irm https://github.com/ailtonvivaz/trail/releases/latest/download/install.ps1 | iex
+```
+
+运行 `trail doctor` 检查配置。要卸载，请先运行 `trail daemon stop`，再删除安装目录，并移除 Linux 下的符号链接或 Windows 下的 PATH 条目。
+
+</details>
+
+### 更新
+
+运行 `trail update` 检查更新。通过 DMG 或 Homebrew 安装的 Trail Desktop 都会根据你的设置使用 Sparkle 自动更新。如果命令显示的渠道为 `app`，运行 `trail update --confirm` 会请求 Trail Desktop 安装更新。对于 `homebrew` 和 `standalone` 渠道，该命令只显示更新步骤。在 Linux 和 Windows 上，重新运行安装脚本即可更新。
 
 ## 功能
 
@@ -143,7 +174,7 @@ trail screen image screen.png
 
 ## 系统要求
 
-- 搭载 Apple 芯片、运行 macOS 26.3 或更高版本的 Mac。
+- Trail Desktop 需要搭载 Apple 芯片、运行 macOS 26.3 或更高版本的 Mac。
 - 使用 iOS 模拟器需要 Xcode；使用 Android 模拟器和手机需要 Android SDK。
 - Trail Mobile：iOS 或 iPadOS 26 或更高版本。
 - iPhone 和 iPad 真机：iOS 17 或更高版本（已在 iOS 26 和 27 上测试）。用数据线配对后的 Wi-Fi 连接已在 iOS 27 上验证。
@@ -167,7 +198,7 @@ Apps/TrailMobile/Scripts/generate-project.sh
 
 ## 隐私
 
-Trail 无需账号，应用内没有统计分析。它通过 Sparkle 在 GitHub 上检查更新。
+Trail 无需账号，应用内没有统计分析。Trail Desktop 通过 Sparkle 在 GitHub 上检查更新。
 
 ## 项目状态
 

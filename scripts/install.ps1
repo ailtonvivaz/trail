@@ -79,10 +79,11 @@ function Update-TrailFiles($Library, $New, $Items) {
             $installed += $name
         }
     } catch {
+        $failure = "Could not replace ${name}: $_"
         foreach ($name in $installed) { Move-Item -LiteralPath "$Library\$name" -Destination "$New\$name" }
         foreach ($name in $saved) { Move-Item -LiteralPath "$backup\$name" -Destination "$Library\$name" }
         Remove-Item -LiteralPath $backup
-        throw
+        throw $failure
     }
     Rename-Item -LiteralPath $backup -NewName "$(Split-Path $backup -Leaf).old"
     foreach ($old in Get-ChildItem -LiteralPath $Library -Force) {

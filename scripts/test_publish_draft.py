@@ -15,6 +15,10 @@ case "$1 $2" in
   "release view") cat "$state/view" ;;
   "release download") while [[ "$1" != --dir ]]; do shift; done; cp "$state"/assets/* "$2" ;;
   "release edit") echo "$*" >> "$state/published" ;;
+  *contents/scripts/*)
+    [[ "$2" == *"?ref=$(cut -d' ' -f2 "$state/view")" ]] || exit 1
+    name="${2##*/}"
+    printf '%s' "${name%%[?]*}" ;;
   *compare*) cat "$state/place" ;;
   *pulls*) cat "$state/requests" ;;
   *runs*) [[ "$2" == *"head_sha=$(cut -d' ' -f2 "$state/view")"* ]] && cat "$state/passed" ;;
@@ -90,6 +94,13 @@ class PublishDraftTests(unittest.TestCase):
         assets = self.state / "assets"
         shutil.copy(assets / "Trail-1.2.3.dmg.sha256", assets / "trail-linux-x86_64.tar.gz.sha256")
         self.refused("trail-linux-x86_64.tar.gz: FAILED")
+
+    def test_a_replaced_installer_prevents_publication(self):
+        for name in ("install.sh", "install.ps1"):
+            with self.subTest(name=name):
+                self.write(f"assets/{name}", name + "\n")
+                self.refused(f"{name} does not match the source at {COMMIT}")
+                self.write(f"assets/{name}", name)
 
     def test_the_update_file_must_be_of_this_version_and_dmg(self):
         self.write("assets/appcast.xml", "<sparkle:version>1.2.2</sparkle:version> length=\"15\"")

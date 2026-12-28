@@ -177,7 +177,10 @@ jobs:
           $lock = [IO.File]::Open("$folder\NOTICE", 'Open', 'Read', 'None')
           try {
             $refused = $false
-            try { Get-Content -Raw scripts\install.ps1 | Invoke-Expression } catch { $refused = $true; "Refused: $_" }
+            try { Get-Content -Raw scripts\install.ps1 | Invoke-Expression } catch {
+              if ($_ -notlike 'Could not replace NOTICE:*') { throw }
+              $refused = $true
+            }
             if (!$refused) { throw 'Replaced a locked file' }
           } finally { $lock.Dispose() }
           if ((Get-Content $marker) -ne 'previous') { throw 'Lost the previous Runner' }
@@ -187,7 +190,10 @@ jobs:
           if (@($path -eq "$env:LOCALAPPDATA\Programs\Trail").Count -ne 1) { throw 'PATH does not have Trail once' }
           Set-Content "$releases\trail-windows-x86_64.zip.sha256" ('0' * 64)
           $refused = $false
-          try { Get-Content -Raw scripts\install.ps1 | Invoke-Expression } catch { $refused = $true; "Refused: $_" }
+          try { Get-Content -Raw scripts\install.ps1 | Invoke-Expression } catch {
+            if ($_ -notlike 'Checksum verification failed.*') { throw }
+            $refused = $true
+          }
           if (-not $refused) { throw 'a damaged download was installed' }
           & $trail --version
       - uses: actions/upload-artifact@v7

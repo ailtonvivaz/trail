@@ -63,6 +63,20 @@ class LinuxInstallerTests(unittest.TestCase):
                                 cwd=self.root, env=environment, timeout=10)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
 
+    def test_readme_command_does_not_run_a_failed_download(self):
+        command = next(line for line in (INSTALLER.parent.parent / "README.md").read_text().splitlines()
+                       if line.startswith("installer=$(curl"))
+        curl = self.root / "curl"
+        curl.write_text("""#!/bin/sh
+echo 'touch "$HOME/ran"'
+exit 22
+""")
+        curl.chmod(0o755)
+        result = subprocess.run(["sh", "-c", command], timeout=10, cwd=self.root,
+                                env={"HOME": str(self.home), "PATH": f"{self.root}:{os.environ['PATH']}"})
+        self.assertEqual(result.returncode, 22)
+        self.assertFalse((self.home / "ran").exists())
+
     def test_latest_and_pinned_versions_use_the_same_command_link(self):
         self.package("1.0.0")
         self.package("1.2.3", latest=False)
@@ -105,6 +119,16 @@ class LinuxInstallerTests(unittest.TestCase):
         (self.releases / "download/v1.2.3").rename(self.releases / "download/v1.2.4")
         self.install(success=False, TRAIL_VERSION="1.2.4")
         self.assertFalse(self.library.exists())
+
+    def test_unrelated_directory_with_a_trail_file_is_not_replaced(self):
+        self.package("1.0.0")
+        self.library.mkdir(parents=True)
+        other = self.library / "trail"
+        other.write_text("another program")
+        other.chmod(0o755)
+        self.install(success=False)
+        self.assertEqual(other.read_text(), "another program")
+        self.assertFalse(self.link.is_symlink())
 
     def test_another_command_link_is_left_alone(self):
         self.package("1.0.0")

@@ -27,6 +27,8 @@ Agents connect over MCP or use the `trail` command. Free and open source, no acc
 
 ## Quick start
 
+### macOS
+
 ```sh
 brew install --cask ailtonvivaz/tap/trail
 ```
@@ -38,6 +40,35 @@ Or paste this into Claude Code or Codex, and it [installs Trail](https://gettrai
 ```text
 Install Trail on this Mac and connect it to yourself. Follow https://gettrail.dev/install.md
 ```
+
+### Linux and Windows
+
+The [0.5.1 release](https://github.com/ailtonvivaz/trail/releases/tag/v0.5.1) is Mac only. **These commands work only when the [latest release](https://github.com/ailtonvivaz/trail/releases/latest) includes the installer and package for your system.**
+
+<details>
+<summary>Installation details</summary>
+
+These commands download and run a script as your user. To review it first, download the script from the release, compare it with the source at that release’s commit and run the local copy. The installer checks the package’s SHA-256 against the same release. This detects corruption but cannot authenticate the publisher.
+
+**Linux x86_64** requires `curl`, `tar` and `sha256sum`. [install.sh](scripts/install.sh) installs the command line and MCP server in `~/.local/lib/trail` and links `~/.local/bin/trail`. It leaves your shell profile unchanged.
+
+```sh
+installer=$(curl -qfsSL --proto '=https' https://github.com/ailtonvivaz/trail/releases/latest/download/install.sh) && sh -c "$installer"
+```
+
+**Windows x64** requires PowerShell. [install.ps1](scripts/install.ps1) installs the command line and MCP server in `%LOCALAPPDATA%\Programs\Trail` and adds it to your user PATH. Set `$env:TRAIL_NO_MODIFY_PATH = '1'` first to skip the permanent PATH change.
+
+```powershell
+irm https://github.com/ailtonvivaz/trail/releases/latest/download/install.ps1 | iex
+```
+
+Run `trail doctor` to check your setup. To uninstall, run `trail daemon stop`, delete the installation folder and remove the Linux link or Windows PATH entry.
+
+</details>
+
+### Updates
+
+Run `trail update` to check for a new version. Trail Desktop uses Sparkle for automatic updates according to your settings, whether installed from the DMG or Homebrew. If the command reports `app`, `trail update --confirm` asks Trail Desktop to install the update. For `homebrew` or `standalone`, it only prints instructions. On Linux and Windows, run the installer again to update.
 
 ## Features
 
@@ -143,7 +174,7 @@ With one device running, you don’t have to name it. With several, or in a scri
 
 ## Requirements
 
-- A Mac with Apple Silicon and macOS 26.3 or later.
+- Trail Desktop requires a Mac with Apple Silicon and macOS 26.3 or later.
 - Xcode for iOS Simulator work; the Android SDK for Android emulators and devices.
 - Trail Mobile: iOS or iPadOS 26 or later.
 - Physical iPhone and iPad: iOS 17 or later (tested on iOS 26 and 27). Wi-Fi after cable pairing has been validated on iOS 27.
@@ -167,7 +198,7 @@ The repository carries no Apple team. Mac Debug and iOS Simulator builds work as
 
 ## Privacy
 
-Trail needs no account and has no in-app analytics. It checks for updates on GitHub through Sparkle.
+Trail needs no account and has no in-app analytics. Trail Desktop checks for updates on GitHub through Sparkle.
 
 ## Project status
 
