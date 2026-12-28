@@ -68,6 +68,21 @@ impl ElementWaitRun {
     }
 }
 
+/// When a coverage probe started at `now` is given up. Only the first probe that runs out is dropped
+/// early, and only while a later poll (its interval, a read and a probe) still fits before the
+/// deadline. Every other probe gets the longer limit: a slow device, or a read that came back late,
+/// is not left unconfirmed by the short one, and a held hit-test still never stalls the wait.
+fn coverage_probe_deadline(now: u64, deadline: u64, poll: u64, timed_out: bool) -> u64 {
+    let short = now.saturating_add(SynchronizationEngine::COVERAGE_PROBE_NANOSECONDS);
+    let later_poll_fits =
+        short.saturating_add(poll).saturating_add(SynchronizationEngine::COVERAGE_PROBE_NANOSECONDS) <= deadline;
+    if timed_out || !later_poll_fits {
+        now.saturating_add(SynchronizationEngine::COVERAGE_PROBE_LIMIT_NANOSECONDS)
+    } else {
+        short
+    }
+}
+
 async fn sleep_until_next_poll(clock: &dyn RuntimeClock, poll: u64, deadline: u64, now: u64) {
     let wake = deadline.min(now.saturating_add(poll));
     if wake > now {
@@ -78,8 +93,11 @@ async fn sleep_until_next_poll(clock: &dyn RuntimeClock, poll: u64, deadline: u6
 impl SynchronizationEngine {
     /// How long the first coverage probe of an element wait may take while a later poll still fits
     /// before the deadline. A hit-test answers in a few milliseconds; one held longer is dropped
-    /// and probed again at the next poll, without a limit.
+    /// and probed again at the next poll.
     pub const COVERAGE_PROBE_NANOSECONDS: u64 = 1_000_000_000;
+    /// How long any other coverage probe may take: a hit-test held longer leaves the target
+    /// unconfirmed, and the wait reads and probes again while it has time.
+    pub const COVERAGE_PROBE_LIMIT_NANOSECONDS: u64 = 5_000_000_000;
 
     /// The element wait: reads the queried element until the condition holds, the deadline passes,
     /// or a read fails. Same clock, deadline, polling and failure rules as `observe_signals`, with
@@ -218,19 +236,11 @@ impl SynchronizationEngine {
             } else if verdict.needs_coverage
                 && let Some(grounding) = &sighting.grounding
             {
-                // Only the first probe that runs out is dropped, and only while a later poll can still
-                // read and probe again before the deadline. Every other probe takes what it takes:
-                // a slow device (or a read that came back late) is never left unconfirmed by it.
-                let probe_deadline = clock.now().saturating_add(Self::COVERAGE_PROBE_NANOSECONDS);
-                let probe = probe_coverage((**grounding).clone());
-                let probed = if probe_timed_out || probe_deadline >= deadline {
-                    Some(probe.await)
-                } else {
-                    tokio::select! {
-                        biased;
-                        probed = probe => Some(probed),
-                        () = clock.sleep_until(probe_deadline) => None,
-                    }
+                let probe_deadline = coverage_probe_deadline(clock.now(), deadline, poll, probe_timed_out);
+                let probed = tokio::select! {
+                    biased;
+                    probed = probe_coverage((**grounding).clone()) => Some(probed),
+                    () = clock.sleep_until(probe_deadline) => None,
                 };
                 match probed {
                     // A probe the platform holds (iOS answers a hit-test late while the app brings
@@ -302,5 +312,31 @@ impl SynchronizationEngine {
 
             sleep_until_next_poll(clock, poll, deadline, now).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECOND: u64 = 1_000_000_000;
+    const POLL: u64 = 100_000_000;
+
+    #[test]
+    fn the_first_probe_with_room_for_another_poll_gets_the_short_limit() {
+        assert_eq!(coverage_probe_deadline(0, 10 * SECOND, POLL, false), SECOND);
+    }
+
+    #[test]
+    fn a_probe_after_one_ran_out_gets_the_long_limit() {
+        assert_eq!(coverage_probe_deadline(0, 10 * SECOND, POLL, true), 5 * SECOND);
+    }
+
+    #[test]
+    fn a_probe_with_no_room_for_another_poll_gets_the_long_limit() {
+        // 2.05 s left: one second of probe, the poll and another second do not fit.
+        assert_eq!(coverage_probe_deadline(0, 2_050_000_000, POLL, false), 5 * SECOND);
+        // A read that came back at or past the deadline.
+        assert_eq!(coverage_probe_deadline(1_300_000_000, SECOND, POLL, false), 6_300_000_000);
     }
 }

@@ -471,7 +471,8 @@ async fn slow_reads(read_time: u64) -> ElementWaitRun {
 
 #[tokio::test]
 async fn a_coverage_probe_after_a_read_that_came_back_late_is_waited_for() {
-    // The one read runs from 0 to 1300 ms, past the 1 s deadline; its hit-test takes a moment.
+    // The first read is instant; the second runs from 100 to 1300 ms, past the 1 s deadline. Its
+    // hit-test still counts (which limit it gets is `coverage_probe_deadline`'s, tested beside it).
     let next = condition(by_value("Next", None), ElementWaitUntil::Actionable);
     let s = snapshot(&[labelled("Next")]);
     let clock = AdvancingClock::default();
@@ -487,10 +488,7 @@ async fn a_coverage_probe_after_a_read_that_came_back_late_is_waited_for() {
             let read = read_of(&next, &s);
             async move { Ok(read) }
         },
-        |_| async {
-            tokio::task::yield_now().await;
-            Ok(Some(ElementCoverage::Clear))
-        },
+        |_| async { Ok(Some(ElementCoverage::Clear)) },
     )
     .await;
     assert_eq!(run.terminal, SynchronizationTerminal::Satisfied);
