@@ -103,7 +103,7 @@ private struct InstancePanel: View {
             header(title)
             GeometryReader { proxy in
                 if item.canExpand, !isDiscarding, let owner, owner.showsLiveScreen {
-                    let size = InstanceScreenLayout(geometry: owner.geometry).size(in: proxy.size)
+                    let size = InstanceScreenLayout(geometry: owner.geometry, turns: owner.bareScreenTurns).size(in: proxy.size)
                     InstanceSurface(state: state, item: item, owner: owner, size: size, active: promoted == nil)
                         .anchorPreference(key: InstanceSlots.self, value: .bounds) { [item.id: $0] }
                         .position(x: proxy.size.width / 2, y: proxy.size.height / 2)

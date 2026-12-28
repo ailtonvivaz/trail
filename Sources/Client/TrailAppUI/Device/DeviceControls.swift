@@ -436,7 +436,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
 
     private func rotationPill(_ controls: DeviceControlsState) -> some View {
         let icon = RotateIcon(
-            heldTurns: model.physicalAndroidHeldTurns ?? model.heldQuarterTurns,
+            heldTurns: model.physicalAndroidHeldTurns ?? model.bareScreenTurns ?? model.heldQuarterTurns,
             physicalOrientation: controls.physicalOrientation ?? model.screenGeometry?.physicalOrientation,
             screenShowsWide: controls.screenShowsWide
         )

@@ -244,6 +244,13 @@ struct DesktopAppInstanceTests {
         #expect(InstanceScreenLayout(geometry: nil).size(in: bounds) == CGSize(width: 320 * 0.46, height: 320))
         let narrow = InstanceScreenLayout(geometry: nil).size(in: CGSize(width: 46, height: 320))
         #expect(abs(narrow.width - 46) < 0.001 && abs(narrow.height - 100) < 0.001)
+        // While it turns, the shape follows the hold and not the picture still on screen.
+        let phone = MirrorScreenGeometry(
+            viewportX: 0, viewportY: 0, viewportWidth: 400, viewportHeight: 800,
+            pixelWidth: 800, pixelHeight: 1600, scale: 2, orientation: "portrait", physicalOrientation: "portrait"
+        )
+        #expect(InstanceScreenLayout(geometry: phone, turns: 1).size(in: bounds) == CGSize(width: 240, height: 120))
+        #expect(InstanceScreenLayout(geometry: phone, turns: 0).size(in: bounds) == CGSize(width: 160, height: 320))
     }
 
     @Test("A device shows only the buttons and app actions it answers to, whatever kind it is")

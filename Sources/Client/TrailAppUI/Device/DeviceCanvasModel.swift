@@ -149,6 +149,9 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
     /// Physical Android: the turns the shell-less mirror is shown at (`PhysicalAndroidHold`);
     /// nil on any other device.
     var physicalAndroidHeldTurns: Int? { get }
+    /// A device drawn without a shell that only stands upright (0) or on its side (1), and whose
+    /// stream always sends the picture upright: how it is held. nil on any other device.
+    var bareScreenTurns: Int? { get }
     /// The device's session is ready: its hardware buttons and the hinge grip take input.
     var isReady: Bool { get }
     /// Bumps on every shake, so the device wobbles on screen.
@@ -242,6 +245,7 @@ extension TrailScenarioRun {
 
 extension DeviceCanvasModel {
     public var followsPresenceItself: Bool { false }
+    public var bareScreenTurns: Int? { nil }
 
     /// The touches a screen reader restriction mutes: those of a live iOS simulator's screen.
     public var readerRestrictedTouches: MirrorRemoteTouches? {

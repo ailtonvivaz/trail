@@ -7,7 +7,8 @@ import TrailMirror
 enum InstanceMotion {
     static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     static var short: Animation { .easeOut(duration: reduced ? 0.10 : 0.16) }
-    static var turn: Animation? { reduced ? nil : .smooth(duration: 0.32) }
+    /// As long as the device takes to turn (`HeldDeviceView`), so a card's screen keeps its size.
+    static var turn: Animation? { reduced ? nil : .smooth(duration: 0.45) }
     static var reflow: Animation? { reduced ? nil : .smooth(duration: 0.32) }
     static var zoom: Animation { reduced ? short : .smooth(duration: 0.38) }
     static var card: AnyTransition {
@@ -30,9 +31,11 @@ struct InstanceSlots: PreferenceKey {
 struct InstanceScreenLayout {
     let aspect: CGFloat
 
-    init(geometry: MirrorScreenGeometry?) {
+    /// `turns`: how the device is held, ahead of the geometry while it turns.
+    init(geometry: MirrorScreenGeometry?, turns: Int? = nil) {
         if let geometry, geometry.viewportWidth > 0, geometry.viewportHeight > 0 {
-            aspect = geometry.viewportWidth / geometry.viewportHeight
+            let shown = geometry.viewportWidth / geometry.viewportHeight
+            aspect = turns.map { $0.isMultiple(of: 2) ? min(shown, 1 / shown) : max(shown, 1 / shown) } ?? shown
         } else {
             aspect = 0.46
         }
@@ -129,7 +132,7 @@ private struct InstanceExpanded: View {
         let room = CGSize(
             width: max(1, bounds.width - 2 * DeviceCanvasLayout.margin), height: max(1, bounds.height - rows)
         )
-        let target = InstanceScreenLayout(geometry: owner.geometry).size(in: room)
+        let target = InstanceScreenLayout(geometry: owner.geometry, turns: owner.bareScreenTurns).size(in: room)
         let morph = !(reduced || InstanceMotion.reduced) && source != nil
         let shrunk = !enlarged && morph
 
@@ -197,6 +200,6 @@ struct InstanceSurface: View {
             .allowsHitTesting(active && live)
             .accessibilityHidden(!active || !live)
             .animation(InstanceMotion.short, value: live)
-            .animation(InstanceMotion.turn, value: owner.geometry?.viewportWidth)
+            .animation(InstanceMotion.turn, value: size)
     }
 }

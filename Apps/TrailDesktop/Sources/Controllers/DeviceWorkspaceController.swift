@@ -166,6 +166,14 @@ final class DeviceWorkspaceController {
         )
     }
 
+    /// The turn just asked for, else the shape the screen reports (`turnsBetweenTwoPositions`).
+    var bareScreenTurns: Int? {
+        guard device.turnsBetweenTwoPositions, canRotate, foldability != true, deviceFrame.frame == nil,
+              let geometry else { return nil }
+        if let heldOrientation { return heldOrientation == .portrait ? 0 : 1 }
+        return geometry.viewportWidth > geometry.viewportHeight ? 1 : 0
+    }
+
     /// Clockwise quarter turns the device is held at on screen (landscape-right is one): the turn
     /// the rotate buttons just set, else the reported one; nil while unknown and on a foldable,
     /// which the 3D mirror turns.
@@ -1549,8 +1557,12 @@ final class DeviceWorkspaceController {
     }
 
     func rotateDevice(clockwise: Bool) {
-        guard device.appInstance?.operations.contains("rotate_device") != false else { return }
-        foldDriver.rotateDevice(clockwise: clockwise)
+        guard device.supports("rotate_device") else { return }
+        if let turns = bareScreenTurns {
+            foldDriver.driveOrientation(to: turns == 0 ? .landscapeRight : .portrait)
+        } else {
+            foldDriver.rotateDevice(clockwise: clockwise)
+        }
     }
 
     func driveOrientation(to orientation: DevicePhysicalOrientation) {

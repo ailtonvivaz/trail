@@ -140,7 +140,7 @@ private struct DesktopScreenOverlay: View {
         ZStack {
             if let transform = screen.transform {
                 if let bar = workspace.device.appInstance?.statusBar, let ink = workspace.instanceClock.ink {
-                    InstanceClockOverlay(bar: bar, ink: ink, rect: transform.fittedRect)
+                    InstanceClockOverlay(bar: bar, ink: ink, rect: transform.fittedRect, rotation: transform.rotation)
                 }
                 perceptionOverlays(transform: transform)
                 accessibilityOverlays(transform: transform)

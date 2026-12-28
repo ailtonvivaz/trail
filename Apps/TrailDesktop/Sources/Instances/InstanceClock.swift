@@ -1,5 +1,7 @@
 import CoreVideo
 import SwiftUI
+import TrailMedia
+import TrailMirror
 import TrailClient
 
 /// Samples only the region reserved for the clock. A drawing already there
@@ -72,8 +74,20 @@ struct InstanceClockOverlay: View {
     let bar: AppInstance.StatusBar
     let ink: InstanceClock.Ink
     let rect: CGRect
+    /// How the picture is turned inside the device: the clock turns with it.
+    let rotation: ScreenContentRotation
 
     var body: some View {
+        let size = rotation.swapsAxes ? CGSize(width: rect.height, height: rect.width) : rect.size
+        clock(in: CGRect(origin: .zero, size: size))
+            .frame(width: size.width, height: size.height)
+            .rotationEffect(.degrees(Double(rotation.rawValue) * 90))
+            .position(x: rect.midX, y: rect.midY)
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func clock(in rect: CGRect) -> some View {
         let scale = rect.width / CGFloat(bar.screenWidth)
         let center = InstanceClock.center(bar)
         if scale > 0, abs(scale * CGFloat(bar.screenHeight) - rect.height) < max(2, rect.height * 0.01) {
