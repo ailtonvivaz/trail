@@ -9,6 +9,8 @@ import sys
 
 JOBS = ("catalogs", "tools", "guides", "repository", "tests", "rust")
 TOOL_FILES = {
+    ".github/workflows/outside-approval.yml", ".github/workflows/outside-review.yml",
+    "scripts/outside_approval.py", "scripts/test_outside_approval.py",
     "scripts/bench-ab.py", "scripts/benchmark-cli-e2e.py",
     "scripts/test_bench_ab.py", "scripts/test_benchmark_cli_e2e.py",
     "scripts/test_ci_listener_smoke.py",

@@ -38,6 +38,10 @@ class ImpactTests(unittest.TestCase):
     def test_paths(self):
         for path, expected in [
             ("README.md", ci.plan([])),
+            (".github/workflows/outside-approval.yml", ci.plan(["tools"])),
+            (".github/workflows/outside-review.yml", ci.plan(["tools"])),
+            ("scripts/outside_approval.py", ci.plan(["tools"])),
+            ("scripts/test_outside_approval.py", ci.plan(["tools"])),
             ("scripts/bench-ab.py", ci.plan(["tools"])),
             ("scripts/ci-listener-smoke.sh", ci.plan(["tools", "rust"])),
             ("scripts/test_ci_listener_smoke.py", ci.plan(["tools"])),
