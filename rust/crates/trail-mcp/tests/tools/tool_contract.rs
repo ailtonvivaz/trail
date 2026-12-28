@@ -76,6 +76,7 @@ fn app_instances_are_explicit_and_only_discard_erases_data() {
     assert_eq!(fields["loopbackPort"]["maximum"], 65535);
     assert_eq!(open.input_schema["properties"]["deviceSound"]["type"], "boolean");
     assert_eq!(fields["deviceSound"]["type"], "boolean");
+    assert_eq!(open.input_schema["properties"]["metro"]["type"], "boolean");
     assert_eq!(fields["statusBar"]["properties"]["time"]["type"], "string");
     assert!(!open.annotations.idempotent_hint);
     assert!(tool("discard_instance").annotations.idempotent_hint);

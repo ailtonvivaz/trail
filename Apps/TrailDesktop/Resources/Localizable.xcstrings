@@ -23304,6 +23304,52 @@
         }
       }
     },
+    "instance.new.metro" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Metro"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar Metro"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Metro"
+          }
+        }
+      }
+    },
+    "instance.new.metro.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow this app to load JavaScript from the local server and let Trail inspect it. Only use a server you trust."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita que o app carregue JavaScript do servidor local e que o Trail inspecione o código. Use apenas um servidor de confiança."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许此 App 从本地服务器加载 JavaScript，并允许 Trail 检查代码。请只使用你信任的服务器。"
+          }
+        }
+      }
+    },
     "instance.new.one_file" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29584,6 +29630,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "网络状况"
+          }
+        }
+      }
+    },
+    "network.condition.app.default" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Padrão"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认"
+          }
+        }
+      }
+    },
+    "network.condition.app.footer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulate a lost connection in the app until you stop capturing requests. Any local port you allowed stays accessible."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simule uma queda de conexão no app até parar de capturar requisições. A porta local que você permitiu continua acessível."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 App 中模拟网络断开，直至你停止捕获请求。已允许访问的本地端口仍然可用。"
           }
         }
       }

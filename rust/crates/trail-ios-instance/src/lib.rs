@@ -62,6 +62,7 @@ impl IosInstanceEngine {
         let driver = lease.driver().await?;
         let (bridge, hello) = negotiate(&lease, &driver).await?;
         lifecycle::check_launch_policy(&hello, options)?;
+        inspection::metro::check(&hello, options.metro)?;
         if cancel.is_cancelled() {
             return Err(lifecycle::cancelled());
         }
@@ -188,6 +189,7 @@ fn can_repeat_read(cmd: &str, ticket: &str, error: &trail_base::TrailError) -> b
                 | "camera"
                 | "microphone"
                 | "diagnostics"
+                | "metro"
                 | "diagnostic_logs"
                 | "network_flows"
                 | "network_flow"
@@ -336,6 +338,9 @@ impl InstanceControl for Control {
         features.extend(simulation::features(&self.run.capabilities));
         if self.run.inspect_data {
             features.push(trail_instance::Feature::AppData);
+        }
+        if inspection::metro::enabled(&self.run.capabilities) {
+            features.push(trail_instance::Feature::Metro);
         }
         features.push(trail_instance::Feature::Relaunch);
         features

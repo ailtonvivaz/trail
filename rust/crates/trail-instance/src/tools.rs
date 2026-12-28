@@ -264,10 +264,18 @@ fn catalog(features: &[Feature]) -> Vec<ToolCapabilityAvailability> {
         offer(Id::ScreenReader, &operations);
     }
     if features.contains(&Feature::Network) {
-        offer(Id::Network, &["traffic.start", "traffic.stop", "traffic.events"]);
+        let mut operations = vec!["traffic.start", "traffic.stop", "traffic.events"];
+        if features.contains(&Feature::AppConnectivity) {
+            operations.extend(["condition.status", "condition.offline", "condition.clear", "condition.reconcile"]);
+        }
+        offer(Id::Network, &operations);
     }
     if features.contains(&Feature::Logs) {
-        offer(Id::Logs, &["backfill", "follow"]);
+        let mut operations = vec!["backfill", "follow"];
+        if features.contains(&Feature::Metro) {
+            operations.extend(["javascript.backfill", "javascript.follow"]);
+        }
+        offer(Id::Logs, &operations);
     }
     if features.contains(&Feature::Performance) {
         offer(Id::Performance, &["sample"]);

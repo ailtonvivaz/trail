@@ -5,6 +5,42 @@ import TrailAPITypes
 
 @Suite("Local app instance wire")
 struct TrailClientAppInstanceTests {
+    @Test("Metro is an explicit iOS grant on a single verified port")
+    func instanceMetro() async throws {
+        let api = InstancesAPI()
+        let wire = OpenAPIWireClient(api: api)
+        let opened = try await wire.openAppInstance(build: "/Example.app", loopbackPort: 4001, metro: true)
+        #expect(opened.instance.operations.contains("get_react_native"))
+        #expect(opened.instance.loopbackPort == 4001)
+        var invalid = InstancesAPI.instance
+        invalid.operations.append("get_react_native")
+        #expect(throws: (any Error).self) { try GeneratedModelMapper.appInstance(invalid) }
+    }
+
+    @Test("App connectivity is distinct from shaping the network through a proxy")
+    func appConnectivityScope() throws {
+        let metadata = ResponseMetadata(protocolVersion: .current, correlationID: "test")
+        for profile in [NetworkConditionProfile.unlimited, .offline] {
+            let condition = try NetworkCondition.preset(profile)
+            let value = try NetworkConditionState(
+                trafficID: "traffic", condition: condition, generation: 1,
+                appConnectivityOnly: true, metadata: metadata
+            )
+            let json = try JSONEncoder().encode(value)
+            #expect(try JSONDecoder().decode(NetworkConditionState.self, from: json) == value)
+        }
+        let wifi = try NetworkCondition.preset(.wifi)
+        let proxy = try NetworkConditionState(trafficID: "proxy", condition: wifi, generation: 2, metadata: metadata)
+        let legacy = try JSONEncoder().encode(proxy)
+        #expect(try JSONDecoder().decode(NetworkConditionState.self, from: legacy).appConnectivityOnly == nil)
+        #expect(throws: (any Error).self) {
+            try NetworkConditionState(
+                trafficID: "instance", condition: wifi, generation: 2,
+                appConnectivityOnly: true, metadata: metadata
+            )
+        }
+    }
+
     @Test("A test signal carries the app recording count while existing inputs can omit it")
     func simulatedMicrophoneWire() throws {
         let json = Data(#"{"deviceId":"ios:example","applicationId":"com.example.app","source":"testSignal","supportedSources":[],"injecting":true,"completedRecordings":2,"pending":false,"permission":"unavailable","history":[],"inputs":[]}"#.utf8)
@@ -133,6 +169,7 @@ struct TrailClientAppInstanceTests {
         let wire = OpenAPIWireClient(api: api)
         let opened = try await wire.openAppInstance(build: "/Example.app", loopbackPort: 4001)
         #expect(opened.instance.loopbackPort == 4001)
+        #expect(!opened.instance.operations.contains("get_react_native"))
         #expect(try await wire.appInstances().instances == [opened.instance])
         var invalid = InstancesAPI.instance
         for value in [-1, 0, 65536] {
@@ -175,7 +212,7 @@ extension APIProtocol {
 
 extension TrailClientWire {
     func appInstances() async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
-    func openAppInstance(build: String, loopbackPort: UInt16?, deviceSound: Bool?) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
+    func openAppInstance(build: String, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
     func discardAppInstance(deviceID: String) async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
 }
 
@@ -213,6 +250,7 @@ private actor InstancesAPI: APIProtocol {
             build = body.build
             opened.loopbackPort = body.loopbackPort
             opened.deviceSound = body.deviceSound
+            if body.metro == true { opened.operations.append("get_react_native") }
         }
         return .ok(.init(
             headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),

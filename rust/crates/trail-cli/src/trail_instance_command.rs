@@ -34,6 +34,7 @@ arguments! {
         build: String = Arg::option().help("Path to an iOS Simulator .app or Android .apk."),
         device_sound: Option<CaptureSwitch> = Arg::option().help("on|off: override video sound for this app. On iOS, enable at launch to buffer supported app audio in memory."),
         loopback_port: Option<i64> = Arg::option().help("Allow this local TCP port for the offline app (1–65535)."),
+        metro: bool = Arg::flag().help("Load and inspect iOS development JavaScript from a trusted Metro server on --loopback-port."),
         json: bool = Arg::flag().help(help::JSON),
     }
 }
@@ -52,7 +53,7 @@ impl TrailRun for InstanceOpen {
                 )
             })?;
             let sound = self.device_sound.map(|value| value == CaptureSwitch::On);
-            let result = environment.open_instance(build, self.loopback_port, sound).await?;
+            let result = environment.open_instance(build, self.loopback_port, sound, self.metro).await?;
             output.success(COMMAND, &result, self.json, &result.instance.summary())
         }
         .await;

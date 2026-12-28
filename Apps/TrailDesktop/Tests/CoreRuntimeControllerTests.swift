@@ -3700,10 +3700,12 @@ struct DesktopAppInstanceFeedTests {
 
         private(set) var launchPorts: [UInt16?] = []
         private(set) var launchSounds: [Bool?] = []
+        private(set) var metroRequests: [Bool] = []
 
-        func openAppInstance(build: URL, loopbackPort: UInt16?, deviceSound: Bool?) async throws -> AppInstance {
+        func openAppInstance(build: URL, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool) async throws -> AppInstance {
             launchPorts.append(loopbackPort)
             launchSounds.append(deviceSound)
+            metroRequests.append(metro)
             if build.lastPathComponent == "Invalid.apk" {
                 throw TrailClientError(
                     code: .invalidArgument,
@@ -3856,12 +3858,15 @@ struct DesktopAppInstanceFeedTests {
         let apk = URL(fileURLWithPath: "/tmp/Example.apk")
         let ios = URL(fileURLWithPath: "/tmp/Example.app")
         #expect(!state.openAppBuild([apk], loopbackPort: 0))
+        #expect(!state.openAppBuild([ios], metro: true))
+        #expect(!state.openAppBuild([ios, apk], loopbackPort: 4001, metro: true))
         try #require(state.openAppBuild([apk, apk], loopbackPort: 4001, deviceSound: true))
         try #require(await eventually { await feed.opening.count == 2 })
-        try #require(state.openAppBuild([ios]))
+        try #require(state.openAppBuild([ios], loopbackPort: 4002, metro: true))
         try #require(await eventually { await feed.opening.count == 3 })
         #expect(state.openingAppBuilds.map(\.file) == [apk, apk, ios])
-        #expect(await feed.launchPorts == [4001, 4001, nil])
+        #expect(await feed.launchPorts == [4001, 4001, 4002])
+        #expect(await feed.metroRequests == [false, false, true])
         #expect(await feed.launchSounds == [true, true, nil])
         await feed.publish([third])
         await feed.respond(third, at: 2)

@@ -10,6 +10,7 @@ struct DesktopNetworkCapability: Hashable, Sendable {
     let probe: DesktopToolOperationAvailability
     let clear: DesktopToolOperationAvailability
     var appTraffic = false
+    var appConnectivity = false
 
     var canStart: Bool {
         appTraffic || (configure.status != .unavailable && probe.status != .unavailable)

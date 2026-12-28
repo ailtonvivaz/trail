@@ -140,7 +140,7 @@ struct Control {
     clock: SharedClock,
     application: trail_instance::InstanceApplication,
     declarations: Vec<String>,
-    network: bool,
+    network: inspection::network::Support,
     camera: Option<Mutex<camera::State>>,
     initial_zone: std::sync::OnceLock<String>,
     reader: Mutex<reader::State>,
@@ -209,8 +209,11 @@ impl InstanceControl for Control {
         if self.camera.is_some() {
             features.extend([Feature::Camera, Feature::CameraClear]);
         }
-        if self.network {
-            features.push(trail_instance::Feature::Network);
+        if self.network.traffic {
+            features.push(Feature::Network);
+            if self.network.connectivity {
+                features.push(Feature::AppConnectivity);
+            }
         }
         features
     }

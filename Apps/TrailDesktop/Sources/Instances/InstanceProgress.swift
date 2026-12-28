@@ -15,7 +15,7 @@ extension DesktopAppState {
     func retryOpening(_ item: InstanceCard, file: URL) {
         guard item.error != nil else { return }
         dismissFailedInstance(item)
-        openAppBuild([file], loopbackPort: item.requestedPort, deviceSound: item.requestedSound)
+        openAppBuild([file], loopbackPort: item.requestedPort, deviceSound: item.requestedSound, metro: item.requestedMetro)
     }
 }
 

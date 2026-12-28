@@ -119,52 +119,55 @@ pub(super) async fn open(active: &Arc<Active>, sink: AppTrafficSink) -> TrailRes
     let clock = inner.lease.clock.clone();
     let ended = active.ended.clone();
     let weak = Arc::downgrade(active);
-    Ok(Box::pin(async move {
-        let mut origin = None;
-        let mut after = 0;
-        loop {
-            let Some(run) = weak.upgrade() else { break };
-            let inner = run.current.read().await;
-            if generation != inner.lease.target {
-                generation = inner.lease.target.clone();
-                after = 0;
-                origin = None;
-                page = inner.flows(0).await?;
-            }
-            if let Some(last) = page.entries.last() {
-                // The engine's monotonic times are relative to this generation.
-                let start = *origin.get_or_insert_with(|| {
-                    SystemTime::now()
-                        .checked_sub(Duration::from_millis(last.elapsed_ms))
-                        .unwrap_or(SystemTime::UNIX_EPOCH)
-                });
-                for entry in page.entries {
-                    let skipped = entry.id.saturating_sub(after).saturating_sub(1);
-                    if skipped > 0 && after != 0 {
-                        (sink.dropped)(skipped as usize).await;
+    Ok(AppTrafficReader {
+        connectivity: None,
+        events: Box::pin(async move {
+            let mut origin = None;
+            let mut after = 0;
+            loop {
+                let Some(run) = weak.upgrade() else { break };
+                let inner = run.current.read().await;
+                if generation != inner.lease.target {
+                    generation = inner.lease.target.clone();
+                    after = 0;
+                    origin = None;
+                    page = inner.flows(0).await?;
+                }
+                if let Some(last) = page.entries.last() {
+                    // The engine's monotonic times are relative to this generation.
+                    let start = *origin.get_or_insert_with(|| {
+                        SystemTime::now()
+                            .checked_sub(Duration::from_millis(last.elapsed_ms))
+                            .unwrap_or(SystemTime::UNIX_EPOCH)
+                    });
+                    for entry in page.entries {
+                        let skipped = entry.id.saturating_sub(after).saturating_sub(1);
+                        if skipped > 0 && after != 0 {
+                            (sink.dropped)(skipped as usize).await;
+                        }
+                        after = entry.id;
+                        inner.exchange_detail(entry, start).await?.publish(&sink)?;
                     }
-                    after = entry.id;
-                    inner.exchange_detail(entry, start).await?.publish(&sink)?;
                 }
-            }
-            drop(inner);
-            if !page.more {
-                tokio::select! {
-                    biased;
-                    _=ended.cancelled()=>break,
-                    _=clock.sleep_for(Duration::from_millis(400))=>{}
+                drop(inner);
+                if !page.more {
+                    tokio::select! {
+                        biased;
+                        _=ended.cancelled()=>break,
+                        _=clock.sleep_for(Duration::from_millis(400))=>{}
+                    }
                 }
+                let inner = run.current.read().await;
+                if generation != inner.lease.target {
+                    generation = inner.lease.target.clone();
+                    after = 0;
+                    origin = None;
+                }
+                page = inner.flows(after).await?;
             }
-            let inner = run.current.read().await;
-            if generation != inner.lease.target {
-                generation = inner.lease.target.clone();
-                after = 0;
-                origin = None;
-            }
-            page = inner.flows(after).await?;
-        }
-        Ok(())
-    }))
+            Ok(())
+        }),
+    })
 }
 
 #[cfg(test)]

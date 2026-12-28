@@ -29,6 +29,7 @@ struct Entry {
     control: Arc<dyn InstanceControl>,
     disposal: Arc<AsyncMutex<()>>,
     events: Arc<super::SimulationEvents>,
+    metro_exits: Option<Arc<trail_diagnostics::ProcessExitWatcher>>,
 }
 
 /// The host also retains observers, streams and Session holds above the coordinator.
@@ -115,6 +116,19 @@ impl Instances {
         Ok(self.events(id)?.relaunched.changes(None))
     }
 
+    /// A disposable app has a unique device ID. Keep its Metro watcher here
+    /// so that discarding the app also releases the process watch.
+    pub fn metro_exits(&self, id: &DeviceId, app: &str) -> TrailResult<Arc<trail_diagnostics::ProcessExitWatcher>> {
+        let entry = self.ready(id).ok_or_else(|| missing(id))?;
+        if entry.info.application_id != app {
+            return Err(TrailError::new(
+                TrailErrorCode::ApplicationNotInstalled,
+                "This instance runs a different application.",
+            ));
+        }
+        entry.metro_exits.ok_or_else(|| unavailable("get_react_native"))
+    }
+
     /// Only instances with their own input signal can change recorder state.
     /// The subscription follows the app through a relaunch, independently of a Session lease.
     pub fn microphone_updates(
@@ -170,7 +184,7 @@ impl Instances {
     }
 
     pub async fn open_with_port(self: &Arc<Self>, build: PathBuf, port: Option<i64>) -> TrailResult<Instance> {
-        self.open_configured(build, port, None, false).await
+        self.open_configured(build, port, None, false, false).await
     }
 
     pub fn recording_sound(&self, id: &DeviceId, request: Option<bool>, default: bool) -> TrailResult<bool> {
@@ -191,6 +205,7 @@ impl Instances {
         port: Option<i64>,
         device_sound: Option<bool>,
         default_sound: bool,
+        metro: bool,
     ) -> TrailResult<Instance> {
         let loopback_port = port
             .map(|raw| {
@@ -199,8 +214,19 @@ impl Instances {
                 })
             })
             .transpose()?;
-        let options =
-            super::LaunchOptions { loopback_port, device_sound, capture_audio: device_sound.unwrap_or(default_sound) };
+        if metro && loopback_port.is_none() {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Metro requires the port of a trusted local development server.",
+            )
+            .detail("reason", "instance_metro_port"));
+        }
+        let options = super::LaunchOptions {
+            loopback_port,
+            metro,
+            device_sound,
+            capture_audio: device_sound.unwrap_or(default_sound),
+        };
         let cancel = self.shutdown.child_token();
         let guard = cancel.clone().drop_guard();
         let this = self.clone();
@@ -242,6 +268,13 @@ impl Instances {
                 ));
             }
         };
+        if options.metro && namespace != DeviceNamespace::IosInstance {
+            return Err(TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "This app instance cannot verify the identity of a Metro target.",
+            )
+            .detail("reason", "instance_metro_identity"));
+        }
         let engine = self
             .engines
             .iter()
@@ -256,6 +289,9 @@ impl Instances {
         let opened = engine.open(&build, &id, options, cancel.clone()).await?;
         let validate = || {
             PerceptionRequest::new(&opened.application_id)?;
+            if opened.control.supports(super::Feature::Metro) != options.metro {
+                return Err(unavailable("instance_metro_policy"));
+            }
             let mut init = DeviceDescriptorInit::new(
                 id.clone(),
                 &opened.application_id,
@@ -301,6 +337,10 @@ impl Instances {
                 control: opened.control,
                 disposal: Arc::default(),
                 events: Arc::default(),
+                metro_exits: options.metro.then(|| {
+                    let label = format!("metro.{}", id.native_identifier());
+                    Arc::new(trail_diagnostics::ProcessExitWatcher::new(label, self.clock.clone()))
+                }),
             },
         );
         self.changes.notify_all();

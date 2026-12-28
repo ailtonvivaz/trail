@@ -11,6 +11,7 @@ struct InfoInspectorView: View {
     let selectedApplicationName: String?
     var instanceName: String?
     var instanceIcon: DesktopApplicationIcon?
+    var instanceInspector: ReactNativeController?
     let services: SimulatorServicesController
     let regional: RegionalSettingsController
     /// Hides what the device reports it has no channel for.
@@ -131,6 +132,10 @@ struct InfoInspectorView: View {
                 } else if let version = device.runtimeVersion {
                     LabeledContent("info.system", value: "\(device.platform == .iOS ? "iOS" : "Android") \(version)")
                 }
+            }
+
+            if showsVolatile, let inspector = instanceInspector, inspector.isReactNativeApp, let status = inspector.status {
+                ApplicationReactNativeSection(status: status) { await inspector.reconnect() }
             }
 
             if showsVolatile, let sound {

@@ -118,6 +118,7 @@ impl Active {
         let driver = lease.driver().await?;
         let (bridge, hello) = negotiate(&lease, &driver).await?;
         lifecycle::check_launch_policy(&hello, self.options)?;
+        crate::inspection::metro::check(&hello, self.options.metro)?;
         if language.is_some_and(|value| hello["language"] != value)
             || inspect_data != self.inspect_data
             || gestures::features(&old.hello) != gestures::features(&hello)

@@ -40,6 +40,7 @@ async fn open(call: Call) -> OperationResult {
             request.loopback_port,
             request.device_sound,
             app.capture_settings().effective_sound(None),
+            request.metro.unwrap_or(false),
         )
         .await?;
     OperationReply::json(&api::AppInstanceResponse {

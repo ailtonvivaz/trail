@@ -70,7 +70,7 @@ struct NetworkInspectorView: View {
                     } else {
                         interceptionSection
                     }
-                    if !controller.isInstance {
+                    if !controller.isInstance || controller.conditionAvailability.isAppConnectivity {
                         NetworkConditionSection(
                             availability: controller.conditionAvailability,
                             controller: controller.networkCondition

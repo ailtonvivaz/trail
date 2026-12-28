@@ -67,6 +67,7 @@ pub(crate) fn open_instance() -> Tool {
             &[
                 ("build", schema::described_string("Absolute path to an iOS Simulator .app or Android .apk.")),
                 ("loopbackPort", port),
+                ("metro", schema::described_boolean("Load and inspect iOS development JavaScript from a trusted Metro server on loopbackPort.")),
                 ("deviceSound", schema::described_boolean("Override video sound for this app. Enable at launch on iOS to buffer supported app audio in memory.")),
             ],
             &["build"]
@@ -126,6 +127,7 @@ struct Build {
     loopback_port: Option<i64>,
     #[serde(rename = "deviceSound")]
     device_sound: Option<bool>,
+    metro: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -135,8 +137,9 @@ struct Target {
 }
 
 async fn open(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
-    let Build { build, loopback_port, device_sound } = decode(arguments, &["build", "loopbackPort", "deviceSound"])?;
-    let result = context.client.open_instance(&build, loopback_port, device_sound).await?;
+    let Build { build, loopback_port, device_sound, metro } =
+        decode(arguments, &["build", "loopbackPort", "deviceSound", "metro"])?;
+    let result = context.client.open_instance(&build, loopback_port, device_sound, metro.unwrap_or(false)).await?;
     answer(&result.instance.summary(), &result)
 }
 

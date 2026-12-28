@@ -133,6 +133,7 @@ pub fn network_condition_state(
     Ok(api::NetworkConditionStateResponse {
         traffic_id: source.traffic_id.clone(),
         condition: network_condition(&source.condition),
+        app_connectivity_only: source.app_connectivity_only,
         generation: exact_int64(source.generation, "networkCondition.generation")?,
         metadata: metadata(correlation_id, version),
     })

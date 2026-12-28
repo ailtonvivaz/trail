@@ -3,33 +3,48 @@ import Observation
 import TrailLogging
 import TrailClient
 
-/// Whether the selected traffic can be shaped. The daemon shapes in its proxy, so only a proxy
-/// traffic that is intercepting accepts a condition; the JavaScript source (Metro/CDP) only
-/// observes the app and an inactive capture has nothing to shape.
+/// A proxy shapes traffic. Some instances can only tell the app it has lost
+/// connectivity. A JavaScript traffic can observe requests.
 enum NetworkConditionAvailability: Hashable, Sendable {
     case available(trafficID: String)
+    case appConnectivity(trafficID: String)
     case requiresProxyCapture
     case javascriptSource
 
     var trafficID: String? {
-        if case let .available(trafficID) = self { trafficID } else { nil }
+        switch self {
+        case let .available(id), let .appConnectivity(id): id
+        case .requiresProxyCapture, .javascriptSource: nil
+        }
     }
 
-    init(trafficState: DesktopNetworkTrafficState?, usesJavaScriptSource: Bool) {
+    var isAppConnectivity: Bool {
+        if case .appConnectivity = self { true } else { false }
+    }
+
+    init(
+        trafficState: DesktopNetworkTrafficState?,
+        usesJavaScriptSource: Bool,
+        supportsAppConnectivity: Bool = false
+    ) {
         if usesJavaScriptSource {
             self = .javascriptSource
             return
         }
         guard let trafficState,
               trafficState.lifecycle == .intercepting,
-              trafficState.source == .proxy,
               let trafficID = trafficState.trafficID,
               !trafficID.isEmpty
         else {
             self = .requiresProxyCapture
             return
         }
-        self = .available(trafficID: trafficID)
+        switch trafficState.source {
+        case .instance where supportsAppConnectivity: self = .appConnectivity(trafficID: trafficID)
+        case .proxy: self = .available(trafficID: trafficID)
+        case .javascript: self = .javascriptSource
+        case .instance: self = .requiresProxyCapture
+        }
     }
 }
 

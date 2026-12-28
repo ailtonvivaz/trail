@@ -148,6 +148,9 @@ fn launch_arguments(path: &Path, record: &Record, options: trail_instance::Launc
     let mut args = json!({"path":path,"build":record.build,"name":record.name,"offline":true});
     if let Some(port) = options.loopback_port {
         args["loopback_port"] = port.get().into();
+        if options.metro {
+            args["metro_port"] = port.get().into();
+        }
     }
     args
 }
@@ -161,6 +164,11 @@ pub(super) fn check_launch_policy(status: &Value, options: trail_instance::Launc
         Some(requested) => port.as_u64() == Some(u64::from(requested.get())),
         None => port.is_null(),
     };
+    if status["loopback_proxy"] == true
+        || (!status["metro_port"].is_null() && (!options.metro || &status["metro_port"] != port))
+    {
+        return Err(invalid_reply("instance_metro_policy"));
+    }
     if status["offline"] != true || !matched {
         return Err(invalid_reply("instance_network_policy"));
     }
@@ -626,6 +634,14 @@ mod instance_tests {
         assert_eq!(selected["offline"], true);
         assert_eq!(selected["loopback_port"], 4010);
         check_launch_policy(&selected, options).unwrap();
+        assert!(selected.get("metro_port").is_none());
+        let metro = trail_instance::LaunchOptions { metro: true, ..options };
+        let mut trusted = selected.clone();
+        trusted["metro_port"] = 4010.into();
+        check_launch_policy(&trusted, metro).unwrap();
+        assert!(check_launch_policy(&trusted, options).is_err());
+        trusted["metro_port"] = 4011.into();
+        assert!(check_launch_policy(&trusted, metro).is_err());
         assert!(check_launch_policy(&selected, Default::default()).is_err());
         for invalid in [
             json!({"offline":false,"loopback_port":4010}),

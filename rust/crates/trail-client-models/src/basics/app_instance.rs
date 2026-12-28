@@ -84,6 +84,11 @@ impl TryFrom<trail_api::AppInstance> for TrailInstance {
         if !id.is_instance() || platform.as_str() != value.platform.as_str() {
             return Err(invalid());
         }
+        if value.operations.iter().any(|op| op == "get_react_native")
+            && (platform != DevicePlatform::Ios || value.loopback_port.is_none())
+        {
+            return Err(invalid_output("instance.metro"));
+        }
         if value.application_id.is_empty() || value.engine.is_empty() || value.version.is_empty() {
             return Err(invalid_output("instance"));
         }

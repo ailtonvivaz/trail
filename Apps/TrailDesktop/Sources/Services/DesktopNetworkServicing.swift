@@ -368,6 +368,10 @@ extension TrailDesktopService: DesktopNetworkServicing {
             appTraffic: AppInstance.platform(forDeviceID: expectedDeviceID) != nil
                 && ["traffic.start", "traffic.stop", "traffic.events"].allSatisfy {
                     networkOperation($0, in: capability).status != .unavailable
+                },
+            appConnectivity: AppInstance.platform(forDeviceID: expectedDeviceID) != nil
+                && ["condition.status", "condition.offline", "condition.clear"].allSatisfy {
+                    networkOperation($0, in: capability).status != .unavailable
                 }
         )
     }

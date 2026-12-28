@@ -24,6 +24,7 @@ impl TrailClient {
         build: &str,
         loopback_port: Option<i64>,
         device_sound: Option<bool>,
+        metro: bool,
     ) -> TrailClientResult<TrailInstanceResult> {
         let state = self.ensure_daemon_state().await?;
         let current = api::ProtocolVersion::CURRENT;
@@ -32,8 +33,17 @@ impl TrailClient {
         }
         let wire = self.wire(state.endpoint.naming(self.client_name()));
         let response: TrailInstanceResult = mapped(
-            wire.open_instance(&api::OpenInstanceRequest { build: build.into(), loopback_port, device_sound }).await?,
+            wire.open_instance(&api::OpenInstanceRequest {
+                build: build.into(),
+                loopback_port,
+                device_sound,
+                metro: metro.then_some(true),
+            })
+            .await?,
         )?;
+        if response.instance.operations.iter().any(|op| op == "get_react_native") != metro {
+            return Err(protocol_mismatch("The app instance did not report the requested Metro policy."));
+        }
         if response.instance.device_sound != device_sound {
             return Err(protocol_mismatch("The app instance did not report the requested video sound preference."));
         }

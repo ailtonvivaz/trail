@@ -15,11 +15,14 @@ final class NetworkController {
     /// The selected app's React Native inspection, read with the traffic state.
     private(set) var reactNative: DesktopReactNativeStatus?
     var query = ""
-    /// The degradation of the current traffic, shaped by the daemon's proxy.
+    /// The network condition of the current traffic.
     let networkCondition: NetworkConditionController
 
     var conditionAvailability: NetworkConditionAvailability {
-        NetworkConditionAvailability(trafficState: trafficState, usesJavaScriptSource: usesJavaScriptSource)
+        NetworkConditionAvailability(
+            trafficState: trafficState, usesJavaScriptSource: usesJavaScriptSource,
+            supportsAppConnectivity: isInstance && capability?.appConnectivity == true
+        )
     }
 
     /// The source is automatic. A React Native app with its Metro reachable is
@@ -33,6 +36,7 @@ final class NetworkController {
     private let deviceID: String
     let platform: DesktopDevicePlatform
     let isInstance: Bool
+    let canInspectAppMetro: Bool
     private let service: any DesktopNetworkServicing
     private let accumulator: NetworkFlowAccumulator
     private let maximumReconnectCount: Int
@@ -108,6 +112,7 @@ final class NetworkController {
         platform: DesktopDevicePlatform,
         service: any DesktopNetworkServicing,
         isInstance: Bool = false,
+        canInspectAppMetro: Bool = false,
         flowLimit: Int = 200,
         maximumReconnectCount: Int = 3,
         maximumStatePollCount: Int = 20,
@@ -121,6 +126,7 @@ final class NetworkController {
         self.deviceID = deviceID
         self.platform = platform
         self.isInstance = isInstance
+        self.canInspectAppMetro = canInspectAppMetro
         self.service = service
         networkCondition = NetworkConditionController(deviceID: deviceID, service: service)
         accumulator = NetworkFlowAccumulator(capacity: flowLimit)
@@ -388,9 +394,9 @@ final class NetworkController {
         }
     }
 
-    /// Best effort: without an answer the app is treated as native and the proxy applies.
+    /// With no verified debugger, use the native traffic source.
     private func reactNativeStatus(applicationID: String) async -> DesktopReactNativeStatus? {
-        guard !isInstance else { return nil }
+        guard !isInstance || canInspectAppMetro else { return nil }
         do {
             return try await service.reactNativeStatus(deviceID: deviceID, applicationID: applicationID)
         } catch {

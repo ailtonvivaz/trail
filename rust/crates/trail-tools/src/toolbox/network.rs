@@ -16,7 +16,17 @@ pub struct AppTrafficSink {
 }
 
 /// Dropping the reader ends just this subscription.
-pub type AppTrafficReader = std::pin::Pin<Box<dyn Future<Output = TrailResult<()>> + Send>>;
+pub struct AppTrafficReader {
+    pub events: std::pin::Pin<Box<dyn Future<Output = TrailResult<()>> + Send>>,
+    pub connectivity: Option<Box<dyn AppConnectivity>>,
+}
+
+/// A forced offline state reported to app APIs. Clearing it must never grant
+/// network access, change the host's radios or alter the loopback allowlist.
+#[async_trait]
+pub trait AppConnectivity: Send {
+    async fn offline(&mut self, set: Option<bool>) -> TrailResult<bool>;
+}
 
 #[async_trait]
 pub trait AppTrafficProvider: ToolProvider {

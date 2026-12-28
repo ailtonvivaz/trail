@@ -31,6 +31,6 @@ pub use session_generation_companion::SessionGenerationCompanion;
 pub use sound_output::*;
 pub use tool_capability_models::*;
 pub use toolbox::{
-    AppTrafficProvider, AppTrafficReader, AppTrafficSink, NetworkToolProvider, ToolProvider, ToolSessionContext,
-    TrailToolbox,
+    AppConnectivity, AppMetro, AppMetroProvider, AppTrafficProvider, AppTrafficReader, AppTrafficSink,
+    NetworkToolProvider, ToolProvider, ToolSessionContext, TrailToolbox,
 };

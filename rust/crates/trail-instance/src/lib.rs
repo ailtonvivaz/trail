@@ -69,6 +69,8 @@ pub struct LaunchOptions {
     pub loopback_port: Option<std::num::NonZeroU16>,
     /// Only an explicit per-instance preference overrides changes to Capture settings.
     pub device_sound: Option<bool>,
+    /// Use this one port for the trusted JavaScript development server.
+    pub metro: bool,
     /// Whether the app may buffer its own output during this launch.
     pub capture_audio: bool,
 }

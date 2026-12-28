@@ -328,7 +328,8 @@ final class DeviceWorkspaceController {
             service: service
         )
         self.network = NetworkController(
-            deviceID: device.id, platform: device.platform, service: service, isInstance: device.isInstance
+            deviceID: device.id, platform: device.platform, service: service, isInstance: device.isInstance,
+            canInspectAppMetro: device.appInstance?.operations.contains("get_react_native") == true
         )
         self.reactNative = ReactNativeController(deviceID: device.id, service: service)
         self.camera = CameraController(deviceID: device.id, service: service, isInstance: device.isInstance)

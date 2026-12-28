@@ -53,7 +53,7 @@ async fn a_condition_change_through_the_daemon_signals_even_when_it_fails() {
     let fixture = fixture();
     let mut changes = fixture.application.network_condition_changes();
     // No such traffic: the clear fails, the signal still fires and the re-read drops it.
-    assert!(fixture.application.clear_network_condition("missing-traffic").is_err());
+    assert!(fixture.application.clear_network_condition("missing-traffic").await.is_err());
     assert!(changes.next().await.is_some());
 }
 

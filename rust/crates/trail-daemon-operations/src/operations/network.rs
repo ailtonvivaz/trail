@@ -179,25 +179,25 @@ async fn event_backfill(call: Call) -> OperationResult {
 async fn apply_condition(call: Call) -> OperationResult {
     let request: api::NetworkConditionApplyRequest = call.body()?;
     let condition = network_condition(&request.condition)?;
-    let state = call.application().apply_network_condition(&request.traffic_id, condition)?;
+    let state = call.application().apply_network_condition(&request.traffic_id, condition).await?;
     OperationReply::json(&trail_wire::network_condition_state(&state, call.correlation_id(), call.version())?)
 }
 
 async fn condition_state(call: Call) -> OperationResult {
     let request: api::NetworkTrafficArtifactRequest = call.body()?;
-    let state = call.application().network_condition_state(&request.traffic_id)?;
+    let state = call.application().network_condition_state(&request.traffic_id).await?;
     OperationReply::json(&trail_wire::network_condition_state(&state, call.correlation_id(), call.version())?)
 }
 
 async fn clear_condition(call: Call) -> OperationResult {
     let request: api::NetworkTrafficArtifactRequest = call.body()?;
-    let state = call.application().clear_network_condition(&request.traffic_id)?;
+    let state = call.application().clear_network_condition(&request.traffic_id).await?;
     OperationReply::json(&trail_wire::network_condition_state(&state, call.correlation_id(), call.version())?)
 }
 
 async fn reconcile_condition(call: Call) -> OperationResult {
     let request: api::NetworkTrafficArtifactRequest = call.body()?;
-    let state = call.application().reconcile_network_condition(&request.traffic_id)?;
+    let state = call.application().reconcile_network_condition(&request.traffic_id).await?;
     OperationReply::json(&trail_wire::network_condition_state(&state, call.correlation_id(), call.version())?)
 }
 

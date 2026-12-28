@@ -19,8 +19,9 @@ impl DaemonEnvironment for Fake {
         build: &str,
         loopback_port: Option<i64>,
         device_sound: Option<bool>,
+        metro: bool,
     ) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
-        self.harness.record(format!("open:{build}:{loopback_port:?}:{device_sound:?}"));
+        self.harness.record(format!("open:{build}:{loopback_port:?}:{device_sound:?}:{metro}"));
         Err(trail_client::TrailClientError::new(
             trail_client::TrailClientErrorCode::InvalidArgument,
             "Stopped before launch.",
@@ -48,8 +49,16 @@ async fn open_passes_only_an_explicit_loopback_port() {
             args.extend(["--loopback-port", "4001"]);
         }
         assert_ne!(run(&fake, &args).await, 0);
-        assert_eq!(fake.harness.calls(), [format!("open:/Example.app:{port:?}:None")]);
+        assert_eq!(fake.harness.calls(), [format!("open:/Example.app:{port:?}:None:false")]);
     }
+}
+
+#[tokio::test]
+async fn metro_requires_an_independent_opt_in_on_the_same_local_port() {
+    let fake = Fake { harness: Harness::new() };
+    let args = ["instance", "open", "--build", "/Example.app", "--loopback-port", "4001", "--metro", "--json"];
+    assert_ne!(run(&fake, &args).await, 0);
+    assert_eq!(fake.harness.calls(), ["open:/Example.app:Some(4001):None:true"]);
 }
 
 #[tokio::test]
@@ -58,7 +67,7 @@ async fn app_sound_has_an_explicit_override_independent_of_the_network() {
         let fake = Fake { harness: Harness::new() };
         let args = ["instance", "open", "--build", "/Example.app", "--device-sound", flag, "--json"];
         assert_ne!(run(&fake, &args).await, 0);
-        assert_eq!(fake.harness.calls(), [format!("open:/Example.app:None:Some({expected})")]);
+        assert_eq!(fake.harness.calls(), [format!("open:/Example.app:None:Some({expected}):false")]);
     }
 }
 

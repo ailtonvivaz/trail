@@ -125,6 +125,7 @@ final class DesktopAppState {
         let file: URL
         var loopbackPort: UInt16?
         var deviceSound: Bool?
+        var metro = false
     }
 
     private var instanceOpenTasks: [UUID: Task<Void, Never>] = [:]
@@ -1050,11 +1051,12 @@ final class DesktopAppState {
     /// A drop on a device still belongs to its installer. A drop on the grid or sidebar
     /// launches one independent copy of each file, including repeated paths.
     @discardableResult
-    func openAppBuild(_ files: [URL], loopbackPort: UInt16? = nil, deviceSound: Bool? = nil) -> Bool {
+    func openAppBuild(_ files: [URL], loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false) -> Bool {
         guard let instances = instanceService, !isQuittingTrail, !files.isEmpty, loopbackPort != 0,
-              files.allSatisfy(InstanceBuild.accepts)
+              files.allSatisfy(InstanceBuild.accepts),
+              !metro || (loopbackPort != nil && files.allSatisfy { $0.pathExtension == "app" })
         else { return false }
-        let requests = files.map { OpeningAppBuild(file: $0, loopbackPort: loopbackPort, deviceSound: deviceSound) }
+        let requests = files.map { OpeningAppBuild(file: $0, loopbackPort: loopbackPort, deviceSound: deviceSound, metro: metro) }
         selectDestination(.instances)
         instanceBoard.begin(requests)
         openingAppBuilds.append(contentsOf: requests)
@@ -1070,7 +1072,8 @@ final class DesktopAppState {
                 do {
                     try Task.checkCancellation()
                     let opened = try await instances.openAppInstance(
-                        build: request.file, loopbackPort: request.loopbackPort, deviceSound: request.deviceSound
+                        build: request.file, loopbackPort: request.loopbackPort, deviceSound: request.deviceSound,
+                        metro: request.metro
                     )
                     try Task.checkCancellation()
                     guard let self, let card = instanceBoard.card(request.id) else { return }

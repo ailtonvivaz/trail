@@ -44,6 +44,8 @@ pub enum Feature {
     Logs,
     AppData,
     Network,
+    AppConnectivity,
+    Metro,
 }
 
 impl Feature {
@@ -87,6 +89,10 @@ impl Feature {
             Self::Performance => &["sample_performance"],
             Self::Logs => &["get_logs"],
             Self::AppData => &["get_app_data"],
+            Self::Metro => &["get_react_native", "connect_react_native", "get_logs.javascript"],
+            Self::AppConnectivity => {
+                &["get_network_condition", "set_network_condition", "set_network_condition.offline"]
+            }
             Self::Network => {
                 &["get_network_traffic", "set_network_traffic", "list_network_flows", "export_network_flows"]
             }

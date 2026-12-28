@@ -60,6 +60,8 @@ private struct NewInstanceSheet: View {
     @State private var count = 1
     @State private var localPort = InstanceLocalPort()
     @State private var deviceSound: Bool?
+    @State private var metro = false
+    private var canUseMetro: Bool { file?.pathExtension == "app" && localPort.value != nil }
     @State private var problem: LocalizedStringResource?
 
     var body: some View {
@@ -96,6 +98,13 @@ private struct NewInstanceSheet: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            if canUseMetro {
+                VStack(alignment: .leading, spacing: 5) {
+                    Toggle("instance.new.metro", isOn: $metro)
+                    Text("instance.new.metro.help")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             VStack(alignment: .leading, spacing: 5) {
                 Toggle("instance.new.sound", isOn: Binding(
                     get: { deviceSound ?? state.settings.shownRecordsDeviceSound },
@@ -112,7 +121,8 @@ private struct NewInstanceSheet: View {
                 Button {
                     guard let file else { return }
                     if state.openAppBuild(
-                        Array(repeating: file, count: count), loopbackPort: localPort.value, deviceSound: deviceSound
+                        Array(repeating: file, count: count), loopbackPort: localPort.value,
+                        deviceSound: deviceSound, metro: canUseMetro && metro
                     ) {
                         dismiss()
                     } else {
@@ -127,6 +137,9 @@ private struct NewInstanceSheet: View {
         }
         .frame(width: 418)
         .padding(24)
+        .onChange(of: file) { _, _ in metro = false }
+        .onChange(of: localPort.value) { _, _ in metro = false }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: canUseMetro)
         .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: file)
     }
 

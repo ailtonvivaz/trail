@@ -35,6 +35,7 @@ struct Engine {
 }
 
 struct Control {
+    metro: bool,
     engine: Arc<Engine>,
     ended: CancellationToken,
 }
@@ -70,7 +71,7 @@ impl InstanceEngine for Adapter {
             application_id: "com.example.app".into(),
             engine: "test".into(),
             version: "1".into(),
-            control: Arc::new(Control { engine: self.0.clone(), ended }),
+            control: Arc::new(Control { metro: options.metro, engine: self.0.clone(), ended }),
         })
     }
 }
@@ -79,6 +80,9 @@ impl InstanceEngine for Adapter {
 impl InstanceControl for Control {
     fn ended(&self) -> CancellationToken {
         self.ended.clone()
+    }
+    fn features(&self) -> Vec<Feature> {
+        if self.metro { vec![Feature::Metro] } else { vec![] }
     }
     fn supports_video(&self) -> bool {
         true
@@ -130,6 +134,34 @@ fn build() -> PathBuf {
 }
 
 #[tokio::test]
+async fn metro_observations_follow_one_app_across_relaunch_and_end_at_discard() {
+    let (_, registry) = host();
+    let open = || registry.open_configured(build(), Some(4333), None, false, true);
+    let first = open().await.unwrap();
+    let second = open().await.unwrap();
+    let native = registry.open_with_port(build(), Some(4333)).await.unwrap();
+    assert!(registry.metro_exits(&native.device_id, &native.application_id).is_err());
+    assert_eq!(
+        registry.metro_exits(&first.device_id, "com.example.other").err().unwrap().code,
+        TrailErrorCode::ApplicationNotInstalled,
+    );
+    let watcher = |app: &Instance| registry.metro_exits(&app.device_id, &app.application_id).unwrap();
+    let original = Arc::downgrade(&watcher(&first));
+    let mut changes = registry.app_relaunches(&first.device_id).unwrap();
+    let mut peer = registry.app_relaunches(&second.device_id).unwrap();
+    registry.events(&first.device_id).unwrap().did_relaunch();
+    assert_eq!(changes.try_next(), Some(()));
+    assert_eq!(peer.try_next(), None);
+    assert!(Arc::ptr_eq(&original.upgrade().unwrap(), &watcher(&first)));
+    assert!(!Arc::ptr_eq(&watcher(&first), &watcher(&second)));
+    registry.discard(first.device_id.clone()).await.unwrap();
+    assert!(original.upgrade().is_none());
+    assert!(registry.metro_exits(&first.device_id, &first.application_id).is_err());
+    assert!(registry.metro_exits(&second.device_id, &second.application_id).is_ok());
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn loopback_access_is_an_explicit_per_launch_option_for_both_engines() {
     let (engine, registry) = host();
     for value in [-1, 0, 65536, i64::MAX] {
@@ -139,6 +171,12 @@ async fn loopback_access_is_an_explicit_per_launch_option_for_both_engines() {
     assert!(engine.live.lock().unwrap().is_empty());
     let apk = Arc::new(Adapter(engine.clone(), DeviceNamespace::AndroidInstance));
     let android = Instances::new(vec![apk], Arc::new(FakeRuntimeClock::new(1)));
+    let missing_port = registry.open_configured(build(), None, None, false, true).await.unwrap_err();
+    assert_eq!(missing_port.detail_value("reason"), Some("instance_metro_port"));
+    let unsupported =
+        android.open_configured(build().with_extension("apk"), Some(4333), None, false, true).await.unwrap_err();
+    assert_eq!(unsupported.detail_value("reason"), Some("instance_metro_identity"));
+    assert!(engine.live.lock().unwrap().is_empty());
     let opened = android.open_with_port(build().with_extension("apk"), Some(4333)).await.unwrap();
     assert_eq!(opened.loopback_port.unwrap().get(), 4333);
     android.shutdown().await.unwrap();
@@ -155,10 +193,10 @@ async fn video_sound_is_scoped_to_the_selected_app_and_an_override_can_turn_it_o
     let (engine, registry) = host();
     let ordinary = registry.open(build()).await.unwrap();
     assert!(!engine.buffered_audio.load(Ordering::SeqCst));
-    let selected = registry.open_configured(build(), None, Some(true), false).await.unwrap();
+    let selected = registry.open_configured(build(), None, Some(true), false, false).await.unwrap();
     assert!(engine.buffered_audio.load(Ordering::SeqCst));
     assert_eq!(selected.device_sound, Some(true));
-    let muted = registry.open_configured(build(), None, Some(false), true).await.unwrap();
+    let muted = registry.open_configured(build(), None, Some(false), true, false).await.unwrap();
     assert!(!engine.buffered_audio.load(Ordering::SeqCst));
     assert!(!registry.recording_sound(&ordinary.device_id, None, false).unwrap());
     assert!(registry.recording_sound(&selected.device_id, None, false).unwrap());
@@ -384,7 +422,7 @@ async fn a_mirror_and_a_recorder_share_one_encoder_and_stop_independently() {
 
     let engine = Arc::new(Engine::default());
     let closed = CancellationToken::new();
-    let control = Arc::new(Control { engine: engine.clone(), ended: closed.clone() });
+    let control = Arc::new(Control { metro: false, engine: engine.clone(), ended: closed.clone() });
     assert!(control.operations().contains(&"start_video".to_owned()));
     let hub = Hub::default();
     let subscribe = |kind| {
@@ -522,7 +560,7 @@ async fn app_context_follows_only_the_activity_of_this_instance() {
     let activity = Arc::new(SimulationEvents::default());
     let connection = connection::Connection::new(
         "com.example.app".into(),
-        Arc::new(Control { engine: Arc::default(), ended: CancellationToken::new() }),
+        Arc::new(Control { metro: false, engine: Arc::default(), ended: CancellationToken::new() }),
         activity.clone(),
         1,
         Arc::new(FakeRuntimeClock::new(1)),
@@ -550,7 +588,7 @@ async fn the_same_device_observation_channels_wake_only_their_own_app() {
     let session = |events| {
         connection::Connection::new(
             "com.example.app".into(),
-            Arc::new(Control { engine: Arc::default(), ended: CancellationToken::new() }),
+            Arc::new(Control { metro: false, engine: Arc::default(), ended: CancellationToken::new() }),
             events,
             1,
             Arc::new(FakeRuntimeClock::new(1)),
@@ -591,7 +629,7 @@ async fn a_closed_video_channel_rejoins_once_without_restarting_the_app_or_repla
         engine.video_disconnects.store(losses, Ordering::SeqCst);
         engine.bad_video.store(invalid, Ordering::SeqCst);
         let ended = CancellationToken::new();
-        let control = Arc::new(Control { engine: engine.clone(), ended: ended.clone() });
+        let control = Arc::new(Control { metro: false, engine: engine.clone(), ended: ended.clone() });
         let clock = Arc::new(FakeRuntimeClock::new(1));
         let hub = Hub::default();
         let sub =

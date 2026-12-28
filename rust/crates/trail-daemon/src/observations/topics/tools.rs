@@ -124,7 +124,7 @@ pub(super) fn react_native(application: &Arc<DaemonApplication>) -> ObservationT
             "reactNative",
             exception.interval,
             |application, device_id, key| async move {
-                Ok(application.react_native_changes(&device_id, required_parameter(&key, "applicationId")?))
+                application.react_native_changes(&device_id, required_parameter(&key, "applicationId")?)
             },
             |application, device_id, key| async move {
                 let application_id = required_parameter(&key, "applicationId")?;
@@ -181,7 +181,7 @@ pub(super) fn network_condition(application: &Arc<DaemonApplication>) -> Observa
                     )
                     .detail("deviceId", device_id.as_str())
                 })?;
-                let condition = application.network_condition_state(&traffic_id)?;
+                let condition = application.network_condition_state(&traffic_id).await?;
                 trail_wire::network_condition_state(&condition, CORRELATION, VERSION)
             },
         ))

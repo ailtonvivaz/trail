@@ -135,13 +135,32 @@ async fn read_summary(channel: &mut Channel, line: &[u8]) -> TrailResult<Exchang
     summary.finish(detail)
 }
 
-pub(crate) async fn available(running: &Running, port: u16) -> bool {
-    let probe = async { lifecycle::connect(&running.journal, port).await?.into_network().await }.await;
+#[derive(Default)]
+pub(crate) struct Support {
+    pub traffic: bool,
+    pub connectivity: bool,
+}
+
+pub(crate) async fn available(running: &Running, port: u16) -> Support {
+    let probe = async {
+        let mut channel = lifecycle::connect(&running.journal, port).await?;
+        let connectivity = match status(&mut channel).await {
+            Ok(false) => true,
+            Ok(true) => false,
+            Err(error) => {
+                LOG.debug("App connectivity control is unavailable", &[("error.code", LogValue::public(error.code))]);
+                false
+            }
+        };
+        channel.into_network().await?;
+        Ok::<_, trail_base::TrailError>(Support { traffic: true, connectivity })
+    }
+    .await;
     match probe {
-        Ok(_) => true,
+        Ok(support) => support,
         Err(error) => {
             LOG.debug("The Android instance has no HTTP event source", &[("error.code", LogValue::public(error.code))]);
-            false
+            Support::default()
         }
     }
 }
@@ -151,35 +170,119 @@ pub(super) async fn open(control: &Control, sink: AppTrafficSink) -> TrailResult
     let mut events = lifecycle::connect(&running.journal, control.port).await?.into_network().await?;
     let mut details = lifecycle::connect(&running.journal, control.port).await?;
     let ended = running.ended.clone();
-    Ok(Box::pin(async move {
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            let mut input = (&mut events).take(65537);
-            let count = tokio::select! {
-                biased;
-                _=ended.cancelled()=>break,
-                result=input.read_until(b'\n', &mut line)=>result.map_err(|_|disconnected())?,
-            };
-            if count == 0 || count > 65536 || line.last() != Some(&b'\n') {
-                return Err(disconnected());
-            }
-            match read_summary(&mut details, &line).await.and_then(|exchange| exchange.publish(&sink)) {
-                Ok(()) => {}
-                Err(error) if error.detail_value("reason") == Some("instance_disconnected") => return Err(error),
-                Err(error) => {
-                    LOG.debug("Dropped an invalid HTTP exchange", &[("error.code", LogValue::public(error.code))]);
-                    (sink.dropped)(1).await;
+    let connectivity = control.network.connectivity.then(|| {
+        Box::new(Connectivity {
+            journal: running.journal.clone(),
+            port: control.port,
+            ended: ended.clone(),
+            channel: None,
+        }) as Box<dyn trail_tools::AppConnectivity>
+    });
+    Ok(AppTrafficReader {
+        connectivity,
+        events: Box::pin(async move {
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                let mut input = (&mut events).take(65537);
+                let count = tokio::select! {
+                    biased;
+                    _=ended.cancelled()=>break,
+                    result=input.read_until(b'\n', &mut line)=>result.map_err(|_|disconnected())?,
+                };
+                if count == 0 || count > 65536 || line.last() != Some(&b'\n') {
+                    return Err(disconnected());
+                }
+                match read_summary(&mut details, &line).await.and_then(|exchange| exchange.publish(&sink)) {
+                    Ok(()) => {}
+                    Err(error) if error.detail_value("reason") == Some("instance_disconnected") => return Err(error),
+                    Err(error) => {
+                        LOG.debug("Dropped an invalid HTTP exchange", &[("error.code", LogValue::public(error.code))]);
+                        (sink.dropped)(1).await;
+                    }
                 }
             }
+            Ok(())
+        }),
+    })
+}
+
+// The selected profile is independent of the app's Wi-Fi and cellular switches.
+// The native loopback exception is unaffected by this profile.
+fn selected(response: &str) -> TrailResult<bool> {
+    let Some((profile, _)) = response.split_once(';') else {
+        return Err(invalid_reply("android_connectivity"));
+    };
+    // --network-inspect records only in memory. Refuse a replay, an
+    // externally configured recording or a different shaping profile.
+    match profile.strip_prefix("network: capturing for the flight recorder (in memory), ") {
+        Some("online" | "offline (Wi-Fi and mobile data are off)") => Ok(false),
+        Some("offline") => Ok(true),
+        _ => Err(invalid_reply("android_connectivity")),
+    }
+}
+
+async fn status(channel: &mut Channel) -> TrailResult<bool> {
+    selected(&channel.command("network status").await?)
+}
+
+struct Connectivity {
+    journal: crate::storage::Journal,
+    port: u16,
+    ended: tokio_util::sync::CancellationToken,
+    channel: Option<Channel>,
+}
+
+#[async_trait::async_trait]
+impl trail_tools::AppConnectivity for Connectivity {
+    async fn offline(&mut self, set: Option<bool>) -> TrailResult<bool> {
+        if self.ended.is_cancelled() {
+            return Err(disconnected());
         }
-        Ok(())
-    }))
+        let mut channel = match self.channel.take() {
+            Some(channel) => channel,
+            None => lifecycle::connect(&self.journal, self.port).await?,
+        };
+        if let Some(offline) = set {
+            let command = if offline { "network offline" } else { "network online" };
+            let reply = channel.command(command).await?;
+            if !matches!(
+                (offline, reply.as_str()),
+                (true, "network: offline")
+                    | (false, "network: online" | "network: offline (Wi-Fi and mobile data are off)")
+            ) {
+                return Err(invalid_reply("android_connectivity_update"));
+            }
+        }
+        let offline = status(&mut channel).await?;
+        if set.is_some_and(|requested| requested != offline) {
+            return Err(invalid_reply("android_connectivity_readback"));
+        }
+        self.channel = Some(channel);
+        Ok(offline)
+    }
 }
 
 #[cfg(test)]
 mod instance_tests {
     use super::*;
+    #[test]
+    fn app_connectivity_recognizes_only_the_selected_offline_override() {
+        let recording = "network: capturing for the flight recorder (in memory), ";
+        assert!(selected(&format!("{recording}offline; wifi on, not connected (offline); mobile data off")).unwrap());
+        assert!(!selected(&format!("{recording}online; 2 connections relayed; wifi on")).unwrap());
+        assert!(!selected(&format!("{recording}offline (Wi-Fi and mobile data are off); wifi off")).unwrap());
+        for invalid in [
+            "network: offline",
+            "network: live, online; wifi on",
+            "network: off (no --network option); network offline|3g; wifi on",
+            "network: capturing for the flight recorder (in memory), 3g; wifi on",
+            "network: capturing for the flight recorder (in memory), online extra; wifi on",
+        ] {
+            assert!(selected(invalid).is_err())
+        }
+    }
+
     #[test]
     fn bounded_content_and_metadata_omit_credentials() {
         let headers = vec![["Set-Cookie".into(), "ignored".into()], ["Content-Type".into(), "text/plain".into()]];

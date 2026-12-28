@@ -77,7 +77,7 @@ struct WorkspaceInspectorView: View {
                 workspaceID: ObjectIdentifier(workspace),
                 applicationID: workspace.applications.selectedApplicationID
             )) {
-                guard !workspace.device.isInstance || !workspace.toolAvailability.isUnsupported("reactNative") else { return }
+                guard !workspace.device.isInstance || workspace.network.canInspectAppMetro else { return }
                 await workspace.reactNative.observe(applicationID: workspace.applications.selectedApplicationID)
             }
             .task(id: logsTarget) {
@@ -177,6 +177,7 @@ struct WorkspaceInspectorView: View {
             selectedApplicationName: workspace.applications.selectedApplication?.name,
             instanceName: state.instanceBoard.card(deviceID: device.id).map(state.builds.title),
             instanceIcon: state.instanceBoard.card(deviceID: device.id).flatMap(state.builds.icon),
+            instanceInspector: workspace.network.canInspectAppMetro ? workspace.reactNative : nil,
             services: workspace.services,
             regional: workspace.regional,
             toolAvailability: workspace.toolAvailability,

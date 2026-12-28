@@ -2,6 +2,7 @@
 //! rendered frames. Its console contains structured test events, not the Mac log.
 mod data;
 mod logs;
+pub(crate) mod metro;
 mod network;
 
 use super::{Control, Inner};
@@ -64,6 +65,11 @@ impl Inner {
 
 #[async_trait]
 impl Inspection for Control {
+    async fn metro(&self) -> TrailResult<trail_tools::AppMetro> {
+        let inner = self.run.current.read().await;
+        metro::read(&inner).await
+    }
+
     async fn traffic(&self, sink: trail_tools::AppTrafficSink) -> TrailResult<trail_tools::AppTrafficReader> {
         network::open(&self.run, sink).await
     }

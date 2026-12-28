@@ -36,6 +36,9 @@ impl CpuTime {
 
 #[async_trait]
 pub trait Inspection: Send + Sync {
+    async fn metro(&self) -> TrailResult<trail_tools::AppMetro> {
+        Err(unavailable("get_react_native"))
+    }
     async fn traffic(&self, _sink: trail_tools::AppTrafficSink) -> TrailResult<trail_tools::AppTrafficReader> {
         Err(unavailable("set_network_traffic"))
     }
@@ -81,11 +84,26 @@ impl Connection {
 
 impl Provider {
     pub(super) fn offer_inspection(self: &Arc<Self>, request: &mut CapabilityRequest) {
+        request.offer::<dyn trail_tools::AppMetroProvider>(|| self.clone());
         request.offer::<dyn trail_tools::AppTrafficProvider>(|| self.clone());
         request.offer::<dyn PerformanceToolProvider<ToolSessionContext>>(|| self.clone());
         request.offer::<dyn LogsToolProvider<ToolSessionContext>>(|| self.clone());
         request.offer::<dyn AppDataToolProvider<ToolSessionContext>>(|| self.clone());
         request.offer::<dyn AppDataChangeObserving<ToolSessionContext>>(|| self.clone());
+    }
+}
+
+#[async_trait]
+impl trail_tools::AppMetroProvider for Provider {
+    async fn app_metro(
+        &self,
+        application_id: &str,
+        context: &ToolSessionContext,
+    ) -> TrailResult<trail_tools::AppMetro> {
+        self.with(context, |connection| async move {
+            connection.inspector(Some(application_id), Feature::Metro)?.metro().await
+        })
+        .await
     }
 }
 
