@@ -32,6 +32,7 @@ impl InstanceCommand {
 arguments! {
     pub struct InstanceOpen {
         build: String = Arg::option().help("Path to an iOS Simulator .app or Android .apk."),
+        loopback_port: Option<i64> = Arg::option().help("Allow this local TCP port for the offline iOS app (1–65535)."),
         json: bool = Arg::flag().help(help::JSON),
     }
 }
@@ -49,7 +50,7 @@ impl TrailRun for InstanceOpen {
                     "The build path must be valid UTF-8.",
                 )
             })?;
-            let result = environment.open_instance(build).await?;
+            let result = environment.open_instance(build, self.loopback_port).await?;
             output.success(COMMAND, &result, self.json, &result.instance.summary())
         }
         .await;

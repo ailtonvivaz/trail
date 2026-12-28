@@ -1,0 +1,276 @@
+use super::Connection;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use tokio_util::sync::CancellationToken;
+use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult};
+use trail_logging::{Area, LogValue, Logger};
+use trail_runtime::{
+    ElementGrounding, GroundedElement, InputConnection, InputResolution, InputResolutionMethod,
+    InteractivePointerEvent, InteractivePointerPhase as Phase, NormalizedPoint, PerformedTouch,
+    PhysicalInputAction as Physical, PlatformActionResult, PlatformElementInputAction as Element,
+    PlatformInputAction as Action, PlatformInputActionRequest,
+};
+
+use crate::{Feature, Gesture, InstanceControl, Surface, disconnected, unavailable, uncertain};
+
+static LOG: Logger = Logger::new(Area::Runtime, "instance-input");
+
+fn not_actionable() -> TrailError {
+    TrailError::new(
+        TrailErrorCode::TargetNotActionable,
+        "The app control changed or is not actionable. Read the screen again.",
+    )
+}
+
+/// Do not apply an old grounding to a moved or covered control. Use the geometry of the fresh
+/// observation and let the engine fence the final dispatch with its own revision.
+fn checked_point(surface: &Surface, element: &GroundedElement) -> TrailResult<NormalizedPoint> {
+    let observation = &surface.observation;
+    let signature = &element.signature;
+    let frame = signature.frame_in_screen_points;
+    let mut matches = observation.nodes.iter().filter(|node| {
+        node.role == signature.role
+            && node.frame_in_screen_points == frame
+            && node.platform_role == signature.platform_role
+            && node.accessibility_identifier == signature.accessibility_identifier
+            && node.label == signature.label
+            && node.value == signature.value
+    });
+    let current = matches.next().ok_or_else(not_actionable)?;
+    if matches.next().is_some() || observation.truncated || !element.enabled || !current.enabled || frame.is_empty() {
+        return Err(not_actionable());
+    }
+    let (x, y) = current
+        .activation_point_in_screen_points
+        .map(|p| (p.x, p.y))
+        .unwrap_or((frame.x + frame.width * 0.5, frame.y + frame.height * 0.5));
+    let viewport = observation.geometry.viewport_in_screen_points;
+    let point = NormalizedPoint::new((x - viewport.x) / viewport.width, (y - viewport.y) / viewport.height)
+        .map_err(|_| not_actionable())?;
+    if point.x >= 1.0 || point.y >= 1.0 {
+        return Err(not_actionable());
+    }
+    Ok(point)
+}
+
+#[async_trait]
+impl InputConnection for Connection {
+    fn element_grounding(&self) -> ElementGrounding {
+        ElementGrounding::Runtime
+    }
+
+    async fn perform_interactive_pointer(&self, event: trail_runtime::InteractivePointerEvent) -> TrailResult<()> {
+        self.ready()?;
+        if event.contacts.len() != 1 {
+            return Err(unavailable("instance_multiple_contacts"));
+        }
+        let finished = matches!(event.contacts[0].phase, Phase::Ended | Phase::Cancelled);
+        self.control.pointer(event).await?;
+        if finished {
+            self.events.input();
+        }
+        Ok(())
+    }
+
+    async fn perform_input(&self, request: PlatformInputActionRequest) -> TrailResult<PlatformActionResult> {
+        self.ready()?;
+        let start = self.clock.now();
+        if let Action::Physical(Physical::TypeFocused { text }) = &request.action {
+            self.control.type_focused(text).await?;
+            self.events.input();
+            return Ok(PlatformActionResult {
+                resolution: None,
+                resolution_nanoseconds: 0,
+                dispatch_nanoseconds: self.clock.now().saturating_sub(start),
+                touches: vec![],
+            });
+        }
+        if let Action::Element(action) = &request.action {
+            self.require_app(action.application_id())?;
+        }
+        let surface = self.control.tree().await?;
+        self.require_app(&surface.observation.application_id)?;
+        self.geometry.record(surface.observation.geometry);
+        let mut resolution = InputResolution::new(InputResolutionMethod::ExplicitPoint);
+        let mut edit = None;
+        let physical = match request.action {
+            Action::Physical(action) => action,
+            Action::Element(action) => {
+                let element = request.grounding.as_deref().ok_or_else(not_actionable)?;
+                let point = checked_point(&surface, element)?;
+                resolution.method = InputResolutionMethod::LiveResolvedPoint;
+                resolution.frame_in_screen_points = Some(element.signature.frame_in_screen_points);
+                resolution.target = Some(action.target().clone());
+                let replace = matches!(action, Element::Fill { .. });
+                match action {
+                    Element::Tap { .. } => Physical::Tap { point },
+                    Element::DoubleTap { .. } => Physical::DoubleTap { point },
+                    Element::LongPress { duration, .. } => Physical::LongPress { point, duration },
+                    Element::Type { text, .. } | Element::Fill { text, .. } => {
+                        self.require_feature(if replace { Feature::Replace } else { Feature::Edit })?;
+                        self.control.validate_text(&text, replace)?;
+                        edit = Some((text, replace));
+                        Physical::Tap { point }
+                    }
+                }
+            }
+        };
+        let geometry = surface.observation.geometry;
+        let viewport = geometry.viewport_in_screen_points;
+        let mut touches = PerformedTouch::from_action(&physical, 0).into_iter().collect::<Vec<_>>();
+        let planned = match physical {
+            Physical::Tap { point } => {
+                resolution.point = Some(point);
+                None
+            }
+            Physical::DoubleTap { point } => {
+                resolution.point = Some(point);
+                Some((Feature::DoubleTap, Gesture::DoubleTap(point)))
+            }
+            Physical::LongPress { point, duration } => {
+                resolution.point = Some(point);
+                Some((Feature::Hold, Gesture::Hold(point, duration.milliseconds)))
+            }
+            Physical::Swipe { from, to, duration } => {
+                resolution.point = Some(from);
+                resolution.end_point = Some(to);
+                Some((Feature::Swipe, Gesture::Swipe(from, to, duration.milliseconds)))
+            }
+            Physical::Drag { from, to, .. } => {
+                self.require_feature(Feature::Drag)?;
+                resolution.point = Some(from);
+                resolution.end_point = Some(to);
+                None
+            }
+            Physical::MultiTouch(ref gesture) => {
+                let plan = gesture.plan(viewport.width / viewport.height)?;
+                touches = gesture.performed_touches(&plan, 0);
+                Some((Feature::MultiTouch, Gesture::Multi(plan)))
+            }
+            Physical::PressKey { key, ref modifiers } => Some((Feature::Key, Gesture::Key(key, modifiers.clone()))),
+            Physical::Back { .. } => Some((Feature::Back, Gesture::Back)),
+            Physical::Home => Some((Feature::Home, Gesture::Home)),
+            Physical::Shake => Some((Feature::Shake, Gesture::Shake)),
+            _ => return Err(unavailable("instance_input_unsupported")),
+        };
+        let background = matches!(physical, Physical::Home);
+        let dispatch = self.clock.now();
+        if let Some((feature, gesture)) = planned {
+            self.require_feature(feature)?;
+            self.control.clone().gesture(&surface, gesture).await?;
+        } else if let Physical::Drag { from, to, hold_duration, move_duration } = physical {
+            let drag = Drag {
+                id: request.action_id,
+                control: self.control.clone(),
+                clock: self.clock.clone(),
+                from,
+                to,
+                hold_ms: hold_duration.milliseconds,
+                move_ms: move_duration.milliseconds,
+            };
+            drag.play(self.closed.child_token()).await?;
+        } else if let Physical::Tap { point } = physical {
+            self.control.tap(&surface, point).await?;
+            if let Some((text, replace)) = edit {
+                self.ready()?;
+                if replace {
+                    self.control.replace_focused(&text).await?;
+                } else {
+                    self.control.type_focused(&text).await?;
+                }
+            }
+        } else {
+            return Err(unavailable("instance_input_unsupported"));
+        }
+        if background {
+            self.events.activity(true);
+        } else {
+            self.events.input();
+        }
+        resolution.geometry = Some(geometry);
+        Ok(PlatformActionResult {
+            resolution: (!touches.is_empty()).then_some(resolution),
+            resolution_nanoseconds: dispatch.saturating_sub(start),
+            dispatch_nanoseconds: self.clock.now().saturating_sub(dispatch),
+            touches,
+        })
+    }
+}
+
+impl Connection {
+    pub(crate) fn require_feature(&self, feature: Feature) -> TrailResult<()> {
+        self.ready()?;
+        if self.control.supports(feature) { Ok(()) } else { Err(unavailable(feature.operations()[0])) }
+    }
+}
+
+/// A drag holds the first point before it moves. Drive that contact through the same
+/// stream as the Desktop and cancel it even when the caller drops the operation.
+struct Drag {
+    id: String,
+    control: Arc<dyn InstanceControl>,
+    clock: SharedClock,
+    from: NormalizedPoint,
+    to: NormalizedPoint,
+    hold_ms: u64,
+    move_ms: u64,
+}
+
+impl Drag {
+    async fn send(&self, sequence: u64, phase: Phase, point: NormalizedPoint) -> TrailResult<()> {
+        self.control.pointer(InteractivePointerEvent::together(&self.id, sequence, phase, &[point])?).await
+    }
+
+    async fn play(self, cancel: CancellationToken) -> TrailResult<()> {
+        let _guard = cancel.clone().drop_guard();
+        tokio::spawn(async move {
+            if cancel.is_cancelled() {
+                return Err(disconnected());
+            }
+            self.send(1, Phase::Began, self.from).await?;
+            let mut sequence = 2;
+            let mut position = self.from;
+            let result = self.move_contact(&cancel, &mut sequence, &mut position).await;
+            if result.is_err()
+                && let Err(error) = self.send(sequence + 1, Phase::Cancelled, position).await
+            {
+                LOG.debug("Drag cancellation failed", &[("error.code", LogValue::public(error.code))]);
+            }
+            result
+        })
+        .await
+        .map_err(|_| uncertain())?
+    }
+
+    async fn move_contact(
+        &self,
+        cancel: &CancellationToken,
+        sequence: &mut u64,
+        position: &mut NormalizedPoint,
+    ) -> TrailResult<()> {
+        let begin = self.clock.now().saturating_add(self.hold_ms * 1_000_000);
+        let mut elapsed = 0;
+        loop {
+            let at = begin.saturating_add(elapsed * 1_000_000);
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(disconnected()),
+                _ = self.clock.sleep_until(at) => {}
+            }
+            elapsed = (self.clock.now().saturating_sub(begin) / 1_000_000).max(elapsed).min(self.move_ms);
+            let fraction = if self.move_ms == 0 { 1.0 } else { elapsed as f64 / self.move_ms as f64 };
+            *position = NormalizedPoint::new(
+                self.from.x + (self.to.x - self.from.x) * fraction,
+                self.from.y + (self.to.y - self.from.y) * fraction,
+            )?;
+            self.send(*sequence, Phase::Moved, *position).await?;
+            *sequence += 1;
+            if elapsed == self.move_ms {
+                break;
+            }
+            elapsed = (elapsed + 16).min(self.move_ms);
+        }
+        self.send(*sequence, Phase::Ended, self.to).await
+    }
+}

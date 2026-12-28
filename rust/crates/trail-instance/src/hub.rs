@@ -72,6 +72,12 @@ impl Hub {
         Ok(subscription)
     }
 
+    pub(super) async fn refresh_configuration(&self) {
+        if let Some(producer) = self.current.lock().await.as_ref() {
+            producer.feed.synchronize.notify_one();
+        }
+    }
+
     pub(super) async fn stop(&self) {
         let mut current = self.current.lock().await;
         if let Some(producer) = current.take() {

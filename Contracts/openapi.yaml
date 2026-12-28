@@ -7535,7 +7535,8 @@ components:
         network time).
         iOSDevice is a physical iPhone: one language, the region, and the
         time zone only while the device does not set it by itself; network time only.
-      enum: [iOSSimulator, androidEmulator, androidDevice, iOSDevice]
+        An iOSInstance or androidInstance changes only the time and settings surfaced to its own app.
+      enum: [iOSSimulator, androidEmulator, androidDevice, iOSDevice, iOSInstance, androidInstance]
     RegionalTimeMode:
       type: string
       description: >-
@@ -14689,6 +14690,11 @@ components:
           description: Absolute path to a trusted simulator app bundle or Android package on this host.
           type: string
           minLength: 1
+        loopbackPort:
+          description: Allow only this localhost TCP port for an offline iOS app. Leave unset to keep network access disabled.
+          type: integer
+          minimum: 1
+          maximum: 65535
     DiscardInstanceRequest:
       type: object
       additionalProperties: false
@@ -14721,9 +14727,31 @@ components:
         version: { type: string, minLength: 1 }
         state:
           $ref: "#/components/schemas/AppInstanceState"
+        loopbackPort:
+          description: The single localhost port allowed at launch, when explicitly requested.
+          type: integer
+          minimum: 1
+          maximum: 65535
         operations:
           type: array
           items: { type: string }
+        statusBar:
+          $ref: "#/components/schemas/AppInstanceStatusBar"
+    AppInstanceStatusBar:
+      type: object
+      description: >-
+        Optional app clock for a visible, unoccupied status area. Clients compare the
+        screen dimensions in logical points with the displayed frame before drawing.
+        The raw video and screenshots contain only the app.
+      additionalProperties: false
+      required: [time, style, tablet, height, screenWidth, screenHeight]
+      properties:
+        time: { type: string, pattern: '^([01]?[0-9]|2[0-3]):[0-5][0-9]$' }
+        style: { type: string, description: "Preferred text color (automatic, light or dark)." }
+        tablet: { type: boolean }
+        height: { type: integer, minimum: 18, maximum: 96 }
+        screenWidth: { type: integer, minimum: 200, maximum: 8192 }
+        screenHeight: { type: integer, minimum: 200, maximum: 8192 }
     AppInstanceState:
       type: string
       enum: [ready, discarding, cleanupRequired]

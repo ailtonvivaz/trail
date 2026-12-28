@@ -144,27 +144,75 @@ pub(crate) fn cancelled() -> TrailError {
     TrailError::new(TrailErrorCode::Cancelled, "Opening the app instance was cancelled.")
 }
 
+fn launch_arguments(path: &Path, record: &Record, options: trail_instance::LaunchOptions) -> Value {
+    let mut args = json!({"path":path,"build":record.build,"name":record.name,"offline":true});
+    if let Some(port) = options.loopback_port {
+        args["loopback_port"] = port.get().into();
+    }
+    args
+}
+
+pub(super) fn check_launch_policy(status: &Value, options: trail_instance::LaunchOptions) -> TrailResult<()> {
+    let port = &status["loopback_port"];
+    let matched = match options.loopback_port {
+        Some(requested) => port.as_u64() == Some(u64::from(requested.get())),
+        None => port.is_null(),
+    };
+    if status["offline"] != true || !matched {
+        return Err(invalid_reply("instance_network_policy"));
+    }
+    Ok(())
+}
+
 pub(crate) async fn launch(
     engine: &Engine,
     journal: &Journal,
     path: &Path,
+    options: trail_instance::LaunchOptions,
     cancel: &CancellationToken,
 ) -> TrailResult<Target> {
-    let record = journal.record();
-    let args = json!({"path":path,"build":record.build,"name":record.name,"offline":true});
-    let response = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => return Err(cancelled()),
-        response = engine.manage(&record.owner,None,"launch",&record.launch,args) => response,
-    };
-    let target = match response.and_then(|v| Target::read(&v)) {
-        Ok(target) => target,
-        Err(error) => {
-            LOG.debug("Checking an unconfirmed launch ticket", &[("error.code", LogValue::public(error.code))]);
-            let operation = engine.manage(&record.owner, None, "operation", &record.launch, json!({})).await?;
-            match operation_target(&operation)? {
-                Some(target) => target,
-                None => return Err(error),
+    let mut record = journal.record();
+    let mut extended = true;
+    let target = loop {
+        let mut args = launch_arguments(path, &record, options);
+        if extended {
+            // These simulated facilities are local to one app and use no host sensors.
+            args["synthetic_biometrics"] = true.into();
+            args["synthetic_motion"] = true.into();
+            args["simulated_clock"] = true.into();
+        }
+        let response = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(cancelled()),
+            response = engine.manage(&record.owner,None,"launch",&record.launch,args) => response,
+        };
+        match response.and_then(|v| Target::read(&v)) {
+            Ok(target) => break target,
+            Err(error) => {
+                LOG.debug("Checking an unconfirmed launch ticket", &[("error.code", LogValue::public(error.code))]);
+                let operation = engine.manage(&record.owner, None, "operation", &record.launch, json!({})).await?;
+                if let Some(target) = operation_target(&operation)? {
+                    break target;
+                }
+                if !extended || error.detail_value("reason") != Some("instance_request") {
+                    return Err(error);
+                }
+                // A v1 engine can reject optional fields before binding the ticket. Only
+                // a proven unbound cancellation/rejection permits a fresh base request.
+                let terminal = if operation["state"] == "reserved" {
+                    engine.manage(&record.owner, None, "cancel", &record.launch, json!({})).await?
+                } else {
+                    operation
+                };
+                if !matches!(terminal["state"].as_str(), Some("canceled" | "rejected"))
+                    || operation_target(&terminal)?.is_some()
+                {
+                    return Err(uncertain());
+                }
+                let ticket = engine.reserve(&record.owner).await?;
+                journal.update(|r| r.launch = ticket.clone())?;
+                record.launch = ticket;
+                extended = false;
             }
         }
     };
@@ -216,7 +264,11 @@ pub(crate) struct Lease {
 }
 
 impl Lease {
-    pub async fn wait_ready(&self, cancel: &CancellationToken) -> TrailResult<()> {
+    pub async fn wait_ready(
+        &self,
+        options: trail_instance::LaunchOptions,
+        cancel: &CancellationToken,
+    ) -> TrailResult<()> {
         let record = self.journal.record();
         let deadline = monotonic_deadline(Duration::from_secs(120), self.clock.now());
         let mut renew = monotonic_deadline(RENEW, self.clock.now());
@@ -231,7 +283,7 @@ impl Lease {
             let status = self.engine.manage(&record.owner, Some(&self.target), "status", "", json!({})).await?;
             record.check_status(&self.target, &status)?;
             if status["stage"] == "running" && status["health"] == "interactive" {
-                return Ok(());
+                return check_launch_policy(&status, options);
             }
             if status["stage"] == "exited" || status["cleanup"] == "blocked" {
                 return Err(TrailError::new(
@@ -277,7 +329,7 @@ impl Lease {
         Ok(())
     }
 
-    pub async fn watch(self, ended: CancellationToken) {
+    pub async fn watch(self, ended: CancellationToken, instance: CancellationToken) {
         while !ended.is_cancelled() {
             tokio::select! {
                 _ = self.clock.sleep_for(RENEW) => {}
@@ -285,7 +337,9 @@ impl Lease {
             }
             if let Err(error) = self.renew().await {
                 LOG.debug("App instance lease ended", &[("error.code", LogValue::public(error.code))]);
-                ended.cancel();
+                if !ended.is_cancelled() {
+                    instance.cancel();
+                }
                 break;
             }
         }
@@ -315,7 +369,68 @@ impl Lease {
         Err(cleanup_required())
     }
 
-    pub async fn close(&self) -> TrailResult<()> {
+    pub(super) async fn validate_build(&self, path: &Path) -> TrailResult<()> {
+        let record = self.journal.record();
+        self.engine.verify().await?;
+        let inspection = self.engine.manage(&record.owner, None, "inspect", "", json!({"path":path})).await?;
+        let (build, bundle) = inspection_identity(&inspection)?;
+        if build != record.build || bundle != record.bundle {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "The original app changed. Open the new build as a separate instance.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Stop just this generation, retaining the app home. Record a new intent before
+    /// dispatch. Recovery can resolve either side of the transition by the single owner.
+    pub(super) async fn relaunch(
+        &self,
+        path: &Path,
+        options: trail_instance::LaunchOptions,
+        language: Option<&str>,
+        hello: &Value,
+    ) -> TrailResult<Lease> {
+        let record = self.journal.record();
+        if self.stop().await?["storage"] != "retained" {
+            return Err(cleanup_required());
+        }
+        let ticket = self.engine.reserve(&record.owner).await?;
+        self.journal.update(|current| {
+            current.target = None;
+            current.launch = ticket.clone();
+            current.renew = None;
+            current.action = None;
+            current.driver = None;
+        })?;
+        let mut args = launch_arguments(path, &record, options);
+        args.as_object_mut().ok_or_else(cleanup_required)?.remove("name");
+        for flag in ["synthetic_biometrics", "synthetic_motion", "simulated_clock"] {
+            if hello[flag] == true {
+                args[flag] = true.into();
+            }
+        }
+        if let Some(selection) = language {
+            args["language"] = selection.into();
+        }
+        let response = self.engine.manage(&record.owner, Some(&self.target), "relaunch", &ticket, args).await;
+        let target = match response.and_then(|reply| Target::read(&reply)) {
+            Ok(target) => target,
+            Err(error) => {
+                LOG.debug("Resolving an interrupted app relaunch", &[("error.code", LogValue::public(error.code))]);
+                let operation = self.engine.manage(&record.owner, None, "operation", &ticket, json!({})).await?;
+                operation_target(&operation)?.ok_or(error)?
+            }
+        };
+        if target.instance != self.target.instance || target.generation == self.target.generation {
+            return Err(invalid_reply("relaunch_identity"));
+        }
+        self.journal.update(|current| current.target = Some(target.clone()))?;
+        Ok(Lease { target, ..self.clone() })
+    }
+
+    async fn stop(&self) -> TrailResult<Value> {
         let record = self.journal.record();
         let status = self.engine.manage(&record.owner, Some(&self.target), "status", "", json!({})).await?;
         record.check_status(&self.target, &status)?;
@@ -327,7 +442,12 @@ impl Lease {
                 &[("error.code", LogValue::public(error.code))],
             );
         }
-        let status = self.closed(&record.owner).await?;
+        self.closed(&record.owner).await
+    }
+
+    pub async fn close(&self) -> TrailResult<()> {
+        let record = self.journal.record();
+        let status = self.stop().await?;
         if status["storage"] == "retained" {
             // A reservation from an interrupted attempt can be canceled, never blindly replayed.
             if let Some((grant, ticket)) = record.dispose {
@@ -426,6 +546,40 @@ mod instance_tests {
         assert_eq!(receipt(&status, &target).unwrap_err().code, TrailErrorCode::ActionOutcomeUnknown);
         assert!(operation_target(&json!({"state":"canceled","instance":null,"generation":null})).unwrap().is_none());
         assert!(operation_target(&json!({"state":"complete"})).is_err());
+    }
+
+    #[test]
+    fn offline_launch_policy_requires_the_selected_port_and_only_that_port() {
+        let options = trail_instance::LaunchOptions { loopback_port: std::num::NonZeroU16::new(4010) };
+        let record = Record {
+            owner: String::new(),
+            launch: String::new(),
+            name: "test".into(),
+            build: "hash".into(),
+            bundle: "com.example.app".into(),
+            target: None,
+            renew: None,
+            driver: None,
+            action: None,
+            dispose: None,
+        };
+        let path = Path::new("/Example.app");
+        let ordinary = launch_arguments(path, &record, Default::default());
+        assert!(ordinary.get("loopback_port").is_none());
+        check_launch_policy(&ordinary, Default::default()).unwrap();
+        assert!(check_launch_policy(&ordinary, options).is_err());
+        let selected = launch_arguments(path, &record, options);
+        assert_eq!(selected["offline"], true);
+        assert_eq!(selected["loopback_port"], 4010);
+        check_launch_policy(&selected, options).unwrap();
+        assert!(check_launch_policy(&selected, Default::default()).is_err());
+        for invalid in [
+            json!({"offline":false,"loopback_port":4010}),
+            json!({"offline":true,"loopback_port":4011}),
+            json!({"offline":true,"loopback_port":"4010"}),
+        ] {
+            assert!(check_launch_policy(&invalid, options).is_err());
+        }
     }
 
     #[test]

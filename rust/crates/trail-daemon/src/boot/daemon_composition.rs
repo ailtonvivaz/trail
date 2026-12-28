@@ -225,6 +225,7 @@ impl DaemonComposition {
         ];
         let instances = trail_instance::Instances::new(engines, clock.clone());
         instances.recover().await;
+        platforms.tool_providers.extend(instances.tool_providers());
         runtime.instances = Some(instances);
         runtime.tool_providers = platforms.tool_providers;
         runtime.clock = clock.clone();

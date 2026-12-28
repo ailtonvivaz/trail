@@ -47,7 +47,13 @@ impl InstanceEngine for Adapter {
         self.0.recoveries.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
-    async fn open(&self, _: &Path, id: &DeviceId, cancel: CancellationToken) -> TrailResult<OpenedInstance> {
+    async fn open(
+        &self,
+        _: &Path,
+        id: &DeviceId,
+        _: LaunchOptions,
+        cancel: CancellationToken,
+    ) -> TrailResult<OpenedInstance> {
         let pause = self.0.pause_open.swap(false, Ordering::SeqCst);
         self.0.opened.notify_one();
         if pause {
@@ -117,6 +123,24 @@ fn host() -> (Arc<Engine>, Arc<Instances>) {
 
 fn build() -> PathBuf {
     std::env::temp_dir().join("Example.app")
+}
+
+#[tokio::test]
+async fn loopback_access_is_an_explicit_per_launch_ios_option() {
+    let (engine, registry) = host();
+    for value in [-1, 0, 65536, i64::MAX] {
+        let error = registry.open_with_port(build(), Some(value)).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+    }
+    let error = registry.open_with_port(build().with_extension("apk"), Some(4333)).await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert!(engine.live.lock().unwrap().is_empty());
+    let selected = registry.open_with_port(build(), Some(65535)).await.unwrap();
+    let another = registry.open(build()).await.unwrap();
+    assert_eq!(selected.loopback_port.unwrap().get(), 65535);
+    assert_eq!(another.loopback_port, None);
+    assert!(registry.list().contains(&selected));
+    registry.shutdown().await.unwrap();
 }
 
 #[tokio::test]
@@ -449,4 +473,29 @@ async fn recovery_checks_each_owner_including_legacy_records_and_skips_engine_st
     assert!(result.is_err());
     assert_eq!(seen, [first, other, legacy].into_iter().collect());
     fs::remove_dir_all(&root).unwrap();
+}
+
+#[tokio::test]
+async fn app_context_follows_only_the_activity_of_this_instance() {
+    use trail_application::ApplicationContextConnection;
+    use trail_runtime::ApplicationSurface;
+    let activity = Arc::new(SimulationEvents::default());
+    let connection = connection::Connection::new(
+        "com.example.app".into(),
+        Arc::new(Control { engine: Arc::default(), ended: CancellationToken::new() }),
+        activity.clone(),
+        1,
+        Arc::new(FakeRuntimeClock::new(1)),
+    );
+    let mut stream = connection.observe_application_context().await.unwrap();
+    assert_eq!(connection.fixed_application_id(), Some("com.example.app"));
+    let first = connection.reconcile_application_context().await.unwrap();
+    assert_eq!(first.surface, ApplicationSurface::Application("com.example.app".into()));
+    activity.activity(true);
+    let home = stream.next().await.unwrap().unwrap();
+    assert_eq!(home.surface, ApplicationSurface::Home);
+    activity.activity(false);
+    let back = stream.next().await.unwrap().unwrap();
+    assert_eq!(back.surface, first.surface);
+    assert!(first.sequence < home.sequence && home.sequence < back.sequence);
 }

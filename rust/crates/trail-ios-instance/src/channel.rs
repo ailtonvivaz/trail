@@ -309,7 +309,10 @@ fn engine_error(code: &str) -> TrailError {
         "unsupported" | "unknown_command" => return unavailable("instance_command"),
         "deadline" | "outcome_unknown" => return trail_instance::uncertain(),
         "cleanup_blocked" | "unsafe_storage" => return trail_instance::cleanup_required(),
-        "invalid_request" | "incompatible_version" => return invalid_reply("engine_protocol"),
+        "invalid_request" => (Code::InvalidArgument, "instance_request", "The engine did not accept these options."),
+        "conflict" => (Code::TargetNotActionable, "instance_conflict", "The app is busy. Check its current state."),
+        "oversize" => (Code::InvalidArgument, "instance_limit", "The request exceeds the engine's limit."),
+        "incompatible_version" => return invalid_reply("engine_protocol"),
         "no_surface" => (Code::DeviceNotReady, "instance_surface", "The app has no visible surface yet."),
         _ => (
             Code::RunnerUnavailable,

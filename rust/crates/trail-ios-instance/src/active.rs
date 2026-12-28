@@ -1,0 +1,150 @@
+//! The app home outlives an individual process. Swap its driver and video source
+//! under the same exclusive lock. A late operation still holds the retired generation.
+use crate::{Bridge, Inner, LOG, Lease, gestures, lifecycle, negotiate, simulation, video};
+use serde_json::Value;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use tokio::sync::{Mutex, RwLock};
+use tokio_util::sync::CancellationToken;
+use trail_base::TrailResult;
+use trail_instance::{LaunchOptions, cleanup_required, disconnected, invalid_reply, uncertain};
+use trail_logging::LogValue;
+
+pub(super) struct Active {
+    pub current: RwLock<Arc<Inner>>,
+    pub capabilities: Value,
+    pub ended: CancellationToken,
+    pub display: crate::status::Display,
+    pub location: Mutex<simulation::DeviceLocation>,
+    path: PathBuf,
+    options: LaunchOptions,
+}
+
+fn generation(
+    lease: Lease,
+    driver: String,
+    bridge: Bridge,
+    hello: Value,
+    instance: &CancellationToken,
+    display: crate::status::Display,
+) -> Arc<Inner> {
+    let ended = instance.child_token();
+    let watcher = tokio::spawn(lease.clone().watch(ended.clone(), instance.clone()));
+    Arc::new(Inner {
+        app: lease.journal.record().bundle,
+        lease,
+        driver,
+        hello,
+        ended,
+        display,
+        bridge: Mutex::new(Some(bridge)),
+        action: Mutex::new(()),
+        pointer: Mutex::new(None),
+        watcher: Mutex::new(Some(watcher)),
+    })
+}
+
+impl Active {
+    pub fn start(
+        lease: Lease,
+        driver: String,
+        bridge: Bridge,
+        capabilities: Value,
+        path: &Path,
+        options: LaunchOptions,
+    ) -> Arc<Self> {
+        let ended = CancellationToken::new();
+        let display = crate::status::Display::new(&capabilities);
+        let current = generation(lease, driver, bridge, capabilities.clone(), &ended, display.clone());
+        let run = Arc::new(Self {
+            current: RwLock::new(current),
+            location: Mutex::default(),
+            capabilities,
+            ended,
+            path: path.to_owned(),
+            options,
+            display,
+        });
+        run.display.follow(&run);
+        run
+    }
+
+    pub fn supports(&self, command: &str) -> bool {
+        self.capabilities["commands"].as_array().is_some_and(|commands| commands.iter().any(|name| name == command))
+    }
+
+    pub async fn reopen(self: &Arc<Self>, language: Option<String>) -> TrailResult<()> {
+        // Cancellation of an HTTP request must not abandon a stopped app halfway
+        // through the handover, nor cause a second dispatch on reconnection.
+        let run = self.clone();
+        tokio::spawn(async move {
+            let mut current = run.current.write().await;
+            if run.ended.is_cancelled() {
+                return Err(disconnected());
+            }
+            current.lease.validate_build(&run.path).await?;
+            let environment = simulation::Environment::capture(&current, *run.location.lock().await).await?;
+            match run.replacement(&current, language.as_deref()).await {
+                Ok(next) => {
+                    *current = next;
+                    // A failed restoration must leave a live, owned app, so the
+                    // caller can inspect it without replaying the relaunch.
+                    let restored = environment.restore(&current).await;
+                    run.display.request();
+                    restored
+                }
+                Err(error) => {
+                    run.ended.cancel();
+                    Err(error)
+                }
+            }
+        })
+        .await
+        .map_err(|_| uncertain())?
+    }
+
+    async fn replacement(&self, old: &Inner, language: Option<&str>) -> TrailResult<Arc<Inner>> {
+        old.drain().await?;
+        let lease = old.lease.relaunch(&self.path, self.options, language, &old.hello).await?;
+        lease.wait_ready(self.options, &self.ended).await?;
+        let driver = lease.driver().await?;
+        let (bridge, hello) = negotiate(&lease, &driver).await?;
+        lifecycle::check_launch_policy(&hello, self.options)?;
+        if language.is_some_and(|value| hello["language"] != value)
+            || gestures::features(&old.hello) != gestures::features(&hello)
+            || simulation::features(&old.hello) != simulation::features(&hello)
+            || video::scale(&old.hello) != video::scale(&hello)
+        {
+            return Err(invalid_reply("relaunch_capabilities"));
+        }
+        Ok(generation(lease, driver, bridge, hello, &self.ended, self.display.clone()))
+    }
+
+    pub async fn discard(&self) -> TrailResult<()> {
+        self.ended.cancel();
+        let current = self.current.write().await;
+        current.drain().await?;
+        let lease = &current.lease;
+        // An interrupted transition can leave the journal ahead of the live handle.
+        lifecycle::recover(&lease.engine, lease.journal.clone(), lease.clock.clone()).await
+    }
+}
+
+impl Inner {
+    async fn drain(&self) -> TrailResult<()> {
+        self.ended.cancel();
+        let _action = self.action.lock().await;
+        drop(self.pointer.lock().await.take());
+        if let Some(task) = self.watcher.lock().await.take() {
+            task.await.map_err(|_| cleanup_required())?;
+        }
+        if let Some(bridge) = self.bridge.lock().await.take()
+            && let Err(error) = bridge.finish().await
+        {
+            LOG.debug("App control stream closed before release", &[("error.code", LogValue::public(error.code))]);
+        }
+        Ok(())
+    }
+}

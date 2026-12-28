@@ -55,7 +55,11 @@ pub(crate) fn display(reply: &str) -> TrailResult<(u64, Display)> {
         ScreenRect::new(0., 0., f64::from(width) / density, f64::from(height) / density)?,
         Some(ScreenPixelSize::new(i64::from(width), i64::from(height))?),
         density,
-        None,
+        Some(if height >= width {
+            trail_runtime::DevicePhysicalOrientation::Portrait
+        } else {
+            trail_runtime::DevicePhysicalOrientation::LandscapeRight
+        }),
         None,
         None,
     )?;
@@ -89,6 +93,7 @@ struct Tree {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Node {
+    id: Option<String>,
     bounds: [i32; 4],
     role: String,
     test_tag: Option<String>,
@@ -121,6 +126,17 @@ fn role(node: &Node) -> PerceptionRole {
 }
 
 pub(crate) fn tree(app: &str, display: Display, revision: u64, reply: &str) -> TrailResult<Surface> {
+    projected(app, display, revision, reply, &[]).map(|(surface, _)| surface)
+}
+
+fn projected(
+    app: &str,
+    display: Display,
+    revision: u64,
+    reply: &str,
+    path: &[String],
+) -> TrailResult<(Surface, Option<usize>)> {
+    let mut selected: Option<(usize, usize)> = None;
     let parsed: Tree = serde_json::from_str(reply).map_err(|_| invalid_reply("android_tree"))?;
     let truncated = parsed.count > 4096;
     if parsed.nodes.len() != parsed.count.min(4096) {
@@ -165,23 +181,59 @@ pub(crate) fn tree(app: &str, display: Display, revision: u64, reply: &str) -> T
             || node.clickable
             || node.field
         {
+            if let Some(id) = node.id
+                && let Some(depth) = path.iter().rposition(|key| key == &id)
+                && selected.is_none_or(|(old, _)| depth > old)
+            {
+                selected = Some((depth, nodes.len()));
+            }
             nodes.push(item);
         }
     }
     let mut observation = PlatformPerceptionObservation::new(app, display.geometry, nodes);
     observation.truncated = truncated;
     observation.truncation_reason = truncated.then(|| "partial_tree".to_owned());
-    Ok(Surface { observation, revision })
+    Ok((Surface { observation, revision }, selected.map(|(_, index)| index)))
 }
 
 /// A layout change during a read is transient. Let the Session wait for a fresh
 /// observation within its existing deadline, without retrying an input.
 pub(crate) async fn observe(app: &str, channel: &mut Channel) -> TrailResult<Surface> {
+    inspect(app, channel, None).await.map(|(surface, _)| surface)
+}
+
+pub(crate) async fn inspect(
+    app: &str,
+    channel: &mut Channel,
+    point: Option<NormalizedPoint>,
+) -> TrailResult<(Surface, Option<usize>)> {
     for _ in 0..3 {
         let (before, display) = channel.screen().await?;
         let reply = channel.command("ui find visible=true limit=4096").await?;
+        // Never project private View text. Match the receiving path back to public
+        // accessibility IDs and reject a layout change between the two reads.
+        let path = if let Some(point) = point {
+            #[derive(Deserialize)]
+            struct Hit {
+                id: Option<String>,
+                #[serde(default)]
+                path: Vec<String>,
+            }
+            let (x, y) = display.pixels(point);
+            let result = channel.command(&format!("ui at {x} {y}")).await?;
+            let hit: Hit = serde_json::from_str(&result).map_err(|_| invalid_reply("android_hit_test"))?;
+            if hit.path.len() > 512 || hit.id.as_ref() != hit.path.last() {
+                return Err(invalid_reply("android_hit_path"));
+            }
+            hit.path
+        } else {
+            Vec::new()
+        };
         if before == revision(channel).await? {
-            return tree(app, display, before, &reply);
+            if point.is_none() {
+                return tree(app, display, before, &reply).map(|surface| (surface, None));
+            }
+            return projected(app, display, before, &reply, &path);
         }
     }
     Err(stale_observation())

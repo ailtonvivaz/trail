@@ -1,7 +1,9 @@
 //! A local, offline Android app Session backed by a separately installed runtime.
 mod channel;
+mod gestures;
 mod input;
 mod lifecycle;
+mod simulation;
 mod storage;
 mod surface;
 mod video;
@@ -49,13 +51,22 @@ impl InstanceEngine for AndroidInstanceEngine {
         trail_instance::recover_owners(&self.directory, |file| lifecycle::recover(file, self.clock.clone())).await
     }
 
-    async fn open(&self, build: &Path, id: &DeviceId, cancel: CancellationToken) -> TrailResult<OpenedInstance> {
+    async fn open(
+        &self,
+        build: &Path,
+        id: &DeviceId,
+        options: trail_instance::LaunchOptions,
+        cancel: CancellationToken,
+    ) -> TrailResult<OpenedInstance> {
+        if options.loopback_port.is_some() {
+            return Err(trail_instance::unavailable("instance_loopback_port"));
+        }
         let engine = self.package.clone();
         let file = trail_instance::owner_file(&self.directory, id)?;
         let recovery = file.clone();
         let name = id.native_identifier().to_owned();
         let apk = build.to_owned();
-        let (journal, app, application) = tokio::task::spawn_blocking(move || {
+        let (journal, app, application, declarations) = tokio::task::spawn_blocking(move || {
             engine.verify()?;
             Journal::prepare(file, name, &apk)
         })
@@ -90,6 +101,9 @@ impl InstanceEngine for AndroidInstanceEngine {
                 version: VERSION.into(),
                 control: Arc::new(Control {
                     application,
+                    declarations,
+                    initial_zone: Default::default(),
+                    clock: self.clock.clone(),
                     running,
                     app,
                     port,
@@ -107,7 +121,10 @@ impl InstanceEngine for AndroidInstanceEngine {
 }
 
 struct Control {
+    clock: SharedClock,
     application: trail_instance::InstanceApplication,
+    declarations: Vec<String>,
+    initial_zone: std::sync::OnceLock<String>,
     running: Running,
     app: String,
     port: u16,
@@ -143,6 +160,73 @@ impl InstanceControl for Control {
 
     fn ended(&self) -> CancellationToken {
         self.running.ended.clone()
+    }
+
+    fn simulation(&self) -> Option<&dyn trail_instance::Simulation> {
+        Some(self)
+    }
+
+    fn features(&self) -> Vec<trail_instance::Feature> {
+        let mut features = gestures::features();
+        features.extend(simulation::features(&self.declarations));
+        features
+    }
+
+    async fn gesture(self: Arc<Self>, surface: &Surface, gesture: trail_instance::Gesture) -> TrailResult<()> {
+        self.perform_gesture(surface, gesture).await
+    }
+
+    fn validate_text(&self, text: &str, replace: bool) -> TrailResult<()> {
+        if replace && text.is_empty() {
+            return Ok(());
+        }
+        input::type_command(text).map(drop)
+    }
+
+    async fn replace_focused(&self, text: &str) -> TrailResult<()> {
+        let command = if text.is_empty() { "key DEL".to_owned() } else { input::type_command(text)? };
+        self.exchange(async |channel| {
+            self.display(channel).await?;
+            channel.input("key A 1 ctrl").await?;
+            channel.input(&command).await
+        })
+        .await
+    }
+
+    async fn rotate(&self, axis: trail_instance::Axis) -> TrailResult<()> {
+        self.turn(axis).await
+    }
+
+    async fn open_url(&self, url: &str) -> TrailResult<()> {
+        self.exchange(async |channel| {
+            let result = channel.command(&format!("open {url}")).await?;
+            if result.strip_prefix("opening in ").is_none_or(str::is_empty) {
+                return Err(trail_instance::uncertain());
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    // Restart the activity stack. The runtime keeps the application object
+    // and persistent data, including permission grants, in this process.
+    async fn relaunch(&self) -> TrailResult<()> {
+        self.exchange(async |channel| {
+            let reply = channel.command("restart").await?;
+            if reply.strip_prefix("ok, ").is_none_or(str::is_empty) {
+                return Err(trail_instance::uncertain());
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    async fn activate(&self) -> TrailResult<()> {
+        self.exchange(async |channel| match channel.command("resume").await?.as_str() {
+            "ok" | "not hidden" => Ok(()),
+            _ => Err(trail_instance::uncertain()),
+        })
+        .await
     }
 
     fn supports_pointer(&self) -> bool {
@@ -181,6 +265,10 @@ impl InstanceControl for Control {
 
     async fn tree(&self) -> TrailResult<Surface> {
         self.exchange(async |channel| surface::observe(&self.app, channel).await).await
+    }
+
+    async fn inspect(&self, point: Option<NormalizedPoint>) -> TrailResult<(Surface, Option<usize>)> {
+        self.exchange(async |channel| surface::inspect(&self.app, channel, point).await).await
     }
 
     async fn screenshot(&self) -> TrailResult<VerifiedCapture> {

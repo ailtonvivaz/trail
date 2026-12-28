@@ -122,7 +122,7 @@ impl ApplicationUninstallCommand {
 arguments! {
     pub struct ApplicationLaunchCommand {
         application_id: Option<String> = Arg::argument().help(help::APPLICATION_IDENTIFIER_OMIT_TO),
-        relaunch: bool = Arg::flag().help("Terminate the app before launching it."),
+        relaunch: bool = Arg::flag().help("Restart the app. In an Android app instance, recreate the activities in the same process."),
         arguments: Vec<String> = Arg::option().long("arg").parsing(Parsing::Unconditional).help("Argument passed to the app. Repeat as needed."),
         options: ApplicationDeviceOptions,
     }

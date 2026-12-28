@@ -238,7 +238,11 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
-    async fn open_instance(&self, _build: &str) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+    async fn open_instance(
+        &self,
+        _build: &str,
+        _loopback_port: Option<i64>,
+    ) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
         Err(unavailable())
     }
 
@@ -1615,8 +1619,12 @@ impl TrailMcpClient for TrailClient {
         TrailClient::instance(self, device_id).await
     }
 
-    async fn open_instance(&self, build: &str) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
-        TrailClient::open_instance(self, build).await
+    async fn open_instance(
+        &self,
+        build: &str,
+        loopback_port: Option<i64>,
+    ) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        TrailClient::open_instance(self, build, loopback_port).await
     }
 
     async fn discard_instance(&self, device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceList> {

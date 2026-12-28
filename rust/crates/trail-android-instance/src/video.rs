@@ -24,7 +24,9 @@ pub(super) async fn open(channel: Channel, geometry: ScreenGeometry) -> TrailRes
 #[async_trait]
 impl Video for Feed {
     async fn frame(&mut self) -> TrailResult<Frame> {
-        packet(&mut self.stream, self.geometry).await
+        let frame = packet(&mut self.stream, self.geometry).await?;
+        self.geometry = frame.geometry;
+        Ok(frame)
     }
 }
 
@@ -44,11 +46,34 @@ pub(super) async fn packet(reader: &mut (impl AsyncRead + Unpin), geometry: Scre
         let _presented = reader.read_u64().await.map_err(|_| disconnected())?;
         let _encoded = reader.read_u32().await.map_err(|_| disconnected())?;
         let key = reader.read_u8().await.map_err(|_| disconnected())?;
-        // No viewport was requested. A resampled or resized frame needs a fresh negotiation.
+        // Rotation can replace the codec configuration before the control receipt arrives.
+        // Only a key frame may swap the two admitted display dimensions.
         let size = ScreenPixelSize::new(i64::from(width), i64::from(height))?;
-        if geometry.pixel_size != Some(size) || key > 1 {
-            return Err(invalid_reply("android_stream_geometry"));
+        if key > 1 {
+            return Err(invalid_reply("android_stream_keyframe"));
         }
+        let geometry = if geometry.pixel_size == Some(size) {
+            geometry
+        } else if key == 1
+            && geometry.pixel_size.is_some_and(|old| old.width == size.height && old.height == size.width)
+        {
+            let rect = geometry.viewport_in_screen_points;
+            let orientation = if height >= width {
+                trail_runtime::DevicePhysicalOrientation::Portrait
+            } else {
+                trail_runtime::DevicePhysicalOrientation::LandscapeRight
+            };
+            ScreenGeometry::new(
+                trail_runtime::ScreenRect::new(0., 0., rect.height, rect.width)?,
+                Some(size),
+                geometry.scale,
+                Some(orientation),
+                None,
+                None,
+            )?
+        } else {
+            return Err(invalid_reply("android_stream_geometry"));
+        };
         let mut annex_b = vec![0; length - HEADER];
         reader.read_exact(&mut annex_b).await.map_err(|_| disconnected())?;
         Ok(Frame { geometry, keyframe: key == 1, annex_b })

@@ -17,6 +17,21 @@ fn item() -> Value {
             ("version", schema::string()),
             ("state", schema::enumeration(&["ready", "discarding", "cleanupRequired"])),
             ("operations", schema::array(schema::string())),
+            (
+                "statusBar",
+                schema::object(
+                    &[
+                        ("time", schema::string()),
+                        ("style", schema::enumeration(&["automatic", "light", "dark"])),
+                        ("tablet", schema::boolean()),
+                        ("height", schema::integer_range(Some(18), Some(96))),
+                        ("screenWidth", schema::integer_range(Some(200), Some(8192))),
+                        ("screenHeight", schema::integer_range(Some(200), Some(8192))),
+                    ],
+                    &["time", "style", "tablet", "height", "screenWidth", "screenHeight"],
+                ),
+            ),
+            ("loopbackPort", schema::integer_range(Some(1), Some(65535))),
         ],
         &["deviceId", "platform", "applicationId", "engine", "version", "state", "operations"],
     )
@@ -42,10 +57,18 @@ fn selector() -> Value {
 
 pub(crate) fn open_instance() -> Tool {
     let title = "Open an app instance";
+    let mut port = schema::integer_range(Some(1), Some(65535));
+    port["description"] = "Allow this localhost port only for the offline iOS app.".into();
     Tool {
-        name:"open_instance".into(), title:title.into(),
+        name: "open_instance".into(), title: title.into(),
         description:"Runs one trusted local build with appsim or apksim. Use the returned deviceId for supported operations. Check list_instances before retrying an interrupted call.".into(),
-        input_schema:schema::root_object(&[("build",schema::described_string("Absolute path to an iOS Simulator .app or Android .apk."))],&["build"]),
+        input_schema: schema::root_object(
+            &[
+                ("build", schema::described_string("Absolute path to an iOS Simulator .app or Android .apk.")),
+                ("loopbackPort", port),
+            ],
+            &["build"]
+        ),
         annotations:support::mutating_annotations(title,false,false),
         output_schema:Some(single()), meta:None,
     }
@@ -97,6 +120,8 @@ pub(super) fn bind(handlers: &mut Handlers) {
 #[derive(Deserialize)]
 struct Build {
     build: String,
+    #[serde(rename = "loopbackPort")]
+    loopback_port: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -106,8 +131,8 @@ struct Target {
 }
 
 async fn open(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
-    let Build { build } = decode(arguments, &["build"])?;
-    let result = context.client.open_instance(&build).await?;
+    let Build { build, loopback_port } = decode(arguments, &["build", "loopbackPort"])?;
+    let result = context.client.open_instance(&build, loopback_port).await?;
     answer(&result.instance.summary(), &result)
 }
 

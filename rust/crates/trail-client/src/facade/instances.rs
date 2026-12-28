@@ -19,14 +19,23 @@ impl TrailClient {
     }
 
     /// Opening a build executes local code. Never replay this operation on a refreshed endpoint.
-    pub async fn open_instance(&self, build: &str) -> TrailClientResult<TrailInstanceResult> {
+    pub async fn open_instance(
+        &self,
+        build: &str,
+        loopback_port: Option<i64>,
+    ) -> TrailClientResult<TrailInstanceResult> {
         let state = self.ensure_daemon_state().await?;
         let current = api::ProtocolVersion::CURRENT;
         if state.registry.protocol_version != current || state.endpoint.protocol_version != current {
             return Err(protocol_mismatch("Update the daemon before opening an app instance."));
         }
         let wire = self.wire(state.endpoint.naming(self.client_name()));
-        mapped(wire.open_instance(&api::OpenInstanceRequest { build: build.into() }).await?)
+        let response: TrailInstanceResult =
+            mapped(wire.open_instance(&api::OpenInstanceRequest { build: build.into(), loopback_port }).await?)?;
+        if response.instance.loopback_port.map(i64::from) != loopback_port {
+            return Err(protocol_mismatch("The app instance did not report the requested localhost port."));
+        }
+        Ok(response)
     }
 
     pub async fn discard_instance(&self, device_id: &str) -> TrailClientResult<TrailInstanceList> {

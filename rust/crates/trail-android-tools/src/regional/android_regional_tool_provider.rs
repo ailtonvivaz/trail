@@ -117,7 +117,7 @@ impl<P: AndroidToolsPlatform> RegionalToolProvider for AndroidToolsBacking<P> {
                 ("clock", LogValue::public(changes.clock.is_some())),
             ],
         );
-        Ok(RegionalProviderOutcome { restarted_home_screen: false })
+        Ok(RegionalProviderOutcome::IMMEDIATE)
     }
 }
 

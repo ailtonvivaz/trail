@@ -80,8 +80,16 @@ pub(super) async fn open(inner: Arc<Inner>) -> TrailResult<Box<dyn Video>> {
 
 #[async_trait]
 impl Video for Feed {
+    fn retired(&self) -> bool {
+        self.inner.ended.is_cancelled()
+    }
+
     async fn frame(&mut self) -> TrailResult<Frame> {
-        let (keyframe, annex_b) = packet(&mut self.bridge.output).await?;
+        let (keyframe, annex_b) = tokio::select! {
+            biased;
+            _ = self.inner.ended.cancelled() => return Err(disconnected()),
+            result = packet(&mut self.bridge.output) => result?,
+        };
         if keyframe {
             let geometry = self.inner.exchange("geometry", "", json!({})).await?;
             let (current, _) = surface::geometry(&geometry.value, None)?;

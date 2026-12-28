@@ -23,6 +23,10 @@ pub struct Frame {
 pub trait Video: Send {
     /// Wait without a deadline on a still screen. Bound the packet once the first byte arrives.
     async fn frame(&mut self) -> TrailResult<Frame>;
+    /// A supervised relaunch retires the old encoder while the app target stays live.
+    fn retired(&self) -> bool {
+        false
+    }
 }
 
 pub(super) async fn produce(
@@ -43,7 +47,17 @@ pub(super) async fn produce(
                 encoder.fresh = true;
                 continue;
             }
-            frame = source.frame() => frame?,
+            frame = source.frame() => match frame {
+                Err(error) if source.retired() && !control.ended().is_cancelled() => {
+                    super::registry::LOG.debug("Reattaching the viewer after an app relaunch",
+                        &[("error.code", trail_logging::LogValue::public(error.code))]);
+                    drop(source);
+                    source = control.video().await?;
+                    encoder.fresh = true;
+                    continue;
+                }
+                result => result?,
+            },
         };
         let viewport = frame.geometry;
         let changed = encoder.current.as_ref().map(|value| value.0) != Some(viewport);

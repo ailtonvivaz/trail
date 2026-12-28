@@ -158,6 +158,13 @@ async fn video_packet_is_big_endian_bounded_and_bound_to_the_display() {
     let frame = video::packet(&mut packet.as_slice(), geometry).await.unwrap();
     assert!(frame.keyframe);
     assert_eq!(frame.annex_b, [0, 0, 0, 1, 0x65]);
+    let mut turned = packet.clone();
+    turned[4..8].copy_from_slice(&2340_u32.to_be_bytes());
+    turned[8..12].copy_from_slice(&1080_u32.to_be_bytes());
+    let changed = video::packet(&mut turned.as_slice(), geometry).await.unwrap();
+    assert_eq!(changed.geometry.viewport_in_screen_points.width, geometry.viewport_in_screen_points.height);
+    turned[24] = 0;
+    assert!(video::packet(&mut turned.as_slice(), geometry).await.is_err());
     packet[7] ^= 1;
     assert!(video::packet(&mut packet.as_slice(), geometry).await.is_err());
     assert!(video::packet(&mut [255_u8; 4].as_slice(), geometry).await.is_err());

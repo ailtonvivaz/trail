@@ -31,7 +31,8 @@ async fn list(call: Call) -> OperationResult {
 async fn open(call: Call) -> OperationResult {
     local(&call)?;
     let request: api::OpenInstanceRequest = call.body()?;
-    let instance = call.application().runtime().instances().open(request.build.into()).await?;
+    let instance =
+        call.application().runtime().instances().open_with_port(request.build.into(), request.loopback_port).await?;
     OperationReply::json(&api::AppInstanceResponse {
         instance: trail_wire::app_instance(instance),
         metadata: trail_wire::metadata(call.correlation_id(), call.version()),

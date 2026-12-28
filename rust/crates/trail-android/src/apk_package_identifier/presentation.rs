@@ -22,6 +22,48 @@ use trail_logging::{Area, LogValue, Logger};
 static LOG: Logger = Logger::new(Area::Android, "apk");
 
 impl AndroidAPKPackageIdentifier {
+    /// Read only Android runtime declarations from the same binary manifest as the
+    /// package identity. A custom app permission is never a platform command argument.
+    pub fn requested_permissions(manifest: &[u8]) -> ReadResult<Vec<String>> {
+        let mut strings = None;
+        let mut nodes = contents(manifest)?;
+        let mut names = std::collections::BTreeSet::new();
+        while let Some((kind, chunk)) = next(&mut nodes)? {
+            match kind {
+                1 => strings = Some(chunk),
+                0x0102 => {
+                    let element = resource_string(strings, u32_at(chunk, 20)?)?;
+                    if element == "application" {
+                        break;
+                    }
+                    if !matches!(
+                        element.as_str(),
+                        "uses-permission" | "uses-permission-sdk-23" | "uses-permission-sdk-m"
+                    ) {
+                        continue;
+                    }
+                    for attribute in attributes(chunk)? {
+                        if attribute[15] == STRING && resource_string(strings, u32_at(attribute, 4)?)? == "name" {
+                            let value = resource_string(strings, u32_at(attribute, 16)?)?;
+                            if let Some(short) = value.strip_prefix("android.permission.")
+                                && !short.is_empty()
+                                && short.len() <= 128
+                                && short.bytes().all(|c| c.is_ascii_uppercase() || c == b'_' || c.is_ascii_digit())
+                            {
+                                names.insert(value);
+                                if names.len() > 512 {
+                                    return Err(MalformedManifest);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(names.into_iter().collect())
+    }
+
     /// An unsupported launcher asset is not a reason to lose the app's label.
     pub fn presentation(archive: &[u8], manifest: &[u8]) -> ReadResult<(Option<String>, Option<Vec<u8>>)> {
         let app = application(manifest)?;

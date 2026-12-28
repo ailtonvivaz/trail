@@ -175,7 +175,11 @@ impl Journal {
         Ok(Some(Self { path, root, record }))
     }
 
-    pub fn prepare(path: PathBuf, name: String, build: &Path) -> TrailResult<(Self, String, InstanceApplication)> {
+    pub fn prepare(
+        path: PathBuf,
+        name: String,
+        build: &Path,
+    ) -> TrailResult<(Self, String, InstanceApplication, Vec<String>)> {
         let directory = path.parent().ok_or_else(cleanup_required)?;
         DaemonSecureFile::prepare_directory(directory).map_err(|_| cleanup_required())?;
         if Self::load(path.clone())?.is_some() {
@@ -185,6 +189,8 @@ impl Journal {
         let manifest = AndroidAPKPackageIdentifier::manifest_data(&apk).map_err(|_| invalid_build())?;
         let app = AndroidAPKPackageIdentifier::package_name(&manifest).map_err(|_| invalid_build())?;
         let application = presentation(&app, &apk, &manifest);
+        let declarations =
+            AndroidAPKPackageIdentifier::requested_permissions(&manifest).map_err(|_| invalid_build())?;
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|_| unavailable())?;
         let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
@@ -210,7 +216,7 @@ impl Journal {
             journal.clear()?;
             return Err(error);
         }
-        Ok((journal, app, application))
+        Ok((journal, app, application, declarations))
     }
 
     pub fn persist(&self) -> TrailResult<()> {

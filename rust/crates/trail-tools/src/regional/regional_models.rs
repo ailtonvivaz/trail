@@ -30,10 +30,21 @@ pub enum RegionalPlatform {
     /// custom clock.
     #[serde(rename = "iOSDevice")]
     IosDevice,
+    #[serde(rename = "iOSInstance")]
+    IosInstance,
+    #[serde(rename = "androidInstance")]
+    AndroidInstance,
 }
 
 impl RegionalPlatform {
-    pub const ALL: [Self; 4] = [Self::IosSimulator, Self::AndroidEmulator, Self::AndroidDevice, Self::IosDevice];
+    pub const ALL: [Self; 6] = [
+        Self::IosSimulator,
+        Self::AndroidEmulator,
+        Self::AndroidDevice,
+        Self::IosDevice,
+        Self::IosInstance,
+        Self::AndroidInstance,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -41,6 +52,8 @@ impl RegionalPlatform {
             Self::AndroidEmulator => "androidEmulator",
             Self::AndroidDevice => "androidDevice",
             Self::IosDevice => "iOSDevice",
+            Self::IosInstance => "iOSInstance",
+            Self::AndroidInstance => "androidInstance",
         }
     }
 
@@ -284,6 +297,34 @@ impl RegionalCapabilities {
     /// These capabilities with the lists the device itself offers.
     pub fn with(&self, supported: Option<RegionalSupport>) -> Self {
         Self { supported, ..self.clone() }
+    }
+
+    /// An app has no home screen to restart. The launch locale is one language
+    /// and region pair. Reopening the app changes it without replacing the target.
+    pub fn ios_instance() -> Self {
+        Self {
+            application_relaunch_fields: vec![RegionalField::Languages],
+            supported: Some(RegionalSupport {
+                languages: Some(vec!["en-US".into(), "pt-BR".into()]),
+                ..Default::default()
+            }),
+            ..Self::plain(
+                RegionalPlatform::IosInstance,
+                false,
+                &[RegionalTimeMode::Automatic, RegionalTimeMode::Application],
+            )
+        }
+    }
+
+    pub fn android_instance() -> Self {
+        Self {
+            application_relaunch_fields: vec![RegionalField::Languages],
+            ..Self::plain(
+                RegionalPlatform::AndroidInstance,
+                false,
+                &[RegionalTimeMode::Automatic, RegionalTimeMode::Manual],
+            )
+        }
     }
 
     /// iOS without the in-app time (until its hooks ship).

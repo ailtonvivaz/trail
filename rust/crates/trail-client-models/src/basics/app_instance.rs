@@ -11,6 +11,17 @@ crate::wire_enum! {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrailInstanceStatusBar {
+    pub time: String,
+    pub style: String,
+    pub tablet: bool,
+    pub height: i64,
+    pub screen_width: i64,
+    pub screen_height: i64,
+}
+
 /// The public handle never carries an engine credential, process ID or host file path.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +33,10 @@ pub struct TrailInstance {
     pub version: String,
     pub state: TrailInstanceState,
     pub operations: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loopback_port: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_bar: Option<TrailInstanceStatusBar>,
 }
 
 impl TrailInstance {
@@ -82,6 +97,23 @@ impl TryFrom<trail_api::AppInstance> for TrailInstance {
                 trail_api::AppInstanceState::CleanupRequired => TrailInstanceState::CleanupRequired,
             },
             operations: value.operations,
+            status_bar: value.status_bar.map(|bar| TrailInstanceStatusBar {
+                time: bar.time,
+                style: bar.style,
+                tablet: bar.tablet,
+                height: bar.height,
+                screen_width: bar.screen_width,
+                screen_height: bar.screen_height,
+            }),
+            loopback_port: value
+                .loopback_port
+                .map(|port| {
+                    if platform.as_str() != "ios" || !(1..=65535).contains(&port) {
+                        return Err(invalid_output("instance.loopbackPort"));
+                    }
+                    Ok(port as u16)
+                })
+                .transpose()?,
         })
     }
 }

@@ -163,6 +163,11 @@ impl RegionalValidation {
         }
     }
 
+    /// Region of a normalized BCP 47 language, including a language with a script.
+    pub fn language_region(language: &str) -> Option<String> {
+        Self::region_from_apple_locale(&Self::apple_locale(language, None))
+    }
+
     /// The region of an iOS `AppleLocale` ("pt_BR" → "BR", "en_US@rg=gbzzzz" → "US").
     pub fn region_from_apple_locale(apple_locale: &str) -> Option<String> {
         let without_keywords = apple_locale.split('@').find(|part| !part.is_empty()).unwrap_or(apple_locale);

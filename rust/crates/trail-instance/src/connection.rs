@@ -17,14 +17,12 @@ use trail_base::{
 use trail_device::ScreenGeometryChangeObserving;
 use trail_runtime::{
     ApplicationContextFields, ApplicationContextObservation, ApplicationSurface, DeviceSessionConnection,
-    ElementGrounding, GroundedElement, InputConnection, InputResolution, InputResolutionMethod, NormalizedPoint,
-    PerceptionOutputConnection, PerceptionRequest, PerformedTouch, PhysicalInputAction, PlatformActionResult,
-    PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest, PlatformPerceptionObservation,
-    PlatformScreenshot, ScreenGeometry, ScreenOutputConnection, SessionTeardownReport,
+    InputConnection, PerceptionOutputConnection, PerceptionRequest, PlatformPerceptionObservation, PlatformScreenshot,
+    ScreenGeometry, ScreenOutputConnection, SessionTeardownReport,
 };
 
 use super::{
-    InstanceControl, Surface, disconnected,
+    InstanceControl, disconnected,
     hub::{Consumer, Hub},
     unavailable,
 };
@@ -91,32 +89,52 @@ pub(crate) struct Connection {
     video: Hub,
     geometry: Arc<GeometryFeed>,
     app: String,
-    control: Arc<dyn InstanceControl>,
+    pub(super) control: Arc<dyn InstanceControl>,
+    pub(super) events: Arc<super::SimulationEvents>,
     generation: u64,
-    sequence: AtomicU64,
+    sequence: Arc<AtomicU64>,
     closed: CancellationToken,
     clock: SharedClock,
 }
 
 impl Connection {
-    pub(crate) fn new(app: String, control: Arc<dyn InstanceControl>, generation: u64, clock: SharedClock) -> Self {
+    pub(crate) fn new(
+        app: String,
+        control: Arc<dyn InstanceControl>,
+        events: Arc<super::SimulationEvents>,
+        generation: u64,
+        clock: SharedClock,
+    ) -> Self {
         Self {
             video: Hub::default(),
             geometry: Arc::default(),
             app,
             closed: control.ended().child_token(),
             control,
+            events,
             generation,
-            sequence: AtomicU64::new(1),
+            sequence: Arc::new(AtomicU64::new(1)),
             clock,
         }
     }
 
-    fn ready(&self) -> TrailResult<()> {
+    pub(super) async fn read_elements(
+        &self,
+        point: Option<trail_runtime::NormalizedPoint>,
+    ) -> TrailResult<(PlatformPerceptionObservation, Option<usize>)> {
+        self.ready()?;
+        let (surface, hit) = self.control.inspect(point).await?;
+        let observation = surface.observation;
+        self.require_app(&observation.application_id)?;
+        self.geometry.record(observation.geometry);
+        Ok((observation, hit))
+    }
+
+    pub(super) fn ready(&self) -> TrailResult<()> {
         if self.closed.is_cancelled() { Err(disconnected()) } else { Ok(()) }
     }
 
-    fn require_app(&self, app: &str) -> TrailResult<()> {
+    pub(super) fn require_app(&self, app: &str) -> TrailResult<()> {
         self.ready()?;
         if app != self.app {
             return Err(TrailError::new(
@@ -130,6 +148,10 @@ impl Connection {
 
 impl Capabilities for Connection {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
+        request.offer::<Self>(|| self.clone());
+        if self.control.supports(super::Feature::Rotate) {
+            request.offer::<dyn trail_device::DeviceOrientationConnection>(|| self.clone());
+        }
         if self.control.supports_video() {
             request
                 .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
@@ -162,14 +184,30 @@ impl DeviceSessionConnection for Connection {
 
 #[async_trait]
 impl ApplicationContextConnection for Connection {
+    fn fixed_application_id(&self) -> Option<&str> {
+        Some(&self.app)
+    }
+
     async fn observe_application_context(&self) -> TrailResult<ApplicationContextObservationStream> {
         self.ready()?;
         let (sender, stream) = event_stream(Buffering::Newest(1));
         let closed = self.closed.child_token();
         let subscription = closed.clone();
         sender.on_termination(move |_| subscription.cancel());
+        let events = self.events.clone();
+        let mut activity = events.application.changes(None);
+        let (app, generation) = (self.app.clone(), self.generation);
+        let (sequence, clock) = (self.sequence.clone(), self.clock.clone());
         tokio::spawn(async move {
-            closed.cancelled().await;
+            loop {
+                tokio::select! {
+                    _ = closed.cancelled() => break,
+                    changed = activity.next() => {
+                        if changed.is_none() { break; }
+                        sender.send(events.observation(&app, generation, &sequence, &clock));
+                    }
+                }
+            }
             sender.finish();
         });
         Ok(stream)
@@ -177,15 +215,32 @@ impl ApplicationContextConnection for Connection {
 
     async fn reconcile_application_context(&self) -> TrailResult<ApplicationContextObservation> {
         self.ready()?;
+        self.events.observation(&self.app, self.generation, &self.sequence, &self.clock)
+    }
+}
+
+impl super::SimulationEvents {
+    fn observation(
+        &self,
+        app: &str,
+        generation: u64,
+        sequence: &AtomicU64,
+        clock: &SharedClock,
+    ) -> TrailResult<ApplicationContextObservation> {
+        let surface = if self.background.load(Ordering::Acquire) {
+            ApplicationSurface::Home
+        } else {
+            ApplicationSurface::Application(app.to_owned())
+        };
         ApplicationContextObservation::new(ApplicationContextFields {
-            surface: ApplicationSurface::Application(self.app.clone()),
+            surface,
             visible_application_ids: None,
             evidence: None,
             run_state: None,
             home_application_id: None,
-            generation: self.generation,
-            sequence: self.sequence.fetch_add(1, Ordering::Relaxed),
-            observed_at_monotonic_nanoseconds: self.clock.now(),
+            generation,
+            sequence: sequence.fetch_add(1, Ordering::Relaxed),
+            observed_at_monotonic_nanoseconds: clock.now(),
         })
     }
 }
@@ -325,103 +380,17 @@ impl PlatformVisualObservationSubscription for VisualSamples {
     }
 }
 
-fn not_actionable() -> TrailError {
-    TrailError::new(
-        TrailErrorCode::TargetNotActionable,
-        "The app control changed or is not actionable. Read the screen again.",
-    )
-}
-
-/// Do not apply an old grounding to a moved or covered control. Use the geometry of the fresh
-/// observation and let the engine fence the final dispatch with its own revision.
-fn checked_point(surface: &Surface, element: &GroundedElement) -> TrailResult<NormalizedPoint> {
-    let observation = &surface.observation;
-    let signature = &element.signature;
-    let frame = signature.frame_in_screen_points;
-    let mut matches = observation.nodes.iter().filter(|node| {
-        node.role == signature.role
-            && node.frame_in_screen_points == frame
-            && node.platform_role == signature.platform_role
-            && node.accessibility_identifier == signature.accessibility_identifier
-            && node.label == signature.label
-            && node.value == signature.value
-    });
-    let current = matches.next().ok_or_else(not_actionable)?;
-    if matches.next().is_some() || observation.truncated || !element.enabled || !current.enabled || frame.is_empty() {
-        return Err(not_actionable());
-    }
-    let (x, y) = current
-        .activation_point_in_screen_points
-        .map(|p| (p.x, p.y))
-        .unwrap_or((frame.x + frame.width * 0.5, frame.y + frame.height * 0.5));
-    let viewport = observation.geometry.viewport_in_screen_points;
-    let point = NormalizedPoint::new((x - viewport.x) / viewport.width, (y - viewport.y) / viewport.height)
-        .map_err(|_| not_actionable())?;
-    if point.x >= 1.0 || point.y >= 1.0 {
-        return Err(not_actionable());
-    }
-    Ok(point)
-}
+mod input;
 
 #[async_trait]
-impl InputConnection for Connection {
-    fn element_grounding(&self) -> ElementGrounding {
-        ElementGrounding::Runtime
-    }
-
-    async fn perform_interactive_pointer(&self, event: trail_runtime::InteractivePointerEvent) -> TrailResult<()> {
-        self.ready()?;
-        if event.contacts.len() != 1 {
-            return Err(unavailable("instance_multiple_contacts"));
-        }
-        self.control.pointer(event).await
-    }
-
-    async fn perform_input(&self, request: PlatformInputActionRequest) -> TrailResult<PlatformActionResult> {
-        self.ready()?;
-        let start = self.clock.now();
-        if let PlatformInputAction::Physical(PhysicalInputAction::TypeFocused { text }) = &request.action {
-            self.control.type_focused(text).await?;
-            return Ok(PlatformActionResult {
-                resolution: None,
-                resolution_nanoseconds: 0,
-                dispatch_nanoseconds: self.clock.now().saturating_sub(start),
-                touches: vec![],
-            });
-        }
-        let mut resolution = match &request.action {
-            PlatformInputAction::Physical(PhysicalInputAction::Tap { .. }) => {
-                InputResolution::new(InputResolutionMethod::ExplicitPoint)
-            }
-            PlatformInputAction::Element(PlatformElementInputAction::Tap { application_id, target }) => {
-                self.require_app(application_id)?;
-                let mut resolution = InputResolution::new(InputResolutionMethod::LiveResolvedPoint);
-                resolution.target = Some(target.clone());
-                resolution
-            }
-            _ => return Err(unavailable("instance_input_unsupported")),
-        };
-        let surface = self.control.tree().await?;
-        self.require_app(&surface.observation.application_id)?;
-        self.geometry.record(surface.observation.geometry);
-        let point = match request.action {
-            PlatformInputAction::Physical(PhysicalInputAction::Tap { point }) => point,
-            _ => {
-                let element = request.grounding.as_deref().ok_or_else(not_actionable)?;
-                resolution.frame_in_screen_points = Some(element.signature.frame_in_screen_points);
-                checked_point(&surface, element)?
-            }
-        };
-        resolution.point = Some(point);
-        resolution.geometry = Some(surface.observation.geometry.clone());
-        let dispatch = self.clock.now();
-        self.control.tap(&surface, point).await?;
-        Ok(PlatformActionResult {
-            resolution: Some(resolution),
-            resolution_nanoseconds: dispatch.saturating_sub(start),
-            dispatch_nanoseconds: self.clock.now().saturating_sub(dispatch),
-            touches: vec![PerformedTouch::tap(point, 0)],
-        })
+impl trail_device::DeviceOrientationConnection for Connection {
+    async fn set_device_orientation(&self, orientation: trail_runtime::DevicePhysicalOrientation) -> TrailResult<()> {
+        self.require_feature(super::Feature::Rotate)?;
+        let axis = super::Axis::from_orientation(orientation).ok_or_else(|| unavailable("instance_rotation_axis"))?;
+        self.control.rotate(axis).await?;
+        self.video.refresh_configuration().await;
+        self.screen_geometry().await?;
+        Ok(())
     }
 }
 
@@ -446,11 +415,27 @@ impl ApplicationConnection for Connection {
     async fn uninstall_application(&self, _: &str) -> TrailResult<()> {
         Err(unavailable("instance_uninstall"))
     }
-    async fn launch_application(&self, _: &str, _: ApplicationLaunchOptions) -> TrailResult<()> {
-        Err(unavailable("instance_launch"))
+    async fn launch_application(&self, app: &str, options: ApplicationLaunchOptions) -> TrailResult<()> {
+        self.require_app(app)?;
+        if !options.arguments.is_empty() {
+            return Err(unavailable("instance_launch_arguments"));
+        }
+        if options.relaunch {
+            self.require_feature(super::Feature::Relaunch)?;
+            self.control.relaunch().await?;
+        } else {
+            self.require_feature(super::Feature::Activate)?;
+            self.control.activate().await?;
+        }
+        self.events.activity(false);
+        Ok(())
     }
-    async fn activate_application(&self, _: &str) -> TrailResult<()> {
-        Err(unavailable("instance_activate"))
+    async fn activate_application(&self, app: &str) -> TrailResult<()> {
+        self.require_app(app)?;
+        self.require_feature(super::Feature::Activate)?;
+        self.control.activate().await?;
+        self.events.activity(false);
+        Ok(())
     }
     async fn terminate_application(&self, _: &str) -> TrailResult<()> {
         Err(unavailable("instance_terminate"))
@@ -467,7 +452,16 @@ impl ApplicationConnection for Connection {
     async fn export_application(&self, _: &str, _: &Path) -> TrailResult<Vec<PathBuf>> {
         Err(unavailable("instance_export"))
     }
-    async fn open_application_url(&self, _: &str) -> TrailResult<()> {
-        Err(unavailable("instance_url"))
+    async fn open_application_url(&self, url: &str) -> TrailResult<()> {
+        self.require_feature(super::Feature::Link)?;
+        if url.is_empty() || url.len() > 2048 || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Use a URL of at most 2048 bytes without spaces or control characters.",
+            ));
+        }
+        self.control.open_url(url).await?;
+        self.events.activity(false);
+        Ok(())
     }
 }

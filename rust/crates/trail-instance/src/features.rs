@@ -1,0 +1,108 @@
+//! A feature is the part of an existing Trail operation an individual engine can perform.
+//! The public list, admission checks and tool reports all use the same negotiation.
+use std::collections::HashSet;
+use trail_runtime::{DevicePhysicalOrientation, InputKey, InputKeyModifier, MultiTouchPlan, NormalizedPoint};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feature {
+    HitTest,
+    DoubleTap,
+    Hold,
+    Swipe,
+    Drag,
+    MultiTouch,
+    Key,
+    Edit,
+    Replace,
+    Back,
+    Home,
+    Activate,
+    Relaunch,
+    Shake,
+    Rotate,
+    Link,
+    Clipboard,
+    Location,
+    Permissions,
+    ResetPermissions,
+    Appearance,
+    TextSize,
+    Display,
+    Signals,
+    Regional,
+    Clock,
+    Biometrics,
+    Camera,
+}
+
+impl Feature {
+    pub fn operations(self) -> &'static [&'static str] {
+        match self {
+            Self::HitTest => &["get_accessibility_tree.hit_test"],
+            Self::DoubleTap => &["double_tap"],
+            Self::Hold => &["long_press"],
+            Self::Swipe => &["swipe", "scroll"],
+            Self::Drag => &["drag"],
+            Self::MultiTouch => &["pinch"],
+            Self::Key => &["press_key"],
+            Self::Edit => &["type_text"],
+            Self::Replace => &["fill", "clear_text"],
+            Self::Back => &["go_back"],
+            Self::Home => &["go_home"],
+            Self::Activate => &["launch_app.activate"],
+            Self::Relaunch => &["launch_app.relaunch"],
+            Self::Shake => &["shake"],
+            Self::Rotate => &["rotate_device"],
+            Self::Link => &["open_url"],
+            Self::Clipboard => &["get_clipboard", "set_clipboard"],
+            Self::Location => &["get_location", "set_location", "control_location_trip"],
+            Self::Permissions => &["list_permissions", "set_permission"],
+            Self::ResetPermissions => &["reset_permissions"],
+            Self::Appearance => &["get_accessibility_settings", "set_accessibility_settings.appearance"],
+            Self::TextSize => &["get_accessibility_settings", "set_accessibility_settings.textSize"],
+            Self::Display => &["get_accessibility_settings", "set_accessibility_settings.display"],
+            Self::Signals => &["get_accessibility_settings", "set_accessibility_settings.signals"],
+            Self::Regional => &["get_regional_settings", "set_regional_settings"],
+            Self::Clock => &["get_regional_settings", "set_regional_settings.clock"],
+            Self::Biometrics => &["get_biometrics", "set_biometric_enrollment", "respond_biometric_prompt"],
+            Self::Camera => &["get_camera", "set_camera_source"],
+        }
+    }
+}
+
+/// Already resolved to the observed surface. The input transport never re-resolves a selector.
+pub enum Gesture {
+    DoubleTap(NormalizedPoint),
+    Hold(NormalizedPoint, u64),
+    Swipe(NormalizedPoint, NormalizedPoint, u64),
+    Multi(MultiTouchPlan),
+    Key(InputKey, HashSet<InputKeyModifier>),
+    Back,
+    Home,
+    Shake,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    Portrait,
+    Landscape,
+}
+
+impl Axis {
+    pub fn from_orientation(orientation: DevicePhysicalOrientation) -> Option<Self> {
+        match orientation {
+            DevicePhysicalOrientation::Portrait => Some(Self::Portrait),
+            DevicePhysicalOrientation::LandscapeRight | DevicePhysicalOrientation::LandscapeLeft => {
+                Some(Self::Landscape)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Portrait => "portrait",
+            Self::Landscape => "landscape",
+        }
+    }
+}

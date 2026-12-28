@@ -91,6 +91,10 @@ impl Channel {
         reply.strip_prefix("ok ").map(str::to_owned).ok_or_else(|| invalid_reply("android_control_reply"))
     }
 
+    pub fn invalidate_screen(&mut self) {
+        self.screen = None;
+    }
+
     pub async fn screen(&mut self) -> TrailResult<(u64, surface::Display)> {
         if let Some((revision, display)) = self.screen.clone()
             && surface::revision(self).await? == revision

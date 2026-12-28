@@ -1,0 +1,218 @@
+//! Control v2, always scoped to the driver grant of the admitted generation.
+mod appearance;
+mod environment;
+pub(super) use environment::{DeviceLocation, Environment};
+mod permissions;
+mod regional;
+
+use crate::{Control, Inner};
+use async_trait::async_trait;
+use serde_json::{Value, json};
+use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_instance::{Feature, PermissionChange, Simulation, invalid_reply, unavailable, uncertain};
+use trail_location::LocationCoordinates;
+use trail_tools::{
+    AccessibilitySettingKey, AccessibilitySettingsPayload, AccessibilitySettingsReadMode,
+    AppPermissionsProviderPayload, BiometricMatchOutcome, BiometricModality, BiometricPromptProviderPayload,
+    RegionalChanges, RegionalSettings,
+};
+
+pub(super) fn features(hello: &Value) -> Vec<Feature> {
+    if hello["can_drive"] != true || hello["offline"] != true {
+        return Vec::new();
+    }
+    let has =
+        |name: &str| hello["commands"].as_array().is_some_and(|list| list.iter().filter(|v| *v == name).count() == 1);
+    let fidelity = &hello["fidelity"];
+    let mut result = Vec::new();
+    if has("hit_test") && fidelity["hit_test"] == "partial" {
+        result.push(Feature::HitTest);
+    }
+    if has("clipboard") && has("set_clipboard") && fidelity["clipboard"] == "instance" {
+        result.push(Feature::Clipboard);
+    }
+    if has("permissions") && has("permission") && fidelity["permissions"] == "simulated" {
+        result.extend([Feature::Permissions, Feature::ResetPermissions]);
+    }
+    if has("location")
+        && has("permissions")
+        && fidelity["location"] == "simulated"
+        && hello["supports_location_services"] == true
+    {
+        result.push(Feature::Location);
+    }
+    for (cmd, feature) in [
+        ("appearance", Feature::Appearance),
+        ("text_size", Feature::TextSize),
+        ("display_setting", Feature::Display),
+        ("accessibility_setting", Feature::Signals),
+    ] {
+        if has("look") && has(cmd) && fidelity[cmd] == "simulated" {
+            result.push(feature);
+        }
+    }
+    if has("look") && hello.get("language").is_some() {
+        result.push(Feature::Regional);
+    }
+    if has("look")
+        && hello["simulated_clock"] == true
+        && fidelity["regional_clock"] == "foundation"
+        && has("regional_clock")
+        && has("set_regional_clock")
+    {
+        result.push(Feature::Clock);
+    }
+    if hello["synthetic_biometrics"] == true
+        && fidelity["biometrics"] == "simulated"
+        && has("biometrics")
+        && has("biometric_enrollment")
+        && has("biometric_response")
+    {
+        result.push(Feature::Biometrics);
+    }
+    result
+}
+
+impl Inner {
+    async fn read(&self, name: &'static str) -> TrailResult<Value> {
+        if !self.supports(name) {
+            return Err(unavailable("instance_command"));
+        }
+        self.exchange(name, "", json!({})).await.map(|reply| reply.value)
+    }
+}
+
+#[async_trait]
+impl Simulation for Control {
+    async fn read_clipboard(&self) -> TrailResult<String> {
+        let inner = self.run.current.read().await;
+        inner.read("clipboard").await?["text"]
+            .as_str()
+            .filter(|s| s.len() <= 8192)
+            .map(str::to_owned)
+            .ok_or_else(|| invalid_reply("clipboard"))
+    }
+    async fn write_clipboard(&self, text: &str) -> TrailResult<()> {
+        let inner = self.run.current.read().await;
+        if text.len() > 8192 || text.contains('\0') {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "The app clipboard accepts up to 8192 bytes of UTF-8 text without null characters.",
+            ));
+        }
+        inner.mutate("set_clipboard", json!({"text":text})).await
+    }
+    async fn location(&self, coordinates: Option<LocationCoordinates>) -> TrailResult<()> {
+        let inner = self.run.current.read().await;
+        let location = coordinates.map_or(DeviceLocation::Disabled, DeviceLocation::Fix);
+        location.apply(&inner).await?;
+        *self.run.location.lock().await = location;
+        Ok(())
+    }
+    async fn permissions(&self, change: Option<PermissionChange>) -> TrailResult<AppPermissionsProviderPayload> {
+        let inner = self.run.current.read().await;
+        permissions::perform(&inner, change).await
+    }
+    async fn settings(&self, mode: AccessibilitySettingsReadMode) -> TrailResult<AccessibilitySettingsPayload> {
+        let inner = self.run.current.read().await;
+        appearance::read(&inner, mode).await
+    }
+    async fn change_setting(&self, key: AccessibilitySettingKey, value: &str) -> TrailResult<()> {
+        let inner = self.run.current.read().await;
+        appearance::set(&inner, key, value).await
+    }
+    async fn regional(&self) -> TrailResult<RegionalSettings> {
+        let inner = self.run.current.read().await;
+        regional::read(&inner).await
+    }
+    async fn change_regional(&self, changes: &RegionalChanges, _: &RegionalSettings) -> TrailResult<()> {
+        if let Some(languages) = &changes.languages {
+            let selection = languages
+                .first()
+                .filter(|s| matches!(s.as_str(), "pt-BR" | "en-US"))
+                .ok_or_else(|| unavailable("instance_language"))?;
+            self.run.reopen(Some(selection.clone())).await?;
+        }
+        let inner = self.run.current.read().await;
+        if changes.clock.is_some() || changes.time_zone.is_some() {
+            regional::set(&inner, changes).await?;
+        }
+        Ok(())
+    }
+
+    fn biometric_sensor(&self) -> Option<BiometricModality> {
+        Some(BiometricModality::Face)
+    }
+    async fn biometric_prompt(&self) -> TrailResult<BiometricPromptProviderPayload> {
+        let inner = self.run.current.read().await;
+        let state = inner.read("biometrics").await?;
+        let modality = match state["sensor"].as_str() {
+            Some("face_id") => BiometricModality::Face,
+            Some("touch_id") => BiometricModality::Fingerprint,
+            Some("none") => BiometricModality::None,
+            _ => return Err(invalid_reply("biometric_sensor")),
+        };
+        let active = prompt_id(&state)? > 0;
+        if active && modality == BiometricModality::None {
+            return Err(invalid_reply("biometric_sensor"));
+        }
+        Ok(BiometricPromptProviderPayload {
+            active,
+            modality: if active { modality } else { BiometricModality::None },
+            anchor: None,
+            purpose: Default::default(),
+        })
+    }
+    async fn enrollment(&self, enrolled: Option<bool>) -> TrailResult<bool> {
+        let inner = self.run.current.read().await;
+        if let Some(enabled) = enrolled {
+            inner.mutate("biometric_enrollment", json!({"sensor":"face_id","enrolled":enabled})).await?;
+        }
+        inner.read("biometrics").await?["enrolled"].as_bool().ok_or_else(|| invalid_reply("biometric_enrollment"))
+    }
+    async fn biometric_answer(&self, result: BiometricMatchOutcome) -> TrailResult<()> {
+        let inner = self.run.current.read().await;
+        let id = prompt_id(&inner.read("biometrics").await?)?;
+        if id == 0 {
+            return Err(unavailable("biometric_prompt"));
+        }
+        let outcome = match result {
+            BiometricMatchOutcome::Match => "match",
+            BiometricMatchOutcome::NonMatch => "non-match",
+        };
+        inner.mutate("biometric_response", json!({"prompt":id,"outcome":outcome})).await?;
+        if prompt_id(&inner.read("biometrics").await?)? == id {
+            return Err(uncertain());
+        }
+        Ok(())
+    }
+}
+
+fn prompt_id(state: &Value) -> TrailResult<u64> {
+    state["prompt"].as_u64().filter(|&id| id <= 9_007_199_254_740_991).ok_or_else(|| invalid_reply("biometric_prompt"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_launch_request_alone_grants_no_tools() {
+        let mut hint = json!({
+            "offline":true, "can_drive":true, "simulated_clock":true,
+            "commands":["look", "regional_clock", "set_regional_clock", "clipboard", "set_clipboard"],
+            "fidelity":{"regional_clock":"foundation","clipboard":"instance"}
+        });
+        assert_eq!(features(&hint), [Feature::Clipboard, Feature::Clock]);
+        hint["can_drive"] = false.into();
+        assert!(features(&hint).is_empty());
+        hint["can_drive"] = true.into();
+        hint["simulated_clock"] = false.into();
+        assert_eq!(features(&hint), [Feature::Clipboard]);
+        hint["fidelity"]["clipboard"] = "unknown".into();
+        assert!(features(&hint).is_empty());
+        hint["simulated_clock"] = true.into();
+        hint["commands"] = json!(["look", "regional_clock"]);
+        assert!(features(&hint).is_empty());
+    }
+}

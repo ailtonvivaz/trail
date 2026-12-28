@@ -11,6 +11,15 @@ pub fn app_instance(value: Instance) -> api::AppInstance {
         engine: value.engine,
         version: value.version,
         operations: value.operations,
+        status_bar: value.status_bar.map(|bar| api::AppInstanceStatusBar {
+            time: bar.time,
+            style: bar.style.into(),
+            tablet: bar.tablet,
+            height: bar.height.into(),
+            screen_width: bar.screen_width.into(),
+            screen_height: bar.screen_height.into(),
+        }),
+        loopback_port: value.loopback_port.map(|port| i64::from(port.get())),
         state: match value.state {
             InstanceState::Ready => api::AppInstanceState::Ready,
             InstanceState::Discarding => api::AppInstanceState::Discarding,

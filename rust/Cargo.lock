@@ -4624,6 +4624,7 @@ version = "0.5.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "chrono",
  "getrandom 0.3.4",
  "serde",
  "serde_json",
@@ -4632,12 +4633,15 @@ dependencies = [
  "tokio",
  "tokio-util",
  "trail-android",
+ "trail-android-tools",
  "trail-application",
  "trail-base",
  "trail-host",
  "trail-instance",
+ "trail-location",
  "trail-logging",
  "trail-runtime",
+ "trail-tools",
  "uuid",
 ]
 
@@ -5272,11 +5276,13 @@ dependencies = [
  "trail-application",
  "trail-base",
  "trail-device",
+ "trail-location",
  "trail-logging",
  "trail-runtime",
  "trail-screen-recording",
  "trail-session",
  "trail-stream",
+ "trail-tools",
  "uuid",
 ]
 
@@ -5774,8 +5780,10 @@ dependencies = [
  "trail-host",
  "trail-instance",
  "trail-ios-applications",
+ "trail-location",
  "trail-logging",
  "trail-runtime",
+ "trail-tools",
  "uuid",
 ]
 

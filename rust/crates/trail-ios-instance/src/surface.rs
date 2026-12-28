@@ -81,6 +81,23 @@ fn role(name: &str, secure: bool) -> PerceptionRole {
     }
 }
 
+pub(crate) fn hit(value: &Value) -> TrailResult<Option<usize>> {
+    let result = &value["hit"];
+    match (result["kind"].as_str(), result.get("index")) {
+        (Some("exact" | "grouped"), Some(index)) => {
+            // The Session inserts the app root before the first public leaf.
+            let leaf = index
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .filter(|&v| value["nodes"].as_array().is_some_and(|nodes| v < nodes.len()))
+                .ok_or_else(|| invalid_reply("hit_test_index"))?;
+            Ok(Some(leaf + 1))
+        }
+        (Some("none" | "ambiguous" | "partial"), None) => Ok(None),
+        _ => Err(invalid_reply("hit_test")),
+    }
+}
+
 pub(crate) fn tree(app: &str, mut value: Value) -> TrailResult<Surface> {
     let (geometry, revision) = geometry(&value, None)?;
     let partial = value["partial"].as_bool().ok_or_else(|| invalid_reply("tree_completeness"))?;

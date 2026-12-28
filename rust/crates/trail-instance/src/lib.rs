@@ -2,9 +2,13 @@
 //! Only an explicit local ID can resolve it. System device discovery stays unchanged.
 
 mod connection;
+mod features;
 mod hub;
+pub use features::{Axis, Feature, Gesture};
 mod owners;
 mod registry;
+mod tools;
+pub use tools::{PermissionChange, Simulation, SimulationEvents};
 mod video;
 
 pub use owners::{check_owner, owner_file, recover_owners};
@@ -38,6 +42,26 @@ pub struct Instance {
     pub version: String,
     pub state: InstanceState,
     pub operations: Vec<String>,
+    pub status_bar: Option<StatusBar>,
+    pub loopback_port: Option<std::num::NonZeroU16>,
+}
+
+/// A presentation hint for a clear status area. A new minute changes neither
+/// the input coordinate revision nor the encoded screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusBar {
+    pub time: String,
+    pub style: &'static str,
+    pub tablet: bool,
+    pub height: u16,
+    pub screen_width: u16,
+    pub screen_height: u16,
+}
+
+/// Options for a single explicit launch. The absence of a port keeps the default offline mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LaunchOptions {
+    pub loopback_port: Option<std::num::NonZeroU16>,
 }
 
 pub struct OpenedInstance {
@@ -53,7 +77,13 @@ pub struct OpenedInstance {
 pub trait InstanceEngine: Send + Sync {
     fn namespace(&self) -> DeviceNamespace;
     async fn recover(&self) -> TrailResult<()>;
-    async fn open(&self, build: &Path, id: &DeviceId, cancel: CancellationToken) -> TrailResult<OpenedInstance>;
+    async fn open(
+        &self,
+        build: &Path,
+        id: &DeviceId,
+        options: LaunchOptions,
+        cancel: CancellationToken,
+    ) -> TrailResult<OpenedInstance>;
 }
 
 /// Immutable presentation from this build. A read never needs the path or the live app,
@@ -82,11 +112,14 @@ pub struct Surface {
 #[async_trait]
 pub trait InstanceControl: Send + Sync {
     fn ended(&self) -> CancellationToken;
+    fn status_bar(&self) -> Option<tokio::sync::watch::Receiver<Option<StatusBar>>> {
+        None
+    }
     fn application(&self) -> Option<&InstanceApplication> {
         None
     }
     fn operations(&self) -> Vec<String> {
-        let mut names = vec!["snapshot", "tap", "take_screenshot"];
+        let mut names = vec!["snapshot", "tap", "take_screenshot", "get_accessibility_tree"];
         if let Some(app) = self.application() {
             names.push("list_apps");
             if app.icon.as_ref().is_some_and(|icon| icon.data.is_some()) {
@@ -102,7 +135,44 @@ pub trait InstanceControl: Send + Sync {
         if self.supports_typing() {
             names.push("type_focused");
         }
+        for feature in self.features() {
+            for operation in feature.operations() {
+                if !names.contains(operation) {
+                    names.push(operation);
+                }
+            }
+        }
         names.into_iter().map(String::from).collect()
+    }
+    fn simulation(&self) -> Option<&dyn Simulation> {
+        None
+    }
+    fn features(&self) -> Vec<Feature> {
+        vec![]
+    }
+    fn supports(&self, feature: Feature) -> bool {
+        self.features().contains(&feature)
+    }
+    async fn gesture(self: Arc<Self>, _surface: &Surface, _gesture: Gesture) -> TrailResult<()> {
+        Err(unavailable("instance_gesture"))
+    }
+    fn validate_text(&self, _text: &str, _replace: bool) -> TrailResult<()> {
+        Err(unavailable("instance_edit"))
+    }
+    async fn replace_focused(&self, _text: &str) -> TrailResult<()> {
+        Err(unavailable("instance_fill"))
+    }
+    async fn rotate(&self, _axis: Axis) -> TrailResult<()> {
+        Err(unavailable("instance_rotation"))
+    }
+    async fn open_url(&self, _url: &str) -> TrailResult<()> {
+        Err(unavailable("instance_url"))
+    }
+    async fn relaunch(&self) -> TrailResult<()> {
+        Err(unavailable("instance_relaunch"))
+    }
+    async fn activate(&self) -> TrailResult<()> {
+        Err(unavailable("instance_activate"))
     }
     fn supports_pointer(&self) -> bool {
         false
@@ -124,6 +194,13 @@ pub trait InstanceControl: Send + Sync {
     }
     async fn geometry(&self) -> TrailResult<ScreenGeometry>;
     async fn tree(&self) -> TrailResult<Surface>;
+    /// The hit index, if any, is local to this exact read. Never use it for input.
+    async fn inspect(&self, point: Option<NormalizedPoint>) -> TrailResult<(Surface, Option<usize>)> {
+        if point.is_some() {
+            return Err(unavailable("hitTest"));
+        }
+        Ok((self.tree().await?, None))
+    }
     async fn screenshot(&self) -> TrailResult<VerifiedCapture>;
     async fn tap(&self, surface: &Surface, point: NormalizedPoint) -> TrailResult<()>;
     async fn discard(&self) -> TrailResult<()>;

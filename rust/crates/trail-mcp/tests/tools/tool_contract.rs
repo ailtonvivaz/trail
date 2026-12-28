@@ -67,7 +67,15 @@ fn app_instances_are_explicit_and_only_discard_erases_data() {
         assert!(!ALWAYS_LOAD_TOOL_NAMES.contains(&name));
         assert_eq!(trail_mcp::toolsets::toolset_containing(name), Some(trail_mcp::TrailToolset::Device));
     }
-    assert!(!tool("open_instance").annotations.idempotent_hint);
+    let open = tool("open_instance");
+    let port = &open.input_schema["properties"]["loopbackPort"];
+    assert_eq!(port["minimum"], 1);
+    assert_eq!(port["maximum"], 65535);
+    assert_eq!(open.input_schema["required"], serde_json::json!(["build"]));
+    let fields = &open.output_schema.as_ref().unwrap()["properties"]["instance"]["properties"];
+    assert_eq!(fields["loopbackPort"]["maximum"], 65535);
+    assert_eq!(fields["statusBar"]["properties"]["time"]["type"], "string");
+    assert!(!open.annotations.idempotent_hint);
     assert!(tool("discard_instance").annotations.idempotent_hint);
 }
 

@@ -20,7 +20,7 @@ use trail_runtime::{
 };
 use trail_session::{RuntimeCoordinator, RuntimePolicy, SessionAdapter};
 
-static LOG: Logger = Logger::new(Area::Runtime, "app-instances");
+pub(super) static LOG: Logger = Logger::new(Area::Runtime, "app-instances");
 
 #[derive(Clone)]
 struct Entry {
@@ -28,6 +28,7 @@ struct Entry {
     device: DeviceDescriptor,
     control: Arc<dyn InstanceControl>,
     disposal: Arc<AsyncMutex<()>>,
+    events: Arc<super::SimulationEvents>,
 }
 
 /// The host also retains observers, streams and Session holds above the coordinator.
@@ -48,7 +49,7 @@ struct State {
 /// Opens can overlap. Only shutdown drains admissions, and only the target being
 /// discarded waits for its own teardown. Reads never take an engine lock.
 pub struct Instances {
-    engines: Vec<Arc<dyn InstanceEngine>>,
+    pub(super) engines: Vec<Arc<dyn InstanceEngine>>,
     clock: SharedClock,
     state: Mutex<State>,
     admissions: RwLock<()>,
@@ -107,6 +108,10 @@ impl Instances {
             .cloned()
     }
 
+    pub(crate) fn events(&self, id: &DeviceId) -> TrailResult<Arc<super::SimulationEvents>> {
+        self.ready(id).map(|entry| entry.events).ok_or_else(|| missing(id))
+    }
+
     fn is_published(&self, id: &DeviceId) -> bool {
         self.state().current.get(id).is_some_and(|entry| entry.info.state == InstanceState::Ready)
     }
@@ -135,13 +140,25 @@ impl Instances {
     /// Dropping the caller requests cancellation. The owned task finishes rollback
     /// even when the CLI has already gone away.
     pub async fn open(self: &Arc<Self>, build: PathBuf) -> TrailResult<Instance> {
+        self.open_with_port(build, None).await
+    }
+
+    pub async fn open_with_port(self: &Arc<Self>, build: PathBuf, port: Option<i64>) -> TrailResult<Instance> {
+        let loopback_port = port
+            .map(|raw| {
+                u16::try_from(raw).ok().and_then(std::num::NonZeroU16::new).ok_or_else(|| {
+                    TrailError::new(TrailErrorCode::InvalidArgument, "Use a localhost port from 1 to 65535.")
+                })
+            })
+            .transpose()?;
+        let options = super::LaunchOptions { loopback_port };
         let cancel = self.shutdown.child_token();
         let guard = cancel.clone().drop_guard();
         let this = self.clone();
         let (accepted, acknowledgment) = tokio::sync::oneshot::channel();
         let (reply, result) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
-            let outcome = this.clone().admit(build, cancel).await;
+            let outcome = this.clone().admit(build, options, cancel).await;
             let id = outcome.as_ref().ok().map(|instance| instance.device_id.clone());
             // The returned value can be dropped in the queue before the caller polls again.
             let delivered = reply.send(outcome).is_ok();
@@ -160,7 +177,12 @@ impl Instances {
         result
     }
 
-    async fn admit(self: Arc<Self>, build: PathBuf, cancel: CancellationToken) -> TrailResult<Instance> {
+    async fn admit(
+        self: Arc<Self>,
+        build: PathBuf,
+        options: super::LaunchOptions,
+        cancel: CancellationToken,
+    ) -> TrailResult<Instance> {
         let namespace = match build.extension().and_then(|s| s.to_str()) {
             Some("app") if build.is_absolute() => DeviceNamespace::IosInstance,
             Some("apk") if build.is_absolute() => DeviceNamespace::AndroidInstance,
@@ -171,6 +193,9 @@ impl Instances {
                 ));
             }
         };
+        if options.loopback_port.is_some() && namespace != DeviceNamespace::IosInstance {
+            return Err(unavailable("instance_loopback_port"));
+        }
         let engine = self
             .engines
             .iter()
@@ -182,7 +207,7 @@ impl Instances {
             return Err(cancelled());
         }
         let id = DeviceId::new(namespace, uuid::Uuid::new_v4().simple().to_string())?;
-        let opened = engine.open(&build, &id, cancel.clone()).await?;
+        let opened = engine.open(&build, &id, options, cancel.clone()).await?;
         let validate = || {
             PerceptionRequest::new(&opened.application_id)?;
             let mut init = DeviceDescriptorInit::new(
@@ -209,20 +234,54 @@ impl Instances {
                 return Err(error);
             }
         };
+        let mut status = opened.control.status_bar();
         let info = Instance {
+            status_bar: status.as_mut().and_then(|rx| rx.borrow_and_update().clone()),
             device_id: id.clone(),
             application_id: opened.application_id,
             engine: opened.engine,
             version: opened.version,
             state: InstanceState::Ready,
             operations: opened.control.operations(),
+            loopback_port: options.loopback_port,
         };
         let ended = opened.control.ended();
         self.state().current.insert(
             id.clone(),
-            Entry { info: info.clone(), device, control: opened.control, disposal: Arc::default() },
+            Entry {
+                info: info.clone(),
+                device,
+                control: opened.control,
+                disposal: Arc::default(),
+                events: Arc::default(),
+            },
         );
         self.changes.notify_all();
+        if let Some(mut status) = status {
+            let weak = Arc::downgrade(&self);
+            let id = id.clone();
+            let ended = ended.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        _ = ended.cancelled() => return,
+                        changed = status.changed() => if changed.is_err() { return; },
+                    }
+                    let Some(registry) = weak.upgrade() else { return };
+                    let next = status.borrow_and_update().clone();
+                    let mut state = registry.state();
+                    let Some(entry) = state.current.get_mut(&id) else { return };
+                    if entry.info.state != InstanceState::Ready {
+                        return;
+                    }
+                    if entry.info.status_bar != next {
+                        entry.info.status_bar = next;
+                        drop(state);
+                        registry.changes.notify_all();
+                    }
+                }
+            });
+        }
         let weak = Arc::downgrade(&self);
         tokio::spawn(async move {
             ended.cancelled().await;
@@ -380,6 +439,7 @@ impl SessionAdapter for Adapter {
         Ok(Arc::new(Connection::new(
             entry.info.application_id,
             entry.control,
+            entry.events,
             token.ordinal,
             self.instances.clock.clone(),
         )))

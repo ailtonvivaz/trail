@@ -14,6 +14,18 @@ unused_families!(Fake: ApplicationEnvironment, LocationEnvironment, NetworkEnvir
 
 #[async_trait]
 impl DaemonEnvironment for Fake {
+    async fn open_instance(
+        &self,
+        build: &str,
+        loopback_port: Option<i64>,
+    ) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        self.harness.record(format!("open:{build}:{loopback_port:?}"));
+        Err(trail_client::TrailClientError::new(
+            trail_client::TrailClientErrorCode::InvalidArgument,
+            "Stopped before launch.",
+        ))
+    }
+
     async fn discard_instance(&self, device_id: &str) -> TrailClientResult<TrailInstanceList> {
         self.harness.record(format!("discard:{device_id}:{}", TrailCallConfirmation::is_confirmed()));
         Ok(TrailInstanceList {
@@ -23,6 +35,19 @@ impl DaemonEnvironment for Fake {
                 correlation_id: "discard".into(),
             },
         })
+    }
+}
+
+#[tokio::test]
+async fn open_passes_only_an_explicit_loopback_port() {
+    for port in [None, Some(4001_i64)] {
+        let fake = Fake { harness: Harness::new() };
+        let mut args = vec!["instance", "open", "--build", "/Example.app", "--json"];
+        if port.is_some() {
+            args.extend(["--loopback-port", "4001"]);
+        }
+        assert_ne!(run(&fake, &args).await, 0);
+        assert_eq!(fake.harness.calls(), [format!("open:/Example.app:{port:?}")]);
     }
 }
 

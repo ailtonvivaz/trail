@@ -136,8 +136,12 @@ impl DaemonEnvironment for LiveEnvironment {
         self.client.instance(device_id).await
     }
 
-    async fn open_instance(&self, build: &str) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
-        self.client.open_instance(build).await
+    async fn open_instance(
+        &self,
+        build: &str,
+        loopback_port: Option<i64>,
+    ) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        self.client.open_instance(build, loopback_port).await
     }
 
     async fn discard_instance(&self, device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceList> {
