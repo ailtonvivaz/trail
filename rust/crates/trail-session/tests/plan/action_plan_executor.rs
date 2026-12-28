@@ -15,10 +15,10 @@ use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, DeviceTransport, PhysicalDeviceConnection,
 };
 use trail_runtime::{
-    ActionReceipt, ApplicationTarget, ElementInputAction, ElementMatchKind, ElementQuery, ElementQueryFields,
-    ElementWaitCondition, ElementWaitOutcome, ElementWaitState, ElementWaitUntil, InputAction, InputActionRequest,
-    InputCompletionPolicy, InputCompletionPolicyFields, InputResolution, InputResolutionMethod, PerceptionRole,
-    PlatformActionResult, PlatformInputAction, PlatformPerceptionNode, PlatformPerceptionObservation,
+    ActionReceipt, ApplicationTarget, ElementGrounding, ElementInputAction, ElementMatchKind, ElementQuery,
+    ElementQueryFields, ElementWaitCondition, ElementWaitOutcome, ElementWaitState, ElementWaitUntil, InputAction,
+    InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields, InputResolution, InputResolutionMethod,
+    PerceptionRole, PlatformActionResult, PlatformInputAction, PlatformPerceptionNode, PlatformPerceptionObservation,
     PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect, ScrollRequest, ScrollResult,
     SessionCallConfirmation, SessionClientKind, SessionOperationKind, SynchronizationMode, SynchronizationResult,
     SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming, SynchronizationWaitRequest,
@@ -114,10 +114,18 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    fixture_with_button(true)
+    fixture_with(true, ElementGrounding::Platform)
 }
 
 fn fixture_with_button(initially_visible: bool) -> Fixture {
+    fixture_with(initially_visible, ElementGrounding::Platform)
+}
+
+fn fixture_grounding(grounding: ElementGrounding) -> Fixture {
+    fixture_with(true, grounding)
+}
+
+fn fixture_with(initially_visible: bool, grounding: ElementGrounding) -> Fixture {
     let device =
         started_device(&trail_base::DeviceId::new(DeviceNamespace::IosSimulator, "plan-device").unwrap(), "boot-plan");
     let viewport = ScreenRect::new(0.0, 0.0, 100.0, 200.0).unwrap();
@@ -148,7 +156,7 @@ fn fixture_with_button(initially_visible: bool) -> Fixture {
     };
     let output =
         FakeOutputFixture::new(geometry, screenshot, HashMap::from([(APPLICATION_ID.to_owned(), observation)]));
-    let input = FakeInputFixture::with_operation(|action| {
+    let mut input = FakeInputFixture::with_operation(|action| {
         let mut resolution = InputResolution::new(InputResolutionMethod::ExplicitPoint);
         if let PlatformInputAction::Element(element) = action {
             resolution = InputResolution::new(InputResolutionMethod::NativeElement);
@@ -161,6 +169,7 @@ fn fixture_with_button(initially_visible: bool) -> Fixture {
             touches: Vec::new(),
         })
     });
+    input.element_grounding = grounding;
     let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
         "fake-ios-simulator",
         DeviceNamespace::IosSimulator,
@@ -177,6 +186,10 @@ fn fixture_with_button(initially_visible: bool) -> Fixture {
 }
 
 impl Fixture {
+    fn perception_reads(&self) -> usize {
+        self.adapter.recorded_events().iter().filter(|event| event.stage == FakeSessionStage::Perception).count()
+    }
+
     fn input_details(&self) -> Vec<String> {
         self.adapter
             .recorded_events()
@@ -498,6 +511,19 @@ async fn a_steps_own_completion_is_kept() {
 
     let Some(ActionPlanStepDetail::Input(receipt)) = &result.steps[0].detail else { panic!("No receipt") };
     assert!(receipt.synchronization.is_none());
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_element_step_grounds_on_the_reading_its_wait_proved_actionable() {
+    let fixture = fixture_grounding(ElementGrounding::Runtime);
+    let plan = ActionPlan::new(vec![tap("Continue", 0, None, Some(InputCompletionPolicy::dispatch()))]);
+    // The target read at 0 and 100 ms; nothing changed the device since, so the tap reads no more.
+    let (result, _) = fixture.run(&plan, &[100]).await;
+
+    assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Passed]);
+    assert_eq!(fixture.input_details(), ["element:tap"]);
+    assert_eq!(fixture.perception_reads(), 2);
     fixture.runtime.shutdown().await;
 }
 

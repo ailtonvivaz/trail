@@ -847,7 +847,8 @@ impl SynchronizedInput {
             perception,
             visual,
         } = self;
-        // Only a scroll's own swipe comes with the reading it was decided on.
+        // Only a scroll's own swipe gets the scroll's patience; the reading a plan step decided on
+        // (`decided_on`) only spares the grounding read.
         let unchanged_patience = known_screen.is_some().then_some(ScrollEngine::UNCHANGED_PATIENCE_NANOSECONDS);
         if clock.now() >= deadline {
             return Err(TrailError::new(
@@ -886,7 +887,12 @@ impl SynchronizedInput {
             clock: clock.as_ref(),
             id_generator: id_generator.as_ref(),
         };
-        let known_screen = known_screen.filter(|screen| {
+        // A scroll's swipe, else the reading the caller decided the action on, when nothing changed
+        // the device since and it is the same application's.
+        let decided_on = request.decided_on.clone().filter(|screen| {
+            perception_request.as_ref().is_some_and(|request| request.application_id == screen.application_id)
+        });
+        let known_screen = known_screen.or(decided_on).filter(|screen| {
             screen.session_id == token.session_id
                 && screen.generation == token.ordinal
                 && screen.mutation_sequence == context.prior_sequence

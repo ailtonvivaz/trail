@@ -1,6 +1,7 @@
 //! Input actions, their requests and receipts.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use trail_base::{DeviceId, TrailError, TrailErrorCode};
 
@@ -10,7 +11,7 @@ pub use trail_api::{
 };
 
 use super::*;
-use crate::perception::PerceptionRole;
+use crate::perception::{PerceptionRole, PerceptionSnapshot};
 use crate::screen::{ScreenGeometry, ScreenRect};
 use crate::session::ScrollOutcome;
 use crate::stream::{ScreenTouchKind, gesture_path};
@@ -489,6 +490,10 @@ pub struct InputActionRequest {
     /// reader on (TalkBack: two fingers). Set by the scroll operation only, so a
     /// platform also tells a scroll's swipe from a person's by it; physical swipe only.
     pub scrolls_past_screen_reader: bool,
+    /// The reading the caller decided this action on (a plan step's wait for its target). The
+    /// action grounds on it instead of reading the screen again, but only when nothing changed the
+    /// device since it was read; otherwise it reads as usual.
+    pub decided_on: Option<Arc<PerceptionSnapshot>>,
 }
 
 fn is_canonical_uuid(id: &str) -> bool {
@@ -520,7 +525,22 @@ impl InputActionRequest {
         if scroll_into_view && matches!(action, InputAction::Physical(_)) {
             return Err(invalid("`scrollIntoView` only applies to an element action."));
         }
-        Ok(Self { action_id, action, completion, scroll_into_view, expect_screen_reader, scrolls_past_screen_reader })
+        Ok(Self {
+            action_id,
+            action,
+            completion,
+            scroll_into_view,
+            expect_screen_reader,
+            scrolls_past_screen_reader,
+            decided_on: None,
+        })
+    }
+
+    /// The same request, decided on `screen` (see [`Self::decided_on`]).
+    #[must_use]
+    pub fn deciding_on(mut self, screen: Option<Arc<PerceptionSnapshot>>) -> Self {
+        self.decided_on = screen;
+        self
     }
 }
 

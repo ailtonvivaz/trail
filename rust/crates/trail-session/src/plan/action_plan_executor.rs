@@ -295,7 +295,9 @@ impl ActionPlanExecutor {
                     *scroll_into_view,
                     *expect_screen_reader,
                     false,
-                )?;
+                )?
+                // The wait just read the target actionable: the action grounds on that reading.
+                .deciding_on(screen.clone());
                 sent.store(true, Ordering::Release);
                 let receipt = self.performer.perform_input(request).await?;
                 let synchronization = receipt.synchronization.as_deref().cloned();
