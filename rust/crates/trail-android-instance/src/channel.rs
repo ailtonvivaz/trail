@@ -102,6 +102,7 @@ impl Channel {
                 "stats" => "android_stats_failed",
                 "ui tree" => "android_display_failed",
                 "ui rev" => "android_revision_failed",
+                "nodes tree ids" => "android_accessibility_structure_failed",
                 _ if cmd.starts_with("ui find ") => "android_selector_failed",
                 _ if cmd.starts_with("shot ") => "android_capture_failed",
                 _ => "android_command_failed",

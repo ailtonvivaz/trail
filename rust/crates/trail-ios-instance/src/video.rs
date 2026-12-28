@@ -94,7 +94,7 @@ async fn attach(inner: Arc<Inner>) -> TrailResult<Box<dyn Video>> {
     let (mut bridge, hello) = negotiate(&inner.lease, &inner.driver).await?;
     let scale = scale(&hello).ok_or_else(|| unavailable("instance_video"))?;
     let target = &inner.lease.target;
-    let reply = bridge.control(&inner.driver, target, "geometry", "", json!({})).await?;
+    let reply = inner.observe_on(&mut bridge, "geometry", &json!({})).await?;
     let (geometry, _) = surface::geometry(&reply.value, None)?;
     let info = bridge.control(&inner.driver, target, "stream", "", json!({"fps":RATE,"scale":scale})).await?;
     let geometry = header(info.value, geometry, scale)?;

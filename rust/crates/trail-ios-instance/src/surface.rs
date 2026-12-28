@@ -18,21 +18,43 @@ struct Geometry {
     orientation: u8,
 }
 
-pub(crate) fn geometry(value: &Value, capture_scale: Option<u8>) -> TrailResult<(ScreenGeometry, u64)> {
-    let Geometry { width, height, scale, revision, orientation } =
-        serde_json::from_value(value["geometry"].clone()).map_err(|_| invalid_reply("geometry"))?;
-    if !(1.0..=8192.0).contains(&width)
-        || !(1.0..=8192.0).contains(&height)
-        || !(1.0..=4.0).contains(&scale)
-        || revision == 0
-    {
-        return Err(invalid_reply("geometry"));
+impl Geometry {
+    fn read(value: &Value) -> TrailResult<Self> {
+        let result = Self::deserialize(&value["geometry"]).map_err(|_| invalid_reply("geometry"))?;
+        if !(1.0..=8192.0).contains(&result.width)
+            || !(1.0..=8192.0).contains(&result.height)
+            || !(1.0..=4.0).contains(&result.scale)
+            || result.revision == 0
+        {
+            return Err(invalid_reply("geometry"));
+        }
+        Ok(result)
     }
+
+    fn resizing(&self) -> bool {
+        match self.orientation {
+            1 | 2 => self.width > self.height,
+            3 | 4 => self.height > self.width,
+            _ => false,
+        }
+    }
+}
+
+pub(super) fn between_layouts(value: &Value) -> bool {
+    Geometry::read(value).is_ok_and(|geometry| geometry.resizing())
+}
+
+pub(crate) fn geometry(value: &Value, capture_scale: Option<u8>) -> TrailResult<(ScreenGeometry, u64)> {
+    let geometry = Geometry::read(value)?;
+    if geometry.resizing() {
+        return Err(invalid_reply("orientation"));
+    }
+    let Geometry { width, height, scale, revision, orientation } = geometry;
     let axis = match orientation {
-        1 if height >= width => DevicePhysicalOrientation::Portrait,
-        2 if height >= width => DevicePhysicalOrientation::PortraitUpsideDown,
-        3 if width >= height => DevicePhysicalOrientation::LandscapeRight,
-        4 if width >= height => DevicePhysicalOrientation::LandscapeLeft,
+        1 => DevicePhysicalOrientation::Portrait,
+        2 => DevicePhysicalOrientation::PortraitUpsideDown,
+        3 => DevicePhysicalOrientation::LandscapeRight,
+        4 => DevicePhysicalOrientation::LandscapeLeft,
         _ => return Err(invalid_reply("orientation")),
     };
     let scale = capture_scale.map_or(scale, f64::from);
@@ -118,6 +140,7 @@ pub(super) fn observation(mut value: Value) -> TrailResult<Tree> {
     Ok(Tree { geometry, revision, identity, partial, transitioning, scrolling, nodes })
 }
 
+#[cfg(test)]
 pub(crate) fn tree(app: &str, value: Value) -> TrailResult<Surface> {
     project(app, observation(value)?)
 }

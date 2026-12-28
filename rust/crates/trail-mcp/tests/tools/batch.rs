@@ -168,6 +168,19 @@ fn asserted(condition: Value) -> Invocation {
 }
 
 #[tokio::test]
+async fn assert_element_forwards_labels_and_still_rejects_unknown_query_fields() {
+    let daemon = asserting(true);
+    let mut server = server(daemon.clone(), &[]).await;
+    let args = json!({"query":{"label":"Zoom","role":"button"},"until":"actionable"});
+    let mut unknown = args.clone();
+    unknown["query"]["unknown"] = json!("Zoom");
+    server.call("assert_element", unknown).await.refusal();
+    let result = server.call("assert_element", args.clone()).await;
+    assert_eq!(result.output()["passed"], true);
+    assert_eq!(daemon.invocations(), [asserted(args)]);
+}
+
+#[tokio::test]
 async fn assert_element_reads_a_text_query_as_the_command_line_does() {
     let daemon = asserting(false);
     let mut server = server(daemon.clone(), &[]).await;

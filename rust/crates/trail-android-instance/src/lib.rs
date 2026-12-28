@@ -229,7 +229,7 @@ impl InstanceControl for Control {
         features
     }
 
-    async fn gesture(self: Arc<Self>, surface: &Surface, gesture: trail_instance::Gesture) -> TrailResult<()> {
+    async fn gesture(self: Arc<Self>, surface: Surface, gesture: trail_instance::Gesture) -> TrailResult<()> {
         self.perform_gesture(surface, gesture).await
     }
 
@@ -240,12 +240,29 @@ impl InstanceControl for Control {
         input::type_command(text).map(drop)
     }
 
-    async fn replace_focused(&self, text: &str) -> TrailResult<()> {
-        let command = if text.is_empty() { "key DEL".to_owned() } else { input::type_command(text)? };
+    async fn edit_at(&self, surface: &Surface, point: NormalizedPoint, text: &str, replace: bool) -> TrailResult<()> {
+        let contact = self.contact.lock().await;
+        if contact.is_some() {
+            return Err(trail_instance::unavailable("instance_pointer_busy"));
+        }
         self.exchange(async |channel| {
-            self.display(channel).await?;
-            channel.input("key A 1 ctrl").await?;
-            channel.input(&command).await
+            let display = self.display(channel).await?;
+            let (x, y) = display.pixels(point);
+            let editor = if replace {
+                let fields = channel.command("ui find field=true visible=true limit=4096").await?;
+                Some(surface::editor_at(&fields, x, y)?)
+            } else {
+                None
+            };
+            if display.geometry != surface.observation.geometry || surface::revision(channel).await? != surface.revision
+            {
+                return Err(surface::stale_input());
+            }
+            channel.tap(x, y).await?;
+            match editor {
+                Some(editor) => channel.replace_focused(editor, text).await,
+                None => channel.input(&input::type_command(text)?).await,
+            }
         })
         .await
     }

@@ -10,6 +10,8 @@ use trail_runtime::{
 
 use crate::channel::Channel;
 
+mod hierarchy;
+
 pub(crate) fn field<'a>(text: &'a str, key: &str) -> TrailResult<&'a str> {
     let mut matches = text
         .split_ascii_whitespace()
@@ -93,7 +95,9 @@ struct Tree {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Node {
-    id: Option<String>,
+    id: String,
+    #[serde(default)]
+    actions: Vec<String>,
     bounds: [i32; 4],
     role: String,
     test_tag: Option<String>,
@@ -108,6 +112,48 @@ struct Node {
     offscreen: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Editor {
+    View,
+    Virtual,
+}
+
+// The selector exposes vN for a View, cN for Compose and vN:M for other virtual
+// accessibility nodes. Never use an app's name or the field's text to choose how to edit.
+pub(super) fn editor_at(reply: &str, x: u32, y: u32) -> TrailResult<Editor> {
+    let fields: Tree = serde_json::from_str(reply).map_err(|_| invalid_reply("android_editors"))?;
+    if fields.count > 4096 || fields.nodes.len() != fields.count {
+        return Err(stale_input());
+    }
+    let mut candidates = fields.nodes.iter().filter(|node| {
+        let [left, top, right, bottom] = node.bounds;
+        node.field
+            && node.enabled
+            && !node.offscreen
+            && (left..right).contains(&(x as i32))
+            && (top..bottom).contains(&(y as i32))
+    });
+    let id = &candidates.next().ok_or_else(stale_input)?.id;
+    if candidates.next().is_some() {
+        return Err(stale_input());
+    }
+    if id.strip_prefix('c').is_some_and(|n| n.parse::<i32>().is_ok()) {
+        return Ok(Editor::Virtual);
+    }
+    if let Some(view) = id.strip_prefix('v') {
+        if view.parse::<u64>().is_ok() {
+            return Ok(Editor::View);
+        }
+        if let Some((v, n)) = view.split_once(':')
+            && v.parse::<u64>().is_ok()
+            && n.parse::<i32>().is_ok()
+        {
+            return Ok(Editor::Virtual);
+        }
+    }
+    Err(invalid_reply("android_editor_id"))
+}
+
 fn role(node: &Node) -> PerceptionRole {
     use PerceptionRole as Role;
     if node.field {
@@ -119,21 +165,20 @@ fn role(node: &Node) -> PerceptionRole {
         "Switch" | "SwitchCompat" => Role::Switch,
         "SeekBar" => Role::Slider,
         "ImageView" => Role::Image,
+        "ScrollView" | "NestedScrollView" | "HorizontalScrollView" => Role::ScrollView,
+        "ListView" | "GridView" | "RecyclerView" => Role::List,
         _ if node.clickable => Role::Button,
         "TextView" => Role::Text,
         _ => Role::Other,
     }
 }
 
-pub(crate) fn tree(app: &str, display: Display, revision: u64, reply: &str) -> TrailResult<Surface> {
-    projected(app, display, revision, reply, &[]).map(|(surface, _)| surface)
-}
-
-fn projected(
+pub(super) fn projected(
     app: &str,
     display: Display,
     revision: u64,
     reply: &str,
+    structure: &str,
     path: &[String],
 ) -> TrailResult<(Surface, Option<usize>)> {
     let mut selected: Option<(usize, usize)> = None;
@@ -151,7 +196,9 @@ fn projected(
         true,
     )];
     let points = |p: i32| f64::from(p) / display.density;
+    let mut hierarchy = hierarchy::Hierarchy::new(structure);
     for node in parsed.nodes {
+        let info = hierarchy.take(&node.id, node.bounds)?;
         let [l, t, r, b] = node.bounds;
         if node.offscreen
             || l >= r
@@ -164,31 +211,47 @@ fn projected(
             continue;
         }
         let frame = ScreenRect::new(points(l), points(t), points(r) - points(l), points(b) - points(t))?;
-        let mut item = PlatformPerceptionNode::new(nodes.len(), Some(0), role(&node), &node.role, frame, node.enabled);
+        let secure = info.flags.contains('p');
+        let scrollable = info.flags.contains('s') || node.actions.iter().any(|action| action == "scroll");
+        let role = if secure { PerceptionRole::SecureTextField } else { role(&node) };
+        let mut item =
+            PlatformPerceptionNode::new(nodes.len(), Some(info.parent), role, &node.role, frame, node.enabled);
+        item.scrollable = Some(scrollable);
+        if info.flags.contains('k') {
+            item.checkable = Some(true);
+            item.checked = Some(info.flags.contains('K'));
+        }
         item.accessibility_identifier = node
             .test_tag
             .or_else(|| node.res_id.map(|id| id.rsplit_once(":id/").map_or(id.as_str(), |(_, name)| name).to_owned()));
         // The accessibility selector omits password text. Never fall back to the raw View tree.
         item.label = node.desc.or(node.hint);
-        if !node.field && item.label.is_none() {
-            item.label = node.text;
-        } else {
-            item.value = node.text;
+        if !secure {
+            if !node.field && item.label.is_none() {
+                item.label = node.text;
+            } else {
+                item.value = node.text;
+            }
         }
         if item.label.is_some()
             || item.value.is_some()
             || item.accessibility_identifier.is_some()
             || node.clickable
             || node.field
+            || scrollable
+            || item.checkable == Some(true)
         {
-            if let Some(id) = node.id
-                && let Some(depth) = path.iter().rposition(|key| key == &id)
+            if let Some(depth) = path.iter().rposition(|key| key == &node.id)
                 && selected.is_none_or(|(old, _)| depth > old)
             {
                 selected = Some((depth, nodes.len()));
             }
+            hierarchy.retain(nodes.len());
             nodes.push(item);
         }
+    }
+    if !truncated {
+        hierarchy.finish()?;
     }
     let mut observation = PlatformPerceptionObservation::new(app, display.geometry, nodes);
     observation.truncated = truncated;
@@ -210,6 +273,7 @@ pub(crate) async fn inspect(
     for _ in 0..3 {
         let (before, display) = channel.screen().await?;
         let reply = channel.command("ui find visible=true limit=4096").await?;
+        let structure = channel.command("nodes tree ids").await?;
         // Never project private View text. Match the receiving path back to public
         // accessibility IDs and reject a layout change between the two reads.
         let path = if let Some(point) = point {
@@ -230,10 +294,12 @@ pub(crate) async fn inspect(
             Vec::new()
         };
         if before == revision(channel).await? {
-            if point.is_none() {
-                return tree(app, display, before, &reply).map(|surface| (surface, None));
+            match projected(app, display, before, &reply, &structure, &path) {
+                Err(error) if error.code == TrailErrorCode::ObservationStale => {
+                    crate::LOG.debug("Android accessibility changed during inspection", &[]);
+                }
+                result => return result,
             }
-            return projected(app, display, before, &reply, &path);
         }
     }
     Err(stale_observation())

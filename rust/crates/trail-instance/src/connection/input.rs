@@ -215,7 +215,7 @@ impl Connection {
         let dispatch = self.clock.now();
         if let Some((feature, gesture)) = planned {
             self.require_feature(feature)?;
-            self.control.clone().gesture(&surface, gesture).await?;
+            self.control.clone().gesture(surface, gesture).await?;
         } else if let Physical::Drag { from, to, hold_duration, move_duration } = physical {
             let drag = Drag {
                 id: request.action_id,
@@ -228,14 +228,10 @@ impl Connection {
             };
             drag.play(self.closed.child_token()).await?;
         } else if let Physical::Tap { point } = physical {
-            self.control.tap(&surface, point).await?;
             if let Some((text, replace)) = edit {
-                self.ready()?;
-                if replace {
-                    self.control.replace_focused(&text).await?;
-                } else {
-                    self.control.type_focused(&text).await?;
-                }
+                self.control.edit_at(&surface, point, &text, replace).await?;
+            } else {
+                self.control.tap(&surface, point).await?;
             }
         } else {
             return Err(unavailable("instance_input_unsupported"));

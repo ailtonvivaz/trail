@@ -3,7 +3,7 @@
 use crate::arguments::{self, TrailMcpArgumentError, decode, reject_unknown_keys};
 use crate::common;
 use crate::schema;
-use crate::support::{PolicyKnobs, QueryArguments, UntilArguments, text_queries};
+use crate::support::{PolicyKnobs, QUERY_KEYS, QueryArguments, UntilArguments, text_queries};
 use crate::tool::Annotations;
 use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, refuse};
@@ -88,9 +88,6 @@ pub(super) fn bind(handlers: &mut Handlers) {
     handlers.tool("wait_for_settled", |context, arguments| run(context, arguments, &SETTLED));
     handlers.tool("wait_for_element", |context, arguments| run(context, arguments, &ELEMENT));
 }
-
-/// How these tools name an element.
-pub(super) const QUERY_KEYS: &[&str] = &["value", "accessibilityIdentifier", "role", "index", "elementId"];
 
 struct Wait {
     mode: SynchronizationMode,

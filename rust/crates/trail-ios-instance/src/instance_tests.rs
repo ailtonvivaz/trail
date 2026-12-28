@@ -125,3 +125,28 @@ fn a_read_only_tree_does_not_offer_activation_or_posts() {
     assert!(all.contains(&Feature::ReaderActivation));
     assert!(all.contains(&Feature::Announcements));
 }
+
+#[test]
+fn rotation_waits_for_matching_bounds_without_accepting_an_unknown_axis() {
+    let mut value = json!({"geometry":{"width":390,"height":844,"scale":3,"orientation":4,"revision":3}});
+    assert!(surface::between_layouts(&value));
+    assert!(surface::geometry(&value, None).is_err());
+    value["geometry"]["width"] = json!(844);
+    value["geometry"]["height"] = json!(390);
+    value["geometry"]["revision"] = json!(4);
+    assert!(!surface::between_layouts(&value));
+    let (geometry, revision) = surface::geometry(&value, None).unwrap();
+    assert_eq!(revision, 4);
+    assert_eq!(geometry.device_physical_orientation, Some(trail_runtime::DevicePhysicalOrientation::LandscapeLeft));
+    for axis in [1, 2] {
+        value["geometry"]["orientation"] = json!(axis);
+        assert!(surface::between_layouts(&value));
+    }
+    value["geometry"]["orientation"] = json!(0);
+    assert!(!surface::between_layouts(&value));
+    assert!(surface::geometry(&value, None).is_err());
+    value["geometry"]["orientation"] = json!(1);
+    value["geometry"]["height"] = json!(-1);
+    assert!(!surface::between_layouts(&value));
+    assert!(surface::geometry(&value, None).is_err());
+}

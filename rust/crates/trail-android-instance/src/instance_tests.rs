@@ -18,13 +18,18 @@ fn projects_accessibility_pixels_and_clamps_the_physical_edge() {
     assert_eq!(display.pixels(NormalizedPoint::new(1., 1.).unwrap()), (1079, 2339));
     assert_eq!(display.pixels(NormalizedPoint::new(0.25, 0.5).unwrap()), (270, 1170));
     let tree = json!({"count":3,"nodes":[
-        {"role":"Button","testTag":"modal-dismiss.entry","resId":"com.example.app:id/button",
+        {"id":"c2","role":"Button","testTag":"modal-dismiss.entry","resId":"com.example.app:id/button",
          "bounds":[55,110,330,220],"clickable":true,"field":false,"enabled":true,"desc":"Details"},
-        {"role":"EditText","resId":"com.example.app:id/passcode","bounds":[55,330,330,440],
+        {"id":"v3","role":"EditText","resId":"com.example.app:id/passcode","bounds":[55,330,330,440],
          "clickable":true,"field":true,"enabled":false,"hint":"Passcode"},
-        {"role":"TextView","bounds":[0,2500,480,2600],"clickable":false,"field":false,"enabled":true,"text":"Outside"}
+        {"id":"v4","role":"TextView","bounds":[0,2500,480,2600],"clickable":false,"field":false,"enabled":true,"text":"Outside"}
     ]});
-    let surface = surface::tree(APP, display, 83, &tree.to_string()).unwrap();
+    let structure = concat!(
+        "0\tButton\tbutton\tcv\t55,110,330,220\tDetails\t\t\tc2\u{1e}",
+        "0\tEditText\tpasscode\tepdv\t55,330,330,440\t\t\tPasscode\tv3\u{1e}",
+        "0\tTextView\t\tv\t0,2500,480,2600\tOutside\t\t\tv4\u{1e}"
+    );
+    let (surface, _) = surface::projected(APP, display, 83, &tree.to_string(), structure, &[]).unwrap();
     let nodes = &surface.observation.nodes;
     assert_eq!(surface.revision, 83);
     assert_eq!(nodes.len(), 3);
@@ -33,6 +38,7 @@ fn projects_accessibility_pixels_and_clamps_the_physical_edge() {
     assert_eq!(nodes[1].frame_in_screen_points.height, 40.);
     assert_eq!(nodes[2].accessibility_identifier.as_deref(), Some("passcode"));
     assert!(nodes[2].value.is_none());
+    assert_eq!(nodes[2].role, trail_runtime::PerceptionRole::SecureTextField);
     assert!(!nodes[2].enabled);
 }
 
@@ -48,7 +54,7 @@ fn refuses_missing_revisions_malformed_geometry_and_partial_replies() {
         assert!(surface::display(&info).is_err());
     }
     let display = surface::display(INFO).unwrap().1;
-    assert!(surface::tree(APP, display, 0, r#"{"count":1,"nodes":[]}"#).is_err());
+    assert!(surface::projected(APP, display, 0, r#"{"count":1,"nodes":[]}"#, "", &[]).is_err());
 }
 
 #[test]
@@ -239,17 +245,21 @@ async fn layout_churn_invalidates_a_read_but_never_retries_a_touch() {
                 ("checked ping", "ok pong\n"),
                 read,
                 nodes,
+                ("checked nodes tree ids", "ok \n"),
                 changed,
                 changed,
                 read,
                 nodes,
+                ("checked nodes tree ids", "ok \n"),
                 changed,
                 changed,
                 read,
                 nodes,
+                ("checked nodes tree ids", "ok \n"),
                 changed,
                 ("checked ui rev", "ok {\"rev\":83}\n"),
                 nodes,
+                ("checked nodes tree ids", "ok \n"),
                 ("checked ui rev", "ok {\"rev\":83}\n"),
             ],
         )
@@ -263,6 +273,174 @@ async fn layout_churn_invalidates_a_read_but_never_retries_a_touch() {
         assert_eq!(surface::observe(APP, &mut channel).await.unwrap().revision, 83);
         assert_eq!(surface::stale_input().code, TrailErrorCode::TargetNotActionable);
         assert!(!surface::stale_input().retryable);
+    };
+    tokio::join!(server, client);
+}
+
+#[test]
+fn the_selector_and_accessibility_walk_keep_scroll_and_secure_children_in_order() {
+    let display = surface::display(INFO).unwrap().1;
+    let tree = json!({"count":5,"nodes":[
+        {"id":"v1","role":"View","bounds":[0,0,900,800],"clickable":false,"field":false,"enabled":true,
+            "actions":["scroll"]},
+        {"id":"v2","role":"View","bounds":[0,0,900,800],"clickable":false,"field":false,"enabled":true},
+        {"id":"c4","role":"Switch","bounds":[40,50,90,120],"clickable":true,"field":false,"enabled":true,
+            "testTag":"item.toggle"},
+        {"id":"c5","role":"EditText","bounds":[100,120,250,165],"clickable":true,"field":true,"enabled":true,
+            "testTag":"item.pin","text":"hidden"},
+        {"id":"v6","role":"ScrollView","bounds":[0,810,900,1500],"clickable":false,"field":false,"enabled":true}
+    ]})
+    .to_string();
+    let walk = concat!(
+        "0\tView\t\tv\t0,0,900,800\t\t\t\tv1\u{1e}",
+        "1\tView\t\tv\t0,0,900,800\t\t\t\tv2\u{1e}",
+        "2\tView\t\t\t0,0,0,0\t\t\t\tv3\u{1e}",
+        "3\tSwitch\t\tvckK\t40,50,90,120\t\t\t\tc4\u{1e}",
+        "1\tEditText\t\tvep\t100,120,250,165\thidden\t\t\tc5\u{1e}",
+        "0\tScrollView\t\tvs\t0,810,900,1500\t\t\t\tv6\u{1e}"
+    );
+    let (result, hit) =
+        surface::projected(APP, display, 83, &tree, walk, &["v1".into(), "v2".into(), "c4".into()]).unwrap();
+    let nodes = &result.observation.nodes;
+    assert_eq!(nodes.len(), 5);
+    assert_eq!(nodes[1].scrollable, Some(true));
+    assert_eq!(hit, Some(2));
+    assert_eq!(nodes[2].parent_index, Some(1));
+    assert_eq!(nodes[2].checkable, Some(true));
+    assert_eq!(nodes[2].checked, Some(true));
+    assert_eq!(nodes[3].parent_index, Some(1));
+    assert_eq!(nodes[3].role, trail_runtime::PerceptionRole::SecureTextField);
+    assert!(nodes[3].label.is_none() && nodes[3].value.is_none());
+    assert_eq!(nodes[4].parent_index, Some(0));
+    assert_eq!(nodes[4].scrollable, Some(true));
+    assert_eq!(nodes[4].role, trail_runtime::PerceptionRole::ScrollView);
+}
+
+#[test]
+fn accessibility_records_from_another_layout_do_not_supply_targets() {
+    let display = surface::display(INFO).unwrap().1;
+    let selector = json!({"count":1,"nodes":[
+        {"id":"c1","role":"Button","bounds":[10,20,110,80],"clickable":true,"field":false,"enabled":true}
+    ]})
+    .to_string();
+    let record = "0\tButton\t\tcv\t10,20,110,80\t\t\t\tc1\u{1e}";
+    for stale in [String::new(), record.replace("c1", "c2"), record.replace("10,20", "20,20"), record.repeat(2)] {
+        let result = surface::projected(APP, display.clone(), 83, &selector, &stale, &[]);
+        assert!(matches!(result, Err(e) if e.code == TrailErrorCode::ObservationStale));
+    }
+    for invalid in ["1\tView\t\tv", "0\tView\t\tv\t1,2,3,4", "0\tView\t\tv\t1,2,3,4,5\t\t\t\tc1"] {
+        assert!(surface::projected(APP, display.clone(), 83, &selector, invalid, &[]).is_err());
+    }
+}
+
+#[tokio::test]
+async fn replacement_selects_the_document_before_a_single_write_or_delete() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = async {
+        accept(&listener, &[("ping", REFUSAL)]).await;
+        let end = ("checked key MOVE_END 1 ctrl", "ok ok\n");
+        let select = ("checked key MOVE_HOME 1 ctrl shift", "ok ok\n");
+        accept(
+            &listener,
+            &[
+                ("auth test", "ok\n"),
+                ("checked ping", "ok pong\n"),
+                end,
+                select,
+                ("checked type64 IGEKw6kg", "ok ok\n"),
+                end,
+                select,
+                ("checked key DEL", "ok ok\n"),
+                ("checked key A 1 ctrl", "ok ok\n"),
+                ("checked key DEL", "ok ok\n"),
+                end,
+                (select.0, ""),
+            ],
+        )
+        .await;
+    };
+    let client = async {
+        let mut channel = Channel::authenticate(port, "test").await.unwrap();
+        assert_eq!(
+            channel.replace_focused(surface::Editor::View, "a\0").await.unwrap_err().code,
+            TrailErrorCode::InvalidArgument
+        );
+        channel.replace_focused(surface::Editor::View, " a\né ").await.unwrap();
+        channel.replace_focused(surface::Editor::View, "").await.unwrap();
+        channel.replace_focused(surface::Editor::Virtual, "").await.unwrap();
+        assert_eq!(
+            channel.replace_focused(surface::Editor::View, "b").await.unwrap_err().code,
+            TrailErrorCode::ActionOutcomeUnknown
+        );
+    };
+    tokio::join!(server, client);
+}
+
+#[test]
+fn editor_selection_uses_the_accessibility_provider_at_the_grounded_point() {
+    use surface::Editor::*;
+    let field = |id: &str, x: u32| {
+        json!({"id":id, "role":"EditText", "bounds":[x,20,x+100,120],
+        "clickable":true,"enabled":true,"field":true})
+    };
+    let fields = json!({"count":3,"nodes":[field("v5",10),field("c71",110),field("v4:19",210)]}).to_string();
+    assert_eq!(surface::editor_at(&fields, 109, 30).unwrap(), View);
+    assert_eq!(surface::editor_at(&fields, 110, 30).unwrap(), Virtual);
+    assert_eq!(surface::editor_at(&fields, 230, 30).unwrap(), Virtual);
+    assert!(surface::editor_at(&fields, 40, 120).is_err());
+    assert!(surface::editor_at(&fields.replace("v5", "unknown"), 40, 30).is_err());
+    let overlap = json!({"count":2,"nodes":[field("v5",10),field("c17",20)]});
+    assert_eq!(surface::editor_at(&overlap.to_string(), 50, 30).unwrap_err().code, TrailErrorCode::TargetNotActionable);
+}
+
+#[tokio::test]
+async fn a_redraw_allows_only_explicit_motion_on_the_same_complete_screen() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let items = r#"{"count":1,"nodes":[{"id":"c2","role":"Button","bounds":[55,110,330,220],"clickable":true,"field":false,"enabled":true,"desc":"Details"}]}"#;
+    let structure = "0\tButton\t\tcv\t55,110,330,220\tDetails\t\t\tc2\u{1e}";
+    let server = async {
+        accept(&listener, &[("ping", REFUSAL)]).await;
+        let tree = format!("ok {INFO}\n");
+        let nodes = format!("ok {items}\n");
+        let parents = format!("ok {structure}\n");
+        let revision = ("checked ui rev", "ok {\"rev\":83}\n");
+        let read = [
+            revision,
+            ("checked ui find visible=true limit=4096", nodes.as_str()),
+            ("checked nodes tree ids", parents.as_str()),
+            revision,
+        ];
+        let mut dialogue =
+            vec![("auth test", "ok\n"), ("checked ping", "ok pong\n"), ("checked ui tree", tree.as_str())];
+        dialogue.extend(read);
+        dialogue.extend([revision, revision, revision]);
+        dialogue.extend(read);
+        accept(&listener, &dialogue).await;
+    };
+    let client = async {
+        use gestures::gesture_display;
+        use trail_instance::Gesture;
+        let mut channel = Channel::authenticate(port, "test").await.unwrap();
+        let display = surface::display(INFO).unwrap().1;
+        let (mut view, _) = surface::projected(APP, display.clone(), 82, items, structure, &[]).unwrap();
+        let start = NormalizedPoint::new(0.5, 0.7).unwrap();
+        let swipe = Gesture::Swipe(start, NormalizedPoint::new(0.5, 0.3).unwrap(), 200);
+        assert_eq!(gesture_display(&mut channel, &view, &swipe).await.unwrap(), display);
+        let tap = Gesture::DoubleTap(start);
+        assert_eq!(
+            gesture_display(&mut channel, &view, &tap).await.unwrap_err().code,
+            TrailErrorCode::TargetNotActionable
+        );
+        view.observation.truncated = true;
+        assert!(gesture_display(&mut channel, &view, &swipe).await.is_err());
+        view.observation.truncated = false;
+        view.observation.nodes[1].label = Some("Confirm".into());
+        assert_eq!(
+            gesture_display(&mut channel, &view, &swipe).await.unwrap_err().code,
+            TrailErrorCode::TargetNotActionable
+        );
     };
     tokio::join!(server, client);
 }

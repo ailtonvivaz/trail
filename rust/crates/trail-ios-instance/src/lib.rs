@@ -15,6 +15,7 @@ use active::Active;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -197,6 +198,14 @@ fn can_repeat_read(cmd: &str, ticket: &str, error: &trail_base::TrailError) -> b
 }
 
 impl Inner {
+    async fn focus_at(self: &Arc<Self>, surface: &Surface, point: NormalizedPoint) -> TrailResult<()> {
+        let viewport = surface.observation.geometry.viewport_in_screen_points;
+        let args = json!({"revision":surface.revision,
+            "x":(point.x*viewport.width).min(viewport.width.next_down()),
+            "y":(point.y*viewport.height).min(viewport.height.next_down())});
+        self.mutate("touch", args).await
+    }
+
     async fn inspection(&self, point: Option<NormalizedPoint>) -> TrailResult<(surface::Tree, Option<usize>)> {
         let mut args = json!({});
         if self.hello["supports_tree_containers"] == true {
@@ -218,6 +227,26 @@ impl Inner {
         Ok((surface::observation(reply.value)?, hit))
     }
 
+    // UIKit can publish a scene orientation before resizing its window. Only repeat
+    // coordinate-free observations. Never resend an input, a ticket or a hit test.
+    async fn observe_on(&self, bridge: &mut Bridge, cmd: &str, args: &Value) -> TrailResult<Reply> {
+        let clock = &self.lease.clock;
+        let deadline = trail_base::monotonic_deadline(Duration::from_secs(1), clock.now());
+        loop {
+            let reply = bridge.control(&self.driver, &self.lease.target, cmd, "", args.clone()).await?;
+            if !matches!(cmd, "geometry" | "tree" | "shot") || !surface::between_layouts(&reply.value) {
+                return Ok(reply);
+            }
+            if clock.now() >= deadline {
+                return Err(uncertain().detail("phase", "rotation_layout"));
+            }
+            tokio::select! {
+                _ = self.ended.cancelled() => return Err(disconnected()),
+                _ = clock.sleep_for(Duration::from_millis(20)) => {}
+            }
+        }
+    }
+
     async fn exchange(&self, cmd: &str, ticket: &str, args: Value) -> TrailResult<Reply> {
         let mut slot = self.bridge.lock().await;
         if self.ended.is_cancelled() {
@@ -229,7 +258,7 @@ impl Inner {
             None => negotiate(&self.lease, &self.driver).await?.0,
         };
         let result = if ticket.is_empty() {
-            match bridge.control(&self.driver, &self.lease.target, cmd, ticket, args.clone()).await {
+            match self.observe_on(&mut bridge, cmd, &args).await {
                 Err(error) if can_repeat_read(cmd, ticket, &error) && !self.ended.is_cancelled() => {
                     LOG.debug(
                         "Reconnecting the app observation channel",
@@ -237,7 +266,7 @@ impl Inner {
                     );
                     drop(bridge);
                     bridge = negotiate(&self.lease, &self.driver).await?.0;
-                    bridge.control(&self.driver, &self.lease.target, cmd, ticket, args).await?
+                    self.observe_on(&mut bridge, cmd, &args).await?
                 }
                 reply => reply?,
             }
@@ -346,18 +375,20 @@ impl InstanceControl for Control {
         features
     }
 
-    async fn gesture(self: Arc<Self>, surface: &Surface, gesture: trail_instance::Gesture) -> TrailResult<()> {
+    async fn gesture(self: Arc<Self>, surface: Surface, gesture: trail_instance::Gesture) -> TrailResult<()> {
         let inner = self.run.current.read().await;
-        inner.gesture(surface, gesture).await
+        inner.gesture(&surface, gesture).await
     }
 
     fn validate_text(&self, text: &str, replace: bool) -> TrailResult<()> {
         gestures::validate_text(text, replace)
     }
 
-    async fn replace_focused(&self, text: &str) -> TrailResult<()> {
+    async fn edit_at(&self, surface: &Surface, point: NormalizedPoint, text: &str, replace: bool) -> TrailResult<()> {
+        // Keep the same app generation from the focus tap through the edit.
         let inner = self.run.current.read().await;
-        inner.edit(text, true).await
+        inner.focus_at(surface, point).await?;
+        inner.edit(text, replace).await
     }
 
     async fn rotate(&self, axis: trail_instance::Axis) -> TrailResult<()> {
@@ -425,8 +456,8 @@ impl InstanceControl for Control {
 
     async fn tree(&self) -> TrailResult<Surface> {
         let inner = self.run.current.read().await;
-        let reply = inner.exchange("tree", "", json!({})).await?;
-        surface::tree(&inner.app, reply.value)
+        let (tree, _) = inner.inspection(None).await?;
+        surface::project(&inner.app, tree)
     }
 
     async fn inspect(&self, point: Option<NormalizedPoint>) -> TrailResult<(Surface, Option<usize>)> {
@@ -449,13 +480,7 @@ impl InstanceControl for Control {
     }
 
     async fn tap(&self, surface: &Surface, point: NormalizedPoint) -> TrailResult<()> {
-        let inner = self.run.current.read().await;
-        let viewport = surface.observation.geometry.viewport_in_screen_points;
-        let args = json!({"revision":surface.revision,
-            "x":(point.x*viewport.width).min(viewport.width.next_down()),
-            "y":(point.y*viewport.height).min(viewport.height.next_down())});
-        let inner = inner.clone();
-        tokio::spawn(async move { inner.dispatch("touch", args).await }).await.map_err(|_| uncertain())?
+        self.run.current.read().await.focus_at(surface, point).await
     }
 
     async fn discard(&self) -> TrailResult<()> {

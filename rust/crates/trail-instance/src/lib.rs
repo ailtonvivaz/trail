@@ -231,14 +231,20 @@ pub trait InstanceControl: Send + Sync {
     fn supports(&self, feature: Feature) -> bool {
         self.features().contains(&feature)
     }
-    async fn gesture(self: Arc<Self>, _surface: &Surface, _gesture: Gesture) -> TrailResult<()> {
+    async fn gesture(self: Arc<Self>, _surface: Surface, _gesture: Gesture) -> TrailResult<()> {
         Err(unavailable("instance_gesture"))
     }
     fn validate_text(&self, _text: &str, _replace: bool) -> TrailResult<()> {
         Err(unavailable("instance_edit"))
     }
-    async fn replace_focused(&self, _text: &str) -> TrailResult<()> {
-        Err(unavailable("instance_fill"))
+    async fn edit_at(
+        &self,
+        _surface: &Surface,
+        _point: NormalizedPoint,
+        _text: &str,
+        _replace: bool,
+    ) -> TrailResult<()> {
+        Err(unavailable("instance_edit"))
     }
     /// Back can either navigate inside the app or put its launcher activity in the background.
     async fn back(&self) -> TrailResult<trail_runtime::ApplicationSurface> {

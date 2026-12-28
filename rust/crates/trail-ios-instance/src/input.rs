@@ -42,7 +42,7 @@ impl Inner {
         };
         let target = &self.lease.target;
         if phase == Phase::Began {
-            let response = pointer.bridge.control(&self.driver, target, "geometry", "", json!({})).await?;
+            let response = self.observe_on(&mut pointer.bridge, "geometry", &json!({})).await?;
             let (geometry, revision) = surface::geometry(&response.value, None)?;
             pointer.contact = Some(Contact {
                 id: uuid::Uuid::new_v4().simple().to_string(),

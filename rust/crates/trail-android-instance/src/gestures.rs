@@ -1,7 +1,6 @@
 //! The authenticated headless channel accepts one checked command per line. All command
 //! names, key names and modifiers are fixed here. Positions always use the current display.
 use std::collections::HashSet;
-use std::fmt::Write;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -62,9 +61,7 @@ fn key_command(key: InputKey, modifiers: &HashSet<InputKeyModifier>) -> String {
 }
 
 impl Control {
-    pub(super) async fn perform_gesture(self: Arc<Self>, view: &Surface, gesture: Gesture) -> TrailResult<()> {
-        let revision = view.revision;
-        let geometry = view.observation.geometry;
+    pub(super) async fn perform_gesture(self: Arc<Self>, view: Surface, gesture: Gesture) -> TrailResult<()> {
         let cancel = self.running.ended.child_token();
         let _guard = cancel.clone().drop_guard();
         // Drain or cancel a live pointer even if its Session is cancelled during the hold.
@@ -74,14 +71,7 @@ impl Control {
                 return Err(unavailable("instance_pointer_busy"));
             }
             self.exchange(async |channel| {
-                let display = self.display(channel).await?;
-                // The system buttons act on the instance itself. An animated list, clock or
-                // keyboard can change its revision without changing where Home or Back goes.
-                if needs_surface(&gesture)
-                    && (display.geometry != geometry || surface::revision(channel).await? != revision)
-                {
-                    return Err(surface::stale_input());
-                }
+                let display = gesture_display(channel, &view, &gesture).await?;
                 if cancel.is_cancelled() {
                     return Err(disconnected());
                 }
@@ -155,14 +145,45 @@ async fn wait(clock: &SharedClock, ms: u64, cancel: &CancellationToken) -> Trail
     }
 }
 
-fn movement(display: &Display, points: &[NormalizedPoint]) -> String {
-    let (x, y) = display.pixels(points[0]);
-    let mut command = format!("touch move {x} {y}");
-    for (finger, &point) in points.iter().enumerate().skip(1) {
-        let (x, y) = display.pixels(point);
-        write!(&mut command, " {finger} {x} {y}").expect("writing to a String");
+// The touch stream can hold a second finger still. The engine has a distinct
+// two-finger command for a horizontal pinch. Check the whole path before the
+// first down so a rotation or a parallel swipe cannot turn into a different gesture.
+fn pinch_command(display: &Display, plan: &MultiTouchPlan) -> TrailResult<Option<String>> {
+    let unsupported = || unavailable("instance_multitouch_path");
+    let first = plan.frames.first().ok_or_else(unsupported)?;
+    if first.len() == 1 {
+        return Ok(None);
     }
-    command
+    let [a, b] = first.as_slice() else { return Err(unsupported()) };
+    if plan.frames.iter().all(|points| points[1] == *b) {
+        return Ok(None);
+    }
+    let cx = (a.x + b.x) * 0.5;
+    let dx = a.x - cx;
+    let end = plan.frames.last().ok_or_else(unsupported)?[0].x - cx;
+    if dx * end <= 0.0 || dx == end {
+        return Err(unsupported());
+    }
+    let same = |v: f64, expected: f64| (v - expected).abs() < 1e-8;
+    for (index, points) in plan.frames.iter().enumerate() {
+        let fraction = index as f64 / (plan.frames.len() - 1) as f64;
+        let radius = dx + (end - dx) * fraction;
+        if !same(points[0].x, cx + radius)
+            || !same(points[1].x, cx - radius)
+            || !same(points[0].y, a.y)
+            || !same(points[1].y, a.y)
+        {
+            return Err(unsupported());
+        }
+    }
+    let (x, y) = display.pixels(NormalizedPoint::new(cx, a.y)?);
+    let maximum = 2 * x.min(display.width - 1 - x);
+    let span = |radius: f64| ((2.0 * radius.abs() * f64::from(display.width)).round() as u32).min(maximum);
+    let (from, to) = (span(dx), span(end));
+    if from == 0 || to == 0 || from == to {
+        return Err(unsupported());
+    }
+    Ok(Some(format!("pinch {x} {y} {from} {to} {}", plan.duration_milliseconds())))
 }
 
 async fn play(
@@ -172,6 +193,9 @@ async fn play(
     plan: MultiTouchPlan,
     cancel: &CancellationToken,
 ) -> TrailResult<()> {
+    if let Some(command) = pinch_command(display, &plan)? {
+        return channel.input(&command).await;
+    }
     let first = plan.frames.first().ok_or_else(|| unavailable("instance_empty_path"))?;
     let last = plan.frames.last().ok_or_else(|| unavailable("instance_empty_path"))?;
     let result = async {
@@ -180,7 +204,7 @@ async fn play(
             if finger == 0 {
                 channel.input(&format!("touch down {x} {y}")).await?;
             } else {
-                channel.input(&format!("touch second-down {x} {y} {finger}")).await?;
+                channel.input(&format!("touch second-down {x} {y}")).await?;
             }
         }
         let start = clock.now();
@@ -192,7 +216,8 @@ async fn play(
                 _ = clock.sleep_until(due) => {}
             }
             if *frame != plan.frames[index - 1] {
-                channel.input(&movement(display, frame)).await?;
+                let (x, y) = display.pixels(frame[0]);
+                channel.input(&format!("touch move {x} {y}")).await?;
             }
         }
         for (finger, &point) in last.iter().enumerate().rev() {
@@ -200,7 +225,7 @@ async fn play(
             if finger == 0 {
                 channel.input(&format!("touch up {x} {y}")).await?;
             } else {
-                channel.input(&format!("touch second-up {x} {y} {finger}")).await?;
+                channel.input(&format!("touch second-up {x} {y}")).await?;
             }
         }
         Ok(())
@@ -212,6 +237,31 @@ async fn play(
         LOG.debug("Android gesture cancellation failed", &[("error.code", LogValue::public(error.code))]);
     }
     result
+}
+
+// A redraw advances the Android revision even when nothing moved. Only paths with
+// explicit coordinates can start on a new frame, and only after a full, identical
+// observation under this channel lock. Never repeat a dispatch or retarget a control.
+pub(super) async fn gesture_display(channel: &mut Channel, view: &Surface, action: &Gesture) -> TrailResult<Display> {
+    let (revision, display) = channel.screen().await?;
+    if !needs_surface(action) {
+        return Ok(display);
+    }
+    let before = &view.observation;
+    if display.geometry != before.geometry {
+        return Err(surface::stale_input());
+    }
+    if revision == view.revision {
+        return Ok(display);
+    }
+    if !matches!(action, Gesture::Swipe(..) | Gesture::Multi(_))
+        || before.truncated
+        || before.nodes.len() <= 1
+        || surface::observe(&before.application_id, channel).await?.observation != *before
+    {
+        return Err(surface::stale_input());
+    }
+    Ok(display)
 }
 
 fn needs_surface(action: &Gesture) -> bool {
@@ -233,13 +283,35 @@ mod instance_tests {
     }
 
     #[test]
-    fn keys_and_multi_finger_frames_are_single_commands() {
+    fn keys_and_symmetric_pinches_are_single_commands() {
         let modifiers = HashSet::from([InputKeyModifier::Control, InputKeyModifier::Shift]);
         assert_eq!(key_command(InputKey::ArrowLeft, &modifiers), "key DPAD_LEFT 1 shift ctrl");
         let (_, display) = surface::display(r#"{"rev":5,"display":{"width":200,"height":400,"density":2}}"#).unwrap();
-        let a = NormalizedPoint::new(0.0, 0.5).unwrap();
-        let b = NormalizedPoint::new(1.0, 0.25).unwrap();
-        assert_eq!(movement(&display, &[a, b, a]), "touch move 0 200 1 199 100 2 0 200");
+        let pair = |x| vec![NormalizedPoint::new(x, 0.25).unwrap(), NormalizedPoint::new(1.0 - x, 0.25).unwrap()];
+        let spread = MultiTouchPlan::new(vec![pair(0.4), pair(0.3), pair(0.2)], 180);
+        assert_eq!(pinch_command(&display, &spread).unwrap().unwrap(), "pinch 100 100 40 120 360");
+        let shrink = MultiTouchPlan::new(spread.frames.into_iter().rev().collect(), 120);
+        assert_eq!(pinch_command(&display, &shrink).unwrap().unwrap(), "pinch 100 100 120 40 240");
+    }
+
+    #[test]
+    fn refuses_unrepresentable_fingers_instead_of_dispatching_part_of_a_gesture() {
+        let (_, display) = surface::display(r#"{"rev":5,"display":{"width":200,"height":400,"density":2}}"#).unwrap();
+        let a = NormalizedPoint::new(0.2, 0.4).unwrap();
+        let b = NormalizedPoint::new(0.8, 0.4).unwrap();
+        let c = NormalizedPoint::new(0.2, 0.7).unwrap();
+        let d = NormalizedPoint::new(0.8, 0.7).unwrap();
+        for frames in [
+            vec![vec![a, b], vec![c, d]],
+            vec![vec![a, b], vec![c, d], vec![b, a]],
+            vec![vec![a, b, c], vec![a, b, c]],
+            vec![vec![a, b], vec![b, a]],
+        ] {
+            let error = pinch_command(&display, &MultiTouchPlan::new(frames, 50)).unwrap_err();
+            assert_eq!(error.code, trail_base::TrailErrorCode::CapabilityUnavailable);
+        }
+        let stationary = MultiTouchPlan::new(vec![vec![a, b], vec![c, b]], 100);
+        assert!(pinch_command(&display, &stationary).unwrap().is_none());
     }
 
     #[test]

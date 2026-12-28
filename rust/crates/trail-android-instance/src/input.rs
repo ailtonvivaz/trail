@@ -18,6 +18,21 @@ pub(super) fn type_command(text: &str) -> TrailResult<String> {
     Ok(format!("type64 {}", STANDARD.encode(text.as_bytes())))
 }
 
+impl super::Channel {
+    pub(super) async fn replace_focused(&mut self, editor: surface::Editor, text: &str) -> TrailResult<()> {
+        let change = if text.is_empty() { "key DEL".to_owned() } else { type_command(text)? };
+        match editor {
+            // A View can receive raw keys without the window's shortcut dispatch.
+            surface::Editor::View => {
+                self.input("key MOVE_END 1 ctrl").await?;
+                self.input("key MOVE_HOME 1 ctrl shift").await?;
+            }
+            surface::Editor::Virtual => self.input("key A 1 ctrl").await?,
+        }
+        self.input(&change).await
+    }
+}
+
 pub(super) struct Contact {
     gesture: String,
     display: surface::Display,
