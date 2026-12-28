@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Trail Local WebSocket API
-  version: 0.6.0
+  version: 0.7.0
   description: >-
     Public local WebSocket contracts for connection-scoped Session ownership, the
     low-latency screen stream with interactive mirror pointer control and its commands
@@ -1056,7 +1056,7 @@ x-trail-upgrade-policy:
       value: requested major.minor
   responseHeaders:
     X-Trail-Protocol-Version: selected major.minor
-  protocolVersion: "0.6"
+  protocolVersion: "0.7"
   remoteMinimumProtocolVersion: "0.5"
   screenStreamUpgradeFailure: >-
     Authentication, Host, Origin, or version failure rejects the HTTP upgrade. Because no

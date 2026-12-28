@@ -129,6 +129,24 @@ fn input_action_rejects_unknown_constants_and_keys() {
 }
 
 #[test]
+fn process_counts_are_optional_and_only_total_threads_must_be_positive() {
+    let text = std::fs::read_to_string(contracts().join("openapi.yaml")).unwrap();
+    let document = yaml_rust2::YamlLoader::load_from_str(&text).unwrap();
+    let schema = &document[0]["components"]["schemas"]["PerformanceProcessMetrics"];
+    let required = schema["required"].as_vec();
+    for (name, minimum) in [("threadCount", 1), ("runningThreadCount", 0), ("fileDescriptorCount", 0)] {
+        let field = &schema["properties"][name];
+        assert_eq!(field["type"].as_str(), Some("integer"), "{name}");
+        assert_eq!(field["minimum"].as_i64(), Some(minimum), "{name}");
+        assert!(!required.is_some_and(|keys| keys.iter().any(|key| key.as_str() == Some(name))), "{name}");
+    }
+    round_trip::<PerformanceProcessMetrics>(&json!({}));
+    round_trip::<PerformanceProcessMetrics>(
+        &json!({"threadCount": 1, "runningThreadCount": 0, "fileDescriptorCount": 0}),
+    );
+}
+
+#[test]
 fn current_protocol_version_is_the_contract_version() {
     let text = std::fs::read_to_string(contracts().join("openapi.yaml")).unwrap();
     let document = yaml_rust2::YamlLoader::load_from_str(&text).unwrap();
@@ -139,7 +157,10 @@ fn current_protocol_version_is_the_contract_version() {
 
     let text = std::fs::read_to_string(contracts().join("websocket.yaml")).unwrap();
     let document = yaml_rust2::YamlLoader::load_from_str(&text).unwrap();
-    let minimum = document[0]["x-trail-upgrade-policy"]["remoteMinimumProtocolVersion"].as_str().unwrap();
+    assert_eq!(document[0]["info"]["version"].as_str(), Some(version));
+    let policy = &document[0]["x-trail-upgrade-policy"];
+    assert_eq!(policy["protocolVersion"].as_str(), Some(major_minor));
+    let minimum = policy["remoteMinimumProtocolVersion"].as_str().unwrap();
     assert_eq!(minimum.parse(), Ok(ProtocolVersion::MINIMUM));
 }
 

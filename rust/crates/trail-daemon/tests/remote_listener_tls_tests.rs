@@ -49,12 +49,12 @@ async fn off_by_default_and_on_it_needs_a_paired_certificate_and_refuses_origins
         let answer = fixture.send_speaking(version, Some(&paired), "GET", "/v0/health", None, None).await.unwrap();
         (answer.status, answer.version.clone(), answer.json())
     };
-    for (version, minor) in [("0.5", 5), ("0.6", 6)] {
+    for (version, minor) in [("0.5", 5), ("0.6", 6), ("0.7", 7)] {
         let (status, answered, body) = health(version).await;
         assert_eq!((status, answered.as_deref()), (200, Some(version)));
         assert_eq!(body["metadata"]["protocolVersion"], json!({"major": 0, "minor": minor}));
     }
-    for outside in ["0.4", "0.7"] {
+    for outside in ["0.4", "0.8"] {
         let (_, answered, body) = health(outside).await;
         assert_eq!(answered, Some(version()));
         assert_eq!(body["error"]["code"], "protocol_mismatch");

@@ -11,7 +11,7 @@ public struct TrailProtocolVersion: Codable, Hashable, Sendable, CustomStringCon
         self.minor = minor
     }
 
-    public static let current = TrailProtocolVersion(major: 0, minor: 6)
+    public static let current = TrailProtocolVersion(major: 0, minor: 7)
 
     /// The oldest version this client still speaks to another Mac, which may not be updated yet.
     /// The daemon on this Mac is always `current`.

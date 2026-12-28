@@ -5,7 +5,7 @@ use crate::endpoint::Endpoint;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
-pub const PROTOCOL_VERSION: &str = "0.6";
+pub const PROTOCOL_VERSION: &str = "0.7";
 
 #[derive(Debug, Clone)]
 pub struct Request {
