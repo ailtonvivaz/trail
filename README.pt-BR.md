@@ -53,7 +53,7 @@ Os endereços curtos redirecionam para os instaladores no GitHub Releases. Esses
 **Linux x86_64** exige `curl`, `tar`, `sha256sum` e `flock`. O [install.sh](scripts/install.sh) instala a CLI e o servidor MCP em `~/.local/lib/trail`. Ele cria o link `~/.local/bin/trail` quando o nome está livre e mantém o perfil do shell intacto.
 
 ```sh
-installer=$(curl -qfsSL --proto '=https' https://gettrail.dev/install.sh) && sh -c "$installer"
+curl -fsSL https://gettrail.dev/install.sh | sh
 ```
 
 **Windows x64** usa o PowerShell. O [install.ps1](scripts/install.ps1) instala a CLI e o servidor MCP em `%LOCALAPPDATA%\Programs\Trail`. Ele adiciona a pasta ao fim do PATH do usuário se outro comando não tiver prioridade. Para manter o PATH das próximas sessões, defina `$env:TRAIL_NO_MODIFY_PATH = '1'` antes de instalar.

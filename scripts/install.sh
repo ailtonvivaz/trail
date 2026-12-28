@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the Trail command line on Linux, for this user only:
 #
-#   installer=$(curl -qfsSL --proto '=https' https://gettrail.dev/install.sh) && sh -c "$installer"
+#   curl -fsSL https://gettrail.dev/install.sh | sh
 #
 # TRAIL_VERSION=X.Y.Z selects a release. A downgrade requires an explicit version.
 # TRAIL_ARCHIVE_SHA256 pins the archive to a trusted SHA-256 digest.

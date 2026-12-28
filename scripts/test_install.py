@@ -119,22 +119,28 @@ except BlockingIOError:
     def assert_daemon(self, folder, version):
         self.assertEqual((folder / "traild").read_bytes(), ELF_X86_64 + version.encode())
 
-    def test_readme_command_does_not_run_a_failed_download(self):
+    def test_the_documented_command_installs_nothing_from_a_failed_or_partial_download(self):
         command = next(line for line in (INSTALLER.parent.parent / "README.md").read_text().splitlines()
-                       if line.startswith("installer=$(curl"))
+                       if line.startswith("curl ") and "install.sh" in line)
+        script = INSTALLER.read_text()
+        partial = self.root / "partial.sh"
         curl = self.root / "curl"
-        curl.write_text("""#!/bin/sh
-echo 'touch "$HOME/ran"'
-exit 22
+        curl.write_text(f"""#!/bin/sh
+cat '{partial}'
+exit 18
 """)
         curl.chmod(0o755)
-        result = subprocess.run(["sh", "-c", command], timeout=10, cwd=self.root,
-                                env={"HOME": str(self.home), "PATH": f"{self.root}:{os.environ['PATH']}"})
-        self.assertEqual(result.returncode, 22)
-        self.assertFalse((self.home / "ran").exists())
+        before = sorted(self.home.rglob("*"))
+        for text in ("", script[:len(script) // 2], script.removesuffix('main "$@"\n')):
+            with self.subTest(length=len(text)):
+                self.assertNotEqual(text, script)
+                partial.write_text(text)
+                subprocess.run(["sh", "-c", command], timeout=10, cwd=self.root, capture_output=True,
+                               env={"HOME": str(self.home), "PATH": f"{self.root}:{os.environ['PATH']}"})
+                self.assertEqual(sorted(self.home.rglob("*")), before)
 
     def test_the_documented_short_urls_match_the_installer_examples(self):
-        for suffix, start in (("sh", "installer=$(curl"), ("ps1", "irm ")):
+        for suffix, start in (("sh", "curl "), ("ps1", "irm ")):
             script = INSTALLER.with_suffix("." + suffix)
             example, = (line.removeprefix("#   ") for line in script.read_text().splitlines()
                         if line.startswith("#   " + start))

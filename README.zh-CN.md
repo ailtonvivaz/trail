@@ -53,7 +53,7 @@ brew install --cask ailtonvivaz/tap/trail
 **Linux x86_64** 需要 `curl`、`tar`、`sha256sum` 和 `flock`。[install.sh](scripts/install.sh) 会将 CLI 和 MCP 服务器安装到 `~/.local/lib/trail`，并在命令名未被占用时创建符号链接 `~/.local/bin/trail`。它不会修改 shell 配置文件。
 
 ```sh
-installer=$(curl -qfsSL --proto '=https' https://gettrail.dev/install.sh) && sh -c "$installer"
+curl -fsSL https://gettrail.dev/install.sh | sh
 ```
 
 **Windows x64** 使用 PowerShell。[install.ps1](scripts/install.ps1) 会将 CLI 和 MCP 服务器安装到 `%LOCALAPPDATA%\Programs\Trail`。如果没有其他同名命令优先执行，安装脚本会将此目录追加到用户 PATH 的末尾。如需保留原有的用户 PATH，请在安装前设置 `$env:TRAIL_NO_MODIFY_PATH = '1'`。
