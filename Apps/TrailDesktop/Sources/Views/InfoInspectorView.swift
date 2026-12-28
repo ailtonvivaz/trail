@@ -51,13 +51,13 @@ struct InfoInspectorView: View {
             applicationID: selectedApplicationID,
             showsVolatile: showsVolatile
         )) {
-            guard showsVolatile, device.platform == .iOS else { return }
+            guard showsVolatile, device.platform == .iOS, !device.isInstance else { return }
             // The CLI, an agent or another window may change them: the inspector follows while open,
             // and the first reading is what opens it.
             await services.follow(applicationID: selectedApplicationID)
         }
-        .task(id: VolatileTarget(deviceID: device.id, showsVolatile: showsVolatile)) {
-            guard showsVolatile else { return }
+        .task(id: VolatileTarget(deviceID: device.id, showsVolatile: showsRegional)) {
+            guard showsRegional else { return }
             // The topic's first reading is the device's state: no read before it.
             await keepRegionalCurrent()
         }
@@ -75,12 +75,14 @@ struct InfoInspectorView: View {
         let showsVolatile: Bool
     }
 
+    private var showsRegional: Bool { showsVolatile && !toolAvailability.isUnsupported("regional") }
+
     private var form: some View {
         Form {
             Section(device.isInstance ? LocalizedStringResource("instance.inspector.title") : "info.device") {
                 if let instanceName {
                     HStack(spacing: 9) {
-                        ApplicationIcon(icon: instanceIcon, size: 30)
+                        if let instanceIcon { ApplicationIcon(icon: instanceIcon, size: 30) }
                         VStack(alignment: .leading) {
                             Text(verbatim: instanceName).font(.headline).lineLimit(1).truncationMode(.middle)
                             Text(device.platform == .android ? LocalizedStringResource("device.filter.android") : "device.filter.ios")
@@ -143,7 +145,7 @@ struct InfoInspectorView: View {
                 }
             }
 
-            if showsVolatile, !toolAvailability.isUnsupported("regional") {
+            if showsRegional {
                 RegionalSections(
                     controller: regional,
                     applicationName: selectedApplicationName,
@@ -151,7 +153,7 @@ struct InfoInspectorView: View {
                 )
             }
 
-            if showsVolatile, device.platform == .iOS, !device.isPhysical, services.catalog != nil {
+            if showsVolatile, device.platform == .iOS, !device.isPhysical, !device.isInstance, services.catalog != nil {
                 SystemServicesSection(controller: services)
             }
 

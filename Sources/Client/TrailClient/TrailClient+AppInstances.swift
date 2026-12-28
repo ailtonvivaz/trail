@@ -15,6 +15,27 @@ public struct AppInstance: Hashable, Sendable, Identifiable {
     public let version: String
     public let state: State
     public let operations: [String]
+    public let loopbackPort: UInt16?
+    public let statusBar: StatusBar?
+
+    public struct StatusBar: Hashable, Sendable {
+        public enum Style: String, Hashable, Sendable { case automatic, light, dark }
+        public let time: String
+        public let style: Style
+        public let tablet: Bool
+        public let height: Int
+        public let screenWidth: Int
+        public let screenHeight: Int
+
+        public init(time: String, style: Style, tablet: Bool, height: Int, screenWidth: Int, screenHeight: Int) {
+            self.time = time
+            self.style = style
+            self.tablet = tablet
+            self.height = height
+            self.screenWidth = screenWidth
+            self.screenHeight = screenHeight
+        }
+    }
 
     /// Only canonical local instance identifiers are valid link and response targets.
     public static func platform(forDeviceID id: String) -> DevicePlatform? {
@@ -32,7 +53,8 @@ public struct AppInstance: Hashable, Sendable, Identifiable {
 
     public init(
         deviceID: String, applicationID: String, platform: DevicePlatform, engine: String,
-        version: String, state: State, operations: [String]
+        version: String, state: State, operations: [String], loopbackPort: UInt16? = nil,
+        statusBar: StatusBar? = nil
     ) {
         self.deviceID = deviceID
         self.applicationID = applicationID
@@ -41,6 +63,8 @@ public struct AppInstance: Hashable, Sendable, Identifiable {
         self.version = version
         self.state = state
         self.operations = operations
+        self.loopbackPort = loopbackPort
+        self.statusBar = statusBar
     }
 }
 
@@ -61,7 +85,7 @@ public extension TrailClient {
 
     /// Opening executes a local build. Leave an ambiguous reply for the caller to reconcile
     /// with the instances topic instead of submitting the build again on a refreshed endpoint.
-    func openAppInstance(build: URL) async throws -> AppInstanceReceipt {
+    func openAppInstance(build: URL, loopbackPort: UInt16? = nil) async throws -> AppInstanceReceipt {
         guard build.isFileURL else {
             throw TrailClientError(code: .invalidArgument, message: "Choose a local app build.")
         }
@@ -71,7 +95,7 @@ public extension TrailClient {
             throw TrailClientError(code: .protocolMismatch, message: "Update the daemon before opening an app instance.")
         }
         let wire = host.wireFactory.makeClient(for: endpoint)
-        return try await wire.openAppInstance(build: build.standardizedFileURL.path)
+        return try await wire.openAppInstance(build: build.standardizedFileURL.path, loopbackPort: loopbackPort)
     }
 
     /// The caller sets TrailCallConfirmation only after the user confirms.
@@ -97,9 +121,31 @@ extension GeneratedModelMapper {
         guard AppInstance.platform(forDeviceID: value.deviceId) == platform else {
             throw invalidOutputValue("instance.deviceId")
         }
+        let port: UInt16?
+        if let requested = value.loopbackPort {
+            guard platform == .ios, let valid = UInt16(exactly: requested), valid > 0 else {
+                throw invalidOutputValue("instance.loopbackPort")
+            }
+            port = valid
+        } else {
+            port = nil
+        }
+        let statusBar: AppInstance.StatusBar? = try value.statusBar.map { bar in
+            guard platform == .ios, (18...96).contains(bar.height),
+                  (200...8192).contains(bar.screenWidth), (200...8192).contains(bar.screenHeight),
+                  bar.tablet || bar.screenHeight > bar.screenWidth,
+                  let style = AppInstance.StatusBar.Style(rawValue: bar.style),
+                  bar.time.wholeMatch(of: /([01]?[0-9]|2[0-3]):[0-5][0-9]/) != nil
+            else { throw invalidOutputValue("instance.statusBar") }
+            return AppInstance.StatusBar(
+                time: bar.time, style: style, tablet: bar.tablet, height: bar.height,
+                screenWidth: bar.screenWidth, screenHeight: bar.screenHeight
+            )
+        }
         return AppInstance(
             deviceID: value.deviceId, applicationID: value.applicationId, platform: platform,
-            engine: value.engine, version: value.version, state: state, operations: value.operations
+            engine: value.engine, version: value.version, state: state, operations: value.operations,
+            loopbackPort: port, statusBar: statusBar
         )
     }
 
@@ -128,18 +174,22 @@ extension OpenAPIWireClient {
         } catch { throw normalize(error) }
     }
 
-    func openAppInstance(build: String) async throws -> AppInstanceReceipt {
+    func openAppInstance(build: String, loopbackPort: UInt16? = nil) async throws -> AppInstanceReceipt {
         do {
             switch try await deviceLifecycleAPI.openInstance(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
-                body: .json(.init(build: build))
+                body: .json(.init(build: build, loopbackPort: loopbackPort.map(Int.init)))
             ) {
             case let .ok(response):
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)
                 let body = try response.body.json
                 let metadata = try GeneratedModelMapper.metadata(body.metadata)
                 try validateMetadata(metadata)
-                return try AppInstanceReceipt(instance: GeneratedModelMapper.appInstance(body.instance), metadata: metadata)
+                let instance = try GeneratedModelMapper.appInstance(body.instance)
+                guard instance.loopbackPort == loopbackPort else {
+                    throw GeneratedModelMapper.invalidOutputValue("instance.loopbackPort")
+                }
+                return AppInstanceReceipt(instance: instance, metadata: metadata)
             case let .default(_, response):
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)
                 throw GeneratedModelMapper.clientError(try response.body.json.error)

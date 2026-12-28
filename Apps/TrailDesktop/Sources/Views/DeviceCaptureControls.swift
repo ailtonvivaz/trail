@@ -22,7 +22,7 @@ struct DeviceCaptureControls: View {
     /// Gallery item (and Window › Captures).
     private var capturePill: some View {
         ControlPill(glass: ("capture", glass)) {
-            if let instance { InstanceRotateButton(item: instance) }
+            if let instance { InstanceRotateButton(item: instance, workspace: workspace) }
             if workspace.device.supportsScreenshot {
                 Button("input.screenshot", symbol: "trail.screenshot") {
                     // Option asks where to save, as the menu's Save Screenshot As does.

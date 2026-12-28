@@ -108,22 +108,26 @@ final class ToolAvailabilityController {
     }
 
     func isUnsupported(_ capabilityID: String) -> Bool {
-        isInstance || unsupportedCapabilities.contains(capabilityID)
+        unsupportedCapabilities.contains(capabilityID) || (isInstance && reportedOperations?[capabilityID] == nil)
     }
 
     /// Whether a tool is hidden: it needs capabilities and every one of them is unsupported.
     func hides(_ tool: InspectorTool) -> Bool {
         if isInstance {
+            // The app itself is the target. System-wide app management and crash
+            // reports need separate channels. All toolbox tabs use the normal report.
             switch tool {
+            case .applications: return true
+            case .crashes: return !instanceOperations.contains("list_crashes")
+            case .deepLinks: return !instanceOperations.contains("open_url")
             case .info: return false
-            case .accessibilityElements: return !instanceOperations.contains("snapshot")
-            default: return true
+            default: break
             }
         }
-        let needed = tool.capabilityIDs
+        let needed = isInstance && tool == .permissions ? ["permissions", "biometrics"] : tool.capabilityIDs
         guard !needed.isEmpty else { return false }
-        if needed.allSatisfy(unsupportedCapabilities.contains) { return true }
-        guard isPhysical, let reported = reportedOperations else { return false }
+        if needed.allSatisfy({ isUnsupported($0) }) { return true }
+        guard isPhysical || isInstance, let reported = reportedOperations else { return false }
         if needed.allSatisfy({ reported[$0] == nil }) { return true }
         if let operation = tool.requiredOperation {
             return !needed.contains { reported[$0]?.contains(operation) == true }
@@ -141,7 +145,7 @@ final class ToolAvailabilityController {
     func refresh() {
         refreshTask?.cancel()
         refreshTask = nil
-        guard !isInstance, allowsRefresh() else { return }
+        guard allowsRefresh() else { return }
         refreshTask = Task { [weak self, deviceID, service] in
             do {
                 let capabilities = try await service.runtimeToolCapabilities(deviceID: deviceID)
@@ -165,7 +169,10 @@ final class ToolAvailabilityController {
                 reportedOperations = operations
                 readyOperations = ready
                 unsupportedCapabilities = kindUnsupported.union(unsupported)
-                Self.lastReports[deviceID] = Report(unsupported: unsupported, operations: operations, ready: ready)
+                // A discarded instance ID is never reused.
+                if !isInstance {
+                    Self.lastReports[deviceID] = Report(unsupported: unsupported, operations: operations, ready: ready)
+                }
                 reportObserver?(self)
             } catch is CancellationError {
                 return

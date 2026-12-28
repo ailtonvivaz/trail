@@ -27,8 +27,8 @@ struct InstanceSlots: PreferenceKey {
     }
 }
 
-/// A quarter turn changes only how the app is held in this window. The engine keeps
-/// its viewport. SwiftUI maps pointer locations back into the original coordinates.
+/// A build limited to one orientation can still turn its preview. SwiftUI maps
+/// pointer locations back to the unchanged viewport in that case.
 private struct InstanceQuarterTurn: GeometryEffect {
     var progress: CGFloat
     var animatableData: CGFloat {
@@ -99,6 +99,13 @@ struct InstanceStage: View {
                     }
                 }
                 .clipped()
+            }
+            .overlay {
+                if let item = board.single, board.acceptsInput(on: item), let id = item.deviceID,
+                   let owner = state.liveWorkspace(for: id) {
+                    DesktopSurfaceNotice(workspace: owner, coveredByDevice: false)
+                        .id(id)
+                }
             }
             .onChange(of: board.focused, initial: true) { old, id in
                 if let id {
@@ -180,6 +187,7 @@ private struct InstanceSurface: View {
                 .accessibilityHidden(!active || !live)
                 .animation(InstanceMotion.short, value: live)
                 .animation(InstanceMotion.turn, value: item.turned)
+                .animation(InstanceMotion.turn, value: owner.geometry?.viewportWidth)
         }
 
         if focused {

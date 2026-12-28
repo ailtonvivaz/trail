@@ -14,14 +14,7 @@ struct WorkspaceInspectorView: View {
         // A device in its own window is not inspected (this round): its tools stay off.
         let ready = workspace.flatMap { $0.isReady && !state.isDetached($0.device.id) ? $0 : nil }
         Group {
-            if let ready, let instance = ready.device.appInstance {
-                if selection == .accessibilityElements, mountsSelection(for: ready), state.isInspectorShown {
-                    InstanceElementsView(controller: ready.perception, applicationID: instance.applicationID)
-                        .id(ObjectIdentifier(ready))
-                } else {
-                    infoContent(for: ready, showsVolatile: false)
-                }
-            } else if let ready, mountsSelection(for: ready) {
+            if let ready, mountsSelection(for: ready) {
                 readyContent(for: ready)
             } else if ready != nil {
                 // The tool was picked for another device, or this device has no channel for it: wait
@@ -84,6 +77,7 @@ struct WorkspaceInspectorView: View {
                 workspaceID: ObjectIdentifier(workspace),
                 applicationID: workspace.applications.selectedApplicationID
             )) {
+                guard !workspace.device.isInstance || !workspace.toolAvailability.isUnsupported("reactNative") else { return }
                 await workspace.reactNative.observe(applicationID: workspace.applications.selectedApplicationID)
             }
             .task(id: logsTarget) {
@@ -101,9 +95,9 @@ struct WorkspaceInspectorView: View {
             // (`DeviceSurfaceNotice`) whenever an app is selected, whatever tab is open.
             .task(id: BiometricsTarget(
                 workspaceID: ObjectIdentifier(workspace),
-                active: selection == .permissions
+                active: selection == .permissions && !workspace.toolAvailability.isUnsupported("biometrics")
             )) {
-                if selection == .permissions {
+                if selection == .permissions, !workspace.toolAvailability.isUnsupported("biometrics") {
                     await workspace.biometrics.hold(.enrollmentUI)
                 }
             }
@@ -190,7 +184,7 @@ struct WorkspaceInspectorView: View {
             sound: workspace.soundOutput,
             installSoundDriver: { state.offerSoundDriver() },
             pairing: state.pairing,
-            showsVolatile: showsVolatile && !device.isInstance,
+            showsVolatile: showsVolatile,
             forget: device.canForget ? { state.requestForgetDevice(device.id, from: .inspector) } : nil,
             stopUsing: device.isPhysical && device.canStopUsing
                 ? { state.requestStopUsing(device.id, from: .inspector) } : nil,
@@ -248,6 +242,8 @@ struct WorkspaceInspectorView: View {
                 controller: workspace.permissions,
                 biometricsController: workspace.biometrics,
                 showsBiometrics: !workspace.toolAvailability.isUnsupported("biometrics"),
+                showsPermissions: !workspace.toolAvailability.isUnsupported("permissions"),
+                showsReset: !workspace.device.isInstance || workspace.toolAvailability.isReady("permissions", operation: "reset") == true,
                 applicationID: workspace.applications.selectedApplicationID,
                 platform: workspace.device.platform,
                 showApplications: { navigation.select(.applications) }
@@ -317,7 +313,7 @@ struct WorkspaceInspectorView: View {
 
     private func synchronizeToolLifecycle(for workspace: DeviceWorkspaceController) async {
         workspace.permissions.setTarget(
-            applicationID: selection == .permissions
+            applicationID: selection == .permissions && !workspace.toolAvailability.isUnsupported("permissions")
                 ? workspace.applications.selectedApplicationID
                 : nil
         )

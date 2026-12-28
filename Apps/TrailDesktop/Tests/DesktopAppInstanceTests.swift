@@ -1,3 +1,4 @@
+import CoreVideo
 import Foundation
 import Testing
 import TrailClient
@@ -162,6 +163,34 @@ struct DesktopAppInstanceTests {
                 #expect(throws: DesktopDeviceLinkError.self) { try DesktopDeviceLink(deviceID: invalid) }
             }
         }
+    }
+
+    @Test("A compact screen centers the clock and the app keeps its own status text")
+    func compactClock() throws {
+        let bar = AppInstance.StatusBar(
+            time: "00:00", style: .automatic, tablet: false, height: 20, screenWidth: 375, screenHeight: 667
+        )
+        #expect(InstanceClock.center(bar) == CGPoint(x: 187.5, y: 10))
+        #expect(InstanceClock.fontSize(bar) == 13)
+        var result: CVPixelBuffer?
+        let status = CVPixelBufferCreate(nil, 375, 667, kCVPixelFormatType_32BGRA, nil, &result)
+        try #require(status == kCVReturnSuccess)
+        let picture = try #require(result)
+        func paint(_ value: Int32, occupied: Bool = false) throws {
+            let locked = CVPixelBufferLockBaseAddress(picture, [])
+            try #require(locked == kCVReturnSuccess)
+            defer { CVPixelBufferUnlockBaseAddress(picture, []) }
+            let base = try #require(CVPixelBufferGetBaseAddress(picture))
+            let stride = CVPixelBufferGetBytesPerRow(picture)
+            memset(base, value, stride * 667)
+            if occupied { memset(base.advanced(by: 10 * stride + 180 * 4), 0, 16 * 4) }
+        }
+        try paint(0)
+        #expect(InstanceClock.ink(for: bar, in: picture) == .light)
+        try paint(255)
+        #expect(InstanceClock.ink(for: bar, in: picture) == .dark)
+        try paint(255, occupied: true)
+        #expect(InstanceClock.ink(for: bar, in: picture) == nil)
     }
 
     @Test("Discard remains available for cleanup without offering system device actions")

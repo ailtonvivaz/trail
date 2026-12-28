@@ -104,7 +104,11 @@ enum InspectorTool: String, CaseIterable, Identifiable, Hashable {
     /// The operation the tool needs inside its capability, when the capability is shared: the
     /// accessibility settings and the accessibility tree are one `accessibility` capability.
     var requiredOperation: String? {
-        self == .accessibilityElements ? "tree" : nil
+        switch self {
+        case .accessibilityElements: "tree"
+        case .accessibilitySettings: "settings.read"
+        default: nil
+        }
     }
 
     /// Whether the tool reads the device's accessibility tree or settings (it holds the Runner's

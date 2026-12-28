@@ -155,16 +155,6 @@ final class PerceptionController {
         startScheduler()
     }
 
-    /// An instance has one immutable application. Unmounting its inspector must release
-    /// the input route synchronously, even if a subscription is still unwinding.
-    func inspectInstance(_ id: String?) {
-        _ = withdrawScheduler()
-        resetTarget()
-        guard let id else { return }
-        applicationID = id
-        startScheduler()
-    }
-
     func stop() async {
         let task = withdrawScheduler()
         resetTarget()

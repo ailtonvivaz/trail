@@ -241,6 +241,40 @@ struct DesktopRuntimeOperabilityControllerTests {
     }
 
     @MainActor
+    @Test("An app uses the device inspector with only the operations of this instance")
+    func instanceInspectorFollowsReport() async {
+        let service = DesktopRuntimeOperabilityServiceSpy()
+        func capability(_ id: String, _ operations: [String]) -> DesktopRuntimeToolCapability {
+            .init(capabilityID: id, status: .ready, operations: operations.map {
+                .init(operationID: $0, status: .ready, diagnosticCode: nil)
+            }, diagnosticCode: nil)
+        }
+        let availability = ToolAvailabilityController(
+            deviceID: "ios-instance:" + String(repeating: "f", count: 32),
+            isInstance: true, instanceOperations: ["open_url"], service: service
+        )
+        #expect(!availability.hides(.info))
+        #expect(availability.hides(.accessibilityElements))
+        #expect(availability.hides(.applications))
+        #expect(!availability.hides(.deepLinks))
+        await service.setToolCapabilities([capability("accessibility", ["tree"]), capability("biometrics", ["match"])])
+        availability.refresh()
+        #expect(await operabilityEventually { availability.reportedOperations != nil })
+        #expect(!availability.hides(.accessibilityElements))
+        #expect(availability.hides(.accessibilitySettings))
+        #expect(!availability.hides(.permissions))
+        #expect(availability.isUnsupported("permissions"))
+        #expect(availability.hides(.location))
+        await service.setToolCapabilities([capability("accessibility", ["settings.read"]), capability("location", ["set"])])
+        availability.refresh()
+        #expect(await operabilityEventually { !availability.hides(.location) })
+        #expect(!availability.hides(.accessibilitySettings))
+        #expect(availability.hides(.accessibilityElements))
+        #expect(availability.hides(.permissions))
+        availability.stop()
+    }
+
+    @MainActor
     @Test("A workspace whose phone left use keeps its last tool report and asks for no other")
     func toolReportWaitsForUse() async {
         let service = DesktopRuntimeOperabilityServiceSpy()

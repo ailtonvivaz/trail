@@ -70,18 +70,31 @@ struct InstanceTakeOver: View {
 
 struct InstanceRotateButton: View {
     let item: InstanceCard
+    let workspace: DeviceWorkspaceController
+
+    private var landscape: Bool {
+        guard let geometry = workspace.geometry else { return item.turned }
+        return (geometry.viewportWidth > geometry.viewportHeight) != item.turned
+    }
 
     var body: some View {
-        Button { item.turned.toggle() } label: {
+        Button {
+            if workspace.canRotate {
+                workspace.driveOrientation(to: landscape ? .portrait : .landscapeRight)
+            } else {
+                item.turned.toggle()
+            }
+        } label: {
             Label {
                 Text("instance.rotate")
             } icon: {
-                Image(symbol: item.turned ? "trail.rotate-landscape-right" : "trail.rotate-portrait")
+                Image(symbol: landscape ? "trail.rotate-landscape-right" : "trail.rotate-portrait")
                     .contentTransition(.symbolEffect(.replace))
-                    .animation(InstanceMotion.turn, value: item.turned)
+                    .animation(InstanceMotion.turn, value: landscape)
             }
         }
-        .help(Text("instance.rotate_help"))
+        .help(Text(workspace.canRotate ? LocalizedStringResource("instance.rotate") : "instance.rotate_help"))
+        .disabled(workspace.canRotate && !workspace.acceptsInput)
     }
 }
 
@@ -133,7 +146,7 @@ struct InstanceMenu: View {
             if let workspace, item.canExpand {
                 if gridActions && !workspace.presence.isLocked {
                     Divider()
-                    InstanceRotateButton(item: item)
+                    InstanceRotateButton(item: item, workspace: workspace)
                     if workspace.device.supportsScreenshot && workspace.acceptsInput {
                         Button("input.screenshot", symbol: "trail.screenshot") {
                             workspace.captureScreenshot(askingWhere: NSEvent.modifierFlags.contains(.option))

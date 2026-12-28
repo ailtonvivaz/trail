@@ -41,6 +41,41 @@ struct TrailClientAppInstanceTests {
         #expect(throws: TrailClientError.self) { try GeneratedModelMapper.appInstanceList(duplicate) }
     }
 
+    @Test("An instance clock is optional, local to iOS and constrained to a supported status area")
+    func statusClock() throws {
+        var value = InstancesAPI.instance
+        #expect(try GeneratedModelMapper.appInstance(value).statusBar == nil)
+        value.statusBar = .init(time: "9:04", style: "light", tablet: false, height: 20, screenWidth: 375, screenHeight: 667)
+        #expect(try GeneratedModelMapper.appInstance(value).statusBar?.time == "9:04")
+        for time in ["00:0", "24:00", "12:60", "00:00\n", "０:00", "9:04 PM"] {
+            value.statusBar?.time = time
+            #expect(throws: TrailClientError.self) { try GeneratedModelMapper.appInstance(value) }
+        }
+        value.statusBar?.time = "23:59"
+        value.statusBar?.screenHeight = 300
+        #expect(throws: TrailClientError.self) { try GeneratedModelMapper.appInstance(value) }
+        value.statusBar?.tablet = true
+        #expect(try GeneratedModelMapper.appInstance(value).statusBar?.style == .light)
+    }
+
+    @Test("An offline iOS instance reports the exact port selected at launch")
+    func loopbackPort() async throws {
+        let api = InstancesAPI()
+        let wire = OpenAPIWireClient(api: api)
+        let opened = try await wire.openAppInstance(build: "/Example.app", loopbackPort: 4001)
+        #expect(opened.instance.loopbackPort == 4001)
+        #expect(try await wire.appInstances().instances == [opened.instance])
+        var invalid = InstancesAPI.instance
+        for value in [-1, 0, 65536] {
+            invalid.loopbackPort = value
+            #expect(throws: TrailClientError.self) { try GeneratedModelMapper.appInstance(invalid) }
+        }
+        invalid.loopbackPort = 4001
+        invalid.platform = .android
+        invalid.deviceId = "android-instance:" + String(repeating: "a", count: 32)
+        #expect(throws: TrailClientError.self) { try GeneratedModelMapper.appInstance(invalid) }
+    }
+
     @Test("A discard that still lists the requested target is not success")
     func incompleteDiscard() async throws {
         let api = InstancesAPI()
@@ -69,7 +104,7 @@ extension APIProtocol {
 
 extension TrailClientWire {
     func appInstances() async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
-    func openAppInstance(build: String) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
+    func openAppInstance(build: String, loopbackPort: UInt16?) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
     func discardAppInstance(deviceID: String) async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
 }
 
@@ -89,11 +124,12 @@ private actor InstancesAPI: APIProtocol {
         )
     }
 
+    private var opened = InstancesAPI.instance
     private(set) var build: String?
     private(set) var discarded: String?
 
     func snapshot() -> Components.Schemas.AppInstancesResponse {
-        .init(instances: discarded == nil ? [Self.instance] : [], metadata: Self.metadata)
+        .init(instances: discarded == nil ? [opened] : [], metadata: Self.metadata)
     }
 
     func listInstances(_ input: Operations.ListInstances.Input) async throws -> Operations.ListInstances.Output {
@@ -102,11 +138,13 @@ private actor InstancesAPI: APIProtocol {
 
     func openInstance(_ input: Operations.OpenInstance.Input) async throws -> Operations.OpenInstance.Output {
         switch input.body {
-        case let .json(body): build = body.build
+        case let .json(body):
+            build = body.build
+            opened.loopbackPort = body.loopbackPort
         }
         return .ok(.init(
             headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
-            body: .json(.init(instance: Self.instance, metadata: Self.metadata))
+            body: .json(.init(instance: opened, metadata: Self.metadata))
         ))
     }
 

@@ -25,6 +25,7 @@ enum ScreenshotExportPresentationState: Hashable, Sendable {
 @Observable
 final class DeviceWorkspaceController {
     private(set) var device: DesktopDevice
+    let instanceClock = InstanceClock()
     /// The cable of this physical device connecting or disconnecting, as the catalog pushes it.
     let cableNotices = DeviceCableNoticeController()
     private(set) var state: DeviceWorkspaceState = .idle {
@@ -350,10 +351,12 @@ final class DeviceWorkspaceController {
             refreshGeometryAfterStreamChange()
         }
         // The crash pill follows the selected app whichever inspector tool is shown.
-        self.applications.onSelectedApplicationChange = { [crashes] applicationID in
-            crashes.setTarget(applicationID: applicationID)
+        if !toolAvailability.hides(.crashes) {
+            self.applications.onSelectedApplicationChange = { [crashes] applicationID in
+                crashes.setTarget(applicationID: applicationID)
+            }
+            crashes.setTarget(applicationID: applications.selectedApplicationID)
         }
-        crashes.setTarget(applicationID: applications.selectedApplicationID)
         toolAvailability.allowsRefresh = { [weak self] in self?.device.allowsWorkspaceSession ?? false }
         screenReader.onEnabledChange = { [toolAvailability] in toolAvailability.refresh() }
         screenReader.onHiddenError = { [weak self] error in
@@ -380,8 +383,10 @@ final class DeviceWorkspaceController {
     }
 
     func updateDevice(_ device: DesktopDevice) {
-        if let instance = device.appInstance, instance.id == self.device.id {
+        if let instance = device.appInstance, instance.id == self.device.id,
+           instance.operations != self.device.appInstance?.operations {
             toolAvailability.instanceOperations = Set(instance.operations)
+            if isReady { toolAvailability.refresh() }
         }
         let previousDevice = self.device
         let previousState = self.device.state
@@ -389,6 +394,9 @@ final class DeviceWorkspaceController {
             cableNotices.report(cableEvent)
         }
         self.device = device
+        if device.appInstance?.statusBar != previousDevice.appInstance?.statusBar {
+            instanceClock.refresh(device.appInstance?.statusBar)
+        }
         if let dismissed = dismissedHolder,
            device.holder.map(WatchedTargetKey.init) != dismissed
         {
@@ -680,7 +688,8 @@ final class DeviceWorkspaceController {
 
     /// The iOS Simulator turns any device through its orientation control (Device Hub's picker).
     var canRotate: Bool {
-        !device.isInstance && (device.platform == .iOS || device.platform == .android)
+        if let instance = device.appInstance { return instance.operations.contains("rotate_device") }
+        return device.platform == .iOS || device.platform == .android
     }
 
     /// Only a multi-panel display offers poses.
@@ -1324,7 +1333,7 @@ final class DeviceWorkspaceController {
     }
 
     func pressKey(_ key: InputKey) {
-        guard !device.isInstance else { return }
+        guard device.appInstance?.operations.contains("press_key") != false else { return }
         runInputOperation { [service, deviceID = device.id] in
             _ = try await service.pressKey(deviceID: deviceID, key: key)
             return .receipt
@@ -1369,7 +1378,7 @@ final class DeviceWorkspaceController {
     }
 
     func home() {
-        guard !device.isInstance else { return }
+        guard device.appInstance?.operations.contains("go_home") != false else { return }
         runInputOperation { [screenCommandSender] in
             try await screenCommandSender.sendCommand(.home)
             return .receipt
@@ -1377,7 +1386,7 @@ final class DeviceWorkspaceController {
     }
 
     func back() {
-        guard !device.isInstance else { return }
+        guard device.appInstance?.operations.contains("go_back") != false else { return }
         runInputOperation { [screenCommandSender] in
             try await screenCommandSender.sendCommand(.back)
             return .receipt
@@ -1534,12 +1543,12 @@ final class DeviceWorkspaceController {
     }
 
     func rotateDevice(clockwise: Bool) {
-        guard !device.isInstance else { return }
+        guard device.appInstance?.operations.contains("rotate_device") != false else { return }
         foldDriver.rotateDevice(clockwise: clockwise)
     }
 
     func driveOrientation(to orientation: DevicePhysicalOrientation) {
-        guard !device.isInstance else { return }
+        guard device.appInstance?.operations.contains("rotate_device") != false else { return }
         foldDriver.driveOrientation(to: orientation)
     }
 
@@ -1744,6 +1753,12 @@ final class DeviceWorkspaceController {
         if device.foldModel != nil { foldDriver.activateMirror() }
         // Stream first: the SimulatorKit/host stream holds its own Session lease and never waits
         // for (or starts) the Runner, so the live screen shows while input becomes ready.
+        if device.appInstance?.operations.contains("set_regional_settings.clock") == true {
+            stream.onPresentedFrame { [weak self] picture in
+                guard let self else { return }
+                self.instanceClock.present(picture, bar: self.device.appInstance?.statusBar)
+            }
+        }
         stream.start(measuringFrom: activationOrigin)
         if !device.isInstance { deviceFrame.refresh() }
         await probeInputReadiness()
@@ -1770,12 +1785,11 @@ final class DeviceWorkspaceController {
                 DesktopLog.runtime.info(
                     "Workspace input ready device=\(self.device.id, privacy: .id) elapsedMs=\(Int(self.activationOrigin.duration(to: .now) / .milliseconds(1)), privacy: .public)"
                 )
-                // The instance feed already identifies its only application.
+                applications.start()
+                toolAvailability.refresh()
                 if device.isInstance { return }
                 deviceFrame.refresh()
-                applications.start()
                 foldDriver.start()
-                toolAvailability.refresh()
                 await screenReader.followState()
                 // Only a device in the user's hand has a sensor that fights a turn from Trail.
                 if device.isPhysical { rotationLock.start() }
@@ -2118,7 +2132,13 @@ final class DeviceWorkspaceController {
         await foldDriver.stop()
         await pendingOperation?.value
         await pointerPump.cancelAndWait()
-        if !keepingStream { await stream.stop(keepingPicture: keepingPresentation) }
+        if !keepingStream {
+            if device.isInstance {
+                stream.onPresentedFrame(nil)
+                instanceClock.present(nil, bar: nil)
+            }
+            await stream.stop(keepingPicture: keepingPresentation)
+        }
         toolAvailability.stop()
         await logs.stop()
         await accessibility.stop()
