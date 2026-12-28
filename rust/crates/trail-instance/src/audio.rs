@@ -1,5 +1,7 @@
-//! Sound for a recording is a private stream from the app, independent of the screen
-//! subscription. No system audio tap or microphone participates.
+//! Each live output and recording has its own authenticated app stream. Neither
+//! uses a host audio tap or microphone.
+mod live;
+pub(crate) use live::play;
 mod mixer;
 
 use async_trait::async_trait;
@@ -23,7 +25,7 @@ use super::{InstanceControl, registry::LOG};
 /// One authenticated, single-use connection. Stop ends delivery after draining any pending page.
 #[async_trait]
 pub trait Source: Send {
-    async fn record(self: Box<Self>, output: &mut Output, stop: CancellationToken) -> TrailResult<()>;
+    async fn record(self: Box<Self>, output: &mut dyn Output, stop: CancellationToken) -> TrailResult<()>;
 }
 
 /// One interleaved signed 16-bit little-endian packet, on the host's uptime clock.
@@ -35,7 +37,12 @@ pub struct Packet {
     pub pcm: Vec<u8>,
 }
 
-pub struct Output {
+pub trait Output: Send {
+    fn host_nanoseconds(&self) -> u64;
+    fn submit(&mut self, packet: Packet) -> TrailResult<()>;
+}
+
+struct Recording {
     files: Arc<dyn ScreenVideoSoundFiles>,
     writer: Arc<dyn ScreenVideoSoundTrack>,
     clock: SharedClock,
@@ -43,12 +50,12 @@ pub struct Output {
     mixer: Mixer,
 }
 
-impl Output {
-    pub fn host_nanoseconds(&self) -> u64 {
+impl Output for Recording {
+    fn host_nanoseconds(&self) -> u64 {
         self.files.host_nanoseconds()
     }
 
-    pub fn submit(&mut self, packet: Packet) -> TrailResult<()> {
+    fn submit(&mut self, packet: Packet) -> TrailResult<()> {
         // Map each packet separately. The uptime and recording clocks may differ across sleep.
         let host = self.host_nanoseconds();
         let elapsed = self.clock.now().saturating_sub(self.zero);
@@ -57,7 +64,9 @@ impl Output {
         self.flush(elapsed.saturating_sub(250_000_000), false);
         Ok(())
     }
+}
 
+impl Recording {
     fn flush(&mut self, until: u64, last: bool) {
         let host = self.host_nanoseconds();
         let elapsed = self.clock.now().saturating_sub(self.zero);
@@ -123,7 +132,7 @@ impl ScreenVideoSoundFiles for AppSound {
         // No packets is not evidence of silence. The app may use an unsupported output API.
         writer.expect_pcm();
         let mut output =
-            Output { files: self.files.clone(), writer: writer.clone(), clock, zero, mixer: Mixer::default() };
+            Recording { files: self.files.clone(), writer: writer.clone(), clock, zero, mixer: Mixer::default() };
         let stop = CancellationToken::new();
         let ending = stop.clone();
         let producer = OwnedTask::spawn(async move {
@@ -137,7 +146,7 @@ impl ScreenVideoSoundFiles for AppSound {
 struct Track {
     writer: Arc<dyn ScreenVideoSoundTrack>,
     stop: CancellationToken,
-    producer: tokio::sync::Mutex<Option<OwnedTask<(Output, TrailResult<()>)>>>,
+    producer: tokio::sync::Mutex<Option<OwnedTask<(Recording, TrailResult<()>)>>>,
 }
 
 #[async_trait]

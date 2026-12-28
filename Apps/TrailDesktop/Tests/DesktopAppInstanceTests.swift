@@ -1,6 +1,7 @@
 import CoreVideo
 import Foundation
 import Testing
+import TrailAppUI
 import TrailClient
 import TrailMirror
 @testable import TrailDesktop
@@ -8,6 +9,36 @@ import TrailMirror
 @Suite("App instances in the Desktop")
 @MainActor
 struct DesktopAppInstanceTests {
+    @Test("The sound menu follows a live app output independently of video support, siblings and host refreshes")
+    func soundOutputsByInstance() throws {
+        struct Service: SoundOutputServicing {}
+        func target(_ key: String, _ ops: [String], _ state: AppInstance.State = .ready) -> DesktopDevice {
+            .temporary(AppInstance(
+                deviceID: "ios-instance:" + String(repeating: key, count: 32),
+                applicationID: "com.example.app", platform: .ios, engine: "appsim", version: "1",
+                state: state, operations: ops
+            ))
+        }
+        let directory = SoundOutputDirectory(service: Service())
+        let ops = ["get_sound_output", "set_sound_output"]
+        let first = target("a", ops)
+        let second = target("b", ops)
+        let recording = target("c", ["start_video", "start_video.deviceSound"])
+        directory.update([first, second, recording, target("d", ["get_sound_output"])])
+        let original = try #require(directory[first.id])
+        let sibling = try #require(directory[second.id])
+        #expect(original !== sibling)
+        #expect(directory.controllers.count == 2)
+        #expect(directory[recording.id] == nil)
+        directory.update([second, first])
+        #expect(directory[first.id] === original)
+        directory.update([second, target("a", ops, .discarding)])
+        #expect(directory[first.id] == nil)
+        #expect(directory[second.id] === sibling)
+        directory.update([])
+        #expect(directory.controllers.isEmpty)
+    }
+
     @Test("App and instance information show only the version fields declared by the build")
     func versionAndBuild() {
         var app = DesktopApplication(id: "com.example.app", name: "Example App", isSystem: false, bundlePath: nil)

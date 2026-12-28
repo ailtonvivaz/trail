@@ -68,7 +68,7 @@ pub(crate) fn open_instance() -> Tool {
                 ("build", schema::described_string("Absolute path to an iOS Simulator .app or Android .apk.")),
                 ("loopbackPort", port),
                 ("metro", schema::described_boolean("Load and inspect iOS development JavaScript from a trusted Metro server on loopbackPort.")),
-                ("deviceSound", schema::described_boolean("Override video sound for this app. Enable at launch on iOS to buffer supported app audio in memory.")),
+                ("deviceSound", schema::described_boolean("Override video sound. On iOS, enable at launch to buffer supported app audio in memory for videos and live playback.")),
             ],
             &["build"]
         ),

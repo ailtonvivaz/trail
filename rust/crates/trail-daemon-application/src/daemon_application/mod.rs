@@ -454,7 +454,7 @@ impl DaemonApplication {
             device_follow: Mutex::default(),
             shutdown: Shutdown::new(shutdown_stage_timeout),
         });
-        let host: Arc<dyn trail_instance::InstanceRetirement> = application.clone();
+        let host: Arc<dyn trail_instance::InstanceLifecycle> = application.clone();
         application.runtime.instances().bind_host(Arc::downgrade(&host));
         application
     }

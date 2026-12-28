@@ -124,12 +124,12 @@ impl Generation {
         }
         let response = channel.control(&inner.driver, &inner.lease.target, "audio_output", "", json!({})).await?;
         let baseline = Status::parse(response.value)?;
-        // A replacement was launched within the video, so its first packet belongs to it.
+        // The new process began after subscription. Deliver its first packet, too.
         let cursor = if replacement { 0 } else { baseline.latest };
         Ok(Self { inner, channel, baseline, cursor })
     }
 
-    async fn read(&mut self, output: &mut Output) -> TrailResult<bool> {
+    async fn read(&mut self, output: &mut dyn Output) -> TrailResult<bool> {
         let args = json!({"after":self.cursor, "limit":16});
         let reply =
             self.channel.control(&self.inner.driver, &self.inner.lease.target, "audio_samples", "", args).await?;
@@ -165,7 +165,7 @@ pub(super) async fn open(active: Arc<Active>) -> TrailResult<Box<dyn Source>> {
 
 #[async_trait]
 impl Source for Feed {
-    async fn record(self: Box<Self>, output: &mut Output, stop: CancellationToken) -> TrailResult<()> {
+    async fn record(self: Box<Self>, output: &mut dyn Output, stop: CancellationToken) -> TrailResult<()> {
         let Feed { active, mut source } = *self;
         loop {
             let closing = stop.is_cancelled();
@@ -189,8 +189,7 @@ impl Source for Feed {
                 Ok(true) => continue,
                 Ok(false) if closing => return source.finish().await,
                 Ok(false) => {
-                    // The engine exposes paged PCM. Drain while recording only, on this
-                    // independent bridge, with a final page when the recorder stops.
+                    // This connection has its own PCM cursor. Drain a final page on stop.
                     tokio::select! {
                         _ = ended.cancelled() => {}
                         _ = stop.cancelled() => {}

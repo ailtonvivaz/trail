@@ -32,7 +32,7 @@ impl InstanceCommand {
 arguments! {
     pub struct InstanceOpen {
         build: String = Arg::option().help("Path to an iOS Simulator .app or Android .apk."),
-        device_sound: Option<CaptureSwitch> = Arg::option().help("on|off: override video sound for this app. On iOS, enable at launch to buffer supported app audio in memory."),
+        device_sound: Option<CaptureSwitch> = Arg::option().help("Override video sound (on or off). On iOS, turn on at launch to buffer supported audio in memory for videos and live playback."),
         loopback_port: Option<i64> = Arg::option().help("Allow this local TCP port for the offline app (1–65535)."),
         metro: bool = Arg::flag().help("Load and inspect iOS development JavaScript from a trusted Metro server on --loopback-port."),
         json: bool = Arg::flag().help(help::JSON),

@@ -226,7 +226,7 @@ impl DaemonComposition {
         let instances = trail_instance::Instances::with_sounds(engines, clock.clone(), recording_sounds());
         instances.recover().await;
         platforms.tool_providers.extend(instances.tool_providers());
-        runtime.instances = Some(instances);
+        runtime.instances = Some(instances.clone());
         runtime.tool_providers = platforms.tool_providers;
         runtime.clock = clock.clone();
         runtime.lifecycle_sink = Arc::new(RuntimeLifecycleLogSink);
@@ -282,7 +282,7 @@ impl DaemonComposition {
         {
             application.system_audio = ios_platform::system_audio();
             application.sound_outputs =
-                ios_platform::sound_outputs(&sound_owner(data_directory), ios.is_some(), clock.clone());
+                ios_platform::sound_outputs(&sound_owner(data_directory), ios.is_some(), clock.clone(), instances);
             application.capture_media_codec = Some(ios_platform::capture_media_codec(data_directory));
         }
         #[cfg(not(target_os = "macos"))]

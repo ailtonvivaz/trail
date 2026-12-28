@@ -1,5 +1,5 @@
 //! AudioTrack output arrives on a separate authenticated control connection. Dropping
-//! it removes the listener. The app never plays through a host speaker.
+//! it removes the listener. Only Trail routes audio to the selected output.
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -66,7 +66,7 @@ fn decode(line: &[u8], now_micros: u64, host: u64) -> TrailResult<Packet> {
 
 #[async_trait]
 impl Source for Feed {
-    async fn record(mut self: Box<Self>, output: &mut Output, stop: CancellationToken) -> TrailResult<()> {
+    async fn record(mut self: Box<Self>, output: &mut dyn Output, stop: CancellationToken) -> TrailResult<()> {
         let mut line = Vec::new();
         loop {
             line.clear();

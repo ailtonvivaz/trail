@@ -1,4 +1,4 @@
-//! Mix independent app streams on the recording timeline. Only occupied 10 ms windows
+//! Mix independent app streams by presentation time. Only occupied 10 ms windows
 //! allocate samples. The common AAC writer fills gaps between them with silence.
 use super::Packet;
 use crate::invalid_reply;
@@ -79,15 +79,37 @@ impl Mixer {
     }
 
     pub fn flush(&mut self, end: u64, last: bool, mut write: impl FnMut(u64, Vec<u8>)) {
+        self.drain(end, last, |base, samples| {
+            let bytes = samples.iter().flatten().flat_map(|v| v.clamp(-1., 1.).to_le_bytes()).collect();
+            write(base, bytes);
+        });
+    }
+
+    /// Drain only complete windows, in presentation order. Discard old sound after sleep.
+    /// The return value is the next deadline, or none while the app is quiet.
+    pub fn play(&mut self, until: u64, mut hear: impl FnMut(&[u8])) -> Option<u64> {
+        let end = frames(until);
+        self.drain(end, false, |base, samples| {
+            if end.saturating_sub(base) > frames(120_000_000) {
+                return;
+            }
+            let mut pcm = [0_u8; WINDOW as usize * 4];
+            for (sample, bytes) in samples.iter().flatten().zip(pcm.chunks_exact_mut(2)) {
+                bytes.copy_from_slice(&((*sample * 32768.).round() as i16).to_le_bytes());
+            }
+            hear(&pcm);
+        });
+        self.windows.keys().next().map(|base| nanos(base + WINDOW))
+    }
+
+    fn drain(&mut self, end: u64, last: bool, mut write: impl FnMut(u64, &[[f32; 2]])) {
         while let Some(&base) = self.windows.keys().next() {
             if base >= end || (!last && base + WINDOW > end) {
                 break;
             }
             let Some((_, samples)) = self.windows.pop_first() else { break };
             let count = WINDOW.min(end - base);
-            let bytes =
-                samples[..count as usize].iter().flatten().flat_map(|v| v.clamp(-1., 1.).to_le_bytes()).collect();
-            write(base, bytes);
+            write(base, &samples[..count as usize]);
             self.written = base + count;
         }
     }
@@ -105,6 +127,23 @@ mod instance_tests {
             channels: pair.len() as u32,
             pcm: pair.iter().cycle().take(count * pair.len()).flat_map(|v| v.to_le_bytes()).collect(),
         }
+    }
+
+    #[test]
+    fn live_windows_are_paced_clipped_and_not_replayed_after_sleep() {
+        let mut mixer = Mixer::default();
+        mixer.add(packet(1, 24_000, 480, &[16_384]), 10_000_000, 0).unwrap();
+        mixer.add(packet(2, RATE, 480, &[20_000, -24_576]), 10_000_000, 0).unwrap();
+        let mut windows = vec![];
+        let mut receive = |pcm: &[u8]| windows.push(pcm.to_vec());
+        assert_eq!(mixer.play(19_999_999, &mut receive), Some(20_000_000));
+        assert_eq!(mixer.play(20_000_000, &mut receive), Some(30_000_000));
+        assert_eq!(mixer.play(30_000_000, &mut receive), None);
+        mixer.add(packet(3, RATE, 480, &[128]), 120_000_000, 0).unwrap();
+        assert_eq!(mixer.play(950_000_000, &mut receive), None);
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0], [i16::MAX.to_le_bytes(), (-8192_i16).to_le_bytes()].concat().repeat(480));
+        assert_eq!(windows[1], 16_384_i16.to_le_bytes().repeat(960));
     }
 
     #[test]

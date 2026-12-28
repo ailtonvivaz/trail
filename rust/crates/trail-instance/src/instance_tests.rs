@@ -217,6 +217,9 @@ async fn video_sound_is_scoped_to_the_selected_app_and_an_override_can_turn_it_o
     assert_eq!(selected.device_sound, Some(true));
     let muted = registry.open_configured(build(), None, Some(false), true, false).await.unwrap();
     assert!(!engine.buffered_audio.load(Ordering::SeqCst));
+    let unavailable = registry.require_sound_output(&ordinary.device_id).unwrap_err();
+    assert_eq!(unavailable.code, TrailErrorCode::CapabilityUnavailable);
+    assert!(!ordinary.operations.iter().any(|op| op.ends_with("_sound_output")));
     assert!(!registry.recording_sound(&ordinary.device_id, None, false).unwrap());
     assert!(registry.recording_sound(&selected.device_id, None, false).unwrap());
     assert!(!registry.recording_sound(&selected.device_id, Some(false), true).unwrap());
@@ -307,7 +310,9 @@ async fn a_missing_engine_or_an_ambiguous_path_does_not_touch_another_adapter() 
 async fn a_host_that_still_owns_the_session_must_drain_before_engine_disposal() {
     struct Host(AtomicBool);
     #[async_trait]
-    impl InstanceRetirement for Host {
+    impl InstanceLifecycle for Host {
+        async fn started(&self, _: &Instance) {}
+
         async fn retire(&self, id: &DeviceId) -> TrailResult<()> {
             assert!(id.is_instance());
             if self.0.swap(false, Ordering::SeqCst) {
@@ -318,7 +323,7 @@ async fn a_host_that_still_owns_the_session_must_drain_before_engine_disposal() 
     }
 
     let (engine, registry) = host();
-    let host: Arc<dyn InstanceRetirement> = Arc::new(Host(AtomicBool::new(true)));
+    let host: Arc<dyn InstanceLifecycle> = Arc::new(Host(AtomicBool::new(true)));
     registry.bind_host(Arc::downgrade(&host));
     let id = registry.open(build()).await.unwrap().device_id;
     assert!(registry.discard(id.clone()).await.is_err());

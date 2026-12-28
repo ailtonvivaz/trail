@@ -34,7 +34,8 @@ struct Entry {
 
 /// The host also retains observers, streams and Session holds above the coordinator.
 #[async_trait]
-pub trait InstanceRetirement: Send + Sync {
+pub trait InstanceLifecycle: Send + Sync {
+    async fn started(&self, instance: &Instance);
     async fn retire(&self, id: &DeviceId) -> TrailResult<()>;
 }
 
@@ -44,7 +45,7 @@ struct State {
     // Lost replies may be retried after other instances have already closed.
     recently_discarded: VecDeque<DeviceId>,
     runtime: Weak<RuntimeCoordinator>,
-    host: Option<Weak<dyn InstanceRetirement>>,
+    host: Option<Weak<dyn InstanceLifecycle>>,
 }
 
 /// Opens can overlap. Only shutdown drains admissions, and only the target being
@@ -58,6 +59,27 @@ pub struct Instances {
     recovered: OnceCell<()>,
     changes: ChangeSignal<()>,
     shutdown: CancellationToken,
+}
+
+#[async_trait]
+impl trail_tools::PcmSource for Instances {
+    fn support(&self, device_id: &DeviceId) -> trail_tools::SoundOutputSupport {
+        if self.ready(device_id).is_some_and(|entry| entry.control.supports_audio()) {
+            trail_tools::SoundOutputSupport::default()
+        } else {
+            trail_tools::SoundOutputSupport::unsupported(trail_tools::SoundOutputUnsupported::Unavailable)
+        }
+    }
+
+    async fn follow(
+        &self,
+        device_id: &DeviceId,
+        hear: &(dyn for<'pcm> Fn(&'pcm [u8]) + Send + Sync),
+    ) -> TrailResult<()> {
+        let entry = self.ready(device_id).ok_or_else(|| missing(device_id))?;
+        let source = entry.control.audio().await?;
+        super::audio::play(source, self.sounds.as_ref(), self.clock.as_ref(), hear).await
+    }
 }
 
 impl Instances {
@@ -86,7 +108,7 @@ impl Instances {
         self.state().runtime = Arc::downgrade(runtime);
     }
 
-    pub fn bind_host(&self, host: Weak<dyn InstanceRetirement>) {
+    pub fn bind_host(&self, host: Weak<dyn InstanceLifecycle>) {
         self.state().host = Some(host);
     }
 
@@ -185,6 +207,18 @@ impl Instances {
 
     pub async fn open_with_port(self: &Arc<Self>, build: PathBuf, port: Option<i64>) -> TrailResult<Instance> {
         self.open_configured(build, port, None, false, false).await
+    }
+
+    pub fn require_sound_output(&self, id: &DeviceId) -> TrailResult<()> {
+        let entry = self.ready(id).ok_or_else(|| missing(id))?;
+        if !entry.control.supports_audio() {
+            return Err(TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "This instance has no live sound. Enable app audio when opening a supported build.",
+            )
+            .detail("reason", "instance_sound_output"));
+        }
+        Ok(())
     }
 
     pub fn recording_sound(&self, id: &DeviceId, request: Option<bool>, default: bool) -> TrailResult<bool> {
@@ -329,13 +363,17 @@ impl Instances {
             device_sound: options.device_sound,
         };
         let ended = opened.control.ended();
+        // Initialize host consumers before announcing the app. A concurrent discard
+        // waits for their initialization just as it waits for another discard.
+        let disposal = Arc::new(AsyncMutex::new(()));
+        let _starting = disposal.lock().await;
         self.state().current.insert(
             id.clone(),
             Entry {
                 info: info.clone(),
                 device,
                 control: opened.control,
-                disposal: Arc::default(),
+                disposal: disposal.clone(),
                 events: Arc::default(),
                 metro_exits: options.metro.then(|| {
                     let label = format!("metro.{}", id.native_identifier());
@@ -343,6 +381,10 @@ impl Instances {
                 }),
             },
         );
+        let host = self.state().host.as_ref().and_then(Weak::upgrade);
+        if let Some(host) = host {
+            host.started(&info).await;
+        }
         self.changes.notify_all();
         if let Some(mut status) = status {
             let weak = Arc::downgrade(&self);

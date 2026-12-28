@@ -1190,7 +1190,6 @@ final class DesktopAppState {
             return
         }
         deviceCatalog = catalog
-        soundOutputs.update(catalog.devices)
         catalogDiagnostics = catalog.diagnostics
         operability.updateDeviceCatalog(catalog)
         catalogState = .loaded
@@ -1207,6 +1206,7 @@ final class DesktopAppState {
 
     private func reconcileDeviceRows() {
         devices = deviceCatalog.devices + appInstances.map(DesktopDevice.temporary)
+        soundOutputs.update(devices)
         // A detached device that left the catalog goes back with its window; the others follow it.
         for id in detachedDeviceIDs {
             if let refreshed = devices.first(where: { $0.id == id }) {
@@ -1538,7 +1538,7 @@ final class DesktopAppState {
         if let revision, revision != workspaceRevision { return }
         deviceCatalog = catalog
         devices = catalog.devices + appInstances.map(DesktopDevice.temporary)
-        soundOutputs.update(catalog.devices)
+        soundOutputs.update(devices)
         catalogDiagnostics = catalog.diagnostics
         catalogState = .loaded
         operability.updateDeviceCatalog(catalog)

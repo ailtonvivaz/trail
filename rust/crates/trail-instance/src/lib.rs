@@ -29,7 +29,7 @@ use trail_runtime::{
     InteractivePointerEvent, NormalizedPoint, PlatformPerceptionObservation, PlatformScreenshot, ScreenGeometry,
 };
 
-pub use registry::{InstanceRetirement, Instances, missing};
+pub use registry::{InstanceLifecycle, Instances, missing};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstanceState {
@@ -185,6 +185,9 @@ pub trait InstanceControl: Send + Sync {
             if self.supports_audio() {
                 names.push("start_video.deviceSound");
             }
+        }
+        if self.supports_audio() {
+            names.extend(["get_sound_output", "set_sound_output"]);
         }
         if self.supports_pointer() {
             names.push("pointer");

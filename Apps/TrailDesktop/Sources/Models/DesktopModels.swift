@@ -267,6 +267,11 @@ struct DesktopDevice: Identifiable, Hashable, Sendable {
     var appInstance: AppInstance? = nil
     var isInstance: Bool { appInstance != nil }
     var enrollmentDrivesDeviceUI: Bool { platform == .android && !isInstance }
+    var supportsSoundOutput: Bool {
+        guard let appInstance else { return !isPhysical }
+        return appInstance.state == .ready && appInstance.operations.contains("get_sound_output")
+            && appInstance.operations.contains("set_sound_output")
+    }
     var supportsVideoCapture: Bool { appInstance?.operations.contains("start_video") ?? true }
     var supportsScreenshot: Bool { appInstance?.operations.contains("take_screenshot") ?? true }
     var transports: [DesktopDeviceTransport] = []

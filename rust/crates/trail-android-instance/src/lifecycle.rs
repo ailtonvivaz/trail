@@ -70,7 +70,7 @@ fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) 
     .arg(journal.root.join("app.apk"))
     .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
     // A virtual output preserves AudioTrack timing without opening a host audio device.
-    // Only a recording that requests sound attaches to the audio stream.
+    // The monitor and a recording can attach independently on their own streams.
     .env("JAVA_TOOL_OPTIONS", "-Dapksim.virtualAudio=true")
     .env("APKSIM_LOGCAT", "1")
     .env("APKSIM_HOME", journal.root.join("state"))

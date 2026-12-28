@@ -41,7 +41,7 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
         )
     }
 
-    var soundOutput: SoundOutputController? { device.isInstance ? nil : soundOutputs?[device.id] }
+    var soundOutput: SoundOutputController? { soundOutputs?[device.id] }
 
     // MARK: - Mirror
 

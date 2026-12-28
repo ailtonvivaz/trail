@@ -25,8 +25,15 @@ use crate::DeviceTransition;
 static USE_LOG: Logger = Logger::new(Area::Daemon, "device-use");
 
 #[async_trait::async_trait]
-impl trail_instance::InstanceRetirement for DaemonApplication {
+impl trail_instance::InstanceLifecycle for DaemonApplication {
+    async fn started(&self, instance: &trail_instance::Instance) {
+        if instance.operations.iter().any(|op| op == "get_sound_output") {
+            self.sound_outputs.controller.instance_started(&instance.device_id).await;
+        }
+    }
+
     async fn retire(&self, id: &DeviceId) -> TrailResult<()> {
+        self.sound_outputs.controller.instance_stopped(id).await;
         self.transition_device(id, "instance.discard", false, |runtime, id| async move {
             runtime.retire_instance(&id).await
         })

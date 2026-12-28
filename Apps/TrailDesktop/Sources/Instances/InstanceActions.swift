@@ -153,6 +153,7 @@ struct InstanceMenu: View {
                         }
                     }
                 }
+                SoundMuteMenuItem(sound: workspace.soundOutput)
                 if workspace.device.appInstance?.operations.contains("shake") == true,
                    workspace.acceptsInput, !workspace.presence.isLocked {
                     Button("input.shake", symbol: "trail.shake", action: workspace.shake)
