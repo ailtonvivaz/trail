@@ -16,6 +16,7 @@ fn local(call: &Call) -> TrailResult<()> {
     if call.through_remote() {
         return Err(TrailError::new(TrailErrorCode::Forbidden, "App instances require a local connection."));
     }
+    // The transport keeps the request's own permit. This only refuses a daemon that is closing.
     call.application().require_admission()
 }
 

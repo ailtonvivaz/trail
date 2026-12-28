@@ -110,6 +110,14 @@ impl DaemonApplication {
             || self.occupants.has_connections()
             || self.features.iter().any(|feature| feature.blocks_retirement())
             || !self.runtime.devices_in_use().is_empty()
+            // Stopping the daemon ends every app instance and deletes its data. One that already
+            // failed to clean up does not count: the next daemon retries that when it starts.
+            || self
+                .runtime
+                .instances()
+                .list()
+                .iter()
+                .any(|instance| instance.state != trail_instance::InstanceState::CleanupRequired)
             || self.runtime.has_device_control_holders()
             || self.runtime.session_snapshots().iter().any(|session| {
                 !session.claims.is_empty()

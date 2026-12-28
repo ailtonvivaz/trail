@@ -51,8 +51,10 @@ async fn next(source: &mut Box<dyn Video>, feed: &Feed, paced: &mut Option<u8>) 
         if let Some(pacer) = pacer.as_ref().filter(|_| wanted != *paced) {
             // The rate only saves work. Without it the picture is still right.
             if let Err(error) = pacer.pace(wanted).await {
-                super::registry::LOG.debug("The app video keeps its rate",
-                    &[("error.code", trail_logging::LogValue::public(error.code))]);
+                super::registry::LOG.debug(
+                    "The app video keeps its rate",
+                    &[("error.code", trail_logging::LogValue::public(error.code))],
+                );
             }
             *paced = wanted;
         }
