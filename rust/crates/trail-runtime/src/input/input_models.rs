@@ -494,6 +494,9 @@ pub struct InputActionRequest {
     /// action grounds on it instead of reading the screen again, but only when nothing changed the
     /// device since it was read; otherwise it reads as usual.
     pub decided_on: Option<Arc<PerceptionSnapshot>>,
+    /// Another attempt at an action whose first attempt sent nothing (see [`UndispatchedInput`]):
+    /// a video already keeps the action, from the first attempt, and keeps it once.
+    pub retried: bool,
 }
 
 fn is_canonical_uuid(id: &str) -> bool {
@@ -533,6 +536,7 @@ impl InputActionRequest {
             expect_screen_reader,
             scrolls_past_screen_reader,
             decided_on: None,
+            retried: false,
         })
     }
 
@@ -540,6 +544,13 @@ impl InputActionRequest {
     #[must_use]
     pub fn deciding_on(mut self, screen: Option<Arc<PerceptionSnapshot>>) -> Self {
         self.decided_on = screen;
+        self
+    }
+
+    /// The same request, as another attempt (see [`Self::retried`]).
+    #[must_use]
+    pub fn retrying(mut self, retried: bool) -> Self {
+        self.retried = retried;
         self
     }
 }

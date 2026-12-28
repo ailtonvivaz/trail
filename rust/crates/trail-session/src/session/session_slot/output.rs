@@ -404,7 +404,9 @@ impl SessionSlot {
         known_screen: Option<Arc<PerceptionSnapshot>>,
         lease: &LeaseIdentity,
     ) -> TrailResult<ActionReceipt> {
-        self.record_video_action(&request.action, lease);
+        if !request.retried {
+            self.record_video_action(&request.action, lease);
+        }
         if request.completion.mode == SynchronizationMode::Dispatch
             && matches!(request.action, InputAction::Physical(_))
         {

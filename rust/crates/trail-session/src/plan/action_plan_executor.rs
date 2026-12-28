@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use tokio_util::sync::CancellationToken;
 use trail_application::ApplicationOperationReceipt;
-use trail_base::{SharedClock, TrailErrorCode, TrailResult};
+use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     ApplicationTarget, ElementInputAction, ElementWaitCondition, ElementWaitOutcome, ElementWaitState,
@@ -272,6 +272,9 @@ impl ActionPlanExecutor {
                 let deadline = self.clock.now().saturating_add(timeout.saturating_mul(1_000_000));
                 let waits = matches!(action, InputAction::Element(element)
                     if !scroll_into_view && element.query().stable_id.is_none());
+                // The attempt that sent nothing, and the screen it could not ground on.
+                let mut undispatched: Option<(TrailError, Option<Arc<PerceptionSnapshot>>)> = None;
+                let mut retried = false;
                 let (receipt, screen) = loop {
                     let mut focused = application.map(str::to_owned);
                     let mut screen = None;
@@ -280,10 +283,30 @@ impl ActionPlanExecutor {
                     if let InputAction::Element(element) = action
                         && waits
                     {
-                        let left = deadline.saturating_sub(self.clock.now()) / 1_000_000;
-                        let actionable = self.await_actionable(element, left.max(1)).await?;
+                        // The first wait gets the step's whole timeout; another, what is left of it.
+                        let left = match &undispatched {
+                            None => timeout,
+                            Some(_) => deadline.saturating_sub(self.clock.now()).div_ceil(1_000_000).max(1),
+                        };
+                        let actionable = self.await_actionable(element, left).await?;
                         if let Some(failure) = actionable.failure {
-                            return Ok(Outcome::failed(failure));
+                            // A step that already tried fails with what stopped that attempt.
+                            return match undispatched {
+                                Some((error, _)) => Err(error),
+                                None => Ok(Outcome::failed(failure)),
+                            };
+                        }
+                        // Trying again on the screen that already failed fails the same way: only a
+                        // screen that changed since (a list closing, the next field mounting) can
+                        // ground now.
+                        if let Some((error, failed_on)) = undispatched.take() {
+                            let unchanged = match (&failed_on, &actionable.screen) {
+                                (Some(failed), Some(now)) => failed.elements == now.elements,
+                                _ => true,
+                            };
+                            if unchanged {
+                                return Err(error);
+                            }
                         }
                         focused = actionable.application.or(focused);
                         screen = actionable.screen;
@@ -301,19 +324,22 @@ impl ActionPlanExecutor {
                         false,
                     )?
                     // The wait just read the target actionable: the action grounds on that reading.
-                    .deciding_on(screen.clone());
+                    .deciding_on(screen.clone())
+                    .retrying(retried);
                     sent.store(true, Ordering::Release);
                     match self.performer.perform_input(request).await {
                         Ok(receipt) => break (receipt, screen),
-                        // The screen the wait read was still changing (a list closing, the next
-                        // field mounting) and the action could not find its target on it. Nothing
-                        // reached the device, so with time left the step waits and tries again.
+                        // The screen the wait read was still changing and the action could not find
+                        // its target on it. Nothing reached the device, so with time left the step
+                        // waits for its target again and retries on a screen that changed.
                         Err(error) if waits && UndispatchedInput::marks(&error) && self.clock.now() < deadline => {
                             sent.store(false, Ordering::Release);
                             LOG.debug(
                                 "Plan step grounds again",
                                 &[("error.code", LogValue::public(error.code.as_str()))],
                             );
+                            retried = true;
+                            undispatched = Some((error, screen));
                         }
                         Err(error) => return Err(error),
                     }

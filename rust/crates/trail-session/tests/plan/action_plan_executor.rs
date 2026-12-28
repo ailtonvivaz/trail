@@ -548,12 +548,8 @@ fn search_screen(closing: bool) -> PlatformPerceptionObservation {
     PlatformPerceptionObservation::new(APPLICATION_ID, geometry, nodes)
 }
 
-#[tokio::test]
-async fn a_text_step_whose_waited_screen_has_no_single_editor_waits_and_grounds_again() {
-    let fixture = fixture_grounding(ElementGrounding::Runtime);
-    fixture
-        .adapter
-        .set_perception_sequence(vec![search_screen(true), search_screen(true), search_screen(false)], APPLICATION_ID);
+/// `type_text` into the `search` field, sent without waiting for the screen to settle.
+fn type_into_search() -> ActionPlanStep {
     let action = element_action(ElementInputAction::Type {
         application: ApplicationTarget::identifier(APPLICATION_ID).unwrap(),
         query: query(ElementQueryFields {
@@ -563,7 +559,7 @@ async fn a_text_step_whose_waited_screen_has_no_single_editor_waits_and_grounds_
         }),
         text: "Ada".to_owned(),
     });
-    let step = ActionPlanStep::new(
+    ActionPlanStep::new(
         0,
         "type_text",
         "type_text",
@@ -573,7 +569,16 @@ async fn a_text_step_whose_waited_screen_has_no_single_editor_waits_and_grounds_
             scroll_into_view: false,
             expect_screen_reader: None,
         },
-    );
+    )
+}
+
+#[tokio::test]
+async fn a_text_step_whose_waited_screen_has_no_single_editor_waits_and_grounds_again() {
+    let fixture = fixture_grounding(ElementGrounding::Runtime);
+    fixture
+        .adapter
+        .set_perception_sequence(vec![search_screen(true), search_screen(true), search_screen(false)], APPLICATION_ID);
+    let step = type_into_search();
     // The target reads actionable at 0 and 100 ms with the closing field still in the tree, where two
     // fields carry its identifier and neither can be told apart as the one that takes the text. Nothing
     // is sent; the step waits again (reads at 100 and 200 ms, the field alone) and types.
@@ -581,6 +586,21 @@ async fn a_text_step_whose_waited_screen_has_no_single_editor_waits_and_grounds_
 
     assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Passed]);
     assert_eq!(fixture.input_details(), ["element:type"]);
+    assert_eq!(fixture.perception_reads(), 4);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_text_step_whose_screen_stays_without_a_single_editor_fails_with_that_error() {
+    let fixture = fixture_grounding(ElementGrounding::Runtime);
+    fixture.adapter.set_perception_sequence(vec![search_screen(true)], APPLICATION_ID);
+    // Actionable at 0 and 100 ms, nothing sent; the wait again reads at 100 and 200 ms the very screen
+    // the action could not ground on, so the step stops there with the action's own error.
+    let (result, _) = fixture.run(&ActionPlan::new(vec![type_into_search()]), &[100, 200]).await;
+
+    assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Failed]);
+    assert_eq!(result.steps[0].code.as_deref(), Some(TrailErrorCode::TargetNotActionable.as_str()));
+    assert_eq!(fixture.input_details(), Vec::<String>::new());
     assert_eq!(fixture.perception_reads(), 4);
     fixture.runtime.shutdown().await;
 }
