@@ -4,15 +4,17 @@
 Run it on the system the package is for. The archive holds one folder:
 
     trail, traild                 side by side: the command starts the daemon next to it
+    trail-launcher.exe            stable entry point for the installed Windows command
     runners/android/Artifacts     the Runner APK Gradle packaged (./gradlew :app:packageRunnerArtifact)
     LICENSE, NOTICE, licenses     Trail's license and those of what is inside
 
-The name has no version, so that releases/latest/download always finds the newest: the installers use it.
-It then unpacks the archive elsewhere and starts the daemon from there, and writes <archive>.sha256.
+The name is stable across tags. Packaging writes <archive>.sha256, unpacks the archive elsewhere
+and checks that the command and its daemon agree on both product and protocol versions.
 """
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -27,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNNER = ROOT / "android/app/build/trail-artifacts"
 WINDOWS = sys.platform == "win32"
 SUFFIX = ".exe" if WINDOWS else ""
-COMMANDS = ("trail", "traild")
+RUNNER_FILES = ("trail-runner-android.apk", "trail-runner-android.manifest.json")
 LICENSES = {
     "LICENSE": "LICENSE",
     "NOTICE": "NOTICE",
@@ -52,19 +54,25 @@ def build():
         environment["RUSTFLAGS"] = f"{flags} -C target-feature=+crt-static".strip()
     # build-rust.sh keeps line tables for the Mac's crash reports; nothing here reads them.
     environment["CARGO_PROFILE_RELEASE_STRIP"] = "symbols"
-    subprocess.run(["cargo", "build", "--locked", "--release", "-p", "trail-cli", "-p", "trail-daemon"],
-                   cwd=ROOT / "rust", env=environment, check=True)
+    command = ["cargo", "build", "--locked", "--release", "-p", "trail-cli", "-p", "trail-daemon"]
+    if WINDOWS:
+        command.extend(["--features", "trail-cli/native-launcher"])
+    subprocess.run(command, cwd=ROOT / "rust", env=environment, check=True)
 
 
-def assemble(folder, binaries):
+def assemble(folder, binaries, windows=WINDOWS):
     folder.mkdir(parents=True)
-    for command in COMMANDS:
-        target = folder / (command + SUFFIX)
+    commands = ("trail.exe", "traild.exe", "trail-launcher.exe") if windows else ("trail", "traild")
+    for command in commands:
+        target = folder / command
         shutil.copyfile(binaries / target.name, target)
         target.chmod(0o755)
-    if not any(RUNNER.glob("*.manifest.json")):
+    if not all((RUNNER / name).is_file() for name in RUNNER_FILES):
         raise ValueError(f"no packaged Android Runner at {RUNNER}: run ./gradlew :app:packageRunnerArtifact in android")
-    shutil.copytree(RUNNER, folder / "runners/android/Artifacts")
+    artifacts = folder / "runners/android/Artifacts"
+    artifacts.mkdir(parents=True)
+    for name in RUNNER_FILES:
+        shutil.copyfile(RUNNER / name, artifacts / name)
     for source, name in LICENSES.items():
         shutil.copyfile(ROOT / source, folder / name)
 
@@ -89,6 +97,13 @@ def archive(folder, output, windows=WINDOWS):
     return path
 
 
+def check_versions(version, command, daemon):
+    protocol = daemon["protocolVersion"]
+    prefix = f'trail {version} (protocol {protocol["major"]}.{protocol["minor"]}, build '
+    if daemon.get("productVersion") != version or not command.startswith(prefix) or not command.endswith(")"):
+        raise ValueError(f"the command and daemon must both be Trail {version} and speak the same protocol")
+
+
 def smoke(path, version):
     """The archive works away from this tree, with a data folder of its own."""
     with tempfile.TemporaryDirectory(prefix="trail-package-", ignore_cleanup_errors=True) as temporary:
@@ -96,20 +111,20 @@ def smoke(path, version):
         folder, = Path(temporary).iterdir()
         environment = {name: value for name, value in os.environ.items() if not name.startswith("TRAIL_")}
         environment["TRAIL_HOME"] = str(Path(temporary) / "home")
+        environment["TRAIL_COMMAND_LINK_DIR"] = str(Path(temporary) / "bin")
 
         def trail(*arguments):
             result = subprocess.run([folder / ("trail" + SUFFIX), *arguments], env=environment, cwd=temporary,
                                     stdout=subprocess.PIPE, encoding="utf-8", timeout=120, check=True)
             return result.stdout
 
-        said = trail("--version")
-        if version not in said:
-            raise ValueError(f"the package says {said.strip()!r}, not {version}")
+        said = trail("--version").strip()
         try:
             trail("daemon", "start")
-            status = trail("daemon", "status")
-            if "Trail daemon is running." not in status:
-                raise ValueError(f"the packaged daemon did not start: {status}")
+            status = json.loads(trail("daemon", "status", "--json"))["data"]
+            if status["state"] != "running":
+                raise ValueError("the packaged daemon did not start")
+            check_versions(version, said, status["daemon"])
         finally:
             trail("daemon", "stop")
 

@@ -48,27 +48,35 @@ A [versão 0.5.1](https://github.com/ailtonvivaz/trail/releases/tag/v0.5.1) só 
 <details>
 <summary>Detalhes da instalação</summary>
 
-Esses comandos baixam e executam um script com as permissões da sua conta. Para conferir antes, baixe o script da versão, compare com o código do commit correspondente e execute a cópia local. O instalador compara a soma SHA-256 do pacote com a da mesma versão. Isso detecta corrupção do arquivo, mas não comprova a identidade de quem o publicou.
+Os endereços curtos redirecionam para os instaladores no GitHub Releases. Esses comandos executam um script com as permissões da sua conta. Para conferir antes, baixe o script de uma versão específica. Se a [versão for imutável](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases), verifique a cópia local com `gh release verify-asset vX.Y.Z install.sh -R ailtonvivaz/trail` (no Windows, use `install.ps1`). Substitua `X.Y.Z` pela versão escolhida. Execute a cópia verificada com `TRAIL_VERSION` definida para essa versão. O destino de `latest` pode mudar.
 
-**Linux x86_64** exige `curl`, `tar` e `sha256sum`. O [install.sh](scripts/install.sh) instala a linha de comando e o servidor MCP em `~/.local/lib/trail` e cria o link `~/.local/bin/trail`. O perfil do shell fica intacto.
+**Linux x86_64** exige `curl`, `tar`, `sha256sum` e `flock`. O [install.sh](scripts/install.sh) instala a CLI e o servidor MCP em `~/.local/lib/trail`. Ele cria o link `~/.local/bin/trail` quando o nome está livre e mantém o perfil do shell intacto.
 
 ```sh
-installer=$(curl -qfsSL --proto '=https' https://github.com/ailtonvivaz/trail/releases/latest/download/install.sh) && sh -c "$installer"
+installer=$(curl -qfsSL --proto '=https' https://gettrail.dev/install.sh) && sh -c "$installer"
 ```
 
-**Windows x64** exige PowerShell. O [install.ps1](scripts/install.ps1) instala a linha de comando e o servidor MCP em `%LOCALAPPDATA%\Programs\Trail` e adiciona a pasta ao PATH do usuário. Para manter o PATH das próximas sessões, defina `$env:TRAIL_NO_MODIFY_PATH = '1'` antes de instalar.
+**Windows x64** usa o PowerShell. O [install.ps1](scripts/install.ps1) instala a CLI e o servidor MCP em `%LOCALAPPDATA%\Programs\Trail`. Ele adiciona a pasta ao fim do PATH do usuário se outro comando não tiver prioridade. Para manter o PATH das próximas sessões, defina `$env:TRAIL_NO_MODIFY_PATH = '1'` antes de instalar.
 
 ```powershell
-irm https://github.com/ailtonvivaz/trail/releases/latest/download/install.ps1 | iex
+irm https://gettrail.dev/install.ps1 | iex
 ```
 
-Rode `trail doctor` para conferir a configuração. Para desinstalar, rode `trail daemon stop`, apague a pasta de instalação e remova o link no Linux ou a entrada do PATH no Windows.
+O instalador baixa o pacote e a soma SHA-256 da mesma tag. Essa conferência detecta arquivos corrompidos. Se você já tiver a soma do pacote de uma fonte independente e confiável, defina `TRAIL_ARCHIVE_SHA256` com os 64 dígitos hexadecimais. Essa verificação cobre apenas o pacote. Confira o script antes de executá-lo.
+
+Rode `trail doctor` para conferir a configuração. Se já existir outro comando, use o caminho completo que o instalador mostrar. `trail cli status` mostra as instalações, o comando encontrado no PATH e o destino dele. `trail integrations status` mostra qual comando os agentes usam.
+
+Para remover o acesso pelo terminal no Linux, rode `trail cli remove` pela instalação em questão. No Windows, execute a cópia local do script com `.\install.ps1 -Remove`. Ele só remove a entrada que adicionou ao PATH. Se outro componente ainda precisar do Trail, ele continua funcionando. Para liberar espaço, confira os registros dos agentes, conclua o trabalho em andamento, rode `trail daemon stop` e apague a pasta de instalação apenas se nenhum componente a usar. Os dados ficam em outra pasta.
 
 </details>
 
 ### Atualizações
 
-Rode `trail update` para consultar a versão mais recente. O Trail Desktop usa o Sparkle para atualizações automáticas conforme seus ajustes, tanto pelo DMG quanto pelo Homebrew. Se o comando indicar o canal `app`, `trail update --confirm` pede ao Trail Desktop que instale a atualização. Nos canais `homebrew` e `standalone`, ele só mostra as instruções. No Linux e no Windows, rode o instalador de novo para atualizar.
+Rode `trail update` para consultar a versão mais recente. O Trail Desktop usa o Sparkle para atualizações automáticas conforme seus ajustes, tanto pelo DMG quanto pelo Homebrew. Se o comando indicar o canal `app`, `trail update --confirm` pede ao Trail Desktop que instale a atualização. Nos canais `homebrew` e `standalone`, ele só mostra as instruções.
+
+No Linux e no Windows, rode o instalador de novo para atualizar ou reparar a CLI. Ele prepara a nova versão inteira antes da troca e mantém os arquivos anteriores para os processos em uso. Um daemon ocupado pode continuar atendendo clientes compatíveis. Se o Trail pedir para parar um daemon antigo, termine o trabalho primeiro.
+
+Ao abrir o Trail Desktop, a CLI que você já usava e os registros dos agentes ficam como estavam. O app do Mac traz o próprio comando. Se o DMG e o Homebrew apontarem para o mesmo app, ele aparece uma vez. Para mudar a instalação de um agente, rode `trail integrations connect codex` pela cópia desejada. Edite ajustes personalizados no próprio agente.
 
 ## Recursos
 

@@ -22,7 +22,8 @@ case "$GITHUB_EVENT_NAME" in
       --jq "[.workflow_runs[] | select(any(.pull_requests[]; .number == $PR))][0].head_sha // empty" || true)"
     if [[ "$passed" =~ ^[0-9a-f]{40}$ ]] && git fetch --quiet --depth=1 origin "$passed" "$HEAD" &&
        git diff --quiet "$passed" "$HEAD" -- .github/workflows/packages.yml scripts/package-cli.py \
-         scripts/install.sh scripts/install.ps1 scripts/ci-packaging-news.sh; then
+         scripts/install.sh scripts/install.ps1 scripts/test-install.ps1 scripts/ci-packaging-news.sh \
+         rust/crates/trail-cli/src/launcher.rs rust/crates/trail-cli/Cargo.toml rust/crates/trail-client/src/installation; then
       skip "The packaging is the one that passed at ${passed:0:8}."
     fi
     ;;

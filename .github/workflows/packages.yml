@@ -24,6 +24,10 @@ on:
       - scripts/package-cli.py
       - scripts/install.sh
       - scripts/install.ps1
+      - scripts/test-install.ps1
+      - rust/crates/trail-cli/src/launcher.rs
+      - rust/crates/trail-cli/Cargo.toml
+      - rust/crates/trail-client/src/installation/**
       - scripts/ci-packaging-news.sh
 
 concurrency:
@@ -134,68 +138,42 @@ jobs:
           cp dist/* "$releases/"
           export HOME="$RUNNER_TEMP/person" TRAIL_RELEASES_URL="file://$RUNNER_TEMP/releases"
           mkdir -p "$HOME"
-          for _ in install update; do
+          export TRAIL_HOME="$RUNNER_TEMP/test-data"
+          export PATH="$HOME/.local/bin:$PATH"
+          export CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude"
+          mkdir -p "$CODEX_HOME"
+          printf '[mcp_servers.trail]\ncommand = "%s"\nargs = ["mcp"]\n' "$HOME/.local/lib/trail/trail" > "$CODEX_HOME/config.toml"
+          registered="$(sha256sum "$CODEX_HOME/config.toml")"
+          for pass in install update; do
             sh scripts/install.sh
             "$HOME/.local/bin/trail" --version | grep -F "$(cat VERSION)"
+            trail cli status --json | python3 -c '
+          import json, pathlib, sys
+          result = json.load(sys.stdin)["data"]
+          assert result["state"] == "points_here" and result["directoryOnPath"]
+          current, = (entry for entry in result["inventory"]["installations"] if entry["current"])
+          assert current["source"] == "native" and current["firstOnPath"]
+          assert current["cliRequested"] and not current["desktopRequested"]
+          assert pathlib.Path(current["launcher"]) == pathlib.Path.home() / ".local/lib/trail/trail"
+          assert pathlib.Path(current["launcher"]).resolve() == pathlib.Path(current["command"])
+          '
+            trail integrations status | grep -Fx "  mcp    registered to $HOME/.local/lib/trail/trail"
+            test "$(sha256sum "$CODEX_HOME/config.toml")" = "$registered"
+            if [[ "$pass" == install ]]; then
+              active="$(readlink "$HOME/.local/lib/trail/current")"
+            else
+              test "$(readlink "$HOME/.local/lib/trail/current")" = "$active"
+            fi
           done
           echo "$(printf '0%.0s' {1..64})  trail-linux-x86_64.tar.gz" > "$releases/trail-linux-x86_64.tar.gz.sha256"
           if sh scripts/install.sh; then echo "a damaged download was installed" >&2; exit 1; fi
           "$HOME/.local/bin/trail" --version
+          test "$(readlink "$HOME/.local/lib/trail/current")" = "$active"
       - name: Install it with the Windows script
         if: runner.os == 'Windows'
         # The PowerShell every Windows has.
         shell: powershell
-        run: |
-          $releases = "$env:RUNNER_TEMP\releases\latest\download"
-          New-Item -ItemType Directory -Force $releases | Out-Null
-          Copy-Item dist\* $releases
-          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\person"
-          $env:TRAIL_RELEASES_URL = ([Uri]"$env:RUNNER_TEMP\releases").AbsoluteUri
-          $trail = "$env:LOCALAPPDATA\Programs\Trail\trail.exe"
-          $version = (Get-Content VERSION).Trim()
-          $pinned = "$env:RUNNER_TEMP\releases\download\v$version"
-          New-Item -ItemType Directory -Force $pinned | Out-Null
-          Copy-Item dist\* $pinned
-          $env:TRAIL_NO_MODIFY_PATH = '1'
-          foreach ($pass in 'install', 'update') {
-            if ($pass -eq 'update') {
-              if ((Get-Command trail.exe).Source -ne $trail) { throw 'Trail is missing from the current PATH' }
-              if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains (Split-Path $trail)) {
-                throw 'The installer ignored TRAIL_NO_MODIFY_PATH'
-              }
-              Remove-Item Env:TRAIL_NO_MODIFY_PATH
-              $env:TRAIL_VERSION = "v$version"
-            }
-            Get-Content -Raw scripts\install.ps1 | Invoke-Expression
-            if ((& $trail --version) -notmatch [regex]::Escape((Get-Content VERSION).Trim())) { throw 'wrong version' }
-          }
-          Remove-Item Env:TRAIL_VERSION
-          $folder = Split-Path $trail
-          # Lock a license after the executables and Runner have been replaced. Check that all three return.
-          $marker = "$folder\runners\previous.txt"
-          Set-Content $marker 'previous'
-          $lock = [IO.File]::Open("$folder\NOTICE", 'Open', 'Read', 'None')
-          try {
-            $refused = $false
-            try { Get-Content -Raw scripts\install.ps1 | Invoke-Expression } catch {
-              if ($_ -notlike 'Could not replace NOTICE:*') { throw }
-              $refused = $true
-            }
-            if (!$refused) { throw 'Replaced a locked file' }
-          } finally { $lock.Dispose() }
-          if ((Get-Content $marker) -ne 'previous') { throw 'Lost the previous Runner' }
-          if (!(Test-Path "$folder\traild.exe")) { throw 'Lost the previous daemon' }
-          & $trail --version
-          $path = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
-          if (@($path -eq "$env:LOCALAPPDATA\Programs\Trail").Count -ne 1) { throw 'PATH does not have Trail once' }
-          Set-Content "$releases\trail-windows-x86_64.zip.sha256" ('0' * 64)
-          $refused = $false
-          try { Get-Content -Raw scripts\install.ps1 | Invoke-Expression } catch {
-            if ($_ -notlike 'Checksum verification failed.*') { throw }
-            $refused = $true
-          }
-          if (-not $refused) { throw 'a damaged download was installed' }
-          & $trail --version
+        run: '& .\scripts\test-install.ps1 -Packages .\dist'
       - uses: actions/upload-artifact@v7
         with:
           name: trail-package-${{ matrix.system }}

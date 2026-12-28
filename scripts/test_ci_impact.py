@@ -50,6 +50,7 @@ class ImpactTests(unittest.TestCase):
             (".github/workflows/packages.yml", ci.plan(["tools"])),
             ("scripts/install.sh", ci.plan(["tools"])),
             ("scripts/test_install.py", ci.plan(["tools"])),
+            ("scripts/test-install.ps1", ci.plan(["tools"])),
             ("Design/Icons/README.md", ci.plan([])),
             ("Design/Icons/usb.svg", ci.plan(["repository", "rust", "tests"], "TrailAppUITests TrailMirrorTests")),
             ("rust/crates/trail-icons/src/lib.rs",
