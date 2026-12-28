@@ -470,6 +470,35 @@ async fn slow_reads(read_time: u64) -> ElementWaitRun {
 }
 
 #[tokio::test]
+async fn a_coverage_probe_after_a_read_that_came_back_late_is_waited_for() {
+    // The one read runs from 0 to 1300 ms, past the 1 s deadline; its hit-test takes a moment.
+    let next = condition(by_value("Next", None), ElementWaitUntil::Actionable);
+    let s = snapshot(&[labelled("Next")]);
+    let clock = AdvancingClock::default();
+    let reads = AtomicUsize::new(0);
+    let run = SynchronizationEngine::observe_element(
+        &next,
+        &policy(1_000),
+        SECOND,
+        &clock,
+        || {
+            let late = reads.fetch_add(1, Ordering::SeqCst) == 1;
+            clock.advance(clock.now() + if late { 1_200 * MS } else { 0 });
+            let read = read_of(&next, &s);
+            async move { Ok(read) }
+        },
+        |_| async {
+            tokio::task::yield_now().await;
+            Ok(Some(ElementCoverage::Clear))
+        },
+    )
+    .await;
+    assert_eq!(run.terminal, SynchronizationTerminal::Satisfied);
+    assert_eq!(state(&run), Some(ElementWaitState::Actionable));
+    assert_eq!(run.observation_count, 2);
+}
+
+#[tokio::test]
 async fn a_read_that_started_in_time_and_came_back_late_still_counts() {
     // 0 to 600 ms, then 700 to 1300 ms.
     let run = slow_reads(600 * MS).await;

@@ -76,8 +76,9 @@ async fn sleep_until_next_poll(clock: &dyn RuntimeClock, poll: u64, deadline: u6
 }
 
 impl SynchronizationEngine {
-    /// How long one coverage probe of the element wait may take. A hit-test answers in a few
-    /// milliseconds; one held longer is dropped and probed again at the next poll.
+    /// How long the first coverage probe of an element wait may take while a later poll still fits
+    /// before the deadline. A hit-test answers in a few milliseconds; one held longer is dropped
+    /// and probed again at the next poll, without a limit.
     pub const COVERAGE_PROBE_NANOSECONDS: u64 = 1_000_000_000;
 
     /// The element wait: reads the queried element until the condition holds, the deadline passes,
@@ -117,6 +118,7 @@ impl SynchronizationEngine {
         };
         let mut previous_frame: Option<ScreenRect> = None;
         let mut first_state: Option<ElementWaitState> = None;
+        let mut probe_timed_out = false;
 
         loop {
             // A wait that loops without sleeping must still be cancellable.
@@ -216,17 +218,26 @@ impl SynchronizationEngine {
             } else if verdict.needs_coverage
                 && let Some(grounding) = &sighting.grounding
             {
-                let probe_deadline = deadline.min(clock.now().saturating_add(Self::COVERAGE_PROBE_NANOSECONDS));
-                let probed = tokio::select! {
-                    biased;
-                    probed = probe_coverage((**grounding).clone()) => Some(probed),
-                    () = clock.sleep_until(probe_deadline) => None,
+                // Only the first probe that runs out is dropped, and only while a later poll can still
+                // read and probe again before the deadline. Every other probe takes what it takes:
+                // a slow device (or a read that came back late) is never left unconfirmed by it.
+                let probe_deadline = clock.now().saturating_add(Self::COVERAGE_PROBE_NANOSECONDS);
+                let probe = probe_coverage((**grounding).clone());
+                let probed = if probe_timed_out || probe_deadline >= deadline {
+                    Some(probe.await)
+                } else {
+                    tokio::select! {
+                        biased;
+                        probed = probe => Some(probed),
+                        () = clock.sleep_until(probe_deadline) => None,
+                    }
                 };
                 match probed {
                     // A probe the platform holds (iOS answers a hit-test late while the app brings
                     // up a keyboard) neither confirms nor refutes the target: it stays unconfirmed
                     // and the next poll reads and probes again.
                     None => {
+                        probe_timed_out = true;
                         LOG.debug("element_wait_coverage_timed_out", &[("until", LogValue::public(until))]);
                         (verdict, covered_by) =
                             ElementWaitEvaluator::applying(Some(&ElementCoverage::Unconfirmed), verdict);
