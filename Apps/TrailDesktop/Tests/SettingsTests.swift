@@ -339,23 +339,30 @@ struct SettingsTests {
 
     @Test("adding Desktop leaves another installation's agent and skill alone")
     func addingDesktopPreservesAgent() async throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: home) }
-        let configuration = home.appendingPathComponent(".claude.json")
-        let original = Data(#"{"mcpServers":{"trail":{"command":"/other/trail","args":["mcp"],"env":{"LANG":"C"}}}}"#.utf8)
-        try original.write(to: configuration)
-        let service = TrailDesktopAgentIntegrationService(
-            home: home, environment: [:], trailExecutablePath: home.appendingPathComponent("Trail.app/Contents/MacOS/trail").path,
-            runner: { _, _ in
-                Issue.record("The agent CLI must not be invoked")
-                return (1, "")
-            }
-        )
-        let snapshot = try await service.connect(.claudeCode)
+        let agent = try ConfiguredClaudeCode(#"{"mcpServers":{"trail":{"command":"/other/trail","args":["mcp"]}}}"#)
+        defer { agent.remove() }
+        let snapshot = try await agent.service.connect(.claudeCode)
         #expect(snapshot.mcpState == .registeredElsewhere("/other/trail"))
         #expect(snapshot.skillState == .notInstalled)
-        #expect(try Data(contentsOf: configuration) == original)
+        #expect(try agent.configuration() == agent.original)
+    }
+
+    @Test("adding Desktop refuses to change custom MCP settings and says where to change them")
+    func addingDesktopPreservesCustomSettings() async throws {
+        let agent = try ConfiguredClaudeCode(
+            #"{"mcpServers":{"trail":{"command":"/other/trail","args":["mcp"],"env":{"LANG":"C"}}}}"#
+        )
+        defer { agent.remove() }
+        do {
+            _ = try await agent.service.connect(.claudeCode)
+            Issue.record("Custom settings must be refused")
+        } catch {
+            #expect(error.localizedDescription == String(localized: "settings.agents.custom_registration"))
+        }
+        let snapshot = agent.service.snapshots().first { $0.agent == .claudeCode }
+        #expect(snapshot?.mcpState == .customized)
+        #expect(snapshot?.skillState == .notInstalled)
+        #expect(try agent.configuration() == agent.original)
     }
 
     @Test("Use This Trail passes explicit consent without changing the terminal link")
@@ -681,6 +688,30 @@ private final class FakeDeviceFrameRepairService: DesktopDeviceFrameRepairServic
             metadata: ResponseMetadata(protocolVersion: .current, correlationID: "test")
         )
     }
+}
+
+/// Claude Code's user configuration in its own temporary home, and the service that reads it. The agent CLI must not run.
+private struct ConfiguredClaudeCode {
+    let home: URL
+    let original: Data
+    let service: TrailDesktopAgentIntegrationService
+
+    init(_ json: String) throws {
+        home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        original = Data(json.utf8)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try original.write(to: home.appendingPathComponent(".claude.json"))
+        service = TrailDesktopAgentIntegrationService(
+            home: home, environment: [:], trailExecutablePath: home.appendingPathComponent("Trail.app/Contents/MacOS/trail").path,
+            runner: { _, _ in
+                Issue.record("The agent CLI must not be invoked")
+                return (1, "")
+            }
+        )
+    }
+
+    func configuration() throws -> Data { try Data(contentsOf: home.appendingPathComponent(".claude.json")) }
+    func remove() { try? FileManager.default.removeItem(at: home) }
 }
 
 private final class FakeAgentIntegrationService: DesktopAgentIntegrationServicing, @unchecked Sendable {
