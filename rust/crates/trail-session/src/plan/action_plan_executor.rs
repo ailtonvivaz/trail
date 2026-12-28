@@ -13,7 +13,7 @@ use trail_runtime::{
     ApplicationTarget, ElementInputAction, ElementWaitCondition, ElementWaitOutcome, ElementWaitState,
     ElementWaitUntil, InputAction, InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields,
     PerceptionSnapshot, SynchronizationMode, SynchronizationResult, SynchronizationSignal, SynchronizationTerminal,
-    SynchronizationWaitRequest,
+    SynchronizationWaitRequest, UndispatchedInput,
 };
 
 use super::action_plan::{
@@ -269,37 +269,55 @@ impl ActionPlanExecutor {
     ) -> TrailResult<Outcome> {
         match &step.call {
             ActionPlanStepCall::Input { action, completion, scroll_into_view, expect_screen_reader } => {
-                let mut focused = application.map(str::to_owned);
-                let mut screen = None;
-                // A reference (`@e3`) names one element of the screen the caller was shown: it does
-                // not come back by waiting, and the action itself answers `stale_ref` at once.
-                if let InputAction::Element(element) = action
-                    && !scroll_into_view
-                    && element.query().stable_id.is_none()
-                {
-                    let actionable = self.await_actionable(element, timeout).await?;
-                    if let Some(failure) = actionable.failure {
-                        return Ok(Outcome::failed(failure));
+                let deadline = self.clock.now().saturating_add(timeout.saturating_mul(1_000_000));
+                let waits = matches!(action, InputAction::Element(element)
+                    if !scroll_into_view && element.query().stable_id.is_none());
+                let (receipt, screen) = loop {
+                    let mut focused = application.map(str::to_owned);
+                    let mut screen = None;
+                    // A reference (`@e3`) names one element of the screen the caller was shown: it
+                    // does not come back by waiting, and the action itself answers `stale_ref` at once.
+                    if let InputAction::Element(element) = action
+                        && waits
+                    {
+                        let left = deadline.saturating_sub(self.clock.now()) / 1_000_000;
+                        let actionable = self.await_actionable(element, left.max(1)).await?;
+                        if let Some(failure) = actionable.failure {
+                            return Ok(Outcome::failed(failure));
+                        }
+                        focused = actionable.application.or(focused);
+                        screen = actionable.screen;
                     }
-                    focused = actionable.application.or(focused);
-                    screen = actionable.screen;
-                }
-                let policy = match completion {
-                    Some(completion) => completion.clone(),
-                    None => Self::settled_policy_for(action, focused.as_deref(), timeout)?,
+                    let policy = match completion {
+                        Some(completion) => completion.clone(),
+                        None => Self::settled_policy_for(action, focused.as_deref(), timeout)?,
+                    };
+                    let request = InputActionRequest::new(
+                        uuid::Uuid::new_v4().to_string(),
+                        action.clone(),
+                        policy,
+                        *scroll_into_view,
+                        *expect_screen_reader,
+                        false,
+                    )?
+                    // The wait just read the target actionable: the action grounds on that reading.
+                    .deciding_on(screen.clone());
+                    sent.store(true, Ordering::Release);
+                    match self.performer.perform_input(request).await {
+                        Ok(receipt) => break (receipt, screen),
+                        // The screen the wait read was still changing (a list closing, the next
+                        // field mounting) and the action could not find its target on it. Nothing
+                        // reached the device, so with time left the step waits and tries again.
+                        Err(error) if waits && UndispatchedInput::marks(&error) && self.clock.now() < deadline => {
+                            sent.store(false, Ordering::Release);
+                            LOG.debug(
+                                "Plan step grounds again",
+                                &[("error.code", LogValue::public(error.code.as_str()))],
+                            );
+                        }
+                        Err(error) => return Err(error),
+                    }
                 };
-                let request = InputActionRequest::new(
-                    uuid::Uuid::new_v4().to_string(),
-                    action.clone(),
-                    policy,
-                    *scroll_into_view,
-                    *expect_screen_reader,
-                    false,
-                )?
-                // The wait just read the target actionable: the action grounds on that reading.
-                .deciding_on(screen.clone());
-                sent.store(true, Ordering::Release);
-                let receipt = self.performer.perform_input(request).await?;
                 let synchronization = receipt.synchronization.as_deref().cloned();
                 // The screen the step waited on before acting; else the one it settled on.
                 let screen = screen.or_else(|| {

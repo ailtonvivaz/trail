@@ -544,6 +544,24 @@ impl InputActionRequest {
     }
 }
 
+/// An Element Input failure found on the screen the action grounded on, before anything was sent
+/// to the device: the target was missing, changed or not one text field there. A caller with time
+/// left may read the screen again and try once more; the device has nothing of this action.
+pub struct UndispatchedInput;
+
+impl UndispatchedInput {
+    const DETAIL: (&str, &str) = ("dispatched", "false");
+
+    #[must_use]
+    pub fn mark(error: TrailError) -> TrailError {
+        error.detail(Self::DETAIL.0, Self::DETAIL.1)
+    }
+
+    pub fn marks(error: &TrailError) -> bool {
+        error.details.iter().any(|detail| detail.key == Self::DETAIL.0 && detail.value == Self::DETAIL.1)
+    }
+}
+
 fn validate_completion(completion: &InputCompletionPolicy, action: &InputAction) -> Result<(), TrailError> {
     if completion.mode == SynchronizationMode::Element {
         return Err(invalid("Element mode is for explicit waits; an input completes by dispatch, change or settled."));

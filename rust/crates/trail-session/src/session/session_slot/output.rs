@@ -25,7 +25,7 @@ use trail_runtime::{
     ScreenTouchHub, ScreenTouchOrigin, ScreenTouchPointer, ScreenVideoDriver, ScrollEngine, SessionClaimKind,
     SessionClientKind, SessionComponentFailure, SignalWait, SynchronizationEngine, SynchronizationMode,
     SynchronizationResult, SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming,
-    SynchronizationWaitRequest, TolerantElementRegrounding, TypedFieldReading, VisualObservation,
+    SynchronizationWaitRequest, TolerantElementRegrounding, TypedFieldReading, UndispatchedInput, VisualObservation,
     VisualObservationReference, VisualOutputConnection, includes_semantic, includes_visual,
 };
 
@@ -924,12 +924,13 @@ impl SynchronizedInput {
                     // The platform resolves the query on its own surface.
                     ungrounded_platform_request(&request, action, application_id)?
                 } else {
-                    let Some(grounding_baseline) = &grounding_baseline else {
+                    let Some(baseline) = &grounding_baseline else {
                         return Err(capability_unavailable_without_detail(
                             "Element Input requires Perception output for grounding.",
                         ));
                     };
-                    grounded_platform_request(&request, action, application_id, grounding_baseline)?
+                    grounded_platform_request(&request, action, application_id, baseline)
+                        .map_err(UndispatchedInput::mark)?
                 }
             }
             InputAction::Physical(action) => physical_platform_request(&request, action),

@@ -527,6 +527,64 @@ async fn an_element_step_grounds_on_the_reading_its_wait_proved_actionable() {
     fixture.runtime.shutdown().await;
 }
 
+/// The screen with one text field, `search`, and while `closing` a second one with the same
+/// identifier sliding off below the screen (the field of the list that is closing).
+fn search_screen(closing: bool) -> PlatformPerceptionObservation {
+    let viewport = ScreenRect::new(0.0, 0.0, 100.0, 200.0).unwrap();
+    let geometry =
+        ScreenGeometry::new(viewport, Some(ScreenPixelSize::new(200, 400).unwrap()), 2.0, None, None, None).unwrap();
+    let mut nodes =
+        vec![PlatformPerceptionNode::new(0, None, PerceptionRole::Application, "Application", viewport, true)];
+    let mut frames = vec![ScreenRect::new(10.0, 20.0, 80.0, 30.0).unwrap()];
+    if closing {
+        frames.push(ScreenRect::new(10.0, 520.0, 80.0, 30.0).unwrap());
+    }
+    for (index, frame) in frames.into_iter().enumerate() {
+        let mut field =
+            PlatformPerceptionNode::new(index + 1, Some(0), PerceptionRole::TextField, "TextField", frame, true);
+        field.accessibility_identifier = Some("search".to_owned());
+        nodes.push(field);
+    }
+    PlatformPerceptionObservation::new(APPLICATION_ID, geometry, nodes)
+}
+
+#[tokio::test]
+async fn a_text_step_whose_waited_screen_has_no_single_editor_waits_and_grounds_again() {
+    let fixture = fixture_grounding(ElementGrounding::Runtime);
+    fixture
+        .adapter
+        .set_perception_sequence(vec![search_screen(true), search_screen(true), search_screen(false)], APPLICATION_ID);
+    let action = element_action(ElementInputAction::Type {
+        application: ApplicationTarget::identifier(APPLICATION_ID).unwrap(),
+        query: query(ElementQueryFields {
+            accessibility_identifier: Some("search".to_owned()),
+            role: Some(PerceptionRole::TextField),
+            ..ElementQueryFields::default()
+        }),
+        text: "Ada".to_owned(),
+    });
+    let step = ActionPlanStep::new(
+        0,
+        "type_text",
+        "type_text",
+        ActionPlanStepCall::Input {
+            action,
+            completion: Some(InputCompletionPolicy::dispatch()),
+            scroll_into_view: false,
+            expect_screen_reader: None,
+        },
+    );
+    // The target reads actionable at 0 and 100 ms with the closing field still in the tree, where two
+    // fields carry its identifier and neither can be told apart as the one that takes the text. Nothing
+    // is sent; the step waits again (reads at 100 and 200 ms, the field alone) and types.
+    let (result, _) = fixture.run(&ActionPlan::new(vec![step]), &[100, 200]).await;
+
+    assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Passed]);
+    assert_eq!(fixture.input_details(), ["element:type"]);
+    assert_eq!(fixture.perception_reads(), 4);
+    fixture.runtime.shutdown().await;
+}
+
 // MARK: Uncertain effects and cancellation
 
 /// The Session's own calls, with input replaced by a failure or followed by a cancellation.
