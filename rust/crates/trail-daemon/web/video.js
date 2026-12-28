@@ -125,7 +125,10 @@ export class VideoScreen {
     for (const timestamp of this.#drawn.keys()) if (timestamp <= frame.timestamp) this.#drawn.delete(timestamp)
     const width = chunk?.width || frame.displayWidth, height = chunk?.height || frame.displayHeight
     if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height })
-    this.#context.drawImage(frame, 0, 0, width, height)
+    // Draw at native size so the canvas clips an iPhone's right and bottom padding.
+    // WebKit ignores the source rectangle when drawing a VideoFrame.
+    if (width <= frame.displayWidth && height <= frame.displayHeight) this.#context.drawImage(frame, 0, 0)
+    else this.#context.drawImage(frame, 0, 0, width, height)
     frame.close()
     const turns = chunk?.turns ?? null, last = this.picture
     if (!last || last.width !== width || last.height !== height || last.turns !== turns) this.onPicture(this.picture = { width, height, turns })
