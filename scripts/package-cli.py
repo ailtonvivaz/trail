@@ -9,7 +9,7 @@ Run it on the system the package is for. The archive holds one folder:
     LICENSE, NOTICE, licenses     Trail's license and those of what is inside
 
 The name is stable across tags. Packaging writes <archive>.sha256, unpacks the archive elsewhere
-and checks that the command and its daemon agree on both product and protocol versions.
+and checks the MCP catalog. The command and its daemon must agree on product and protocol versions.
 """
 
 import argparse
@@ -104,6 +104,16 @@ def check_versions(version, command, daemon):
         raise ValueError(f"the command and daemon must both be Trail {version} and speak the same protocol")
 
 
+def check_catalog(report):
+    names = {tool["name"] for tool in report["tools"]}
+    missing = {"get_command_link", "set_command_link"} - names
+    if missing:
+        raise ValueError("the packaged MCP catalog is missing " + ", ".join(sorted(missing)))
+    if len(names) != report["toolCount"] or len(names) != len(report["tools"]):
+        raise ValueError("the MCP tool count must match the number of unique tool names")
+    return f'MCP catalog ({len(names)} tools, {report["visibleBytes"]} visible bytes, {report["wireBytes"]} wire bytes)'
+
+
 def smoke(path, version):
     """The archive works away from this tree, with a data folder of its own."""
     with tempfile.TemporaryDirectory(prefix="trail-package-", ignore_cleanup_errors=True) as temporary:
@@ -119,6 +129,7 @@ def smoke(path, version):
             return result.stdout
 
         said = trail("--version").strip()
+        print(check_catalog(json.loads(trail("mcp", "catalog", "--toolset", "all", "--json"))["data"]))
         try:
             trail("daemon", "start")
             status = json.loads(trail("daemon", "status", "--json"))["data"]

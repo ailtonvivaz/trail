@@ -89,6 +89,16 @@ class PackageTests(unittest.TestCase):
             with self.subTest(said=said, running=running), self.assertRaisesRegex(ValueError, "same protocol"):
                 package_cli.check_versions("1.2.3", said, running)
 
+    def test_the_packaged_mcp_catalog_can_inspect_and_change_the_command(self):
+        tools = [{"name": name} for name in ("get_command_link", "set_command_link", "list_toolsets")]
+        report = {"tools": tools, "toolCount": 3, "visibleBytes": 400, "wireBytes": 600}
+        self.assertEqual(package_cli.check_catalog(report), "MCP catalog (3 tools, 400 visible bytes, 600 wire bytes)")
+        for missing in tools[:2]:
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, missing["name"]):
+                package_cli.check_catalog(report | {"tools": [tool for tool in tools if tool != missing], "toolCount": 2})
+        with self.assertRaisesRegex(ValueError, "tool count"):
+            package_cli.check_catalog(report | {"tools": tools + [tools[0]], "toolCount": 4})
+
 
 if __name__ == "__main__":
     unittest.main()
