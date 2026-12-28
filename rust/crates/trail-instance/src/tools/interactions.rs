@@ -54,6 +54,12 @@ impl Provider {
             let result = connection.service(Feature::Permissions)?.permissions(change).await?;
             if change.is_some() {
                 connection.events.permissions.notify_all();
+                if matches!(
+                    change,
+                    Some(PermissionChange::Reset | PermissionChange::Set(PermissionKind::Microphone, _))
+                ) {
+                    connection.events.microphone.signal.notify_all();
+                }
             }
             if result.bundle_id != bundle {
                 return Err(crate::invalid_reply("permission_application"));

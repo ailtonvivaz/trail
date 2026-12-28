@@ -2,6 +2,7 @@
 mod appearance;
 mod camera;
 mod environment;
+mod microphone;
 pub(super) use environment::{DeviceLocation, Environment};
 mod permissions;
 mod regional;
@@ -26,6 +27,9 @@ pub(super) fn features(hello: &Value) -> Vec<Feature> {
         |name: &str| hello["commands"].as_array().is_some_and(|list| list.iter().filter(|v| *v == name).count() == 1);
     let fidelity = &hello["fidelity"];
     let mut result = Vec::new();
+    if hello["synthetic_microphone"] == true && fidelity["microphone"] == "simulated" && has("microphone") {
+        result.push(Feature::Microphone);
+    }
     if hello["synthetic_camera"] == true && has("camera") && has("camera_source") {
         result.extend([Feature::Camera, Feature::CameraQr]);
     }
@@ -102,6 +106,11 @@ impl Inner {
 
 #[async_trait]
 impl Simulation for Control {
+    async fn microphone(&self) -> TrailResult<trail_instance::microphone::Activity> {
+        let inner = self.run.current.read().await;
+        microphone::activity(&inner.read("microphone").await?)
+    }
+
     fn camera_sources(&self) -> &'static [trail_tools::CameraSourceKind] {
         use trail_tools::CameraSourceKind::{Blue, Red};
         &[Blue, Red]

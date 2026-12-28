@@ -185,6 +185,7 @@ fn can_repeat_read(cmd: &str, ticket: &str, error: &trail_base::TrailError) -> b
                 | "shot"
                 | "announcements"
                 | "camera"
+                | "microphone"
                 | "diagnostics"
                 | "diagnostic_logs"
                 | "network_flows"

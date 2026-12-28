@@ -97,6 +97,8 @@ pub struct MicrophoneState {
     #[serde(rename = "applicationId", skip_serializing_if = "Option::is_none")]
     pub application_id: Option<String>,
     pub injecting: bool,
+    #[serde(rename = "completedRecordings", skip_serializing_if = "Option::is_none")]
+    pub completed_recordings: Option<i64>,
     pub pending: bool,
     pub permission: String,
     pub history: Vec<MicrophoneEvent>,
@@ -201,6 +203,12 @@ impl TryFrom<trail_api::MicrophoneState> for MicrophoneState {
 
     fn try_from(source: trail_api::MicrophoneState) -> Result<Self, TrailClientError> {
         validate_resolved_device_id(&source.device_id, "microphone")?;
+        if source.completed_recordings.is_some_and(|count| count < 0 || source.source != "testSignal") {
+            return Err(TrailClientError::new(
+                TrailClientErrorCode::ProtocolMismatch,
+                "The daemon returned an invalid recording count.",
+            ));
+        }
         if source.level.is_some_and(|level| !(0.0..=1.0).contains(&level)) {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::ProtocolMismatch,
@@ -214,6 +222,7 @@ impl TryFrom<trail_api::MicrophoneState> for MicrophoneState {
             source: source.source,
             application_id: source.application_id,
             injecting: source.injecting,
+            completed_recordings: source.completed_recordings,
             pending: source.pending,
             permission: source.permission,
             history: source
@@ -281,6 +290,7 @@ mod tests {
             source: "file".to_owned(),
             application_id: Some("com.example.app".to_owned()),
             injecting: true,
+            completed_recordings: None,
             pending: false,
             permission: "denied".to_owned(),
             history: vec![trail_api::MicrophoneEvent {
@@ -297,6 +307,20 @@ mod tests {
             inputs: None,
             default_input: None,
         }
+    }
+
+    #[test]
+    fn recording_counts_belong_only_to_a_fixed_app_input() {
+        let mut reply = state(None);
+        reply.completed_recordings = Some(1);
+        assert!(MicrophoneState::try_from(reply.clone()).is_err());
+        reply.source = "testSignal".into();
+        reply.supported_sources.clear();
+        reply.history.clear();
+        let value = MicrophoneState::try_from(reply.clone()).unwrap();
+        assert_eq!(serde_json::to_value(value).unwrap()["completedRecordings"], 1);
+        reply.completed_recordings = Some(-1);
+        assert!(MicrophoneState::try_from(reply).is_err());
     }
 
     #[test]

@@ -184,6 +184,16 @@ pub(super) fn microphone(application: &Arc<DaemonApplication>) -> ObservationTop
         let device_id = device_of("microphone", key)?;
         refuse_parameters(key)?;
         let application = application.clone();
+        if device_id.is_instance()
+            && let Some(changes) = application.runtime().instances().microphone_updates(&device_id)?
+        {
+            let owner =
+                super::device_topic::observer(trail_runtime::SessionClientKind::Daemon, "tools.microphone.observe")?;
+            return signaled_feed("microphone", None, Duration::ZERO, changes, move || {
+                let (app, id, owner) = (application.clone(), device_id.clone(), owner.clone());
+                async move { trail_wire::microphone_state(&app.microphone(&id, &owner).await?) }
+            });
+        }
         Ok(Arc::new(StateObservationFeed::new(move || {
             let (application, device_id) = (application.clone(), device_id.clone());
             Box::pin(async move {

@@ -11,6 +11,7 @@ public enum ToolCapabilityID: String, Codable, Hashable, Sendable, CaseIterable 
     case camera
     case screenReader
     case regional
+    case microphone
 }
 
 public enum ToolCapabilityStatus: String, Codable, Hashable, Sendable {

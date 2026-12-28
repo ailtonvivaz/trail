@@ -333,7 +333,7 @@ final class DeviceWorkspaceController {
         self.reactNative = ReactNativeController(deviceID: device.id, service: service)
         self.camera = CameraController(deviceID: device.id, service: service, isInstance: device.isInstance)
         self.hostCamera = HostCameraController(deviceID: device.id, service: service)
-        self.microphone = MicrophoneController(deviceID: device.id, service: service)
+        self.microphone = MicrophoneController(deviceID: device.id, service: service, isInstance: device.isInstance)
         self.protectedScreen = ProtectedScreenController(deviceID: device.id, service: service)
         self.rotationLock = RotationLockController(deviceID: device.id, service: service)
         self.protectedScreen.onProtectedScreenLeft = { [stream] in

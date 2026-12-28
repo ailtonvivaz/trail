@@ -145,6 +145,8 @@ public struct MicrophoneState: Codable, Equatable, Sendable {
     public let source: String
     public let applicationID: String?
     public let injecting: Bool
+    /// Successfully finished recordings in the current app process, when observed.
+    public let completedRecordings: Int64?
     public let pending: Bool
     public let permission: String
     public let history: [MicrophoneEvent]
@@ -166,6 +168,7 @@ public struct MicrophoneState: Codable, Equatable, Sendable {
         source: String,
         applicationID: String? = nil,
         injecting: Bool,
+        completedRecordings: Int64? = nil,
         pending: Bool,
         permission: String,
         history: [MicrophoneEvent],
@@ -181,6 +184,7 @@ public struct MicrophoneState: Codable, Equatable, Sendable {
         self.source = source
         self.applicationID = applicationID
         self.injecting = injecting
+        self.completedRecordings = completedRecordings
         self.pending = pending
         self.permission = permission
         self.history = history
@@ -194,7 +198,7 @@ public struct MicrophoneState: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case deviceID = "deviceId"
         case supportedSources, unsupportedReason, source, injecting, pending, permission, history, level
-        case selection, audioDuration, inputs, defaultInput
+        case selection, audioDuration, inputs, defaultInput, completedRecordings
         case applicationID = "applicationId"
     }
 }

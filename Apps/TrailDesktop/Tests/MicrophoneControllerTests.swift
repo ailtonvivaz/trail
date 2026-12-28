@@ -8,6 +8,35 @@ import TrailClient
 struct MicrophoneControllerTests {
     private static let app = "com.example.app"
 
+    @Test("A fixed input follows the app recorder without offering host controls")
+    func fixedInstanceInput() async throws {
+        let service = FakeMicrophoneService()
+        let controller = MicrophoneController(deviceID: "device", service: service, isInstance: true)
+        await controller.activate(applicationID: Self.app)
+        func update(recording: Bool, completed: Int64) {
+            service.send(MicrophoneState(
+                deviceID: "device", supportedSources: [], source: "testSignal", applicationID: Self.app,
+                injecting: recording, completedRecordings: completed, pending: false,
+                permission: "unavailable", history: []
+            ))
+        }
+        update(recording: true, completed: 0)
+        try await waitUntil { controller.isRecording }
+        #expect(controller.offeredSources.isEmpty)
+        #expect(controller.isSimulating)
+        #expect(controller.meteredInput == nil)
+        controller.setSimulating(false)
+        controller.turnOff()
+        controller.apply(force: true)
+        update(recording: false, completed: 1)
+        try await waitUntil { controller.state?.completedRecordings == 1 }
+        #expect(!controller.isRecording)
+        #expect(controller.pendingSimulating == nil)
+        #expect(service.sets.isEmpty)
+        #expect(service.confirmations.isEmpty)
+        await controller.stop()
+    }
+
     @Test("A draft becomes a selection only with the fields its source needs")
     func draftSelection() {
         var draft = DesktopMicrophoneDraft(language: "en-US")

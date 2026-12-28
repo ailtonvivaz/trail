@@ -94,7 +94,7 @@ pub(crate) struct Connection {
     generation: u64,
     sequence: Arc<AtomicU64>,
     closed: CancellationToken,
-    clock: SharedClock,
+    pub(super) clock: SharedClock,
 }
 
 impl Connection {

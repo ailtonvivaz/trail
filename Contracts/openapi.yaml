@@ -6625,6 +6625,7 @@ components:
         - camera
         - screenReader
         - regional
+        - microphone
     ToolCapabilityStatus:
       type: string
       enum: [ready, degraded, unavailable]
@@ -14282,7 +14283,7 @@ components:
       properties:
         deviceId: { type: string }
         supportedSources:
-          description: Available inputs among silence, host, file and speech. Empty on unsupported devices.
+          description: Selectable inputs among silence, host, file and speech. Empty when unavailable or when the app receives a fixed test signal.
           type: array
           items: { type: string }
         unsupportedReason:
@@ -14290,11 +14291,16 @@ components:
           description: Why no source is offered. physicalDevice, androidCaptureUnavailable, driverRequired (install Trail Microphone on the Mac), restartRequired (the simulator started before Core Audio last restarted and has no sound until it restarts), or unavailable.
         source:
           type: string
-          description: Active input, off when released, releasing when restoration needs a retry, or unsupported.
+          description: Active input (testSignal for a fixed simulated input), off when released, releasing when restoration needs a retry, or unsupported.
         applicationId: { type: string }
         injecting:
           type: boolean
-          description: For native host input, the selected app has an active input stream. This does not confirm permission or an audible signal.
+          description: An active input stream for host input or an active recorder for testSignal. This does not confirm permission or an audible signal.
+        completedRecordings:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Recordings completed by the app since launch with a fixed test signal. No file or audio data is returned.
         pending: { type: boolean, description: A source choice or release is pending. Retry off if the source is releasing. }
         permission:
           type: string

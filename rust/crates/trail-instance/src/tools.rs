@@ -6,6 +6,7 @@ pub mod camera;
 mod environment;
 mod inspection;
 mod interactions;
+pub mod microphone;
 pub mod reader;
 pub mod traffic;
 pub use inspection::{CpuTime, Inspection, ProcessSample};
@@ -40,6 +41,9 @@ pub trait Simulation: Send + Sync {
     }
     async fn camera(&self, _action: camera::Action<'_>) -> TrailResult<camera::Observation> {
         Err(unavailable("get_camera"))
+    }
+    async fn microphone(&self) -> TrailResult<microphone::Activity> {
+        Err(unavailable("get_microphone"))
     }
     async fn read_clipboard(&self) -> TrailResult<String> {
         Err(unavailable("get_clipboard"))
@@ -89,6 +93,7 @@ pub struct SimulationEvents {
     clipboard: ChangeSignal<()>,
     app_data: ChangeSignal<()>,
     pub(super) permissions: ChangeSignal<()>,
+    pub(super) microphone: microphone::Updates,
     pub(super) accessibility: ChangeSignal<()>,
     pub(super) regional: ChangeSignal<()>,
     pub(super) location: ChangeSignal<()>,
@@ -104,6 +109,7 @@ impl SimulationEvents {
     }
 
     pub(super) fn did_relaunch(&self) {
+        self.microphone.reset();
         self.relaunched.notify_all();
         self.activity(false);
     }
@@ -113,6 +119,7 @@ impl SimulationEvents {
         self.clipboard.notify_all();
         self.app_data.notify_all();
         self.permissions.notify_all();
+        self.microphone.signal.notify_all();
     }
 }
 
@@ -218,6 +225,9 @@ fn catalog(features: &[Feature]) -> Vec<ToolCapabilityAvailability> {
         accessibility.extend(["settings.read", "settings.restore", "settings.set"]);
     }
     offer(Id::Accessibility, &accessibility);
+    if features.contains(&Feature::Microphone) {
+        offer(Id::Microphone, &["get"]);
+    }
     if features.contains(&Feature::Camera) {
         let mut operations = vec!["describe", "health", "set"];
         if features.contains(&Feature::CameraClear) {

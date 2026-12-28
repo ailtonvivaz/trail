@@ -259,6 +259,7 @@ impl Inner {
                 input.map_or_else(|| "off".to_owned(), |input| input.selection.source.clone())
             },
             application_id: input.and_then(|input| input.selection.application_id.clone()),
+            completed_recordings: None,
             injecting: input.and_then(|input| input.capture).is_some_and(Capture::injecting),
             pending: input.is_some_and(|input| input.selection.source == "releasing"),
             permission: if sources.is_empty() { "unavailable".to_owned() } else { self.permission_for(device_id) },

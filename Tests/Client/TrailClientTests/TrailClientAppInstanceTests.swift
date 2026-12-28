@@ -5,6 +5,23 @@ import TrailAPITypes
 
 @Suite("Local app instance wire")
 struct TrailClientAppInstanceTests {
+    @Test("A test signal carries the app recording count while existing inputs can omit it")
+    func simulatedMicrophoneWire() throws {
+        let json = Data(#"{"deviceId":"ios:example","applicationId":"com.example.app","source":"testSignal","supportedSources":[],"injecting":true,"completedRecordings":2,"pending":false,"permission":"unavailable","history":[],"inputs":[]}"#.utf8)
+        let value = try JSONDecoder().decode(MicrophoneState.self, from: json)
+        #expect(value.completedRecordings == 2)
+        #expect(value.injecting)
+        #expect(value.inputs.isEmpty)
+        #expect(value.selection == nil)
+        let legacy = MicrophoneState(
+            deviceID: "ios:example", supportedSources: ["host"], source: "off",
+            injecting: false, pending: false, permission: "notDetermined", history: []
+        )
+        let data = try JSONEncoder().encode(legacy)
+        #expect(try JSONDecoder().decode(MicrophoneState.self, from: data).completedRecordings == nil)
+        #expect(ToolCapabilityID(rawValue: "microphone") == .microphone)
+    }
+
     @Test("Test camera text belongs to the request and is bounded in UTF-8 bytes")
     func syntheticCameraWire() throws {
         let red = try CameraSource(kind: .red)

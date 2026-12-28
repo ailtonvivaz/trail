@@ -19,6 +19,9 @@ static LOG: Logger = Logger::new(Area::Daemon, "microphone-driver");
 impl DaemonApplication {
     pub async fn microphone(&self, device_id: &DeviceId, owner: &SessionOwnerRequest) -> TrailResult<MicrophoneState> {
         self.require_admission()?;
+        if device_id.is_instance() && self.runtime.instances().microphone_updates(device_id)?.is_some() {
+            return self.runtime.instance_microphone(device_id, owner).await;
+        }
         let state = self.microphone.controller.state(device_id);
         if state.unsupported_reason.is_some() {
             return Ok(state);
@@ -34,6 +37,9 @@ impl DaemonApplication {
         owner: &SessionOwnerRequest,
     ) -> TrailResult<MicrophoneState> {
         let _work = self.admit_work()?;
+        if device_id.is_instance() {
+            return Err(trail_instance::unavailable("set_microphone"));
+        }
         let state = self.microphone.controller.state(device_id);
         state.require_support()?;
         let sessions = &self.microphone.sessions;

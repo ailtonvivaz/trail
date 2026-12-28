@@ -755,6 +755,7 @@ closed_enum!(ToolCapabilityID {
     Camera => "camera",
     ScreenReader => "screenReader",
     Regional => "regional",
+    Microphone => "microphone",
 });
 
 closed_enum!(TrailClientErrorCode {

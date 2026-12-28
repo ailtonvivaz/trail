@@ -135,6 +135,9 @@ extension OpenAPIWireClient {
 private extension MicrophoneState {
     init(wire: Components.Schemas.MicrophoneState) throws {
         try validateResolvedDeviceID(wire.deviceId, context: "microphone")
+        if let count = wire.completedRecordings, count < 0 || wire.source != "testSignal" {
+            throw TrailClientError(code: .protocolMismatch, message: "The daemon returned an invalid recording count.")
+        }
         if let level = wire.level, !(0...1).contains(level) {
             throw TrailClientError(code: .protocolMismatch, message: "The daemon returned an invalid microphone level.")
         }
@@ -145,6 +148,7 @@ private extension MicrophoneState {
             source: wire.source,
             applicationID: wire.applicationId,
             injecting: wire.injecting,
+            completedRecordings: wire.completedRecordings,
             pending: wire.pending,
             permission: wire.permission,
             history: wire.history.map {

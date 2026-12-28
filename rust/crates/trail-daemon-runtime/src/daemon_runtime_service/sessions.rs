@@ -45,6 +45,15 @@ impl DaemonRuntimeService {
         self.runtime.with_session(device_id, owner, SessionOperationKind::Read, operation).await
     }
 
+    /// Reads the app's simulated recorder through its current Session.
+    pub async fn instance_microphone(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+    ) -> TrailResult<trail_tools::MicrophoneState> {
+        self.read(device_id, owner, trail_instance::microphone::state).await
+    }
+
     /// One finite microphone operation, on the device's Session.
     pub async fn with_microphone_session<T, F, Fut>(
         &self,

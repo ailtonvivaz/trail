@@ -9,8 +9,8 @@ mod owners;
 mod registry;
 mod tools;
 pub use tools::{
-    CpuTime, Inspection, PermissionChange, ProcessSample, Simulation, SimulationEvents, app_logs, camera, reader,
-    traffic,
+    CpuTime, Inspection, PermissionChange, ProcessSample, Simulation, SimulationEvents, app_logs, camera, microphone,
+    reader, traffic,
 };
 mod video;
 

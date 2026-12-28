@@ -149,6 +149,8 @@ pub struct MicrophoneState {
     pub source: String,
     pub application_id: Option<String>,
     pub injecting: bool,
+    /// Successfully finished recordings in the current app process, when observed.
+    pub completed_recordings: Option<i64>,
     pub pending: bool,
     pub permission: String,
     pub history: Vec<MicrophoneEvent>,

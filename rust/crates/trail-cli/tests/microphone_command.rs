@@ -45,6 +45,7 @@ fn state(device_id: &str, source: &str) -> MicrophoneState {
         audio_duration: None,
         inputs: Vec::new(),
         default_input: None,
+        completed_recordings: None,
     }
 }
 
@@ -64,6 +65,7 @@ fn unsupported(device_id: &str, reason: &str) -> MicrophoneState {
         audio_duration: None,
         inputs: Vec::new(),
         default_input: None,
+        completed_recordings: None,
     }
 }
 
@@ -216,6 +218,25 @@ async fn the_macs_microphone_shows_its_access_and_the_recording_never_a_signal_c
     assert!(text.contains(&format!("{} microphone access: authorized", trail_base::HOST_LABEL)));
     assert!(text.contains("The app is recording."));
     assert!(!text.contains("Sending audio"));
+}
+
+#[tokio::test]
+async fn a_fixed_microphone_reports_the_app_recorder_without_a_host_grant() {
+    let mut backend = MicrophoneBackend::new();
+    backend.read = Some(MicrophoneState {
+        source: "testSignal".into(),
+        unsupported_reason: None,
+        application_id: Some("com.example.app".into()),
+        completed_recordings: Some(2),
+        injecting: true,
+        ..unsupported("ios:one", "unavailable")
+    });
+    assert_eq!(run(&backend, &["microphone", "get", "--device", "ios:one"]).await, 0);
+    let text = backend.harness.output();
+    assert!(text.contains("simulated test signal (read-only)"));
+    assert!(text.contains("The app is recording."));
+    assert!(text.contains("Completed recordings since launch: 2"));
+    assert!(!text.contains("microphone access"));
 }
 
 #[tokio::test]

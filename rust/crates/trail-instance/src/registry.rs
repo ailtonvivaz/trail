@@ -105,6 +105,17 @@ impl Instances {
         Ok(self.events(id)?.relaunched.changes(None))
     }
 
+    /// Only instances with their own input signal can change recorder state.
+    /// The subscription follows the app through a relaunch, independently of a Session lease.
+    pub fn microphone_updates(
+        &self,
+        id: &DeviceId,
+    ) -> TrailResult<Option<impl Fn() -> EventStream<()> + Send + Sync + use<>>> {
+        let entry = self.ready(id).ok_or_else(|| missing(id))?;
+        let microphone = entry.events.microphone.signal.clone();
+        Ok(entry.control.supports(super::Feature::Microphone).then_some(move || microphone.changes(None)))
+    }
+
     fn ready(&self, id: &DeviceId) -> Option<Entry> {
         self.state()
             .current
