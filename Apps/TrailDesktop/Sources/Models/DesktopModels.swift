@@ -266,6 +266,7 @@ struct DesktopDevice: Identifiable, Hashable, Sendable {
     var isPhysical: Bool = false
     var appInstance: AppInstance? = nil
     var isInstance: Bool { appInstance != nil }
+    var enrollmentDrivesDeviceUI: Bool { platform == .android && !isInstance }
     var supportsVideoCapture: Bool { appInstance?.operations.contains("start_video") ?? true }
     var supportsScreenshot: Bool { appInstance?.operations.contains("take_screenshot") ?? true }
     var transports: [DesktopDeviceTransport] = []
@@ -353,6 +354,11 @@ struct DesktopApplication: Identifiable, Hashable, Sendable {
     /// The version people see and the build, when the platform says them.
     var version: String? = nil
     var build: String? = nil
+
+    var versionAndBuild: String? {
+        let values = [version, build.map { "(\($0))" }].compactMap { $0 }
+        return values.isEmpty ? nil : values.joined(separator: " ")
+    }
 }
 
 enum DesktopApplicationBuildType: Hashable, Sendable {

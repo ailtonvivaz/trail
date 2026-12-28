@@ -71,7 +71,12 @@ impl ScreenTree {
             interval,
             signaled_safety_interval: SCREEN_TREE_SAFETY_INTERVAL,
             unsignaled_interval: None,
-            signaled_on: &[DeviceNamespace::AndroidEmulator, DeviceNamespace::IosSimulator],
+            signaled_on: &[
+                DeviceNamespace::AndroidEmulator,
+                DeviceNamespace::IosSimulator,
+                DeviceNamespace::IosInstance,
+                DeviceNamespace::AndroidInstance,
+            ],
             constant_on: &[],
             signaled_read_spacing: Duration::ZERO,
             poll_exception: None,
@@ -184,7 +189,13 @@ pub(super) fn perception(application: &Application) -> ObservationTopicDescripto
         let owner = observer_for(Daemon, "perception.snapshot.observe", "observation-perception")?;
         let memory = Arc::new(PerceptionMemory::default());
         ScreenTree {
-            signaled_on: &[DeviceNamespace::AndroidEmulator, DeviceNamespace::IosSimulator, DeviceNamespace::IosDevice],
+            signaled_on: &[
+                DeviceNamespace::AndroidEmulator,
+                DeviceNamespace::IosSimulator,
+                DeviceNamespace::IosDevice,
+                DeviceNamespace::IosInstance,
+                DeviceNamespace::AndroidInstance,
+            ],
             signaled_read_spacing: interval,
             poll_exception: Some(ObservationPollExceptions::IOS_DEVICE_SCREEN_TREE),
             ..ScreenTree::new("perception", interval, "perception.snapshot.observe-changes")
@@ -261,7 +272,11 @@ fn protected_screen(application: &Application) -> ObservationTopicDescriptor {
             signaled_safety_interval: LOCK_SAFETY_INTERVAL,
             unsignaled_interval: Some(ObservationPollExceptions::ANDROID_LOCKED_RUNNER.interval),
             signaled_on: &[DeviceNamespace::AndroidEmulator, DeviceNamespace::AndroidDevice],
-            constant_on: &[DeviceNamespace::IosSimulator],
+            constant_on: &[
+                DeviceNamespace::IosSimulator,
+                DeviceNamespace::IosInstance,
+                DeviceNamespace::AndroidInstance,
+            ],
             poll_exception: Some(ObservationPollExceptions::ANDROID_LOCKED_RUNNER),
             ..ScreenTree::new("protectedScreen", LOCK_SAFETY_INTERVAL, "device.protected-screen.observe-changes")
         }
@@ -380,7 +395,7 @@ where
         // Only the Emulator's lock takes the Runner (the signal's source) down.
         unsignaled_interval: (!physical).then_some(ObservationPollExceptions::ANDROID_LOCKED_RUNNER.interval),
         signaled_on: &[DeviceNamespace::AndroidEmulator, DeviceNamespace::IosDevice, DeviceNamespace::AndroidDevice],
-        constant_on: &[DeviceNamespace::IosSimulator],
+        constant_on: &[DeviceNamespace::IosSimulator, DeviceNamespace::IosInstance, DeviceNamespace::AndroidInstance],
         poll_exception: Some(ObservationPollExceptions::ANDROID_LOCKED_RUNNER),
         ..ScreenTree::new("deviceLock", LOCK_SAFETY_INTERVAL, "session.probe.observe-changes")
     }
@@ -397,7 +412,7 @@ where
 
 /// `POST /v0/biometrics/prompt`, read when the screen may have changed (the sheet is drawn): the
 /// Runner's push on the Android Emulator (every second while the Runner is down), framebuffer redraws
-/// on the iOS Simulator.
+/// on the iOS Simulator, input and shared video frames for app instances.
 fn biometric_prompt(application: &Application) -> ObservationTopicDescriptor {
     let application = application.clone();
     keyed_topic("biometricPrompt", move |key| {

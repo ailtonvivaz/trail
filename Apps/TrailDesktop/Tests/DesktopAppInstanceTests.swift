@@ -8,6 +8,18 @@ import TrailMirror
 @Suite("App instances in the Desktop")
 @MainActor
 struct DesktopAppInstanceTests {
+    @Test("App and instance information show only the version fields declared by the build")
+    func versionAndBuild() {
+        var app = DesktopApplication(id: "com.example.app", name: "Example App", isSystem: false, bundlePath: nil)
+        #expect(app.versionAndBuild == nil)
+        app.build = "42"
+        #expect(app.versionAndBuild == "(42)")
+        app.version = "1.0"
+        #expect(app.versionAndBuild == "1.0 (42)")
+        app.build = nil
+        #expect(app.versionAndBuild == "1.0")
+    }
+
     @Test("The port field only grants a single explicit, valid localhost port")
     func localPort() {
         let empty = InstanceLocalPort(text: " ")
@@ -268,6 +280,7 @@ struct DesktopAppInstanceTests {
         for platform in [DevicePlatform.ios, .android] {
             for state in [AppInstance.State.ready, .discarding, .cleanupRequired] {
                 let device = instance(platform, state: state)
+                #expect(!device.enrollmentDrivesDeviceUI)
                 #expect(!device.supportsVideoCapture)
                 #expect(!device.supportsScreenshot)
                 #expect(!device.canPowerOn)

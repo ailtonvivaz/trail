@@ -6,11 +6,30 @@ use trail_base::testing::FakeRuntimeClock;
 
 #[test]
 fn instance_presentation_trims_names_and_rejects_unusable_labels() {
-    let mut app = InstanceApplication { name: Some("  Example App ".into()), icon: None };
-    assert_eq!(app.display_name(), Some("Example App"));
-    for label in ["  ".to_owned(), "Example\nApp".to_owned(), "x".repeat(513)] {
-        app.name = Some(label);
-        assert!(app.display_name().is_none());
+    use trail_application::{ApplicationDetails, InstalledApplication};
+    let app = InstalledApplication::new(
+        "com.example.app",
+        "  Example App ",
+        true,
+        Some("/Users/dev/Example.app".into()),
+        Some("1.0".into()),
+        Some("21".into()),
+    )
+    .unwrap();
+    let mut info = ApplicationDetails::new(app);
+    info.data_container_path = Some("/Users/dev/Data".into());
+    info.url_schemes = vec!["exampleapp".into(), "bad scheme".into(), "/a/path".into()];
+    info.link_domains = vec!["example.com".into(), "file:///private".into()];
+    let result = InstanceApplication::from_build(info, None).details.unwrap();
+    assert_eq!(result.application.name, "Example App");
+    assert_eq!(result.application.version.as_deref(), Some("1.0"));
+    assert_eq!(result.application.build.as_deref(), Some("21"));
+    assert!(!result.application.is_system);
+    assert!(result.application.bundle_path.is_none() && result.data_container_path.is_none());
+    assert_eq!(result.url_schemes, ["exampleapp"]);
+    assert_eq!(result.link_domains, ["example.com"]);
+    for label in ["  ".to_owned(), "Example\nApp".into(), "x".repeat(513), "/a/path".into()] {
+        assert!(InstanceApplication::display_name(&label).is_none());
     }
 }
 
@@ -424,13 +443,17 @@ async fn a_mirror_and_a_recorder_share_one_encoder_and_stop_independently() {
     let closed = CancellationToken::new();
     let control = Arc::new(Control { metro: false, engine: engine.clone(), ended: closed.clone() });
     assert!(control.operations().contains(&"start_video".to_owned()));
-    let hub = Hub::default();
+    let events = SimulationEvents::default();
+    let mut redraw = events.screen.changes(None);
+    let hub = Hub::new(events.screen.clone());
     let subscribe = |kind| {
         hub.subscribe(kind, control.clone(), closed.child_token(), Arc::new(FakeRuntimeClock::new(1)), Arc::default())
     };
     let mirror = subscribe(Consumer::Mirror).await.unwrap();
     assert_eq!(read(&mirror).await, (Kind::Configuration, 1));
     assert_eq!(read(&mirror).await, (Kind::Keyframe, 2));
+    assert_eq!(redraw.try_next(), Some(()));
+    assert_eq!(engine.video_count.load(Ordering::SeqCst), 1);
     let recorder = subscribe(Consumer::Recorder).await.unwrap();
     for view in [&mirror, &recorder] {
         assert_eq!(read(view).await, (Kind::Configuration, 3));
@@ -583,7 +606,7 @@ async fn app_context_follows_only_the_activity_of_this_instance() {
 async fn the_same_device_observation_channels_wake_only_their_own_app() {
     use trail_device::{
         ApplicationInventoryChangeObserving, DeviceLocationChangeObserving, RegionalSettingsChangeObserving,
-        RuntimePermissionChangeObserving, SystemSettingsChangeObserving,
+        RuntimePermissionChangeObserving, ScreenContentChangeObserving, SystemSettingsChangeObserving,
     };
     let session = |events| {
         connection::Connection::new(
@@ -598,6 +621,8 @@ async fn the_same_device_observation_channels_wake_only_their_own_app() {
     let activity = Arc::new(SimulationEvents::default());
     let first = session(activity.clone());
     let other = session(Arc::default());
+    let mut screen = first.screen_content_changes().await.unwrap();
+    let mut sibling_screen = other.screen_content_changes().await.unwrap();
     let mut inventory = first.application_inventory_changes().await.unwrap();
     let mut permission = first.runtime_permission_changes().await.unwrap();
     let mut region = first.regional_settings_changes().await.unwrap();
@@ -606,6 +631,10 @@ async fn the_same_device_observation_channels_wake_only_their_own_app() {
     let mut sibling = other.regional_settings_changes().await.unwrap();
     activity.activity(true);
     assert_eq!(inventory.try_next(), Some(()));
+    assert_eq!(screen.try_next(), Some(()));
+    activity.input();
+    assert_eq!(screen.try_next(), Some(()));
+    assert_eq!(sibling_screen.try_next(), None);
     assert_eq!(permission.try_next(), Some(()));
     assert_eq!(region.try_next(), None);
     activity.regional.notify_all();
@@ -631,7 +660,7 @@ async fn a_closed_video_channel_rejoins_once_without_restarting_the_app_or_repla
         let ended = CancellationToken::new();
         let control = Arc::new(Control { metro: false, engine: engine.clone(), ended: ended.clone() });
         let clock = Arc::new(FakeRuntimeClock::new(1));
-        let hub = Hub::default();
+        let hub = Hub::new(Default::default());
         let sub =
             hub.subscribe(Consumer::Mirror, control, ended.child_token(), clock.clone(), Arc::default()).await.unwrap();
         let read = || tokio::time::timeout(std::time::Duration::from_secs(2), sub.next());

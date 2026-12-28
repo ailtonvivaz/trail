@@ -311,8 +311,7 @@ final class DeviceWorkspaceController {
         self.biometrics = BiometricsController(
             deviceID: device.id,
             service: service,
-            // The Android Emulator enrolls by walking Settings' own screens; iOS flips a flag.
-            enrollmentDrivesDeviceUI: device.platform == .android
+            enrollmentDrivesDeviceUI: device.enrollmentDrivesDeviceUI
         )
         self.appData = AppDataController(deviceID: device.id, service: service)
         self.deepLinks = DeepLinksController(service: service)

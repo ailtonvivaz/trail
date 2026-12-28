@@ -20,6 +20,7 @@ final class InstanceBuildLibrary {
     private static let sourceKey = "instances.localBuilds"
     private var sources: [String: String]
     private var names: [String: String] = [:]
+    private(set) var versions: [String: String] = [:]
     private var artwork: [String: DesktopApplicationIcon] = [:]
     @ObservationIgnored private var requests: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var loaded: Set<String> = []
@@ -70,6 +71,7 @@ final class InstanceBuildLibrary {
             requests.removeValue(forKey: id)?.cancel()
             loaded.remove(id)
             names.removeValue(forKey: id)
+            versions.removeValue(forKey: id)
             artwork.removeValue(forKey: id)
             sources.removeValue(forKey: id)
         }
@@ -91,6 +93,7 @@ final class InstanceBuildLibrary {
                     guard let self, published.contains(id),
                           let app = inventory.applications.first(where: { $0.id == instance.applicationID })
                     else { return }
+                    versions[id] = app.versionAndBuild
                     if app.name != app.id {
                         names[id] = app.name
                         captures.rememberApplications([app])

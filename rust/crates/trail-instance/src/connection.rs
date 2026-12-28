@@ -14,7 +14,7 @@ use trail_base::{
     Buffering, Capabilities, CapabilityRequest, ChangeSignal, EventStream, SharedClock, TrailError, TrailErrorCode,
     TrailResult, event_stream,
 };
-use trail_device::ScreenGeometryChangeObserving;
+use trail_device::{ScreenContentChangeObserving, ScreenGeometryChangeObserving};
 use trail_runtime::{
     ApplicationContextFields, ApplicationContextObservation, ApplicationSurface, DeviceSessionConnection,
     InputConnection, PerceptionOutputConnection, PerceptionRequest, PlatformPerceptionObservation, PlatformScreenshot,
@@ -109,7 +109,7 @@ impl Connection {
     ) -> Self {
         Self {
             sounds,
-            video: Hub::default(),
+            video: Hub::new(events.screen.clone()),
             geometry: Arc::default(),
             app,
             closed: control.ended().child_token(),
@@ -170,6 +170,7 @@ impl Capabilities for Connection {
             .offer::<dyn trail_device::DeviceLocationChangeObserving>(|| self.clone())
             .offer::<dyn trail_device::SystemSettingsChangeObserving>(|| self.clone())
             .offer::<dyn trail_device::RuntimePermissionChangeObserving>(|| self.clone())
+            .offer::<dyn ScreenContentChangeObserving>(|| self.clone())
             .offer::<dyn ScreenGeometryChangeObserving>(|| self.clone())
             .offer::<dyn VisualOutputConnection>(|| self.clone())
             .offer::<dyn PerceptionOutputConnection>(|| self.clone())
@@ -346,6 +347,14 @@ impl trail_device::RuntimePermissionChangeObserving for Connection {
 }
 
 #[async_trait]
+impl ScreenContentChangeObserving for Connection {
+    async fn screen_content_changes(&self) -> TrailResult<EventStream<()>> {
+        self.ready()?;
+        Ok(self.events.screen.changes(None))
+    }
+}
+
+#[async_trait]
 impl ScreenGeometryChangeObserving for Connection {
     async fn screen_geometry_changes(&self) -> TrailResult<EventStream<()>> {
         self.ready()?;
@@ -442,6 +451,7 @@ impl trail_device::DeviceOrientationConnection for Connection {
         self.require_feature(super::Feature::Rotate)?;
         let axis = super::Axis::from_orientation(orientation).ok_or_else(|| unavailable("instance_rotation_axis"))?;
         self.control.rotate(axis).await?;
+        self.events.screen.notify_all();
         self.video.refresh_configuration().await;
         self.screen_geometry().await?;
         Ok(())
@@ -451,9 +461,7 @@ impl trail_device::DeviceOrientationConnection for Connection {
 #[async_trait]
 impl ApplicationConnection for Connection {
     async fn list_installed_applications(&self) -> TrailResult<Vec<InstalledApplication>> {
-        self.ready()?;
-        let name = self.control.application().and_then(super::InstanceApplication::display_name).unwrap_or(&self.app);
-        Ok(vec![InstalledApplication::new(&self.app, name, false, None, None, None)?])
+        Ok(vec![self.application_details(&self.app, false).await?.application])
     }
 
     async fn application_icon(&self, app: &str) -> TrailResult<ApplicationIcon> {
@@ -498,8 +506,15 @@ impl ApplicationConnection for Connection {
     async fn reset_application(&self, _: &str) -> TrailResult<()> {
         Err(unavailable("instance_reset"))
     }
-    async fn application_details(&self, _: &str, _: bool) -> TrailResult<ApplicationDetails> {
-        Err(unavailable("instance_details"))
+    async fn application_details(&self, app: &str, _: bool) -> TrailResult<ApplicationDetails> {
+        self.require_app(app)?;
+        if let Some(details) = self.control.application().and_then(|value| value.details.as_ref()) {
+            if details.application.application_id != app {
+                return Err(super::invalid_reply("instance_application_id"));
+            }
+            return Ok(details.clone());
+        }
+        Ok(ApplicationDetails::new(InstalledApplication::new(app, app, false, None, None, None)?))
     }
     async fn clear_application_data(&self, _: &str) -> TrailResult<()> {
         Err(unavailable("instance_clear_data"))

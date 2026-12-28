@@ -112,6 +112,7 @@ impl InstanceEngine for AndroidInstanceEngine {
                 control: Arc::new(Control {
                     application,
                     declarations,
+                    permission_decisions: Mutex::default(),
                     network,
                     camera,
                     initial_zone: Default::default(),
@@ -140,6 +141,7 @@ struct Control {
     clock: SharedClock,
     application: trail_instance::InstanceApplication,
     declarations: Vec<String>,
+    permission_decisions: Mutex<simulation::PermissionDecisions>,
     network: inspection::network::Support,
     camera: Option<Mutex<camera::State>>,
     initial_zone: std::sync::OnceLock<String>,

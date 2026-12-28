@@ -3,6 +3,8 @@
 //! The file comes from an installed app and is untrusted: every read is bounds-checked and a
 //! malformed file answers `None`, never panics.
 
+mod details;
+
 use std::collections::HashMap;
 
 /// What the manifest says about the build.
@@ -20,7 +22,10 @@ pub struct AndroidBinaryManifest;
 impl AndroidBinaryManifest {
     /// `None` when the manifest cannot be read.
     pub fn facts(data: &[u8]) -> Option<AndroidBinaryManifestFacts> {
-        let elements = elements(data)?;
+        Some(Self::build_facts(&elements(data, false)?))
+    }
+
+    fn build_facts(elements: &[Element]) -> AndroidBinaryManifestFacts {
         let compile_sdk_version = elements.iter().find(|element| element.name == "manifest").and_then(|manifest| {
             manifest
                 .integers
@@ -32,7 +37,7 @@ impl AndroidBinaryManifest {
             elements.iter().find(|element| element.name == "profileable").is_some_and(|element| {
                 element.booleans.get("enabled") != Some(&false) && element.booleans.get("shell") == Some(&true)
             });
-        Some(AndroidBinaryManifestFacts { profileable_by_shell, compile_sdk_version })
+        AndroidBinaryManifestFacts { profileable_by_shell, compile_sdk_version }
     }
 
     pub fn is_profileable_by_shell(data: &[u8]) -> Option<bool> {
@@ -40,8 +45,11 @@ impl AndroidBinaryManifest {
     }
 }
 
-/// A start element with its boolean and integer attributes.
+/// A start element. Most consumers only need the numeric attributes.
+#[derive(Default)]
 struct Element {
+    depth: usize,
+    strings: HashMap<String, String>,
     name: String,
     booleans: HashMap<String, bool>,
     integers: HashMap<String, i64>,
@@ -50,13 +58,15 @@ struct Element {
 const XML_CHUNK: u16 = 0x0003;
 const STRING_POOL_CHUNK: u16 = 0x0001;
 const START_ELEMENT_CHUNK: u16 = 0x0102;
+const END_ELEMENT_CHUNK: u16 = 0x0103;
+const STRING_TYPE: u8 = 0x03;
 const BOOLEAN_TYPE: u8 = 0x12;
 const DECIMAL_TYPE: u8 = 0x10;
 const HEXADECIMAL_TYPE: u8 = 0x11;
 const MAXIMUM_CHUNKS: usize = 100_000;
 const MAXIMUM_ATTRIBUTES: usize = 256;
 
-fn elements(data: &[u8]) -> Option<Vec<Element>> {
+fn elements(data: &[u8], build: bool) -> Option<Vec<Element>> {
     let bytes = Bytes::new(data, data.len());
     if bytes.u16(0)? != XML_CHUNK {
         return None;
@@ -69,6 +79,7 @@ fn elements(data: &[u8]) -> Option<Vec<Element>> {
     let mut pool: Option<StringPool<'_>> = None;
     let mut elements = Vec::new();
     let mut offset = usize::from(header_size);
+    let mut parents = Vec::new();
     let mut chunks = 0;
     while offset < file_size && chunks < MAXIMUM_CHUNKS {
         chunks += 1;
@@ -88,15 +99,33 @@ fn elements(data: &[u8]) -> Option<Vec<Element>> {
             }
             START_ELEMENT_CHUNK => {
                 let pool = pool.as_mut()?;
-                if let Some(element) = element(bytes, offset, chunk_header_size, chunk_size, pool) {
+                if build && (chunk_header_size < 16 || chunk_header_size + 20 > chunk_size || parents.len() >= 64) {
+                    return None;
+                }
+                let parsed = element(bytes, offset, chunk_header_size, chunk_size, pool, build);
+                if let Some(mut element) = parsed {
+                    element.depth = parents.len();
                     elements.push(element);
+                } else if build {
+                    return None;
+                }
+                if build {
+                    parents.push(bytes.u32(offset + chunk_header_size + 4)?);
+                }
+            }
+            END_ELEMENT_CHUNK if build => {
+                if chunk_header_size < 16
+                    || chunk_header_size + 8 > chunk_size
+                    || parents.pop()? != bytes.u32(offset + chunk_header_size + 4)?
+                {
+                    return None;
                 }
             }
             _ => {}
         }
         offset = offset.checked_add(chunk_size)?;
     }
-    Some(elements)
+    (!build || (parents.is_empty() && offset == file_size)).then_some(elements)
 }
 
 fn element(
@@ -105,6 +134,7 @@ fn element(
     header_size: usize,
     size: usize,
     pool: &mut StringPool<'_>,
+    build: bool,
 ) -> Option<Element> {
     let body = chunk + header_size;
     let end = chunk + size;
@@ -112,13 +142,14 @@ fn element(
     let name = pool.string(name_index)?;
     let attribute_start = usize::from(bytes.u16(body + 8)?);
     let attribute_size = usize::from(bytes.u16(body + 10)?);
-    if attribute_size < 20 {
+    if attribute_size < 20 || (build && attribute_start < 20) {
         return None;
     }
     let attribute_count = usize::from(bytes.u16(body + 12)?);
     if attribute_count > MAXIMUM_ATTRIBUTES {
         return None;
     }
+    let mut strings = HashMap::new();
     let mut booleans = HashMap::new();
     let mut integers = HashMap::new();
     for index in 0..attribute_count {
@@ -131,6 +162,18 @@ fn element(
         let data_type = bytes.u8(attribute + 15)?;
         let value = bytes.u32(attribute + 16)?;
         match data_type {
+            STRING_TYPE if build && matches!(name.as_str(), "manifest" | "category" | "data") => {
+                let key = pool.string(attribute_name)?;
+                if matches!(
+                    (name.as_str(), key.as_str()),
+                    ("manifest", "package" | "versionName") | ("category", "name") | ("data", "scheme" | "host")
+                ) {
+                    let text = pool.string(value as usize)?;
+                    if !text.chars().any(char::is_control) {
+                        strings.insert(key, text);
+                    }
+                }
+            }
             BOOLEAN_TYPE => {
                 if let Some(key) = pool.string(attribute_name) {
                     booleans.insert(key, value != 0);
@@ -144,7 +187,7 @@ fn element(
             _ => {}
         }
     }
-    Some(Element { name, booleans, integers })
+    Some(Element { name, booleans, integers, strings, depth: 0 })
 }
 
 const UTF8_FLAG: u32 = 1 << 8;
@@ -208,6 +251,11 @@ impl<'a> StringPool<'a> {
         let window = Bytes::new(self.bytes.data, self.end);
         let decoded = if self.utf8 { window.utf8_string(start) } else { window.utf16_string(start) }?;
         self.decode_budget = self.decode_budget.checked_sub(decoded.len())?;
+        // A pool entry can be referenced by thousands of elements. Only short names and
+        // metadata are needed here. Bound the size of every retained copy as well.
+        if decoded.len() > 512 {
+            return None;
+        }
         self.cache.insert(index, decoded.clone());
         Some(decoded)
     }

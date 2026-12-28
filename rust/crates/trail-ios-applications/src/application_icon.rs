@@ -11,8 +11,8 @@ use std::time::UNIX_EPOCH;
 use plist::Dictionary;
 use sha2::{Digest, Sha256};
 use trail_application::{
-    ApplicationIcon, ApplicationIconCache, ApplicationIconCacheKey, ApplicationIconLimits,
-    ApplicationIconUnavailableReason,
+    ApplicationDetails, ApplicationIcon, ApplicationIconCache, ApplicationIconCacheKey, ApplicationIconLimits,
+    ApplicationIconUnavailableReason, InstalledApplication,
 };
 use trail_base::{DeviceId, TrailResult};
 use trail_host::paths::standardized;
@@ -36,8 +36,30 @@ pub fn bundle_presentation(
     device_id: &DeviceId,
     bundle: &Path,
     application_id: &str,
-) -> TrailResult<(Option<String>, ApplicationIcon)> {
-    resolve_bundle(device_id, &Mutex::default(), application_id, bundle, &Dictionary::new())
+) -> TrailResult<(ApplicationDetails, ApplicationIcon)> {
+    let (plist, icon) = resolve_bundle(device_id, &Mutex::default(), application_id, bundle, &Dictionary::new())?;
+    let plist = plist.unwrap_or_default();
+    if string(&plist, "CFBundleIdentifier") != Some(application_id) {
+        let app = InstalledApplication::new(application_id, application_id, false, None, None, None)?;
+        let unavailable =
+            ApplicationIcon::unavailable(application_id, ApplicationIconUnavailableReason::IconAssetUnreadable)?;
+        return Ok((ApplicationDetails::new(app), unavailable));
+    }
+    let name = string(&plist, "CFBundleDisplayName")
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| string(&plist, "CFBundleName"))
+        .unwrap_or(application_id);
+    let app = InstalledApplication::new(
+        application_id,
+        name,
+        false,
+        None,
+        string(&plist, "CFBundleShortVersionString").map(str::to_owned),
+        string(&plist, "CFBundleVersion").map(str::to_owned),
+    )?;
+    let mut details = ApplicationDetails::new(app);
+    crate::application_details::fill_build_metadata(&mut details, &plist);
+    Ok((details.normalized(), icon))
 }
 
 pub(crate) fn resolve(
@@ -59,7 +81,7 @@ fn resolve_bundle(
     application_id: &str,
     bundle: &Path,
     fallback: &Dictionary,
-) -> TrailResult<(Option<String>, ApplicationIcon)> {
+) -> TrailResult<(Option<Dictionary>, ApplicationIcon)> {
     let unavailable = || {
         ApplicationIcon::unavailable(application_id, ApplicationIconUnavailableReason::IconAssetUnreadable)
             .map(|icon| (None, icon))
@@ -77,12 +99,8 @@ fn resolve_bundle(
 
     let plist = read_bundle_plist(bundle, application_id);
     let info = plist.as_ref().unwrap_or(fallback);
-    let name = string(info, "CFBundleDisplayName")
-        .filter(|name| !name.trim().is_empty())
-        .or_else(|| string(info, "CFBundleName"))
-        .map(str::to_owned);
     let icon = resolve_icon(device_id, cache, application_id, bundle, info)?;
-    Ok((name, icon))
+    Ok((plist, icon))
 }
 
 fn resolve_icon(

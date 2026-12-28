@@ -155,6 +155,7 @@ impl AccessibilityToolProvider for Provider {
             if previous.value.as_deref() != Some(value) {
                 service.change_setting(key, value).await?;
                 connection.events.accessibility.notify_all();
+                connection.events.screen.notify_all();
             }
             let current = supported(&service.settings(AccessibilitySettingsReadMode::Full).await?, key)?;
             if current.value.as_deref() != Some(value) {
@@ -187,6 +188,7 @@ impl AccessibilityToolProvider for Provider {
                 {
                     service.change_setting(state.key, value).await?;
                     connection.events.accessibility.notify_all();
+                    connection.events.screen.notify_all();
                 }
             }
             let current = service.settings(AccessibilitySettingsReadMode::Full).await?;

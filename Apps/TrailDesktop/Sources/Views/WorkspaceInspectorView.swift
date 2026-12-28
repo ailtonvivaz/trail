@@ -176,6 +176,7 @@ struct WorkspaceInspectorView: View {
             selectedApplicationID: workspace.applications.selectedApplicationID,
             selectedApplicationName: workspace.applications.selectedApplication?.name,
             instanceName: state.instanceBoard.card(deviceID: device.id).map(state.builds.title),
+            instanceVersion: state.builds.versions[device.id],
             instanceIcon: state.instanceBoard.card(deviceID: device.id).flatMap(state.builds.icon),
             instanceInspector: workspace.network.canInspectAppMetro ? workspace.reactNative : nil,
             services: workspace.services,

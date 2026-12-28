@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use trail_base::TrailResult;
 use trail_instance::{PermissionChange, invalid_reply, unavailable, uncertain};
-use trail_tools::{AppPermission, AppPermissionsProviderPayload, PermissionKind as Kind, PermissionStatus as Status};
+use trail_tools::{AppPermissionsProviderPayload, PermissionKind as Kind, PermissionStatus as Status};
 
 const SERVICES: &[(Kind, &str)] = &[
     (Kind::Camera, "camera"),
@@ -49,7 +49,7 @@ fn read(app: &str, reply: &Value) -> TrailResult<AppPermissionsProviderPayload> 
             _ => values.iter().find(|(_, name)| raw == *name).map_or(Status::Unknown, |(status, _)| *status),
         };
         let statuses = values.into_iter().map(|(status, _)| status).collect();
-        permissions.push(AppPermission::new(kind, status, statuses, vec![key.to_owned()], Default::default(), None));
+        permissions.push(trail_instance::simulated_permission(kind, status, statuses, vec![key.to_owned()]));
     }
     if permissions.is_empty() {
         return Err(invalid_reply("permission_services"));

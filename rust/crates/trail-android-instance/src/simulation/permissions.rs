@@ -1,11 +1,48 @@
 //! Only the intersection of the APK's declarations and Android's known runtime
 //! permission groups can be changed. Values from the app are never commands.
 use crate::Channel;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use trail_android_tools::{AndroidRuntimePermission, AndroidRuntimePermissionParser as Parser};
 use trail_base::TrailResult;
 use trail_instance::{PermissionChange, invalid_reply, unavailable, uncertain};
-use trail_tools::{AppPermission, AppPermissionsProviderPayload, PermissionKind as Kind, PermissionStatus as Status};
+use trail_tools::{AppPermissionsProviderPayload, PermissionKind as Kind, PermissionStatus as Status};
+
+/// The engine reports grants and open prompts but no Android USER_SET flag.
+/// Only a denial confirmed through this app's channel sets that flag. A new
+/// request, grant or reset clears it. The decision survives a socket reconnect.
+#[derive(Default)]
+pub(crate) struct Decisions {
+    denied: BTreeSet<Kind>,
+}
+
+impl Decisions {
+    fn observe(&mut self, state: &State) {
+        for name in state.waiting.iter().chain(&state.granted) {
+            if let Some(kind) = Parser::kind(name) {
+                self.denied.remove(&kind);
+            }
+        }
+    }
+
+    fn confirmed(&mut self, change: PermissionChange, state: &State) -> TrailResult<()> {
+        match change {
+            PermissionChange::Reset => {
+                self.denied.clear();
+                if !state.granted.is_empty() {
+                    return Err(uncertain());
+                }
+            }
+            PermissionChange::Set(kind, Status::Denied) => {
+                self.denied.insert(kind);
+            }
+            PermissionChange::Set(kind, _) => {
+                self.denied.remove(&kind);
+            }
+        }
+        self.observe(state);
+        Ok(())
+    }
+}
 
 struct State {
     granted: HashSet<String>,
@@ -38,15 +75,15 @@ impl State {
         Ok(Self { granted: list(granted)?, waiting: list(pending)? })
     }
 
-    fn payload(&self, app: &str, declarations: &[String]) -> AppPermissionsProviderPayload {
+    fn payload(&self, app: &str, declarations: &[String], decisions: &Decisions) -> AppPermissionsProviderPayload {
         let mut by_kind = BTreeMap::new();
         for name in declarations {
             let Some(kind) = Parser::kind(name) else { continue };
-            let pending = self.waiting.contains(name);
+            let denied = decisions.denied.contains(&kind) && !self.waiting.contains(name);
             by_kind.entry(kind).or_insert_with(Vec::new).push(AndroidRuntimePermission::new(
                 name,
                 self.granted.contains(name),
-                if pending { "" } else { "USER_SET" },
+                if denied { "USER_SET" } else { "" },
             ));
         }
         let entries = by_kind
@@ -54,7 +91,7 @@ impl State {
             .map(|(kind, items)| {
                 let status = Parser::fold(kind, &items);
                 let names = items.into_iter().map(|p| p.name).collect::<Vec<_>>();
-                let mut choices = vec![Status::Denied];
+                let mut choices = vec![Status::NotDetermined, Status::Denied];
                 if kind == Kind::Location {
                     for (suffix, choice) in [
                         ("ACCESS_COARSE_LOCATION", Status::GrantedApproximate),
@@ -68,7 +105,7 @@ impl State {
                 } else {
                     choices.push(Status::Granted);
                 }
-                AppPermission::new(kind, status, choices, names, Default::default(), None)
+                trail_instance::simulated_permission(kind, status, choices, names)
             })
             .collect();
         AppPermissionsProviderPayload::new(app, entries, None)
@@ -83,14 +120,16 @@ pub(super) async fn perform(
     channel: &mut Channel,
     app: &str,
     declarations: &[String],
+    decisions: &mut Decisions,
     change: Option<PermissionChange>,
 ) -> TrailResult<AppPermissionsProviderPayload> {
     let state = read(channel).await?;
-    let payload = state.payload(app, declarations);
+    decisions.observe(&state);
+    let payload = state.payload(app, declarations, decisions);
+    let Some(change) = change else { return Ok(payload) };
     match change {
-        None => return Ok(payload),
-        Some(PermissionChange::Reset) => channel.input("permission reset").await?,
-        Some(PermissionChange::Set(kind, status)) => {
+        PermissionChange::Reset => channel.input("permission reset").await?,
+        PermissionChange::Set(kind, status) => {
             let target = payload
                 .permissions
                 .iter()
@@ -103,8 +142,8 @@ pub(super) async fn perform(
                 Status::GrantedAlways => true,
                 _ => false,
             };
-            if state.waiting.iter().any(|name| names.contains(name)) {
-                // Responding to the prompt affects its whole request. Never answer for another group.
+            if status != Status::NotDetermined && state.waiting.iter().any(|name| names.contains(name)) {
+                // Responding affects the whole request. Resetting a decision leaves the prompt open.
                 let answer = status != Status::Denied;
                 if !state.waiting.iter().all(|name| names.contains(name) && grant(name) == answer) {
                     return Err(unavailable("permission_group_prompt"));
@@ -121,8 +160,46 @@ pub(super) async fn perform(
         }
     }
     let state = read(channel).await?;
-    if matches!(change, Some(PermissionChange::Reset)) && !state.granted.is_empty() {
-        return Err(uncertain());
+    decisions.confirmed(change, &state)?;
+    Ok(state.payload(app, declarations, decisions))
+}
+
+#[cfg(test)]
+mod instance_tests {
+    use super::*;
+    use trail_tools::PermissionChangeImpact;
+
+    #[test]
+    fn ask_and_denied_are_distinct_even_when_the_engine_reports_no_grant() {
+        let empty = State::parse("waiting: none; granted: none").unwrap();
+        let granted = State::parse("waiting: none; granted: CAMERA").unwrap();
+        let waiting = State::parse("waiting: CAMERA; granted: none").unwrap();
+        let mut decisions = Decisions::default();
+        let names = ["android.permission.CAMERA".to_owned(), "android.permission.RECORD_AUDIO".to_owned()];
+        let status = |state: &State, choices: &Decisions, kind| {
+            let payload = state.payload("com.example.app", &names, choices);
+            let row = payload.permissions.iter().find(|p| p.kind == kind).unwrap();
+            assert_eq!(row.settable_statuses, [Status::NotDetermined, Status::Denied, Status::Granted]);
+            for choice in &row.settable_statuses {
+                assert_eq!(row.impacts.get(choice), Some(&PermissionChangeImpact::None));
+            }
+            row.status
+        };
+        let deny = PermissionChange::Set(Kind::Camera, Status::Denied);
+        assert_eq!(status(&empty, &decisions, Kind::Camera), Status::NotDetermined);
+        decisions.confirmed(deny, &empty).unwrap();
+        assert_eq!(status(&empty, &decisions, Kind::Camera), Status::Denied);
+        assert_eq!(status(&empty, &decisions, Kind::Microphone), Status::NotDetermined);
+        assert_eq!(status(&empty, &Decisions::default(), Kind::Camera), Status::NotDetermined);
+        decisions.observe(&waiting);
+        assert_eq!(status(&waiting, &decisions, Kind::Camera), Status::NotDetermined);
+        decisions.confirmed(deny, &empty).unwrap();
+        decisions.observe(&granted);
+        assert_eq!(status(&granted, &decisions, Kind::Camera), Status::Granted);
+        assert_eq!(status(&empty, &decisions, Kind::Camera), Status::NotDetermined);
+        decisions.confirmed(deny, &empty).unwrap();
+        decisions.confirmed(PermissionChange::Reset, &empty).unwrap();
+        assert_eq!(status(&empty, &decisions, Kind::Camera), Status::NotDetermined);
+        assert!(decisions.confirmed(PermissionChange::Reset, &granted).is_err());
     }
-    Ok(state.payload(app, declarations))
 }

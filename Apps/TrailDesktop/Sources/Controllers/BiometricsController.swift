@@ -34,7 +34,7 @@ final class BiometricsController {
     private var mutationTask: Task<Void, Never>?
 
     /// Enrolling walks the device's own Settings screens (the Android Emulator): Trail asks first,
-    /// and the mirror takes no input while it runs. Elsewhere (iOS) enrolling is a flag flip.
+    /// and the mirror takes no input while it runs. Instances change enrollment in the engine.
     let enrollmentDrivesDeviceUI: Bool
     /// The user turned enrollment on where it drives the device's Settings; waits for an answer.
     private(set) var enrollmentConfirmationRequested = false

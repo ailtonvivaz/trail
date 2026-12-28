@@ -22,6 +22,7 @@ impl LocationToolProvider for Provider {
         self.with(&context, |connection| async move {
             connection.service(Feature::Location)?.location(Some(coordinates)).await?;
             connection.events.location.notify_all();
+            connection.events.screen.notify_all();
             Ok(())
         })
         .await
@@ -32,6 +33,7 @@ impl LocationToolProvider for Provider {
         self.with(&context, |connection| async move {
             connection.service(Feature::Location)?.location(None).await?;
             connection.events.location.notify_all();
+            connection.events.screen.notify_all();
             Ok(())
         })
         .await
@@ -88,6 +90,7 @@ impl RegionalToolProvider for Provider {
                 connection.events.did_relaunch();
             }
             connection.events.regional.notify_all();
+            connection.events.screen.notify_all();
             Ok(RegionalProviderOutcome { relaunched_application, ..RegionalProviderOutcome::IMMEDIATE })
         })
         .await

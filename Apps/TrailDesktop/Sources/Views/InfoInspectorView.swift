@@ -10,6 +10,7 @@ struct InfoInspectorView: View {
     let selectedApplicationID: String?
     let selectedApplicationName: String?
     var instanceName: String?
+    var instanceVersion: String?
     var instanceIcon: DesktopApplicationIcon?
     var instanceInspector: ReactNativeController?
     let services: SimulatorServicesController
@@ -123,6 +124,9 @@ struct InfoInspectorView: View {
                     LabeledContent("info.model", value: model)
                 }
                 if let instance = device.appInstance {
+                    if let instanceVersion {
+                        LabeledContent("apps.version", value: instanceVersion)
+                    }
                     LabeledContent("instance.engine", value: "\(instance.engine) \(instance.version)")
                     if let port = instance.loopbackPort {
                         LabeledContent("instance.port") {

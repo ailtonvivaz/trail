@@ -1,6 +1,7 @@
 //! The checked headless protocol. Responses can contain app-private data and are
 //! never included in logs. This channel is independent of the Mac clipboard.
 mod permissions;
+pub(super) use permissions::Decisions as PermissionDecisions;
 mod regional;
 use crate::{Channel, Control};
 use async_trait::async_trait;
@@ -122,7 +123,11 @@ impl Simulation for Control {
     }
 
     async fn permissions(&self, change: Option<PermissionChange>) -> TrailResult<AppPermissionsProviderPayload> {
-        self.exchange(async |channel| permissions::perform(channel, &self.app, &self.declarations, change).await).await
+        let mut decisions = self.permission_decisions.lock().await;
+        self.exchange(async |channel| {
+            permissions::perform(channel, &self.app, &self.declarations, &mut decisions, change).await
+        })
+        .await
     }
 
     async fn settings(&self, mode: Mode) -> TrailResult<AccessibilitySettingsPayload> {

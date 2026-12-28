@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use trail_base::{SharedClock, TrailResult};
+use trail_base::{ChangeSignal, SharedClock, TrailResult};
 use trail_logging::{Area, Logger};
 use trail_stream::{
     EncodedScreenChunk, PlatformScreenStreamSubscription, ScreenStreamEvent, ScreenStreamLimits, ScreenStreamTerminal,
@@ -17,8 +17,8 @@ use super::{InstanceControl, connection::GeometryFeed, disconnected, video};
 
 static LOG: Logger = Logger::new(Area::Runtime, "instance-video");
 
-#[derive(Default)]
 pub(super) struct Hub {
+    redraw: ChangeSignal<()>,
     current: AsyncMutex<Option<Producer>>,
 }
 
@@ -33,6 +33,10 @@ pub(super) enum Consumer {
 }
 
 impl Hub {
+    pub(super) fn new(redraw: ChangeSignal<()>) -> Self {
+        Self { redraw, current: AsyncMutex::default() }
+    }
+
     pub(super) async fn subscribe(
         &self,
         consumer: Consumer,
@@ -57,7 +61,12 @@ impl Hub {
             _ = closed.cancelled() => return Err(disconnected()),
             source = control.video() => source?,
         };
-        let feed = Arc::new(Feed { viewers: Mutex::default(), synchronize: Arc::default(), closed });
+        let feed = Arc::new(Feed {
+            redraw: self.redraw.clone(),
+            viewers: Mutex::default(),
+            synchronize: Arc::default(),
+            closed,
+        });
         let subscription = feed.join(&consumer).ok_or_else(disconnected)?;
         let running = feed.clone();
         let task = tokio::spawn(async move {
@@ -96,6 +105,7 @@ struct Viewers {
 }
 
 pub(super) struct Feed {
+    redraw: ChangeSignal<()>,
     viewers: Mutex<Viewers>,
     pub(super) synchronize: Arc<Notify>,
     closed: CancellationToken,
@@ -144,6 +154,9 @@ impl Feed {
             }
             _ => unreachable!("a picture, optionally preceded by its configuration"),
         }
+        drop(viewers);
+        // Observing a tree does not open another encoder or capture a frame by itself.
+        self.redraw.notify_all();
     }
 
     fn leave(&self, mailbox: &Arc<Mailbox>) {

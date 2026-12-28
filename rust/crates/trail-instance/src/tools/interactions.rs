@@ -3,9 +3,10 @@ use async_trait::async_trait;
 use std::time::Duration;
 use trail_base::{DeviceId, EventStream, TrailResult};
 use trail_tools::{
-    AppPermissionsProviderPayload, BiometricEnrollmentChangeObserving, BiometricMatchOutcome, BiometricModality,
-    BiometricPromptProviderPayload, BiometricsToolProvider, ClipboardChangeObserving, ClipboardToolProvider,
-    PermissionKind, PermissionStatus, PermissionsChangeObserving, PermissionsToolProvider, ToolSessionContext,
+    AppPermission, AppPermissionsProviderPayload, BiometricEnrollmentChangeObserving, BiometricMatchOutcome,
+    BiometricModality, BiometricPromptProviderPayload, BiometricsToolProvider, ClipboardChangeObserving,
+    ClipboardToolProvider, PermissionChangeImpact, PermissionKind, PermissionStatus, PermissionsChangeObserving,
+    PermissionsToolProvider, ToolSessionContext,
 };
 
 #[async_trait]
@@ -54,6 +55,7 @@ impl Provider {
             let result = connection.service(Feature::Permissions)?.permissions(change).await?;
             if change.is_some() {
                 connection.events.permissions.notify_all();
+                connection.events.screen.notify_all();
                 if matches!(
                     change,
                     Some(PermissionChange::Reset | PermissionChange::Set(PermissionKind::Microphone, _))
@@ -69,10 +71,30 @@ impl Provider {
             {
                 return Err(crate::uncertain());
             }
+            if matches!(change, Some(PermissionChange::Reset))
+                && result
+                    .permissions
+                    .iter()
+                    .any(|p| !p.settable_statuses.is_empty() && p.status != PermissionStatus::NotDetermined)
+            {
+                return Err(crate::uncertain());
+            }
             Ok(result)
         })
         .await
     }
+}
+
+/// These grants change in the running app. Clients use the impact for each
+/// choice to decide whether to confirm a restart before sending it.
+pub fn simulated_permission(
+    kind: PermissionKind,
+    status: PermissionStatus,
+    choices: Vec<PermissionStatus>,
+    native_identifiers: Vec<String>,
+) -> AppPermission {
+    let impacts = choices.iter().map(|&choice| (choice, PermissionChangeImpact::None)).collect();
+    AppPermission::new(kind, status, choices, native_identifiers, impacts, None)
 }
 
 #[async_trait]
@@ -150,6 +172,7 @@ impl BiometricsToolProvider for Provider {
         self.with(context, |connection| async move {
             let value = connection.service(Feature::Biometrics)?.enrollment(Some(enrolled)).await?;
             connection.events.biometrics.notify_all();
+            connection.events.screen.notify_all();
             if value != enrolled {
                 return Err(crate::uncertain());
             }

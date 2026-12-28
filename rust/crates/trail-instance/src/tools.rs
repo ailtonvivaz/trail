@@ -10,6 +10,7 @@ pub mod microphone;
 pub mod reader;
 pub mod traffic;
 pub use inspection::{CpuTime, Inspection, ProcessSample};
+pub use interactions::simulated_permission;
 
 use crate::{Feature, Instances, connection::Connection, unavailable};
 use async_trait::async_trait;
@@ -88,6 +89,7 @@ pub trait Simulation: Send + Sync {
 pub struct SimulationEvents {
     pub(super) background: std::sync::atomic::AtomicBool,
     pub(super) application: ChangeSignal<()>,
+    pub(super) screen: ChangeSignal<()>,
     pub(super) relaunched: ChangeSignal<()>,
     reader: ChangeSignal<()>,
     clipboard: ChangeSignal<()>,
@@ -115,6 +117,7 @@ impl SimulationEvents {
     }
 
     pub(crate) fn input(&self) {
+        self.screen.notify_all();
         self.reader.notify_all();
         self.clipboard.notify_all();
         self.app_data.notify_all();

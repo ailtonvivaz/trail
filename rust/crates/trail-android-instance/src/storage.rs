@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use trail_android::AndroidAPKPackageIdentifier;
-use trail_application::ApplicationIcon;
+use trail_android::{AndroidAPKPackageIdentifier, AndroidBinaryManifest};
+use trail_application::{ApplicationDetails, ApplicationIcon, InstalledApplication};
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_host::{DaemonSecureFile, file_identity, open_file_identity};
 use trail_instance::{InstanceApplication, cleanup_required, invalid_reply};
@@ -30,12 +30,12 @@ pub(crate) fn unavailable() -> TrailError {
         .detail("reason","android_instance_engine_unavailable")
 }
 
-fn presentation(app: &str, apk: &[u8], manifest: &[u8]) -> InstanceApplication {
+fn presentation(app: &str, apk: &[u8], manifest: &[u8]) -> TrailResult<InstanceApplication> {
     let (name, bytes) = match AndroidAPKPackageIdentifier::presentation(apk, manifest) {
         Ok(result) => result,
         Err(error) => {
             LOG.debug("APK presentation unavailable", &[("error.type", LogValue::error_type(&error))]);
-            return InstanceApplication::default();
+            (None, None)
         }
     };
     let icon = bytes.and_then(|data| {
@@ -48,7 +48,13 @@ fn presentation(app: &str, apk: &[u8], manifest: &[u8]) -> InstanceApplication {
             }
         }
     });
-    InstanceApplication { name, icon }
+    let application = InstalledApplication::new(app, name.as_deref().unwrap_or(app), false, None, None, None)?;
+    let mut details = AndroidBinaryManifest::application_details(manifest, application.clone()).unwrap_or_else(|| {
+        LOG.debug("APK build metadata unavailable", &[]);
+        ApplicationDetails::new(application)
+    });
+    details.bundle_size_bytes = i64::try_from(apk.len()).ok();
+    Ok(InstanceApplication::from_build(details, icon))
 }
 
 fn invalid_build() -> TrailError {
@@ -188,7 +194,7 @@ impl Journal {
         let apk = read(build, 512 * 1024 * 1024).map_err(|_| invalid_build())?;
         let manifest = AndroidAPKPackageIdentifier::manifest_data(&apk).map_err(|_| invalid_build())?;
         let app = AndroidAPKPackageIdentifier::package_name(&manifest).map_err(|_| invalid_build())?;
-        let application = presentation(&app, &apk, &manifest);
+        let application = presentation(&app, &apk, &manifest)?;
         let declarations =
             AndroidAPKPackageIdentifier::requested_permissions(&manifest).map_err(|_| invalid_build())?;
         let mut bytes = [0u8; 32];

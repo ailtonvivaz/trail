@@ -10,7 +10,7 @@ mod registry;
 mod tools;
 pub use tools::{
     CpuTime, Inspection, PermissionChange, ProcessSample, Simulation, SimulationEvents, app_logs, camera, microphone,
-    reader, traffic,
+    reader, simulated_permission, traffic,
 };
 pub mod audio;
 mod video;
@@ -97,20 +97,63 @@ pub trait InstanceEngine: Send + Sync {
     ) -> TrailResult<OpenedInstance>;
 }
 
-/// Immutable presentation from this build. A read never needs the path or the live app,
-/// and two versions with the same bundle identifier can carry different artwork.
+/// Metadata of the selected build, retained independently of the original
+/// path. An instance never grants access to a device's installation folders.
 #[derive(Default)]
 pub struct InstanceApplication {
-    pub name: Option<String>,
+    details: Option<trail_application::ApplicationDetails>,
     pub icon: Option<trail_application::ApplicationIcon>,
 }
 
 impl InstanceApplication {
-    pub fn display_name(&self) -> Option<&str> {
-        self.name
-            .as_deref()
-            .map(str::trim)
-            .filter(|name| !name.is_empty() && name.len() <= 512 && !name.chars().any(char::is_control))
+    pub fn from_build(
+        mut details: trail_application::ApplicationDetails,
+        icon: Option<trail_application::ApplicationIcon>,
+    ) -> Self {
+        let app = &mut details.application;
+        app.bundle_path = None;
+        app.is_system = false;
+        app.name = Self::display_name(&app.name).unwrap_or(&app.application_id).to_owned();
+        for field in [
+            &mut app.version,
+            &mut app.build,
+            &mut details.minimum_os_version,
+            &mut details.target_sdk_version,
+            &mut details.compile_sdk_version,
+            &mut details.xcode_version,
+            &mut details.xcode_build,
+        ] {
+            *field = field.as_deref().and_then(Self::display_name).map(str::to_owned);
+        }
+        details.url_schemes.retain(|scheme| {
+            scheme.len() <= 255
+                && scheme.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && scheme.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"+.-".contains(&byte))
+        });
+        details.url_schemes.truncate(128);
+        details.link_domains.retain(|host| {
+            !host.is_empty()
+                && host.len() <= 255
+                && host.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._:*[]".contains(&c))
+        });
+        details.link_domains.truncate(128);
+        details.installed_at = None;
+        details.updated_at = None;
+        details.data_access = None;
+        details.data_container_path = None;
+        details.data_size_bytes = None;
+        details.distribution = None;
+        Self { details: Some(details), icon }
+    }
+
+    fn display_name(value: &str) -> Option<&str> {
+        let value = value.trim();
+        (!value.is_empty()
+            && value.len() <= 512
+            && !value.chars().any(char::is_control)
+            && !value.starts_with('/')
+            && !value.starts_with("file:"))
+        .then_some(value)
     }
 }
 
@@ -132,7 +175,7 @@ pub trait InstanceControl: Send + Sync {
     fn operations(&self) -> Vec<String> {
         let mut names = vec!["snapshot", "tap", "take_screenshot", "get_accessibility_tree"];
         if let Some(app) = self.application() {
-            names.push("list_apps");
+            names.extend(["list_apps", "get_app.info", "get_app.context"]);
             if app.icon.as_ref().is_some_and(|icon| icon.data.is_some()) {
                 names.push("get_app.icon");
             }

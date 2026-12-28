@@ -290,7 +290,7 @@ impl Inner {
 async fn presentation(path: &Path, id: &DeviceId, app: &str) -> trail_instance::InstanceApplication {
     let (path, id, app) = (path.to_owned(), id.clone(), app.to_owned());
     match tokio::task::spawn_blocking(move || trail_ios_applications::bundle_presentation(&id, &path, &app)).await {
-        Ok(Ok((name, icon))) => return trail_instance::InstanceApplication { name, icon: Some(icon) },
+        Ok(Ok((details, icon))) => return trail_instance::InstanceApplication::from_build(details, Some(icon)),
         Ok(Err(error)) => LOG.debug("Could not read app artwork", &[("error.code", LogValue::public(error.code))]),
         Err(error) => LOG.debug("App artwork task stopped", &[("error.type", LogValue::error_type(&error))]),
     }
