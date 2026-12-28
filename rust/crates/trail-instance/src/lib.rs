@@ -63,6 +63,16 @@ pub struct StatusBar {
     pub screen_height: u16,
 }
 
+/// Requested preferences, before admission validates the port and resolves recording defaults.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OpenOptions {
+    pub port: Option<i64>,
+    pub device_sound: Option<bool>,
+    pub default_sound: bool,
+    pub metro: bool,
+    pub foldable: bool,
+}
+
 /// Options for a single explicit launch. The absence of a port keeps the default offline mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LaunchOptions {
@@ -71,6 +81,8 @@ pub struct LaunchOptions {
     pub device_sound: Option<bool>,
     /// Use this one port for the trusted JavaScript development server.
     pub metro: bool,
+    /// Request the Android profile with a hinge and two displays.
+    pub foldable: bool,
     /// Whether the app may buffer its own output during this launch.
     pub capture_audio: bool,
 }
@@ -227,6 +239,29 @@ pub trait InstanceControl: Send + Sync {
     }
     async fn replace_focused(&self, _text: &str) -> TrailResult<()> {
         Err(unavailable("instance_fill"))
+    }
+    /// Back can either navigate inside the app or put its launcher activity in the background.
+    async fn back(&self) -> TrailResult<trail_runtime::ApplicationSurface> {
+        Err(unavailable("go_back"))
+    }
+    async fn press_button(&self, _button: trail_runtime::HardwareButton, _hold_ms: u64) -> TrailResult<()> {
+        Err(unavailable("press_button"))
+    }
+    async fn fold_state(&self) -> TrailResult<trail_device::DeviceFoldState> {
+        Err(unavailable("get_fold"))
+    }
+    async fn change_fold(
+        &self,
+        _request: trail_device::DeviceFoldChangeRequest,
+    ) -> TrailResult<trail_device::DeviceFoldState> {
+        Err(unavailable("set_fold"))
+    }
+    async fn drive_fold(&self, _drive: trail_device::DeviceFoldDrive) -> TrailResult<()> {
+        Err(unavailable("set_fold"))
+    }
+    async fn orient(&self, orientation: trail_runtime::DevicePhysicalOrientation) -> TrailResult<()> {
+        let axis = Axis::from_orientation(orientation).ok_or_else(|| unavailable("instance_rotation_axis"))?;
+        self.rotate(axis).await
     }
     async fn rotate(&self, _axis: Axis) -> TrailResult<()> {
         Err(unavailable("instance_rotation"))

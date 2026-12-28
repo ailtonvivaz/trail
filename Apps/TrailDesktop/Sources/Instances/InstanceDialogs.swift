@@ -61,6 +61,7 @@ private struct NewInstanceSheet: View {
     @State private var localPort = InstanceLocalPort()
     @State private var deviceSound: Bool?
     @State private var metro = false
+    @State private var foldable = false
     private var canUseMetro: Bool { file?.pathExtension == "app" && localPort.value != nil }
     @State private var problem: LocalizedStringResource?
 
@@ -98,6 +99,9 @@ private struct NewInstanceSheet: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            if file?.pathExtension == "apk" {
+                Toggle("instance.new.foldable", isOn: $foldable)
+            }
             if canUseMetro {
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle("instance.new.metro", isOn: $metro)
@@ -122,7 +126,8 @@ private struct NewInstanceSheet: View {
                     guard let file else { return }
                     if state.openAppBuild(
                         Array(repeating: file, count: count), loopbackPort: localPort.value,
-                        deviceSound: deviceSound, metro: canUseMetro && metro
+                        deviceSound: deviceSound, metro: canUseMetro && metro,
+                        foldable: file.pathExtension == "apk" && foldable
                     ) {
                         dismiss()
                     } else {
@@ -137,7 +142,10 @@ private struct NewInstanceSheet: View {
         }
         .frame(width: 418)
         .padding(24)
-        .onChange(of: file) { _, _ in metro = false }
+        .onChange(of: file) { _, _ in
+            metro = false
+            foldable = false
+        }
         .onChange(of: localPort.value) { _, _ in metro = false }
         .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: canUseMetro)
         .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: file)

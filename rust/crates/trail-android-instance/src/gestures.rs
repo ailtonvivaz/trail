@@ -18,9 +18,23 @@ use crate::{
 pub(super) fn features() -> Vec<Feature> {
     use Feature::*;
     vec![
-        DoubleTap, Hold, Swipe, Drag, MultiTouch, Key, Edit, Replace, Back, Home, Activate, Relaunch, Link, Rotate,
-        Shake,
+        DoubleTap, Hold, Swipe, Drag, MultiTouch, Key, AppButtons, Edit, Replace, Back, Home, Activate, Relaunch, Link,
+        Rotate, Shake,
     ]
+}
+
+pub(super) fn button_command(button: trail_runtime::HardwareButton, hold_ms: u64) -> TrailResult<&'static str> {
+    use trail_runtime::HardwareButton;
+    // Android treats a 500 ms press as a hold. Repeated key pairs would be separate clicks.
+    if hold_ms >= 500 {
+        return Err(unavailable("instance_button_hold"));
+    }
+    match button {
+        HardwareButton::VolumeUp => Ok("key VOLUME_UP"),
+        HardwareButton::VolumeDown => Ok("key VOLUME_DOWN"),
+        HardwareButton::CameraControl => Ok("key CAMERA"),
+        _ => Err(unavailable("press_button")),
+    }
 }
 
 fn key_command(key: InputKey, modifiers: &HashSet<InputKeyModifier>) -> String {
@@ -89,7 +103,6 @@ impl Control {
                     }
                     Gesture::Multi(plan) => play(channel, &display, &self.clock, plan, &cancel).await,
                     Gesture::Key(key, modifiers) => channel.input(&key_command(key, &modifiers)).await,
-                    Gesture::Back => channel.input("back").await,
                     Gesture::Home => match channel.command("home").await?.as_str() {
                         "ok" | "already home" => Ok(()),
                         _ => Err(uncertain()),
@@ -202,12 +215,23 @@ async fn play(
 }
 
 fn needs_surface(action: &Gesture) -> bool {
-    !matches!(action, Gesture::Back | Gesture::Home | Gesture::Shake)
+    !matches!(action, Gesture::Home | Gesture::Shake)
 }
 
 #[cfg(test)]
 mod instance_tests {
     use super::*;
+    #[test]
+    fn only_short_volume_and_camera_presses_are_delivered_to_the_app() {
+        use trail_runtime::HardwareButton::*;
+        assert_eq!(button_command(VolumeUp, 0).unwrap(), "key VOLUME_UP");
+        assert_eq!(button_command(VolumeDown, 499).unwrap(), "key VOLUME_DOWN");
+        assert_eq!(button_command(CameraControl, 100).unwrap(), "key CAMERA");
+        for (key, hold) in [(VolumeUp, 500), (VolumeDown, 1000), (Power, 100), (Action, 100), (CameraControl, 500)] {
+            assert_eq!(button_command(key, hold).unwrap_err().code, trail_base::TrailErrorCode::CapabilityUnavailable);
+        }
+    }
+
     #[test]
     fn keys_and_multi_finger_frames_are_single_commands() {
         let modifiers = HashSet::from([InputKeyModifier::Control, InputKeyModifier::Shift]);
@@ -221,7 +245,6 @@ mod instance_tests {
     #[test]
     fn system_buttons_have_no_screen_target_but_touches_still_require_the_snapshot() {
         assert!(!needs_surface(&Gesture::Home));
-        assert!(!needs_surface(&Gesture::Back));
         assert!(features().contains(&Feature::Shake));
         assert!(!needs_surface(&Gesture::Shake));
         assert!(needs_surface(&Gesture::DoubleTap(trail_runtime::NormalizedPoint::new(0.5, 0.5).unwrap())));

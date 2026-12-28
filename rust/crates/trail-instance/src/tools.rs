@@ -90,6 +90,7 @@ pub struct SimulationEvents {
     pub(super) background: std::sync::atomic::AtomicBool,
     pub(super) application: ChangeSignal<()>,
     pub(super) screen: ChangeSignal<()>,
+    pub(super) fold: ChangeSignal<()>,
     pub(super) relaunched: ChangeSignal<()>,
     reader: ChangeSignal<()>,
     clipboard: ChangeSignal<()>,
@@ -113,6 +114,7 @@ impl SimulationEvents {
     pub(super) fn did_relaunch(&self) {
         self.microphone.reset();
         self.relaunched.notify_all();
+        self.fold.notify_all();
         self.activity(false);
     }
 

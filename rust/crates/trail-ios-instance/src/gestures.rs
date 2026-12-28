@@ -168,7 +168,6 @@ impl Inner {
             Gesture::Key(key, modifiers) => ("key", json!({"key":key_name(key, &modifiers, &self.hello)?})),
             Gesture::Home => return self.mutate("app_state", json!({"value":"background"})).await,
             Gesture::Shake => return self.mutate("shake", json!({})).await,
-            Gesture::Back => return Err(unavailable("instance_back")),
         };
         args["revision"] = view.revision.into();
         self.mutate(name, args).await

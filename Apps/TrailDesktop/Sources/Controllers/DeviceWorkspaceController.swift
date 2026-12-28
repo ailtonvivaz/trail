@@ -1430,11 +1430,11 @@ final class DeviceWorkspaceController {
     /// finger on the device. Bypasses the one-operation gate on purpose: a person can hold Volume
     /// while touching the screen, and an `up` must never be dropped behind another operation.
     func hardwareButton(_ button: MirrorHardwareButton, phase: HardwareButtonPhase) {
-        guard !device.isInstance else { return }
         guard let wire = HardwareButton(rawValue: button.rawValue) else { return }
         switch phase {
         case .down:
-            guard isReady, !heldHardwareButtons.contains(button) else { return }
+            guard isReady, !heldHardwareButtons.contains(button),
+                  !device.isInstance || hardwareButtons.contains(button) else { return }
             heldHardwareButtons.insert(button)
         case .up:
             guard heldHardwareButtons.remove(button) != nil else { return }
@@ -1457,6 +1457,7 @@ final class DeviceWorkspaceController {
     /// Emulator draws none on its frame, so the keys every emulator has stand in until a skin
     /// says where its buttons are.
     var hardwareButtons: [MirrorHardwareButton] {
+        if device.isInstance { return device.instanceButtons }
         let drawn = deviceFrame.frame?.hardwareButtons.map(\.button) ?? []
         if !drawn.isEmpty { return drawn }
         return device.platform == .android ? [.volumeUp, .volumeDown, .power] : []
@@ -1464,7 +1465,7 @@ final class DeviceWorkspaceController {
 
     /// A press from a menu or the keyboard: down and up, with the short hold of a click.
     func pressHardwareButton(_ button: MirrorHardwareButton) {
-        guard !device.isInstance else { return }
+        guard !device.isInstance || hardwareButtons.contains(button) else { return }
         guard let wire = HardwareButton(rawValue: button.rawValue) else { return }
         runInputOperation { [screenCommandSender] in
             do {
@@ -1794,6 +1795,7 @@ final class DeviceWorkspaceController {
                 applications.start()
                 toolAvailability.refresh()
                 if device.isInstance {
+                    if device.appInstance?.operations.contains("get_fold") == true { foldDriver.start() }
                     if device.appInstance?.operations.contains("get_screen_reader") == true {
                         await screenReader.followState()
                     }

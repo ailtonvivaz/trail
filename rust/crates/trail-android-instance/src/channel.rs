@@ -20,13 +20,14 @@ pub(crate) struct Channel {
     io: BufReader<TcpStream>,
     // Metrics are valid only for this connection's last observed UI revision.
     screen: Option<(u64, surface::Display)>,
+    pub(super) fold: Option<std::sync::Arc<crate::fold::Profile>>,
 }
 
 impl Channel {
     async fn connect(port: u16) -> TrailResult<Self> {
         let socket = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.map_err(|_| disconnected())?;
         socket.set_nodelay(true).map_err(|_| disconnected())?;
-        Ok(Self { io: BufReader::new(socket), screen: None })
+        Ok(Self { io: BufReader::new(socket), screen: None, fold: None })
     }
 
     /// A successful auth line alone is not evidence of enforcement. An unprotected engine
@@ -114,6 +115,10 @@ impl Channel {
         reply.strip_prefix("ok ").map(str::to_owned).ok_or_else(|| invalid_reply("android_control_reply"))
     }
 
+    pub fn last_panel(&self) -> Option<trail_runtime::DevicePosture> {
+        self.screen.as_ref().and_then(|(_, display)| display.geometry.posture())
+    }
+
     pub fn invalidate_screen(&mut self) {
         self.screen = None;
     }
@@ -124,7 +129,11 @@ impl Channel {
         {
             return Ok((revision, display));
         }
-        let next = surface::display(&self.command("ui tree").await?)?;
+        let next = if let Some(fold) = self.fold.clone() {
+            fold.measure(self).await?
+        } else {
+            surface::display(&self.command("ui tree").await?)?
+        };
         self.screen = Some(next.clone());
         Ok(next)
     }
@@ -153,6 +162,24 @@ impl Channel {
         Ok(self.io)
     }
 
+    /// The Back receipt only acknowledges the queue. Let the main loop dispatch the key and
+    /// the task switch it can post, then read the actual foreground even on an animated screen.
+    pub async fn back(&mut self, app: &str) -> TrailResult<trail_runtime::ApplicationSurface> {
+        self.input("back").await?;
+        let barrier = self.checked("settle 180 0 0").await.map_err(|error| {
+            LOG.debug("Android Back delivery could not be confirmed", &[("error.code", LogValue::public(error.code))]);
+            uncertain()
+        })?;
+        if barrier.starts_with("failed error: not settled after ") {
+            LOG.debug("Android app still drawing after Back", &[]);
+        } else if !barrier.starts_with("ok settled in ") {
+            return Err(uncertain());
+        }
+        self.invalidate_screen();
+        let bars = self.command("sysbars").await?;
+        back_surface(app, &bars)
+    }
+
     pub async fn tap(&mut self, x: u32, y: u32) -> TrailResult<()> {
         self.input(&format!("tap {x} {y}")).await
     }
@@ -171,5 +198,33 @@ impl Channel {
     // The process exits before the reply. Only observing the exit proves cleanup.
     pub async fn quit(&mut self) -> TrailResult<()> {
         timeout(TIMEOUT, self.send("quit")).await.map_err(|_| disconnected())?
+    }
+}
+
+fn back_surface(app: &str, bars: &str) -> TrailResult<trail_runtime::ApplicationSurface> {
+    use trail_runtime::ApplicationSurface;
+    let mut hidden = bars.split_ascii_whitespace().filter_map(|v| v.strip_prefix("hidden="));
+    match (hidden.next(), hidden.next()) {
+        (Some("home"), None) => Ok(ApplicationSurface::Home),
+        (Some("none"), None) => Ok(ApplicationSurface::Application(app.to_owned())),
+        _ => Err(uncertain()),
+    }
+}
+
+#[cfg(test)]
+mod instance_tests {
+    use super::*;
+    use trail_runtime::ApplicationSurface;
+    #[test]
+    fn back_follows_the_engine_instead_of_guessing_from_an_empty_tree() {
+        let app = "com.example.app";
+        assert_eq!(
+            back_surface(app, "status=50 nav=30 hidden=none").unwrap(),
+            ApplicationSurface::Application(app.into())
+        );
+        assert_eq!(back_surface(app, "status=50 nav=30 hidden=home").unwrap(), ApplicationSurface::Home);
+        for bars in ["", "hidden=none hidden=home", "hidden=lock", "hidden=other"] {
+            assert!(back_surface(app, bars).is_err());
+        }
     }
 }

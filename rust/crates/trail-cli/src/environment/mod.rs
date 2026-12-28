@@ -97,9 +97,7 @@ pub trait DaemonEnvironment: Send + Sync {
     async fn open_instance(
         &self,
         _build: &str,
-        _loopback_port: Option<i64>,
-        _device_sound: Option<bool>,
-        _metro: bool,
+        _options: trail_client_models::TrailInstanceOptions,
     ) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
         Err(unconfigured("No app instance operation was configured."))
     }

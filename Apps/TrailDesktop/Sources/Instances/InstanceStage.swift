@@ -196,8 +196,23 @@ private struct InstanceSurface: View {
                     .position(center)
                     .opacity(enlarged ? 1 : 0)
             } else {
-                InstanceTools(state: state, item: item, workspace: owner)
-                    .fixedSize()
+                Group {
+                    if item.usesFoldable {
+                        DeviceControls(
+                            model: owner, hasCapture: true,
+                            isRecording: state.captures.isRecording(deviceID: owner.device.id)
+                        ) { glass in
+                            DeviceCaptureControls(
+                                workspace: owner, glass: glass,
+                                openCopy: state.builds.file(for: item).map { _ in { _ = state.openAppCopies([item]) } }
+                            )
+                        }
+                        .frame(width: max(1, bounds.width - 24))
+                    } else {
+                        InstanceTools(state: state, item: item, workspace: owner)
+                            .fixedSize()
+                    }
+                }
                     .opacity(enlarged ? 1 : 0)
                     .offset(y: enlarged || reduced ? 0 : 8)
                     .position(x: bounds.midX, y: center.y + target.height / 2 + 39)
@@ -210,7 +225,7 @@ private struct InstanceSurface: View {
     private func screen(size: CGSize, active: Bool) -> some View {
         let board = state.instanceBoard
         let selected = board.acceptsInput(on: item)
-        let interactive = active && selected && owner.isReady
+        let interactive = active && selected && owner.isReady && !owner.instanceInBackground
         let slots = DesktopCanvasSlots(workspace: owner, allowsScreenInput: interactive)
         return DeviceCanvas(model: owner, slots: slots)
             .screenOnly
@@ -225,6 +240,10 @@ private struct InstanceSurface: View {
                         .onTapGesture { state.selectInstance(item, flags: NSEvent.modifierFlags) }
                         .accessibilityLabel(Text(verbatim: state.builds.title(for: item)))
                         .accessibilityAddTraits(.isButton)
+                } else if active, owner.instanceInBackground, !owner.presence.isLocked {
+                    Button("app_pill.open", action: owner.resumeInstance)
+                        .buttonStyle(.glass)
+                        .disabled(owner.applications.isBusy)
                 }
             }
             .contextMenu { InstanceContextMenu(state: state, item: item) }

@@ -87,7 +87,7 @@ public extension TrailClient {
 
     /// Opening executes a local build. Leave an ambiguous reply for the caller to reconcile
     /// with the instances topic instead of submitting the build again on a refreshed endpoint.
-    func openAppInstance(build: URL, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false) async throws -> AppInstanceReceipt {
+    func openAppInstance(build: URL, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false, foldable: Bool = false) async throws -> AppInstanceReceipt {
         guard build.isFileURL else {
             throw TrailClientError(code: .invalidArgument, message: "Choose a local app build.")
         }
@@ -97,7 +97,7 @@ public extension TrailClient {
             throw TrailClientError(code: .protocolMismatch, message: "Update the daemon before opening an app instance.")
         }
         let wire = host.wireFactory.makeClient(for: endpoint)
-        return try await wire.openAppInstance(build: build.standardizedFileURL.path, loopbackPort: loopbackPort, deviceSound: deviceSound, metro: metro)
+        return try await wire.openAppInstance(build: build.standardizedFileURL.path, loopbackPort: loopbackPort, deviceSound: deviceSound, metro: metro, foldable: foldable)
     }
 
     /// The caller sets TrailCallConfirmation only after the user confirms.
@@ -134,6 +134,10 @@ extension GeneratedModelMapper {
         }
         if value.operations.contains("get_react_native"), platform != .ios || port == nil {
             throw invalidOutputValue("instance.metro")
+        }
+        let folds = value.operations.contains("get_fold")
+        guard folds == value.operations.contains("set_fold"), !folds || platform == .android else {
+            throw invalidOutputValue("instance.foldable")
         }
         let statusBar: AppInstance.StatusBar? = try value.statusBar.map { bar in
             guard platform == .ios, (18...96).contains(bar.height),
@@ -179,12 +183,12 @@ extension OpenAPIWireClient {
         } catch { throw normalize(error) }
     }
 
-    func openAppInstance(build: String, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false) async throws -> AppInstanceReceipt {
+    func openAppInstance(build: String, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false, foldable: Bool = false) async throws -> AppInstanceReceipt {
         do {
             switch try await deviceLifecycleAPI.openInstance(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
                 body: .json(.init(
-                    build: build, deviceSound: deviceSound, metro: metro ? true : nil,
+                    build: build, deviceSound: deviceSound, foldable: foldable ? true : nil, metro: metro ? true : nil,
                     loopbackPort: loopbackPort.map(Int.init)
                 ))
             ) {
@@ -194,6 +198,9 @@ extension OpenAPIWireClient {
                 let metadata = try GeneratedModelMapper.metadata(body.metadata)
                 try validateMetadata(metadata)
                 let instance = try GeneratedModelMapper.appInstance(body.instance)
+                guard instance.operations.contains("get_fold") == foldable else {
+                    throw GeneratedModelMapper.invalidOutputValue("instance.foldable")
+                }
                 guard instance.operations.contains("get_react_native") == metro else {
                     throw GeneratedModelMapper.invalidOutputValue("instance.metro")
                 }

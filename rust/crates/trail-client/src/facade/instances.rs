@@ -22,10 +22,9 @@ impl TrailClient {
     pub async fn open_instance(
         &self,
         build: &str,
-        loopback_port: Option<i64>,
-        device_sound: Option<bool>,
-        metro: bool,
+        options: trail_client_models::TrailInstanceOptions,
     ) -> TrailClientResult<TrailInstanceResult> {
+        let trail_client_models::TrailInstanceOptions { loopback_port, device_sound, metro, foldable } = options;
         let state = self.ensure_daemon_state().await?;
         let current = api::ProtocolVersion::CURRENT;
         if state.registry.protocol_version != current || state.endpoint.protocol_version != current {
@@ -38,11 +37,15 @@ impl TrailClient {
                 loopback_port,
                 device_sound,
                 metro: metro.then_some(true),
+                foldable: foldable.then_some(true),
             })
             .await?,
         )?;
         if response.instance.operations.iter().any(|op| op == "get_react_native") != metro {
             return Err(protocol_mismatch("The app instance did not report the requested Metro policy."));
+        }
+        if response.instance.operations.iter().any(|op| op == "get_fold") != foldable {
+            return Err(protocol_mismatch("The app instance did not report the requested display profile."));
         }
         if response.instance.device_sound != device_sound {
             return Err(protocol_mismatch("The app instance did not report the requested video sound preference."));

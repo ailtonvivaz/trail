@@ -2,6 +2,7 @@
 mod audio;
 mod camera;
 mod channel;
+mod fold;
 mod gestures;
 mod input;
 mod inspection;
@@ -88,8 +89,10 @@ impl InstanceEngine for AndroidInstanceEngine {
                 return Err(error);
             }
         };
+        let fold = options.foldable.then(|| Arc::new(fold::Profile::new(self.clock.clone())));
         let start = async {
             let (port, mut channel) = running.ready(self.clock.clone(), &cancel).await?;
+            channel.fold = fold.clone();
             channel.screen().await?;
             surface::revision(&mut channel).await?;
             #[cfg(unix)]
@@ -115,6 +118,7 @@ impl InstanceEngine for AndroidInstanceEngine {
                     permission_decisions: Mutex::default(),
                     network,
                     camera,
+                    fold,
                     initial_zone: Default::default(),
                     reader: Mutex::default(),
                     cpu: Mutex::default(),
@@ -143,6 +147,7 @@ struct Control {
     declarations: Vec<String>,
     permission_decisions: Mutex<simulation::PermissionDecisions>,
     network: inspection::network::Support,
+    fold: Option<Arc<fold::Profile>>,
     camera: Option<Mutex<camera::State>>,
     initial_zone: std::sync::OnceLock<String>,
     reader: Mutex<reader::State>,
@@ -166,6 +171,7 @@ impl Control {
             Some(channel) => channel,
             None => lifecycle::connect(&self.running.journal, self.port).await?,
         };
+        channel.fold = self.fold.clone();
         let result = body(&mut channel).await?;
         *slot = Some(channel);
         Ok(result)
@@ -208,6 +214,9 @@ impl InstanceControl for Control {
         if self.data.is_some() {
             features.push(trail_instance::Feature::AppData);
         }
+        if self.fold.is_some() {
+            features.push(Feature::Fold);
+        }
         if self.camera.is_some() {
             features.extend([Feature::Camera, Feature::CameraClear]);
         }
@@ -238,6 +247,45 @@ impl InstanceControl for Control {
             channel.input("key A 1 ctrl").await?;
             channel.input(&command).await
         })
+        .await
+    }
+
+    async fn back(&self) -> TrailResult<trail_runtime::ApplicationSurface> {
+        let contact = self.contact.lock().await;
+        if contact.is_some() {
+            return Err(trail_instance::unavailable("instance_pointer_busy"));
+        }
+        self.exchange(async |channel| channel.back(&self.app).await).await
+    }
+
+    async fn press_button(&self, button: trail_runtime::HardwareButton, hold_ms: u64) -> TrailResult<()> {
+        let command = gestures::button_command(button, hold_ms)?;
+        self.exchange(async |channel| channel.input(command).await).await
+    }
+
+    async fn fold_state(&self) -> TrailResult<trail_device::DeviceFoldState> {
+        self.read_fold().await
+    }
+
+    async fn change_fold(
+        &self,
+        request: trail_device::DeviceFoldChangeRequest,
+    ) -> TrailResult<trail_device::DeviceFoldState> {
+        self.move_fold(request).await
+    }
+
+    async fn drive_fold(&self, drive: trail_device::DeviceFoldDrive) -> TrailResult<()> {
+        self.drive_panel(drive).await
+    }
+
+    async fn orient(&self, orientation: trail_runtime::DevicePhysicalOrientation) -> TrailResult<()> {
+        if self.fold.is_some() {
+            return self.turn_panel(orientation).await;
+        }
+        self.turn(
+            trail_instance::Axis::from_orientation(orientation)
+                .ok_or_else(|| trail_instance::unavailable("instance_rotation_axis"))?,
+        )
         .await
     }
 
@@ -312,8 +360,10 @@ impl InstanceControl for Control {
 
     async fn video(&self) -> TrailResult<Box<dyn trail_instance::Video>> {
         let mut channel = lifecycle::connect(&self.running.journal, self.port).await?;
-        let geometry = self.display(&mut channel).await?.geometry;
-        video::open(channel, geometry).await
+        let profile = self.fold.as_ref().map(|fold| fold.changes());
+        let geometry =
+            if profile.is_some() { self.geometry().await? } else { self.display(&mut channel).await?.geometry };
+        video::open(channel, geometry, profile).await
     }
 
     async fn geometry(&self) -> TrailResult<ScreenGeometry> {

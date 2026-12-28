@@ -126,6 +126,7 @@ final class DesktopAppState {
         var loopbackPort: UInt16?
         var deviceSound: Bool?
         var metro = false
+        var foldable = false
     }
 
     private var instanceOpenTasks: [UUID: Task<Void, Never>] = [:]
@@ -1051,12 +1052,31 @@ final class DesktopAppState {
     /// A drop on a device still belongs to its installer. A drop on the grid or sidebar
     /// launches one independent copy of each file, including repeated paths.
     @discardableResult
-    func openAppBuild(_ files: [URL], loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false) -> Bool {
-        guard let instances = instanceService, !isQuittingTrail, !files.isEmpty, loopbackPort != 0,
-              files.allSatisfy(InstanceBuild.accepts),
-              !metro || (loopbackPort != nil && files.allSatisfy { $0.pathExtension == "app" })
-        else { return false }
-        let requests = files.map { OpeningAppBuild(file: $0, loopbackPort: loopbackPort, deviceSound: deviceSound, metro: metro) }
+    func openAppBuild(
+        _ files: [URL], loopbackPort: UInt16? = nil, deviceSound: Bool? = nil,
+        metro: Bool = false, foldable: Bool = false
+    ) -> Bool {
+        startAppBuilds(files.map { file in
+            OpeningAppBuild(file: file, loopbackPort: loopbackPort, deviceSound: deviceSound, metro: metro, foldable: foldable)
+        })
+    }
+
+    /// A copy keeps the display profile. Network access needs a separate grant for each launch.
+    @discardableResult
+    func openAppCopies(_ cards: [InstanceCard]) -> Bool {
+        let requests = cards.compactMap { card in
+            builds.file(for: card).map { OpeningAppBuild(file: $0, foldable: card.usesFoldable) }
+        }
+        return requests.count == cards.count && startAppBuilds(requests)
+    }
+
+    private func startAppBuilds(_ requests: [OpeningAppBuild]) -> Bool {
+        guard let instances = instanceService, !isQuittingTrail, !requests.isEmpty,
+              requests.allSatisfy({ request in
+                  request.loopbackPort != 0 && InstanceBuild.accepts(request.file)
+                      && (!request.metro || (request.loopbackPort != nil && request.file.pathExtension == "app"))
+                      && (!request.foldable || request.file.pathExtension == "apk")
+              }) else { return false }
         selectDestination(.instances)
         instanceBoard.begin(requests)
         openingAppBuilds.append(contentsOf: requests)
@@ -1073,7 +1093,7 @@ final class DesktopAppState {
                     try Task.checkCancellation()
                     let opened = try await instances.openAppInstance(
                         build: request.file, loopbackPort: request.loopbackPort, deviceSound: request.deviceSound,
-                        metro: request.metro
+                        metro: request.metro, foldable: request.foldable
                     )
                     try Task.checkCancellation()
                     guard let self, let card = instanceBoard.card(request.id) else { return }

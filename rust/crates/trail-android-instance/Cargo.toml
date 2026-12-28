@@ -18,6 +18,7 @@ trail-android-tools.workspace = true
 trail-application.workspace = true
 trail-base.workspace = true
 trail-diagnostics.workspace = true
+trail-device.workspace = true
 trail-host.workspace = true
 trail-instance.workspace = true
 trail-logging.workspace = true

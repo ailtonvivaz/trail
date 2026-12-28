@@ -6,8 +6,8 @@ use tokio_util::sync::CancellationToken;
 use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
-    ElementGrounding, GroundedElement, InputConnection, InputResolution, InputResolutionMethod,
-    InteractivePointerEvent, InteractivePointerPhase as Phase, NormalizedPoint, PerformedTouch,
+    ElementGrounding, GroundedElement, HardwareButton, HardwareButtonPhase, InputConnection, InputResolution,
+    InputResolutionMethod, InteractivePointerEvent, InteractivePointerPhase as Phase, NormalizedPoint, PerformedTouch,
     PhysicalInputAction as Physical, PlatformActionResult, PlatformElementInputAction as Element,
     PlatformInputAction as Action, PlatformInputActionRequest,
 };
@@ -73,19 +73,77 @@ impl InputConnection for Connection {
         Ok(())
     }
 
+    async fn perform_hardware_button(&self, button: HardwareButton, phase: HardwareButtonPhase) -> TrailResult<()> {
+        self.require_button(button)?;
+        // The Android app accepts a complete click. Pair mirror edges within this Session.
+        let now = self.clock.now();
+        let start = {
+            let mut held = self.held_buttons.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            match phase {
+                HardwareButtonPhase::Down => {
+                    held.entry(button).or_insert(now);
+                    return Ok(());
+                }
+                HardwareButtonPhase::Up => held.remove(&button),
+            }
+        };
+        if let Some(start) = start {
+            self.control.press_button(button, now.saturating_sub(start) / 1_000_000).await?;
+            self.events.input();
+        }
+        Ok(())
+    }
+
     async fn perform_input(&self, request: PlatformInputActionRequest) -> TrailResult<PlatformActionResult> {
         self.ready()?;
         let start = self.clock.now();
-        if let Action::Physical(Physical::TypeFocused { text }) = &request.action {
-            self.control.type_focused(text).await?;
-            self.events.input();
-            return Ok(PlatformActionResult {
-                resolution: None,
-                resolution_nanoseconds: 0,
-                dispatch_nanoseconds: self.clock.now().saturating_sub(start),
-                touches: vec![],
-            });
+        // These commands have no screen coordinate to resolve.
+        match &request.action {
+            Action::Physical(Physical::TypeFocused { text }) => {
+                self.control.type_focused(text).await?;
+                self.events.input();
+            }
+            Action::Physical(Physical::Back { .. }) => {
+                self.require_feature(Feature::Back)?;
+                match self.control.back().await? {
+                    trail_runtime::ApplicationSurface::Home => self.events.activity(true),
+                    trail_runtime::ApplicationSurface::Application(app) => {
+                        self.require_app(&app)?;
+                        self.events.activity(false);
+                    }
+                    _ => return Err(super::super::uncertain()),
+                }
+            }
+            Action::Physical(Physical::PressButton { button, hold }) => {
+                self.require_button(*button)?;
+                self.control.press_button(*button, hold.milliseconds).await?;
+                self.events.input();
+            }
+            _ => return self.dispatch_on_surface(request, start).await,
         }
+        Ok(PlatformActionResult {
+            resolution: None,
+            resolution_nanoseconds: 0,
+            dispatch_nanoseconds: self.clock.now().saturating_sub(start),
+            touches: vec![],
+        })
+    }
+}
+
+impl Connection {
+    fn require_button(&self, button: HardwareButton) -> TrailResult<()> {
+        self.ready()?;
+        if !matches!(button, HardwareButton::VolumeUp | HardwareButton::VolumeDown | HardwareButton::CameraControl) {
+            return Err(unavailable("press_button"));
+        }
+        if self.control.supports(Feature::AppButtons) { Ok(()) } else { Err(unavailable("press_button")) }
+    }
+
+    async fn dispatch_on_surface(
+        &self,
+        request: PlatformInputActionRequest,
+        start: u64,
+    ) -> TrailResult<PlatformActionResult> {
         if let Action::Element(action) = &request.action {
             self.require_app(action.application_id())?;
         }
@@ -149,7 +207,6 @@ impl InputConnection for Connection {
                 Some((Feature::MultiTouch, Gesture::Multi(plan)))
             }
             Physical::PressKey { key, ref modifiers } => Some((Feature::Key, Gesture::Key(key, modifiers.clone()))),
-            Physical::Back { .. } => Some((Feature::Back, Gesture::Back)),
             Physical::Home => Some((Feature::Home, Gesture::Home)),
             Physical::Shake => Some((Feature::Shake, Gesture::Shake)),
             _ => return Err(unavailable("instance_input_unsupported")),

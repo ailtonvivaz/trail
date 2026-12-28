@@ -126,23 +126,28 @@ struct TrailDesktopCommands: Commands {
 
             Divider()
 
-            if !state.showsInstances || state.focusedDetachedDeviceID != nil {
-                Button("command.home") {
-                    state.commandWorkspace?.home()
+            let workspace = state.commandWorkspace
+            if !state.showsInstances || workspace != nil {
+                let operations = workspace?.device.appInstance?.operations
+                if workspace?.instanceInBackground == true {
+                    Button("app_pill.open") { state.commandWorkspace?.resumeInstance() }
+                        .disabled(workspace?.applications.isBusy == true || workspace?.presence.isLocked == true)
+                } else {
+                    if operations?.contains("go_home") != false && operations?.contains("launch_app.activate") != false {
+                        Button("command.home") { state.commandWorkspace?.home() }
+                            .keyboardShortcut("h", modifiers: [.command, .shift])
+                            .disabled(workspace?.acceptsInput != true || workspace?.presence.isLocked == true)
+                    }
+                    if operations?.contains("go_back") != false {
+                        Button("command.back") { state.commandWorkspace?.back() }
+                            .keyboardShortcut("[", modifiers: .command)
+                            .disabled(workspace?.acceptsInput != true || workspace?.presence.isLocked == true)
+                    }
+                    DeviceButtonsMenu(workspace: workspace)
                 }
-                .keyboardShortcut("h", modifiers: [.command, .shift])
-                .disabled(state.commandWorkspace?.acceptsInput != true)
-
-                Button("command.back") {
-                    state.commandWorkspace?.back()
+                if operations?.contains("get_screen_reader") != false {
+                    ScreenReaderMenu(workspace: workspace)
                 }
-                .keyboardShortcut("[", modifiers: .command)
-                .disabled(state.commandWorkspace?.acceptsInput != true)
-
-                DeviceButtonsMenu(workspace: state.commandWorkspace)
-
-                ScreenReaderMenu(workspace: state.commandWorkspace)
-
                 Divider()
             }
 

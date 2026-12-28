@@ -30,6 +30,10 @@ struct InstanceWorkspace: View {
     @State private var targeted = false
     @State private var invalidDrop = false
 
+    private var reopening: InstanceCard? {
+        board.pendingRelaunch.flatMap { board.card(deviceID: $0) }
+    }
+
     var body: some View {
         Group {
             if board.cards.isEmpty {
@@ -72,6 +76,18 @@ struct InstanceWorkspace: View {
             if !state.openAppBuild(files) { invalidDrop = true }
             return true
         }, isTargeted: { targeted = $0 })
+        .alert(
+            Text(ApplicationPillAction.relaunch.title(reopening.map(state.builds.title) ?? "")),
+            isPresented: Binding(get: { reopening != nil }, set: { if !$0 { board.pendingRelaunch = nil } }),
+            presenting: board.pendingRelaunch
+        ) { id in
+            Button(ApplicationPillAction.relaunch.confirm) {
+                state.liveWorkspace(for: id)?.reopenInstance()
+            }
+            Button("action.cancel", role: .cancel) {}
+        } message: { _ in
+            Text(ApplicationPillAction.relaunch.message)
+        }
         .alert("instance.new.invalid", isPresented: $invalidDrop) {
             Button("action.ok") {}
         }

@@ -12,25 +12,41 @@ use trail_runtime::{ScreenGeometry, ScreenPixelSize};
 
 use super::channel::Channel;
 
+type Panels = tokio::sync::watch::Receiver<Option<ScreenGeometry>>;
+
 struct Feed {
+    panels: Option<Panels>,
     stream: BufReader<TcpStream>,
     geometry: ScreenGeometry,
 }
 
-pub(super) async fn open(channel: Channel, geometry: ScreenGeometry) -> TrailResult<Box<dyn Video>> {
-    Ok(Box::new(Feed { stream: channel.into_video().await?, geometry }))
+pub(super) async fn open(
+    channel: Channel,
+    geometry: ScreenGeometry,
+    panels: Option<Panels>,
+) -> TrailResult<Box<dyn Video>> {
+    Ok(Box::new(Feed { stream: channel.into_video().await?, geometry, panels }))
 }
 
 #[async_trait]
 impl Video for Feed {
     async fn frame(&mut self) -> TrailResult<Frame> {
-        let frame = packet(&mut self.stream, self.geometry).await?;
+        let frame = read_packet(&mut self.stream, self.geometry, self.panels.as_mut()).await?;
         self.geometry = frame.geometry;
         Ok(frame)
     }
 }
 
+#[cfg(test)]
 pub(super) async fn packet(reader: &mut (impl AsyncRead + Unpin), geometry: ScreenGeometry) -> TrailResult<Frame> {
+    read_packet(reader, geometry, None).await
+}
+
+async fn read_packet(
+    reader: &mut (impl AsyncRead + Unpin),
+    geometry: ScreenGeometry,
+    panels: Option<&mut Panels>,
+) -> TrailResult<Frame> {
     let first = reader.read_u8().await.map_err(|_| disconnected())?;
     timeout(Duration::from_secs(2), async {
         let mut length = [first, 0, 0, 0];
@@ -47,13 +63,20 @@ pub(super) async fn packet(reader: &mut (impl AsyncRead + Unpin), geometry: Scre
         let _encoded = reader.read_u32().await.map_err(|_| disconnected())?;
         let key = reader.read_u8().await.map_err(|_| disconnected())?;
         // Rotation can replace the codec configuration before the control receipt arrives.
-        // Only a key frame may swap the two admitted display dimensions.
+        // A hinge may replace the whole panel. Only accept a new shape on a key frame,
+        // after the control channel has independently measured the app's new viewport.
         let size = ScreenPixelSize::new(i64::from(width), i64::from(height))?;
         if key > 1 {
             return Err(invalid_reply("android_stream_keyframe"));
         }
         let geometry = if geometry.pixel_size == Some(size) {
             geometry
+        } else if key == 1
+            && let Some(panels) = panels
+        {
+            let measured =
+                panels.wait_for(|g| g.is_some_and(|v| v.pixel_size == Some(size))).await.map_err(|_| disconnected())?;
+            measured.ok_or_else(disconnected)?
         } else if key == 1
             && geometry.pixel_size.is_some_and(|old| old.width == size.height && old.height == size.width)
         {
@@ -80,4 +103,32 @@ pub(super) async fn packet(reader: &mut (impl AsyncRead + Unpin), geometry: Scre
     })
     .await
     .map_err(|_| disconnected())?
+}
+
+#[cfg(test)]
+mod instance_tests {
+    use super::*;
+    use crate::surface::display;
+
+    #[tokio::test]
+    async fn a_panel_switch_requires_the_control_reading_and_a_keyframe() {
+        let inner = display(r#"{"rev":1,"display":{"width":1968,"height":2184,"density":2.625}}"#).unwrap().1.geometry;
+        let cover = display(r#"{"rev":2,"display":{"width":1078,"height":2520,"density":2.625}}"#).unwrap().1.geometry;
+        let (tx, mut rx) = tokio::sync::watch::channel(Some(inner));
+        let mut bytes = 26_u32.to_be_bytes().to_vec();
+        bytes.extend(1078_u32.to_be_bytes());
+        bytes.extend(2520_u32.to_be_bytes());
+        bytes.extend([0u8; 12]);
+        bytes.extend([1, 0, 0, 0, 1, 0x65]);
+        assert!(packet(&mut bytes.as_slice(), inner).await.is_err());
+        tx.send_replace(Some(cover));
+        let frame = read_packet(&mut bytes.as_slice(), inner, Some(&mut rx)).await.unwrap();
+        assert_eq!(frame.geometry, cover);
+        bytes[24] = 0;
+        assert!(read_packet(&mut bytes.as_slice(), inner, Some(&mut rx)).await.is_err());
+        bytes[24] = 1;
+        tx.send_replace(Some(inner));
+        drop(tx);
+        assert!(read_packet(&mut bytes.as_slice(), inner, Some(&mut rx)).await.is_err());
+    }
 }

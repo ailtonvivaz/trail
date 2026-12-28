@@ -108,6 +108,78 @@ struct InstanceContextMenu: View {
     }
 }
 
+extension DeviceWorkspaceController {
+    var instanceInBackground: Bool {
+        device.appInstance?.operations.contains("launch_app.activate") == true
+            && applications.selectedPresence == .background
+    }
+
+    var canReopenInstance: Bool {
+        guard let target = device.appInstance else { return false }
+        return target.operations.contains("launch_app.relaunch") && target.state == .ready
+            && isReady && !presence.isLocked && !applications.isBusy
+            && applications.selectedApplicationID == target.applicationID
+    }
+
+    func reopenInstance() {
+        guard canReopenInstance else { return }
+        applications.launch(relaunch: true)
+    }
+
+    func resumeInstance() {
+        guard instanceInBackground, isReady, !presence.isLocked, !applications.isBusy else { return }
+        applications.bringSelectedApplicationForward()
+    }
+}
+
+private struct InstanceAppActions: View {
+    let board: InstanceBoard
+    let workspace: DeviceWorkspaceController
+
+    var body: some View {
+        if let target = workspace.device.appInstance, !workspace.presence.isLocked {
+            if workspace.instanceInBackground {
+                Button("app_pill.open", action: workspace.resumeInstance)
+                    .disabled(workspace.applications.isBusy)
+            } else if workspace.acceptsInput {
+                if target.operations.contains("go_home") && target.operations.contains("launch_app.activate") {
+                    Button("input.home", symbol: "trail.home", action: workspace.home)
+                }
+                if target.operations.contains("go_back") {
+                    Button("input.back", systemImage: "chevron.backward", action: workspace.back)
+                }
+                if !workspace.supportedPoses.isEmpty {
+                    Menu {
+                        ForEach(workspace.supportedPoses, id: \.self) { pose in
+                            Toggle(isOn: Binding(
+                                get: { workspace.restsInShape(of: pose) },
+                                set: { _ in workspace.setPose(pose) }
+                            )) {
+                                Label { Text(pose.title) } icon: {
+                                    Image(symbol: pose.systemImage(on: workspace.canvasDevice.platform))
+                                }
+                            }
+                        }
+                    } label: {
+                        Label { Text("instance.fold.position") } icon: { Image(symbol: "trail.fold-book") }
+                    }
+                }
+                DeviceButtonsMenu(workspace: workspace)
+            }
+            if target.operations.contains("launch_app.relaunch") {
+                let action = ApplicationPillAction.relaunch
+                Button {
+                    board.pendingRelaunch = target.deviceID
+                } label: {
+                    Label { Text(action.menuTitle) } icon: { Image(symbol: action.systemImage) }
+                }
+                .disabled(!workspace.canReopenInstance)
+            }
+            Divider()
+        }
+    }
+}
+
 struct InstanceMenu: View {
     let state: DesktopAppState
     let item: InstanceCard
@@ -130,8 +202,8 @@ struct InstanceMenu: View {
                 Button("control.take_over", symbol: "trail.take-over") { workspace.presence.takeOver() }
                 Divider()
             }
-            if gridActions || workspace?.presence.isLocked == true, let file = state.builds.file(for: item) {
-                Button("instance.copy", systemImage: "plus.square.on.square") { state.openAppBuild([file]) }
+            if gridActions || workspace?.presence.isLocked == true, state.builds.file(for: item) != nil {
+                Button("instance.copy", systemImage: "plus.square.on.square") { state.openAppCopies([item]) }
             }
             Button("instance.information", symbol: "trail.info") {
                 state.selectInstance(item)
@@ -144,8 +216,9 @@ struct InstanceMenu: View {
                 NSPasteboard.general.setString(id, forType: .string)
             }
             if let workspace, item.canExpand {
+                Divider()
+                InstanceAppActions(board: state.instanceBoard, workspace: workspace)
                 if gridActions && !workspace.presence.isLocked {
-                    Divider()
                     InstanceRotateButton(item: item, workspace: workspace)
                     if workspace.device.supportsScreenshot && workspace.acceptsInput {
                         Button("input.screenshot", symbol: "trail.screenshot") {
@@ -196,7 +269,7 @@ struct InstanceSelectionTools: View {
         ControlPill {
             Text("instance.selected \(selection.count)").padding(.horizontal, 8)
             if copies.count == selection.count, !copies.isEmpty {
-                Button("instance.copies", systemImage: "plus.square.on.square") { state.openAppBuild(copies) }
+                Button("instance.copies", systemImage: "plus.square.on.square") { state.openAppCopies(selection) }
                     .help(Text("instance.copies"))
             }
             if !free.isEmpty {
@@ -239,7 +312,7 @@ struct InstanceTools: View {
             } else {
                 DeviceCaptureControls(
                     workspace: workspace, glass: glass, instance: item,
-                    openCopy: state.builds.file(for: item).map { file in { _ = state.openAppBuild([file]) } }
+                    openCopy: state.builds.file(for: item).map { _ in { _ = state.openAppCopies([item]) } }
                 )
             }
         }

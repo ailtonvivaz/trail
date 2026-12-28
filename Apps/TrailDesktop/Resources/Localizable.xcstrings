@@ -22683,6 +22683,29 @@
         }
       }
     },
+    "instance.fold.position" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fold Position"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posição da Dobra"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "折叠姿态"
+          }
+        }
+      }
+    },
     "instance.grid.back" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23254,6 +23277,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将 App 拖到这里"
+          }
+        }
+      }
+    },
+    "instance.new.foldable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a Foldable Phone"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar Telefone Dobrável"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用折叠屏手机"
           }
         }
       }

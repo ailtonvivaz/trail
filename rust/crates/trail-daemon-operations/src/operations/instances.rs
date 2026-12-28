@@ -37,10 +37,13 @@ async fn open(call: Call) -> OperationResult {
         .instances()
         .open_configured(
             request.build.into(),
-            request.loopback_port,
-            request.device_sound,
-            app.capture_settings().effective_sound(None),
-            request.metro.unwrap_or(false),
+            trail_instance::OpenOptions {
+                port: request.loopback_port,
+                device_sound: request.device_sound,
+                default_sound: app.capture_settings().effective_sound(None),
+                metro: request.metro.unwrap_or(false),
+                foldable: request.foldable.unwrap_or(false),
+            },
         )
         .await?;
     OperationReply::json(&api::AppInstanceResponse {

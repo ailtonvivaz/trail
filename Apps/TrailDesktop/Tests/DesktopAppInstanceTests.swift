@@ -9,6 +9,34 @@ import TrailMirror
 @Suite("App instances in the Desktop")
 @MainActor
 struct DesktopAppInstanceTests {
+    @Test("The buttons, hinge and relaunch confirmation follow one live copy")
+    func buttonsAndFold() throws {
+        let board = InstanceBoard()
+        let android = AppInstance(
+            deviceID: "android-instance:" + String(repeating: "b", count: 32),
+            applicationID: "com.example.app", platform: .android, engine: "apksim", version: "1",
+            state: .ready,
+            operations: [
+                "press_button.volumeDown", "press_button.cameraControl", "press_button.volumeUp",
+                "get_fold", "set_fold", "launch_app.relaunch"
+            ]
+        )
+        let ordinary = app("a", .android)
+        let ios = app("c", .ios)
+        board.reconcile([android, ordinary, ios])
+        let fold = try #require(board.card(deviceID: android.id))
+        #expect(fold.usesFoldable)
+        #expect(DesktopDevice.temporary(android).instanceButtons == [.volumeUp, .volumeDown, .cameraControl])
+        #expect(DesktopDevice.temporary(ordinary).instanceButtons.isEmpty)
+        #expect(DesktopDevice.temporary(ios).instanceButtons.isEmpty)
+        #expect(board.card(deviceID: ordinary.id)?.usesFoldable == false)
+        board.pendingRelaunch = android.id
+        board.reconcile([ordinary, android])
+        #expect(board.pendingRelaunch == android.id)
+        board.reconcile([ordinary])
+        #expect(board.pendingRelaunch == nil)
+    }
+
     @Test("The sound menu follows a live app output independently of video support, siblings and host refreshes")
     func soundOutputsByInstance() throws {
         struct Service: SoundOutputServicing {}

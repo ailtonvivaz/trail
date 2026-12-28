@@ -51,6 +51,9 @@ fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) 
     let mut cmd = Command::new("/bin/sh");
     cmd.args(["-c", r#"read -r ready && [ "$ready" = go ] && exec "$@""#, "trail"]).arg(&package.binary).env_clear();
     isolate_network(&mut cmd, options);
+    if options.foldable {
+        cmd.args(["--device", super::fold::PROFILE]);
+    }
     cmd.args([
         "--no-defaults",
         "--headless",

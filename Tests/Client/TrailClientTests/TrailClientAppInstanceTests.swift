@@ -5,6 +5,22 @@ import TrailAPITypes
 
 @Suite("Local app instance wire")
 struct TrailClientAppInstanceTests {
+    @Test("A foldable is an explicit Android display profile with both read and change support")
+    func instanceFoldable() async throws {
+        let wire = OpenAPIWireClient(api: InstancesAPI())
+        let opened = try await wire.openAppInstance(build: "/Example.apk", foldable: true)
+        #expect(opened.instance.operations.contains("get_fold"))
+        #expect(opened.instance.operations.contains("set_fold"))
+        #expect(opened.instance.platform == .android)
+        var invalid = InstancesAPI.instance
+        invalid.operations += ["get_fold", "set_fold"]
+        #expect(throws: (any Error).self) { try GeneratedModelMapper.appInstance(invalid) }
+        invalid.platform = .android
+        invalid.deviceId = opened.instance.deviceID
+        invalid.operations.removeLast()
+        #expect(throws: (any Error).self) { try GeneratedModelMapper.appInstance(invalid) }
+    }
+
     @Test("Metro is an explicit iOS grant on a single verified port")
     func instanceMetro() async throws {
         let api = InstancesAPI()
@@ -212,7 +228,7 @@ extension APIProtocol {
 
 extension TrailClientWire {
     func appInstances() async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
-    func openAppInstance(build: String, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
+    func openAppInstance(build: String, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool, foldable: Bool) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
     func discardAppInstance(deviceID: String) async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
 }
 
@@ -250,6 +266,12 @@ private actor InstancesAPI: APIProtocol {
             build = body.build
             opened.loopbackPort = body.loopbackPort
             opened.deviceSound = body.deviceSound
+            if body.foldable == true {
+                opened.deviceId = "android-instance:" + String(repeating: "a", count: 32)
+                opened.platform = .android
+                opened.engine = "apksim"
+                opened.operations += ["get_fold", "set_fold"]
+            }
             if body.metro == true { opened.operations.append("get_react_native") }
         }
         return .ok(.init(

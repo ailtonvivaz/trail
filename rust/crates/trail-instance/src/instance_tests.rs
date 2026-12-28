@@ -155,7 +155,8 @@ fn build() -> PathBuf {
 #[tokio::test]
 async fn metro_observations_follow_one_app_across_relaunch_and_end_at_discard() {
     let (_, registry) = host();
-    let open = || registry.open_configured(build(), Some(4333), None, false, true);
+    let open =
+        || registry.open_configured(build(), OpenOptions { port: Some(4333), metro: true, ..Default::default() });
     let first = open().await.unwrap();
     let second = open().await.unwrap();
     let native = registry.open_with_port(build(), Some(4333)).await.unwrap();
@@ -190,10 +191,16 @@ async fn loopback_access_is_an_explicit_per_launch_option_for_both_engines() {
     assert!(engine.live.lock().unwrap().is_empty());
     let apk = Arc::new(Adapter(engine.clone(), DeviceNamespace::AndroidInstance));
     let android = Instances::new(vec![apk], Arc::new(FakeRuntimeClock::new(1)));
-    let missing_port = registry.open_configured(build(), None, None, false, true).await.unwrap_err();
+    let missing_port =
+        registry.open_configured(build(), OpenOptions { metro: true, ..Default::default() }).await.unwrap_err();
     assert_eq!(missing_port.detail_value("reason"), Some("instance_metro_port"));
-    let unsupported =
-        android.open_configured(build().with_extension("apk"), Some(4333), None, false, true).await.unwrap_err();
+    let unsupported = android
+        .open_configured(
+            build().with_extension("apk"),
+            OpenOptions { port: Some(4333), metro: true, ..Default::default() },
+        )
+        .await
+        .unwrap_err();
     assert_eq!(unsupported.detail_value("reason"), Some("instance_metro_identity"));
     assert!(engine.live.lock().unwrap().is_empty());
     let opened = android.open_with_port(build().with_extension("apk"), Some(4333)).await.unwrap();
@@ -208,14 +215,38 @@ async fn loopback_access_is_an_explicit_per_launch_option_for_both_engines() {
 }
 
 #[tokio::test]
+async fn a_foldable_requires_an_android_engine_that_actually_admits_the_profile() {
+    let (engine, registry) = host();
+    let request = OpenOptions { foldable: true, ..Default::default() };
+    let unsupported = registry.open_configured(build(), request).await.unwrap_err();
+    assert_eq!(unsupported.detail_value("reason"), Some("instance_foldable_profile"));
+    assert!(engine.live.lock().unwrap().is_empty());
+
+    let apk = Arc::new(Adapter(engine.clone(), DeviceNamespace::AndroidInstance));
+    let android = Instances::new(vec![apk], Arc::new(FakeRuntimeClock::new(1)));
+    let ignored = android.open_configured(build().with_extension("apk"), request).await.unwrap_err();
+    assert_eq!(ignored.detail_value("reason"), Some("instance_foldable_profile"));
+    assert_eq!(engine.discards.load(Ordering::SeqCst), 1);
+    assert!(android.list().is_empty());
+    android.shutdown().await.unwrap();
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn video_sound_is_scoped_to_the_selected_app_and_an_override_can_turn_it_off() {
     let (engine, registry) = host();
     let ordinary = registry.open(build()).await.unwrap();
     assert!(!engine.buffered_audio.load(Ordering::SeqCst));
-    let selected = registry.open_configured(build(), None, Some(true), false, false).await.unwrap();
+    let selected = registry
+        .open_configured(build(), OpenOptions { device_sound: Some(true), ..Default::default() })
+        .await
+        .unwrap();
     assert!(engine.buffered_audio.load(Ordering::SeqCst));
     assert_eq!(selected.device_sound, Some(true));
-    let muted = registry.open_configured(build(), None, Some(false), true, false).await.unwrap();
+    let muted = registry
+        .open_configured(build(), OpenOptions { device_sound: Some(false), default_sound: true, ..Default::default() })
+        .await
+        .unwrap();
     assert!(!engine.buffered_audio.load(Ordering::SeqCst));
     let unavailable = registry.require_sound_output(&ordinary.device_id).unwrap_err();
     assert_eq!(unavailable.code, TrailErrorCode::CapabilityUnavailable);

@@ -3,6 +3,15 @@ use trail_base::{DeviceId, DevicePlatform};
 
 use super::{ResponseMetadata, TrailClientError, invalid_output, wire_metadata};
 
+/// Preferences apply only to the new copy, never to the selected device.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TrailInstanceOptions {
+    pub loopback_port: Option<i64>,
+    pub device_sound: Option<bool>,
+    pub metro: bool,
+    pub foldable: bool,
+}
+
 crate::wire_enum! {
     TrailInstanceState {
         Ready => "ready",
@@ -88,6 +97,11 @@ impl TryFrom<trail_api::AppInstance> for TrailInstance {
             && (platform != DevicePlatform::Ios || value.loopback_port.is_none())
         {
             return Err(invalid_output("instance.metro"));
+        }
+        let folds = value.operations.iter().any(|op| op == "get_fold");
+        if folds != value.operations.iter().any(|op| op == "set_fold") || (folds && platform != DevicePlatform::Android)
+        {
+            return Err(invalid_output("instance.foldable"));
         }
         if value.application_id.is_empty() || value.engine.is_empty() || value.version.is_empty() {
             return Err(invalid_output("instance"));

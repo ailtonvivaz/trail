@@ -267,6 +267,11 @@ struct DesktopDevice: Identifiable, Hashable, Sendable {
     var appInstance: AppInstance? = nil
     var isInstance: Bool { appInstance != nil }
     var enrollmentDrivesDeviceUI: Bool { platform == .android && !isInstance }
+    var instanceButtons: [MirrorHardwareButton] {
+        guard let appInstance, appInstance.state == .ready else { return [] }
+        return MirrorHardwareButton.allCases.filter { appInstance.operations.contains("press_button.\($0.rawValue)") }
+    }
+
     var supportsSoundOutput: Bool {
         guard let appInstance else { return !isPhysical }
         return appInstance.state == .ready && appInstance.operations.contains("get_sound_output")

@@ -12,6 +12,7 @@ final class InstanceCard: Identifiable {
     let requestedPort: UInt16?
     let requestedSound: Bool?
     let requestedMetro: Bool
+    let requestedFoldable: Bool
     let batch: UUID?
     let createdAt = ContinuousClock.now
     private(set) var instance: AppInstance?
@@ -23,17 +24,19 @@ final class InstanceCard: Identifiable {
 
     init(
         id: UUID = UUID(), file: URL? = nil, requestedPort: UInt16? = nil,
-        requestedSound: Bool? = nil, requestedMetro: Bool = false, batch: UUID? = nil
+        requestedSound: Bool? = nil, requestedMetro: Bool = false, requestedFoldable: Bool = false, batch: UUID? = nil
     ) {
         self.requestedSound = requestedSound
         self.requestedPort = requestedPort
         self.requestedMetro = requestedMetro
+        self.requestedFoldable = requestedFoldable
         self.batch = batch
         self.id = id
         self.file = file
     }
 
     var deviceID: String? { instance?.deviceID }
+    var usesFoldable: Bool { instance?.operations.contains("get_fold") ?? requestedFoldable }
     var applicationID: String? { instance?.applicationID }
     var isAndroid: Bool { instance.map { $0.platform == .android } ?? (file?.pathExtension == "apk") }
     var platform: DeviceFilter.Platform { isAndroid ? .android : .iOS }
@@ -64,6 +67,7 @@ final class InstanceBoard {
     var applications: Set<String> = []
     var platform: DeviceFilter.Platform = .all
     var pendingDiscard: [String] = []
+    var pendingRelaunch: String?
     @ObservationIgnored private var ordinals: [String: Int] = [:]
     @ObservationIgnored private var anchor: UUID?
 
@@ -88,7 +92,7 @@ final class InstanceBoard {
         lastBatch = Set(builds.map(\.id))
         let batch = UUID()
         cards.append(contentsOf: builds.map {
-            InstanceCard(id: $0.id, file: $0.file, requestedPort: $0.loopbackPort, requestedSound: $0.deviceSound, requestedMetro: $0.metro, batch: batch)
+            InstanceCard(id: $0.id, file: $0.file, requestedPort: $0.loopbackPort, requestedSound: $0.deviceSound, requestedMetro: $0.metro, requestedFoldable: $0.foldable, batch: batch)
         })
     }
 
@@ -148,6 +152,9 @@ final class InstanceBoard {
         orderNumbers(in: changedBatches)
         applications.formIntersection(instances.map(\.applicationID))
         pendingDiscard.removeAll { !current.contains($0) }
+        if let pendingRelaunch, card(deviceID: pendingRelaunch)?.canExpand != true {
+            self.pendingRelaunch = nil
+        }
         constrainSelection()
     }
 

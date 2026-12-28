@@ -206,7 +206,7 @@ impl Instances {
     }
 
     pub async fn open_with_port(self: &Arc<Self>, build: PathBuf, port: Option<i64>) -> TrailResult<Instance> {
-        self.open_configured(build, port, None, false, false).await
+        self.open_configured(build, super::OpenOptions { port, ..Default::default() }).await
     }
 
     pub fn require_sound_output(&self, id: &DeviceId) -> TrailResult<()> {
@@ -236,11 +236,9 @@ impl Instances {
     pub async fn open_configured(
         self: &Arc<Self>,
         build: PathBuf,
-        port: Option<i64>,
-        device_sound: Option<bool>,
-        default_sound: bool,
-        metro: bool,
+        request: super::OpenOptions,
     ) -> TrailResult<Instance> {
+        let super::OpenOptions { port, device_sound, default_sound, metro, foldable } = request;
         let loopback_port = port
             .map(|raw| {
                 u16::try_from(raw).ok().and_then(std::num::NonZeroU16::new).ok_or_else(|| {
@@ -258,6 +256,7 @@ impl Instances {
         let options = super::LaunchOptions {
             loopback_port,
             metro,
+            foldable,
             device_sound,
             capture_audio: device_sound.unwrap_or(default_sound),
         };
@@ -302,6 +301,9 @@ impl Instances {
                 ));
             }
         };
+        if options.foldable && namespace != DeviceNamespace::AndroidInstance {
+            return Err(unavailable("instance_foldable_profile"));
+        }
         if options.metro && namespace != DeviceNamespace::IosInstance {
             return Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
@@ -323,6 +325,9 @@ impl Instances {
         let opened = engine.open(&build, &id, options, cancel.clone()).await?;
         let validate = || {
             PerceptionRequest::new(&opened.application_id)?;
+            if opened.control.supports(super::Feature::Fold) != options.foldable {
+                return Err(unavailable("instance_foldable_profile"));
+            }
             if opened.control.supports(super::Feature::Metro) != options.metro {
                 return Err(unavailable("instance_metro_policy"));
             }

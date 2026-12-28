@@ -34,6 +34,7 @@ arguments! {
         build: String = Arg::option().help("Path to an iOS Simulator .app or Android .apk."),
         device_sound: Option<CaptureSwitch> = Arg::option().help("Override video sound (on or off). On iOS, turn on at launch to buffer supported audio in memory for videos and live playback."),
         loopback_port: Option<i64> = Arg::option().help("Allow this local TCP port for the offline app (1–65535)."),
+        foldable: bool = Arg::flag().help("Use a foldable phone with an Android build."),
         metro: bool = Arg::flag().help("Load and inspect iOS development JavaScript from a trusted Metro server on --loopback-port."),
         json: bool = Arg::flag().help(help::JSON),
     }
@@ -53,7 +54,13 @@ impl TrailRun for InstanceOpen {
                 )
             })?;
             let sound = self.device_sound.map(|value| value == CaptureSwitch::On);
-            let result = environment.open_instance(build, self.loopback_port, sound, self.metro).await?;
+            let options = trail_client_models::TrailInstanceOptions {
+                loopback_port: self.loopback_port,
+                device_sound: sound,
+                metro: self.metro,
+                foldable: self.foldable,
+            };
+            let result = environment.open_instance(build, options).await?;
             output.success(COMMAND, &result, self.json, &result.instance.summary())
         }
         .await;

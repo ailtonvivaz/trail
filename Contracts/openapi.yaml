@@ -14722,6 +14722,9 @@ components:
         deviceSound:
           description: Override the video sound setting for this instance only. On iOS, enable at launch to buffer supported app audio in memory. No host sound or microphone is captured.
           type: boolean
+        foldable:
+          type: boolean
+          description: Run this Android app with a simulated hinge and a separate cover display.
         metro:
           type: boolean
           description: Allow the iOS app to load development JavaScript from the trusted Metro server on loopbackPort. Enables inspection of this app's verified Metro target.

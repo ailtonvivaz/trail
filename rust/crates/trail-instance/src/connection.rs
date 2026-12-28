@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex,
@@ -89,6 +90,7 @@ pub(crate) struct Connection {
     video: Hub,
     sounds: Arc<dyn trail_screen_recording::ScreenVideoSoundFiles>,
     geometry: Arc<GeometryFeed>,
+    held_buttons: Mutex<HashMap<trail_runtime::HardwareButton, u64>>,
     pub(super) app: String,
     pub(super) control: Arc<dyn InstanceControl>,
     pub(super) events: Arc<super::SimulationEvents>,
@@ -111,6 +113,7 @@ impl Connection {
             sounds,
             video: Hub::new(events.screen.clone()),
             geometry: Arc::default(),
+            held_buttons: Mutex::default(),
             app,
             closed: control.ended().child_token(),
             control,
@@ -157,6 +160,11 @@ impl Capabilities for Connection {
         }
         if self.control.supports(super::Feature::Rotate) {
             request.offer::<dyn trail_device::DeviceOrientationConnection>(|| self.clone());
+        }
+        if self.control.supports(super::Feature::Fold) {
+            request
+                .offer::<dyn trail_device::DeviceFoldConnection>(|| self.clone())
+                .offer::<dyn trail_device::DeviceFoldChangeObserving>(|| self.clone());
         }
         if self.control.supports_video() {
             request
@@ -443,14 +451,15 @@ impl PlatformVisualObservationSubscription for VisualSamples {
     }
 }
 
+mod fold;
 mod input;
 
 #[async_trait]
 impl trail_device::DeviceOrientationConnection for Connection {
     async fn set_device_orientation(&self, orientation: trail_runtime::DevicePhysicalOrientation) -> TrailResult<()> {
         self.require_feature(super::Feature::Rotate)?;
-        let axis = super::Axis::from_orientation(orientation).ok_or_else(|| unavailable("instance_rotation_axis"))?;
-        self.control.rotate(axis).await?;
+        self.control.orient(orientation).await?;
+        self.events.fold.notify_all();
         self.events.screen.notify_all();
         self.video.refresh_configuration().await;
         self.screen_geometry().await?;

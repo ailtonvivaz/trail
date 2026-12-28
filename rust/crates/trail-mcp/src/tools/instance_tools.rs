@@ -67,6 +67,7 @@ pub(crate) fn open_instance() -> Tool {
             &[
                 ("build", schema::described_string("Absolute path to an iOS Simulator .app or Android .apk.")),
                 ("loopbackPort", port),
+                ("foldable", schema::described_boolean("Use a foldable phone with an Android build.")),
                 ("metro", schema::described_boolean("Load and inspect iOS development JavaScript from a trusted Metro server on loopbackPort.")),
                 ("deviceSound", schema::described_boolean("Override video sound. On iOS, enable at launch to buffer supported app audio in memory for videos and live playback.")),
             ],
@@ -128,6 +129,7 @@ struct Build {
     #[serde(rename = "deviceSound")]
     device_sound: Option<bool>,
     metro: Option<bool>,
+    foldable: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -137,9 +139,15 @@ struct Target {
 }
 
 async fn open(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
-    let Build { build, loopback_port, device_sound, metro } =
-        decode(arguments, &["build", "loopbackPort", "deviceSound", "metro"])?;
-    let result = context.client.open_instance(&build, loopback_port, device_sound, metro.unwrap_or(false)).await?;
+    let Build { build, loopback_port, device_sound, metro, foldable } =
+        decode(arguments, &["build", "loopbackPort", "deviceSound", "metro", "foldable"])?;
+    let options = trail_client_models::TrailInstanceOptions {
+        loopback_port,
+        device_sound,
+        metro: metro.unwrap_or(false),
+        foldable: foldable.unwrap_or(false),
+    };
+    let result = context.client.open_instance(&build, options).await?;
     answer(&result.instance.summary(), &result)
 }
 
