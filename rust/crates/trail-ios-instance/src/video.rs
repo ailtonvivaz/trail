@@ -68,6 +68,29 @@ struct Feed {
 }
 
 pub(super) async fn open(inner: Arc<Inner>) -> TrailResult<Box<dyn Video>> {
+    match attach(inner.clone()).await {
+        Err(error)
+            if !inner.ended.is_cancelled()
+                && matches!(error.detail_value("reason"), Some("instance_disconnected" | "engine_busy")) =>
+        {
+            // The previous encoder may still be releasing its channel. Rejoin once with
+            // a new hello, validating the generation and the stream header again.
+            super::LOG.debug(
+                "Reopening the app video channel",
+                &[("error.code", trail_logging::LogValue::public(error.code))],
+            );
+            tokio::select! {
+                biased;
+                _ = inner.ended.cancelled() => return Err(disconnected()),
+                _ = inner.lease.clock.sleep_for(Duration::from_millis(80)) => {}
+            }
+            attach(inner).await
+        }
+        result => result,
+    }
+}
+
+async fn attach(inner: Arc<Inner>) -> TrailResult<Box<dyn Video>> {
     let (mut bridge, hello) = negotiate(&inner.lease, &inner.driver).await?;
     let scale = scale(&hello).ok_or_else(|| unavailable("instance_video"))?;
     let target = &inner.lease.target;

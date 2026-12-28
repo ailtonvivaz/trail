@@ -20,15 +20,21 @@ impl LocationToolProvider for Provider {
     ) -> TrailResult<()> {
         let context = ToolSessionContext::of(access)?;
         self.with(&context, |connection| async move {
-            connection.service(Feature::Location)?.location(Some(coordinates)).await
+            connection.service(Feature::Location)?.location(Some(coordinates)).await?;
+            connection.events.location.notify_all();
+            Ok(())
         })
         .await
     }
 
     async fn clear_location(&self, access: &Arc<dyn LocationSessionAccess>) -> TrailResult<()> {
         let context = ToolSessionContext::of(access)?;
-        self.with(&context, |connection| async move { connection.service(Feature::Location)?.location(None).await })
-            .await
+        self.with(&context, |connection| async move {
+            connection.service(Feature::Location)?.location(None).await?;
+            connection.events.location.notify_all();
+            Ok(())
+        })
+        .await
     }
 }
 
@@ -81,6 +87,7 @@ impl RegionalToolProvider for Provider {
                 }
                 connection.events.activity(false);
             }
+            connection.events.regional.notify_all();
             Ok(RegionalProviderOutcome { relaunched_application, ..RegionalProviderOutcome::IMMEDIATE })
         })
         .await

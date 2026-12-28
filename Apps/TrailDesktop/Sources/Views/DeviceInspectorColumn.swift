@@ -14,7 +14,12 @@ struct DeviceInspectorColumn: View {
     private var groups: [InspectorGroup] {
         guard state.showsInstances else { return InspectorGroup.allCases }
         guard let workspace else { return [.device] }
-        return InspectorGroup.allCases.filter { !$0.tools(availability: workspace.toolAvailability).isEmpty }
+        return InspectorGroup.allCases.filter {
+            !$0.tools(
+                availability: workspace.toolAvailability,
+                javaScriptNetwork: workspace.reactNative.offersJavaScriptNetwork
+            ).isEmpty
+        }
     }
 
     /// The tools this device offers in the current group.
@@ -32,10 +37,10 @@ struct DeviceInspectorColumn: View {
     var body: some View {
         NavigationStack {
             WorkspaceInspectorView(state: state, navigation: navigation)
-                .environment(\.inspectorToolStripHeight, tools.count > 1 ? toolStripHeight : 0)
+                .environment(\.inspectorToolStripHeight, tools.isEmpty ? 0 : toolStripHeight)
                 .scrollEdgeEffectStyle(.soft, for: .top)
                 .safeAreaBar(edge: .top) {
-                    if tools.count > 1 || !state.showsInstances {
+                    if !tools.isEmpty {
                         InspectorToolStrip(
                             tools: tools,
                             platform: workspace?.device.platform,

@@ -159,6 +159,11 @@ impl Capabilities for Connection {
         }
         request
             .offer::<dyn ScreenOutputConnection>(|| self.clone())
+            .offer::<dyn trail_device::ApplicationInventoryChangeObserving>(|| self.clone())
+            .offer::<dyn trail_device::RegionalSettingsChangeObserving>(|| self.clone())
+            .offer::<dyn trail_device::DeviceLocationChangeObserving>(|| self.clone())
+            .offer::<dyn trail_device::SystemSettingsChangeObserving>(|| self.clone())
+            .offer::<dyn trail_device::RuntimePermissionChangeObserving>(|| self.clone())
             .offer::<dyn ScreenGeometryChangeObserving>(|| self.clone())
             .offer::<dyn VisualOutputConnection>(|| self.clone())
             .offer::<dyn PerceptionOutputConnection>(|| self.clone())
@@ -288,6 +293,46 @@ impl ScreenVideoConnection for Connection {
         let subscription = self.screen_subscription(Consumer::Recorder).await?;
         let start = EncodedScreenVideoStart::new(request, subscription, self.clock.clone());
         Ok(EncodedScreenVideoRecorder::start(start).await?)
+    }
+}
+
+#[async_trait]
+impl trail_device::ApplicationInventoryChangeObserving for Connection {
+    async fn application_inventory_changes(&self) -> TrailResult<EventStream<()>> {
+        self.ready()?;
+        Ok(self.events.application.changes(None))
+    }
+}
+
+#[async_trait]
+impl trail_device::RegionalSettingsChangeObserving for Connection {
+    async fn regional_settings_changes(&self) -> TrailResult<EventStream<()>> {
+        self.ready()?;
+        Ok(self.events.regional.changes(None))
+    }
+}
+
+#[async_trait]
+impl trail_device::DeviceLocationChangeObserving for Connection {
+    async fn device_location_changes(&self) -> TrailResult<EventStream<()>> {
+        self.ready()?;
+        Ok(self.events.location.changes(None))
+    }
+}
+
+#[async_trait]
+impl trail_device::SystemSettingsChangeObserving for Connection {
+    async fn system_settings_changes(&self) -> TrailResult<EventStream<()>> {
+        self.ready()?;
+        Ok(self.events.accessibility.changes(None))
+    }
+}
+
+#[async_trait]
+impl trail_device::RuntimePermissionChangeObserving for Connection {
+    async fn runtime_permission_changes(&self) -> TrailResult<EventStream<()>> {
+        self.ready()?;
+        Ok(self.events.permissions.changes(None))
     }
 }
 

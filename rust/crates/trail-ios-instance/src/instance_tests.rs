@@ -84,3 +84,23 @@ async fn a_still_screen_can_wait_but_the_first_byte_starts_a_deadline() {
     writer.write_all(&[5]).await.unwrap();
     assert!(receive.await.is_err());
 }
+
+#[test]
+fn opening_a_fresh_channel_never_repeats_an_action_or_a_rejected_grant() {
+    let lost = disconnected();
+    for cmd in ["tree", "hit_test", "geometry", "regional_clock", "shot"] {
+        assert!(can_repeat_read(cmd, "", &lost));
+        assert!(!can_repeat_read(cmd, "ticket", &lost));
+        assert!(!can_repeat_read(cmd, "", &invalid_reply("control_handshake")));
+        assert!(!can_repeat_read(
+            cmd,
+            "",
+            &trail_base::TrailError::new(TrailErrorCode::SessionStale, "Expired")
+                .detail("reason", "instance_authority")
+        ));
+    }
+    for cmd in ["touch", "fill", "shake", "set_regional_clock", "release"] {
+        assert!(!can_repeat_read(cmd, "", &lost));
+        assert!(!can_repeat_read(cmd, "ticket", &lost));
+    }
+}

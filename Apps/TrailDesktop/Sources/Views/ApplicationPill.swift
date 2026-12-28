@@ -352,7 +352,7 @@ struct ApplicationIcon: View {
     /// A menu row's icon: the app's, rounded like the pill's, or the generic app symbol.
     static func menuImage(_ icon: DesktopApplicationIcon?, size: CGFloat = 16) -> NSImage {
         guard let icon, let source = NSImage(data: icon.data) else {
-            return DeviceSymbol.menuImage(symbol: "trail.no-app") ?? NSImage()
+            return DeviceSymbol.menuImage("trail.no-app") ?? NSImage()
         }
         return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
             NSBezierPath(roundedRect: rect, xRadius: size * 0.225, yRadius: size * 0.225).addClip()

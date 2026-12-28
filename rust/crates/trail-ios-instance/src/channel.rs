@@ -287,7 +287,20 @@ async fn receive(reader: &mut (impl AsyncBufRead + Unpin), request: &Value) -> T
 }
 
 /// Whitelist machine codes. The app's text and the management payload are never log values.
+pub(super) fn signing_error(reason: &str) -> Option<TrailError> {
+    use TrailErrorCode as Code;
+    let (code, message) = match reason {
+        "signing_timeout" => (Code::Timeout, "Signing or verifying the app took too long."),
+        "signing_failed" => (Code::ApplicationNotRunning, "The app could not be signed or verified."),
+        _ => return None,
+    };
+    Some(TrailError::new(code, message).detail("reason", reason))
+}
+
 fn engine_error(code: &str) -> TrailError {
+    if let Some(error) = signing_error(code) {
+        return error;
+    }
     use TrailErrorCode as Code;
     let (kind, reason, message) = match code {
         "busy" => (Code::ClaimConflict, "engine_busy", "The app instance engine is busy."),
@@ -333,6 +346,21 @@ mod instance_tests {
             assert_eq!(engine_error(code).code, TrailErrorCode::InvalidArgument);
         }
         assert_eq!(engine_error("io_failed").code, TrailErrorCode::RunnerUnavailable);
+    }
+
+    #[test]
+    fn launch_errors_keep_only_known_signing_reasons() {
+        for (reason, code) in
+            [("signing_timeout", TrailErrorCode::Timeout), ("signing_failed", TrailErrorCode::ApplicationNotRunning)]
+        {
+            let direct = engine_error(reason);
+            assert_eq!(direct.code, code);
+            assert_eq!(direct.detail_value("reason"), Some(reason));
+            let staged = signing_error(reason).unwrap();
+            assert_eq!(staged.code, direct.code);
+            assert_eq!(staged.detail_value("reason"), direct.detail_value("reason"));
+        }
+        assert!(signing_error("private app text").is_none());
     }
 
     fn reply(request: &Value) -> Value {

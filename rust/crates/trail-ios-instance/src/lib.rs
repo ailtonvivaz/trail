@@ -168,6 +168,14 @@ struct Inner {
     display: status::Display,
 }
 
+// Only observations can start over on a new control channel. Ticketed commands must
+// reconcile with the journal even when a disconnect happened during the write.
+fn can_repeat_read(cmd: &str, ticket: &str, error: &trail_base::TrailError) -> bool {
+    ticket.is_empty()
+        && error.detail_value("reason") == Some("instance_disconnected")
+        && matches!(cmd, "tree" | "hit_test" | "geometry" | "regional_clock" | "shot")
+}
+
 impl Inner {
     async fn exchange(&self, cmd: &str, ticket: &str, args: Value) -> TrailResult<Reply> {
         let mut slot = self.bridge.lock().await;
@@ -179,7 +187,22 @@ impl Inner {
             Some(bridge) => bridge,
             None => negotiate(&self.lease, &self.driver).await?.0,
         };
-        let result = bridge.control(&self.driver, &self.lease.target, cmd, ticket, args).await?;
+        let result = if ticket.is_empty() {
+            match bridge.control(&self.driver, &self.lease.target, cmd, ticket, args.clone()).await {
+                Err(error) if can_repeat_read(cmd, ticket, &error) && !self.ended.is_cancelled() => {
+                    LOG.debug(
+                        "Reconnecting the app observation channel",
+                        &[("error.code", LogValue::public(error.code))],
+                    );
+                    drop(bridge);
+                    bridge = negotiate(&self.lease, &self.driver).await?.0;
+                    bridge.control(&self.driver, &self.lease.target, cmd, ticket, args).await?
+                }
+                reply => reply?,
+            }
+        } else {
+            bridge.control(&self.driver, &self.lease.target, cmd, ticket, args).await?
+        };
         *slot = Some(bridge);
         if cmd == "geometry" && !self.ended.is_cancelled() {
             self.display.update(&result.value);

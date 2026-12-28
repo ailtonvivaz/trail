@@ -499,3 +499,42 @@ async fn app_context_follows_only_the_activity_of_this_instance() {
     assert_eq!(back.surface, first.surface);
     assert!(first.sequence < home.sequence && home.sequence < back.sequence);
 }
+
+#[tokio::test]
+async fn the_same_device_observation_channels_wake_only_their_own_app() {
+    use trail_device::{
+        ApplicationInventoryChangeObserving, DeviceLocationChangeObserving, RegionalSettingsChangeObserving,
+        RuntimePermissionChangeObserving, SystemSettingsChangeObserving,
+    };
+    let session = |events| {
+        connection::Connection::new(
+            "com.example.app".into(),
+            Arc::new(Control { engine: Arc::default(), ended: CancellationToken::new() }),
+            events,
+            1,
+            Arc::new(FakeRuntimeClock::new(1)),
+        )
+    };
+    let activity = Arc::new(SimulationEvents::default());
+    let first = session(activity.clone());
+    let other = session(Arc::default());
+    let mut inventory = first.application_inventory_changes().await.unwrap();
+    let mut permission = first.runtime_permission_changes().await.unwrap();
+    let mut region = first.regional_settings_changes().await.unwrap();
+    let mut location = first.device_location_changes().await.unwrap();
+    let mut settings = first.system_settings_changes().await.unwrap();
+    let mut sibling = other.regional_settings_changes().await.unwrap();
+    activity.activity(true);
+    assert_eq!(inventory.try_next(), Some(()));
+    assert_eq!(permission.try_next(), Some(()));
+    assert_eq!(region.try_next(), None);
+    activity.regional.notify_all();
+    assert_eq!(region.try_next(), Some(()));
+    assert_eq!(sibling.try_next(), None);
+    assert_eq!(location.try_next(), None);
+    activity.location.notify_all();
+    assert_eq!(location.try_next(), Some(()));
+    assert_eq!(settings.try_next(), None);
+    activity.accessibility.notify_all();
+    assert_eq!(settings.try_next(), Some(()));
+}

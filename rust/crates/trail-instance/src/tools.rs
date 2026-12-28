@@ -73,8 +73,10 @@ pub struct SimulationEvents {
     pub(super) background: std::sync::atomic::AtomicBool,
     pub(super) application: ChangeSignal<()>,
     clipboard: ChangeSignal<()>,
-    permissions: ChangeSignal<()>,
-    accessibility: ChangeSignal<()>,
+    pub(super) permissions: ChangeSignal<()>,
+    pub(super) accessibility: ChangeSignal<()>,
+    pub(super) regional: ChangeSignal<()>,
+    pub(super) location: ChangeSignal<()>,
     biometrics: ChangeSignal<()>,
 }
 

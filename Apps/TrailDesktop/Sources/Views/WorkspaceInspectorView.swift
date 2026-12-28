@@ -122,7 +122,7 @@ struct WorkspaceInspectorView: View {
     private var unavailableContent: some View {
         if state.showsInstances, workspace == nil {
             ContentUnavailableView {
-                Label("instance.inspector.select", image: "trail.device-grid")
+                Label("instance.inspector.select", symbol: "trail.device-grid")
             }
         } else if let workspace, state.isDetached(workspace.device.id) {
             let deviceID = workspace.device.id

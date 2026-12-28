@@ -18211,6 +18211,52 @@
         }
       }
     },
+    "error.instance_signing_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t sign or verify the app. Check the build and try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível assinar ou verificar o app. Confira a compilação e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法签名或验证 App。请检查构建版本，然后重试。"
+          }
+        }
+      }
+    },
+    "error.instance_signing_timeout" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signing or verifying the app took too long. Try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A assinatura ou a verificação do app demorou demais. Tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "签名或验证 App 超时。请重试。"
+          }
+        }
+      }
+    },
     "error.instance_unavailable" : {
       "extractionState" : "manual",
       "localizations" : {

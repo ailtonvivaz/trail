@@ -270,33 +270,35 @@ impl Lease {
         cancel: &CancellationToken,
     ) -> TrailResult<()> {
         let record = self.journal.record();
+        let readiness = async {
+            loop {
+                let status = self.engine.manage(&record.owner, Some(&self.target), "status", "", json!({})).await?;
+                record.check_status(&self.target, &status)?;
+                if status["stage"] == "running" && status["health"] == "interactive" {
+                    return check_launch_policy(&status, options);
+                }
+                if status["stage"] == "exited" || status["cleanup"] == "blocked" {
+                    let reason = status["reason"].as_str().unwrap_or_default();
+                    return Err(crate::channel::signing_error(reason).unwrap_or_else(|| {
+                        TrailError::new(TrailErrorCode::ApplicationNotRunning, "The app exited before it was ready.")
+                    }));
+                }
+                self.clock.sleep_for(PROBE).await;
+            }
+        };
+        // A slow status read while the supervisor prepares the app must not delay a renewal.
+        // Keep that read in flight. Never leave a renewal unaccounted for on success.
+        tokio::pin!(readiness);
         let deadline = monotonic_deadline(Duration::from_secs(120), self.clock.now());
-        let mut renew = monotonic_deadline(RENEW, self.clock.now());
-        while self.clock.now() < deadline {
-            if cancel.is_cancelled() {
-                return Err(cancelled());
-            }
-            if self.clock.now() >= renew {
-                self.renew().await?;
-                renew = monotonic_deadline(RENEW, self.clock.now());
-            }
-            let status = self.engine.manage(&record.owner, Some(&self.target), "status", "", json!({})).await?;
-            record.check_status(&self.target, &status)?;
-            if status["stage"] == "running" && status["health"] == "interactive" {
-                return check_launch_policy(&status, options);
-            }
-            if status["stage"] == "exited" || status["cleanup"] == "blocked" {
-                return Err(TrailError::new(
-                    TrailErrorCode::ApplicationNotRunning,
-                    "The app exited before it was ready.",
-                ));
-            }
+        loop {
             tokio::select! {
+                biased;
                 _ = cancel.cancelled() => return Err(cancelled()),
-                _ = self.clock.sleep_for(PROBE) => {}
+                _ = self.clock.sleep_until(deadline) => return Err(TrailError::new(TrailErrorCode::Timeout, "The app did not become interactive in time.")),
+                result = &mut readiness => return result,
+                _ = self.clock.sleep_for(RENEW) => self.renew().await?,
             }
         }
-        Err(TrailError::new(TrailErrorCode::Timeout, "The app did not become interactive in time."))
     }
 
     pub async fn driver(&self) -> TrailResult<String> {

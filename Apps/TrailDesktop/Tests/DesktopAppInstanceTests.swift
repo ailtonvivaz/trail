@@ -8,6 +8,32 @@ import TrailMirror
 @Suite("App instances in the Desktop")
 @MainActor
 struct DesktopAppInstanceTests {
+    @Test("The grid and its inspector use symbols available to the app and its native menus")
+    func sharedSymbols() {
+        let grid = [
+            "trail.detached-window", "trail.device-grid", "trail.error", "trail.exit-full-screen",
+            "trail.full-screen", "trail.info", "trail.no-app", "trail.power", "trail.record",
+            "trail.rotate-landscape-right", "trail.rotate-portrait", "trail.screenshot", "trail.stop",
+            "trail.stop-using", "trail.take-over", "trail.usb", "trail.warning",
+        ]
+        let inspector = InspectorGroup.allCases.map(\.systemImage) + InspectorTool.allCases.map(\.systemImage)
+        for symbol in grid + inspector {
+            #expect(DeviceSymbol.menuImage(symbol) != nil, "\(symbol) is unavailable")
+        }
+    }
+
+    @Test("The signature timeout and a failed build check have different recovery guidance")
+    func signErrors() {
+        let timeout = PresentationError.map(TrailClientError(
+            code: .timeout, message: "Signing timed out.", details: [.init(key: "reason", value: "signing_timeout")]
+        ))
+        let failure = PresentationError.map(TrailClientError(
+            code: .applicationNotRunning, message: "Signing failed.", details: [.init(key: "reason", value: "signing_failed")]
+        ))
+        #expect(timeout.localizationKey.key == "error.instance_signing_timeout")
+        #expect(failure.localizationKey.key == "error.instance_signing_failed")
+    }
+
     private func instance(_ platform: DevicePlatform, state: AppInstance.State = .ready) -> DesktopDevice {
         .temporary(AppInstance(
             deviceID: platform.rawValue + "-instance:" + String(repeating: "a", count: 32),
