@@ -30,7 +30,15 @@ impl TrailClient {
     }
 
     pub async fn discard_instance(&self, device_id: &str) -> TrailClientResult<TrailInstanceList> {
-        let response = send!(self, discard_instance, api::DiscardInstanceRequest { device_id: device_id.into() });
+        let response = send!(
+            self,
+            discard_instance,
+            api::DiscardInstanceRequest {
+                device_id: device_id.into(),
+                client_kind: Some(self.client_kind),
+                client_instance_id: Some(self.client_instance_id.clone()),
+            }
+        );
         discarded(response, device_id)
     }
 }

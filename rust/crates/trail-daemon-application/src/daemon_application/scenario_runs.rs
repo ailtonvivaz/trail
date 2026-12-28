@@ -26,7 +26,7 @@ impl DaemonApplication {
     }
 
     /// Never withdraw the target while a Run is admitting or performing steps.
-    pub async fn discard_instance(&self, id: DeviceId) -> TrailResult<()> {
+    pub async fn discard_instance(&self, id: DeviceId, caller: Option<&SessionOwnerRequest>) -> TrailResult<()> {
         use trail_runtime::{ConfirmableEffect, ConfirmationRequest, ConfirmationScope, SessionCallConfirmation};
         let _work = self.admit_work()?;
         id.require_instance()?;
@@ -40,7 +40,7 @@ impl DaemonApplication {
             }
             .required_error());
         }
-        self.scenario_runs.discard_instance(id).await
+        self.scenario_runs.discard_instance(id, caller).await
     }
 
     pub fn read_scenario_run(&self, selector: &ScenarioRunSelector) -> TrailResult<ScenarioRun> {

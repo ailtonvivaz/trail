@@ -14694,6 +14694,12 @@ components:
       additionalProperties: false
       required: [deviceId]
       properties:
+        clientKind:
+          $ref: "#/components/schemas/ClientKind"
+        clientInstanceId:
+          description: The calling agent's existing session identity, paired with clientKind. Omitting both never overrides a reservation.
+          type: string
+          minLength: 1
         deviceId:
           type: string
           pattern: "^(ios-instance|android-instance):[0-9a-f]{32}$"

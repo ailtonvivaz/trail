@@ -14,7 +14,7 @@ use trail_device::{
     HostReadinessReport, ObservationPollException, SafeDiagnostic,
 };
 use trail_logging::{Area, LogValue, Logger};
-use trail_runtime::DeviceUsage;
+use trail_runtime::{DeviceUsage, SessionOwnerRequest};
 use trail_session::{DeviceControlChanges, DeviceControlHolder, SessionAdapter};
 use trail_wire::{DaemonDeviceRestartResult, DaemonDeviceStartResult, DaemonDeviceStopResult};
 
@@ -140,6 +140,16 @@ impl DaemonRuntimeService {
     /// Emits devices whose exclusive agent control holder changed.
     pub fn device_control_changes(&self) -> DeviceControlChanges {
         self.runtime.device_control_changes()
+    }
+
+    /// Withdraw the ID while both the Run and agent reservations are stable. Only
+    /// teardown is asynchronous. No reservation lock is held while it drains a Session.
+    pub fn begin_instance_discard(
+        &self,
+        id: DeviceId,
+        caller: Option<&SessionOwnerRequest>,
+    ) -> TrailResult<impl Future<Output = TrailResult<()>> + use<>> {
+        self.runtime.with_instance_discard_access(&id, caller, || self.instances.discard(id.clone()))
     }
 
     /// Takes a device over from the other Trail on this computer that drives it, at the user's

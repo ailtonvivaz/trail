@@ -277,6 +277,22 @@ async fn the_daemons_own_settings_change_one_field_at_a_time_and_say_what_is_kep
 }
 
 #[tokio::test]
+async fn instance_discard_rejects_an_incomplete_reservation_or_a_remote_caller_before_lookup() {
+    let daemon = Daemon::new();
+    let id = format!("ios-instance:{}", "a".repeat(32));
+    for body in [json!({"deviceId": id, "clientKind": "mcp"}), json!({"deviceId": id, "clientInstanceId": "agent"})] {
+        let error = daemon.refusal("discardInstance", &body).await;
+        assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+        assert!(error.message.contains("together"));
+    }
+    let request = json!({"deviceId": id, "clientKind": "mcp", "clientInstanceId": "agent"});
+    match daemon.serve_remote("discardInstance", &request).await {
+        Err(OperationFailure::Trail(error)) => assert_eq!(error.code, TrailErrorCode::Forbidden),
+        other => panic!("a remote reservation must never authorize a discard: {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn a_remote_caller_cannot_address_an_instance_even_for_cached_assets_or_a_run() {
     let daemon = Daemon::new();
     for namespace in ["ios-instance", "android-instance"] {

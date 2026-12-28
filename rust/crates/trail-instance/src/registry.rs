@@ -238,7 +238,7 @@ impl Instances {
 
     /// Withdraw the target synchronously, while the caller still holds the Run reservation
     /// lock. The owned teardown continues even when that caller disconnects.
-    pub fn discard(self: &Arc<Self>, id: DeviceId) -> impl Future<Output = TrailResult<()>> + Send + 'static {
+    pub fn discard(self: &Arc<Self>, id: DeviceId) -> impl Future<Output = TrailResult<()>> + Send + 'static + use<> {
         {
             let mut state = self.state();
             if let Some(entry) = state.current.get_mut(&id) {

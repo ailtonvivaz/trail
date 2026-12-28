@@ -272,6 +272,17 @@ impl RuntimeCoordinator {
         self.device_control.holder(device_id)
     }
 
+    /// The withdrawal must be synchronous and must not call back into the Session.
+    pub fn with_instance_discard_access<T>(
+        &self,
+        id: &DeviceId,
+        caller: Option<&SessionOwnerRequest>,
+        withdraw: impl FnOnce() -> T,
+    ) -> TrailResult<T> {
+        id.require_instance()?;
+        self.device_control.with_discard_access(id, caller, withdraw)
+    }
+
     /// All devices currently held by a single agent.
     pub fn all_device_control_holders(&self) -> HashMap<DeviceId, DeviceControlHolder> {
         self.device_control.all_holders()

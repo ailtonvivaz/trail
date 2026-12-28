@@ -41,6 +41,17 @@ async fn open(call: Call) -> OperationResult {
 async fn discard(call: Call) -> OperationResult {
     local(&call)?;
     let request: api::DiscardInstanceRequest = call.body()?;
-    call.application().discard_instance(DeviceId::parse(&request.device_id)?).await?;
+    let caller = match (request.client_kind, request.client_instance_id) {
+        (Some(kind), Some(id)) => Some(call.owner(kind, &id, "discardInstance")?),
+        (None, None) => None,
+        _ => {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Pass clientKind and clientInstanceId together.",
+            )
+            .into());
+        }
+    };
+    call.application().discard_instance(DeviceId::parse(&request.device_id)?, caller.as_ref()).await?;
     list(call).await
 }
