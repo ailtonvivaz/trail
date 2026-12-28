@@ -2,7 +2,7 @@ import Foundation
 
 /// What a client says about the command link: the link's facts (`TrailCommandLinkStatus`, the
 /// `commandLink` topic) plus the `PATH` facts of this process. The same fields as
-/// `trail cli status --json` `data`.
+/// `trail cli status --json` `data`, apart from the CLI's inventory of installations.
 public struct TrailCommandLinkReport: Codable, Hashable, Sendable {
     public let location: String?
     public let state: TrailCommandLinkStatus.State
@@ -25,7 +25,8 @@ public struct TrailCommandLinkReport: Codable, Hashable, Sendable {
         channel = status.channel
         self.message = status.message
         directoryOnPath = link.directoryIsOnPath
-        pathHint = link.directoryIsOnPath ? nil : link.pathHint
+        pathHint = !directoryOnPath && !link.commandAlreadyProvided && status.channel != .homebrew
+            && (status.state == .absent || status.state == .pointsHere) ? link.pathHint : nil
         firstOnPath = link.firstOnPath?.path
     }
 }

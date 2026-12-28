@@ -85,6 +85,19 @@ struct TrailCommandLinkTests {
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: box.location.path) == foreign.path)
     }
 
+    @Test func brokenLinkRepairNeverShadowsTheWorkingCommand() throws {
+        let box = try Sandbox()
+        defer { box.cleanUp() }
+        let missing = box.root.appendingPathComponent("Trail Old.app/Contents/MacOS/trail")
+        let working = box.root.appendingPathComponent("brew/bin/trail")
+        try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: missing)
+        try Sandbox.makeExecutable(working)
+        let link = box.link(path: "\(box.linkDirectory.path):\(working.deletingLastPathComponent().path)")
+        #expect(link.firstOnPath == working)
+        #expect(!link.repairIfBroken())
+        #expect(link.linkTarget?.path == missing.path)
+    }
+
     @Test func brokenLinkIntoARenamedTrailAppIsRepaired() throws {
         let box = try Sandbox(); defer { box.cleanUp() }
         let moved = box.root.appendingPathComponent("Trail 2.app/Contents/MacOS/\(TrailProduct.commandName)")

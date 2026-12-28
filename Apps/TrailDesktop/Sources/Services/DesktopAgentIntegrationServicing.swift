@@ -40,7 +40,7 @@ protocol DesktopAgentIntegrationServicing: Sendable {
     /// survives an update. Runs before the first registration; never throws (a link that cannot be
     /// installed is logged and the registration uses the next stable path).
     func ensureCommandLink() async
-    func connect(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot
+    func connect(_ agent: DesktopAgentKind, replacingAnotherTrail: Bool) async throws -> DesktopAgentIntegrationSnapshot
     func disconnect(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot
     func updateSkill(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot
     /// Deletes the folder or link in the way, with no backup, and installs the Trail skills.
@@ -50,6 +50,26 @@ protocol DesktopAgentIntegrationServicing: Sendable {
     func updateOutdatedSkills() async
     /// Emits whenever any watched agent config or skill folder changes on disk (CLI, agent or manual edit).
     func observeChanges() -> AsyncStream<Void>
+}
+
+extension DesktopAgentIntegrationServicing {
+    func connect(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot {
+        try await connect(agent, replacingAnotherTrail: false)
+    }
+}
+
+private struct AgentRegistrationError: LocalizedError {
+    let message: LocalizedStringResource
+
+    init(_ refusal: TrailMCPRegistration.ChangeRefused) {
+        message = switch refusal {
+        case .customSettings: "settings.agents.custom_registration"
+        case .anotherInstallation: "settings.agents.disconnect_elsewhere"
+        case .destinationUnavailable: "settings.agents.command_unavailable"
+        }
+    }
+
+    var errorDescription: String? { String(localized: message) }
 }
 
 struct TrailDesktopAgentIntegrationService: DesktopAgentIntegrationServicing {
@@ -97,15 +117,33 @@ struct TrailDesktopAgentIntegrationService: DesktopAgentIntegrationServicing {
         }.value
     }
 
-    func connect(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot {
-        try await Task.detached(priority: .userInitiated) { [home, environment, trailExecutablePath, runner] in
-            _ = try TrailMCPRegistration.register(
-                for: agent.trailAgent,
-                home: home,
-                environment: environment,
-                trailExecutable: trailExecutablePath,
-                run: runner
-            )
+    func connect(_ agent: DesktopAgentKind, replacingAnotherTrail: Bool) async throws -> DesktopAgentIntegrationSnapshot {
+        try await Task.detached(priority: .userInitiated) { [home, environment, bundledCLIPath, trailExecutablePath, runner] in
+            let registration: TrailMCPRegistration.State
+            do {
+                let executable = URL(fileURLWithPath: trailExecutablePath).resolvingSymlinksInPath()
+                guard !TrailCommandLink.isTranslocated(executable),
+                    executable.path == URL(fileURLWithPath: bundledCLIPath).resolvingSymlinksInPath().path
+                else {
+                    throw TrailMCPRegistration.ChangeRefused.destinationUnavailable
+                }
+                registration = try TrailMCPRegistration.register(
+                    for: agent.trailAgent,
+                    home: home,
+                    environment: environment,
+                    trailExecutable: trailExecutablePath,
+                    replacingAnotherTrail: replacingAnotherTrail,
+                    run: runner
+                )
+            } catch let refusal as TrailMCPRegistration.ChangeRefused {
+                throw AgentRegistrationError(refusal)
+            }
+            guard registration == .registered else {
+                // An existing registration also owns the skill files in this agent's folder.
+                return Self.readSnapshot(
+                    for: agent, home: home, environment: environment, trailExecutable: trailExecutablePath
+                )
+            }
             // Installing the skill is paired with connecting; leave a foreign user-managed folder alone.
             let currentSkill = TrailSkillInstallation.state(
                 for: agent.trailAgent,
@@ -134,13 +172,23 @@ struct TrailDesktopAgentIntegrationService: DesktopAgentIntegrationServicing {
 
     func disconnect(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot {
         try await Task.detached(priority: .userInitiated) { [home, environment, trailExecutablePath, runner] in
-            _ = try TrailMCPRegistration.unregister(
-                for: agent.trailAgent,
-                home: home,
-                environment: environment,
-                trailExecutable: trailExecutablePath,
-                run: runner
-            )
+            let registration: TrailMCPRegistration.State
+            do {
+                registration = try TrailMCPRegistration.unregister(
+                    for: agent.trailAgent,
+                    home: home,
+                    environment: environment,
+                    trailExecutable: trailExecutablePath,
+                    run: runner
+                )
+            } catch let refusal as TrailMCPRegistration.ChangeRefused {
+                throw AgentRegistrationError(refusal)
+            }
+            guard registration == .notRegistered else {
+                return Self.readSnapshot(
+                    for: agent, home: home, environment: environment, trailExecutable: trailExecutablePath
+                )
+            }
             let currentSkill = TrailSkillInstallation.state(
                 for: agent.trailAgent,
                 home: home,
@@ -269,6 +317,7 @@ struct TrailDesktopAgentIntegrationService: DesktopAgentIntegrationServicing {
         switch state {
         case .notRegistered: .notRegistered
         case .registered: .registered
+        case .customized: .customized
         case let .registeredElsewhere(command): .registeredElsewhere(command)
         case let .unreadable(reason): .unreadable(reason)
         }

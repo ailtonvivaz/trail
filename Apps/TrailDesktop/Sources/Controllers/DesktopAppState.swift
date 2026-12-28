@@ -14,8 +14,7 @@ final class DesktopAppState {
     private(set) var devices: [DesktopDevice] = []
     private(set) var workspace: DeviceWorkspaceController?
     private(set) var preferredDeviceID: String?
-    /// Quit Trail (menu bar) is stopping the daemon before the app quits: nothing reconnects and
-    /// no catalog is applied meanwhile.
+    /// The app is quitting. Nothing reconnects or applies a new catalog while clients detach.
     private(set) var isQuittingTrail = false
     /// While Quit Trail runs: the started devices are shutting down (the menu bar says so).
     private(set) var isShuttingDownDevicesToQuit = false
@@ -632,6 +631,28 @@ final class DesktopAppState {
         }
     }
 
+    /// Closing setup ends Desktop. Only the daemon can decide whether it is safe to stop too.
+    func quitDuringOnboarding() async {
+        isQuittingTrail = true
+        let bootID = connectedDaemonBootID
+        // ⌘Q can arrive before the setup window releases its settings observations.
+        settings.deactivate(owner: .onboarding)
+        await stop(finishingObservations: true).value
+        guard let bootID else {
+            DesktopLog.runtime.debug("Setup closed before Desktop connected to a daemon")
+            return
+        }
+        do {
+            let accepted = try await service.retireDaemonIfIdle(bootID: bootID)
+            if !accepted { DesktopLog.runtime.debug("Setup closed after the connected daemon left") }
+        } catch let error as TrailClientError
+            where error.details.contains(where: { $0.key == "reason" && $0.value == "daemon_busy" }) {
+            DesktopLog.runtime.debug("Setup closed while the shared daemon was busy. It remains running.")
+        } catch {
+            DesktopLog.runtime.debug("Setup closed without retiring the shared daemon code=\(error: error)")
+        }
+    }
+
     /// Quit Trail (menu bar): the workspaces let their Sessions go, then this build's daemon stops
     /// (the CLI's `trail daemon stop`; with `shuttingDownDevices` its started devices first,
     /// `--shutdown-devices`), and the caller quits the app. The CLI and the MCP lose the daemon too.
@@ -691,7 +712,14 @@ final class DesktopAppState {
     }
 
     @discardableResult
-    func stop() -> Task<Void, Never> {
+    func stop(finishingObservations: Bool = false) -> Task<Void, Never> {
+        var pending: [Task<Void, Never>] = []
+        if finishingObservations {
+            pending = [
+                pairing.detachForExit(), bootstrapTask, refreshTask, selectionTask, catalogObservationTask,
+                crashObservationTask, approverTask, newerTrailWatchTask,
+            ].compactMap { $0 } + pairingObservationTasks
+        }
         bootstrapTask?.cancel()
         approverTask?.cancel()
         approverTask = nil
@@ -711,16 +739,23 @@ final class DesktopAppState {
         catalogObservationGeneration &+= 1
         crashObservationGeneration &+= 1
         recoveringDaemonBootID = nil
-        operability.stop()
+        if let stopped = operability.stop(), finishingObservations { pending.append(stopped) }
         catalogRevision &+= 1
         workspaceRevision &+= 1
         let oldWorkspace = workspace
         workspace = nil
         let detached = detachedWorkspaces.values.filter { $0 !== oldWorkspace }
-        return Task {
-            await pairing.cancel()
+        return Task { [pending] in
+            if finishingObservations {
+                // The gallery and settings follow for the life of the app. A reconnect after
+                // retirement would start a new daemon while Desktop was exiting.
+                await service.finishObservationsForExit()
+            } else {
+                await pairing.cancel()
+            }
             await oldWorkspace?.stop()
             for workspace in detached { await workspace.stop() }
+            for task in pending { await task.value }
         }
     }
 

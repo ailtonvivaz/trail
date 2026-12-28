@@ -79,6 +79,18 @@ struct DevicePairingControllerTests {
         }
     }
 
+    @Test("Closing setup detaches from an in-progress pairing without asking a daemon to cancel it")
+    func detachForExit() async {
+        let service = PairingServiceSpy()
+        let controller = DevicePairingController(service: service)
+        await controller.presentPairing()
+        let following = controller.detachForExit()
+        await following?.value
+        await controller.cancel()
+        #expect(controller.sheet == nil)
+        #expect(await service.cancelledIDs.isEmpty)
+    }
+
     @Test
     func cancelCallsServiceAndCloses() async {
         let service = PairingServiceSpy()

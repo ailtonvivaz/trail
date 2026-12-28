@@ -126,6 +126,9 @@ protocol DesktopServicing:
     Sendable
 {
     func ensureDaemon() async throws -> DesktopDaemonIdentity
+    func finishObservationsForExit() async
+    /// A setup window closing can release an idle daemon, never another client's work.
+    func retireDaemonIfIdle(bootID: String) async throws -> Bool
     /// Stops this build's daemon (the CLI's `trail daemon stop`), with `shuttingDownDevices` its
     /// started devices first (`--shutdown-devices`); never starts one. `onProgress` receives the
     /// names of the devices still shutting down. A device that fails to shut down throws a
@@ -235,6 +238,14 @@ actor TrailDesktopService: DesktopServicing {
 
     func ensureDaemon() async throws -> DesktopDaemonIdentity {
         Self.daemon(try await client.ensureDaemon())
+    }
+
+    func finishObservationsForExit() async {
+        await client.finishObservationsForExit()
+    }
+
+    func retireDaemonIfIdle(bootID: String) async throws -> Bool {
+        try await client.retireDaemonIfIdle(bootID: bootID)
     }
 
     func shutdownDaemon(

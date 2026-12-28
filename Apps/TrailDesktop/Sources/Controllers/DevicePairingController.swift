@@ -23,6 +23,7 @@ final class DevicePairingController {
     @ObservationIgnored private var followTask: Task<Void, Never>?
     @ObservationIgnored private var requestID = UUID()
     @ObservationIgnored private var activePairingID: String?
+    @ObservationIgnored private var exiting = false
     @ObservationIgnored private var linkID: String?
     @ObservationIgnored private var addressConnectionFailed = false
     @ObservationIgnored private var pendingPairingRecovery: UUID?
@@ -106,6 +107,14 @@ final class DevicePairingController {
     func cancel() async {
         guard let id = close(), let service else { return }
         await Self.cancelAttempt(id, using: service)
+    }
+
+    /// Stop observing without issuing a cancellation that could start a daemon during exit.
+    func detachForExit() -> Task<Void, Never>? {
+        exiting = true
+        let pending = followTask
+        _ = close()
+        return pending
     }
 
     func dismiss() {
@@ -217,7 +226,7 @@ final class DevicePairingController {
             let ticket = try await service.startDevicePairing(method: method, code: code, address: address)
             guard requestID == request else {
                 // A method change or dismissal can overtake creation of the daemon attempt.
-                if !ticket.pairing.state.isTerminal {
+                if !exiting, !ticket.pairing.state.isTerminal {
                     await Self.cancelAttempt(ticket.pairing.id, using: service)
                 }
                 return

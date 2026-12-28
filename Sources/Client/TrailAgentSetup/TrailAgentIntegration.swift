@@ -92,6 +92,8 @@ public enum TrailMCPRegistration {
         case registered
         /// Registered to start another command (another Trail install or build).
         case registeredElsewhere(String)
+        /// A registration whose settings can only be changed safely in the agent itself.
+        case customized
         case unreadable(String)
     }
 
@@ -112,34 +114,80 @@ public enum TrailMCPRegistration {
         environment: [String: String] = [:],
         trailExecutable: String
     ) -> State {
-        switch registeredCommand(for: agent, home: home, environment: environment) {
-        case let .failure(error):
-            return .unreadable(error.description)
-        case .success(nil):
-            return .notRegistered
-        case let .success(command?):
-            return sameExecutable(command, trailExecutable) ? .registered : .registeredElsewhere(command)
+        do {
+            guard let existing = try registration(for: agent, home: home, environment: environment) else {
+                return .notRegistered
+            }
+            return existing.state(relativeTo: trailExecutable)
+        } catch ChangeRefused.customSettings {
+            logger.debug("The agent manages its own MCP settings", ["agent": .private(agent)])
+            return .customized
+        } catch {
+            return .unreadable(String(describing: error))
         }
     }
 
-    /// The command the agent's `trail` server starts, as written in its configuration.
-    static func registeredCommand(
-        for agent: TrailAgent,
-        home: URL,
-        environment: [String: String]
-    ) -> Result<String?, Error> {
+    /// The agent CLI recreates a standard registration. Other settings belong to the user and
+    /// must stay in the configuration file, including environment values that may contain secrets.
+    public enum ChangeRefused: Swift.Error, Equatable, Sendable {
+        case customSettings
+        case anotherInstallation
+        case destinationUnavailable
+    }
+
+    private struct Registration: Equatable {
+        let command: String
+        let standardSettings: Bool
+
+        var canRecreate: Bool {
+            let name = TrailMCPRegistration.serverName
+            return standardSettings && (command == name || (command.hasPrefix("/") && command.hasSuffix("/" + name)))
+        }
+
+        func state(relativeTo executable: String) -> State {
+            guard canRecreate else { return .customized }
+            return TrailMCPRegistration.sameExecutable(command, executable) ? .registered : .registeredElsewhere(command)
+        }
+
+        func needsStablePath(_ executable: String) -> Bool {
+            guard command != executable, command.hasPrefix("/"), executable.hasPrefix("/") else { return false }
+            let physical = URL(fileURLWithPath: command).resolvingSymlinksInPath()
+            // Preserve working aliases, including a cask link that resolves into Applications.
+            return physical.path == command && (command.contains("/Cellar/trail/") || command.contains("/Caskroom/trail/"))
+                && !executable.contains("/Cellar/") && !executable.contains("/Caskroom/")
+        }
+    }
+
+    private static func registration(
+        for agent: TrailAgent, home: URL, environment: [String: String]
+    ) throws -> Registration? {
         let url = agent.mcpConfiguration(home: home, environment: environment)
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            logger.debug("Agent has no user configuration", ["agent": .private(String(describing: agent))])
+            return nil
+        }
         switch agent {
         case .claudeCode:
-            guard let data = try? Data(contentsOf: url) else { return .success(nil) }
-            guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                return .failure(Error(description: "\(url.path) is not a JSON object"))
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw Error(description: "\(url.path) is not a JSON object")
             }
-            let servers = root["mcpServers"] as? [String: Any]
-            return .success((servers?[serverName] as? [String: Any])?["command"] as? String)
+            guard let configured = root["mcpServers"] else { return nil }
+            guard let servers = configured as? [String: Any] else { throw ChangeRefused.customSettings }
+            guard let server = servers[serverName] else { return nil }
+            guard let entry = server as? [String: Any], let command = entry["command"] as? String,
+                !command.isEmpty
+            else { throw ChangeRefused.customSettings }
+            let standard = Set(entry.keys).isSubset(of: ["command", "args", "type", "env"])
+                && entry["args"] as? [String] == ["mcp"]
+                && (entry["type"] == nil || entry["type"] as? String == "stdio")
+                && (entry["env"] == nil || (entry["env"] as? [String: Any])?.isEmpty == true)
+            return Registration(command: command, standardSettings: standard)
         case .codex:
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return .success(nil) }
-            return .success(codexCommand(in: text))
+            guard let text = String(data: data, encoding: .utf8) else { throw ChangeRefused.customSettings }
+            return try codexRegistration(in: text)
         }
     }
 
@@ -154,38 +202,62 @@ public enum TrailMCPRegistration {
             == URL(fileURLWithPath: rhs).resolvingSymlinksInPath().path
     }
 
-    /// Registers `trailExecutable mcp` as the agent's `trail` server (user scope), replacing a
-    /// `trail` entry that starts something else.
+    /// Connecting leaves another installation in place. Only a separate, explicit choice
+    /// authorizes switching a standard registration to this installation.
     public static func register(
         for agent: TrailAgent,
         home: URL,
         environment: [String: String] = [:],
         trailExecutable: String,
+        replacingAnotherTrail: Bool = false,
         run: Runner = runAgentCLI
     ) throws -> State {
-        let current = state(for: agent, home: home, environment: environment, trailExecutable: trailExecutable)
-        // Registered through this Trail but by another path (the physical one, which a Homebrew
-        // upgrade moves): rewrite it to the stable path so it keeps working after an update.
-        let written: String?
-        switch registeredCommand(for: agent, home: home, environment: environment) {
-        case let .success(command):
-            written = command
-        case let .failure(error):
-            // Unreadable config: registered again below, as for any other path.
-            logger.debug("Agent MCP registration could not be read", [
-                "agent": .private(String(describing: agent)), "reason": .private(String(describing: error)),
-            ])
-            written = nil
+        let existing = try registration(for: agent, home: home, environment: environment)
+        if let existing {
+            guard existing.canRecreate else { throw ChangeRefused.customSettings }
+            let current = existing.state(relativeTo: trailExecutable)
+            if current == .registered {
+                guard existing.needsStablePath(trailExecutable) else { return current }
+            } else {
+                guard replacingAnotherTrail else { return current }
+            }
         }
-        if current == .registered, written == trailExecutable { return .registered }
-        switch current {
-        case .registered, .registeredElsewhere:
-            try invoke(agent, removeArguments(for: agent), run: run)
-        case .notRegistered, .unreadable:
-            break
+        let destination = URL(fileURLWithPath: trailExecutable).resolvingSymlinksInPath()
+        func validateDestination() throws {
+            var directory: ObjCBool = false
+            guard trailExecutable.hasPrefix("/"), trailExecutable.hasSuffix("/" + serverName),
+                FileManager.default.fileExists(atPath: trailExecutable, isDirectory: &directory), !directory.boolValue,
+                FileManager.default.isExecutableFile(atPath: trailExecutable),
+                URL(fileURLWithPath: trailExecutable).resolvingSymlinksInPath().path == destination.path
+            else { throw ChangeRefused.destinationUnavailable }
         }
-        try invoke(agent, addArguments(for: agent, trailExecutable: trailExecutable), run: run)
-        return state(for: agent, home: home, environment: environment, trailExecutable: trailExecutable)
+
+        func readState() -> State {
+            state(for: agent, home: home, environment: environment, trailExecutable: trailExecutable)
+        }
+        try validateDestination()
+        // Recheck after validating the destination. A second installation or the user may
+        // have edited the entry since the initial read.
+        guard try registration(for: agent, home: home, environment: environment) == existing else {
+            throw ChangeRefused.anotherInstallation
+        }
+        do {
+            if existing != nil {
+                try invoke(agent, removeArguments(for: agent), run: run)
+                guard readState() == .notRegistered else { throw ChangeRefused.anotherInstallation }
+                try validateDestination()
+            }
+            try invoke(agent, addArguments(for: agent, trailExecutable: trailExecutable), run: run)
+            guard readState() == .registered else { throw ChangeRefused.destinationUnavailable }
+            return .registered
+        } catch {
+            // Another editor may have supplied a new registration between remove and add.
+            if let existing, readState() == .notRegistered {
+                logger.debug("Restoring the agent's previous Trail command", ["agent": .private(agent)])
+                try invoke(agent, addArguments(for: agent, trailExecutable: existing.command), run: run)
+            }
+            throw error
+        }
     }
 
     public static func unregister(
@@ -195,13 +267,19 @@ public enum TrailMCPRegistration {
         trailExecutable: String,
         run: Runner = runAgentCLI
     ) throws -> State {
-        switch state(for: agent, home: home, environment: environment, trailExecutable: trailExecutable) {
-        case .notRegistered, .unreadable:
-            break
-        case .registered, .registeredElsewhere:
-            try invoke(agent, removeArguments(for: agent), run: run)
+        guard let existing = try registration(for: agent, home: home, environment: environment) else {
+            return .notRegistered
         }
-        return state(for: agent, home: home, environment: environment, trailExecutable: trailExecutable)
+        guard existing.canRecreate else { throw ChangeRefused.customSettings }
+        guard existing.state(relativeTo: trailExecutable) == .registered else { throw ChangeRefused.anotherInstallation }
+        guard try registration(for: agent, home: home, environment: environment) == existing else {
+            throw ChangeRefused.anotherInstallation
+        }
+        try invoke(agent, removeArguments(for: agent), run: run)
+        guard try registration(for: agent, home: home, environment: environment) == nil else {
+            throw ChangeRefused.anotherInstallation
+        }
+        return .notRegistered
     }
 
     /// The command a person can run when Trail cannot run the agent's CLI.
@@ -249,26 +327,68 @@ public enum TrailMCPRegistration {
         }
     }
 
-    /// `command` of the `[mcp_servers.trail]` table in Codex's `config.toml`.
-    static func codexCommand(in text: String) -> String? {
-        var inTable = false
-        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
+    /// Recognize the small table the Codex CLI writes. Unknown settings, nested tables and
+    /// alternate TOML forms are user-managed, so they are never removed and recreated.
+    private static func codexRegistration(in text: String) throws -> Registration? {
+        let table = "mcp_servers." + serverName
+        // A table header inside a multiline string is data. Leave ambiguous TOML to Codex.
+        if text.contains("mcp_servers"), text.contains("\"\"\"") || text.contains("'''") {
+            throw ChangeRefused.customSettings
+        }
+        var section = ""
+        var present = false
+        var command: String?
+        var standard = true
+        var hasArguments = false
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
             if line.hasPrefix("[") {
-                inTable = line == "[mcp_servers.\(serverName)]"
+                let header = String(line.prefix { $0 != "#" }).filter { !$0.isWhitespace && $0 != "'" && $0 != "\"" }
+                if header.contains("\\u") || header.contains("\\U") { throw ChangeRefused.customSettings }
+                section = header.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+                if section == table {
+                    if present || line != "[\(table)]" { standard = false }
+                    present = true
+                } else if section.hasPrefix(table + ".") {
+                    present = true
+                    standard = false
+                }
                 continue
             }
-            guard inTable, line.hasPrefix("command") else { continue }
-            let parts = line.split(separator: "=", maxSplits: 1)
-            guard parts.count == 2, parts[0].trimmingCharacters(in: .whitespaces) == "command"
-            else { continue }
+            let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard section == table else {
+                let key = String(parts[0]).filter { !$0.isWhitespace && $0 != "'" && $0 != "\"" }
+                if key.contains("\\u") || key.contains("\\U")
+                    || key == table || key.hasPrefix(table + ".")
+                    || (section == "mcp_servers" && (key == serverName || key.hasPrefix(serverName + ".")))
+                    || key == "mcp_servers"
+                {
+                    throw ChangeRefused.customSettings
+                }
+                continue
+            }
+            guard parts.count == 2 else { standard = false; continue }
             let value = parts[1].trimmingCharacters(in: .whitespaces)
-            guard value.count >= 2, let quote = value.first, quote == "\"" || quote == "'",
-                value.last == quote
-            else { return nil }
-            return String(value.dropFirst().dropLast())
+            switch parts[0].trimmingCharacters(in: .whitespaces) {
+            case "command":
+                guard command == nil, let quote = value.first, quote == "\"" || quote == "'",
+                    let end = value.dropFirst().firstIndex(of: quote)
+                else { throw ChangeRefused.customSettings }
+                let path = String(value[..<end].dropFirst())
+                guard !path.isEmpty, quote == "'" || !path.contains("\\") else { throw ChangeRefused.customSettings }
+                if end != value.index(before: value.endIndex) { standard = false }
+                command = path
+            case "args":
+                if hasArguments || (value != "[\"mcp\"]" && value != "['mcp']") { standard = false }
+                hasArguments = true
+            default:
+                standard = false
+            }
         }
-        return nil
+        guard present else { return nil }
+        guard let command else { throw ChangeRefused.customSettings }
+        return Registration(command: command, standardSettings: standard && hasArguments)
     }
 
     /// Runs the agent's CLI found on `PATH` through `/usr/bin/env`.

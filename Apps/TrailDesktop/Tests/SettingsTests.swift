@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import TrailClient
+import TrailInstallation
 import TrailAgentSetup
 @testable import TrailDesktop
 
@@ -293,6 +294,88 @@ struct SettingsTests {
         #expect(!codex.needsSkillUpdate)
     }
 
+    @Test("each command push describes this Desktop's link and never relays another host's path")
+    func localCommandLinkPerspective() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        let app = home.appendingPathComponent("Trail.app/Contents/MacOS/trail")
+        let other = home.appendingPathComponent("Trail Other.app/Contents/MacOS/trail")
+        defer { try? FileManager.default.removeItem(at: home) }
+        for executable in [app, other] {
+            try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: executable)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        }
+        let environment = [TrailCommandLink.directoryEnvironmentKey: home.appendingPathComponent("bin").path]
+        let local = TrailCommandLink(home: home, environment: environment, development: true, executable: app)
+        let daemon = TrailCommandLink(home: home, environment: environment, development: true, executable: other)
+        let (upstream, push) = AsyncThrowingStream<TrailObserved<CommandLinkState>, any Error>.makeStream()
+        var updates = TrailDesktopService.localCommandLinkUpdates(upstream, link: local).makeAsyncIterator()
+        defer { push.finish() }
+
+        try daemon.install()
+        push.yield(.value(CommandLinkState(link: daemon), revision: 1))
+        guard case let .value(first)? = try await updates.next() else { Issue.record("Missing snapshot"); return }
+        #expect(first.state == .pointsToAnotherTrail)
+        #expect(first.target == other.path)
+
+        try local.install(replacingAnotherTrail: true)
+        push.yield(.value(CommandLinkState(link: daemon), revision: 2))
+        guard case let .value(second)? = try await updates.next() else { Issue.record("Missing change"); return }
+        #expect(second.state == .pointsHere)
+        #expect(second.target == app.path)
+
+        push.yield(.current)
+        guard case .current? = try await updates.next() else { Issue.record("Missing current marker"); return }
+        try local.remove()
+        let remote = CommandLinkState(
+            location: "/remote/bin/trail", state: .pointsHere, target: "/remote/trail",
+            targetExists: true, targetVersion: "1.2.3", channel: .standalone, message: "remote"
+        )
+        push.yield(.value(remote, revision: 3))
+        guard case let .value(third)? = try await updates.next() else { Issue.record("Missing removal"); return }
+        #expect(third == CommandLinkState(link: local))
+        #expect(third.state == .absent)
+    }
+
+    @Test("adding Desktop leaves another installation's agent and skill alone")
+    func addingDesktopPreservesAgent() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let configuration = home.appendingPathComponent(".claude.json")
+        let original = Data(#"{"mcpServers":{"trail":{"command":"/other/trail","args":["mcp"],"env":{"LANG":"C"}}}}"#.utf8)
+        try original.write(to: configuration)
+        let service = TrailDesktopAgentIntegrationService(
+            home: home, environment: [:], trailExecutablePath: home.appendingPathComponent("Trail.app/Contents/MacOS/trail").path,
+            runner: { _, _ in
+                Issue.record("The agent CLI must not be invoked")
+                return (1, "")
+            }
+        )
+        let snapshot = try await service.connect(.claudeCode)
+        #expect(snapshot.mcpState == .registeredElsewhere("/other/trail"))
+        #expect(snapshot.skillState == .notInstalled)
+        #expect(try Data(contentsOf: configuration) == original)
+    }
+
+    @Test("Use This Trail passes explicit consent without changing the terminal link")
+    @MainActor
+    func explicitRepoint() async throws {
+        let agentService = FakeAgentIntegrationService()
+        agentService.setSnapshot(
+            DesktopAgentIntegrationSnapshot(agent: .codex, mcpState: .registeredElsewhere("/other/trail"), skillState: .installed)
+        )
+        let controller = DesktopSettingsController(
+            launchAtLoginService: FakeLaunchAtLoginService(currentStatus: .disabled),
+            simulatorProfileService: nil, agentService: agentService
+        )
+        controller.refreshAgents()
+        controller.repointMCP(for: .codex)
+        try await waitUntil { !controller.busyAgentActions.contains(.codex) }
+        #expect(agentService.events == ["repoint codex"])
+        #expect(controller.agentSnapshots.first { $0.agent == .codex }?.mcpState == .registered)
+    }
+
     @Test("Turning a client on installs the command link before the first registration")
     @MainActor
     func toggleAgentInstallsLinkBeforeRegistering() async throws {
@@ -410,15 +493,15 @@ struct SettingsTests {
             home: home, environment: environment, trailExecutablePath: executable, runner: { _, _ in (0, "") }
         )
         // Claude Code: connected to this Trail, with the skill of an older version.
-        try Data(#"{"mcpServers":{"trail":{"command":"\#(executable)"}}}"#.utf8)
-            .write(to: home.appendingPathComponent(".claude.json"))
+        try Data(#"{"mcpServers":{"trail":{"command":"\#(executable)","args":["mcp"]}}}"#.utf8)
+            .write(to: claudeFolder.appendingPathComponent(".claude.json"))
         let claudeSkill = TrailSkillInstallation.directory(for: .claudeCode, home: home, environment: environment)
         try manager.createDirectory(at: claudeSkill, withIntermediateDirectories: true)
         try Data("Written by Trail; `trail integrations install-skill` replaces it.\n".utf8)
             .write(to: claudeSkill.appendingPathComponent(".trail-skill"))
         try Data("old".utf8).write(to: claudeSkill.appendingPathComponent("SKILL.md"))
         // Codex: connected to another Trail, with an outdated skill.
-        try Data("[mcp_servers.trail]\ncommand = \"/other/trail\"\n".utf8)
+        try Data("[mcp_servers.trail]\ncommand = \"/other/trail\"\nargs = [\"mcp\"]\n".utf8)
             .write(to: codexFolder.appendingPathComponent("config.toml"))
         try TrailSkillInstallation.install(for: .codex, home: home, environment: environment)
         let codexSkill = TrailSkillInstallation.directory(for: .codex, home: home, environment: environment)
@@ -633,8 +716,8 @@ private final class FakeAgentIntegrationService: DesktopAgentIntegrationServicin
         lock.withLock { continuation }?.yield(())
     }
 
-    func connect(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot {
-        lock.withLock { recorded.append("connect \(agent.rawValue)") }
+    func connect(_ agent: DesktopAgentKind, replacingAnotherTrail: Bool) async throws -> DesktopAgentIntegrationSnapshot {
+        lock.withLock { recorded.append(replacingAnotherTrail ? "repoint \(agent.rawValue)" : "connect \(agent.rawValue)") }
         let updated = DesktopAgentIntegrationSnapshot(agent: agent, mcpState: .registered, skillState: .installed)
         setSnapshot(updated)
         return updated

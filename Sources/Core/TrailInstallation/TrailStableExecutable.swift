@@ -54,8 +54,8 @@ public struct TrailStableExecutable: Equatable, Sendable {
         resolve(link: link, invoked: invoked, current: current)
     }
 
-    /// Installs the command link (`~/.local/bin/trail`, or `TRAIL_COMMAND_LINK_DIR`) when it is
-    /// missing, then answers the stable path. Never throws: a link that cannot be installed (a
+    /// Installs the command link (`~/.local/bin/trail`, or `TRAIL_COMMAND_LINK_DIR`) when neither
+    /// the shell nor Homebrew already provides one. Never throws: a link that cannot be installed (a
     /// development build without the override, a translocated app, Homebrew, something else already
     /// there) is logged and the answer falls back to the next path in `resolve`'s order.
     @discardableResult
@@ -64,8 +64,7 @@ public struct TrailStableExecutable: Equatable, Sendable {
         invoked: URL? = TrailExecutable.invoked,
         current: URL? = TrailExecutable.current
     ) -> TrailStableExecutable {
-        if link.location != nil, link.state() == .absent,
-            // Homebrew links the command itself, into a path that changes with each version.
+        if link.location != nil, link.state() == .absent, !link.commandAlreadyProvided,
             TrailInstallationChannel.detect(executable: link.executable) != .homebrew
         {
             do {

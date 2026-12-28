@@ -4,13 +4,12 @@ import TrailInstallation
 import TrailLogging
 
 /// The `trail` command link in the user's terminal folder, for Settings › Agents › Terminal.
-/// What the link looks like comes from the daemon's `commandLink` topic (it changes by the CLI, the
-/// MCP, another Desktop or by hand); the `PATH` facts are this app's own and the actions run here.
+/// The daemon's `commandLink` topic reports changes by the CLI, MCP, another Desktop or by hand.
+/// The link and `PATH` are evaluated on the Mac where the actions run.
 protocol DesktopCommandLinkServicing: Sendable {
     /// The link's state: a snapshot on subscribing and every change after it.
     func observeCommandLink() async -> AsyncThrowingStream<DesktopObserved<CommandLinkState>, any Error>
-    /// The shell-profile line that puts the link's folder on `PATH`; `nil` when the `PATH` this
-    /// app runs with already has it.
+    /// Suggest adding the folder only if doing so would not hide another command.
     func commandLinkPathHint() -> String?
     /// Links this Trail as the command; `replacing` takes the place of another Trail's link.
     func installCommandLink(replacingAnotherTrail replacing: Bool) async throws
@@ -19,12 +18,20 @@ protocol DesktopCommandLinkServicing: Sendable {
 
 extension TrailDesktopService: DesktopCommandLinkServicing {
     func observeCommandLink() async -> AsyncThrowingStream<DesktopObserved<CommandLinkState>, any Error> {
-        Self.desktopObservation(client.observe(.commandLink), topic: "commandLink") { $0 }
+        Self.localCommandLinkUpdates(client.observe(.commandLink), link: TrailCommandLink())
+    }
+
+    nonisolated static func localCommandLinkUpdates(
+        _ upstream: AsyncThrowingStream<TrailObserved<CommandLinkState>, any Error>,
+        link: TrailCommandLink
+    ) -> AsyncThrowingStream<DesktopObserved<CommandLinkState>, any Error> {
+        // A shared daemon may belong to a different installation. Treat its snapshot and each
+        // change as invalidations, so only local paths and this app's notion of "here" reach Settings.
+        desktopObservation(upstream, topic: "commandLink") { _ in CommandLinkState(link: link) }
     }
 
     nonisolated func commandLinkPathHint() -> String? {
-        let link = TrailCommandLink()
-        return link.directoryIsOnPath ? nil : link.pathHint
+        TrailCommandLinkReport(link: TrailCommandLink()).pathHint
     }
 
     nonisolated func installCommandLink(replacingAnotherTrail replacing: Bool) async throws {

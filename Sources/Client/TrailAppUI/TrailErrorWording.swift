@@ -91,6 +91,9 @@ public enum TrailErrorWording {
     public static func reasonKey(_ reason: String) -> LocalizedStringResource? {
         switch reason {
         case newerDaemonRunningReason: "error.newer_daemon_running"
+        case "daemon_busy": "error.daemon_busy"
+        case "daemon_replacement_deferred": "error.daemon_replacement_deferred"
+        case "daemon_replacement_timed_out": "error.daemon_replacement_timed_out"
         case "app_data_container_missing": "error.app_data_container_missing"
         case "capture_export_timeout": "error.capture_export_timeout"
         case "device_locked": "error.device_locked_until_unlock"

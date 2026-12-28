@@ -436,7 +436,7 @@ final class DesktopSettingsController {
         Task {
             defer { busyAgentActions.remove(kind) }
             do {
-                let updated = try await agentService.connect(kind)
+                let updated = try await agentService.connect(kind, replacingAnotherTrail: true)
                 applyAgentSnapshot(updated)
             } catch is CancellationError {
                 DesktopLog.application.debug("Agent MCP repoint cancelled agent=\(kind.rawValue, privacy: .private)")

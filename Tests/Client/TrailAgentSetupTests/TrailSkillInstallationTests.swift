@@ -361,7 +361,7 @@ struct TrailMCPRegistrationTests {
             at: home.appendingPathComponent(".claudio"),
             withIntermediateDirectories: true
         )
-        try Data(#"{"mcpServers":{"trail":{"command":"/t/trail"}}}"#.utf8)
+        try Data(#"{"mcpServers":{"trail":{"command":"/t/trail","args":["mcp"]}}}"#.utf8)
             .write(to: home.appendingPathComponent(".claudio/.claude.json"))
         #expect(TrailMCPRegistration.state(
             for: .claudeCode, home: home, environment: environment, trailExecutable: "/t/trail"
@@ -373,29 +373,176 @@ struct TrailMCPRegistrationTests {
         #expect(FileManager.default.fileExists(atPath: home.path + "/.claudio/skills/trail/SKILL.md"))
     }
 
-    @Test("registers through the agent's CLI and replaces a trail entry that starts something else")
-    func registers() throws {
+    private func makeExecutable(in home: URL) throws -> URL {
+        let executable = home.appendingPathComponent("Trail Desktop.app/Contents/MacOS/trail")
+        try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        return executable
+    }
+
+    private func claudeRunner(
+        _ recorder: Recorder, configuration: URL, failingCommand: String? = nil
+    ) -> TrailMCPRegistration.Runner {
+        { program, arguments in
+            recorder.calls.append([program] + arguments)
+            if arguments[1] == "remove" {
+                try Data("{}".utf8).write(to: configuration)
+            } else {
+                let command = arguments[arguments.count - 2]
+                if command == failingCommand { return (1, "add failed") }
+                try JSONSerialization.data(withJSONObject: [
+                    "mcpServers": ["trail": ["command": command, "args": ["mcp"]]],
+                ]).write(to: configuration)
+            }
+            return (0, "")
+        }
+    }
+
+    @Test("another Trail stays registered until the user chooses this installation")
+    func switchesOnlyOnRequest() throws {
         let home = try temporaryHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        try Data(#"{"mcpServers":{"trail":{"command":"node"}}}"#.utf8)
-            .write(to: home.appendingPathComponent(".claude.json"))
+        let target = try makeExecutable(in: home).path
+        let configuration = home.appendingPathComponent(".claude.json")
+        let original = Data(#"{"mcpServers":{"trail":{"command":"/other/trail","args":["mcp"],"env":{},"type":"stdio"}}}"#.utf8)
+        try original.write(to: configuration)
         let recorder = Recorder()
+        let run = claudeRunner(recorder, configuration: configuration)
+        let state = try TrailMCPRegistration.register(for: .claudeCode, home: home, trailExecutable: target, run: run)
+        #expect(state == .registeredElsewhere("/other/trail"))
+        #expect(throws: TrailMCPRegistration.ChangeRefused.anotherInstallation) {
+            try TrailMCPRegistration.unregister(for: .claudeCode, home: home, trailExecutable: target, run: run)
+        }
+        #expect(throws: TrailMCPRegistration.ChangeRefused.destinationUnavailable) {
+            try TrailMCPRegistration.register(
+                for: .claudeCode, home: home, trailExecutable: home.appendingPathComponent("missing/trail").path,
+                replacingAnotherTrail: true, run: run
+            )
+        }
+        #expect(recorder.calls.isEmpty)
+        #expect(try Data(contentsOf: configuration) == original)
 
-        _ = try TrailMCPRegistration.register(
-            for: .claudeCode,
-            home: home,
-            trailExecutable: "/t/trail",
-            run: { program, arguments in
+        let updated = try TrailMCPRegistration.register(
+            for: .claudeCode, home: home, trailExecutable: target, replacingAnotherTrail: true, run: run
+        )
+        #expect(updated == .registered)
+        #expect(recorder.calls == [
+            ["claude", "mcp", "remove", "--scope", "user", "trail"],
+            ["claude", "mcp", "add", "--scope", "user", "trail", "--", target, "mcp"],
+        ])
+    }
+
+    @Test("a failed switch restores the previous command through the agent CLI")
+    func restoresAfterFailedAdd() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let target = try makeExecutable(in: home).path
+        let configuration = home.appendingPathComponent(".claude.json")
+        try Data(#"{"mcpServers":{"trail":{"command":"/other/trail","args":["mcp"]}}}"#.utf8).write(to: configuration)
+        let recorder = Recorder()
+        let run = claudeRunner(recorder, configuration: configuration, failingCommand: target)
+        #expect(throws: TrailMCPRegistration.Error.self) {
+            try TrailMCPRegistration.register(
+                for: .claudeCode, home: home, trailExecutable: target, replacingAnotherTrail: true, run: run
+            )
+        }
+        #expect(recorder.calls.count == 3)
+        #expect(TrailMCPRegistration.state(for: .claudeCode, home: home, trailExecutable: target)
+            == .registeredElsewhere("/other/trail"))
+    }
+
+    @Test("a command link that changes during a switch rolls the registration back")
+    func rejectsRetargetedDestination() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let app = try makeExecutable(in: home)
+        let other = try makeExecutable(in: home.appendingPathComponent("other"))
+        let link = home.appendingPathComponent("trail")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: app)
+        let config = home.appendingPathComponent(".claude.json")
+        try Data(#"{"mcpServers":{"trail":{"command":"/other/trail","args":["mcp"]}}}"#.utf8).write(to: config)
+        let recorder = Recorder()
+        let run = claudeRunner(recorder, configuration: config)
+        #expect(throws: TrailMCPRegistration.ChangeRefused.destinationUnavailable) {
+            try TrailMCPRegistration.register(
+                for: .claudeCode, home: home, trailExecutable: link.path, replacingAnotherTrail: true,
+                run: { program, arguments in
+                    if arguments[1] == "remove" {
+                        try FileManager.default.removeItem(at: link)
+                        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: other)
+                    }
+                    return try run(program, arguments)
+                }
+            )
+        }
+        #expect(recorder.calls.count == 2)
+        #expect(TrailMCPRegistration.state(for: .claudeCode, home: home, trailExecutable: link.path)
+            == .registeredElsewhere("/other/trail"))
+    }
+
+    @Test("a competing registration between remove and add wins")
+    func preservesConcurrentEdits() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let target = try makeExecutable(in: home).path
+        let configuration = TrailAgent.codex.mcpConfiguration(home: home, environment: [:])
+        try FileManager.default.createDirectory(at: configuration.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = "[mcp_servers.trail]\ncommand = '/other/trail'\nargs = ['mcp']"
+        let updated = "[mcp_servers.trail]\ncommand = '/new/trail'\nargs = ['mcp']"
+        try Data(original.utf8).write(to: configuration)
+        let recorder = Recorder()
+        #expect(throws: TrailMCPRegistration.ChangeRefused.anotherInstallation) {
+            try TrailMCPRegistration.register(
+                for: .codex, home: home, trailExecutable: target, replacingAnotherTrail: true,
+                run: { program, arguments in
+                    recorder.calls.append([program] + arguments)
+                    try Data(updated.utf8).write(to: configuration)
+                    return (0, "")
+                }
+            )
+        }
+        #expect(recorder.calls == [["codex", "mcp", "remove", "trail"]])
+        #expect(try Data(contentsOf: configuration) == Data(updated.utf8))
+    }
+
+    @Test("an explicit switch never drops custom arguments, environment, wrappers or other settings")
+    func customRegistrationsArePreserved() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let target = try makeExecutable(in: home).path
+        let cases: [(TrailAgent, String)] = [
+            (.claudeCode, #"{"mcpServers":{"trail":{"command":"node","args":["mcp"]}}}"#),
+            (.claudeCode, #"{"mcpServers":{"trail":{"command":"/other/trail","args":["mcp","--custom"]}}}"#),
+            (.claudeCode, #"{"mcpServers":{"trail":{"command":"/other/trail","args":["mcp"],"env":{"LANG":"C"}}}}"#),
+            (.codex, "[mcp_servers.trail]\ncommand = '/other/trail'\nargs = ['mcp']\n[mcp_servers.trail.env]\nLANG = 'C'"),
+            (.codex, "[mcp_servers.trail]\ncommand = '/other/trail'\nargs = ['mcp', '--custom']"),
+            (.codex, "[mcp_servers.trail]\ncommand = '/other/trail'\nargs = ['mcp']\nenabled = false"),
+            (.codex, "[mcp_servers.trail]\nurl = 'https://example.com/mcp'"),
+            (.codex, "[mcp_servers.trail]\ncommand = 'trail'\nargs = ['mcp']\n[mcp_servers.\"tr\\u0061il\".env]\nLANG = 'C'"),
+            (.codex, "notes = \"\"\"\n[mcp_servers.trail]\ncommand = 'trail'\nargs = ['mcp']\n\"\"\""),
+        ]
+        let recorder = Recorder()
+        for (agent, text) in cases {
+            let config = agent.mcpConfiguration(home: home, environment: [:])
+            try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: config)
+            #expect(TrailMCPRegistration.state(for: agent, home: home, trailExecutable: target) == .customized)
+            let run: TrailMCPRegistration.Runner = { program, arguments in
                 recorder.calls.append([program] + arguments)
                 return (0, "")
             }
-        )
-
-        #expect(
-            recorder.calls == [
-                ["claude", "mcp", "remove", "--scope", "user", "trail"],
-                ["claude", "mcp", "add", "--scope", "user", "trail", "--", "/t/trail", "mcp"],
-            ])
+            #expect(throws: TrailMCPRegistration.ChangeRefused.customSettings) {
+                try TrailMCPRegistration.register(
+                    for: agent, home: home, trailExecutable: target, replacingAnotherTrail: true, run: run
+                )
+            }
+            #expect(throws: TrailMCPRegistration.ChangeRefused.customSettings) {
+                try TrailMCPRegistration.unregister(for: agent, home: home, trailExecutable: target, run: run)
+            }
+            #expect(try Data(contentsOf: config) == Data(text.utf8))
+        }
+        #expect(recorder.calls.isEmpty)
     }
 
     @Test("connect rewrites a registration of this Trail by its physical path to the stable path, and keeps one already stable")
@@ -407,6 +554,7 @@ struct TrailMCPRegistrationTests {
         try FileManager.default.createDirectory(at: physical.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data().write(to: physical)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: physical.path)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: physical)
         let configuration = home.appendingPathComponent(".claude.json")
 
@@ -419,10 +567,7 @@ struct TrailMCPRegistrationTests {
                 for: .claudeCode,
                 home: home,
                 trailExecutable: link.path,
-                run: { program, arguments in
-                    recorder.calls.append([program] + arguments)
-                    return (0, "")
-                }
+                run: claudeRunner(recorder, configuration: configuration)
             )
             return recorder.calls
         }
@@ -432,17 +577,22 @@ struct TrailMCPRegistrationTests {
             ["claude", "mcp", "add", "--scope", "user", "trail", "--", link.path, "mcp"],
         ])
         #expect(try register(registered: link.path).isEmpty)
+        let alias = home.appendingPathComponent("bin/other/trail")
+        try FileManager.default.createDirectory(at: alias.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: physical)
+        #expect(try register(registered: alias.path).isEmpty)
     }
 
     @Test("a failing agent CLI is an error that says what failed")
     func failure() throws {
         let home = try temporaryHome()
         defer { try? FileManager.default.removeItem(at: home) }
+        let target = try makeExecutable(in: home).path
         #expect(throws: TrailMCPRegistration.Error.self) {
             _ = try TrailMCPRegistration.register(
                 for: .codex,
                 home: home,
-                trailExecutable: "/t/trail",
+                trailExecutable: target,
                 run: { _, _ in (1, "boom") }
             )
         }

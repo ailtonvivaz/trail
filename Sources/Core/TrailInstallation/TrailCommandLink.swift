@@ -107,6 +107,23 @@ public struct TrailCommandLink: Sendable {
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
+    /// Creating or repairing a link can silently shadow the current command. A GUI app may
+    /// lack the shell's PATH, and a cask can link straight into Applications from a brew prefix.
+    var commandAlreadyProvided: Bool {
+        if firstOnPath != nil { return true }
+        guard TrailInstallationChannel.appBundle(executable: executable) != nil else { return false }
+        // With an isolated link directory, honor only the prefixes supplied by its environment.
+        var prefixes = environment[Self.directoryEnvironmentKey]?.isEmpty == false ? [] : ["/opt/homebrew", "/usr/local"]
+        if let prefix = environment["HOMEBREW_PREFIX"], prefix.hasPrefix("/") {
+            prefixes.append(prefix)
+        }
+        return prefixes.contains { prefix in
+            let command = URL(fileURLWithPath: prefix)
+                .appendingPathComponent("bin").appendingPathComponent(TrailProduct.commandName)
+            return FileManager.default.isExecutableFile(atPath: command.path)
+        }
+    }
+
     private var pathEntries: [URL] {
         (environment["PATH"] ?? "").split(separator: ":").map { URL(fileURLWithPath: String($0), isDirectory: true) }
     }
@@ -236,7 +253,7 @@ public struct TrailCommandLink: Sendable {
         }
     }
 
-    /// A broken Trail link is re-pointed here; an absent link is not recreated and nothing else is touched.
+    /// A broken Trail link is repaired only when the command is otherwise unavailable.
     /// Returns whether the link was changed.
     @discardableResult
     public func repairIfBroken() -> Bool {
@@ -244,7 +261,7 @@ public struct TrailCommandLink: Sendable {
               // Homebrew links the command itself: a link into a versioned Cellar breaks again on
               // the next upgrade (the same refusal as `perform(.install)`).
               TrailInstallationChannel.detect(executable: executable) != .homebrew,
-              case .pointsToAnotherTrail(let target, exists: false) = state()
+              case .pointsToAnotherTrail(let target, exists: false) = state(), !commandAlreadyProvided
         else { return false }
         do {
             try install()
@@ -290,7 +307,7 @@ public struct TrailCommandLink: Sendable {
 
     /// Run from a quarantined copy (App Translocation) or straight from a mounted disk image:
     /// a link there dangles once the copy goes away or the image is ejected.
-    static func isTranslocated(_ executable: URL) -> Bool {
+    public static func isTranslocated(_ executable: URL) -> Bool {
         executable.path.contains("/AppTranslocation/") || executable.standardizedFileURL.path.hasPrefix("/Volumes/")
     }
 

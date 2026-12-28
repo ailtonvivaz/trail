@@ -116,6 +116,7 @@ enum DesktopAgentMCPState: Equatable, Sendable {
     case notRegistered
     case registered
     case registeredElsewhere(String)
+    case customized
     case unreadable(String)
 }
 
@@ -140,7 +141,7 @@ struct DesktopAgentIntegrationSnapshot: Identifiable, Equatable, Sendable {
     var isConnected: Bool {
         switch mcpState {
         case .registered, .registeredElsewhere: true
-        case .notRegistered, .unreadable: false
+        case .notRegistered, .customized, .unreadable: false
         }
     }
 

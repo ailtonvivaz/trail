@@ -140,6 +140,75 @@
         }
       }
     },
+    "error.daemon_busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail is still working. Wait for active operations to finish, then try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Trail ainda está em uso. Aguarde a conclusão das operações em andamento e tente novamente."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail仍在运行任务。请等待当前操作完成后重试。"
+          }
+        }
+      }
+    },
+    "error.daemon_replacement_deferred": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail couldn’t restart safely. When your work is done, quit Trail completely and try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Trail não pôde reiniciar com segurança. Quando terminar, encerre o Trail completamente e tente novamente."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail无法安全重启。请等当前任务完成后，完全退出Trail并重试。"
+          }
+        }
+      }
+    },
+    "error.daemon_replacement_timed_out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail is still shutting down. Wait for it to stop, then try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Trail ainda está sendo encerrado. Aguarde o encerramento e tente novamente."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail仍在退出。请等待Trail退出后重试。"
+          }
+        }
+      }
+    },
     "fold.pose.book": {
       "extractionState": "manual",
       "localizations": {

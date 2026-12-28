@@ -17540,6 +17540,75 @@
         }
       }
     },
+    "error.daemon_busy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail is still working. Wait for active operations to finish, then try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Trail ainda está em uso. Aguarde a conclusão das operações em andamento e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail仍在运行任务。请等待当前操作完成后重试。"
+          }
+        }
+      }
+    },
+    "error.daemon_replacement_deferred" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail couldn’t restart safely. When your work is done, quit Trail completely and try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Trail não pôde reiniciar com segurança. Quando terminar, encerre o Trail completamente e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail无法安全重启。请等当前任务完成后，完全退出Trail并重试。"
+          }
+        }
+      }
+    },
+    "error.daemon_replacement_timed_out" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail is still shutting down. Wait for it to stop, then try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Trail ainda está sendo encerrado. Aguarde o encerramento e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail仍在退出。请等待Trail退出后重试。"
+          }
+        }
+      }
+    },
     "error.daemon_unavailable" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -53596,6 +53665,29 @@
         }
       }
     },
+    "settings.agents.command_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t find the Trail command. Open the installed copy of Trail Desktop or reinstall the app."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível encontrar o comando do Trail. Abra a cópia instalada do Trail Desktop ou reinstale o app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到Trail命令。请打开已安装的Trail Desktop或重新安装该App。"
+          }
+        }
+      }
+    },
     "settings.agents.config_unreadable" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -53615,6 +53707,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法读取此客户端的配置文件。"
+          }
+        }
+      }
+    },
+    "settings.agents.custom_registration" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To keep your custom MCP settings, change the Trail command in the client. You can also disconnect Trail there."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para manter seus ajustes personalizados do MCP, altere o comando do Trail no cliente. Você também pode desconectar o Trail por lá."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "若要保留自定义MCP设置，请在客户端中更改Trail命令。你也可以在客户端中断开与Trail的连接。"
+          }
+        }
+      }
+    },
+    "settings.agents.disconnect_elsewhere" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another Trail installation manages this connection. Disconnect it there or in the client."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outra instalação do Trail gerencia esta conexão. Desconecte o Trail nessa instalação ou no cliente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接由另一个Trail安装版本管理。请在该版本或客户端中断开连接。"
           }
         }
       }

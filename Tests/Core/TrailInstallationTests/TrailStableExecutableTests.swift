@@ -130,6 +130,48 @@ struct TrailStableExecutableTests {
         #expect(sandbox.commandLink.state() == .pointsHere)
     }
 
+    @Test("connecting a client never shadows a command already on PATH")
+    func preservesPathChoice() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.remove() }
+        let existing = sandbox.root.appendingPathComponent("other/bin/trail")
+        try FileManager.default.createDirectory(at: existing.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: existing)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: existing.path)
+        let link = TrailCommandLink(
+            home: sandbox.home,
+            environment: [
+                TrailCommandLink.directoryEnvironmentKey: sandbox.linkDirectory.path,
+                "PATH": "\(sandbox.linkDirectory.path):\(existing.deletingLastPathComponent().path)",
+            ],
+            development: true, executable: sandbox.physical
+        )
+        let stable = TrailStableExecutable.ensureCommandLink(link: link, invoked: sandbox.physical, current: sandbox.physical)
+        #expect(link.state() == .absent)
+        #expect(link.firstOnPath == existing)
+        #expect(stable.path == sandbox.physical.path)
+    }
+
+    @Test("a cask linking into Applications needs no extra command link even with an empty GUI PATH")
+    func respectsCaskLink() throws {
+        let sandbox = try Sandbox(physicalPath: "Applications/Trail.app/Contents/MacOS/trail")
+        defer { sandbox.remove() }
+        let prefix = sandbox.root.appendingPathComponent("brew")
+        let cask = prefix.appendingPathComponent("bin/trail")
+        try sandbox.link(at: cask, to: sandbox.physical)
+        let link = TrailCommandLink(
+            home: sandbox.home,
+            environment: [TrailCommandLink.directoryEnvironmentKey: sandbox.linkDirectory.path, "HOMEBREW_PREFIX": prefix.path],
+            development: true, executable: sandbox.physical
+        )
+        let stable = TrailStableExecutable.ensureCommandLink(link: link, invoked: sandbox.physical, current: sandbox.physical)
+        #expect(link.state() == .absent)
+        #expect(stable.path == sandbox.physical.path)
+        #expect(TrailStableExecutable.resolve(link: link, invoked: cask, current: sandbox.physical).path == cask.path)
+        #expect(TrailCommandLinkReport(link: link).pathHint == nil)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: cask.path) == sandbox.physical.path)
+    }
+
     @Test("ensureCommandLink leaves a link to another live Trail alone and answers the physical path")
     func ensureKeepsAnotherTrailsLink() throws {
         let sandbox = try Sandbox()

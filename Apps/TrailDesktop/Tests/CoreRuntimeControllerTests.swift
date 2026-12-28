@@ -75,6 +75,51 @@ struct CoreRuntimeControllerTests {
     }
 
     @MainActor
+    @Test("Closing setup releases the workspace before an idle-only request and never forces a busy daemon to stop",
+          arguments: [false, true])
+    func closeOnboardingRetiresOnlyIdleDaemon(busy: Bool) async throws {
+        let service = CoreRuntimeServiceSpy()
+        if busy {
+            await service.failShutdown(with: TrailClientError(
+                code: .daemonUnavailable, message: "Busy", details: [.init(key: "reason", value: "daemon_busy")]
+            ))
+        }
+        let state = DesktopAppState(service: service)
+        state.start()
+        #expect(await eventually { state.workspace?.isReady == true })
+        let workspace = try #require(state.workspace)
+        await workspace.logs.setTarget(applicationID: "app.fixture")
+        #expect(await eventually { await service.logFollowCallCount() == 1 })
+        let ensures = await service.ensureDaemonCallCount()
+
+        await state.quitDuringOnboarding()
+
+        #expect(state.isQuittingTrail)
+        #expect(state.workspace == nil)
+        #expect(await service.retirementBootIDs == ["desktop-tests"])
+        #expect(await service.observationsClosedAtRetirement)
+        #expect(await service.logCloseCountAtRetirement == 1)
+        #expect(await service.shutdownDaemonCalls().isEmpty)
+        #expect(await service.stopDeviceCallCount() == 0)
+        state.operability.onDaemonConnectionLost?()
+        await Task.yield()
+        #expect(await service.ensureDaemonCallCount() == ensures)
+    }
+
+    @MainActor
+    @Test("Closing setup before connecting never tries to start or stop a daemon")
+    func closeOnboardingBeforeConnecting() async {
+        let service = CoreRuntimeServiceSpy()
+        let state = DesktopAppState(service: service)
+        await state.quitDuringOnboarding()
+        #expect(state.isQuittingTrail)
+        #expect(await service.observationsClosed)
+        #expect(await service.retirementBootIDs.isEmpty)
+        #expect(await service.shutdownDaemonCalls().isEmpty)
+        #expect(await service.ensureDaemonCallCount() == 0)
+    }
+
+    @MainActor
     @Test("Quit Trail releases the workspaces, shuts the daemon down and nothing reconnects")
     func quitTrailShutsDownWithoutReconnecting() async throws {
         let service = CoreRuntimeServiceSpy()
@@ -93,6 +138,8 @@ struct CoreRuntimeControllerTests {
 
         #expect(state.isQuittingTrail)
         #expect(await service.shutdownDaemonCalls() == [true])
+        #expect(await service.observationsClosed == false)
+        #expect(await service.retirementBootIDs.isEmpty)
         // The lost connection the shutdown causes reconnects nothing while Trail quits.
         state.operability.onDaemonConnectionLost?()
         // A reconnect would run in a Task; give it the chance before counting.
@@ -1864,6 +1911,10 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
     private var daemonBootID = "desktop-tests"
     private var ensureDaemonCalls = 0
     private var shutdownDaemonRequests: [Bool] = []
+    private(set) var retirementBootIDs: [String] = []
+    private(set) var observationsClosed = false
+    private(set) var observationsClosedAtRetirement = false
+    private(set) var logCloseCountAtRetirement: Int?
     private var shutdownProgress: [String] = []
     private var shutdownFailure: (any Error)?
 
@@ -2329,6 +2380,18 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
 
     func failNextEnsures(count: Int, with error: TrailClientError) {
         ensureFailures = Array(repeating: error, count: count)
+    }
+
+    func finishObservationsForExit() async {
+        observationsClosed = true
+    }
+
+    func retireDaemonIfIdle(bootID: String) async throws -> Bool {
+        retirementBootIDs.append(bootID)
+        observationsClosedAtRetirement = observationsClosed
+        logCloseCountAtRetirement = logFollowCloseCalls
+        if let shutdownFailure { throw shutdownFailure }
+        return true
     }
 
     func shutdownDaemon(

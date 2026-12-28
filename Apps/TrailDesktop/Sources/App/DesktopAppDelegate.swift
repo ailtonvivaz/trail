@@ -106,17 +106,10 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     private func quitDuringOnboarding() {
         guard !terminatingForOnboarding else { return }
         terminatingForOnboarding = true
-        DesktopLog.runtime.debug("Onboarding left before concluding: quitting Trail, daemon included")
-        // The person never got to start Trail: nothing of it stays behind, not the menu bar item and not
-        // the daemon (devices keep running, like the Keep Running policy). A daemon that fails to stop
-        // is logged and the app quits anyway: staying open would contradict the close. Runs after this
-        // close or terminate request unwinds (re-entering AppKit from `windowWillClose` breaks it).
+        DesktopLog.runtime.debug("Onboarding left before concluding: quitting Desktop")
+        // Re-enter AppKit only once the close or terminate request has unwound.
         Task { @MainActor [state] in
-            do {
-                try await state.quitTrail(shuttingDownDevices: false)
-            } catch {
-                DesktopLog.runtime.error("Daemon did not stop on the onboarding's quit code=\(error: error)")
-            }
+            await state.quitDuringOnboarding()
             DesktopQuitIntent.allowTerminate()
             NSApp.terminate(nil)
         }
@@ -205,7 +198,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     /// `applicationShouldTerminate`.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// Before the onboarding is concluded, ⌘Q ends Trail whole (`OnboardingController.quitEndsApp`).
+    /// Before the onboarding is concluded, ⌘Q ends Desktop (`OnboardingController.quitEndsApp`).
     /// Otherwise ⌘Q and the app menu's Quit follow "Keep Trail in the menu bar" (Settings › General, the
     /// daemon's quit settings, on by default). On: they close Trail Desktop only; the windows go,
     /// the app leaves the Dock (`.accessory`) and the process, the menu bar item and the daemon keep
@@ -227,9 +220,8 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             DesktopLog.runtime.debug("Terminate allowed: quit path, system session ending or update relaunch")
             return .terminateNow
         case .quitDuringOnboarding:
-            // ⌘Q before concluding the setup quits for real, whatever "Keep Trail in the menu bar" says,
-            // and stops the daemon first; the quit itself comes back through `DesktopQuitIntent`.
-            DesktopLog.runtime.debug("Terminate requested before the onboarding was concluded: stopping the daemon first")
+            // The quit itself comes back through `DesktopQuitIntent` after local clients detach.
+            DesktopLog.runtime.debug("Terminate requested before the onboarding was concluded")
             quitDuringOnboarding()
             return .terminateCancel
         case .quitCompletely:

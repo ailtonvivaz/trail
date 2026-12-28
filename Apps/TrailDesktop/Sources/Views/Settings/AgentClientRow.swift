@@ -23,7 +23,7 @@ struct AgentClientRow: View {
             HStack(spacing: 10) {
                 if isBusy {
                     ProgressView().controlSize(.small)
-                } else if pending == nil {
+                } else if pending == nil, snapshot.mcpState != .customized {
                     if snapshot.registeredElsewherePath != nil {
                         Button("settings.agents.use_this_trail") { settings.repointMCP(for: kind) }
                     } else if snapshot.needsSkillUpdate {
@@ -35,7 +35,7 @@ struct AgentClientRow: View {
                 PendingSwitch(
                     isOn: snapshot.isConnected,
                     pending: pending,
-                    disabled: isBusy,
+                    disabled: isBusy || snapshot.mcpState == .customized,
                     accessibilityLabel: kind.displayName
                 ) { settings.toggleAgent(kind, to: $0) }
             }
@@ -51,6 +51,9 @@ struct AgentClientRow: View {
     }
 
     private var subtitle: LocalizedStringResource? {
+        if snapshot.mcpState == .customized {
+            return "settings.agents.custom_registration"
+        }
         if snapshot.registeredElsewherePath != nil {
             return "settings.agents.registered_elsewhere"
         }
