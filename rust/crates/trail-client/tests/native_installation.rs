@@ -36,7 +36,7 @@ impl NativeHome {
     fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
         let home = canonicalize(temp.path()).unwrap().join("Test é [1]");
-        let root = home.join(if cfg!(windows) { "Programs/Trail" } else { ".local/lib/trail" });
+        let root = if cfg!(windows) { home.join("Programs").join("Trail") } else { home.join(".local/lib/trail") };
         let payload = root.join("versions").join(ACTIVE);
         fs::create_dir_all(&payload).unwrap();
         let command = payload.join(executable_name("trail"));
