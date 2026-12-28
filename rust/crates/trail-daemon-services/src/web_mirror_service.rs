@@ -145,9 +145,16 @@ impl WebMirrorService {
                 loop {
                     clock.sleep_for(Self::PORT_RETRY).await;
                     let Some(service) = service.upgrade() else { return };
-                    if service.listener.start(settings.port).await.is_ok() {
-                        service.signal.notify_all();
-                        return;
+                    let _serialized = service.transition.lock().await;
+                    match service.listener.start(settings.port).await {
+                        Ok(()) => {
+                            service.signal.notify_all();
+                            return;
+                        }
+                        Err(error) => LOG.debug(
+                            "The web mirror is still waiting for its port",
+                            &[("port", LogValue::public(settings.port)), ("error.type", LogValue::error_type(&error))],
+                        ),
                     }
                 }
             }));
@@ -157,6 +164,7 @@ impl WebMirrorService {
 
     /// The daemon is going down; the person's choice stays.
     pub async fn stop_listening(&self) {
+        let _serialized = self.transition.lock().await;
         self.state().waiting = None;
         self.listener.stop().await;
     }
@@ -167,6 +175,10 @@ impl WebMirrorService {
         trail_base::run_to_completion(async move {
             let _serialized = service.transition.lock().await;
             let applied = service.apply(enabled).await;
+            // A failed request leaves the saved choice in force, including a pending retry.
+            if applied.is_ok() {
+                service.state().waiting = None;
+            }
             service.signal.notify_all();
             applied?;
             Ok(service.snapshot())
@@ -176,7 +188,6 @@ impl WebMirrorService {
 
     async fn apply(&self, enabled: bool) -> TrailResult<()> {
         let settings = self.settings();
-        self.state().waiting = None;
         if !enabled {
             self.save(Settings { enabled: false, ..settings })?;
             self.listener.stop().await;

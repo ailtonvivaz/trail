@@ -497,6 +497,8 @@ const observations = new Observations(connected => {
   if (connected === reachable) return
   reachable = connected
   if (!connected) unreachableAt = performance.now()
+  // A daemon restart can outlast all screen retries. A fresh welcome gives the stream a new chance.
+  else if (shown?.lost) closeStream(shown)
   render()
 })
 observations.observe('devices', null, received)

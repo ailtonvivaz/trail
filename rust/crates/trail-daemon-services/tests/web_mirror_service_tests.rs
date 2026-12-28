@@ -127,6 +127,28 @@ async fn a_restart_waits_for_the_same_port_since_open_pages_have_it() {
 }
 
 #[tokio::test]
+async fn a_failed_manual_start_keeps_waiting_for_the_saved_port() {
+    let directory = TempDir::new().unwrap();
+    service(directory.path(), &[]).0.set_enabled(true).await.unwrap();
+
+    let taken: Vec<u16> = (PORT..PORT + WebMirrorService::PORT_ATTEMPTS).collect();
+    let (restarted, listener, clock) = service(directory.path(), &taken);
+    restarted.restore().await;
+    clock.wait_for_pending_sleeps(1).await;
+    let error = restarted.set_enabled(true).await.unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some(WEB_MIRROR_PORT_IN_USE_REASON));
+
+    let mut changes = restarted.changes();
+    lock(&listener.taken).remove(&PORT);
+    clock.advance_by(u64::try_from(WebMirrorService::PORT_RETRY.as_nanos()).unwrap());
+    tokio::time::timeout(std::time::Duration::from_secs(2), changes.next())
+        .await
+        .expect("the automatic retry did not resume")
+        .expect("the web mirror stopped reporting changes");
+    assert_eq!(restarted.snapshot(), on(PORT));
+}
+
+#[tokio::test]
 async fn settings_trail_cannot_read_leave_it_off() {
     for content in ["not json", r#"{"enabled":true,"port":0}"#] {
         let directory = TempDir::new().unwrap();

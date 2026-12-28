@@ -183,7 +183,7 @@ export function followPointer(mirror) {
   }
 
   mirror.node.addEventListener('pointerdown', event => {
-    if (event.button || !event.isPrimary || event.target.closest('button')) return
+    if (held || event.button || !event.isPrimary || event.target.closest('button')) return
     const point = mirror.screenAt(event)
     if (!point || !inside(point) && !mirror.near(point, EDGE)) return
     event.preventDefault()
@@ -194,7 +194,7 @@ export function followPointer(mirror) {
     else waiting = point
   })
   mirror.node.addEventListener('pointermove', event => {
-    if (!event.isPrimary || !gesture && !waiting) return
+    if (event.pointerId !== held?.pointerId) return
     if (mirror.blocked(true)) return cancel()
     const point = mirror.screenAt(event)
     if (!point) return cancel()
@@ -213,7 +213,8 @@ export function followPointer(mirror) {
     mirror.trail.move(mirror.local(point))
   })
   mirror.node.addEventListener('pointerup', event => {
-    if (!event.isPrimary || !gesture) return reset()
+    if (event.pointerId !== held?.pointerId) return
+    if (!gesture) return reset()
     const point = mirror.screenAt(event)
     if (!point || !inside(point)) return cancel()
     const place = mirror.toDevice(point)
@@ -222,7 +223,9 @@ export function followPointer(mirror) {
     mirror.trail.end(travelled < TAP)
     reset()
   })
-  mirror.node.addEventListener('pointercancel', cancel)
+  const interrupted = event => { if (event.pointerId === held?.pointerId) cancel() }
+  mirror.node.addEventListener('pointercancel', interrupted)
+  mirror.node.addEventListener('lostpointercapture', interrupted)
   return cancel
 }
 

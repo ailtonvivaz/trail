@@ -6,6 +6,9 @@ const RETRY_DELAYS = [0, 100, 300, 800], RETRY_LIMIT = 3000
 const RETRIED = new Set(['daemon_unavailable', 'host_transport_unavailable', 'timeout'])
 /** Controls sent and not answered yet. More would only queue behind them, late. */
 const IN_FLIGHT = 2
+// A slow first response can leave a whole drag waiting. Keep its first steps and its latest
+// position, at most three frames, so the device sees movement before the finger lifts.
+const BUFFERED_MOVES = 3, MOVE_INTERVAL = 1000 / 60
 
 export class ScreenStream {
   #socket = null
@@ -14,6 +17,7 @@ export class ScreenStream {
   #lostAt = 0
   #attempt = 0
   #timer = 0
+  #moveTimer = 0
   #closed = false
 
   /** `on`: chunk(chunk), state('connecting' | 'live' | 'lost', error), touch(event), rejected(error). */
@@ -46,19 +50,25 @@ export class ScreenStream {
 
   pointer(gesture, phase, point) {
     if (this.state !== 'live') return
-    const last = this.#queue.at(-1)
-    // Only the newest place of a finger that moves is worth sending.
-    if (phase === 'moved' && last?.gesture === gesture && last.phase === 'moved') last.message.contacts[0].point = point
-    else this.#queue.push({ gesture, phase, message: { type: 'stream.pointer', gestureId: gesture.id, contacts: [{ id: 0, phase, point }] } })
+    if (phase === 'moved' && this.#queue.length >= BUFFERED_MOVES
+        && this.#queue.slice(-BUFFERED_MOVES).every(entry => entry.gesture === gesture && entry.phase === 'moved')) {
+      this.#queue.at(-1).message.contacts[0].point = point
+    } else this.#queue.push({ gesture, phase, message: { type: 'stream.pointer', gestureId: gesture.id, contacts: [{ id: 0, phase, point }] } })
     this.#pump()
   }
 
   #pump() {
+    if (this.#moveTimer) return
     while (this.#queue.length && this.#waiting.size < IN_FLIGHT) {
       const entry = this.#queue.shift(), requestId = crypto.randomUUID()
       if (entry.gesture) entry.message.gestureSequence = entry.gesture.sequence = (entry.gesture.sequence ?? 0) + 1
       this.#waiting.set(requestId, entry)
       this.#write({ ...entry.message, requestId })
+      // Only pace a backlog. Live moves, taps and commands normally leave immediately.
+      if (entry.phase === 'moved' && this.#queue[0]?.gesture === entry.gesture) {
+        this.#moveTimer = setTimeout(() => { this.#moveTimer = 0; this.#pump() }, MOVE_INTERVAL)
+        return
+      }
     }
   }
 
@@ -67,6 +77,8 @@ export class ScreenStream {
   }
 
   #drop() {
+    clearTimeout(this.#moveTimer)
+    this.#moveTimer = 0
     const failure = new DaemonError({ code: 'daemon_unavailable', message: 'The screen stream ended.' })
     for (const entry of [...this.#waiting.values(), ...this.#queue]) entry.reject?.(failure)
     this.#waiting.clear()
