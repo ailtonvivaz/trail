@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import TrailClient
 import TrailMirror
@@ -186,6 +188,95 @@ struct AccessibilityControllerTests {
     }
 
     @MainActor
+    @Test("Showing another device with Elements open reads that device's tree and leaves the first one", .timeLimit(.minutes(1)))
+    func elementsFollowTheDeviceShown() async {
+        let firstService = AccessibilityServiceSpy()
+        let secondService = AccessibilityServiceSpy()
+        let first = AccessibilityController(deviceID: "ios:one", service: firstService)
+        let second = AccessibilityController(deviceID: "ios:two", service: secondService)
+
+        func hasTree(_ controller: AccessibilityController) async {
+            for await isRead in Observations({ controller.elements.observation != nil }) where isRead { return }
+        }
+        func isIdle(_ controller: AccessibilityController) async {
+            for await isIdle in Observations({ controller.elements.presentationState == .idle }) where isIdle { return }
+        }
+
+        // Beyond every display: the view only runs its tasks inside a window.
+        let left = NSScreen.screens.map(\.frame.minX).min() ?? 0
+        let window = NSPanel(
+            contentRect: CGRect(x: left - 4000, y: 0, width: 365, height: 600),
+            styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.hidesOnDeactivate = false
+        let host = NSHostingView(rootView: AccessibilityInspectorView(controller: first, lens: .elements))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        await hasTree(first)
+
+        host.rootView = AccessibilityInspectorView(controller: second, lens: .elements)
+        await hasTree(second)
+        await isIdle(first)
+        #expect(await eventually { await firstService.snapshot().liveSubscriptions == 0 })
+
+        host.rootView = AccessibilityInspectorView(controller: first, lens: .elements)
+        await hasTree(first)
+        await isIdle(second)
+        #expect(await eventually { await secondService.snapshot().liveSubscriptions == 0 })
+    }
+
+    @MainActor
+    @Test("A tree opened again while the last visit is still closing stays")
+    func startDuringStop() async {
+        let service = AccessibilityServiceSpy(holdsFirstCapability: true)
+        let controller = AccessibilityElementsController(deviceID: "ios:one", service: service)
+
+        controller.start()
+        #expect(await eventually { await service.isHoldingCapability })
+        var isStopping = false
+        let stopping = Task {
+            isStopping = true
+            await controller.stop()
+        }
+        #expect(await eventually { isStopping })
+
+        controller.start()
+        #expect(await eventually { controller.observation != nil })
+        await service.releaseCapability()
+        await stopping.value
+        #expect(controller.observation != nil)
+        #expect(controller.presentationState == .live)
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("A visit that ends after the next one began does not stop its tree")
+    func overlappingVisits() async {
+        let service = AccessibilityServiceSpy()
+        let controller = AccessibilityElementsController(deviceID: "ios:one", service: service)
+
+        let earlier = Task { await controller.follow() }
+        #expect(await eventually { controller.observation != nil })
+        var hasBegun = false
+        let later = Task {
+            hasBegun = true
+            await controller.follow()
+        }
+        #expect(await eventually { hasBegun })
+        earlier.cancel()
+        await earlier.value
+        #expect(controller.observation != nil)
+        #expect(await service.snapshot().liveSubscriptions == 1)
+
+        later.cancel()
+        await later.value
+        #expect(controller.presentationState == .idle)
+        #expect(await eventually { await service.snapshot().liveSubscriptions == 0 })
+    }
+
+    @MainActor
     @Test("Settings publish only confirmed mutations and restore the baseline")
     func confirmedSettingsAndRestore() async {
         let service = AccessibilityServiceSpy()
@@ -279,8 +370,22 @@ private actor AccessibilityServiceSpy: DesktopAccessibilityServicing {
     private var restartRecovers = true
     private var settings = makeAccessibilitySettings(value: "off")
 
+    private var holdsNextCapability: Bool
+    private var heldCapability: CheckedContinuation<Void, Never>?
+    var isHoldingCapability: Bool { heldCapability != nil }
+
+    /// The first read may wait for `releaseCapability()`, even when its caller is cancelled.
     func accessibilityCapability(deviceID: String) async throws -> DesktopAccessibilityCapability {
-        makeAccessibilityCapability()
+        if holdsNextCapability {
+            holdsNextCapability = false
+            await withCheckedContinuation { heldCapability = $0 }
+        }
+        return makeAccessibilityCapability()
+    }
+
+    func releaseCapability() {
+        heldCapability?.resume()
+        heldCapability = nil
     }
 
     /// Plays the daemon's `accessibilityTree` topic: one tree, then the subscription stays open
@@ -328,8 +433,12 @@ private actor AccessibilityServiceSpy: DesktopAccessibilityServicing {
     >.Continuation?
     private let firstReading: Result<DesktopAccessibilitySettings, any Error>?
 
-    init(firstReading: Result<DesktopAccessibilitySettings, any Error>? = nil) {
+    init(
+        firstReading: Result<DesktopAccessibilitySettings, any Error>? = nil,
+        holdsFirstCapability: Bool = false
+    ) {
         self.firstReading = firstReading
+        holdsNextCapability = holdsFirstCapability
     }
 
     /// Plays the daemon's `accessibilitySettings` topic: a snapshot on subscribe, then whatever
