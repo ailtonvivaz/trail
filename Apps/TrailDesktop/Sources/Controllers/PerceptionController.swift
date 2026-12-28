@@ -155,8 +155,23 @@ final class PerceptionController {
         startScheduler()
     }
 
+    /// An instance has one immutable application. Unmounting its inspector must release
+    /// the input route synchronously, even if a subscription is still unwinding.
+    func inspectInstance(_ id: String?) {
+        _ = withdrawScheduler()
+        resetTarget()
+        guard let id else { return }
+        applicationID = id
+        startScheduler()
+    }
+
     func stop() async {
-        await cancelScheduler()
+        let task = withdrawScheduler()
+        resetTarget()
+        await task?.value
+    }
+
+    private func resetTarget() {
         applicationID = nil
         snapshot = nil
         select(elementID: nil)
@@ -183,13 +198,17 @@ final class PerceptionController {
     }
 
     private func cancelScheduler() async {
+        await withdrawScheduler()?.value
+    }
+
+    private func withdrawScheduler() -> Task<Void, Never>? {
         lifecycleRevision &+= 1
         failurePauseTask?.cancel()
         failurePauseTask = nil
         let task = schedulerTask
         schedulerTask = nil
         task?.cancel()
-        await task?.value
+        return task
     }
 
     /// One subscription to the daemon's `perception` topic: the daemon reads the tree once per

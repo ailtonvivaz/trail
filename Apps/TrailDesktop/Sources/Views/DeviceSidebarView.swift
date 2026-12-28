@@ -32,11 +32,11 @@ struct DeviceSidebarView: View {
             if filter.query.isEmpty {
                 Label("captures.title", symbol: "trail.captures")
                     .tag(SidebarDestination.gallery)
-            }
-            ForEach(state.openingAppBuilds) { request in
-                ProgressView { Text(verbatim: request.file.lastPathComponent).lineLimit(1) }
-                    .controlSize(.small)
-                    .selectionDisabled()
+                if state.supportsInstances {
+                    Label("instance.title", symbol: "trail.device-grid")
+                        .badge(state.instanceBoard.cards.count)
+                        .tag(SidebarDestination.instances)
+                }
             }
             // A row of the list, not an overlay of it: the Gallery row above stays visible and
             // clickable while the catalog loads, fails or is empty.
@@ -100,7 +100,6 @@ struct DeviceSidebarView: View {
         .sheet(item: $state.newDevice) { request in
             NewDeviceSheet(controller: state.platformSetup, platform: request.platform)
         }
-        .errorAlert(error: state.instanceOpenError) { state.instanceOpenError = nil }
         .forgetDeviceConfirmation(state: state, origin: .sidebar)
         .stopUsingConfirmation(state: state, origin: .sidebar)
     }
@@ -193,6 +192,10 @@ struct DeviceSidebarView: View {
         if showsFilter {
             ToolbarItem {
                 Menu {
+                    if state.supportsInstances {
+                        Button("instance.new.action") { state.instanceBoard.presentingCreator = true }
+                        Divider()
+                    }
                     Button("sidebar.add_device.ios") { state.newDevice = NewDeviceRequest(platform: .ios) }
                         .disabled(state.platformSetup.entry(for: .ios)?.catalog == nil)
                     Button("sidebar.add_device.android") { state.newDevice = NewDeviceRequest(platform: .android) }
@@ -265,7 +268,7 @@ struct DeviceSidebarView: View {
     private var showsPlaceholder: Bool {
         switch state.catalogState {
         case .idle, .loading, .failed: true
-        case .loaded: (state.devices.isEmpty || filteredDevices.isEmpty) && notConfigured.isEmpty
+        case .loaded: (state.catalogDevices.isEmpty || filteredDevices.isEmpty) && notConfigured.isEmpty
         }
     }
 
@@ -282,7 +285,7 @@ struct DeviceSidebarView: View {
                 Text(error.localizationKey)
             }
         case .loaded:
-            if state.devices.isEmpty, notConfigured.isEmpty {
+            if state.catalogDevices.isEmpty, notConfigured.isEmpty {
                 ContentUnavailableView("device.empty", symbol: "trail.no-device")
             } else if filteredDevices.isEmpty, notConfigured.isEmpty {
                 ContentUnavailableView.search(text: filter.query)
@@ -291,7 +294,7 @@ struct DeviceSidebarView: View {
     }
 
     private var filteredDevices: [DesktopDevice] {
-        DeviceListOrdering.sorted(filter.filter.apply(to: state.devices))
+        DeviceListOrdering.sorted(filter.filter.apply(to: state.catalogDevices))
     }
 
     private var availableDevices: [DesktopDevice] {

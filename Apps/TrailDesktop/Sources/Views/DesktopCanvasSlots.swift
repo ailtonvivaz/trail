@@ -17,6 +17,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
     var isInstallDropTargeted = false
     /// Whether a video recording is active on this device (Capture never drops while recording).
     var isRecording = false
+    var allowsScreenInput = true
     /// How the device's own window is dressed; nil in the main window.
     var detachedChrome: DetachedChromeModel?
 
@@ -102,13 +103,18 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
         DesktopScreenOverlay(workspace: workspace, screen: screen)
     }
 
+    @ViewBuilder
     func screenInput(_ screen: CanvasScreenContext) -> some View {
+        if allowsScreenInput { inputSurface(screen) }
+    }
+
+    private func inputSurface(_ screen: CanvasScreenContext) -> some View {
         Color.clear
             .mirrorInputSurface(
                 workspace: workspace,
                 touch: screen.touch,
                 touchPointerShape: screen.transform.map(TouchPointerPicture.flatShape(in:)),
-                viewPoint: screen.transform.map { transform in
+                viewPoint: workspace.device.isInstance ? nil : screen.transform.map { transform in
                     { (point: CGPoint) -> CGPoint? in transform.viewPoint(fromNormalizedDevicePoint: point) }
                 },
                 screenAspect: screen.transform.map { transform in

@@ -51,7 +51,7 @@ struct MainWindowView: View {
                     min: Self.sidebarMinimumWidth, ideal: Self.sidebarMinimumWidth + 20, max: Self.sidebarMaximumWidth
                 )
         } detail: {
-            RootView(state: state, gallery: gallery, skippedPlatforms: onboarding.skipped)
+            RootView(state: state, gallery: gallery, navigation: navigation, skippedPlatforms: onboarding.skipped)
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { detailProbe.size = $0 }
                 // A column minimum, not a frame: the split keeps every column at or above its minimum
                 // and grows the window, where a frame wider than its column overflows the window.
@@ -68,6 +68,7 @@ struct MainWindowView: View {
         // The window's, not the sidebar's: Delete also comes from the Device menu, with the sidebar
         // collapsed.
         .deleteDeviceConfirmation(state: state)
+        .instanceDialogs(state: state)
         // Only the columns' declared minimums: the split builds the window's minimum from them. No width of our own
         // (the columns' live widths fed back into it laid the split out again on every pass, and dragging the
         // inspector wider hung the window at 100% CPU).
@@ -76,7 +77,7 @@ struct MainWindowView: View {
         // The device's ideal detail width, applied once per change of its drawn shape (device, turn, a
         // foldable's panel); then the person resizes freely. The minimum is the same for every device.
         .onChange(of: state.workspace?.drawnShape) { _, shape in
-            guard let shape else { return }
+            guard let shape, !state.showsInstances else { return }
             MainWindowDeviceFit.fit(to: shape, detailSize: detailProbe.size, showsGallery: state.showsGallery)
         }
     }

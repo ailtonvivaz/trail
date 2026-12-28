@@ -9,6 +9,7 @@ import TrailMirror
 struct RootView: View {
     @Bindable var state: DesktopAppState
     let gallery: GalleryModel
+    let navigation: InspectorNavigation
     /// Platforms left for later: their setup is not in the sidebar footer, so it cannot stand in for the gate.
     var skippedPlatforms: Set<DevicePlatform> = []
 
@@ -16,7 +17,7 @@ struct RootView: View {
         detail
             // Floats over the canvas: a degraded runtime must never move or resize the mirror.
             .overlay(alignment: .top) {
-                if state.operability.showsDegradationBanner {
+                if !state.showsInstances, state.operability.showsDegradationBanner {
                     RuntimeOperabilityBannerView(
                         controller: state.operability,
                         perform: state.performOperabilityAction
@@ -51,6 +52,8 @@ struct RootView: View {
     private var detail: some View {
         if state.showsGallery {
             GalleryContent(model: gallery, inspectorShown: $state.isCapturesInspectorShown)
+        } else if state.showsInstances {
+            InstanceWorkspace(state: state, board: state.instanceBoard, navigation: navigation)
         } else {
             deviceDetail
                 .navigationTitle(deviceTitle)
@@ -111,7 +114,7 @@ struct RootView: View {
         } else if let workspace = state.workspace {
             WorkspaceDetailView(workspace: workspace, state: state)
                 .id(workspace.device.id)
-        } else if state.devices.isEmpty {
+        } else if state.catalogDevices.isEmpty {
             firstRunEmptyState
         } else {
             ContentUnavailableView(

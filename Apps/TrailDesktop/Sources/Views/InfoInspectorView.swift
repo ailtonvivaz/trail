@@ -9,6 +9,8 @@ struct InfoInspectorView: View {
     /// Only orders the system services by what the selected app most likely uses.
     let selectedApplicationID: String?
     let selectedApplicationName: String?
+    var instanceName: String?
+    var instanceIcon: DesktopApplicationIcon?
     let services: SimulatorServicesController
     let regional: RegionalSettingsController
     /// Hides what the device reports it has no channel for.
@@ -75,7 +77,17 @@ struct InfoInspectorView: View {
 
     private var form: some View {
         Form {
-            Section("info.device") {
+            Section(device.isInstance ? LocalizedStringResource("instance.inspector.title") : "info.device") {
+                if let instanceName {
+                    HStack(spacing: 9) {
+                        ApplicationIcon(icon: instanceIcon, size: 30)
+                        VStack(alignment: .leading) {
+                            Text(verbatim: instanceName).font(.headline).lineLimit(1).truncationMode(.middle)
+                            Text(device.platform == .android ? LocalizedStringResource("device.filter.android") : "device.filter.ios")
+                                .foregroundStyle(.secondary).font(.callout)
+                        }
+                    }
+                }
                 identifierRow
                 LabeledContent("info.state") {
                     // The whole state reads, right-aligned; Stop is an icon beside it

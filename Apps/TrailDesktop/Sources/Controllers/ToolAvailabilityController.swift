@@ -71,6 +71,7 @@ final class ToolAvailabilityController {
     /// accessibility tree until it is supported) has no channel either, so its tool is hidden too.
     private let isPhysical: Bool
     private let isInstance: Bool
+    var instanceOperations: Set<String>
     private let service: any DesktopRuntimeOperabilityServicing
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
 
@@ -79,11 +80,13 @@ final class ToolAvailabilityController {
         isPhysical: Bool = false,
         kind: DeviceToolKind? = nil,
         isInstance: Bool = false,
+        instanceOperations: Set<String> = [],
         service: any DesktopRuntimeOperabilityServicing
     ) {
         self.deviceID = deviceID
         self.isPhysical = isPhysical
         self.isInstance = isInstance
+        self.instanceOperations = instanceOperations
         self.service = service
         kindUnsupported = kind?.unsupportedCapabilities ?? []
         let cached = Self.lastReports[deviceID]
@@ -110,7 +113,13 @@ final class ToolAvailabilityController {
 
     /// Whether a tool is hidden: it needs capabilities and every one of them is unsupported.
     func hides(_ tool: InspectorTool) -> Bool {
-        if isInstance { return tool != .info }
+        if isInstance {
+            switch tool {
+            case .info: return false
+            case .accessibilityElements: return !instanceOperations.contains("snapshot")
+            default: return true
+            }
+        }
         let needed = tool.capabilityIDs
         guard !needed.isEmpty else { return false }
         if needed.allSatisfy(unsupportedCapabilities.contains) { return true }

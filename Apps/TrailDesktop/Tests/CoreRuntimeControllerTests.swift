@@ -3742,6 +3742,10 @@ struct DesktopAppInstanceFeedTests {
         try #require(state.openAppBuild([build]))
         try #require(await eventually { await feed.opening == [build] })
         #expect(state.openingAppBuilds.map(\.file) == [build])
+        let card = try #require(state.instanceBoard.cards.first)
+        #expect(state.destination == .instances)
+        #expect(card.isOpening)
+        #expect(!state.instanceBoard.acceptsInput(on: card))
         if pushFirst {
             await feed.publish()
             try #require(await eventually { state.devices.map(\.id) == [id] })
@@ -3755,6 +3759,11 @@ struct DesktopAppInstanceFeedTests {
         }
         try #require(await eventually { state.workspace?.device.id == id })
         let workspace = try #require(state.workspace)
+        #expect(state.instanceBoard.cards.count == 1)
+        #expect(state.instanceBoard.single === card)
+        #expect(state.catalogDevices.isEmpty)
+        #expect(state.inspectorWorkspace === workspace)
+        #expect(state.showInstance(id) === workspace)
         #expect(!workspace.controls.showsSystemControls)
         #expect(!workspace.controls.canRotate)
         #expect(workspace.device.supportsVideoCapture)
@@ -3787,6 +3796,37 @@ struct DesktopAppInstanceFeedTests {
         #expect(state.workspace == nil)
         state.selectDevice("ios:second")
         #expect(state.selectedDeviceID == "ios:second")
+    }
+
+    @Test("Cancelling an opening waits for its receipt and never discards an identical sibling", arguments: [true, false])
+    func cancelOpening(pushFirst: Bool) async throws {
+        let feed = Feed()
+        let state = DesktopAppState(service: CoreRuntimeServiceSpy(), instanceService: feed)
+        state.startObservingAppInstances()
+        defer { state.stop() }
+        try #require(await eventually { state.catalogState == .loaded })
+        let first = feed.target
+        let second = AppInstance(
+            deviceID: "android-instance:" + String(repeating: "b", count: 32),
+            applicationID: first.applicationID, platform: first.platform, engine: first.engine,
+            version: first.version, state: .ready, operations: first.operations
+        )
+        let apk = URL(fileURLWithPath: "/tmp/Example.apk")
+        try #require(state.openAppBuild([apk]))
+        try #require(await eventually { await feed.opening.count == 1 })
+        let pending = try #require(state.instanceBoard.cards.first)
+        await feed.publish(pushFirst ? [second, first] : [second])
+        try #require(await eventually { state.devices.contains { $0.id == second.id } })
+        state.cancelOpening(pending)
+        state.cancelOpening(pending)
+        #expect(pending.cancelling)
+        #expect(await feed.confirmed.isEmpty)
+        await feed.respond(first)
+        try #require(await eventually { state.openingAppBuilds.isEmpty && state.instanceBoard.cards.count == 1 })
+        #expect(await feed.confirmed == [first.id])
+        #expect(state.instanceBoard.cards.first?.deviceID == second.id)
+        #expect(state.selectedDeviceID == nil)
+        #expect(state.inspectorWorkspace == nil)
     }
 
     @Test("Duplicate builds can open together and a slower response cannot take the selection")
@@ -3825,7 +3865,17 @@ struct DesktopAppInstanceFeedTests {
         #expect(state.devices[0].runtimeDisplayName != state.devices[1].runtimeDisplayName)
         #expect(state.instanceOpenError == nil)
         #expect(state.selectedDeviceID == third.id)
-        state.selectDevice(first.id)
+        #expect(state.instanceBoard.cards.count == 3)
+        #expect(state.catalogDevices.isEmpty)
+        let selected = try #require(state.instanceBoard.single)
+        let firstCard = try #require(state.instanceBoard.card(deviceID: first.id))
+        state.selectInstance(firstCard, flags: .command)
+        #expect(state.inspectorWorkspace == nil)
+        #expect(!state.instanceBoard.acceptsInput(on: selected))
+        state.selectDestination(.gallery)
+        state.openDeviceLink(try DesktopDeviceLink(deviceID: first.id).url)
+        #expect(state.destination == .instances)
+        #expect(state.instanceBoard.single === firstCard)
         state.requestDeleteDevice(second.id)
         state.confirmDeleteDevice(try #require(state.deleteRequest))
         try #require(await eventually { state.devices.map(\.id) == [first.id, third.id] })

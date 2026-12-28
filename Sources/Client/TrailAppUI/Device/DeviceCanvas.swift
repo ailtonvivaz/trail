@@ -191,6 +191,12 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
         self.showsPresencePill = showsPresencePill
     }
 
+    /// The same screen, touches and presence ring without device chrome. A grid owns the
+    /// surrounding controls and follows presence for the lifetime of each workspace.
+    public var screenOnly: some View {
+        CanvasScreen(model: model, slots: slots)
+    }
+
     private var isLive: Bool { model.showsLiveScreen }
 
     /// The layout with room beside the shell for its buttons' icons; the 3D model (a foldable)

@@ -7,15 +7,20 @@ struct WorkspaceInspectorView: View {
     let state: DesktopAppState
     let navigation: InspectorNavigation
 
-    private var workspace: DeviceWorkspaceController? { state.workspace }
+    private var workspace: DeviceWorkspaceController? { state.inspectorWorkspace }
     private var selection: InspectorTool { navigation.tool }
 
     var body: some View {
         // A device in its own window is not inspected (this round): its tools stay off.
         let ready = workspace.flatMap { $0.isReady && !state.isDetached($0.device.id) ? $0 : nil }
         Group {
-            if let ready, ready.device.isInstance {
-                infoContent(for: ready, showsVolatile: false)
+            if let ready, let instance = ready.device.appInstance {
+                if selection == .accessibilityElements, mountsSelection(for: ready), state.isInspectorShown {
+                    InstanceElementsView(controller: ready.perception, applicationID: instance.applicationID)
+                        .id(ObjectIdentifier(ready))
+                } else {
+                    infoContent(for: ready, showsVolatile: false)
+                }
             } else if let ready, mountsSelection(for: ready) {
                 readyContent(for: ready)
             } else if ready != nil {
@@ -121,7 +126,11 @@ struct WorkspaceInspectorView: View {
 
     @ViewBuilder
     private var unavailableContent: some View {
-        if let workspace, state.isDetached(workspace.device.id) {
+        if state.showsInstances, workspace == nil {
+            ContentUnavailableView {
+                Label("instance.inspector.select", image: "trail.device-grid")
+            }
+        } else if let workspace, state.isDetached(workspace.device.id) {
             let deviceID = workspace.device.id
             ContentUnavailableView {
                 Label("inspector.detached", symbol: "trail.detached-window")
@@ -172,6 +181,8 @@ struct WorkspaceInspectorView: View {
             device: device,
             selectedApplicationID: workspace.applications.selectedApplicationID,
             selectedApplicationName: workspace.applications.selectedApplication?.name,
+            instanceName: state.instanceBoard.card(deviceID: device.id).map(state.builds.title),
+            instanceIcon: state.instanceBoard.card(deviceID: device.id).flatMap(state.builds.icon),
             services: workspace.services,
             regional: workspace.regional,
             toolAvailability: workspace.toolAvailability,

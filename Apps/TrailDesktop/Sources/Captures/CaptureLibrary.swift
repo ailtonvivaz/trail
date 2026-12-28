@@ -103,6 +103,8 @@ final class CaptureLibrary {
     @ObservationIgnored private let service: (any DesktopCaptureServicing)?
     @ObservationIgnored private var all: [Capture] = []
     @ObservationIgnored private var applicationNames: [String: String]
+    private var applicationIcons: [String: DesktopApplicationIcon] = [:]
+    @ObservationIgnored private var recentIcons: [String] = []
     @ObservationIgnored private let pictures = NSCache<NSString, NSImage>()
     /// The clipboard as an image capture left it, so its framed picture replaces only that copy.
     @ObservationIgnored private var copied: (id: String, changeCount: Int)?
@@ -260,6 +262,19 @@ final class CaptureLibrary {
         return result.imported
     }
 
+    func knownApplicationName(_ applicationID: String) -> String? { applicationNames[applicationID] }
+    func icon(for applicationID: String) -> DesktopApplicationIcon? { applicationIcons[applicationID] }
+
+    /// Keep the most recent artwork available even after the app has been discarded.
+    func rememberIcon(_ icon: DesktopApplicationIcon, for applicationID: String) {
+        recentIcons.removeAll { $0 == applicationID }
+        recentIcons.append(applicationID)
+        applicationIcons[applicationID] = icon
+        while recentIcons.count > 64 || applicationIcons.values.reduce(0, { $0 + $1.data.count }) > 16 * 1_024 * 1_024 {
+            applicationIcons.removeValue(forKey: recentIcons.removeFirst())
+        }
+    }
+
     /// Names shown for the apps captured, kept across launches.
     func rememberApplications(_ applications: [DesktopApplication]) {
         var changed = false
@@ -287,7 +302,10 @@ final class CaptureLibrary {
 
     private func present(_ capture: Capture) -> DesktopCapture {
         let device = capture.deviceID.flatMap(deviceName) ?? capture.deviceName ?? capture.deviceID ?? "—"
-        let application = capture.applicationName ?? capture.applicationID.map { applicationNames[$0] ?? $0 }
+        let application = capture.applicationID.map { id in
+            if let name = capture.applicationName, name != id { return name }
+            return applicationNames[id] ?? id
+        } ?? capture.applicationName
         return DesktopCapture(
             capture: capture,
             title: application ?? device,

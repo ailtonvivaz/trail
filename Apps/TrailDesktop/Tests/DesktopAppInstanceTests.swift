@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import TrailClient
+import TrailMirror
 @testable import TrailDesktop
 
 @Suite("App instances in the Desktop")
@@ -12,6 +13,130 @@ struct DesktopAppInstanceTests {
             applicationID: "com.example.app", platform: platform, engine: platform == .ios ? "appsim" : "apksim",
             version: "1", state: state, operations: state == .ready ? ["snapshot", "tap"] : []
         ))
+    }
+
+    private func app(_ key: String, _ platform: DevicePlatform, _ bundle: String = "com.example.app") -> AppInstance {
+        AppInstance(
+            deviceID: platform.rawValue + "-instance:" + String(repeating: key, count: 32),
+            applicationID: bundle, platform: platform, engine: platform == .ios ? "appsim" : "apksim",
+            version: "1", state: .ready, operations: ["tap", "snapshot"]
+        )
+    }
+
+    @Test("Numbering belongs to the app and does not move across filters or sibling removals")
+    func ordinals() throws {
+        let board = InstanceBoard()
+        let first = app("a", .ios)
+        let second = app("b", .android)
+        let other = app("c", .ios, "com.example.other")
+        board.reconcile([first, second, other])
+        #expect(board.cards.compactMap(\.ordinal) == [1, 2, 1])
+        let item = try #require(board.card(deviceID: second.id))
+        item.turned = true
+        board.expand(item)
+        board.platform = .iOS
+        board.constrainSelection()
+        #expect(board.focused == nil)
+        #expect(board.selection.isEmpty)
+        #expect(board.shown.compactMap(\.deviceID) == [first.id, other.id])
+        board.applications = [other.applicationID]
+        #expect(board.shown.compactMap(\.deviceID) == [other.id])
+        board.reconcile([other, second, app("d", .ios)])
+        board.reveal(second.id)
+        #expect(!board.hasFilters)
+        #expect(board.single === item)
+        #expect(item.turned)
+        #expect(item.ordinal == 2)
+        #expect(board.cards.last?.ordinal == 3)
+    }
+
+    @Test("The order of a drop survives reversed launch receipts and observations")
+    func batchNumbering() throws {
+        let board = InstanceBoard()
+        let running = app("a", .ios)
+        let first = app("b", .ios)
+        let second = app("c", .ios)
+        let file = URL(filePath: "/tmp/Example.app")
+        let builds = [DesktopAppState.OpeningAppBuild(file: file), DesktopAppState.OpeningAppBuild(file: file)]
+        board.reconcile([running])
+        board.begin(builds)
+        board.reconcile([running, second])
+        board.received(second, for: builds[1].id)
+        board.received(first, for: builds[0].id)
+        board.reconcile([second, first, running])
+        #expect(board.cards.compactMap(\.deviceID) == [running.id, first.id, second.id])
+        #expect(board.cards.compactMap(\.ordinal) == [1, 2, 3])
+        #expect(board.cards.suffix(2).map(\.id) == builds.map(\.id))
+        board.reconcile([running, second])
+        #expect(board.cards.compactMap(\.ordinal) == [1, 3])
+    }
+
+    @Test("Selection consumes the first click and only one visible, ready card can receive input")
+    func inputSelection() throws {
+        let board = InstanceBoard()
+        board.reconcile([app("a", .ios), app("b", .android), app("c", .ios)])
+        let first = try #require(board.cards.first)
+        let last = try #require(board.cards.last)
+        #expect(!board.acceptsInput(on: first))
+        board.select(first)
+        #expect(board.acceptsInput(on: first))
+        #expect(!board.acceptsInput(on: last))
+        board.select(last, extending: true)
+        #expect(board.selected.count == 3)
+        #expect(!board.acceptsInput(on: first))
+        #expect(!board.acceptsInput(on: last))
+        board.select(first, toggling: true)
+        #expect(board.selected.count == 2)
+        board.expand(last)
+        #expect(board.expanded === last)
+        #expect(board.acceptsInput(on: last))
+        board.showGrid()
+        #expect(board.single === last)
+        board.reconcile([app("a", .ios)])
+        #expect(board.single == nil)
+        #expect(!board.acceptsInput(on: last))
+        #expect(!board.acceptsInput(on: first))
+    }
+
+    @Test("A rotated card fits its bounds without stretching the viewport")
+    func cardLayout() {
+        let bounds = CGSize(width: 240, height: 320)
+        let upright = InstanceScreenLayout(geometry: nil, turned: false)
+        let turned = InstanceScreenLayout(geometry: nil, turned: true)
+        let portrait = upright.size(in: bounds)
+        let landscape = turned.size(in: bounds)
+        #expect(portrait.height == bounds.height)
+        #expect(abs(landscape.width - bounds.width) < 0.001)
+        #expect(abs(portrait.width / portrait.height - landscape.height / landscape.width) < 0.001)
+    }
+
+    @Test("Capture filters separate identical labels by ID and count the other facet")
+    func captureFilterChoices() {
+        func sample(_ id: String, _ device: String, _ app: String?) -> DesktopCapture {
+            let record = Capture(
+                captureID: id, kind: .image, name: "Sample", deviceID: device,
+                applicationID: app, phase: .ready, createdAt: Date(), path: "/tmp/example.trailcapture",
+                foldable: false, preview: nil, image: nil, video: nil
+            )
+            return DesktopCapture(
+                capture: record, title: "Sample", deviceName: "Phone", applicationName: app == nil ? nil : "Example"
+            )
+        }
+        let a = "com.example.one", b = "com.example.two"
+        let entries = [sample("1", "one", a), sample("2", "one", b), sample("3", "two", b), sample("4", "two", nil)]
+        let gallery = GalleryModel(library: CaptureLibrary(service: nil))
+        gallery.applications = [a]
+        gallery.devices = ["two"]
+        #expect(gallery.filtered(entries).isEmpty)
+        let options = gallery.options(for: entries)
+        #expect(options.apps.compactMap(\.subtitle) == [a, b])
+        #expect(options.apps.map(\.count) == [0, 1])
+        #expect(options.devices.map(\.count) == [1, 0])
+        gallery.applications.insert(b)
+        #expect(gallery.filtered(entries).map(\.id) == ["3"])
+        gallery.clearFilters()
+        #expect(!gallery.hasFilters)
+        #expect(gallery.filtered(entries).count == 4)
     }
 
     @Test("Temporary targets have an explicit link and never replace automatic device selection")

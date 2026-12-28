@@ -28,6 +28,13 @@ struct TrailDesktopCommands: Commands {
         }
 
         CommandGroup(after: .newItem) {
+            if state.supportsInstances {
+                Button("instance.new.action") {
+                    MainWindowBridge.shared.show()
+                    state.instanceBoard.presentingCreator = true
+                }
+                .keyboardShortcut("n", modifiers: .command)
+            }
             Button("command.open_scenario") { Self.openScenario(in: state) }
                 .keyboardShortcut("o", modifiers: .command)
         }
@@ -80,13 +87,13 @@ struct TrailDesktopCommands: Commands {
                 state.selectPreviousDevice()
             }
             .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-            .disabled(state.devices.isEmpty)
+            .disabled(state.catalogDevices.isEmpty)
 
             Button("command.next_device") {
                 state.selectNextDevice()
             }
             .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-            .disabled(state.devices.isEmpty)
+            .disabled(state.catalogDevices.isEmpty)
 
             Divider()
 
@@ -119,7 +126,7 @@ struct TrailDesktopCommands: Commands {
 
             Divider()
 
-            if state.commandWorkspace?.device.isInstance != true {
+            if !state.showsInstances || state.focusedDetachedDeviceID != nil {
                 Button("command.home") {
                     state.commandWorkspace?.home()
                 }
@@ -142,17 +149,17 @@ struct TrailDesktopCommands: Commands {
             // One button whose title and shortcut follow the target: an `if`/`else` of two buttons
             // left the detach item enabled with no target (its `disabled` never refreshed).
             let target = state.commandWorkspace?.device.id
-            let isDetached = target.map(state.isDetached) ?? false
-            Button(isDetached ? "window.attach" : "window.detach") {
-                guard let target else { return }
-                if isDetached { state.attachDevice(target) } else { state.detachDevice(target) }
-            }
-            .keyboardShortcut(isDetached ? nil : KeyboardShortcut("d", modifiers: [.command, .shift]))
-            .disabled(target == nil)
+            if !state.showsInstances || state.focusedDetachedDeviceID != nil {
+                let isDetached = target.map(state.isDetached) ?? false
+                Button(isDetached ? "window.attach" : "window.detach") {
+                    guard let target else { return }
+                    if isDetached { state.attachDevice(target) } else { state.detachDevice(target) }
+                }
+                .keyboardShortcut(isDetached ? nil : KeyboardShortcut("d", modifiers: [.command, .shift]))
+                .disabled(target == nil)
 
-            Divider()
+                Divider()
 
-            if state.commandWorkspace?.device.isInstance != true {
                 Button("workspace.show_device") {
                     state.commandWorkspace?.showDevice()
                 }
@@ -175,7 +182,10 @@ struct TrailDesktopCommands: Commands {
 
             // The sidebar menu's Delete, for the keyboard and AX (A6); the confirmation is the window's.
             let deletable = target.flatMap { id in
-                state.devices.first { $0.id == id && $0.canDelete && !state.deletingDeviceIDs.contains(id) }
+                state.devices.first {
+                    $0.id == id && $0.canDelete && !state.deletingDeviceIDs.contains(id)
+                        && (!$0.isInstance || state.canDiscardInstance(id))
+                }
             }
             Button(deletable?.isInstance == true ? LocalizedStringResource("instance.discard.action") : "device.delete.action") {
                 guard let deletable else { return }

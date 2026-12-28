@@ -44,7 +44,7 @@ final class TrailMenuBar {
             quitting: state.isQuittingTrail,
             shuttingDownDevices: state.isShuttingDownDevicesToQuit,
             shuttingDownDeviceNames: state.devicesShuttingDownToQuit,
-            devices: state.devices,
+            devices: state.catalogDevices,
             detachedDeviceIDs: Set(state.detachedDeviceIDs),
             onboardingCompleted: onboarding.isCompleted
         )

@@ -301,6 +301,7 @@ final class DeviceWorkspaceController {
             isPhysical: device.isPhysical,
             kind: DeviceToolKind(platform: device.platform, isPhysical: device.isPhysical),
             isInstance: device.isInstance,
+            instanceOperations: Set(device.appInstance?.operations ?? []),
             service: service
         )
         self.permissions = PermissionsController(deviceID: device.id, service: service)
@@ -379,6 +380,9 @@ final class DeviceWorkspaceController {
     }
 
     func updateDevice(_ device: DesktopDevice) {
+        if let instance = device.appInstance, instance.id == self.device.id {
+            toolAvailability.instanceOperations = Set(instance.operations)
+        }
         let previousDevice = self.device
         let previousState = self.device.state
         if let cableEvent = DeviceCableEvent.between(previous: self.device, current: device) {

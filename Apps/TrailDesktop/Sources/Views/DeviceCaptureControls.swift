@@ -8,6 +8,8 @@ import TrailMirror
 struct DeviceCaptureControls: View {
     @Bindable var workspace: DeviceWorkspaceController
     let glass: Namespace.ID
+    var instance: InstanceCard?
+    var openCopy: (() -> Void)?
     @Environment(CaptureLibrary.self) private var captures
     @State private var recordModel = ClipRecordToolbarModel()
 
@@ -20,6 +22,7 @@ struct DeviceCaptureControls: View {
     /// Gallery item (and Window › Captures).
     private var capturePill: some View {
         ControlPill(glass: ("capture", glass)) {
+            if let instance { InstanceRotateButton(item: instance) }
             if workspace.device.supportsScreenshot {
                 Button("input.screenshot", symbol: "trail.screenshot") {
                     // Option asks where to save, as the menu's Save Screenshot As does.
@@ -31,6 +34,10 @@ struct DeviceCaptureControls: View {
 
             if workspace.device.supportsVideoCapture || captures.isRecording(deviceID: workspace.device.id) {
                 ClipRecordToolbarControl(model: recordModel, measuring: true)
+            }
+            if let openCopy {
+                Button("instance.copy", systemImage: "plus.square.on.square", action: openCopy)
+                    .help(Text("instance.copy"))
             }
         }
         .onAppear { syncRecording() }

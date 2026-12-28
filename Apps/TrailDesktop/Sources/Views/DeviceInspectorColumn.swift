@@ -9,11 +9,18 @@ struct DeviceInspectorColumn: View {
     @Bindable var state: DesktopAppState
     let navigation: InspectorNavigation
 
-    private var workspace: DeviceWorkspaceController? { state.workspace }
+    private var workspace: DeviceWorkspaceController? { state.inspectorWorkspace }
+
+    private var groups: [InspectorGroup] {
+        guard state.showsInstances else { return InspectorGroup.allCases }
+        guard let workspace else { return [.device] }
+        return InspectorGroup.allCases.filter { !$0.tools(availability: workspace.toolAvailability).isEmpty }
+    }
 
     /// The tools this device offers in the current group.
     private var tools: [InspectorTool] {
-        navigation.group.tools(
+        if state.showsInstances, workspace == nil { return [] }
+        return navigation.group.tools(
             availability: workspace?.toolAvailability,
             javaScriptNetwork: workspace?.reactNative.offersJavaScriptNetwork == true
         )
@@ -25,21 +32,23 @@ struct DeviceInspectorColumn: View {
     var body: some View {
         NavigationStack {
             WorkspaceInspectorView(state: state, navigation: navigation)
-                .environment(\.inspectorToolStripHeight, toolStripHeight)
+                .environment(\.inspectorToolStripHeight, tools.count > 1 ? toolStripHeight : 0)
                 .scrollEdgeEffectStyle(.soft, for: .top)
                 .safeAreaBar(edge: .top) {
-                    InspectorToolStrip(
-                        tools: tools,
-                        platform: workspace?.device.platform,
-                        selection: navigation.tool,
-                        onSelect: navigation.select
-                    )
-                    // SwiftUI hands its own control size to a hosted NSControl, which would undo the
-                    // strip's large size (and its capsule).
-                    .controlSize(.large)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolStripHeight = $0 }
+                    if tools.count > 1 || !state.showsInstances {
+                        InspectorToolStrip(
+                            tools: tools,
+                            platform: workspace?.device.platform,
+                            selection: navigation.tool,
+                            onSelect: navigation.select
+                        )
+                        // SwiftUI hands its own control size to a hosted NSControl, which would undo the
+                        // strip's large size (and its capsule).
+                        .controlSize(.large)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolStripHeight = $0 }
+                    }
                 }
                 .toolbar {
                     // The groups as the old toolbar group: the shown one selected, none with the inspector
@@ -47,7 +56,7 @@ struct DeviceInspectorColumn: View {
                     // click on its selected segment); any group opens it. They stay while it is closed.
                     ToolbarItem(placement: .principal) {
                         Picker(selection: groupSelection) {
-                            ForEach(InspectorGroup.allCases) { group in
+                            ForEach(groups) { group in
                                 Image(symbol: group.systemImage)
                                     .accessibilityLabel(Text(group.localizedTitle))
                                     .help(Text(group.localizedTitle))
@@ -69,10 +78,10 @@ struct DeviceInspectorColumn: View {
 
     private var groupSelection: Binding<InspectorGroup?> {
         Binding(
-            get: { state.isInspectorShown ? navigation.group : nil },
+            get: { state.isInspectorShown ? (groups.contains(navigation.group) ? navigation.group : groups.first) : nil },
             set: { group in
                 guard let group else { return }
-                if state.isInspectorShown, navigation.group == group {
+                if state.isInspectorShown, navigation.group == group || groups.count == 1 {
                     state.isInspectorShown = false
                 } else {
                     navigation.select(group)
@@ -93,7 +102,9 @@ struct DeviceInspectorColumn: View {
             navigation.switchDevice(to: workspace.device.id) { $0.isOffered(by: workspace) }
         }
         let tools = tools
-        if !tools.contains(navigation.tool), let first = tools.first {
+        if workspace?.device.isInstance == true, !groups.contains(navigation.group) {
+            navigation.select(InspectorTool.info)
+        } else if !tools.contains(navigation.tool), let first = tools.first {
             // A tool this device does not offer (reported physical_unsupported): show the group's first.
             navigation.select(first)
         }
