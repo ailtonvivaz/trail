@@ -327,7 +327,7 @@ impl RemoteHostTransport {
             application: blueprint.application.clone(),
             observation_channel: blueprint.observation_channel.clone(),
             request_guard: blueprint.request_guard.clone(),
-            // The remote policy refuses `shutdownDaemon`, the one operation that registers here.
+            // Only the local listener accepts requests to shut down or retire.
             barrier: Arc::new(DaemonShutdownResponseBarrier::new(|_| {})),
             router: blueprint.router.clone(),
             maximum_web_socket_message_bytes: usize::try_from(self.options.maximum_web_socket_message_bytes)

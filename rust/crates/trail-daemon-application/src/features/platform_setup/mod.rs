@@ -20,6 +20,10 @@ pub(crate) struct PlatformSetup(pub(crate) PlatformSetupService);
 
 #[async_trait]
 impl DaemonFeature for PlatformSetup {
+    fn blocks_retirement(&self) -> bool {
+        self.0.has_live_jobs()
+    }
+
     fn shutdown_stage(&self) -> ShutdownStage {
         ShutdownStage::PlatformSetup
     }

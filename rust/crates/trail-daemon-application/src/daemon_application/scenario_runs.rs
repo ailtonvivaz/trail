@@ -21,7 +21,7 @@ impl DaemonApplication {
         owner: SessionOwnerRequest,
         client: ActionPlanClient<'_>,
     ) -> TrailResult<ScenarioRun> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         self.scenario_runs.start(start, device_id, owner, client).await
     }
 

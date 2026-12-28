@@ -69,6 +69,12 @@ impl ShutdownStage {
 /// a device is about to go and when it stops itself; each owns its own state.
 #[async_trait]
 pub trait DaemonFeature: Send + Sync {
+    /// Work that survives its starting request and would be interrupted by automatic replacement.
+    /// Called with admission closed to new requests. Only read local state here.
+    fn blocks_retirement(&self) -> bool {
+        false
+    }
+
     /// Lets go of a device, at the same time as every other owner of it.
     async fn release_device(&self, _transition: &DeviceTransition) {}
 

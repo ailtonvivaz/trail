@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use trail_api::ProtocolVersion;
 use trail_base::{ContinuousRuntimeClock, SharedClock};
 use trail_host::identity::IdentityEvidence;
-use trail_host::paths::TrailPaths;
+use trail_host::paths::{TrailPaths, canonicalize, resolve_data_home, user_home};
 use trail_logging::{Area, LogValue, Logger};
 
 use super::dependencies::{
@@ -18,8 +18,8 @@ use super::registry::{DaemonRegistry, DaemonStateStore, LoadedDaemonState};
 use super::startup_lock::StartupLock;
 use super::{DaemonStatus, RunningDaemon};
 use crate::installation::{
-    DaemonCoexistence, ExecutableOnDisk, Side, TrailInstallationChannel, TrailProduct, Verdict, current_executable,
-    resolve_daemon_executable,
+    DaemonCoexistence, ExecutableOnDisk, Notice, Side, TrailInstallationChannel, TrailProduct, Verdict,
+    current_executable, resolve_daemon_executable,
 };
 use crate::timing::{TrailClientTiming, phase_name};
 use crate::{TrailClientConfiguration, TrailClientError, TrailClientErrorCode, TrailClientResult};
@@ -27,8 +27,7 @@ use crate::{TrailClientConfiguration, TrailClientError, TrailClientErrorCode, Tr
 static LOG: Logger = Logger::new(Area::Client, "daemon-lifecycle");
 
 const POLL_INTERVAL_NANOSECONDS: u64 = 50_000_000;
-/// How long a daemon from another build gets to shut down when asked before it is terminated; its own
-/// shutdown stages are bounded, and a client waiting on it is a person waiting.
+/// Only an isolated development profile can terminate a daemon that outlives this grace period.
 const REPLACEMENT_GRACE_NANOSECONDS: u64 = 8_000_000_000;
 const SHUTDOWN_REQUEST_TIMEOUT_NANOSECONDS: u64 = 2_000_000_000;
 
@@ -51,13 +50,18 @@ pub struct DaemonLifecycle {
     process_launcher: Arc<dyn DaemonProcessLaunching>,
     health_checker: Arc<dyn DaemonHealthChecking>,
     replacer: Option<Arc<dyn DaemonReplacing>>,
-    development: bool,
+    isolated_development: bool,
     /// Read once: the traild this client starts does not change under a running client.
     expected_build_identity: OnceLock<Option<String>>,
 }
 
 impl DaemonLifecycle {
     pub fn new(configuration: TrailClientConfiguration) -> Self {
+        let isolated_development = cfg!(debug_assertions)
+            && user_home().is_some_and(|home| {
+                let environment = |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
+                is_development_profile(&configuration, &environment, &home)
+            });
         Self::with_dependencies(
             configuration,
             ContinuousRuntimeClock::shared(),
@@ -65,11 +69,12 @@ impl DaemonLifecycle {
             Arc::new(SystemDaemonProcessLauncher),
             Arc::new(SystemDaemonHealthChecker),
             Some(Arc::new(SystemDaemonReplacer)),
-            cfg!(debug_assertions),
+            isolated_development,
         )
     }
 
     /// `replacer` `None` keeps whatever daemon is registered, whichever build it is.
+    /// The injected isolation decision is also used by the daemon for its private provider process.
     pub fn with_dependencies(
         configuration: TrailClientConfiguration,
         clock: SharedClock,
@@ -77,7 +82,7 @@ impl DaemonLifecycle {
         process_launcher: Arc<dyn DaemonProcessLaunching>,
         health_checker: Arc<dyn DaemonHealthChecking>,
         replacer: Option<Arc<dyn DaemonReplacing>>,
-        development: bool,
+        isolated_development: bool,
     ) -> Self {
         let store = DaemonStateStore::new(TrailPaths::new(&configuration.data_directory));
         Self {
@@ -88,7 +93,7 @@ impl DaemonLifecycle {
             process_launcher,
             health_checker,
             replacer,
-            development,
+            isolated_development,
             expected_build_identity: OnceLock::new(),
         }
     }
@@ -151,7 +156,7 @@ impl DaemonLifecycle {
             }
             // Another build's daemon: retire it, then the next pass finds no registry (it removes its
             // own on the way out) or a stale one, and starts ours.
-            Inspection::Foreign(state) => {
+            Inspection::Foreign(mut state) => {
                 if *replaced_daemon {
                     self.wait_for_next_attempt(deadline).await?;
                     return Ok(None);
@@ -159,8 +164,13 @@ impl DaemonLifecycle {
                 // A rebuild or update replaced our traild on disk while we ran: the daemon there is
                 // likely that newer build, and retiring it would only start it again.
                 self.require_own_build_on_disk()?;
-                self.retire(&state, deadline).await?;
-                *replaced_daemon = true;
+                match self.retire(&state, deadline).await? {
+                    Retirement::Stopped => *replaced_daemon = true,
+                    Retirement::BusyCompatible => {
+                        state.notice = Some(Notice::DaemonBusy);
+                        return Ok(Some(state));
+                    }
+                }
             }
             Inspection::Stale(registry) => {
                 let removed =
@@ -203,9 +213,8 @@ impl DaemonLifecycle {
         Ok(())
     }
 
-    /// Asks a daemon from another build to shut down and waits for its process to go, terminating it
-    /// when it outlives the grace period. Only ever called under startup.lock.
-    async fn retire(&self, state: &LoadedDaemonState, deadline: Deadline) -> TrailClientResult<()> {
+    /// Under startup.lock, wait for proof the registered process has exited before starting another.
+    async fn retire(&self, state: &LoadedDaemonState, deadline: Deadline) -> TrailClientResult<Retirement> {
         let registry = &state.registry;
         LOG.notice(
             "Replacing a daemon from another build.",
@@ -216,29 +225,63 @@ impl DaemonLifecycle {
                 ("protocol", LogValue::private(registry.protocol_version)),
             ],
         );
-        let remaining = deadline.remaining(&self.clock, "daemon.replace")?;
-        if let Some(replacer) = &self.replacer
-            && let Err(error) =
-                replacer.request_shutdown(&state.endpoint, SHUTDOWN_REQUEST_TIMEOUT_NANOSECONDS.min(remaining)).await
-        {
+        let timeout = deadline.remaining(&self.clock, "daemon.replace")?.min(SHUTDOWN_REQUEST_TIMEOUT_NANOSECONDS);
+        let replacer = self.replacer.as_ref().ok_or_else(|| {
+            TrailClientError::new(TrailClientErrorCode::DaemonUnavailable, "Daemon replacement is unavailable.")
+        })?;
+        // Check the live directories under the startup lock. A symlink can turn a build's
+        // default profile into a shared one after this client was created.
+        let may_force = self.isolated_development && direct_profile_runtime(&self.store.paths);
+        if may_force {
+            if let Err(error) = replacer.request_shutdown(&state.endpoint, timeout).await {
+                LOG.debug(
+                    "The development daemon shutdown request failed. Waiting for the process to exit.",
+                    &[("pid", LogValue::public(registry.pid)), ("cause", LogValue::error(&error))],
+                );
+            }
+        } else if let Err(error) = replacer.request_retirement(&state.endpoint, timeout).await {
             LOG.debug(
-                "Shutdown request to the daemon being replaced failed; waiting for it anyway.",
+                "The daemon did not accept conditional retirement.",
                 &[("pid", LogValue::public(registry.pid)), ("cause", LogValue::error(&error))],
             );
+            if error.code == TrailClientErrorCode::Cancelled {
+                return Err(error);
+            }
+            if error.code == TrailClientErrorCode::DaemonUnavailable
+                && error.detail_value("reason") == Some("daemon_busy")
+            {
+                // Only this protocol went through the health and boot identity checks in inspect_once.
+                if registry.protocol_version == ProtocolVersion::CURRENT {
+                    deadline.remaining(&self.clock, "daemon.replace")?;
+                    return Ok(Retirement::BusyCompatible);
+                }
+                return Err(TrailClientError::new(
+                    TrailClientErrorCode::DaemonUnavailable,
+                    "The running Trail daemon is busy and uses a different protocol. Wait for its work to finish and try again.",
+                )
+                .detail("reason", "daemon_busy")
+                .correlation_id(error.correlation_id));
+            }
+            return Err(TrailClientError::new(
+                TrailClientErrorCode::DaemonUnavailable,
+                "Trail could not safely replace the running daemon. When its work is finished, run `trail daemon stop` and try again.",
+            )
+            .detail("reason", "daemon_replacement_deferred")
+            .detail("remedy", "trail daemon stop")
+            .cause(error.code)
+            .correlation_id(error.correlation_id));
         }
         let grace_end = self.clock.now().saturating_add(REPLACEMENT_GRACE_NANOSECONDS);
         let mut terminated = false;
         loop {
             match self.identity_reader.evidence(registry.pid, &registry.process_start_identity) {
-                IdentityEvidence::MismatchProven => return Ok(()),
-                IdentityEvidence::Matching if !terminated && self.clock.now() >= grace_end => {
+                IdentityEvidence::MismatchProven => return Ok(Retirement::Stopped),
+                IdentityEvidence::Matching if may_force && !terminated && self.clock.now() >= grace_end => {
                     LOG.notice(
                         "The daemon being replaced did not shut down when asked; sending SIGTERM.",
                         &[("pid", LogValue::public(registry.pid))],
                     );
-                    if let Some(replacer) = &self.replacer {
-                        replacer.terminate(registry.pid);
-                    }
+                    replacer.terminate(registry.pid);
                     terminated = true;
                 }
                 IdentityEvidence::Matching | IdentityEvidence::Indeterminate(_) => {}
@@ -246,7 +289,7 @@ impl DaemonLifecycle {
             if self.wait_for_next_attempt(deadline).await.is_err() {
                 return Err(TrailClientError::new(
                     TrailClientErrorCode::DaemonUnavailable,
-                    "A daemon from another Trail build is still running and did not stop.",
+                    "The running Trail daemon did not stop in time. Wait for it to exit and try again.",
                 )
                 .detail("reason", "daemon_replacement_timed_out")
                 .detail("pid", registry.pid.to_string()));
@@ -293,7 +336,7 @@ impl DaemonLifecycle {
 
     fn checked_expected_build_identity(&self) -> TrailClientResult<Option<&str>> {
         let expected = self.current_expected_build_identity();
-        if expected.is_some() || self.replacer.is_none() || self.development {
+        if expected.is_some() || self.replacer.is_none() || self.isolated_development {
             return Ok(expected);
         }
         let path = resolve_daemon_executable(self.configured_executable(), current_executable().as_deref())
@@ -381,7 +424,7 @@ impl DaemonLifecycle {
             build_identity: registry.build_identity.clone(),
             executable: registry.executable.clone(),
         };
-        match DaemonCoexistence::verdict(&client, &daemon, self.development, &ExecutableOnDisk::at) {
+        match DaemonCoexistence::verdict(&client, &daemon, self.isolated_development, &ExecutableOnDisk::at) {
             Verdict::Use => Inspection::Ready(state),
             Verdict::UseWithNotice(notice) => {
                 state.notice = Some(notice);
@@ -478,12 +521,49 @@ impl TrailClientDaemonLifecycle for DaemonLifecycle {
     }
 }
 
+/// The exact profile keyed by the traild this build starts. A configured home may be shared,
+/// even when it happens to point to the same folder as the default.
+fn is_development_profile(
+    configuration: &TrailClientConfiguration,
+    environment: &dyn Fn(&str) -> Option<String>,
+    home: &Path,
+) -> bool {
+    if environment(TrailProduct::HOME_ENVIRONMENT_KEY).is_some() || !home.is_absolute() {
+        return false;
+    }
+    let Some(daemon) =
+        resolve_daemon_executable(configuration.daemon_executable.as_deref(), current_executable().as_deref())
+    else {
+        return false;
+    };
+    configuration.data_directory == resolve_data_home(environment, home, Some(&daemon), true)
+}
+
+/// Allow aliases of the user's home, but never of the development folder, build key or runtime.
+fn direct_profile_runtime(paths: &TrailPaths) -> bool {
+    let Some(base) = paths.data_home.parent().and_then(Path::parent) else { return false };
+    let runtime = paths.runtime();
+    let Ok(suffix) = runtime.strip_prefix(base) else { return false };
+    match (canonicalize(base), canonicalize(&runtime)) {
+        (Ok(base), Ok(actual)) => actual == base.join(suffix),
+        (Err(error), _) | (_, Err(error)) => {
+            LOG.debug("Could not verify the daemon profile's isolation.", &[("cause", LogValue::error(&error))]);
+            false
+        }
+    }
+}
+
+enum Retirement {
+    Stopped,
+    BusyCompatible,
+}
+
 enum Inspection {
     Absent,
     Stale(DaemonRegistry),
     Ready(LoadedDaemonState),
     Blocked(Box<LoadedDaemonState>, TrailClientError),
-    /// Alive and healthy, but from another traild build than the one this client starts.
+    /// Another live build. Only a compatible protocol has passed the health check.
     Foreign(LoadedDaemonState),
 }
 
@@ -561,5 +641,30 @@ impl Default for AuthenticationRotationBudget {
 impl AuthenticationRotationBudget {
     fn consume(&mut self) -> bool {
         std::mem::take(&mut self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_implicit_profile_of_this_daemon_is_isolated() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path();
+        let daemon = home.join("build").join("traild");
+        let empty = |_: &str| None;
+        let profile = resolve_data_home(&empty, home, Some(&daemon), true);
+        let configured = |path: &Path| TrailClientConfiguration::new(path, Some(daemon.clone()));
+        assert!(is_development_profile(&configured(&profile), &empty, home));
+
+        let explicit =
+            |key: &str| (key == TrailProduct::HOME_ENVIRONMENT_KEY).then(|| profile.to_string_lossy().into_owned());
+        assert!(!is_development_profile(&configured(&profile), &explicit, home));
+        let release = resolve_data_home(&empty, home, Some(&daemon), false);
+        assert!(!is_development_profile(&configured(&release), &empty, home));
+        let other = resolve_data_home(&empty, home, Some(&home.join("other").join("traild")), true);
+        assert!(!is_development_profile(&configured(&other), &empty, home));
+        assert!(!DaemonLifecycle::new(configured(home)).isolated_development);
     }
 }

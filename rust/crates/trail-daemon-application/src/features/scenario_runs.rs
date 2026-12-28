@@ -361,6 +361,10 @@ async fn verdict(mut finished: watch::Receiver<Option<ScenarioRun>>) -> Option<S
 
 #[async_trait]
 impl DaemonFeature for ScenarioRuns {
+    fn blocks_retirement(&self) -> bool {
+        !self.state.lock().running_by_device.is_empty()
+    }
+
     /// The person takes the device back: a Run on it ends first.
     async fn yield_device(&self, device_id: &DeviceId) {
         let Some(run_id) = self.running_on(device_id) else { return };

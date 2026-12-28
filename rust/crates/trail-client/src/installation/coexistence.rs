@@ -21,6 +21,7 @@ pub struct Side {
 pub enum Notice {
     NewerDaemon,
     SameVersionOtherBuild,
+    DaemonBusy,
 }
 
 impl Notice {
@@ -28,6 +29,7 @@ impl Notice {
         match self {
             Self::NewerDaemon => "newer_daemon",
             Self::SameVersionOtherBuild => "same_version_other_build",
+            Self::DaemonBusy => "daemon_busy",
         }
     }
 
@@ -39,6 +41,9 @@ impl Notice {
             }
             Self::SameVersionOtherBuild => {
                 "A Trail daemon of the same version from another build is running, and this Trail is using it."
+            }
+            Self::DaemonBusy => {
+                "The running Trail daemon is busy. Trail will keep using it and try to switch on the next connection."
             }
         }
     }

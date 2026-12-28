@@ -13,9 +13,10 @@ use trail_base::{
     Buffering, DevicePlatform, EventSender, EventStream, TrailError, TrailErrorCode, TrailResult, event_stream,
 };
 use trail_daemon_application::{
-    PlatformSetupClock, PlatformSetupJobStore, PlatformSetupNetworkMonitoring, PlatformSetupService,
-    PlatformSetupServiceConfiguration, PlatformSetupStart,
+    DaemonApplication, DaemonApplicationConfiguration, PlatformSetupClock, PlatformSetupJobStore,
+    PlatformSetupNetworkMonitoring, PlatformSetupService, PlatformSetupServiceConfiguration, PlatformSetupStart,
 };
+use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
 use trail_device::{
     HostDiskSpace, PlatformSetupBlock, PlatformSetupCatalog, PlatformSetupEntry, PlatformSetupFailureClass,
     PlatformSetupJobState, PlatformSetupLicense, PlatformSetupModel, PlatformSetupOutcome, PlatformSetupPhase,
@@ -297,6 +298,29 @@ async fn downloading(harness: &Harness) -> Sink {
     harness.service.start(confirmed()).await.unwrap();
     wait_until!(lock(&sink).is_some());
     sink
+}
+
+#[tokio::test]
+async fn automatic_replacement_waits_for_a_setup_job_after_its_start_request_returns() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = DaemonRuntimeService::new(DaemonRuntimeServiceConfiguration::new("boot", Vec::new())).unwrap();
+    let mut configuration =
+        DaemonApplicationConfiguration::new(runtime, directory.path().join("data"), directory.path().join("cache"));
+    let gate = Arc::new(Semaphore::new(0));
+    let provider = FakeProvider::new(missing_entry(None, None));
+    provider.set_script(gated(&gate));
+    configuration.platform_setup_providers = vec![provider];
+    configuration.platform_setup_disk_space =
+        Arc::new(|| Some(HostDiskSpace { free_bytes: 100_000_000_000, volume: "/".to_owned() }));
+    let application = DaemonApplication::new(configuration);
+    let service = application.platform_setup();
+    service.start(confirmed()).await.unwrap();
+    let error = application.retire_if_idle().map(|_| ()).unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+    gate.add_permits(1);
+    let job = service.wait(IOS).await.unwrap();
+    assert_eq!(job.outcome, Some(PlatformSetupOutcome::Succeeded {}));
+    application.retire_if_idle().unwrap().await;
 }
 
 #[tokio::test]

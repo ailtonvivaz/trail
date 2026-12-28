@@ -4110,11 +4110,43 @@ paths:
                 $ref: "#/components/schemas/ToolsetsResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/daemon/retire:
+    post:
+      operationId: retireDaemon
+      description: >-
+        Local listener only. An installation replacing a running daemon asks it to stop
+        only if idle. Checking for active work and closing admission are one decision.
+        A busy daemon remains open and returns daemon_unavailable with reason daemon_busy.
+        An unavailable or refused operation never authorizes an unconditional shutdown.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      responses:
+        "202":
+          description: The idle daemon closed admission and began shutdown.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShutdownResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/daemon/shutdown:
     post:
       operationId: shutdownDaemon
+      description: >-
+        Local listener only. An explicit user stop sends X-Trail-Shutdown-Intent with
+        the value stop. Older clients also used this route for automatic replacement.
+        With no intent header the daemon stops only when idle, as for retireDaemon.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
+        - name: X-Trail-Shutdown-Intent
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: "^stop$"
       responses:
         "202":
           description: The daemon stopped admission and began deterministic shutdown.

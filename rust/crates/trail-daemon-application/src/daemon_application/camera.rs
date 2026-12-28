@@ -103,7 +103,7 @@ impl DaemonApplication {
         selection: CameraSourceSelection,
         owner: SessionOwnerRequest,
     ) -> TrailResult<CameraMutationResult> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         self.camera.set_source(device_id, selection, owner, None).await
     }
 

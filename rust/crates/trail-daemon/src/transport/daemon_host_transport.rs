@@ -102,7 +102,7 @@ pub type DaemonShutdownRequestedHandler = Box<dyn FnOnce() -> BoxFuture<'static,
 /// What the listener serves and how it reports.
 pub struct DaemonHostTransportOptions {
     pub application: Arc<DaemonApplication>,
-    /// The REST operations; `shutdownDaemon` is the listener's own.
+    /// The REST operations. The listener handles `shutdownDaemon` and `retireDaemon` itself.
     pub operations: Arc<dyn DaemonOperations>,
     /// What each `/v0/observations` connection serves.
     pub observation_channel: DaemonObservationChannelContext,

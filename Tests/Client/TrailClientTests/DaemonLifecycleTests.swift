@@ -475,8 +475,60 @@ struct DaemonLifecycleTests {
 
         #expect(state.registry == new)
         #expect(replacer.shutdownRequests() == 1)
+        #expect(replacer.retirements().isEmpty)
         #expect(replacer.terminated().isEmpty)
         #expect(await launcher.callCount() == 1)
+    }
+
+    @Test("only the implicit development profile of this daemon is isolated")
+    func isolatedDevelopmentProfile() throws {
+        let home = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(home) }
+        let daemon = home.appendingPathComponent("build/traild")
+        func profile(_ executable: URL, development: Bool = true) -> URL {
+            TrailDataHome.resolve(
+                environment: [:], homeDirectory: home,
+                daemonExecutable: executable, development: development
+            )
+        }
+        func isolated(_ directory: URL, environment: [String: String] = [:]) -> Bool {
+            DaemonLifecycle.isDevelopmentProfile(
+                configuration: TrailClientConfiguration(dataDirectory: directory, daemonExecutable: daemon),
+                environment: environment, homeDirectory: home
+            )
+        }
+        let own = profile(daemon)
+        #expect(isolated(own))
+        #expect(!isolated(own, environment: [TrailProduct.homeEnvironmentKey: own.path]))
+        #expect(!isolated(profile(daemon, development: false)))
+        #expect(!isolated(profile(home.appendingPathComponent("other/traild"))))
+        #expect(!isolated(home))
+    }
+
+    @Test("a development profile redirected to a shared daemon never forces shutdown")
+    func redirectedProfileNegotiatesRetirement() async throws {
+        let root = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(root) }
+        let shared = root.appendingPathComponent("shared", isDirectory: true)
+        let redirected = root.appendingPathComponent("profile", isDirectory: true)
+        let old = try makeRegistry(processID: 63, daemonBootID: "daemon-shared", buildIdentity: "uuid:old")
+        try writeState(root: shared, registry: old)
+        let launcher = StubProcessLauncher()
+        let replacer = StubReplacer(expected: "uuid:ours", retirementError: Self.busy)
+        let lifecycle = makeLifecycle(
+            root: redirected, timeoutNanoseconds: 20_000_000_000, launcher: launcher,
+            health: StubHealthChecker { _, _, _ in makeHealth(bootID: old.daemonBootID) },
+            identity: StubIdentityReader { _, _ in .matching },
+            replacer: replacer, development: true
+        )
+        try FileManager.default.createSymbolicLink(at: redirected, withDestinationURL: shared)
+
+        let state = try await lifecycle.ensure()
+        #expect(state.notice == .daemonBusy)
+        #expect(replacer.retirements() == [old.protocolVersion])
+        #expect(replacer.shutdownRequests() == 0)
+        #expect(replacer.terminated().isEmpty)
+        #expect(await launcher.callCount() == 0)
     }
 
     @Test("a daemon from another build that ignores the request gets SIGTERM after the grace period")
@@ -682,6 +734,7 @@ struct DaemonLifecycleTests {
         #expect(state.registry == registry)
         #expect(state.notice == .newerDaemon)
         #expect(replacer.shutdownRequests() == 0)
+        #expect(replacer.retirements().isEmpty)
         #expect(await launcher.callCount() == 0)
     }
 
@@ -748,7 +801,7 @@ struct DaemonLifecycleTests {
     }
 
     enum ReplaceCase: CaseIterable, CustomTestStringConvertible {
-        case older, orphan, noProductVersion
+        case older, olderProtocol, orphan, noProductVersion
         var testDescription: String { "\(self)" }
     }
 
@@ -764,6 +817,10 @@ struct DaemonLifecycleTests {
             old = try makeRegistry(
                 processID: 90, daemonBootID: "daemon-old", buildIdentity: "uuid:theirs",
                 productVersion: TrailProductVersion("1.1.0"), executable: existing)
+        case .olderProtocol:
+            old = try makeRegistry(
+                processID: 90, daemonBootID: "daemon-old", protocolVersion: Self.previousProtocol,
+                buildIdentity: "uuid:theirs", productVersion: TrailProductVersion("1.1.0"))
         case .orphan:
             old = try makeRegistry(
                 processID: 90, daemonBootID: "daemon-old", buildIdentity: "uuid:theirs",
@@ -796,8 +853,98 @@ struct DaemonLifecycleTests {
 
         #expect(state.registry == new)
         #expect(state.notice == nil)
-        #expect(replacer.shutdownRequests() == 1)
+        #expect(replacer.shutdownRequests() == 0)
+        #expect(replacer.retirements() == [old.protocolVersion])
+        #expect(replacer.terminated().isEmpty)
         #expect(await launcher.callCount() == 1)
+    }
+
+    private static let previousProtocol = TrailProtocolVersion(
+        major: TrailProtocolVersion.current.major, minor: TrailProtocolVersion.current.minor - 1
+    )
+    private static let busy = TrailClientError(
+        code: .daemonUnavailable, message: "Busy", retryable: true,
+        details: [.init(key: "reason", value: "daemon_busy")]
+    )
+
+    @Test("release reuses a busy compatible daemon only after health confirms its boot", arguments: [true, false])
+    func busyDaemonRequiresVerifiedHealth(matching: Bool) async throws {
+        let root = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(root) }
+        let old = try makeRegistry(processID: 90, daemonBootID: "daemon-old", buildIdentity: "uuid:theirs")
+        try writeState(root: root, registry: old)
+        let replacer = StubReplacer(
+            expected: "uuid:ours", clientSide: coexistenceClient(), retirementError: Self.busy
+        )
+        let launcher = StubProcessLauncher()
+        let lifecycle = makeLifecycle(
+            root: root, launcher: launcher,
+            health: StubHealthChecker { _, _, _ in makeHealth(bootID: matching ? old.daemonBootID : "wrong-boot") },
+            identity: StubIdentityReader { _, _ in .matching },
+            replacer: replacer, development: false
+        )
+
+        if matching {
+            let state = try await lifecycle.ensure()
+            #expect(state.registry == old)
+            #expect(state.notice == .daemonBusy)
+            #expect(replacer.retirements() == [old.protocolVersion])
+        } else {
+            let error = await #expect(throws: TrailClientError.self) { try await lifecycle.ensure() }
+            #expect(error?.details.contains(.init(key: "reason", value: "daemon_boot_identity_mismatch")) == true)
+            #expect(replacer.retirements().isEmpty)
+        }
+        #expect(replacer.shutdownRequests() == 0)
+        #expect(replacer.terminated().isEmpty)
+        #expect(await launcher.callCount() == 0)
+    }
+
+    @Test("release never forces retirement or starts a second daemon")
+    func retirementFailurePreservesExplicitStop() async throws {
+        let deferred = "daemon_replacement_deferred"
+        let refused = TrailClientError(
+            code: .forbidden, message: "Refused", details: [.init(key: "reason", value: "daemon_busy")]
+        )
+        let cases: [(TrailProtocolVersion, TrailClientError?, String)] = [
+            (Self.previousProtocol, Self.busy, "daemon_busy"),
+            (Self.previousProtocol, .init(code: .capabilityUnavailable, message: "No route"), deferred),
+            (.current, .init(code: .timeout, message: "Timeout", retryable: true), deferred),
+            (.current, refused, deferred),
+            // Retirement accepted but the process still exists past the development grace period.
+            (.current, nil, "daemon_replacement_timed_out"),
+        ]
+        for (version, refusal, reason) in cases {
+            let root = try makeTemporaryDirectory()
+            defer { removeTemporaryDirectory(root) }
+            let old = try makeRegistry(
+                processID: 90, daemonBootID: "daemon-old", protocolVersion: version, buildIdentity: "uuid:theirs"
+            )
+            try writeState(root: root, registry: old)
+            let replacer = StubReplacer(
+                expected: "uuid:ours", clientSide: coexistenceClient(), retirementError: refusal
+            )
+            let launcher = StubProcessLauncher()
+            let lifecycle = makeLifecycle(
+                root: root, timeoutNanoseconds: 20_000_000_000, launcher: launcher,
+                health: StubHealthChecker { _, _, _ in makeHealth(bootID: old.daemonBootID) },
+                identity: StubIdentityReader { _, _ in .matching },
+                replacer: replacer, development: false
+            )
+
+            let error = await #expect(throws: TrailClientError.self) { try await lifecycle.ensure() }
+            #expect(error?.code == .daemonUnavailable)
+            #expect(error?.retryable == false)
+            #expect(error?.details.contains(.init(key: "reason", value: reason)) == true)
+            if reason == deferred {
+                #expect(error?.message.contains("trail daemon stop") == true)
+            }
+            #expect(replacer.retirements() == [version])
+            #expect(replacer.shutdownRequests() == 0)
+            #expect(replacer.terminated().isEmpty)
+            #expect(await launcher.callCount() == 0)
+            let existing = try await lifecycle.existingEndpoint()
+            #expect(existing?.registry == old)
+        }
     }
 
     @Test("status reports another build's daemon as running and leaves it alone")
@@ -827,6 +974,8 @@ struct DaemonLifecycleTests {
 private final class StubReplacer: ClientDaemonReplacing, Sendable {
     private let onDisk: Mutex<[String?]>
     private let onShutdown: @Sendable () -> Void
+    private let retirementError: TrailClientError?
+    private let retirementRequests = Mutex<[TrailProtocolVersion]>([])
     private let state = Mutex<(requests: Int, terminated: [Int32])>((0, []))
 
     private let client: DaemonCoexistence.Side?
@@ -834,10 +983,12 @@ private final class StubReplacer: ClientDaemonReplacing, Sendable {
     init(
         expected: String?,
         clientSide: DaemonCoexistence.Side? = nil,
+        retirementError: TrailClientError? = nil,
         onShutdown: @escaping @Sendable () -> Void = {}
     ) {
         self.onDisk = Mutex([expected])
         self.client = clientSide
+        self.retirementError = retirementError
         self.onShutdown = onShutdown
     }
 
@@ -846,6 +997,7 @@ private final class StubReplacer: ClientDaemonReplacing, Sendable {
     init(onDisk: [String?]) {
         self.onDisk = Mutex(onDisk)
         self.client = nil
+        self.retirementError = nil
         self.onShutdown = {}
     }
 
@@ -868,11 +1020,18 @@ private final class StubReplacer: ClientDaemonReplacing, Sendable {
         onShutdown()
     }
 
+    func requestRetirement(endpoint: DaemonEndpoint, timeoutNanoseconds _: UInt64) async throws {
+        retirementRequests.withLock { $0.append(endpoint.protocolVersion) }
+        if let retirementError { throw retirementError }
+        onShutdown()
+    }
+
     func terminate(processID: Int32) {
         state.withLock { $0.terminated.append(processID) }
     }
 
     func shutdownRequests() -> Int { state.withLock { $0.requests } }
+    func retirements() -> [TrailProtocolVersion] { retirementRequests.withLock { $0 } }
     func terminated() -> [Int32] { state.withLock { $0.terminated } }
 }
 
@@ -1016,7 +1175,7 @@ private func makeLifecycle(
         processLauncher: launcher,
         healthChecker: health,
         replacer: replacer,
-        development: development
+        isolatedDevelopment: development
     )
 }
 

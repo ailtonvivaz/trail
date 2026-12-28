@@ -33,7 +33,7 @@ impl DaemonApplication {
         selection: MicrophoneSelection,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<MicrophoneState> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         let state = self.microphone.controller.state(device_id);
         state.require_support()?;
         let sessions = &self.microphone.sessions;

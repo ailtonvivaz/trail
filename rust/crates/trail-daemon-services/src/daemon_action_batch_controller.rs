@@ -160,6 +160,11 @@ impl DaemonActionBatchController {
         self.read(batch_id)
     }
 
+    /// A batch can outlive its caller. Retained results are no longer work.
+    pub fn has_running_batches(&self) -> bool {
+        !self.inner.state().tasks.is_empty()
+    }
+
     /// Daemon shutdown: cancel every batch and wait for each.
     pub async fn shutdown(&self) {
         let running: Vec<(CancellationToken, Running)> = {

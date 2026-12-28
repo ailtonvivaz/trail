@@ -495,11 +495,11 @@ async fn a_peer_that_drops_the_connection_while_media_flows_leaves_no_writer_own
     assert_eq!(fixture.adapter.active_session_count(), 0);
 }
 
-/// `POST /v0/daemon/shutdown`, answering the response's status line.
-async fn request_shutdown(daemon: &RunningDaemon) -> String {
+/// Requests a conditional or explicit shutdown and answers the response's status line.
+async fn request_shutdown(daemon: &RunningDaemon, operation: &str) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", daemon.port)).await.unwrap();
     let request = format!(
-        "POST /v0/daemon/shutdown HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        "POST /v0/daemon/{operation} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         daemon.port,
         daemon.token,
         current_version()
@@ -519,7 +519,10 @@ async fn an_authenticated_daemon_shutdown_releases_an_active_route_exactly_once(
     let mut socket = connect(&daemon).await;
     open(&mut socket, &fixture).await;
 
-    assert_eq!(request_shutdown(&daemon).await, "HTTP/1.1 202 Accepted");
+    assert_eq!(request_shutdown(&daemon, "retire").await, "HTTP/1.1 503 Service Unavailable");
+    assert_eq!(fixture.composition.application.lifecycle_phase(), DaemonLifecyclePhase::Accepting);
+    assert_eq!(subscription.cancel_count(), 0);
+    assert_eq!(request_shutdown(&daemon, "shutdown").await, "HTTP/1.1 202 Accepted");
     subscription.wait_until_cancelled().await;
     assert_eq!(subscription.cancel_count(), 1);
     tokio::time::timeout(WAIT, daemon.task).await.expect("the listener did not stop").unwrap().unwrap();

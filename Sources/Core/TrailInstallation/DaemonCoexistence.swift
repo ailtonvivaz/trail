@@ -26,6 +26,7 @@ public enum DaemonCoexistence {
     public enum Notice: String, Sendable, Codable {
         case newerDaemon = "newer_daemon"
         case sameVersionOtherBuild = "same_version_other_build"
+        case daemonBusy = "daemon_busy"
 
         /// The English text every surface (CLI warning, MCP `_meta`) shows for this notice.
         public var message: String {
@@ -34,6 +35,8 @@ public enum DaemonCoexistence {
                 "A newer Trail daemon is running, and this Trail is using it. Update this Trail to match."
             case .sameVersionOtherBuild:
                 "A Trail daemon of the same version from another build is running, and this Trail is using it."
+            case .daemonBusy:
+                "The running Trail daemon is busy. Trail will keep using it and try to switch on the next connection."
             }
         }
     }

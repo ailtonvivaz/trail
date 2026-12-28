@@ -1519,6 +1519,15 @@ pub(crate) struct Camera(pub(crate) Arc<DaemonCameraController>);
 
 #[async_trait]
 impl DaemonFeature for Camera {
+    fn blocks_retirement(&self) -> bool {
+        let state = self.0.lock();
+        !state.stop_releases.is_empty()
+            || state.entries.values().any(|entry| match entry {
+                Entry::Transition(transition) => !transition.passive,
+                Entry::Stable(stable) => stable.retained_ownership().is_some(),
+            })
+    }
+
     async fn settle_device(&self, transition: &DeviceTransition) -> TrailResult<()> {
         self.0.prepare_for_device_transition(&transition.device_id).await
     }

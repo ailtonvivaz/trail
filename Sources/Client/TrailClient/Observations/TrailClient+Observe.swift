@@ -25,7 +25,14 @@ extension TrailClient {
                 }
             }
         }
+        guard let connection else { return AsyncThrowingStream { $0.finish() } }
         return connection.stream(topic)
+    }
+
+    /// Permanently close this client's observation channel, including all copies of the client.
+    /// Call only when the process is exiting, before asking its local daemon to retire.
+    public func finishObservationsForExit() async {
+        await liveConnections.closeForExit()?.finishForExit()
     }
 }
 
@@ -39,13 +46,22 @@ extension TrailClient {
 final class TrailLiveConnectionStore: @unchecked Sendable {
     private let lock = NSLock()
     private weak var current: TrailLiveConnection?
+    private var exiting = false
 
-    func connection(make: () -> TrailLiveConnection) -> TrailLiveConnection {
+    func connection(make: () -> TrailLiveConnection) -> TrailLiveConnection? {
         lock.lock()
         defer { lock.unlock() }
+        guard !exiting else { return nil }
         if let current { return current }
         let created = make()
         current = created
         return created
+    }
+
+    func closeForExit() -> TrailLiveConnection? {
+        lock.withLock {
+            exiting = true
+            return current
+        }
     }
 }

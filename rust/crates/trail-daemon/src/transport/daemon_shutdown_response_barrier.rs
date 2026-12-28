@@ -54,17 +54,6 @@ impl DaemonShutdownResponseBarrier {
     }
 }
 
-/// Which response releases the barrier once written: `202` to `POST /v0/daemon/shutdown`.
-pub struct DaemonShutdownResponseMiddleware;
-
-impl DaemonShutdownResponseMiddleware {
-    pub const SHUTDOWN_PATH: &'static str = "/v0/daemon/shutdown";
-
-    pub fn applies(method: &str, path: &str, status: u16) -> bool {
-        method == "POST" && path == Self::SHUTDOWN_PATH && status == 202
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};

@@ -86,6 +86,14 @@ pub trait DaemonReplacing: Send + Sync {
     /// the process to go either way.
     async fn request_shutdown(&self, endpoint: &DaemonEndpoint, timeout_nanoseconds: u64) -> TrailClientResult<()>;
 
+    /// Atomically close admission only if idle. A replacer without this capability must decline.
+    async fn request_retirement(&self, _endpoint: &DaemonEndpoint, _timeout_nanoseconds: u64) -> TrailClientResult<()> {
+        Err(TrailClientError::new(
+            TrailClientErrorCode::CapabilityUnavailable,
+            "This client cannot request a safe daemon replacement.",
+        ))
+    }
+
     /// Ends a daemon that did not go after being asked. The caller has just proved the process
     /// identity.
     fn terminate(&self, process_id: i32);
@@ -104,6 +112,18 @@ impl DaemonReplacing for SystemDaemonReplacer {
     async fn request_shutdown(&self, endpoint: &DaemonEndpoint, timeout_nanoseconds: u64) -> TrailClientResult<()> {
         let wire = DaemonWire::new(endpoint.clone()).with_timeout(budget(timeout_nanoseconds));
         wire.shutdown_daemon().await.map(|_| ())
+    }
+
+    async fn request_retirement(&self, endpoint: &DaemonEndpoint, timeout_nanoseconds: u64) -> TrailClientResult<()> {
+        let wire = DaemonWire::new(endpoint.clone()).with_timeout(budget(timeout_nanoseconds));
+        let response = wire.retire_daemon().await?;
+        if !response.accepted || response.daemon_boot_id != endpoint.daemon_boot_id {
+            return Err(TrailClientError::new(
+                TrailClientErrorCode::ProtocolMismatch,
+                "The registered daemon did not confirm its retirement.",
+            ));
+        }
+        Ok(())
     }
 
     fn terminate(&self, process_id: i32) {

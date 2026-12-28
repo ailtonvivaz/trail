@@ -155,6 +155,58 @@ struct TrailClientFacadeTests {
         #expect(daemon.protocolVersion == state.registry.protocolVersion)
     }
 
+    @Test("Exiting before the first subscription prevents even a copy of the client from reconnecting")
+    func exitClosesObservationStore() async throws {
+        let lifecycle = LifecycleStub()
+        let client = makeClient(lifecycle: lifecycle)
+        let copy = client
+        await client.finishObservationsForExit()
+
+        var iterator = copy.observe(TrailObservationTopic<DeviceList>.devices).makeAsyncIterator()
+        let end = try await iterator.next()
+        #expect(end == nil)
+        #expect(await lifecycle.counts().ensure == 0)
+    }
+
+    @Test("Retirement never starts an absent daemon or follows a replacement during token refresh")
+    func retirementPinsTheConnectedBoot() async throws {
+        let initial = loadedState(token: "expired-token", bootID: "boot-one")
+        let replacement = loadedState(token: "fresh-token", bootID: "boot-two")
+        let lifecycle = LifecycleStub(existingStates: [nil, initial, replacement])
+        let wire = WireRecorder()
+        let client = makeClient(lifecycle: lifecycle, wire: wire)
+        let absent = try await client.retireDaemonIfIdle(bootID: "boot-one") { _ in
+            Issue.record("There is no registered daemon to retire")
+        }
+        #expect(!absent)
+        let replaced = try await client.retireDaemonIfIdle(bootID: "boot-one") { endpoint in
+            #expect(endpoint.daemonBootID == "boot-one")
+            throw TrailClientError(code: .unauthenticated, message: "Expired")
+        }
+        #expect(!replaced)
+        #expect(await lifecycle.counts().ensure == 0)
+        #expect(await lifecycle.counts().existing == 3)
+        #expect(await wire.callCount() == 0)
+    }
+
+    @Test("A retirement refusal is returned without trying an unconditional shutdown")
+    func retirementRefusalNeverFallsBack() async throws {
+        let lifecycle = LifecycleStub(existingStates: [loadedState(token: "token", bootID: "boot-one")])
+        let wire = WireRecorder()
+        let client = makeClient(lifecycle: lifecycle, wire: wire)
+        let error = await #expect(throws: TrailClientError.self) {
+            try await client.retireDaemonIfIdle(bootID: "boot-one") { _ in
+                throw TrailClientError(
+                    code: .daemonUnavailable, message: "Busy", details: [.init(key: "reason", value: "daemon_busy")]
+                )
+            }
+        }
+        #expect(error?.details.first?.value == "daemon_busy")
+        #expect(await lifecycle.counts().ensure == 0)
+        #expect(await lifecycle.counts().existing == 1)
+        #expect(await wire.callCount() == 0)
+    }
+
     @Test("shutdown does not start an absent daemon")
     func shutdownAbsentDaemonUsesExistingOnly() async throws {
         let lifecycle = LifecycleStub(existingStates: [nil])

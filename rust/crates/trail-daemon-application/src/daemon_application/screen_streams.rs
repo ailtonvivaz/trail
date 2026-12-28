@@ -81,7 +81,7 @@ impl DaemonApplication {
         owner: &SessionOwnerRequest,
         watch: bool,
     ) -> TrailResult<Arc<ScreenStreamController>> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         require_connection_id(connection_id, "Screen stream connection ID must not be empty.")?;
         let place = self.occupants.reserve_opening(
             connection_id,

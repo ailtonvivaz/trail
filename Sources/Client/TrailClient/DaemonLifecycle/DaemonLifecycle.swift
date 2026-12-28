@@ -4,8 +4,7 @@ import TrailLogging
 
 actor DaemonLifecycle {
     private static let pollIntervalNanoseconds: UInt64 = 50_000_000
-    /// How long a daemon from another build gets to shut down when asked before it is sent
-    /// SIGTERM; its own shutdown stages are bounded, and a client waiting on it is a person waiting.
+    /// Only an isolated development profile can terminate a daemon that outlives this grace period.
     private static let replacementGraceNanoseconds: UInt64 = 8_000_000_000
     private static let shutdownRequestTimeoutNanoseconds: UInt64 = 2_000_000_000
     private static let logger = TrailLogger(.client, "daemon-lifecycle")
@@ -17,7 +16,7 @@ actor DaemonLifecycle {
     private let processLauncher: any ClientDaemonProcessLaunching
     private let healthChecker: any ClientDaemonHealthChecking
     private let replacer: (any ClientDaemonReplacing)?
-    private let development: Bool
+    private let isolatedDevelopment: Bool
     /// Read once: the traild this client starts does not change under a running client.
     private var expectedBuildIdentity: String??
 
@@ -28,7 +27,12 @@ actor DaemonLifecycle {
             identityReader: SystemClientProcessIdentityReader(),
             processLauncher: SystemClientDaemonProcessLauncher(),
             healthChecker: SystemClientDaemonHealthChecker(),
-            replacer: SystemClientDaemonReplacer()
+            replacer: SystemClientDaemonReplacer(),
+            isolatedDevelopment: TrailDataHome.isDevelopmentBuild && Self.isDevelopmentProfile(
+                configuration: configuration,
+                environment: ProcessInfo.processInfo.environment,
+                homeDirectory: TrailUserHome.directory
+            )
         )
     }
 
@@ -40,7 +44,7 @@ actor DaemonLifecycle {
         processLauncher: any ClientDaemonProcessLaunching,
         healthChecker: any ClientDaemonHealthChecking,
         replacer: (any ClientDaemonReplacing)? = nil,
-        development: Bool = TrailDataHome.isDevelopmentBuild
+        isolatedDevelopment: Bool = false
     ) {
         self.configuration = configuration
         self.store = ClientDaemonStateStore(
@@ -51,7 +55,35 @@ actor DaemonLifecycle {
         self.processLauncher = processLauncher
         self.healthChecker = healthChecker
         self.replacer = replacer
-        self.development = development
+        self.isolatedDevelopment = isolatedDevelopment
+    }
+
+    /// A configured home may be shared, even when it names the default folder of this build.
+    static func isDevelopmentProfile(
+        configuration: TrailClientConfiguration,
+        environment: [String: String],
+        homeDirectory: URL
+    ) -> Bool {
+        guard environment[TrailProduct.homeEnvironmentKey] == nil,
+              let daemon = TrailDaemonExecutable.resolve(configured: configuration.daemonExecutable)
+        else { return false }
+        let expected = TrailDataHome.resolve(
+            environment: environment, homeDirectory: homeDirectory,
+            daemonExecutable: daemon, development: true
+        )
+        return configuration.dataDirectory.path == expected.path
+    }
+
+    /// Allow aliases of the user's home, but never of the development folder, build key or runtime.
+    private func directProfileRuntime() -> Bool {
+        let profile = configuration.dataDirectory
+        let folder = profile.deletingLastPathComponent()
+        let base = folder.deletingLastPathComponent().resolvingSymlinksInPath()
+        let direct = base
+            .appendingPathComponent(folder.lastPathComponent, isDirectory: true)
+            .appendingPathComponent(profile.lastPathComponent, isDirectory: true)
+        let runtime = TrailPaths(dataHome: profile).runtime
+        return runtime.resolvingSymlinksInPath().path == TrailPaths(dataHome: direct).runtime.path
     }
 
     /// Read-only daemon inspection. This method never creates directories, acquires startup.lock,
@@ -188,7 +220,7 @@ actor DaemonLifecycle {
                     } else {
                         try await waitForNextAttempt(deadline: deadline)
                     }
-                case let .foreign(state):
+                case var .foreign(state):
                     // Another build's daemon: retire it, then the next pass finds no registry
                     // (it removes its own on the way out) or a stale one, and starts ours.
                     guard !replacedDaemon else {
@@ -198,8 +230,13 @@ actor DaemonLifecycle {
                     // A rebuild or update replaced our traild on disk while we ran: the daemon
                     // there is likely that newer build, and retiring it would only start it again.
                     try requireOwnBuildOnDisk()
-                    try await retire(state, deadline: deadline)
-                    replacedDaemon = true
+                    switch try await retire(state, deadline: deadline) {
+                    case .stopped:
+                        replacedDaemon = true
+                    case .busyCompatible:
+                        state.notice = .daemonBusy
+                        return state
+                    }
                 case let .stale(registry):
                     let removed = try store.removeStaleStateIfProven(
                         exactly: registry,
@@ -257,9 +294,13 @@ actor DaemonLifecycle {
         _ = try deadline.remaining(using: clock, operation: "daemon.spawn")
     }
 
-    /// Asks a daemon from another build to shut down and waits for its process to go, sending
-    /// SIGTERM when it outlives the grace period. Only ever called under startup.lock.
-    private func retire(_ state: LoadedDaemonState, deadline: ClientDaemonDeadline) async throws {
+    private enum Retirement {
+        case stopped
+        case busyCompatible
+    }
+
+    /// Under startup.lock, wait for proof the registered process has exited before starting another.
+    private func retire(_ state: LoadedDaemonState, deadline: ClientDaemonDeadline) async throws -> Retirement {
         let registry = state.registry
         Self.logger.notice(
             "Replacing a daemon from another build.",
@@ -270,17 +311,60 @@ actor DaemonLifecycle {
                 "protocol": .private(registry.protocolVersion),
             ]
         )
-        do {
-            let remaining = try deadline.remaining(using: clock, operation: "daemon.replace")
-            try await replacer?.requestShutdown(
-                endpoint: state.endpoint,
-                timeoutNanoseconds: min(Self.shutdownRequestTimeoutNanoseconds, remaining)
-            )
-        } catch {
-            Self.logger.debug(
-                "Shutdown request to the daemon being replaced failed; waiting for it anyway.",
-                ["pid": .public(registry.pid), "cause": .error(error)]
-            )
+        guard let replacer else {
+            throw TrailClientError(code: .daemonUnavailable, message: "Daemon replacement is unavailable.")
+        }
+        let remaining = try deadline.remaining(using: clock, operation: "daemon.replace")
+        let timeout = min(Self.shutdownRequestTimeoutNanoseconds, remaining)
+        // Recheck the live directories under the startup lock. A symlink can redirect a profile
+        // to a shared daemon after this client was created.
+        let mayForce = isolatedDevelopment && directProfileRuntime()
+        if mayForce {
+            do {
+                try await replacer.requestShutdown(endpoint: state.endpoint, timeoutNanoseconds: timeout)
+            } catch {
+                Self.logger.debug(
+                    "The development daemon shutdown request failed. Waiting for the process to exit.",
+                    ["pid": .public(registry.pid), "cause": .error(error)]
+                )
+            }
+        } else {
+            do {
+                try await replacer.requestRetirement(endpoint: state.endpoint, timeoutNanoseconds: timeout)
+            } catch {
+                Self.logger.debug(
+                    "The daemon did not accept conditional retirement.",
+                    ["pid": .public(registry.pid), "cause": .error(error)]
+                )
+                let failure = normalize(error)
+                if failure.code == .cancelled { throw failure }
+                if failure.code == .daemonUnavailable,
+                   failure.details.first(where: { $0.key == "reason" })?.value == "daemon_busy" {
+                    // Only this protocol went through the health and boot identity checks in inspect.
+                    if registry.protocolVersion == .current {
+                        _ = try deadline.remaining(using: clock, operation: "daemon.replace")
+                        return .busyCompatible
+                    }
+                    throw TrailClientError(
+                        code: .daemonUnavailable,
+                        message: "The running Trail daemon is busy and uses a different protocol. "
+                            + "Wait for its work to finish and try again.",
+                        correlationID: failure.correlationID,
+                        details: [.init(key: "reason", value: "daemon_busy")]
+                    )
+                }
+                throw TrailClientError(
+                    code: .daemonUnavailable,
+                    message: "Trail could not safely replace the running daemon. "
+                        + "When its work is finished, run `trail daemon stop` and try again.",
+                    correlationID: failure.correlationID,
+                    details: [
+                        .init(key: "reason", value: "daemon_replacement_deferred"),
+                        .init(key: "remedy", value: "trail daemon stop"),
+                    ],
+                    causes: [failure.code]
+                )
+            }
         }
 
         let graceEnd = clock.now().addingReportingOverflow(Self.replacementGraceNanoseconds)
@@ -291,13 +375,13 @@ actor DaemonLifecycle {
                 expectedStartIdentity: registry.processStartIdentity
             ) {
             case .mismatchProven:
-                return
-            case .matching where !terminated && (graceEnd.overflow || clock.now() >= graceEnd.partialValue):
+                return .stopped
+            case .matching where mayForce && !terminated && (graceEnd.overflow || clock.now() >= graceEnd.partialValue):
                 Self.logger.notice(
                     "The daemon being replaced did not shut down when asked; sending SIGTERM.",
                     ["pid": .public(registry.pid)]
                 )
-                replacer?.terminate(processID: registry.pid)
+                replacer.terminate(processID: registry.pid)
                 terminated = true
             case .matching, .indeterminate:
                 break
@@ -307,7 +391,7 @@ actor DaemonLifecycle {
             } catch {
                 throw TrailClientError(
                     code: .daemonUnavailable,
-                    message: "A daemon from another Trail build is still running and did not stop.",
+                    message: "The running Trail daemon did not stop in time. Wait for it to exit and try again.",
                     retryable: false,
                     details: [
                         .init(key: "reason", value: "daemon_replacement_timed_out"),
@@ -356,7 +440,7 @@ actor DaemonLifecycle {
 
     private func checkedExpectedBuildIdentity() throws -> String? {
         let expected = currentExpectedBuildIdentity()
-        guard expected == nil, replacer != nil, !development else { return expected }
+        guard expected == nil, replacer != nil, !isolatedDevelopment else { return expected }
 
         let executable = TrailDaemonExecutable.resolve(configured: configuration.daemonExecutable)
         let path = executable?.path ?? TrailProduct.daemonName
@@ -468,7 +552,7 @@ actor DaemonLifecycle {
         switch DaemonCoexistence.verdict(
             client: client,
             daemon: daemon,
-            development: development,
+            development: isolatedDevelopment,
             executableOnDisk: { DaemonCoexistence.ExecutableOnDisk.at($0) }
         ) {
         case .use:
@@ -557,7 +641,7 @@ private enum ClientDaemonInspection: Sendable {
     case ready(LoadedDaemonState)
     case readyWithNotice(LoadedDaemonState)
     case blocked(LoadedDaemonState, TrailClientError)
-    /// Alive and healthy, but from another traild build than the one this client starts.
+    /// Another live build. Only a compatible protocol has passed the health check.
     case foreign(LoadedDaemonState)
 }
 

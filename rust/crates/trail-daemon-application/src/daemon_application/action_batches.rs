@@ -16,7 +16,7 @@ impl DaemonApplication {
         plan: ActionPlan,
         mask: SecretMask,
     ) -> TrailResult<ActionPlanResult> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         self.action_batches.run(self.me.clone(), batch_id, device_id, owner, plan, mask).await
     }
 

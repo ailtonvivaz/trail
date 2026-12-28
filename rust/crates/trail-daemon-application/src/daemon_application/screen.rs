@@ -145,7 +145,7 @@ impl DaemonApplication {
         owner: &SessionOwnerRequest,
         request: InputActionRequest,
     ) -> TrailResult<ActionReceipt> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         let application = target_application(&request);
         let scope = || self.runtime.application_scope(application, device_id, owner);
         self.crashes.guard(device_id, scope, false, self.runtime.perform_input(device_id, owner, request)).await
@@ -157,7 +157,7 @@ impl DaemonApplication {
         owner: &SessionOwnerRequest,
         request: SynchronizationWaitRequest,
     ) -> TrailResult<SynchronizationResult> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         let application = request.application_id.clone();
         let scope = || self.runtime.application_scope(application, device_id, owner);
         let wait = self.runtime.wait_for_synchronization(device_id, owner, request);

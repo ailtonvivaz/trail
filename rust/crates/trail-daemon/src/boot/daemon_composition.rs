@@ -70,6 +70,7 @@ use crate::transport::{DaemonOperations, RemoteHostTransport, RemoteHostTranspor
 use crate::wire::ForeignWatchStreamRelay;
 
 static DEVICE_CATALOG_LOG: Logger = Logger::new(Area::Daemon, "device-catalog");
+static CAPTURE_LOG: Logger = Logger::new(Area::Daemon, "captures");
 
 /// The daemon ready to serve, and what runs beside it for as long as it lives.
 pub struct DaemonComposition {
@@ -327,9 +328,13 @@ impl DaemonComposition {
         let remote_access = RemoteAccess::new(data_directory, RemoteHostTransportOptions::new(clock));
         let mut composition =
             Self::assemble_with_remote(application, provider, Some(remote_access), vec![usage_follow]).await;
-        // Previews drawn by an older daemon are drawn again, in the background.
+        // Each preview is admitted separately. Shutdown leaves the rest for the next daemon.
         let drawing = composition.application.clone();
-        composition._background.push(OwnedTask::spawn(async move { drawing.refresh_stale_previews().await }));
+        composition._background.push(OwnedTask::spawn(async move {
+            if let Err(error) = drawing.refresh_stale_previews().await {
+                CAPTURE_LOG.debug("Capture preview refresh stopped", &[("error.code", LogValue::public(error.code))]);
+            }
+        }));
         // Off unless `TRAIL_SPAWN_LEDGER=1`: then one window of host spawns per minute goes to the
         // data directory.
         let spawn_ledger = SpawnLedgerReporter::new(

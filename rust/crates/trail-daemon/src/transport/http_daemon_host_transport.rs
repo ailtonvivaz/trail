@@ -50,8 +50,7 @@ use super::{
     ContractOperation, ContractQueryItem, ContractRouter, DaemonCallConfirmationMiddleware,
     DaemonCallerCancellationMiddleware, DaemonHostTransportOptions, DaemonOperations,
     DaemonScreenStreamOutboundMailbox, DaemonScreenStreamOutboundSequencer, DaemonShutdownResponseBarrier,
-    DaemonShutdownResponseMiddleware, DaemonShutdownTask, DaemonTransportFailure, RemoteConnectionLimits,
-    RemoteConnectionPermit, not_served_error,
+    DaemonShutdownTask, DaemonTransportFailure, RemoteConnectionLimits, RemoteConnectionPermit, not_served_error,
 };
 use crate::observations::DaemonObservationChannelContext;
 use crate::wire::{
@@ -661,7 +660,7 @@ async fn route(
         // Set inside the operation's own task: the caller does not cross into a spawned one.
         DaemonRemoteRequest::with_caller(caller, confirming).await
     };
-    let response = if DaemonCallerCancellationMiddleware::is_caller_scoped(&method, &path) {
+    if DaemonCallerCancellationMiddleware::is_caller_scoped(&method, &path) {
         work.await
     } else {
         // The operation keeps the listener from finishing its stop until it ends.
@@ -672,13 +671,7 @@ async fn route(
             response
         })
         .await
-    };
-    if !DaemonShutdownResponseMiddleware::applies(&method, &path, response.status().as_u16()) {
-        return response;
     }
-    let barrier = shared.barrier.clone();
-    let (parts, body) = response.into_parts();
-    Response::from_parts(parts, body.on_finish(move || barrier.response_did_finish()))
 }
 
 fn empty_response(status: StatusCode) -> DaemonWireResponse {
@@ -777,15 +770,38 @@ async fn serve_operation(
     shared
         .request_guard
         .intercept(&guard_headers, operation.operation_id, async {
+            // Reserve before reading a request body and until the reply leaves the handler, even
+            // for operations that run to completion after the client disconnects.
+            let permit = match operation.operation_id {
+                "shutdownDaemon" | "retireDaemon" => None,
+                _ => Some(shared.application.admit_work()?),
+            };
             let query = request.uri().query().map(str::to_owned);
             let input = read_input(operation, &parameters, query.as_deref(), &headers, request.into_body()).await?;
+            let Some(permit) = permit else {
+                if !accept_header_allows(&headers, "application/json") {
+                    return Err(DaemonHandlerFailure::ResponseMismatch);
+                }
+                let context = request_context(&shared, &headers)?;
+                // Old clients used shutdown to replace a daemon. Only an unambiguous stop
+                // on that route may interrupt work. The retirement route is always conditional.
+                let only_if_idle = match (
+                    operation.operation_id,
+                    header_value(&headers, DaemonWireHeaders::SHUTDOWN_INTENT).as_deref(),
+                ) {
+                    ("retireDaemon", _) | ("shutdownDaemon", None) => true,
+                    ("shutdownDaemon", Some("stop")) => false,
+                    _ => return Err(DaemonHandlerFailure::RequestMismatch),
+                };
+                return shutdown_daemon(&shared, &context, only_if_idle);
+            };
             let output = answer(&shared, operation, &headers, input).await?;
             if let Some(content_type) = output.content_type()
                 && !accept_header_allows(&headers, content_type)
             {
                 return Err(DaemonHandlerFailure::ResponseMismatch);
             }
-            output.into_response()
+            Ok(output.into_response()?.map(|body| body.on_finish(move || drop(permit))))
         })
         .await
 }
@@ -955,9 +971,6 @@ async fn answer(
         Ok(context) => context,
         Err(error) => return Ok(error_output(shared, &error, None)),
     };
-    if operation.operation_id == "shutdownDaemon" {
-        return Ok(shutdown_daemon(shared, &context).await);
-    }
     let request = OperationRequest {
         path: input.path,
         query: input.query,
@@ -1006,21 +1019,29 @@ fn error_output(shared: &ServerShared, error: &TrailError, context: Option<&Requ
     OperationOutput::Failure { status, body, protocol_version }
 }
 
-/// `202` at once; the listener stops once that answer is written and the daemon drained.
-async fn shutdown_daemon(shared: &ServerShared, context: &RequestContext) -> OperationOutput {
-    let health = shared.application.health().await;
-    let shutdown_task = shared.application.begin_shutdown();
-    shared.barrier.register(shutdown_task);
-    let body = trail_wire::shutdown(&health.daemon_boot_id, &context.correlation_id, context.protocol_version);
-    match serde_json::to_value(&body) {
-        Ok(body) => OperationOutput::Reply {
-            status: 202,
-            headers: ResponseHeaders::new(),
-            body: OperationBody::Json(body),
-            protocol_version: context.protocol_version,
-        },
-        Err(_) => error_output(shared, &trail_wire::unexpected_error(), Some(context)),
+/// Prepare the accepted response before closing admission. Only that response can release the
+/// listener's barrier, including when a disconnected client leaves the server to drop it.
+fn shutdown_daemon(
+    shared: &ServerShared,
+    context: &RequestContext,
+    only_if_idle: bool,
+) -> Result<DaemonWireResponse, DaemonHandlerFailure> {
+    if shared.remote.is_some() {
+        return Err(TrailError::new(TrailErrorCode::Forbidden, "Only a local client can stop Trail.").into());
     }
+    let body =
+        trail_wire::shutdown(shared.application.daemon_boot_id(), &context.correlation_id, context.protocol_version);
+    let response = OperationOutput::Reply {
+        status: 202,
+        headers: ResponseHeaders::new(),
+        body: OperationBody::Json(serde_json::to_value(&body).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?),
+        protocol_version: context.protocol_version,
+    }
+    .into_response()?;
+    let task = if only_if_idle { shared.application.retire_if_idle()? } else { shared.application.begin_shutdown() };
+    let barrier = shared.barrier.clone();
+    barrier.register(task);
+    Ok(response.map(|body| body.on_finish(move || barrier.response_did_finish())))
 }
 
 /// The parts of an `Accept` header: comma separated, empty parts skipped, spaces trimmed.
@@ -1139,6 +1160,15 @@ async fn upgrade(
             return failed_upgrade();
         }
     };
+    // A passive observation channel can reconnect. All other channels may hold a device or drive
+    // it, so protect them from the handshake through the last message.
+    let permit = match shared.application.admit_work() {
+        Ok(permit) => (channel != DaemonWebSocketChannel::Observations).then_some(permit),
+        Err(error) => {
+            WEB_SOCKET_LOG.debug(channel.rejection_message(), &[("error.type", LogValue::error_type(&error))]);
+            return failed_upgrade();
+        }
+    };
     let client_name = DaemonWireHeaders::client_name_of(request.headers());
     let through_remote = caller.is_some();
     let upgrading = hyper::upgrade::on(&mut request);
@@ -1146,7 +1176,7 @@ async fn upgrade(
         RemoteConnectionRegistry::track(shared.remote.as_ref().map(|remote| &remote.connections), caller.as_ref());
     let (connection, revocation) = ending_with(shared, tracked);
     // The connection's place, its count and its client's revocation, until the channel ends.
-    let open = (shared.connection_guard(), peer, revocation);
+    let open = (shared.connection_guard(), peer, revocation, permit);
     match channel {
         DaemonWebSocketChannel::Observations => {
             tokio::spawn(async move {

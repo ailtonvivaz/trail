@@ -14,6 +14,27 @@ extension TrailClient {
         }
     }
 
+    /// Release only the local daemon this client was using, and only if the daemon can
+    /// atomically accept an idle shutdown. An absent or replaced daemon is left alone.
+    public func retireDaemonIfIdle(bootID: String) async throws -> Bool {
+        try await retireDaemonIfIdle(bootID: bootID) { endpoint in
+            try await SystemClientDaemonReplacer().requestRetirement(
+                endpoint: endpoint, timeoutNanoseconds: 2_000_000_000
+            )
+        }
+    }
+
+    func retireDaemonIfIdle(
+        bootID: String, request: @Sendable (DaemonEndpoint) async throws -> Void
+    ) async throws -> Bool {
+        try await withExistingHostEndpoint { _, endpoint in
+            // Also applies to a token refresh. The registry can change between requests.
+            guard !bootID.isEmpty, endpoint.daemonBootID == bootID else { return false }
+            try await request(endpoint)
+            return true
+        } ?? false
+    }
+
     /// Most devices shut down at once: each one saves its own state first, so a few in parallel
     /// are faster than one by one, and the host is not flooded by many.
     static let maximumConcurrentDeviceShutdowns = 3

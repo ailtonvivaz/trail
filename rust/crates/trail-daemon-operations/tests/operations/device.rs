@@ -213,7 +213,7 @@ async fn a_body_that_is_not_the_operations_input_is_a_mismatch() {
         let refused = daemon.serve_bytes("getScreenInfo", body.to_vec()).await;
         assert_eq!(refused, Err(OperationFailure::RequestMismatch), "{}", String::from_utf8_lossy(body));
     }
-    assert!(daemon.table.operation_ids().all(|operation| operation != "shutdownDaemon"));
+    assert!(daemon.table.operation_ids().all(|operation| !matches!(operation, "shutdownDaemon" | "retireDaemon")));
 }
 
 #[tokio::test]

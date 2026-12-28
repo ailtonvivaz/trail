@@ -283,6 +283,9 @@ impl DaemonWire {
         for (name, value) in self.endpoint.identity_headers() {
             builder = builder.header(name, value);
         }
+        if request.operation == "shutdownDaemon" {
+            builder = builder.header("X-Trail-Shutdown-Intent", "stop");
+        }
         if TrailCallConfirmation::is_confirmed() {
             builder = builder.header(TrailCallConfirmation::HEADER_NAME, "true");
         }

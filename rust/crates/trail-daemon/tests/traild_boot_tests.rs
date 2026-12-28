@@ -53,7 +53,7 @@ async fn wait_for(path: &Path) {
 async fn send(registry: &DaemonRegistry, token: &str, method: &str, path: &str) -> String {
     let port: u16 = registry.canonical_host.rsplit(':').next().unwrap().parse().unwrap();
     let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    let body = if method == "POST" { "Content-Length: 0\r\n" } else { "" };
+    let body = if method == "POST" { "X-Trail-Shutdown-Intent: stop\r\nContent-Length: 0\r\n" } else { "" };
     let request = format!(
         "{method} {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\nX-Trail-Protocol-Version: 0.7\r\n{body}Connection: close\r\n\r\n",
         registry.canonical_host

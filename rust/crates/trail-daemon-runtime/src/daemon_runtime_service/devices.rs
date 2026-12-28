@@ -21,7 +21,6 @@ use trail_wire::{DaemonDeviceRestartResult, DaemonDeviceStartResult, DaemonDevic
 use super::DaemonRuntimeService;
 
 static OWNERSHIP_LOG: Logger = Logger::new(Area::Daemon, "device-ownership");
-static USE_LOG: Logger = Logger::new(Area::Daemon, "device-use");
 static FRAME_LOG: Logger = Logger::new(Area::Daemon, "device-frame");
 
 const USE_DEADLINE: Duration = Duration::from_secs(60);
@@ -122,6 +121,12 @@ impl DaemonRuntimeService {
         self.runtime.device_control_holder(device_id)
     }
 
+    /// Includes agents between calls until their exclusive reservation expires, even if the
+    /// Session has already closed.
+    pub fn has_device_control_holders(&self) -> bool {
+        !self.runtime.all_device_control_holders().is_empty()
+    }
+
     /// Immediately clears any active agent's exclusive control reservation on `device_id`.
     pub fn release_device_control(&self, device_id: &DeviceId) -> Option<DeviceControlHolder> {
         self.runtime.release_device_control(device_id)
@@ -135,25 +140,7 @@ impl DaemonRuntimeService {
     /// Takes a device over from the other Trail on this computer that drives it, at the user's
     /// request. Returns who had it, `None` when nobody else did.
     pub async fn take_over_device(&self, device_id: &DeviceId) -> TrailResult<Option<DeviceHolder>> {
-        let previous = self.runtime.take_over_device(device_id).await?;
-        // A physical device taken over is a device the user wants to use: ask for its use now and
-        // answer without waiting for it to be ready (the device list shows it opening). Nothing
-        // taken over (it was free) asks for nothing.
-        if previous.is_some() && device_id.namespace().environment() == DeviceEnvironment::Physical {
-            let (runtime, device_id) = (self.runtime.clone(), device_id.clone());
-            tokio::spawn(async move {
-                if let Err(error) = runtime.use_device(&device_id, USE_DEADLINE).await {
-                    USE_LOG.debug(
-                        "Use after take over did not settle",
-                        &[
-                            ("device.id", LogValue::private(device_id.as_str())),
-                            ("error.code", LogValue::public(error.code)),
-                        ],
-                    );
-                }
-            });
-        }
-        Ok(previous)
+        self.runtime.take_over_device(device_id).await
     }
 
     /// The device a selector names, ready to be operated on. A remembered physical device that is

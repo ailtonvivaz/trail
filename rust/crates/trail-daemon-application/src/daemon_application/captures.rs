@@ -27,19 +27,19 @@ impl DaemonApplication {
         device_sound: Option<bool>,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<DaemonCaptureStatus> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         // One rule for every surface: the per-recording override, else the setting.
         let sound = self.capture_settings.effective_sound(device_sound);
         self.captures.start(self, device_id, kind, application_id, sound, owner).await
     }
 
     pub async fn stop_capture(&self, capture_id: &str) -> TrailResult<DaemonCaptureStatus> {
-        self.require_admission()?;
-        self.captures.stop(capture_id).await
+        let _work = self.admit_work()?;
+        self.captures.stop(capture_id, self.weak()).await
     }
 
     pub fn append_capture_views(&self, device_id: &DeviceId, views: &[DaemonTimedCaptureView]) -> TrailResult<usize> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         Ok(self.captures.append_views(device_id, views))
     }
 
@@ -50,7 +50,7 @@ impl DaemonApplication {
 
     /// The Capture and whether it was copied.
     pub fn import_capture(&self, path: &Path) -> TrailResult<(DaemonCaptureStatus, bool)> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         self.captures.import(path)
     }
 
@@ -60,12 +60,12 @@ impl DaemonApplication {
         options: DaemonCaptureExportOptions,
         export_id: Option<&str>,
     ) -> TrailResult<DaemonCaptureExport> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         self.captures.export(reference, options, export_id).await
     }
 
     pub async fn delete_captures(&self, capture_ids: &[String]) -> TrailResult<Vec<String>> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         Ok(self.captures.delete(capture_ids).await)
     }
 
@@ -75,12 +75,13 @@ impl DaemonApplication {
         kind: Option<DaemonCaptureKind>,
     ) -> TrailResult<Vec<DaemonCaptureStatus>> {
         self.require_admission()?;
-        Ok(self.captures.list(device_id, kind))
+        Ok(self.captures.list(device_id, kind, self.weak()))
     }
 
     /// Draws again the previews an older daemon drew; for the daemon's start.
-    pub async fn refresh_stale_previews(&self) {
-        self.captures.refresh_stale_previews().await;
+    pub async fn refresh_stale_previews(&self) -> TrailResult<()> {
+        self.require_admission()?;
+        self.captures.refresh_stale_previews(self).await
     }
 
     /// The daemon's one reader of each screen reader journal, so recordings keep what it says.

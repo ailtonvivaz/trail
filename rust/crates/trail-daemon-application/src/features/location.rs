@@ -711,6 +711,17 @@ impl Location {
 
 #[async_trait]
 impl DaemonFeature for Location {
+    fn blocks_retirement(&self) -> bool {
+        let controllers = {
+            let trips = self.trips();
+            if !trips.opening.is_empty() {
+                return true;
+            }
+            trips.controllers.values().cloned().collect::<Vec<_>>()
+        };
+        controllers.iter().any(|controller| !is_terminal(controller.status().phase))
+    }
+
     /// A trip still applying its first step is superseded and awaited, then the road is dropped.
     async fn release_device(&self, transition: &DeviceTransition) {
         let device_id = &transition.device_id;

@@ -5,10 +5,13 @@ use std::future::Future;
 use std::sync::Arc;
 
 use futures_util::future::{join, join_all};
-use trail_base::{DeviceId, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult, merged_signals};
+use trail_base::{
+    DeviceEnvironment, DeviceId, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult, merged_signals,
+};
 use trail_daemon_runtime::DaemonRuntimeService;
 use trail_daemon_services::SessionHoldReleaseReason;
 use trail_device::{DeviceDiscoverySnapshot, DeviceHolder, DevicePresentationReceipt, DeviceSelectionScope};
+use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{DeviceUsage, SessionOwnerRequest};
 use trail_session::DeviceControlHolder;
 use trail_wire::{
@@ -18,6 +21,8 @@ use trail_wire::{
 
 use super::DaemonApplication;
 use crate::DeviceTransition;
+
+static USE_LOG: Logger = Logger::new(Area::Daemon, "device-use");
 
 fn projection(usage: Option<DeviceUsage>, drivers: Vec<DeviceDriverEntry>) -> DeviceUsageProjection {
     DeviceUsageProjection {
@@ -68,7 +73,7 @@ impl DaemonApplication {
 
     /// Asks the daemon to use a connected physical device and keep using it (`device-uses`).
     pub async fn use_device(&self, device_id: &DeviceId) -> TrailResult<DeviceUsageProjection> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         self.runtime.use_device(device_id).await?;
         Ok(self.device_usage_projection(device_id))
     }
@@ -156,8 +161,26 @@ impl DaemonApplication {
     /// Takes the device over from the other Trail on this computer that drives it (the user asked).
     /// This daemon's own owners are untouched: the device was not theirs to lose.
     pub async fn take_over_device(&self, device_id: &DeviceId) -> TrailResult<Option<DeviceHolder>> {
-        self.require_admission()?;
-        self.runtime.take_over_device(device_id).await
+        let work = self.admit_work()?;
+        let previous = self.runtime.take_over_device(device_id).await?;
+        // A physical device taken over is a device the user wants to use. The list shows it
+        // opening. Pass the permit to the task so retirement cannot race its first poll.
+        if previous.is_some() && device_id.namespace().environment() == DeviceEnvironment::Physical {
+            let (runtime, device_id) = (self.runtime.clone(), device_id.clone());
+            tokio::spawn(async move {
+                let _work = work;
+                if let Err(error) = runtime.use_device(&device_id).await {
+                    USE_LOG.debug(
+                        "Use after take over did not settle",
+                        &[
+                            ("device.id", LogValue::private(device_id.as_str())),
+                            ("error.code", LogValue::public(error.code)),
+                        ],
+                    );
+                }
+            });
+        }
+        Ok(previous)
     }
 
     /// The single agent currently holding exclusive control of `device_id`, or `None` when free.
@@ -186,7 +209,7 @@ impl DaemonApplication {
         device_id: &DeviceId,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<DaemonSessionProbeResult> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         self.runtime.probe_session(device_id, owner).await
     }
 
@@ -210,6 +233,7 @@ impl DaemonApplication {
         F: FnOnce(Arc<DaemonRuntimeService>, DeviceId) -> Fut,
         Fut: Future<Output = TrailResult<T>> + Send + 'static,
     {
+        let _work = self.admit_work()?;
         let transition = DeviceTransition { device_id: device_id.clone(), operation, keeps_session };
         let runtime_stop = OwnedTask::spawn(runtime_transition(self.runtime.clone(), device_id.clone()));
         let occupants = self.occupants.of_device(device_id, keeps_session);

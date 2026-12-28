@@ -32,6 +32,68 @@ async fn an_image_is_saved_listed_read_imported_and_deleted() {
 }
 
 #[tokio::test]
+async fn image_metadata_is_protected_after_the_request_and_session_finish() {
+    let daemon = Daemon::new();
+    let taken = image(&daemon).await;
+    assert_eq!(taken["phase"], "ready");
+    assert!(daemon.application.session_snapshots().unwrap().iter().all(|session| session.refcount == 0));
+    let error = daemon.application.retire_if_idle().map(|_| ()).unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+}
+
+#[tokio::test]
+async fn startup_preview_refresh_cannot_start_after_admission_closes() {
+    let daemon = Daemon::new();
+    let shutdown = daemon.application.retire_if_idle().unwrap();
+    let error = daemon.application.refresh_stale_previews().await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::DaemonUnavailable);
+    shutdown.await;
+}
+
+#[tokio::test]
+async fn replacement_leaves_an_active_video_recording_until_its_owner_stops_it() {
+    let daemon = Daemon::with_video();
+    let start = client(json!({ "kind": "video", "deviceSound": false }));
+    let capture = daemon.json("startCapture", &start).await["capture"].clone();
+    assert_eq!(capture["phase"], "recording");
+    let error = daemon.application.retire_if_idle().map(|_| ()).unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+    let reference = json!({ "captureId": capture["captureId"] });
+    assert_eq!(daemon.json("readCapture", &reference).await["capture"]["phase"], "recording");
+    assert_eq!(daemon.json("stopCapture", &reference).await["capture"]["phase"], "ready");
+}
+
+#[tokio::test]
+async fn an_export_whose_caller_disconnected_blocks_replacement_through_its_receipt() {
+    // Import a completed package from another daemon. Only the source owns the image's deferred
+    // metadata writer, so a busy exporting daemon can only be protecting the export itself.
+    let source = Daemon::new();
+    let taken = image(&source).await;
+    let daemon = Daemon::new();
+    let imported = daemon.json("importCapture", &json!({ "path": taken["path"] })).await;
+    assert_eq!(imported["imported"], true);
+    let reference = json!({ "captureId": taken["captureId"] });
+    // The first poll hands the export to its own task. This current-thread runtime cannot run the
+    // task until the test yields, even after the caller abandons its request.
+    let mut request = Box::pin(daemon.serve("exportCapture", &reference));
+    assert!(futures_util::poll!(&mut request).is_pending());
+    drop(request);
+    let error = daemon.application.retire_if_idle().map(|_| ()).unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+    let mut changes = daemon.application.capture_changes();
+    loop {
+        let capture = daemon.json("readCapture", &reference).await;
+        if capture["capture"]["exports"][0]["phase"] != "rendering" {
+            // This host has no media codec, so the export records a failure.
+            assert_eq!(capture["capture"]["exports"][0]["phase"], "failed");
+            break;
+        }
+        changes.next().await.unwrap();
+    }
+    daemon.application.retire_if_idle().unwrap().await;
+}
+
+#[tokio::test]
 async fn an_export_that_needs_to_draw_is_refused_on_a_host_without_a_codec() {
     let daemon = Daemon::new();
     let id = image(&daemon).await["captureId"].clone();

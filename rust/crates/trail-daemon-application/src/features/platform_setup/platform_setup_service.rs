@@ -210,6 +210,10 @@ impl PlatformSetupService {
         self.inner.structural.clone()
     }
 
+    pub(super) fn has_live_jobs(&self) -> bool {
+        !self.inner.lock().live.is_empty()
+    }
+
     /// What every platform needs and every job's state. Detects once, on first use; later
     /// detections come from `detect` and the providers' change signals.
     pub async fn snapshot(&self) -> PlatformSetupSnapshot {

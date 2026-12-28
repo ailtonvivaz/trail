@@ -98,6 +98,23 @@ async fn a_scenario_that_erases_app_data_starts_on_a_simulator_without_a_confirm
 }
 
 #[tokio::test]
+async fn a_running_scenario_keeps_its_device_when_another_client_requests_replacement() {
+    let daemon = Daemon::new();
+    let input = daemon.adapter.barrier(FakeSessionStage::Input);
+    input.close();
+    let answer =
+        daemon.json("startScenarioRun", &start(&scenario("  - go_home: { completion: { mode: dispatch } }"))).await;
+    let run_id = answer["run"]["id"].as_str().unwrap();
+    input.wait_for_arrivals(1).await;
+    let error = daemon.application.retire_if_idle().map(|_| ()).unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+    input.open();
+    let run = finished(&daemon, run_id).await;
+    assert!(run.steps[0].code.is_none());
+    assert_eq!(daemon.count(FakeSessionStage::Input), 1);
+}
+
+#[tokio::test]
 async fn releasing_control_while_the_session_still_opens_keeps_the_scenario_from_running() {
     let daemon = Daemon::new();
     let creation = daemon.adapter.barrier(FakeSessionStage::Create);
@@ -107,6 +124,8 @@ async fn releasing_control_while_the_session_still_opens_keeps_the_scenario_from
 
     let release = async {
         creation.wait_for_arrivals(1).await;
+        let busy = daemon.application.retire_if_idle().map(|_| ()).unwrap_err();
+        assert_eq!(busy.detail_value("reason"), Some("daemon_busy"));
         daemon.application.release_device_control(&device_id).await.unwrap();
         creation.open();
     };

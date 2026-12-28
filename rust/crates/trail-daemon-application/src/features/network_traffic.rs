@@ -949,6 +949,10 @@ pub(crate) struct NetworkTraffic {
 
 #[async_trait]
 impl DaemonFeature for NetworkTraffic {
+    fn blocks_retirement(&self) -> bool {
+        !lock(&self.controller.state).entries.is_empty()
+    }
+
     /// The traffic of a device that is going away is stopped once its other owners let go.
     async fn settle_device(&self, transition: &DeviceTransition) -> TrailResult<()> {
         self.controller.stop(&transition.device_id).await?;

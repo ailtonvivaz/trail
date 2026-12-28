@@ -34,7 +34,8 @@ use trail_runtime::{
 };
 use trail_tools::ScreenReaderUtterance;
 
-use crate::{DaemonApplication, DaemonFeature, DeviceTransition, OBSERVER_CLIENT_INSTANCE_ID};
+use crate::daemon_application::DaemonWork;
+use crate::{DaemonApplication, DaemonFeature, DaemonWorkPermit, DeviceTransition, OBSERVER_CLIENT_INSTANCE_ID};
 
 static LOG: Logger = Logger::new(Area::Daemon, "captures");
 
@@ -107,6 +108,9 @@ pub(crate) struct Captures {
     exports: Mutex<DaemonCaptureExports>,
     export_tasks: Mutex<HashMap<PathBuf, ExportTask>>,
     videos: Mutex<Videos>,
+    /// A video can lose its Session before its last segment and manifest are written. Images and
+    /// previews also finish writing after the request returns.
+    writers: DaemonWork,
     stills: Mutex<Stills>,
     /// Orders the rewrites of manifests at rest, and imports.
     manifests: Mutex<()>,
@@ -133,6 +137,7 @@ impl Captures {
             exports: Mutex::new(exports),
             export_tasks: Mutex::default(),
             videos: Mutex::default(),
+            writers: DaemonWork::default(),
             stills: Mutex::default(),
             manifests: Mutex::default(),
             speech: OnceLock::new(),
@@ -291,7 +296,7 @@ impl Captures {
             remove_folder(&folder);
             return Err(error);
         }
-        self.finish_image(manifest.clone(), device_id.clone(), owner.clone());
+        self.finish_image(manifest.clone(), device_id.clone(), owner.clone(), application.weak());
         Ok(DaemonCaptureStatus::new(manifest, DaemonCapturePhase::Ready, folder))
     }
 
@@ -374,7 +379,7 @@ impl Captures {
             }
         };
         self.videos().recording.insert(device_id.clone(), controller.clone());
-        self.watch_termination(&controller, device_id);
+        self.watch_termination(&controller, device_id, application.weak());
         self.record_speech(application, &controller, device_id);
         let status = controller.status();
         self.fill_application(status.manifest.clone(), device_id.clone(), owner.clone(), controller);
@@ -401,7 +406,12 @@ impl Captures {
 
     /// Follows the video through every Session it needs: it goes on in the next one where it can,
     /// and is interrupted where it cannot.
-    fn watch_termination(self: &Arc<Self>, controller: &DaemonVideoCaptureController, device_id: &DeviceId) {
+    fn watch_termination(
+        self: &Arc<Self>,
+        controller: &DaemonVideoCaptureController,
+        device_id: &DeviceId,
+        application: Weak<DaemonApplication>,
+    ) {
         let (captures, controller, device_id) = (self.clone(), controller.clone(), device_id.clone());
         let capture_id = controller.capture_id().to_owned();
         // Held while the handle is stored, so the watcher cannot forget itself before that.
@@ -413,14 +423,20 @@ impl Captures {
                     captures.changes.notify_all();
                     continue;
                 }
-                captures.interrupted(&device_id, &controller).await;
+                captures.interrupted(&device_id, &controller, &application).await;
                 return;
             }
         });
         videos.watchers.insert(capture_id, watcher.abort_handle());
     }
 
-    async fn interrupted(self: &Arc<Self>, device_id: &DeviceId, controller: &DaemonVideoCaptureController) {
+    async fn interrupted(
+        self: &Arc<Self>,
+        device_id: &DeviceId,
+        controller: &DaemonVideoCaptureController,
+        application: &Weak<DaemonApplication>,
+    ) {
+        let _writer = self.writers.track();
         {
             let mut videos = self.videos();
             videos.watchers.remove(controller.capture_id());
@@ -432,16 +448,20 @@ impl Captures {
         }
         let status = controller.stop(true).await;
         if status.manifest.video.as_ref().is_some_and(|video| !video.segments.is_empty()) {
-            self.draw_preview(status.manifest);
+            self.draw_preview(status.manifest, application);
         }
         self.changes.notify_all();
     }
 
-    pub(crate) async fn stop(self: &Arc<Self>, capture_id: &str) -> TrailResult<DaemonCaptureStatus> {
+    pub(crate) async fn stop(
+        self: &Arc<Self>,
+        capture_id: &str,
+        application: Weak<DaemonApplication>,
+    ) -> TrailResult<DaemonCaptureStatus> {
         let stopped = match self.take_recording(capture_id) {
             Some(controller) => {
                 let status = controller.stop(false).await;
-                self.draw_preview(status.manifest.clone());
+                self.draw_preview(status.manifest.clone(), &application);
                 Ok(status)
             }
             None => self.status_of(capture_id),
@@ -542,6 +562,7 @@ impl Captures {
         self: &Arc<Self>,
         device_id: Option<&DeviceId>,
         kind: Option<DaemonCaptureKind>,
+        application: Weak<DaemonApplication>,
     ) -> Vec<DaemonCaptureStatus> {
         let mut active: HashMap<String, DaemonCaptureStatus> =
             self.videos().recording.values().map(|video| (video.capture_id().to_owned(), video.status())).collect();
@@ -556,7 +577,7 @@ impl Captures {
                 })
             })
             .collect();
-        self.read_missing_stills(&statuses);
+        self.read_missing_stills(&statuses, application);
         let exports = self.exports();
         statuses
             .iter()
@@ -755,16 +776,19 @@ impl Captures {
         manifest: DaemonCaptureManifest,
         device_id: DeviceId,
         owner: SessionOwnerRequest,
+        daemon: Weak<DaemonApplication>,
     ) {
         let captures = self.clone();
+        let writer = self.writers.track();
         tokio::spawn(async move {
+            let _writer = writer;
             let application = captures.describe_application(manifest.app.as_ref(), &device_id, &owner).await;
             let current = captures.update(&manifest.id, |current| {
                 if let Some(application) = application {
                     current.app = Some(application);
                 }
             });
-            captures.draw_preview(current.unwrap_or(manifest));
+            captures.draw_preview(current.unwrap_or(manifest), &daemon);
         });
     }
 
@@ -777,7 +801,9 @@ impl Captures {
         video: DaemonVideoCaptureController,
     ) {
         let captures = self.clone();
+        let writer = self.writers.track();
         tokio::spawn(async move {
+            let _writer = writer;
             let described = captures.describe_application(manifest.app.as_ref(), &device_id, &owner).await;
             let Some(application) = described else { return };
             let kept = application.clone();
@@ -817,15 +843,19 @@ impl Captures {
     }
 
     /// Draws the Capture's preview and thumbnail after it returns and keeps them in its manifest.
-    fn draw_preview(self: &Arc<Self>, manifest: DaemonCaptureManifest) {
-        if self.codec.is_some() {
+    fn draw_preview(self: &Arc<Self>, manifest: DaemonCaptureManifest, application: &Weak<DaemonApplication>) {
+        if self.codec.is_some()
+            && let Some(permit) = admit_background_work(application)
+        {
             let captures = self.clone();
-            tokio::spawn(async move { captures.redraw_preview(&manifest).await });
+            tokio::spawn(async move {
+                captures.redraw_preview(&manifest, permit).await;
+            });
         }
     }
 
     /// The preview, its thumbnail and, for a video, the card Quick Look shows.
-    async fn redraw_preview(&self, manifest: &DaemonCaptureManifest) {
+    async fn redraw_preview(&self, manifest: &DaemonCaptureManifest, _permit: DaemonWorkPermit) {
         let Some(codec) = &self.codec else { return };
         let folder = self.store.folder(&manifest.id);
         let media = DaemonCaptureMedia::new(codec.clone());
@@ -836,9 +866,9 @@ impl Captures {
 
     /// Draws again, one at a time, the previews an older daemon drew: a new look reaches every
     /// Capture already in the gallery. Videos still recording are left alone.
-    pub(crate) async fn refresh_stale_previews(&self) {
+    pub(crate) async fn refresh_stale_previews(&self, application: &DaemonApplication) -> TrailResult<()> {
         if self.codec.is_none() {
-            return;
+            return Ok(());
         }
         let recording: HashSet<String> =
             self.videos().recording.values().map(|video| video.capture_id().to_owned()).collect();
@@ -847,9 +877,10 @@ impl Captures {
             let at_rest = manifest.kind == DaemonCaptureKind::Image
                 || manifest.video.as_ref().is_some_and(|video| video.ended_at.is_some());
             if !recording.contains(&manifest.id) && revision < DaemonCaptureFormat::PREVIEW_REVISION && at_rest {
-                self.redraw_preview(&manifest).await;
+                self.redraw_preview(&manifest, application.admit_work()?).await;
             }
         }
+        Ok(())
     }
 
     async fn focused_application(&self, device_id: &DeviceId, owner: &SessionOwnerRequest) -> Option<String> {
@@ -966,7 +997,7 @@ impl Captures {
 
     /// Reads, one after another in the background, the still stretches of the gallery's stopped
     /// videos that have none yet, so their preview can show the edit.
-    fn read_missing_stills(self: &Arc<Self>, statuses: &[DaemonCaptureStatus]) {
+    fn read_missing_stills(self: &Arc<Self>, statuses: &[DaemonCaptureStatus], application: Weak<DaemonApplication>) {
         let mut stills = self.stills();
         let missing: Vec<_> =
             statuses
@@ -987,7 +1018,7 @@ impl Captures {
         if missing.is_empty() {
             return;
         }
-        let queue = stills.queue.get_or_insert_with(|| background_reader(Arc::downgrade(self))).clone();
+        let queue = stills.queue.get_or_insert_with(|| background_reader(Arc::downgrade(self), application)).clone();
         for status in missing {
             stills.backlog.insert(status.manifest.id.clone());
             if queue.send(status).is_err() {
@@ -999,7 +1030,13 @@ impl Captures {
 
 #[async_trait]
 impl DaemonFeature for Captures {
+    fn blocks_retirement(&self) -> bool {
+        let recording = !self.videos().recording.is_empty();
+        recording || self.writers.is_active() || !self.export_tasks().is_empty()
+    }
+
     async fn release_device(&self, transition: &DeviceTransition) {
+        let _writer = self.writers.track();
         let video = {
             let mut videos = self.videos();
             videos.drawn_views.remove(&transition.device_id);
@@ -1042,11 +1079,27 @@ impl DaemonFeature for Captures {
     }
 }
 
-fn background_reader(captures: Weak<Captures>) -> mpsc::UnboundedSender<DaemonCaptureStatus> {
+/// A queued maintenance item may wait across requests. Only a running item keeps the daemon busy.
+fn admit_background_work(application: &Weak<DaemonApplication>) -> Option<DaemonWorkPermit> {
+    let application = application.upgrade()?;
+    match application.admit_work() {
+        Ok(permit) => Some(permit),
+        Err(error) => {
+            LOG.debug("Capture maintenance stopped", &[("error.code", LogValue::public(error.code))]);
+            None
+        }
+    }
+}
+
+fn background_reader(
+    captures: Weak<Captures>,
+    application: Weak<DaemonApplication>,
+) -> mpsc::UnboundedSender<DaemonCaptureStatus> {
     let (sender, mut queue) = mpsc::unbounded_channel::<DaemonCaptureStatus>();
     tokio::spawn(async move {
         while let Some(status) = queue.recv().await {
             let Some(captures) = captures.upgrade() else { return };
+            let Some(_permit) = admit_background_work(&application) else { return };
             captures.still_stretches(&status).await;
             captures.stills().backlog.remove(&status.manifest.id);
         }

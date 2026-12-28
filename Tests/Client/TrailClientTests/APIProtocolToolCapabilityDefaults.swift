@@ -5,6 +5,15 @@ import TrailAPITypes
 /// T0 adds this default so those stubs remain narrow while dedicated Tool tests provide
 /// their own response.
 extension APIProtocol {
+    func retireDaemon(
+        _ input: Operations.RetireDaemon.Input
+    ) async throws -> Operations.RetireDaemon.Output {
+        throw TrailClientError(
+            code: .capabilityUnavailable,
+            message: "The test API stub does not implement daemon retirement."
+        )
+    }
+
     func getHostReadiness(
         _ input: Operations.GetHostReadiness.Input
     ) async throws -> Operations.GetHostReadiness.Output {

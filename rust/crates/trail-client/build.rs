@@ -122,9 +122,11 @@ fn write_operation(
         let required = parameter["required"].as_bool().unwrap_or(false);
         let rust = snake(name);
         match parameter["in"].as_str() {
-            // The protocol version and the confirmation are added to every request by the wire.
+            // The wire supplies the protocol, call confirmation and explicit stop intent.
             Some("header") => assert!(
-                name == "X-Trail-Protocol-Version" || name == "Trail-Confirm",
+                name == "X-Trail-Protocol-Version"
+                    || name == "Trail-Confirm"
+                    || (id == "shutdownDaemon" && name == "X-Trail-Shutdown-Intent"),
                 "{id}: unsupported header parameter {name}"
             ),
             Some("path") => {

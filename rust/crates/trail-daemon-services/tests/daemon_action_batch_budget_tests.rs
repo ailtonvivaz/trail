@@ -89,6 +89,26 @@ async fn a_batch_past_its_budget_fails_at_the_step_it_was_on_with_a_timeout() {
 }
 
 #[tokio::test]
+async fn only_running_batches_block_replacement() {
+    let controller = DaemonActionBatchController::new(Arc::new(ContinuousRuntimeClock));
+    let batch = "00000000-0000-4000-8000-000000000003";
+    let device = DeviceId::parse("ios-simulator:budget").unwrap();
+    let mut work = Box::pin(controller.run(
+        batch,
+        &device,
+        ActionPlan::new(vec![wait_for_settled(0)]),
+        SecretMask::default(),
+        Arc::new(Performer { stuck: true }),
+    ));
+    assert!(futures_util::poll!(&mut work).is_pending());
+    assert!(controller.has_running_batches());
+    controller.cancel(batch).await.unwrap();
+    work.await.unwrap();
+    assert!(!controller.has_running_batches());
+    assert!(controller.read(batch).is_ok());
+}
+
+#[tokio::test]
 async fn an_id_that_never_ran_is_not_found_and_a_finished_batch_cancels_to_its_result() {
     let controller = DaemonActionBatchController::new(Arc::new(ContinuousRuntimeClock));
     let unknown = controller.read("00000000-0000-4000-8000-000000000009").unwrap_err();

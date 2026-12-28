@@ -192,6 +192,28 @@ private let errorJSON = """
 
 @Suite("TrailLiveConnection", .timeLimit(.minutes(1)))
 struct TrailLiveConnectionTests {
+    @Test("Process exit closes the shared socket and rejects late subscriptions without reconnecting")
+    func finishForExit() async throws {
+        let socket = await makeSocket()
+        let connector = FakeConnector([socket])
+        let connection = makeConnection(connector)
+        var first = connection.stream(probeTopic("probe")).makeAsyncIterator()
+        var second = connection.stream(probeTopic("other")).makeAsyncIterator()
+        try await waitUntil("both subscriptions") { await subscribeCount(socket) == 2 }
+
+        await connection.finishForExit()
+
+        #expect(await socket.closed)
+        let firstEnd = try await first.next()
+        let secondEnd = try await second.next()
+        #expect(firstEnd == nil)
+        #expect(secondEnd == nil)
+        var late = connection.stream(probeTopic("late")).makeAsyncIterator()
+        let lateEnd = try await late.next()
+        #expect(lateEnd == nil)
+        #expect(await connector.connects == 1)
+    }
+
     @Test("Backoff doubles from 100 ms and stops at 5 s")
     func backoff() {
         #expect(TrailLiveConnection.backoff(attempt: 0) == .milliseconds(100))

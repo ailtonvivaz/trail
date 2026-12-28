@@ -228,6 +228,8 @@ struct FakeReplacer {
     client: Option<Side>,
     on_shutdown: Option<Box<dyn Fn() + Send + Sync>>,
     requests: Mutex<usize>,
+    retirements: Mutex<Vec<ProtocolVersion>>,
+    retirement_error: Option<TrailClientError>,
     terminated: Mutex<Vec<i32>>,
 }
 
@@ -245,6 +247,10 @@ impl FakeReplacer {
 
     fn requests(&self) -> usize {
         *self.requests.lock().unwrap()
+    }
+
+    fn retirements(&self) -> Vec<ProtocolVersion> {
+        self.retirements.lock().unwrap().clone()
     }
 
     fn terminated(&self) -> Vec<i32> {
@@ -271,6 +277,17 @@ impl DaemonReplacing for FakeReplacer {
 
     async fn request_shutdown(&self, _endpoint: &DaemonEndpoint, _timeout: u64) -> TrailClientResult<()> {
         *self.requests.lock().unwrap() += 1;
+        if let Some(shutdown) = &self.on_shutdown {
+            shutdown();
+        }
+        Ok(())
+    }
+
+    async fn request_retirement(&self, endpoint: &DaemonEndpoint, _timeout: u64) -> TrailClientResult<()> {
+        self.retirements.lock().unwrap().push(endpoint.protocol_version);
+        if let Some(error) = &self.retirement_error {
+            return Err(error.clone());
+        }
         if let Some(shutdown) = &self.on_shutdown {
             shutdown();
         }
@@ -673,6 +690,7 @@ async fn a_daemon_from_another_build_is_asked_to_stop_and_replaced() {
 
         assert_eq!(lifecycle.ensure().await.unwrap().registry, parsed(&new));
         assert_eq!(replacer.requests(), 1);
+        assert!(replacer.retirements().is_empty());
         assert!(replacer.terminated().is_empty());
         assert_eq!(launcher.count(), 1);
     }
@@ -701,6 +719,37 @@ async fn a_daemon_that_ignores_the_request_is_terminated_after_the_grace_period(
     assert!(lifecycle.clock.pending_sleeps() == 0);
     assert_eq!(replacer.terminated(), [63]);
     assert_eq!(launcher.count(), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_development_profile_redirected_to_a_shared_daemon_never_forces_shutdown() {
+    let mut root = Root::new();
+    let shared = root.path.join("shared");
+    let redirected = root.path.join("profile");
+    std::fs::create_dir(&shared).unwrap();
+    let old = built(63, "daemon-shared", "uuid:old");
+    write_state(&shared, &old, &"a".repeat(64));
+    root.path = redirected.clone();
+    let replacer =
+        Arc::new(FakeReplacer { retirement_error: Some(busy()), ..FakeReplacer::expecting(Some("uuid:ours")) });
+    let launcher = FakeLauncher::idle();
+    let lifecycle = Setup {
+        timeout: Duration::from_secs(20),
+        launcher: launcher.clone(),
+        replacer: Some(replacer.clone()),
+        development: true,
+        ..Setup::default()
+    }
+    .build(&root);
+    std::os::unix::fs::symlink(shared, redirected).unwrap();
+
+    let state = lifecycle.ensure().await.unwrap();
+    assert_eq!(state.notice, Some(Notice::DaemonBusy));
+    assert_eq!(replacer.retirements(), [ProtocolVersion::CURRENT]);
+    assert_eq!(replacer.requests(), 0);
+    assert!(replacer.terminated().is_empty());
+    assert_eq!(launcher.count(), 0);
 }
 
 #[tokio::test]
@@ -832,6 +881,7 @@ async fn a_newer_daemon_with_the_same_protocol_minor_is_used_with_a_notice() {
     assert_eq!(state.registry, parsed(&daemon));
     assert_eq!(state.notice, Some(Notice::NewerDaemon));
     assert_eq!(replacer.requests(), 0);
+    assert!(replacer.retirements().is_empty());
     assert_eq!(launcher.count(), 0);
 }
 
@@ -845,6 +895,7 @@ async fn blocked(root: &Root, daemon: &Value, client: Side) -> TrailClientError 
             .build(root);
     let error = lifecycle.error().await;
     assert_eq!(replacer.requests(), 0);
+    assert!(replacer.retirements().is_empty());
     assert_eq!(launcher.count(), 0);
     error
 }
@@ -880,13 +931,14 @@ async fn a_daemon_with_a_higher_protocol_major_blocks() {
 #[derive(Debug, Clone, Copy)]
 enum Outdated {
     Older,
+    OlderProtocol,
     Orphan,
     NoProductVersion,
 }
 
 #[tokio::test]
 async fn an_older_orphaned_or_versionless_daemon_is_replaced() {
-    for kind in [Outdated::Older, Outdated::Orphan, Outdated::NoProductVersion] {
+    for kind in [Outdated::Older, Outdated::OlderProtocol, Outdated::Orphan, Outdated::NoProductVersion] {
         let root = Root::new();
         let existing = root.path.join("daemon-traild");
         std::fs::write(&existing, "").unwrap();
@@ -895,6 +947,11 @@ async fn an_older_orphaned_or_versionless_daemon_is_replaced() {
             Outdated::Older => {
                 old["productVersion"] = "1.1.0".into();
                 old["executable"] = existing.to_string_lossy().as_ref().into();
+            }
+            Outdated::OlderProtocol => {
+                old["productVersion"] = "1.1.0".into();
+                old["protocolVersion"] =
+                    json!(ProtocolVersion { minor: ProtocolVersion::CURRENT.minor - 1, ..ProtocolVersion::CURRENT });
             }
             Outdated::Orphan => {
                 old["productVersion"] = "9.9.9".into();
@@ -920,8 +977,97 @@ async fn an_older_orphaned_or_versionless_daemon_is_replaced() {
 
         assert_eq!(state.registry, parsed(&new), "{kind:?}");
         assert_eq!(state.notice, None);
-        assert_eq!(replacer.requests(), 1);
+        assert_eq!(replacer.requests(), 0);
+        assert_eq!(replacer.retirements(), [parsed(&old).protocol_version]);
+        assert!(replacer.terminated().is_empty());
         assert_eq!(launcher.count(), 1);
+    }
+}
+
+fn busy() -> TrailClientError {
+    TrailClientError::new(Code::DaemonUnavailable, "Busy").retryable(true).detail("reason", "daemon_busy")
+}
+
+#[tokio::test]
+async fn a_release_keeps_the_busy_compatible_daemon_only_after_health_confirms_its_boot() {
+    for matches in [true, false] {
+        let root = Root::new();
+        let old = running(&root, 90, "daemon-old", "1.1.0");
+        root.write(&old);
+        let replacer = Arc::new(FakeReplacer {
+            retirement_error: Some(busy()),
+            ..release_replacer(release_client(ProtocolVersion::CURRENT.minor))
+        });
+        let launcher = FakeLauncher::idle();
+        let health = FakeHealth::new(move |_, _, _| Ok(health(if matches { "daemon-old" } else { "wrong-boot" })));
+        let lifecycle = Setup {
+            launcher: launcher.clone(),
+            health,
+            replacer: Some(replacer.clone()),
+            development: false,
+            ..Setup::default()
+        }
+        .build(&root);
+
+        if matches {
+            let state = lifecycle.ensure().await.unwrap();
+            assert_eq!(state.registry, parsed(&old));
+            assert_eq!(state.notice, Some(Notice::DaemonBusy));
+            assert_eq!(replacer.retirements(), [ProtocolVersion::CURRENT]);
+        } else {
+            assert!(has(&lifecycle.error().await, "reason", "daemon_boot_identity_mismatch"));
+            assert!(replacer.retirements().is_empty());
+        }
+        assert_eq!(replacer.requests(), 0);
+        assert!(replacer.terminated().is_empty());
+        assert_eq!(launcher.count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn a_release_never_forces_retirement_or_starts_a_second_daemon() {
+    let current = ProtocolVersion::CURRENT;
+    let previous = ProtocolVersion { minor: current.minor - 1, ..current };
+    for (version, refusal, reason) in [
+        (previous, Some(busy()), "daemon_busy"),
+        (previous, Some(TrailClientError::new(Code::CapabilityUnavailable, "No route")), "daemon_replacement_deferred"),
+        (current, Some(TrailClientError::new(Code::Timeout, "Timeout").retryable(true)), "daemon_replacement_deferred"),
+        (
+            current,
+            Some(TrailClientError::new(Code::Forbidden, "Refused").detail("reason", "daemon_busy")),
+            "daemon_replacement_deferred",
+        ),
+        // The daemon accepted retirement but the registered process still exists past the debug grace period.
+        (current, None, "daemon_replacement_timed_out"),
+    ] {
+        let root = Root::new();
+        let old = with(running(&root, 90, "daemon-old", "1.1.0"), "protocolVersion", json!(version));
+        root.write(&old);
+        let replacer =
+            Arc::new(FakeReplacer { retirement_error: refusal, ..release_replacer(release_client(current.minor)) });
+        let launcher = FakeLauncher::idle();
+        let lifecycle = Setup {
+            timeout: Duration::from_secs(20),
+            launcher: launcher.clone(),
+            replacer: Some(replacer.clone()),
+            development: false,
+            ..Setup::default()
+        }
+        .build(&root);
+
+        let error = lifecycle.error().await;
+        assert_eq!(error.code, Code::DaemonUnavailable);
+        assert!(has(&error, "reason", reason), "{error:?}");
+        assert!(!error.retryable);
+        if reason == "daemon_replacement_deferred" {
+            assert!(error.message.contains("trail daemon stop"));
+        }
+        assert_eq!(replacer.retirements(), [version]);
+        assert_eq!(replacer.requests(), 0);
+        assert!(replacer.terminated().is_empty());
+        assert_eq!(launcher.count(), 0);
+        // A separate, explicit stop still has the registered endpoint and credential.
+        assert_eq!(lifecycle.inner.existing_endpoint().await.unwrap().unwrap().registry, parsed(&old));
     }
 }
 

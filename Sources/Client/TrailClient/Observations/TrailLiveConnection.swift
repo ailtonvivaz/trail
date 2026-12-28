@@ -92,6 +92,7 @@ actor TrailLiveConnection {
     private var tokensByWireID: [String: UUID] = [:]
     private var nextWireNumber = 1
     private var supervisor: Task<Void, Never>?
+    private var exiting = false
     private var runCounter: UInt64 = 0
     private var socket: (any ObservationSocket)?
     private var connected = false
@@ -171,7 +172,7 @@ actor TrailLiveConnection {
         sink: Sink
     ) async {
         await withTaskCancellationHandler {
-            if Task.isCancelled {
+            if exiting || Task.isCancelled {
                 sink.finish(nil)
                 return
             }
@@ -237,6 +238,18 @@ actor TrailLiveConnection {
     }
 
     // MARK: - Supervisor
+
+    /// A subscription can already hold this connection when the store closes. Reject late
+    /// attaches here too, and wait for any in-flight connector so it cannot reopen the daemon.
+    func finishForExit() async {
+        exiting = true
+        let pending = supervisor
+        for token in Array(subscriptions.keys) {
+            remove(token)?.sink.finish(nil)
+        }
+        await teardown()
+        await pending?.value
+    }
 
     private func startSupervisorIfNeeded() {
         guard supervisor == nil else { return }

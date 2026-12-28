@@ -20,7 +20,8 @@ use trail_runtime::{
     ScreenPixelSize, ScreenRect, SessionLifecycleState,
 };
 use trail_session::testing::{
-    FakeFoldFixture, FakeIdGenerator, FakeInputFixture, FakeOutputFixture, FakeSessionAdapter, FakeSessionStage,
+    FakeFoldFixture, FakeIdGenerator, FakeInputFixture, FakeOutputFixture, FakeScreenVideoDevice, FakeSessionAdapter,
+    FakeSessionStage,
 };
 use trail_tools::ToolProvider;
 
@@ -129,11 +130,15 @@ impl Daemon {
 
     /// A daemon that sets platforms up through `provider`, on a disk with 100 GB free.
     pub fn with_platform_setup(provider: Arc<dyn PlatformSetupProvider>) -> Self {
-        Self::build(None, None, Vec::new(), Vec::new(), |configuration| {
+        Self::build(None, None, Vec::new(), Vec::new(), None, |configuration| {
             configuration.platform_setup_providers = vec![provider];
             configuration.platform_setup_disk_space =
                 Arc::new(|| Some(HostDiskSpace { free_bytes: 100_000_000_000, volume: "/".to_owned() }));
         })
+    }
+
+    pub fn with_video() -> Self {
+        Self::build(None, None, Vec::new(), Vec::new(), Some(Arc::new(FakeScreenVideoDevice::new(false))), |_| {})
     }
 
     fn with(
@@ -142,7 +147,7 @@ impl Daemon {
         tools: Vec<Arc<dyn ToolProvider>>,
         crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
     ) -> Self {
-        Self::build(input, fold, tools, crash_evidence_providers, |_| {})
+        Self::build(input, fold, tools, crash_evidence_providers, None, |_| {})
     }
 
     fn build(
@@ -150,16 +155,18 @@ impl Daemon {
         fold: Option<Arc<FakeFoldFixture>>,
         tools: Vec<Arc<dyn ToolProvider>>,
         crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
+        video: Option<Arc<FakeScreenVideoDevice>>,
         adjust: impl FnOnce(&mut DaemonApplicationConfiguration),
     ) -> Self {
         let device_id = DeviceId::parse(DEVICE).unwrap();
         let mut device = DeviceDescriptorInit::new(device_id, "iPhone", "iOS Test", DeviceObservedState::Started, 100);
         device.boot_identity = Some("daemon-operations-boot".to_owned());
-        let output = FakeOutputFixture::new(
+        let mut output = FakeOutputFixture::new(
             screen(),
             PlatformScreenshot::new(png(), screen(), "a".repeat(64)).unwrap(),
             HashMap::from([(APPLICATION.to_owned(), observation("Continue"))]),
         );
+        output.screen_video = video;
         let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
             "fake-ios-simulator",
             DeviceNamespace::IosSimulator,

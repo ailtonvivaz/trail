@@ -64,7 +64,8 @@ use trail_tools::{
 use trail_wire::DaemonHealthSnapshot;
 
 pub use screen_streams::{UnavailableWatchStreamRelay, WatchOpenError, WatchStreamRelay};
-pub use shutdown::DaemonShutdownResult;
+pub(crate) use shutdown::DaemonWork;
+pub use shutdown::{DaemonShutdownResult, DaemonWorkPermit};
 pub use signals::OBSERVER_CLIENT_INSTANCE_ID;
 
 use crate::features::action_batches::ActionBatches;

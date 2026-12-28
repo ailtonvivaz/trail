@@ -77,26 +77,38 @@ struct R1ArchitectureContractTests {
         )
     }
 
-    @Test("Public protocol cannot drift across OpenAPI, the daemon and the apps' client")
+    @Test("Public protocol agrees across REST, WebSocket, the daemon, clients and conformance checks")
     func publicProtocolDoesNotDrift() throws {
         let repository = ContractRepository(testFilePath: #filePath)
         let openAPI = try repository.read("Contracts/openapi.yaml")
+        let webSocket = try repository.read("Contracts/websocket.yaml")
         let runtime = try repository.read("rust/crates/trail-api/src/version.rs")
+        let rustClient = try repository.read("rust/crates/trail-client-models/src/basics/trail_client_models.rs")
         let client = try repository.read("Sources/Client/TrailClient/Models/TrailClientModels.swift")
-        let openAPIVersion = try version(
-            pattern: #"(?m)^\s+version:\s*([0-9_]+)\.([0-9_]+)\.[0-9_]+\s*$"#,
-            in: openAPI
+        let infoVersion = #"(?m)^\s+version:\s*([0-9_]+)\.([0-9_]+)\.[0-9_]+\s*$"#
+        let rustCurrent = #"const CURRENT: Self = Self \{ major: ([0-9_]+), minor: ([0-9_]+) \}"#
+        let openAPIVersion = try version(pattern: infoVersion, in: openAPI)
+        let webSocketVersion = try version(pattern: infoVersion, in: webSocket)
+        let webSocketProtocol = try version(
+            pattern: #"(?m)^\s+protocolVersion:\s*"([0-9_]+)\.([0-9_]+)"\s*$"#,
+            in: webSocket
         )
-        let runtimeVersion = try version(
-            pattern: #"const CURRENT: Self = Self \{ major: ([0-9_]+), minor: ([0-9_]+) \}"#,
-            in: runtime
+        let runtimeVersion = try version(pattern: rustCurrent, in: runtime)
+        let rustClientVersion = try version(pattern: rustCurrent, in: rustClient)
+        let conformanceVersion = try version(
+            pattern: #"const PROTOCOL_VERSION: &str = "([0-9_]+)\.([0-9_]+)";"#,
+            in: try repository.read("rust/crates/trail-conformance/src/http.rs")
         )
         let clientVersion = try version(
-            pattern: #"TrailProtocolVersion\s*\(major:\s*([0-9_]+),\s*minor:\s*([0-9_]+)\)"#,
+            pattern: #"static let current = TrailProtocolVersion\s*\(major:\s*([0-9_]+),\s*minor:\s*([0-9_]+)\)"#,
             in: client
         )
 
+        #expect(webSocketVersion == openAPIVersion)
+        #expect(webSocketProtocol == openAPIVersion)
         #expect(runtimeVersion == openAPIVersion)
+        #expect(rustClientVersion == openAPIVersion)
+        #expect(conformanceVersion == openAPIVersion)
         #expect(clientVersion == openAPIVersion)
 
         let minimum = try version(
@@ -105,7 +117,7 @@ struct R1ArchitectureContractTests {
         )
         let contractMinimum = try version(
             pattern: #"(?m)^\s+remoteMinimumProtocolVersion:\s*"([0-9_]+)\.([0-9_]+)"\s*$"#,
-            in: try repository.read("Contracts/websocket.yaml")
+            in: webSocket
         )
         let clientMinimum = try version(
             pattern: #"static let minimum = TrailProtocolVersion\s*\(major:\s*([0-9_]+),\s*minor:\s*([0-9_]+)\)"#,

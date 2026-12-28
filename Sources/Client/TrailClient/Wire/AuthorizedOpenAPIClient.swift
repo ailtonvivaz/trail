@@ -3835,10 +3835,35 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
         }
     }
 
+    func retireDaemon(bootID: String) async throws {
+        do {
+            switch try await api.retireDaemon(headers: .init(
+                xTrailProtocolVersion: requestedProtocol.description
+            )) {
+            case let .accepted(response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                let shutdown = try GeneratedModelMapper.shutdown(response.body.json)
+                try validateMetadata(shutdown.metadata)
+                guard shutdown.accepted, shutdown.daemonBootID == bootID else {
+                    throw TrailClientError(
+                        code: .protocolMismatch,
+                        message: "The registered daemon did not confirm its retirement."
+                    )
+                }
+            case let .default(_, response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                throw GeneratedModelMapper.clientError(try response.body.json.error)
+            }
+        } catch {
+            throw normalize(error)
+        }
+    }
+
     func shutdown() async throws -> DaemonShutdownResult {
         do {
             switch try await api.shutdownDaemon(headers: .init(
-                xTrailProtocolVersion: requestedProtocol.description
+                xTrailProtocolVersion: requestedProtocol.description,
+                xTrailShutdownIntent: "stop"
             )) {
             case let .accepted(response):
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)

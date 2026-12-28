@@ -1,17 +1,18 @@
 //! Putting the daemon down in order.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared, join, join_all};
 use tokio::sync::watch;
-use trail_base::TrailErrorCode;
+use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_services::{DaemonShutdownStage, SessionHoldReleaseReason};
 use trail_logging::{Area, LogValue, Logger};
-use trail_runtime::{CleanupFailure, RuntimeShutdownReport};
+use trail_runtime::{CleanupFailure, RuntimeShutdownReport, SessionClientKind};
 
-use super::{DaemonApplication, DaemonLifecyclePhase};
+use super::{DaemonApplication, DaemonLifecyclePhase, OBSERVER_CLIENT_INSTANCE_ID};
 use crate::{DeviceOccupant, ShutdownStage};
 
 static LOG: Logger = Logger::new(Area::Daemon, "shutdown");
@@ -28,15 +29,47 @@ pub struct DaemonShutdownResult {
 
 type Running = Shared<BoxFuture<'static, DaemonShutdownResult>>;
 
+/// Counts work that may finish on another task or be cancelled at any await. Register a child
+/// before releasing its parent's permit so replacement can never see a gap between them.
+#[derive(Default)]
+pub(crate) struct DaemonWork(Arc<AtomicUsize>);
+
+impl DaemonWork {
+    pub(crate) fn track(&self) -> DaemonWorkPermit {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        DaemonWorkPermit(self.0.clone())
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.0.load(Ordering::Acquire) != 0
+    }
+}
+
+/// Keeps an admitted request or connection safe from automatic replacement until it finishes.
+#[must_use]
+pub struct DaemonWorkPermit(Arc<AtomicUsize>);
+
+impl Drop for DaemonWorkPermit {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Release);
+    }
+}
+
 pub(super) struct Shutdown {
     stage_timeout: Duration,
     running: Mutex<Option<Running>>,
+    work: DaemonWork,
     phase: watch::Sender<DaemonLifecyclePhase>,
 }
 
 impl Shutdown {
     pub(super) fn new(stage_timeout: Duration) -> Self {
-        Self { stage_timeout, running: Mutex::default(), phase: watch::Sender::new(DaemonLifecyclePhase::Accepting) }
+        Self {
+            stage_timeout,
+            running: Mutex::default(),
+            work: DaemonWork::default(),
+            phase: watch::Sender::new(DaemonLifecyclePhase::Accepting),
+        }
     }
 
     pub(super) fn phase(&self) -> DaemonLifecyclePhase {
@@ -49,10 +82,51 @@ impl Shutdown {
 }
 
 impl DaemonApplication {
+    /// Starting work and deciding to retire share one lock. Finishing never takes that lock, even
+    /// if cancellation drops the permit inside a feature. A background job must register with its
+    /// feature before the request that starts it releases its permit.
+    pub fn admit_work(&self) -> TrailResult<DaemonWorkPermit> {
+        let _running = self.shutdown.running();
+        self.require_admission()?;
+        Ok(self.shutdown.work.track())
+    }
+
+    /// Reserves an idle daemon for replacement and closes admission in the same critical section.
+    /// A refusal leaves the daemon accepting work. Concurrent stops join the same shutdown.
+    pub fn retire_if_idle(&self) -> TrailResult<Shared<BoxFuture<'static, DaemonShutdownResult>>> {
+        let mut running = self.shutdown.running();
+        if running.is_none() && self.has_active_work() {
+            return Err(TrailError::new(
+                TrailErrorCode::DaemonUnavailable,
+                "Trail is busy. Wait for active work to finish and try again.",
+            )
+            .detail("reason", "daemon_busy"));
+        }
+        Ok(self.start_shutdown(&mut running))
+    }
+
+    fn has_active_work(&self) -> bool {
+        self.shutdown.work.is_active()
+            || self.occupants.has_connections()
+            || self.features.iter().any(|feature| feature.blocks_retirement())
+            || !self.runtime.devices_in_use().is_empty()
+            || self.runtime.has_device_control_holders()
+            || self.runtime.session_snapshots().iter().any(|session| {
+                !session.claims.is_empty()
+                    || session.owners.iter().any(|owner| {
+                        owner.client_kind != SessionClientKind::Daemon
+                            || owner.client_instance_id != OBSERVER_CLIENT_INSTANCE_ID
+                    })
+            })
+    }
+
     /// Stops admitting work and puts everything down, once: every caller awaits the same result.
     /// The work runs to its end whether or not somebody waits.
     pub fn begin_shutdown(&self) -> Shared<BoxFuture<'static, DaemonShutdownResult>> {
-        let mut running = self.shutdown.running();
+        self.start_shutdown(&mut self.shutdown.running())
+    }
+
+    fn start_shutdown(&self, running: &mut Option<Running>) -> Running {
         if let Some(running) = running.as_ref() {
             return running.clone();
         }

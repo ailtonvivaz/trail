@@ -245,6 +245,11 @@ pub(crate) struct Microphone(pub(crate) Arc<DaemonMicrophoneSessions>);
 
 #[async_trait]
 impl DaemonFeature for Microphone {
+    fn blocks_retirement(&self) -> bool {
+        let state = self.0.lock();
+        !state.holds.is_empty() || !state.opening.is_empty()
+    }
+
     async fn release_device(&self, transition: &DeviceTransition) {
         self.0.stop(&transition.device_id, true).await;
     }

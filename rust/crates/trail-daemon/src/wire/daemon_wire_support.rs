@@ -19,6 +19,7 @@ impl DaemonWireHeaders {
     pub const PROTOCOL_VERSION: &'static str = "X-Trail-Protocol-Version";
     pub const CLIENT_NAME: &'static str = "X-Trail-Client-Name";
     pub const CONFIRM: &'static str = "Trail-Confirm";
+    pub const SHUTDOWN_INTENT: &'static str = "X-Trail-Shutdown-Intent";
 
     /// The name the daemon shows for the client of a request (or WebSocket upgrade). Through Trail
     /// Remote's listener the daemon names the client itself, as it does its kind: the name the

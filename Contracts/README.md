@@ -40,8 +40,12 @@ Protocol:
 - `X-Trail-Protocol-Version` carries `major.minor` on every connection, and the daemon answers in the version
   the connection asked for: response header, `metadata`, channel events and errors;
 - on one Mac, client and daemon only speak the same version: any other fails closed with `protocol_mismatch`.
-  A Trail that finds a daemon on another protocol replaces it or stops with an update instruction
-  (`DaemonCoexistence`);
+  For automatic replacement, `POST /v0/daemon/retire` asks the local daemon to stop only when idle.
+  A busy daemon keeps serving and reports `daemon_unavailable` with reason `daemon_busy`.
+  A refusal or an older daemon without this route never authorizes a forced stop.
+  An explicit stop uses `POST /v0/daemon/shutdown` with `X-Trail-Shutdown-Intent: stop`.
+  Older clients used the same route for replacement. Without the header, shutdown also checks for active work.
+  A confirmation for a device operation never counts as an instruction to stop the daemon.
 - Trail Mobile may be older than the Mac. The remote listener speaks every version from
   `ProtocolVersion::MINIMUM` (**0.5**) to the current one; outside it, `protocol_mismatch` carries `requested`,
   `supported` (the newest) and `minimum`. See [Compatibility with Trail Mobile](#compatibility-with-trail-mobile);

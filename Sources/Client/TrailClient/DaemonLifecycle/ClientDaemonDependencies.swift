@@ -88,6 +88,8 @@ protocol ClientDaemonReplacing: Sendable {
     /// Asks the daemon to shut down, as `trail daemon stop` does. Best effort: the caller waits
     /// for the process to go either way.
     func requestShutdown(endpoint: DaemonEndpoint, timeoutNanoseconds: UInt64) async throws
+    /// Atomically close admission only if idle. A refusal leaves the daemon running.
+    func requestRetirement(endpoint: DaemonEndpoint, timeoutNanoseconds: UInt64) async throws
     /// SIGTERM, for a daemon that did not go after being asked. The caller has just proved the
     /// process identity.
     func terminate(processID: Int32)
@@ -112,6 +114,14 @@ struct SystemClientDaemonReplacer: ClientDaemonReplacing {
     }
 
     func requestShutdown(endpoint: DaemonEndpoint, timeoutNanoseconds: UInt64) async throws {
+        try await requestStop(endpoint: endpoint, timeoutNanoseconds: timeoutNanoseconds, onlyIfIdle: false)
+    }
+
+    func requestRetirement(endpoint: DaemonEndpoint, timeoutNanoseconds: UInt64) async throws {
+        try await requestStop(endpoint: endpoint, timeoutNanoseconds: timeoutNanoseconds, onlyIfIdle: true)
+    }
+
+    private func requestStop(endpoint: DaemonEndpoint, timeoutNanoseconds: UInt64, onlyIfIdle: Bool) async throws {
 #if os(Windows)
         throw TrailClientError(
             code: .hostTransportUnavailable,
@@ -124,7 +134,12 @@ struct SystemClientDaemonReplacer: ClientDaemonReplacing {
         configuration.timeoutIntervalForResource = timeoutSeconds
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        _ = try await OpenAPIWireClient(endpoint: endpoint, session: session).shutdown()
+        let client = OpenAPIWireClient(endpoint: endpoint, session: session)
+        if onlyIfIdle {
+            try await client.retireDaemon(bootID: endpoint.daemonBootID)
+        } else {
+            _ = try await client.shutdown()
+        }
 #endif
     }
 

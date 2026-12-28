@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use trail_api::{ClientKind, ProtocolVersion};
-use trail_client::lifecycle::{LoadedDaemonState, TrailClientDaemonLifecycle};
+use trail_client::lifecycle::{DaemonReplacing, LoadedDaemonState, SystemDaemonReplacer, TrailClientDaemonLifecycle};
 use trail_client::{
     DaemonEndpoint, DaemonStatus, TrailClient, TrailClientConfiguration, TrailClientError,
     TrailClientErrorCode as Code, TrailClientResult,
@@ -25,7 +25,10 @@ const ANDROID_APPLICATION: &str = "com.example_app.release";
 
 #[derive(Debug, Clone)]
 struct Received {
+    method: String,
     path: String,
+    protocol: String,
+    shutdown_intent: Option<String>,
     token: String,
     body: Value,
 }
@@ -134,7 +137,16 @@ async fn serve(mut stream: TcpStream, route: Arc<Route>, log: Arc<Mutex<Vec<Rece
                 Ok(count) => buffer.extend_from_slice(&chunk[..count]),
             }
         };
+        let method = head.split_whitespace().next().unwrap_or_default().to_owned();
         let path = head.split_whitespace().nth(1).unwrap_or_default().to_owned();
+        let protocol = head
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("X-Trail-Protocol-Version").then(|| value.trim())
+            })
+            .unwrap_or_default()
+            .to_owned();
         let token = head
             .lines()
             .find_map(|line| {
@@ -144,12 +156,18 @@ async fn serve(mut stream: TcpStream, route: Arc<Route>, log: Arc<Mutex<Vec<Rece
             .unwrap_or_default()
             .to_owned();
         let (status, answer) = route(&path, &token);
-        log.lock().unwrap().push(Received { path, token, body });
+        let version =
+            if path.starts_with("/v0/daemon/") { protocol.clone() } else { ProtocolVersion::CURRENT.to_string() };
+        let shutdown_intent = head.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("X-Trail-Shutdown-Intent").then(|| value.trim().to_owned())
+        });
+        log.lock().unwrap().push(Received { method, path, protocol, token, body, shutdown_intent });
         let answer = answer.to_string();
         let response = format!(
             "HTTP/1.1 {status} Status\r\nContent-Length: {}\r\nX-Trail-Protocol-Version: {}\r\n\r\n{answer}",
             answer.len(),
-            ProtocolVersion::CURRENT
+            version
         );
         if stream.write_all(response.as_bytes()).await.is_err() {
             return;
@@ -383,6 +401,72 @@ async fn a_shutdown_refreshes_through_the_existing_endpoint_without_ensuring() {
     assert!(result.is_some_and(|result| result.accepted));
     assert_eq!((lifecycle.count("ensure"), lifecycle.count("existing")), (0, 2));
     assert_eq!(daemon.tokens(), ["expired-token", "fresh-token"]);
+}
+
+#[tokio::test]
+async fn conditional_retirement_and_explicit_stop_use_distinct_authenticated_routes_on_the_registered_protocol() {
+    let current = ProtocolVersion::CURRENT;
+    let previous = ProtocolVersion { minor: current.minor - 1, ..current };
+    let daemon = FakeDaemon::start(move |path, _| {
+        if path == "/v0/daemon/retire" {
+            return (404, failure("capability_unavailable"));
+        }
+        (
+            202,
+            json!({
+                "accepted": true, "daemonBootId": "boot-one",
+                "metadata": { "protocolVersion": previous, "correlationId": "corr-stop" }
+            }),
+        )
+    })
+    .await;
+    let state = daemon.state_with("registered-token", "boot-one", 1, previous, previous);
+    let error = SystemDaemonReplacer.request_retirement(&state.endpoint, 2_000_000_000).await.unwrap_err();
+    assert_eq!(error.code, Code::CapabilityUnavailable);
+    assert_eq!(daemon.paths(), ["/v0/daemon/retire"]);
+
+    let lifecycle = Lifecycle::existing([Some(state)]);
+    let result = client(&lifecycle).shutdown_daemon().await.unwrap().unwrap();
+    assert!(result.accepted);
+    assert_eq!(lifecycle.count("ensure"), 0);
+    assert_eq!(daemon.paths(), ["/v0/daemon/retire", "/v0/daemon/shutdown"]);
+    assert_eq!(daemon.received()[0].shutdown_intent, None);
+    assert_eq!(daemon.received()[1].shutdown_intent.as_deref(), Some("stop"));
+    for request in daemon.received() {
+        assert_eq!(request.method, "POST");
+        assert_eq!(request.protocol, previous.to_string());
+        assert_eq!(request.token, "registered-token");
+    }
+}
+
+#[tokio::test]
+async fn retirement_requires_confirmation_from_the_registered_boot_and_preserves_a_busy_refusal() {
+    for (accepted, boot) in [(false, "boot-one"), (true, "different-boot"), (true, "boot-one")] {
+        let daemon = FakeDaemon::start(move |_, _| {
+            (202, json!({ "accepted": accepted, "daemonBootId": boot, "metadata": metadata() }))
+        })
+        .await;
+        let state = daemon.state("registered-token");
+        let reply = SystemDaemonReplacer.request_retirement(&state.endpoint, 2_000_000_000).await;
+        if accepted && boot == "boot-one" {
+            reply.unwrap();
+        } else {
+            assert_eq!(reply.unwrap_err().code, Code::ProtocolMismatch);
+        }
+        assert_eq!(daemon.paths(), ["/v0/daemon/retire"]);
+    }
+
+    let daemon = FakeDaemon::start(|_, _| {
+        let mut envelope = failure("daemon_unavailable");
+        envelope["error"]["details"] = json!([{ "key": "reason", "value": "daemon_busy" }]);
+        (503, envelope)
+    })
+    .await;
+    let state = daemon.state("registered-token");
+    let error = SystemDaemonReplacer.request_retirement(&state.endpoint, 2_000_000_000).await.unwrap_err();
+    assert_eq!(error.code, Code::DaemonUnavailable);
+    assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+    assert_eq!(daemon.paths(), ["/v0/daemon/retire"]);
 }
 
 #[tokio::test]

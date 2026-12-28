@@ -219,6 +219,11 @@ impl DeviceOccupants {
     pub fn count(&self) -> usize {
         self.state().bound.len()
     }
+
+    pub(crate) fn has_connections(&self) -> bool {
+        let state = self.state();
+        !state.pending.is_empty() || !state.bound.is_empty()
+    }
 }
 
 impl State {

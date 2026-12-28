@@ -3,16 +3,20 @@
 use std::sync::Arc;
 
 use trail_base::{DeviceId, DeviceNamespace, TrailErrorCode};
-use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration, DaemonLifecyclePhase};
+use trail_daemon_application::{
+    DaemonApplication, DaemonApplicationConfiguration, DaemonLifecyclePhase, OBSERVER_CLIENT_INSTANCE_ID,
+};
 use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
 use trail_daemon_services::SessionHoldReleaseReason;
 use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
+use trail_session::DeviceControlState;
 use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter, FakeSessionStage};
 
 struct Fixture {
     device: DeviceDescriptor,
     adapter: Arc<FakeSessionAdapter>,
+    clock: Arc<FakeRuntimeClock>,
     application: Arc<DaemonApplication>,
     _directory: tempfile::TempDir,
 }
@@ -25,7 +29,8 @@ impl Fixture {
         let device = DeviceDescriptor::new(device).unwrap();
         let adapter = Arc::new(FakeSessionAdapter::new(vec![device.clone()]));
         let mut configuration = DaemonRuntimeServiceConfiguration::new("daemon-boot", vec![adapter.clone()]);
-        configuration.clock = Arc::new(FakeRuntimeClock::new(0));
+        let clock = Arc::new(FakeRuntimeClock::new(0));
+        configuration.clock = clock.clone();
         configuration.id_generator = Arc::new(FakeIdGenerator::new());
         let runtime = DaemonRuntimeService::new(configuration).unwrap();
         let directory = tempfile::tempdir().unwrap();
@@ -34,7 +39,7 @@ impl Fixture {
             directory.path().join("data"),
             directory.path().join("cache"),
         ));
-        Self { device, adapter, application, _directory: directory }
+        Self { device, adapter, application, clock, _directory: directory }
     }
 
     fn events(&self, stage: FakeSessionStage) -> usize {
@@ -51,6 +56,100 @@ fn owner(index: usize, operation: &str) -> SessionOwnerRequest {
         None,
     )
     .unwrap()
+}
+
+fn assert_busy(application: &DaemonApplication) {
+    let error = application.retire_if_idle().map(|_| ()).unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::DaemonUnavailable);
+    assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+    assert_eq!(application.lifecycle_phase(), DaemonLifecyclePhase::Accepting);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admission_and_retirement_cannot_both_win() {
+    let fixture = Fixture::new();
+    let application = &fixture.application;
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    let request = {
+        let gate = gate.clone();
+        let application = application.clone();
+        tokio::spawn(async move {
+            gate.wait().await;
+            application.admit_work()
+        })
+    };
+    gate.wait().await;
+    let retirement = application.retire_if_idle();
+    let shutdown = match request.await.unwrap() {
+        Ok(permit) => {
+            let error = retirement.map(|_| ()).unwrap_err();
+            assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+            assert_busy(application);
+            drop(permit);
+            application.retire_if_idle().unwrap()
+        }
+        Err(error) => {
+            assert_eq!(error.code, TrailErrorCode::DaemonUnavailable);
+            retirement.unwrap()
+        }
+    };
+    assert!(application.admit_work().is_err());
+    let second = application.retire_if_idle().unwrap();
+    assert_eq!(shutdown.await, second.await);
+    assert_eq!(fixture.events(FakeSessionStage::AdapterShutdown), 1);
+}
+
+#[tokio::test]
+async fn an_opening_then_a_held_session_defers_replacement_until_the_client_closes_it() {
+    let fixture = Fixture::new();
+    let opening = fixture.adapter.barrier(FakeSessionStage::Create);
+    opening.close();
+    let application = fixture.application.clone();
+    let device = fixture.device.device_id.clone();
+    let task =
+        tokio::spawn(
+            async move { application.open_session_hold("connection", &device, &owner(1, "session.hold")).await },
+        );
+    opening.wait_for_arrivals(1).await;
+    assert_busy(&fixture.application);
+    opening.open();
+    let hold = task.await.unwrap().unwrap();
+    assert_busy(&fixture.application);
+    let closed = hold.close(SessionHoldReleaseReason::ClientRequest).await;
+    assert_eq!(closed.reason, SessionHoldReleaseReason::ClientRequest);
+    fixture.application.retire_if_idle().unwrap().await;
+    assert_eq!(fixture.events(FakeSessionStage::Shutdown), 1);
+}
+
+#[tokio::test]
+async fn only_the_daemons_own_observation_lease_is_passive() {
+    let fixture = Fixture::new();
+    let application = &fixture.application;
+    let device = &fixture.device.device_id;
+    let owner = |kind| {
+        SessionOwnerRequest::new(kind, OBSERVER_CLIENT_INSTANCE_ID, "settings.observe-changes", "settings", None)
+            .unwrap()
+    };
+    let passive = application.runtime().open_session(device, &owner(SessionClientKind::Daemon)).await.unwrap();
+    let client = application.runtime().open_session(device, &owner(SessionClientKind::Desktop)).await.unwrap();
+    assert_busy(application);
+    client.handle.close();
+    let shutdown = application.retire_if_idle().unwrap();
+    passive.handle.close();
+    shutdown.await;
+}
+
+#[tokio::test]
+async fn an_agents_reservation_defers_replacement_only_until_its_grace_expires() {
+    let fixture = Fixture::new();
+    let agent = SessionOwnerRequest::new(SessionClientKind::Mcp, "agent", "session.probe", "probe", None).unwrap();
+    let application = &fixture.application;
+    assert!(application.probe_session(&fixture.device.device_id, &agent).await.unwrap().released);
+    assert!(application.runtime().has_device_control_holders());
+    assert_busy(application);
+    fixture.clock.advance_by(DeviceControlState::DEFAULT_GRACE_NANOSECONDS);
+    assert!(!application.runtime().has_device_control_holders());
+    application.retire_if_idle().unwrap().await;
 }
 
 #[tokio::test]
@@ -102,6 +201,7 @@ async fn an_abandoned_probe_releases_its_lease_and_leaves_no_active_resource() {
     let (application, device_id) = (fixture.application.clone(), fixture.device.device_id.clone());
     let probe = tokio::spawn(async move { application.probe_session(&device_id, &owner(2, "session.probe")).await });
     ping.wait_for_arrivals(2).await;
+    assert_busy(&fixture.application);
     probe.abort();
     ping.open();
     assert!(probe.await.unwrap_err().is_cancelled());
@@ -159,6 +259,8 @@ async fn shutdown_drains_holds_closes_the_runtime_once_and_stops_admission_for_g
         .await
         .unwrap();
 
+    let _permit = fixture.application.admit_work().unwrap();
+    assert_busy(&fixture.application);
     let (first, second) = tokio::join!(fixture.application.begin_shutdown(), fixture.application.begin_shutdown());
     assert_eq!(first, second);
     assert_eq!(first.daemon_boot_id, "daemon-boot");

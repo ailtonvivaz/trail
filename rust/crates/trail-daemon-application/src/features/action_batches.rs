@@ -56,6 +56,10 @@ impl ActionBatches {
 
 #[async_trait]
 impl DaemonFeature for ActionBatches {
+    fn blocks_retirement(&self) -> bool {
+        self.controller.has_running_batches()
+    }
+
     /// A cancelled batch still records its verdict before its Session closes.
     async fn shutdown(&self) {
         self.controller.shutdown().await;

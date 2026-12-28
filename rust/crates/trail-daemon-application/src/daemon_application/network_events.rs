@@ -50,7 +50,7 @@ impl DaemonApplication {
         traffic_id: &str,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<Arc<NetworkEventStreamController>> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         if connection_id.is_empty() || traffic_id.is_empty() {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,

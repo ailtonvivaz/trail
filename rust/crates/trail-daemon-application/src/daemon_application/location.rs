@@ -82,7 +82,7 @@ impl DaemonApplication {
         mode: LocationTravelMode,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<LocationTripStatus> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         self.location.start_trip(device_id, destination, mode, owner).await
     }
 

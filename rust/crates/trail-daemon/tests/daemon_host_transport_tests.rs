@@ -156,10 +156,23 @@ fn request(daemon: &RunningDaemon, method: &str, path: &str, extra: &[(&str, &st
 }
 
 async fn shut_down(daemon: RunningDaemon) {
-    let response = send(daemon.port, request(&daemon, "POST", "/v0/daemon/shutdown", &[])).await;
+    let response =
+        send(daemon.port, request(&daemon, "POST", "/v0/daemon/shutdown", &[("X-Trail-Shutdown-Intent", "stop")]))
+            .await;
     assert_eq!(response.status_line, "HTTP/1.1 202 Accepted");
     tokio::time::timeout(Duration::from_secs(10), daemon.stopped).await.expect("shutdown not requested").unwrap();
     tokio::time::timeout(Duration::from_secs(10), daemon.task).await.expect("listener did not stop").unwrap().unwrap();
+}
+
+async fn assert_retirement_deferred(daemon: &RunningDaemon) {
+    let response = send(daemon.port, request(daemon, "POST", "/v0/daemon/retire", &[])).await;
+    assert_eq!(response.status_line, "HTTP/1.1 503 Service Unavailable");
+    let error = &response.json()["error"];
+    assert_eq!(error["code"], "daemon_unavailable");
+    assert_eq!(error["details"], serde_json::json!([{"key": "reason", "value": "daemon_busy"}]));
+    let health = send(daemon.port, request(daemon, "GET", "/v0/health", &[])).await;
+    assert_eq!(health.status_line, "HTTP/1.1 200 OK");
+    assert_eq!(health.json()["daemonBootId"], BOOT_ID);
 }
 
 #[tokio::test]
@@ -611,6 +624,7 @@ async fn the_listener_stops_at_once_and_ends_open_sockets_without_a_close_frame(
     waiting.write_all(body_never_sent_whole.as_bytes()).await.unwrap();
     assert!(read_head(&mut waiting).await.starts_with("HTTP/1.1 100 Continue\r\n"));
     waiting.write_all(b"{\"quit\":").await.unwrap();
+    assert_retirement_deferred(&daemon).await;
 
     let started = std::time::Instant::now();
     shut_down(daemon).await;
@@ -652,6 +666,8 @@ async fn a_session_hold_acquires_over_a_socket_and_its_lease_ends_with_the_conne
     assert_eq!(acquired["correlationId"], "request-acquire");
     assert_eq!(acquired["session"]["refcount"], 1);
     assert_eq!(refcount(&daemon), 1);
+    assert_retirement_deferred(&daemon).await;
+    assert_eq!(refcount(&daemon), 1);
 
     socket.close(None).await.unwrap();
     match tokio::time::timeout(Duration::from_secs(10), socket.next()).await.expect("no close").unwrap().unwrap() {
@@ -670,8 +686,53 @@ async fn a_session_hold_acquires_over_a_socket_and_its_lease_ends_with_the_conne
 
 #[tokio::test]
 async fn shutdown_answers_first_then_drains_and_stops_the_listener() {
+    assert_accepted_and_stopped(start().await, "/v0/daemon/shutdown").await;
+}
+
+#[tokio::test]
+async fn a_legacy_shutdown_cannot_interrupt_work_and_only_an_explicit_stop_can() {
     let daemon = start().await;
-    let response = send(daemon.port, request(&daemon, "POST", "/v0/daemon/shutdown", &[])).await;
+    let _permit = daemon.composition.application.admit_work().unwrap();
+    let shutdown = "/v0/daemon/shutdown";
+    let intent = ("X-Trail-Shutdown-Intent", "stop");
+    for (path, header) in
+        [(shutdown, None), (shutdown, Some(("Trail-Confirm", "true"))), ("/v0/daemon/retire", Some(intent))]
+    {
+        let response = send(daemon.port, request(&daemon, "POST", path, header.as_slice())).await;
+        assert_eq!(response.status_line, "HTTP/1.1 503 Service Unavailable");
+        assert_eq!(response.json()["error"]["details"][0]["value"], "daemon_busy");
+    }
+    let ambiguous = send(daemon.port, request(&daemon, "POST", shutdown, &[intent, intent])).await;
+    assert_ne!(ambiguous.status_line, "HTTP/1.1 202 Accepted");
+    shut_down(daemon).await;
+}
+
+#[tokio::test]
+async fn retirement_rejects_an_unauthorized_or_unanswerable_request_before_draining() {
+    let daemon = start().await;
+    let path = "/v0/daemon/retire";
+    let anonymous =
+        request(&daemon, "POST", path, &[]).replace(&format!("Authorization: Bearer {}\r\n", daemon.token), "");
+    assert_eq!(send(daemon.port, anonymous).await.status_line, "HTTP/1.1 401 Unauthorized");
+    let mismatch = request(&daemon, "POST", path, &[("Accept", "text/plain")]);
+    assert_eq!(send(daemon.port, mismatch).await.status_line, "HTTP/1.1 500 Internal Server Error");
+    let permit = daemon.composition.application.admit_work().unwrap();
+    assert_retirement_deferred(&daemon).await;
+    drop(permit);
+    assert_accepted_and_stopped(daemon, path).await;
+}
+
+#[tokio::test]
+async fn a_passive_observation_connection_does_not_prevent_replacement() {
+    let daemon = start().await;
+    let mut socket = raw_web_socket(&daemon, "/v0/observations").await;
+    assert_eq!(server_frame(&mut socket).await.unwrap().0, 0x81, "welcome");
+    assert_accepted_and_stopped(daemon, "/v0/daemon/retire").await;
+    assert!(rest_of(&mut socket).await.is_empty());
+}
+
+async fn assert_accepted_and_stopped(daemon: RunningDaemon, path: &str) {
+    let response = send(daemon.port, request(&daemon, "POST", path, &[])).await;
     assert_eq!(response.status_line, "HTTP/1.1 202 Accepted");
     let body = response.json();
     assert_eq!(body["accepted"], true);

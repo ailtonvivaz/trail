@@ -42,7 +42,7 @@ impl DaemonApplication {
         device_id: &DeviceId,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<Arc<SessionHoldController>> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         require_connection_id(connection_id, "Session hold connection ID must not be empty.")?;
         let place = self.occupants.reserve(connection_id, "A Session hold is already bound to this connection.")?;
         let opened = self.runtime.open_session(device_id, owner).await?;
@@ -61,7 +61,7 @@ impl DaemonApplication {
         request: LogFollowRequest,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<Arc<LogFollowController>> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         require_connection_id(connection_id, "Log follow connection ID must not be empty.")?;
         let place =
             self.occupants.reserve(connection_id, "A daemon connection is already bound to this identifier.")?;

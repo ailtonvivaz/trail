@@ -23,7 +23,7 @@ impl DaemonApplication {
         request: NetworkTrafficStartRequest,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<NetworkTrafficState> {
-        self.require_admission()?;
+        let _work = self.admit_work()?;
         self.network_traffic.controller.start(device_id, request, owner).await
     }
 

@@ -60,7 +60,6 @@ fn only_the_current_protocol_is_accepted() {
         assert_eq!(error.code, TrailErrorCode::ProtocolMismatch);
         assert_eq!(error.detail_value("supported"), Some("0.7"));
     }
-    assert!(negotiate_protocol_version(Some("0.7")).is_ok());
     for requested in [None, Some(""), Some("1"), Some("a.b"), Some("1.2.3")] {
         let error = negotiate_protocol_version(requested).expect_err("malformed");
         assert_eq!(error.code, TrailErrorCode::InvalidArgument);

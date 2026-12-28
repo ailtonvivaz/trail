@@ -126,7 +126,9 @@ fn the_mirrors_screen_fold_and_model_reads_are_allowed_to_paired_clients_only() 
 #[test]
 fn anything_outside_the_allowlist_is_forbidden_even_to_a_paired_client() {
     let paired = paired();
-    for name in ["getRemoteAccess", "changeRemoteAccess", "decideRemotePairing", "shutdownDaemon", "tap"] {
+    for name in
+        ["getRemoteAccess", "changeRemoteAccess", "decideRemotePairing", "shutdownDaemon", "retireDaemon", "tap"]
+    {
         assert_eq!(code(operation(name, &paired)), Some(TrailErrorCode::Forbidden), "{name}");
     }
     assert_eq!(code(path("/v0/session-holds", &paired)), Some(TrailErrorCode::Forbidden));

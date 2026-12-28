@@ -47,7 +47,9 @@ pub async fn start(traild: &Path, samples: usize) -> Result<(), String> {
             .map_err(|_| format!("{} did not answer within {PATIENCE:?}", traild.display()))?;
         ready.push(began.elapsed());
         let began = Instant::now();
-        connection.send(&Request::authorized("POST", "/v0/daemon/shutdown", &endpoint)).await?;
+        let shutdown =
+            Request::authorized("POST", "/v0/daemon/shutdown", &endpoint).header("X-Trail-Shutdown-Intent", "stop");
+        connection.send(&shutdown).await?;
         tokio::time::timeout(PATIENCE, daemon.wait())
             .await
             .map_err(|_| format!("{} did not stop within {PATIENCE:?}", traild.display()))?
