@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use serde::Serialize;
-use trail_args::{Arg, arguments};
+use trail_args::{Arg, arg_enum, arguments};
 use trail_client::{
     TrailCallConfirmation, TrailClientError, TrailClientErrorCode, TrailClientResult, TrailScenarioEnvironment,
 };

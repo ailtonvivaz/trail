@@ -42,8 +42,8 @@ pub struct ScenarioRunRequest {
 /// Runs a Scenario on one Session (the caller holds one owner from the first step to the last).
 /// The steps run through `ActionPlanExecutor`, the same executor as an agent's batch: each step
 /// waits for its target, acts like its own call, settles, and the first failure stops the Run.
-/// What the Scenario adds is evidence and the Run written to the store and handed to `observe` after every change, so `run.json` and the
-/// `scenarioRun` topic always say the same.
+/// What the Scenario adds is evidence and the Run written to the store and handed to `observe`
+/// after every change, so `run.json` and the `scenarioRun` topic always say the same.
 ///
 /// Evidence costs no extra reads by default: a step that passed keeps the snapshot of the screen it
 /// already read (none when it read none), and only a step that failed gets a fresh screenshot and
