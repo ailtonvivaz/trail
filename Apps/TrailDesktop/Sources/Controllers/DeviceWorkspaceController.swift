@@ -683,7 +683,7 @@ final class DeviceWorkspaceController {
     /// App actions wait for the Session like input does, so the app pill stays off while the
     /// device powers on or off; once the Session is up they work even without input.
     var acceptsApplicationActions: Bool {
-        guard !device.isInstance, watchStream == nil else { return false }
+        guard watchStream == nil else { return false }
         return switch state {
         case .ready, .inputUnavailable: true
         default: false
@@ -692,8 +692,7 @@ final class DeviceWorkspaceController {
 
     /// The iOS Simulator turns any device through its orientation control (Device Hub's picker).
     var canRotate: Bool {
-        if let instance = device.appInstance { return instance.operations.contains("rotate_device") }
-        return device.platform == .iOS || device.platform == .android
+        (device.platform == .iOS || device.platform == .android) && device.supports("rotate_device")
     }
 
     /// Only a multi-panel display offers poses.
@@ -1414,7 +1413,7 @@ final class DeviceWorkspaceController {
     }
 
     func appSwitcher() {
-        guard !device.isInstance else { return }
+        guard device.supports("open_app_switcher") else { return }
         runInputOperation { [screenCommandSender] in
             try await screenCommandSender.sendCommand(.appSwitcher)
             return .receipt

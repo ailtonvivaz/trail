@@ -1,4 +1,5 @@
 import Foundation
+import TrailAppUI
 import TrailClient
 import TrailMedia
 import TrailMirror
@@ -277,8 +278,37 @@ struct DesktopDevice: Identifiable, Hashable, Sendable {
         return appInstance.state == .ready && appInstance.operations.contains("get_sound_output")
             && appInstance.operations.contains("set_sound_output")
     }
-    var supportsVideoCapture: Bool { appInstance?.operations.contains("start_video") ?? true }
-    var supportsScreenshot: Bool { appInstance?.operations.contains("take_screenshot") ?? true }
+    /// Whether the device offers an operation. A target that lists its operations offers only those; a whole
+    /// device offers what its platform has. Views ask this, never which kind of device it is.
+    func supports(_ operation: String) -> Bool { appInstance?.operations.contains(operation) ?? true }
+
+    /// The device runs its whole system: a home screen behind the app, protected screens, several fingers.
+    var runsSystem: Bool { appInstance == nil }
+    var supportsVideoCapture: Bool { supports("start_video") }
+    var supportsScreenshot: Bool { supports("take_screenshot") }
+    var installsApplications: Bool { supports("install_app") }
+    var hasSimulatorServices: Bool { platform == .iOS && supports("set_simulator_services") }
+
+    var systemButtons: Set<DeviceSystemButton> {
+        DeviceSystemButton.all(isAndroid: platform == .android).filter {
+            switch $0 {
+            case .home: supports("go_home")
+            case .back: supports("go_back")
+            case .appSwitcher: supports("open_app_switcher")
+            }
+        }
+    }
+
+    /// What the app pill's menu can do on this device.
+    var applicationActions: [ApplicationPillAction] {
+        ApplicationPillAction.allCases.filter {
+            switch $0 {
+            case .relaunch: supports("launch_app.relaunch")
+            case .terminate: supports("terminate_app")
+            case .reset, .uninstall: supports("erase_app")
+            }
+        }
+    }
     var transports: [DesktopDeviceTransport] = []
     var activeTransport: DesktopDeviceTransport? = nil
     /// The daemon's word on whether the Wi-Fi connection is set up for this Mac: an

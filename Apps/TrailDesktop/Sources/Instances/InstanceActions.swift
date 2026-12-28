@@ -68,36 +68,6 @@ struct InstanceTakeOver: View {
     }
 }
 
-struct InstanceRotateButton: View {
-    let item: InstanceCard
-    let workspace: DeviceWorkspaceController
-
-    private var landscape: Bool {
-        guard let geometry = workspace.geometry else { return item.turned }
-        return (geometry.viewportWidth > geometry.viewportHeight) != item.turned
-    }
-
-    var body: some View {
-        Button {
-            if workspace.canRotate {
-                workspace.driveOrientation(to: landscape ? .portrait : .landscapeRight)
-            } else {
-                item.turned.toggle()
-            }
-        } label: {
-            Label {
-                Text("instance.rotate")
-            } icon: {
-                Image(symbol: landscape ? "trail.rotate-landscape-right" : "trail.rotate-portrait")
-                    .contentTransition(.symbolEffect(.replace))
-                    .animation(InstanceMotion.turn, value: landscape)
-            }
-        }
-        .help(Text(workspace.canRotate ? LocalizedStringResource("instance.rotate") : "instance.rotate_help"))
-        .disabled(workspace.canRotate && !workspace.acceptsInput)
-    }
-}
-
 struct InstanceContextMenu: View {
     let state: DesktopAppState
     let item: InstanceCard
@@ -202,7 +172,7 @@ struct InstanceMenu: View {
                 Button("control.take_over", symbol: "trail.take-over") { workspace.presence.takeOver() }
                 Divider()
             }
-            if gridActions || workspace?.presence.isLocked == true, state.builds.file(for: item) != nil {
+            if state.builds.file(for: item) != nil {
                 Button("instance.copy", systemImage: "plus.square.on.square") { state.openAppCopies([item]) }
             }
             Button("instance.information", symbol: "trail.info") {
@@ -219,7 +189,10 @@ struct InstanceMenu: View {
                 Divider()
                 InstanceAppActions(board: state.instanceBoard, workspace: workspace)
                 if gridActions && !workspace.presence.isLocked {
-                    InstanceRotateButton(item: item, workspace: workspace)
+                    if workspace.canRotate {
+                        Button("input.rotate_right", symbol: "trail.rotate-portrait") { workspace.rotateDevice(clockwise: true) }
+                            .disabled(!workspace.acceptsInput)
+                    }
                     if workspace.device.supportsScreenshot && workspace.acceptsInput {
                         Button("input.screenshot", symbol: "trail.screenshot") {
                             workspace.captureScreenshot(askingWhere: NSEvent.modifierFlags.contains(.option))
@@ -285,37 +258,5 @@ struct InstanceSelectionTools: View {
             .help(Text("instance.clear_selection"))
         }
         .labelStyle(.iconOnly)
-    }
-}
-
-struct InstanceTools: View {
-    let state: DesktopAppState
-    let item: InstanceCard
-    let workspace: DeviceWorkspaceController
-    @Namespace private var glass
-    @Environment(\.accessibilityReduceMotion) private var reduce
-
-    var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            if let agent = workspace.presence.controllingAgent {
-                AgentControlPill(
-                    agent: agent, glass: ("control", glass),
-                    nudge: reduce ? 0 : workspace.presence.nudgeCount
-                ) { workspace.presence.takeOver() }
-            } else if workspace.presence.runningScenario != nil {
-                ControlPill {
-                    Text("instance.running_scenario").padding(.horizontal, 8)
-                    Button("scenario.stop", symbol: "trail.stop") { workspace.presence.stopScenario() }
-                        .disabled(workspace.presence.isStoppingScenario)
-                        .help(Text("scenario.pill.stop_help"))
-                }
-            } else {
-                DeviceCaptureControls(
-                    workspace: workspace, glass: glass, instance: item,
-                    openCopy: state.builds.file(for: item).map { _ in { _ = state.openAppCopies([item]) } }
-                )
-            }
-        }
-        .animation(InstanceMotion.short, value: workspace.presence.isLocked)
     }
 }

@@ -20,7 +20,6 @@ final class InstanceCard: Identifiable {
     private(set) var ordinal: Int?
     var error: PresentationError?
     var cancelling = false
-    var turned = false
 
     init(
         id: UUID = UUID(), file: URL? = nil, requestedPort: UInt16? = nil,
@@ -103,7 +102,6 @@ final class InstanceBoard {
         guard let published = card(deviceID: instance.id), published !== item,
               let current = published.instance, let ordinal = published.ordinal else { return }
         item.attach(current, ordinal: ordinal)
-        item.turned = published.turned
         if selection.remove(published.id) != nil { selection.insert(id) }
         if focused == published.id { focused = id }
         if anchor == published.id { anchor = id }

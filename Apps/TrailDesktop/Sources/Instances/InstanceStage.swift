@@ -27,47 +27,26 @@ struct InstanceSlots: PreferenceKey {
     }
 }
 
-/// A build limited to one orientation can still turn its preview. SwiftUI maps
-/// pointer locations back to the unchanged viewport in that case.
-private struct InstanceQuarterTurn: GeometryEffect {
-    var progress: CGFloat
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        let scale = 1 - 0.095 * sin(.pi * progress)
-        return ProjectionTransform(CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
-            .rotated(by: .pi / 2 * progress)
-            .scaledBy(x: scale, y: scale)
-            .translatedBy(x: -size.width / 2, y: -size.height / 2))
-    }
-}
-
 struct InstanceScreenLayout {
     let aspect: CGFloat
-    let turned: Bool
 
-    init(geometry: MirrorScreenGeometry?, turned: Bool) {
+    init(geometry: MirrorScreenGeometry?) {
         if let geometry, geometry.viewportWidth > 0, geometry.viewportHeight > 0 {
             aspect = geometry.viewportWidth / geometry.viewportHeight
         } else {
             aspect = 0.46
         }
-        self.turned = turned
     }
 
     func size(in bounds: CGSize) -> CGSize {
-        let ratio = turned ? 1 / aspect : aspect
-        let height = max(1, min(bounds.height, bounds.width / ratio))
-        return CGSize(width: height * ratio, height: height)
+        let height = max(1, min(bounds.height, bounds.width / aspect))
+        return CGSize(width: height * aspect, height: height)
     }
 }
 
-/// The grid supplies layout anchors. Each visible card owns a single video surface above
-/// the scroll view, even while it is moving to or from the expanded position. Reparenting
-/// a video view on expansion would detach the decoder and request another keyframe.
+/// The grid, and over it the expanded app: the same canvas as any device's, grown from its card.
+/// A stream has one video layer, which goes to the view that shows it last and back, so neither
+/// way waits for a new picture.
 struct InstanceStage: View {
     let state: DesktopAppState
     let board: InstanceBoard
@@ -85,23 +64,17 @@ struct InstanceStage: View {
             .opacity(enlarged ? 0 : 1)
             .overlayPreferenceValue(InstanceSlots.self) { slots in
                 GeometryReader { proxy in
-                    let bounds = CGRect(origin: .zero, size: proxy.size)
-                    ForEach(board.shown) { item in
-                        let frame = slots[item.id].map { proxy[$0] }
-                        if (item.id == promoted || frame?.intersects(bounds) == true),
-                           let id = item.deviceID, let owner = state.liveWorkspace(for: id) {
-                            InstanceSurface(
-                                state: state, item: item, owner: owner, frame: frame,
-                                bounds: bounds, promoted: promoted, enlarged: enlarged, reduced: reduce
-                            )
-                            .zIndex(item.id == promoted ? 1 : 0)
-                        }
+                    if let item = promoted.flatMap(board.card), let id = item.deviceID, let owner = state.liveWorkspace(for: id) {
+                        InstanceExpanded(
+                            state: state, owner: owner, source: slots[item.id].map { proxy[$0] },
+                            bounds: CGRect(origin: .zero, size: proxy.size), enlarged: enlarged, reduced: reduce
+                        )
+                        .id(item.id)
                     }
                 }
-                .clipped()
             }
             .overlay {
-                if let item = board.single, board.acceptsInput(on: item), let id = item.deviceID,
+                if promoted == nil, let item = board.single, board.acceptsInput(on: item), let id = item.deviceID,
                    let owner = state.liveWorkspace(for: id) {
                     DesktopSurfaceNotice(workspace: owner, coveredByDevice: false)
                         .id(id)
@@ -140,97 +113,56 @@ struct InstanceClickSelection: Equatable {
     }
 }
 
-private struct InstanceSurface: View {
+/// The expanded app in the canvas every device has.
+private struct InstanceExpanded: View {
     let state: DesktopAppState
-    let item: InstanceCard
     let owner: DeviceWorkspaceController
-    let frame: CGRect?
+    /// The app's screen in the grid; nil when its card is scrolled away.
+    let source: CGRect?
     let bounds: CGRect
-    let promoted: UUID?
     let enlarged: Bool
     let reduced: Bool
 
     var body: some View {
-        let focused = item.id == promoted
-        let available = CGSize(width: max(1, bounds.width - 48), height: max(1, bounds.height - 110))
-        let center = CGPoint(x: bounds.midX, y: bounds.midY - 29)
-        let target = InstanceScreenLayout(geometry: owner.geometry, turned: item.turned).size(in: available)
-        let gridSize = frame?.size ?? target
-        let size = focused ? target : gridSize
-        let morph = !(reduced || InstanceMotion.reduced) && frame != nil
-        let inGrid = !focused || (!enlarged && morph)
-        let visible = focused || !enlarged
-        let live = owner.stream.hasPresentedFrame && !owner.canvasMirrorIsDown
-        let active = promoted == nil || (focused && enlarged && state.instanceBoard.focused == item.id)
-        let source = frame.map { CGPoint(x: $0.midX, y: $0.midY) } ?? center
+        // The rows over and under the device, whose heights are equal, keep it centered.
+        let rows = 2 * (2 * DeviceCanvasLayout.margin + 38)
+        let room = CGSize(
+            width: max(1, bounds.width - 2 * DeviceCanvasLayout.margin), height: max(1, bounds.height - rows)
+        )
+        let target = InstanceScreenLayout(geometry: owner.geometry).size(in: room)
+        let morph = !(reduced || InstanceMotion.reduced) && source != nil
+        let shrunk = !enlarged && morph
 
-        if owner.showsLiveScreen && item.canExpand {
-            screen(size: size, active: active && live)
-                .overlay(alignment: .bottom) {
-                    if active, live {
-                        if case let .inputUnavailable(error) = owner.state {
-                            Button("action.retry") { owner.retry() }
-                                .help(Text(error.localizationKey))
-                                .padding(.bottom, 8)
-                        } else if let toast = owner.canvasToast {
-                            CanvasToastView(toast: toast)
-                                .id(toast.id)
-                                .padding(.bottom, 8)
-                                .transition(.opacity)
-                        }
-                    }
-                }
-                .scaleEffect(focused && inGrid ? gridSize.height / target.height : 1)
-                .position(inGrid ? source : center)
-                .opacity(live && visible && (!focused || morph || enlarged) ? 1 : 0)
-                .allowsHitTesting(active && live)
-                .accessibilityHidden(!active || !live)
-                .animation(InstanceMotion.short, value: live)
-                .animation(InstanceMotion.turn, value: item.turned)
-                .animation(InstanceMotion.turn, value: owner.geometry?.viewportWidth)
-        }
-
-        if focused {
-            if !live || !owner.showsLiveScreen {
-                InstanceProgress(state: state, item: item, owner: owner)
-                    .position(center)
-                    .opacity(enlarged ? 1 : 0)
-            } else {
-                Group {
-                    if item.usesFoldable {
-                        DeviceControls(
-                            model: owner, hasCapture: true,
-                            isRecording: state.captures.isRecording(deviceID: owner.device.id)
-                        ) { glass in
-                            DeviceCaptureControls(
-                                workspace: owner, glass: glass,
-                                openCopy: state.builds.file(for: item).map { _ in { _ = state.openAppCopies([item]) } }
-                            )
-                        }
-                        .frame(width: max(1, bounds.width - 24))
-                    } else {
-                        InstanceTools(state: state, item: item, workspace: owner)
-                            .fixedSize()
-                    }
-                }
-                    .opacity(enlarged ? 1 : 0)
-                    .offset(y: enlarged || reduced ? 0 : 8)
-                    .position(x: bounds.midX, y: center.y + target.height / 2 + 39)
-                    .allowsHitTesting(active)
-                    .animation(InstanceMotion.turn, value: item.turned)
-            }
-        }
+        DeviceCanvasView(workspace: owner, openFiles: { state.openAppBuild($0) }, paintsBackground: false)
+            .frame(width: bounds.width, height: bounds.height)
+            .scaleEffect(shrunk ? (source?.height ?? target.height) / target.height : 1)
+            .position(
+                x: shrunk ? source?.midX ?? bounds.midX : bounds.midX,
+                y: shrunk ? source?.midY ?? bounds.midY : bounds.midY
+            )
+            .opacity(enlarged || morph ? 1 : 0)
+            .allowsHitTesting(enlarged)
+            .accessibilityHidden(!enlarged)
     }
+}
 
-    private func screen(size: CGSize, active: Bool) -> some View {
-        let board = state.instanceBoard
-        let selected = board.acceptsInput(on: item)
-        let interactive = active && selected && owner.isReady && !owner.instanceInBackground
+/// An app's screen in its card. Inside the scroll view, so the wheel over it scrolls the grid.
+struct InstanceSurface: View {
+    let state: DesktopAppState
+    let item: InstanceCard
+    let owner: DeviceWorkspaceController
+    let size: CGSize
+    /// Off while an app is expanded over the grid.
+    let active: Bool
+
+    var body: some View {
+        let live = owner.stream.hasPresentedFrame && !owner.canvasMirrorIsDown
+        let selected = state.instanceBoard.acceptsInput(on: item)
+        let interactive = active && live && selected && owner.isReady && !owner.instanceInBackground
         let slots = DesktopCanvasSlots(workspace: owner, allowsScreenInput: interactive)
-        return DeviceCanvas(model: owner, slots: slots)
+        DeviceCanvas(model: owner, slots: slots)
             .screenOnly
-            .frame(width: item.turned ? size.height : size.width, height: item.turned ? size.width : size.height)
-            .modifier(InstanceQuarterTurn(progress: item.turned ? 1 : 0))
+            .environment(\.mirrorTakesInput, interactive)
             .frame(width: size.width, height: size.height)
             .background { MirrorWindowVisibility(stream: owner.stream) }
             .environment(\.instanceSelection, InstanceClickSelection(state: state, item: item))
@@ -246,6 +178,25 @@ private struct InstanceSurface: View {
                         .disabled(owner.applications.isBusy)
                 }
             }
+            .overlay(alignment: .bottom) {
+                if active, live {
+                    if case let .inputUnavailable(error) = owner.state {
+                        Button("action.retry") { owner.retry() }
+                            .help(Text(error.localizationKey))
+                            .padding(.bottom, 8)
+                    } else if let toast = owner.canvasToast {
+                        CanvasToastView(toast: toast)
+                            .id(toast.id)
+                            .padding(.bottom, 8)
+                            .transition(.opacity)
+                    }
+                }
+            }
             .contextMenu { InstanceContextMenu(state: state, item: item) }
+            .opacity(live ? 1 : 0)
+            .allowsHitTesting(active && live)
+            .accessibilityHidden(!active || !live)
+            .animation(InstanceMotion.short, value: live)
+            .animation(InstanceMotion.turn, value: owner.geometry?.viewportWidth)
     }
 }

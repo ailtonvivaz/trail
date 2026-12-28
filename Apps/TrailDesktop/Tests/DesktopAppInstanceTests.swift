@@ -174,7 +174,6 @@ struct DesktopAppInstanceTests {
         board.reconcile([first, second, other])
         #expect(board.cards.compactMap(\.ordinal) == [1, 2, 1])
         let item = try #require(board.card(deviceID: second.id))
-        item.turned = true
         board.expand(item)
         board.platform = .iOS
         board.constrainSelection()
@@ -187,7 +186,6 @@ struct DesktopAppInstanceTests {
         board.reveal(second.id)
         #expect(!board.hasFilters)
         #expect(board.single === item)
-        #expect(item.turned)
         #expect(item.ordinal == 2)
         #expect(board.cards.last?.ordinal == 3)
     }
@@ -240,16 +238,37 @@ struct DesktopAppInstanceTests {
         #expect(!board.acceptsInput(on: first))
     }
 
-    @Test("A rotated card fits its bounds without stretching the viewport")
+    @Test("A card's screen keeps its shape inside the card, tall or wide")
     func cardLayout() {
         let bounds = CGSize(width: 240, height: 320)
-        let upright = InstanceScreenLayout(geometry: nil, turned: false)
-        let turned = InstanceScreenLayout(geometry: nil, turned: true)
-        let portrait = upright.size(in: bounds)
-        let landscape = turned.size(in: bounds)
-        #expect(portrait.height == bounds.height)
-        #expect(abs(landscape.width - bounds.width) < 0.001)
-        #expect(abs(portrait.width / portrait.height - landscape.height / landscape.width) < 0.001)
+        #expect(InstanceScreenLayout(geometry: nil).size(in: bounds) == CGSize(width: 320 * 0.46, height: 320))
+        let narrow = InstanceScreenLayout(geometry: nil).size(in: CGSize(width: 46, height: 320))
+        #expect(abs(narrow.width - 46) < 0.001 && abs(narrow.height - 100) < 0.001)
+    }
+
+    @Test("A device shows only the buttons and app actions it answers to, whatever kind it is")
+    func deviceOffers() throws {
+        func target(_ platform: DevicePlatform, _ operations: [String]) -> DesktopDevice {
+            .temporary(AppInstance(
+                deviceID: platform.rawValue + "-instance:" + String(repeating: "a", count: 32),
+                applicationID: "com.example.app", platform: platform, engine: "engine",
+                version: "1", state: .ready, operations: operations
+            ))
+        }
+        let android = target(.android, ["go_home", "go_back", "launch_app.relaunch"])
+        #expect(android.systemButtons == [.home, .back])
+        #expect(android.applicationActions == [.relaunch])
+        #expect(!android.installsApplications)
+        let screen = target(.ios, ["snapshot"])
+        #expect(screen.systemButtons.isEmpty)
+        #expect(screen.applicationActions.isEmpty)
+        let phone = DesktopDevice(
+            id: "ios:one", reference: "ios:one", platform: .iOS, name: "Example Phone",
+            runtime: "iOS", state: .started, readiness: .notProbed, diagnosticCode: nil
+        )
+        #expect(phone.systemButtons == [.home, .appSwitcher])
+        #expect(phone.applicationActions == ApplicationPillAction.allCases)
+        #expect(phone.installsApplications)
     }
 
     @Test("Capture filters separate identical labels by ID and count the other facet")

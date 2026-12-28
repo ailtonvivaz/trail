@@ -510,13 +510,13 @@ struct CaptureDetail: View {
                     // How it leaves first (frame), then what it looks like; facts last. Actions live
                     // in the toolbar above this column.
                     Section {
-                        Toggle("captures.device_frame", isOn: $withFrame)
-                            .disabled(!canFrame)
+                        // Nothing to choose for a device that has no frame.
+                        if canFrame { Toggle("captures.device_frame", isOn: $withFrame) }
                         preview
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                     } footer: {
-                        Text(canFrame ? "captures.device_frame_footer" : "captures.device_frame_unavailable")
+                        if canFrame { Text("captures.device_frame_footer") }
                     }
                     if let capture = captures.first, captures.count == 1 {
                         Section("captures.info") {

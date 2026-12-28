@@ -19,8 +19,8 @@ public struct DeviceControlsFit: Equatable, Sendable {
         public let agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)?
         public let allowsCapture: Bool
         public let recording: Bool
-        public let isAndroid: Bool
-        public let showsSystemControls: Bool
+        /// How many system buttons (Home, Back, app switcher) the device has.
+        public let systemSlots: Int
         public let canRotate: Bool
         public let hasRotationLock: Bool
         public let foldable: Bool
@@ -34,8 +34,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
             agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)?,
             allowsCapture: Bool,
             recording: Bool,
-            isAndroid: Bool,
-            showsSystemControls: Bool = true,
+            systemSlots: Int,
             canRotate: Bool,
             hasRotationLock: Bool,
             foldable: Bool,
@@ -47,8 +46,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
             self.agentWidths = agentWidths
             self.allowsCapture = allowsCapture
             self.recording = recording
-            self.isAndroid = isAndroid
-            self.showsSystemControls = showsSystemControls
+            self.systemSlots = systemSlots
             self.canRotate = canRotate
             self.hasRotationLock = hasRotationLock
             self.foldable = foldable
@@ -111,8 +109,8 @@ public struct DeviceControlsFit: Equatable, Sendable {
             agentFit = (inputs.allowsCapture || inputs.recording) ? .fullWithCapture : .fullOnly
         }
 
-        let systemWidth = inputs.showsSystemControls ? iconPillWidth(
-            slots: inputs.isAndroid ? 3 : 2,
+        let systemWidth = inputs.systemSlots > 0 ? iconPillWidth(
+            slots: inputs.systemSlots,
             buttonSide: inputs.buttonSide,
             buttonSpacing: inputs.buttonSpacing
         ) : 0
@@ -270,8 +268,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             // Captures belong to the Trail that holds the device: none while watching it.
             allowsCapture: hasCapture && watchedTrail == nil,
             recording: isRecording,
-            isAndroid: model.canvasDevice.platform == .android,
-            showsSystemControls: controls.showsSystemControls,
+            systemSlots: controls.systemButtons.count,
             canRotate: controls.canRotate,
             hasRotationLock: model.rotationLock.automatic != nil,
             foldable: showsPoses && !shown.isEmpty,
@@ -332,8 +329,8 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                                     trailing(glass)
                                 }
                             } else {
-                                if controls.showsSystemControls {
-                                    systemPill
+                                if !controls.systemButtons.isEmpty {
+                                    systemPill(controls.systemButtons)
                                         .disabled(!controls.acceptsInput)
                                 }
                                 if controls.canRotate {
@@ -395,25 +392,36 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
 
     // MARK: - System
 
-    private var systemPill: some View {
+    private func systemPill(_ buttons: Set<DeviceSystemButton>) -> some View {
         let isAndroid = model.canvasDevice.platform == .android
         return ControlPill(glass: ("system", glass)) {
-            Button("input.home", symbol: "trail.home", action: pressHome)
-                .help(Text(isAndroid ? "input.home_help.android" : "input.home_help"))
-
-            if isAndroid {
+            if buttons.contains(.home) {
+                Button("input.home", symbol: "trail.home") { pressHome(opensSwitcher: buttons.contains(.appSwitcher)) }
+                    .help(Text(
+                        !buttons.contains(.appSwitcher) ? "input.home" : isAndroid ? "input.home_help.android" : "input.home_help"
+                    ))
+            }
+            if buttons.contains(.back) {
                 Button("input.back", systemImage: "chevron.backward") { model.perform(.back) }
                     .help(Text("input.back_help"))
-                Button("input.recents", symbol: "trail.app-switcher") { model.perform(.appSwitcher) }
-                    .help(Text("input.recents_help"))
-            } else {
-                Button("input.app_switcher", symbol: "trail.app-switcher") { model.perform(.appSwitcher) }
-                    .help(Text("input.app_switcher_help"))
+            }
+            if buttons.contains(.appSwitcher) {
+                if isAndroid {
+                    Button("input.recents", symbol: "trail.app-switcher") { model.perform(.appSwitcher) }
+                        .help(Text("input.recents_help"))
+                } else {
+                    Button("input.app_switcher", symbol: "trail.app-switcher") { model.perform(.appSwitcher) }
+                        .help(Text("input.app_switcher_help"))
+                }
             }
         }
     }
 
-    private func pressHome() {
+    private func pressHome(opensSwitcher: Bool) {
+        guard opensSwitcher else {
+            model.perform(.home)
+            return
+        }
         let now = Date.now
         if let lastHomeActivation, now.timeIntervalSince(lastHomeActivation) <= PlatformTiming.doubleActivationInterval {
             self.lastHomeActivation = nil

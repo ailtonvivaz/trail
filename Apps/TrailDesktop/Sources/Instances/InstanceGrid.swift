@@ -26,7 +26,7 @@ struct InstanceGrid: View {
                             let batch = visible.dropFirst(row * columns).prefix(columns)
                             HStack(spacing: gap) {
                                 ForEach(batch) { item in
-                                    InstancePanel(state: state, board: board, item: item)
+                                    InstancePanel(state: state, board: board, item: item, promoted: promoted)
                                         .frame(width: width, height: board.height + 60)
                                         .transition(InstanceMotion.card)
                                 }
@@ -84,6 +84,7 @@ private struct InstancePanel: View {
     let state: DesktopAppState
     let board: InstanceBoard
     let item: InstanceCard
+    let promoted: UUID?
     @Environment(InspectorNavigation.self) private var navigation
     @State private var hover = false
 
@@ -101,14 +102,11 @@ private struct InstancePanel: View {
         VStack(spacing: 0) {
             header(title)
             GeometryReader { proxy in
-                let layout = InstanceScreenLayout(geometry: owner?.geometry, turned: item.turned)
-                let size = layout.size(in: proxy.size)
-                if item.canExpand, !isDiscarding {
-                    Color.clear
-                        .frame(width: size.width, height: size.height)
+                if item.canExpand, !isDiscarding, let owner, owner.showsLiveScreen {
+                    let size = InstanceScreenLayout(geometry: owner.geometry).size(in: proxy.size)
+                    InstanceSurface(state: state, item: item, owner: owner, size: size, active: promoted == nil)
                         .anchorPreference(key: InstanceSlots.self, value: .bounds) { [item.id: $0] }
                         .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-                        .allowsHitTesting(false)
                 }
                 if isDiscarding || !item.canExpand || owner?.stream.hasPresentedFrame != true ||
                     owner?.showsLiveScreen != true || owner?.canvasMirrorIsDown == true {

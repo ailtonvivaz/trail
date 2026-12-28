@@ -122,22 +122,18 @@ pub(crate) fn hit(value: &Value) -> TrailResult<Option<usize>> {
 pub(super) struct Tree {
     pub geometry: ScreenGeometry,
     pub revision: u64,
-    pub identity: String,
     pub partial: bool,
     pub transitioning: bool,
-    pub scrolling: bool,
     pub nodes: Vec<Node>,
 }
 
 pub(super) fn observation(mut value: Value) -> TrailResult<Tree> {
     let (geometry, revision) = geometry(&value, None)?;
     let partial = value["partial"].as_bool().ok_or_else(|| invalid_reply("tree_completeness"))?;
-    let identity =
-        value["revision"].as_str().filter(|s| hex(s, 64)).ok_or_else(|| invalid_reply("tree_revision"))?.to_owned();
+    value["revision"].as_str().filter(|s| hex(s, 64)).ok_or_else(|| invalid_reply("tree_revision"))?;
     let transitioning = value["transitioning"] == true;
-    let scrolling = value["scrolling"] == true;
     let nodes = serde_json::from_value(value["nodes"].take()).map_err(|_| invalid_reply("tree_nodes"))?;
-    Ok(Tree { geometry, revision, identity, partial, transitioning, scrolling, nodes })
+    Ok(Tree { geometry, revision, partial, transitioning, nodes })
 }
 
 #[cfg(test)]
@@ -146,7 +142,7 @@ pub(crate) fn tree(app: &str, value: Value) -> TrailResult<Surface> {
 }
 
 pub(super) fn project(app: &str, tree: Tree) -> TrailResult<Surface> {
-    let Tree { geometry, revision, partial, transitioning, nodes: raw, .. } = tree;
+    let Tree { geometry, revision, partial, transitioning, nodes: raw } = tree;
     // A valid tree can be empty during launch. Keep the app root so a wait can observe
     // the first control without interpreting a blank screen as a transport failure.
     let mut nodes = vec![PlatformPerceptionNode::new(

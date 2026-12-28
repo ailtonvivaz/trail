@@ -22,14 +22,24 @@ public struct CanvasDevice: Sendable, Hashable {
     }
 }
 
+/// The system's own buttons under the screen.
+public enum DeviceSystemButton: Sendable, Hashable, CaseIterable {
+    case home, back, appSwitcher
+
+    /// What a whole device of this platform has.
+    public static func all(isAndroid: Bool) -> Set<DeviceSystemButton> {
+        isAndroid ? [.home, .back, .appSwitcher] : [.home, .appSwitcher]
+    }
+}
+
 /// What the canvas controls read of the device, as one value so the model answers it from whatever
 /// it already observes. Reading it inside a view body tracks every property the model reads to
 /// build it.
 public struct DeviceControlsState: Sendable, Equatable {
     /// Whether the session takes input now; every pill but the Desktop's gallery waits for it.
     public var acceptsInput: Bool
-    /// Temporary app targets have no system navigation bar.
-    public var showsSystemControls: Bool
+    /// The system's buttons this device answers to.
+    public var systemButtons: Set<DeviceSystemButton>
     /// Whether the device turns through Trail's rotate control.
     public var canRotate: Bool
     /// Whether the device folds; nil until anything tells (the live geometry or a cached shell).
@@ -47,7 +57,7 @@ public struct DeviceControlsState: Sendable, Equatable {
 
     public init(
         acceptsInput: Bool,
-        showsSystemControls: Bool = true,
+        systemButtons: Set<DeviceSystemButton>,
         canRotate: Bool,
         foldability: Bool?,
         supportedPoses: [FoldPoseName],
@@ -57,7 +67,7 @@ public struct DeviceControlsState: Sendable, Equatable {
         inputBlockers: [String] = []
     ) {
         self.acceptsInput = acceptsInput
-        self.showsSystemControls = showsSystemControls
+        self.systemButtons = systemButtons
         self.canRotate = canRotate
         self.foldability = foldability
         self.supportedPoses = supportedPoses

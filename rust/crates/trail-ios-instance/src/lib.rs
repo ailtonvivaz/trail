@@ -6,7 +6,6 @@ mod gestures;
 mod input;
 mod inspection;
 mod lifecycle;
-mod reader;
 mod simulation;
 mod status;
 mod surface;
@@ -348,10 +347,6 @@ impl InstanceControl for Control {
 
     fn status_bar(&self) -> Option<tokio::sync::watch::Receiver<Option<trail_instance::StatusBar>>> {
         self.run.display.subscribe()
-    }
-
-    fn reader(&self) -> Option<&dyn trail_instance::reader::Reader> {
-        Some(self)
     }
 
     fn inspection(&self) -> Option<&dyn trail_instance::Inspection> {

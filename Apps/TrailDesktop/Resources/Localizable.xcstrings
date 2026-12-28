@@ -10439,29 +10439,6 @@
         }
       }
     },
-    "captures.device_frame_unavailable" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This image was saved without its device frame."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta imagem foi salva sem a moldura do dispositivo."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此图像保存时未包含设备边框。"
-          }
-        }
-      }
-    },
     "captures.export" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10708,29 +10685,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "折叠屏设备的视频导出时会带上3D设备模型，保持录制时的折叠和握持姿态。"
-          }
-        }
-      }
-    },
-    "captures.frame_not_loaded" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show the device once to load its frame."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostre o dispositivo uma vez para carregar a moldura."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示一次设备即可载入其边框。"
           }
         }
       }
@@ -23882,52 +23836,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模拟屏幕阅读器"
-          }
-        }
-      }
-    },
-    "instance.rotate" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rotate"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Girar"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "旋转"
-          }
-        }
-      }
-    },
-    "instance.rotate_help" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rotate the preview"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Girar a prévia"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "旋转预览"
           }
         }
       }

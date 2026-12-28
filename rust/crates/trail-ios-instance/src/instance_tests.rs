@@ -106,24 +106,17 @@ fn opening_a_fresh_channel_never_repeats_an_action_or_a_rejected_grant() {
 }
 
 #[test]
-fn a_read_only_tree_does_not_offer_activation_or_posts() {
+fn an_accessibility_tree_is_not_offered_as_a_screen_reader() {
     use trail_instance::Feature;
-    let mut hello = json!({"commands":["tree","touch","announcements"]});
-    let reading = gestures::features(&hello);
-    assert!(reading.contains(&Feature::Reader));
-    assert!(!reading.contains(&Feature::ReaderMove));
-    assert!(!reading.contains(&Feature::ReaderActivation));
-    hello["commands"] = json!(["tree", "hit_test"]);
-    let focus = gestures::features(&hello);
-    assert!(focus.contains(&Feature::ReaderMove));
-    assert!(!focus.contains(&Feature::ReaderActivation));
-    assert!(!reading.contains(&Feature::Announcements));
-    hello["commands"] = json!(["tree", "touch", "hit_test", "announcements"]);
-    hello["capture_announcements"] = true.into();
-    hello["fidelity"] = json!({"announcements":"partial"});
-    let all = gestures::features(&hello);
-    assert!(all.contains(&Feature::ReaderActivation));
-    assert!(all.contains(&Feature::Announcements));
+    // The engine reports a VoiceOver setting and the app's announcements, but no reader walks the app.
+    let features = gestures::features(&json!({
+        "commands":["tree","touch","hit_test","announcements"],
+        "capture_announcements":true,
+        "fidelity":{"announcements":"partial"}
+    }));
+    for reader in [Feature::Reader, Feature::ReaderMove, Feature::ReaderActivation, Feature::Announcements] {
+        assert!(!features.contains(&reader));
+    }
 }
 
 #[test]

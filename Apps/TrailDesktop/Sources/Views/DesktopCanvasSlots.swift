@@ -41,10 +41,10 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
 
     @ViewBuilder
     func header() -> some View {
-        if !detached, !workspace.device.isInstance {
+        if !detached {
             ApplicationPill(
                 controller: workspace.applications,
-                platform: workspace.device.platform,
+                device: workspace.device,
                 presence: workspace.presence,
                 touches: workspace.stream.remoteTouches,
                 actionsEnabled: workspace.acceptsApplicationActions && !workspace.canvasMirrorIsDown
@@ -76,7 +76,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
 
     @ViewBuilder
     func offActions() -> some View {
-        if !workspace.device.isInstance, workspace.device.platform == .iOS {
+        if workspace.device.hasSimulatorServices {
             SystemServicesPowerSwitch(controller: workspace.services, deviceID: workspace.device.id)
         }
     }
@@ -114,7 +114,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
                 workspace: workspace,
                 touch: screen.touch,
                 touchPointerShape: screen.transform.map(TouchPointerPicture.flatShape(in:)),
-                viewPoint: workspace.device.isInstance ? nil : screen.transform.map { transform in
+                viewPoint: !workspace.device.runsSystem ? nil : screen.transform.map { transform in
                     { (point: CGPoint) -> CGPoint? in transform.viewPoint(fromNormalizedDevicePoint: point) }
                 },
                 screenAspect: screen.transform.map { transform in

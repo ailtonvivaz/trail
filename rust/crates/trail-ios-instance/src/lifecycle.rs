@@ -199,9 +199,6 @@ pub(crate) async fn launch(
                 args["capture_network"] = true.into();
             }
         }
-        if profile >= 3 {
-            args["capture_announcements"] = true.into();
-        }
         if profile >= 4 {
             args["synthetic_camera"] = true.into();
         }
@@ -458,7 +455,6 @@ impl Lease {
             "simulated_clock",
             "diagnostics",
             "capture_network",
-            "capture_announcements",
             "synthetic_camera",
             "synthetic_microphone",
             "capture_audio",

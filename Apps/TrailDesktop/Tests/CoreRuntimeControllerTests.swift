@@ -3773,7 +3773,7 @@ struct DesktopAppInstanceFeedTests {
         #expect(state.catalogDevices.isEmpty)
         #expect(state.inspectorWorkspace === workspace)
         #expect(state.showInstance(id) === workspace)
-        #expect(!workspace.controls.showsSystemControls)
+        #expect(workspace.controls.systemButtons.isEmpty)
         #expect(!workspace.controls.canRotate)
         #expect(workspace.device.supportsVideoCapture)
         #expect(workspace.device.supportsScreenshot)

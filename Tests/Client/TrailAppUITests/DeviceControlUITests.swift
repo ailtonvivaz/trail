@@ -65,7 +65,7 @@ struct DeviceControlLayoutFitTests {
                 DeviceControlsFit.resolve(
                     inputs: .init(
                         agentWidths: nil, allowsCapture: true, recording: recording,
-                        isAndroid: android, showsSystemControls: system, canRotate: false,
+                        systemSlots: system ? (android ? 3 : 2) : 0, canRotate: false,
                         hasRotationLock: false, foldable: false, foldSlots: 0
                     ),
                     availableWidth: width
@@ -155,7 +155,7 @@ struct DeviceControlLayoutFitTests {
                     agentWidths: nil,
                     allowsCapture: true,
                     recording: recording,
-                    isAndroid: false,
+                    systemSlots: 2,
                     canRotate: true,
                     hasRotationLock: false,
                     foldable: true,
@@ -196,7 +196,7 @@ struct DeviceControlLayoutFitTests {
                     agentWidths: nil,
                     allowsCapture: true,
                     recording: false,
-                    isAndroid: false,
+                    systemSlots: 2,
                     canRotate: true,
                     hasRotationLock: false,
                     foldable: true,
