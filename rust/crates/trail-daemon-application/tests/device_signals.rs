@@ -126,6 +126,6 @@ async fn app_instances_refuse_system_transitions_before_any_owner_is_released() 
         assert_eq!(app.present_device(&id).await.err().unwrap().code, expected);
         let kind = trail_daemon_services::DaemonCaptureKind::Video;
         let error = app.start_capture(&id, kind, None, Some(true), &owner()).await.err().unwrap();
-        assert_eq!(error.code, expected);
+        assert_eq!(error, trail_instance::missing(&id), "a recording needs an app that is open");
     }
 }
