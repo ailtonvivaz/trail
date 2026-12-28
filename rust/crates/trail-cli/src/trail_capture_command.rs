@@ -112,7 +112,7 @@ arguments! {
     pub struct CaptureVideoStartCommand {
         device: Option<String> = Arg::option().help(help::DEVICE),
         app: Option<String> = Arg::option().help("The app the video is of (bundle id); else the one focused on screen."),
-        device_sound: Option<CaptureSwitch> = Arg::option().help("on|off: record the device's sound for this video; else the capture settings decide."),
+        device_sound: Option<CaptureSwitch> = Arg::option().help("on|off to override the instance preference or Capture settings for this video."),
         json: bool = Arg::flag().help(help::JSON),
     }
 }

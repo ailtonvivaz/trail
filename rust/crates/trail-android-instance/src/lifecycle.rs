@@ -58,7 +58,7 @@ fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) 
         "--camera",
         "fake",
         "--audio",
-        "off",
+        "mute",
         "--control",
         "auto",
         "--control-bind",
@@ -69,6 +69,9 @@ fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) 
     .args(["--timeout", "3600"])
     .arg(journal.root.join("app.apk"))
     .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    // A virtual output preserves AudioTrack timing without opening a host audio device.
+    // Only a recording that requests sound attaches to the audio stream.
+    .env("JAVA_TOOL_OPTIONS", "-Dapksim.virtualAudio=true")
     .env("APKSIM_LOGCAT", "1")
     .env("APKSIM_HOME", journal.root.join("state"))
     .env("APKSIM_STANDBY", "0")
@@ -243,7 +246,7 @@ mod instance_tests {
         for port in [None, std::num::NonZeroU16::new(4455)] {
             let mut cmd = Command::new("app");
             cmd.env_clear();
-            isolate_network(&mut cmd, LaunchOptions { loopback_port: port });
+            isolate_network(&mut cmd, LaunchOptions { loopback_port: port, ..Default::default() });
             let env: std::collections::BTreeMap<_, _> =
                 cmd.as_std().get_envs().map(|(k, v)| (k.to_str().unwrap(), v.unwrap().to_str().unwrap())).collect();
             assert!(cmd.as_std().get_args().any(|arg| arg == "--no-network"));

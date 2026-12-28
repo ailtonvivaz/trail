@@ -23449,6 +23449,52 @@
         }
       }
     },
+    "instance.new.sound" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record App Sound in Videos"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gravar Som do App nos Vídeos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在视频中录制 App 声音"
+          }
+        }
+      }
+    },
+    "instance.new.sound.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only supported audio from this app is recorded. On iOS, the app buffers audio in memory from launch."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apenas o áudio compatível deste app é gravado. No iOS, o app mantém um trecho do áudio em memória desde a abertura."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅录制此 App 中受支持的音频。在 iOS 上，App 从启动时就开始在内存中缓存音频。"
+          }
+        }
+      }
+    },
     "instance.new.title" : {
       "extractionState" : "manual",
       "localizations" : {

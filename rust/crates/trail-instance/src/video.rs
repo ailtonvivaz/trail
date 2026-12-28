@@ -37,6 +37,9 @@ pub(super) async fn produce(
     geometry: &GeometryFeed,
 ) -> TrailResult<()> {
     let mut encoder = Framing::default();
+    // A short-lived encoder connection must not retire the app's shared Session.
+    // Retry one transport loss. Only a stable replacement earns another retry.
+    let mut reattached_at: Option<u64> = None;
     loop {
         let frame = tokio::select! {
             biased;
@@ -56,12 +59,28 @@ pub(super) async fn produce(
                     encoder.fresh = true;
                     continue;
                 }
+                Err(error) if error.detail_value("reason") == Some("instance_disconnected")
+                    && !control.ended().is_cancelled()
+                    && reattached_at.is_none() =>
+                {
+                    super::registry::LOG.debug("Restoring the app video after a closed channel",
+                        &[("error.code", trail_logging::LogValue::public(error.code))]);
+                    drop(source);
+                    source = control.video().await?;
+                    reattached_at = Some(clock.now());
+                    encoder.fresh = true;
+                    continue;
+                }
                 result => result?,
             },
         };
         let viewport = frame.geometry;
         let changed = encoder.current.as_ref().map(|value| value.0) != Some(viewport);
-        let chunks = encoder.encode(frame, clock.now())?;
+        let stamp = clock.now();
+        let chunks = encoder.encode(frame, stamp)?;
+        if reattached_at.is_some_and(|at| stamp.saturating_sub(at) >= 5_000_000_000) {
+            reattached_at = None;
+        }
         if changed {
             geometry.record_frame(viewport);
         }

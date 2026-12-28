@@ -28,6 +28,9 @@ struct Engine {
     fail_once: AtomicBool,
     video_open: AtomicBool,
     video_count: AtomicUsize,
+    buffered_audio: AtomicBool,
+    video_disconnects: AtomicUsize,
+    bad_video: AtomicBool,
     next_picture: Notify,
 }
 
@@ -51,9 +54,10 @@ impl InstanceEngine for Adapter {
         &self,
         _: &Path,
         id: &DeviceId,
-        _: LaunchOptions,
+        options: LaunchOptions,
         cancel: CancellationToken,
     ) -> TrailResult<OpenedInstance> {
+        self.0.buffered_audio.store(options.capture_audio, Ordering::SeqCst);
         let pause = self.0.pause_open.swap(false, Ordering::SeqCst);
         self.0.opened.notify_one();
         if pause {
@@ -143,6 +147,28 @@ async fn loopback_access_is_an_explicit_per_launch_option_for_both_engines() {
     assert_eq!(selected.loopback_port.unwrap().get(), 65535);
     assert_eq!(another.loopback_port, None);
     assert!(registry.list().contains(&selected));
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn video_sound_is_scoped_to_the_selected_app_and_an_override_can_turn_it_off() {
+    let (engine, registry) = host();
+    let ordinary = registry.open(build()).await.unwrap();
+    assert!(!engine.buffered_audio.load(Ordering::SeqCst));
+    let selected = registry.open_configured(build(), None, Some(true), false).await.unwrap();
+    assert!(engine.buffered_audio.load(Ordering::SeqCst));
+    assert_eq!(selected.device_sound, Some(true));
+    let muted = registry.open_configured(build(), None, Some(false), true).await.unwrap();
+    assert!(!engine.buffered_audio.load(Ordering::SeqCst));
+    assert!(!registry.recording_sound(&ordinary.device_id, None, false).unwrap());
+    assert!(registry.recording_sound(&selected.device_id, None, false).unwrap());
+    assert!(!registry.recording_sound(&selected.device_id, Some(false), true).unwrap());
+    assert!(!registry.recording_sound(&muted.device_id, None, true).unwrap());
+    assert_eq!(
+        registry.recording_sound(&muted.device_id, Some(true), false).unwrap_err().code,
+        TrailErrorCode::CapabilityUnavailable
+    );
+    assert!(!ordinary.operations.iter().any(|s| s == "start_video.deviceSound"));
     registry.shutdown().await.unwrap();
 }
 
@@ -329,6 +355,17 @@ impl Video for TestVideo {
             self.engine.next_picture.notified().await;
             vec![0, 0, 0, 1, 0x41, 0x80]
         };
+        if self.engine.bad_video.load(Ordering::SeqCst) {
+            return Err(invalid_reply("video_header"));
+        }
+        if self
+            .engine
+            .video_disconnects
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| count.checked_sub(1))
+            .is_ok()
+        {
+            return Err(disconnected());
+        }
         let geometry = ScreenGeometry::new(ScreenRect::new(0., 0., 320., 600.)?, None, 1., None, None, None)?;
         Ok(Frame { keyframe, annex_b, geometry })
     }
@@ -489,6 +526,7 @@ async fn app_context_follows_only_the_activity_of_this_instance() {
         activity.clone(),
         1,
         Arc::new(FakeRuntimeClock::new(1)),
+        Arc::new(trail_screen_recording::UnavailableScreenVideoSoundFiles),
     );
     let mut stream = connection.observe_application_context().await.unwrap();
     assert_eq!(connection.fixed_application_id(), Some("com.example.app"));
@@ -516,6 +554,7 @@ async fn the_same_device_observation_channels_wake_only_their_own_app() {
             events,
             1,
             Arc::new(FakeRuntimeClock::new(1)),
+            Arc::new(trail_screen_recording::UnavailableScreenVideoSoundFiles),
         )
     };
     let activity = Arc::new(SimulationEvents::default());
@@ -540,4 +579,52 @@ async fn the_same_device_observation_channels_wake_only_their_own_app() {
     assert_eq!(settings.try_next(), None);
     activity.accessibility.notify_all();
     assert_eq!(settings.try_next(), Some(()));
+}
+
+#[tokio::test]
+async fn a_closed_video_channel_rejoins_once_without_restarting_the_app_or_replaying_input() {
+    use crate::hub::{Consumer, Hub};
+    use trail_stream::{ScreenStreamChunkKind as Kind, ScreenStreamEvent};
+
+    for (losses, invalid, attempts) in [(1, false, 2), (2, false, 2), (0, true, 1)] {
+        let (engine, _) = host();
+        engine.video_disconnects.store(losses, Ordering::SeqCst);
+        engine.bad_video.store(invalid, Ordering::SeqCst);
+        let ended = CancellationToken::new();
+        let control = Arc::new(Control { engine: engine.clone(), ended: ended.clone() });
+        let clock = Arc::new(FakeRuntimeClock::new(1));
+        let hub = Hub::default();
+        let sub =
+            hub.subscribe(Consumer::Mirror, control, ended.child_token(), clock.clone(), Arc::default()).await.unwrap();
+        let read = || tokio::time::timeout(std::time::Duration::from_secs(2), sub.next());
+        if losses == 1 {
+            for (seq, kind) in [(1, Kind::Configuration), (2, Kind::Keyframe)] {
+                let Some(ScreenStreamEvent::Chunk(chunk)) = read().await.unwrap().unwrap() else { panic!("frame") };
+                assert_eq!((chunk.kind, chunk.sequence), (kind, seq));
+            }
+            assert_eq!(engine.video_count.load(Ordering::SeqCst), attempts);
+            clock.advance_to(6_000_000_000);
+            engine.next_picture.notify_one();
+            let Some(ScreenStreamEvent::Chunk(delta)) = read().await.unwrap().unwrap() else { panic!("delta") };
+            engine.video_disconnects.store(1, Ordering::SeqCst);
+            engine.next_picture.notify_one();
+            let Some(ScreenStreamEvent::Chunk(fresh)) = read().await.unwrap().unwrap() else {
+                panic!("new configuration")
+            };
+            assert_eq!((fresh.kind, fresh.sequence), (Kind::Configuration, 4));
+            assert_ne!(fresh.epoch, delta.epoch);
+            assert_eq!(engine.video_count.load(Ordering::SeqCst), attempts + 1);
+        } else {
+            let failure = read().await.unwrap().unwrap_err();
+            assert_eq!(
+                failure.error.detail_value("reason"),
+                Some(if invalid { "video_header" } else { "instance_disconnected" })
+            );
+            assert_eq!(engine.video_count.load(Ordering::SeqCst), attempts);
+        }
+        assert!(!ended.is_cancelled());
+        sub.cancel();
+        hub.stop().await;
+        assert!(!engine.video_open.load(Ordering::SeqCst));
+    }
 }

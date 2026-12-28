@@ -31,8 +31,17 @@ async fn list(call: Call) -> OperationResult {
 async fn open(call: Call) -> OperationResult {
     local(&call)?;
     let request: api::OpenInstanceRequest = call.body()?;
-    let instance =
-        call.application().runtime().instances().open_with_port(request.build.into(), request.loopback_port).await?;
+    let app = call.application();
+    let instance = app
+        .runtime()
+        .instances()
+        .open_configured(
+            request.build.into(),
+            request.loopback_port,
+            request.device_sound,
+            app.capture_settings().effective_sound(None),
+        )
+        .await?;
     OperationReply::json(&api::AppInstanceResponse {
         instance: trail_wire::app_instance(instance),
         metadata: trail_wire::metadata(call.correlation_id(), call.version()),

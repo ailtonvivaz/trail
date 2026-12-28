@@ -123,6 +123,7 @@ impl Active {
             || gestures::features(&old.hello) != gestures::features(&hello)
             || simulation::features(&old.hello) != simulation::features(&hello)
             || video::scale(&old.hello) != video::scale(&hello)
+            || crate::audio::available(&old.hello) != crate::audio::available(&hello)
         {
             return Err(invalid_reply("relaunch_capabilities"));
         }

@@ -10,6 +10,7 @@ final class InstanceCard: Identifiable {
     let id: UUID
     let file: URL?
     let requestedPort: UInt16?
+    let requestedSound: Bool?
     let batch: UUID?
     let createdAt = ContinuousClock.now
     private(set) var instance: AppInstance?
@@ -19,7 +20,11 @@ final class InstanceCard: Identifiable {
     var cancelling = false
     var turned = false
 
-    init(id: UUID = UUID(), file: URL? = nil, requestedPort: UInt16? = nil, batch: UUID? = nil) {
+    init(
+        id: UUID = UUID(), file: URL? = nil, requestedPort: UInt16? = nil,
+        requestedSound: Bool? = nil, batch: UUID? = nil
+    ) {
+        self.requestedSound = requestedSound
         self.requestedPort = requestedPort
         self.batch = batch
         self.id = id
@@ -81,7 +86,7 @@ final class InstanceBoard {
         lastBatch = Set(builds.map(\.id))
         let batch = UUID()
         cards.append(contentsOf: builds.map {
-            InstanceCard(id: $0.id, file: $0.file, requestedPort: $0.loopbackPort, batch: batch)
+            InstanceCard(id: $0.id, file: $0.file, requestedPort: $0.loopbackPort, requestedSound: $0.deviceSound, batch: batch)
         })
     }
 

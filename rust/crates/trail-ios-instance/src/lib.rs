@@ -1,5 +1,6 @@
 //! An iOS app instance is driven through a verified, separately supplied CLI package.
 mod active;
+mod audio;
 mod channel;
 mod gestures;
 mod input;
@@ -392,6 +393,14 @@ impl InstanceControl for Control {
     async fn type_focused(&self, text: &str) -> TrailResult<()> {
         let inner = self.run.current.read().await;
         inner.edit(text, false).await
+    }
+
+    fn supports_audio(&self) -> bool {
+        audio::available(&self.run.capabilities)
+    }
+
+    async fn audio(&self) -> TrailResult<Box<dyn trail_instance::audio::Source>> {
+        audio::open(self.run.clone()).await
     }
 
     fn supports_video(&self) -> bool {

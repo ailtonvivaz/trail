@@ -14716,6 +14716,9 @@ components:
           description: Absolute path to a trusted simulator app bundle or Android package on this host.
           type: string
           minLength: 1
+        deviceSound:
+          description: Override the video sound setting for this instance only. On iOS, enable at launch to buffer supported app audio in memory. No host sound or microphone is captured.
+          type: boolean
         loopbackPort:
           description: Allow only this localhost TCP port for an offline app. Leave unset to keep network access disabled.
           type: integer
@@ -14753,6 +14756,9 @@ components:
         version: { type: string, minLength: 1 }
         state:
           $ref: "#/components/schemas/AppInstanceState"
+        deviceSound:
+          description: Explicit video sound preference for the instance, if set. The start_video.deviceSound operation indicates whether the app can supply audio.
+          type: boolean
         loopbackPort:
           description: The single localhost port allowed at launch, when explicitly requested.
           type: integer

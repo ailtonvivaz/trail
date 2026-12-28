@@ -51,6 +51,7 @@ struct State {
 pub struct Instances {
     pub(super) engines: Vec<Arc<dyn InstanceEngine>>,
     clock: SharedClock,
+    sounds: Arc<dyn trail_screen_recording::ScreenVideoSoundFiles>,
     state: Mutex<State>,
     admissions: RwLock<()>,
     recovered: OnceCell<()>,
@@ -60,9 +61,18 @@ pub struct Instances {
 
 impl Instances {
     pub fn new(engines: Vec<Arc<dyn InstanceEngine>>, clock: SharedClock) -> Arc<Self> {
+        Self::with_sounds(engines, clock, Arc::new(trail_screen_recording::UnavailableScreenVideoSoundFiles))
+    }
+
+    pub fn with_sounds(
+        engines: Vec<Arc<dyn InstanceEngine>>,
+        clock: SharedClock,
+        sounds: Arc<dyn trail_screen_recording::ScreenVideoSoundFiles>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             engines,
             clock,
+            sounds,
             state: Mutex::default(),
             admissions: RwLock::new(()),
             recovered: OnceCell::new(),
@@ -160,6 +170,28 @@ impl Instances {
     }
 
     pub async fn open_with_port(self: &Arc<Self>, build: PathBuf, port: Option<i64>) -> TrailResult<Instance> {
+        self.open_configured(build, port, None, false).await
+    }
+
+    pub fn recording_sound(&self, id: &DeviceId, request: Option<bool>, default: bool) -> TrailResult<bool> {
+        let entry = self.ready(id).ok_or_else(|| missing(id))?;
+        if request == Some(true) && !entry.control.supports_audio() {
+            return Err(TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "This instance cannot provide app audio. Enable video sound when opening a supported build.",
+            )
+            .detail("reason", "instance_video_sound"));
+        }
+        Ok(request.or(entry.info.device_sound).unwrap_or(default))
+    }
+
+    pub async fn open_configured(
+        self: &Arc<Self>,
+        build: PathBuf,
+        port: Option<i64>,
+        device_sound: Option<bool>,
+        default_sound: bool,
+    ) -> TrailResult<Instance> {
         let loopback_port = port
             .map(|raw| {
                 u16::try_from(raw).ok().and_then(std::num::NonZeroU16::new).ok_or_else(|| {
@@ -167,7 +199,8 @@ impl Instances {
                 })
             })
             .transpose()?;
-        let options = super::LaunchOptions { loopback_port };
+        let options =
+            super::LaunchOptions { loopback_port, device_sound, capture_audio: device_sound.unwrap_or(default_sound) };
         let cancel = self.shutdown.child_token();
         let guard = cancel.clone().drop_guard();
         let this = self.clone();
@@ -257,6 +290,7 @@ impl Instances {
             state: InstanceState::Ready,
             operations: opened.control.operations(),
             loopback_port: options.loopback_port,
+            device_sound: options.device_sound,
         };
         let ended = opened.control.ended();
         self.state().current.insert(
@@ -455,6 +489,7 @@ impl SessionAdapter for Adapter {
             entry.events,
             token.ordinal,
             self.instances.clock.clone(),
+            self.instances.sounds.clone(),
         )))
     }
     async fn recover_session_absence(&self, _: &DeviceId) -> SessionTeardownReport {

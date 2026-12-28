@@ -59,6 +59,7 @@ private struct NewInstanceSheet: View {
     @State private var file: URL?
     @State private var count = 1
     @State private var localPort = InstanceLocalPort()
+    @State private var deviceSound: Bool?
     @State private var problem: LocalizedStringResource?
 
     var body: some View {
@@ -95,6 +96,14 @@ private struct NewInstanceSheet: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 5) {
+                Toggle("instance.new.sound", isOn: Binding(
+                    get: { deviceSound ?? state.settings.shownRecordsDeviceSound },
+                    set: { deviceSound = $0 }
+                ))
+                Text("instance.new.sound.help")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Text("instance.new.data")
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -102,7 +111,9 @@ private struct NewInstanceSheet: View {
                 Button("action.cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button {
                     guard let file else { return }
-                    if state.openAppBuild(Array(repeating: file, count: count), loopbackPort: localPort.value) {
+                    if state.openAppBuild(
+                        Array(repeating: file, count: count), loopbackPort: localPort.value, deviceSound: deviceSound
+                    ) {
                         dismiss()
                     } else {
                         problem = "instance.new.invalid"

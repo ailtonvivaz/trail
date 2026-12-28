@@ -153,6 +153,9 @@ fn launch_arguments(path: &Path, record: &Record, options: trail_instance::Launc
 }
 
 pub(super) fn check_launch_policy(status: &Value, options: trail_instance::LaunchOptions) -> TrailResult<()> {
+    if !options.capture_audio && status["capture_audio"] == true {
+        return Err(invalid_reply("instance_audio_policy"));
+    }
     let port = &status["loopback_port"];
     let matched = match options.loopback_port {
         Some(requested) => port.as_u64() == Some(u64::from(requested.get())),
@@ -172,7 +175,7 @@ pub(crate) async fn launch(
     cancel: &CancellationToken,
 ) -> TrailResult<Target> {
     let mut record = journal.record();
-    let mut profile = 5_u8;
+    let mut profile = if options.capture_audio { 6_u8 } else { 5_u8 };
     let target = loop {
         let mut args = launch_arguments(path, &record, options);
         if profile >= 1 {
@@ -196,6 +199,9 @@ pub(crate) async fn launch(
         }
         if profile >= 5 {
             args["synthetic_microphone"] = true.into();
+        }
+        if profile >= 6 {
+            args["capture_audio"] = true.into();
         }
         let response = tokio::select! {
             biased;
@@ -447,6 +453,7 @@ impl Lease {
             "capture_announcements",
             "synthetic_camera",
             "synthetic_microphone",
+            "capture_audio",
         ] {
             if hello[flag] == true {
                 args[flag] = true.into();
@@ -591,7 +598,8 @@ mod instance_tests {
 
     #[test]
     fn offline_launch_policy_requires_the_selected_port_and_only_that_port() {
-        let options = trail_instance::LaunchOptions { loopback_port: std::num::NonZeroU16::new(4010) };
+        let options =
+            trail_instance::LaunchOptions { loopback_port: std::num::NonZeroU16::new(4010), ..Default::default() };
         let record = Record {
             owner: String::new(),
             launch: String::new(),
@@ -607,6 +615,11 @@ mod instance_tests {
         let path = Path::new("/Example.app");
         let ordinary = launch_arguments(path, &record, Default::default());
         assert!(ordinary.get("loopback_port").is_none());
+        assert!(ordinary.get("capture_audio").is_none());
+        let unsolicited = json!({"offline":true, "capture_audio":true});
+        assert!(check_launch_policy(&unsolicited, Default::default()).is_err());
+        let authorized = trail_instance::LaunchOptions { capture_audio: true, ..Default::default() };
+        check_launch_policy(&unsolicited, authorized).unwrap();
         check_launch_policy(&ordinary, Default::default()).unwrap();
         assert!(check_launch_policy(&ordinary, options).is_err());
         let selected = launch_arguments(path, &record, options);

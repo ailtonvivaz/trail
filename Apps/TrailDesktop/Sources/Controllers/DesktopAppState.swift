@@ -124,6 +124,7 @@ final class DesktopAppState {
         let id = UUID()
         let file: URL
         var loopbackPort: UInt16?
+        var deviceSound: Bool?
     }
 
     private var instanceOpenTasks: [UUID: Task<Void, Never>] = [:]
@@ -1049,11 +1050,11 @@ final class DesktopAppState {
     /// A drop on a device still belongs to its installer. A drop on the grid or sidebar
     /// launches one independent copy of each file, including repeated paths.
     @discardableResult
-    func openAppBuild(_ files: [URL], loopbackPort: UInt16? = nil) -> Bool {
+    func openAppBuild(_ files: [URL], loopbackPort: UInt16? = nil, deviceSound: Bool? = nil) -> Bool {
         guard let instances = instanceService, !isQuittingTrail, !files.isEmpty, loopbackPort != 0,
               files.allSatisfy(InstanceBuild.accepts)
         else { return false }
-        let requests = files.map { OpeningAppBuild(file: $0, loopbackPort: loopbackPort) }
+        let requests = files.map { OpeningAppBuild(file: $0, loopbackPort: loopbackPort, deviceSound: deviceSound) }
         selectDestination(.instances)
         instanceBoard.begin(requests)
         openingAppBuilds.append(contentsOf: requests)
@@ -1068,7 +1069,9 @@ final class DesktopAppState {
                 }
                 do {
                     try Task.checkCancellation()
-                    let opened = try await instances.openAppInstance(build: request.file, loopbackPort: request.loopbackPort)
+                    let opened = try await instances.openAppInstance(
+                        build: request.file, loopbackPort: request.loopbackPort, deviceSound: request.deviceSound
+                    )
                     try Task.checkCancellation()
                     guard let self, let card = instanceBoard.card(request.id) else { return }
                     instanceBoard.received(opened, for: request.id)

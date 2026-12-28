@@ -12,6 +12,7 @@ pub use tools::{
     CpuTime, Inspection, PermissionChange, ProcessSample, Simulation, SimulationEvents, app_logs, camera, microphone,
     reader, traffic,
 };
+pub mod audio;
 mod video;
 
 pub use owners::{check_owner, owner_file, recover_owners};
@@ -46,6 +47,7 @@ pub struct Instance {
     pub state: InstanceState,
     pub operations: Vec<String>,
     pub status_bar: Option<StatusBar>,
+    pub device_sound: Option<bool>,
     pub loopback_port: Option<std::num::NonZeroU16>,
 }
 
@@ -65,6 +67,10 @@ pub struct StatusBar {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LaunchOptions {
     pub loopback_port: Option<std::num::NonZeroU16>,
+    /// Only an explicit per-instance preference overrides changes to Capture settings.
+    pub device_sound: Option<bool>,
+    /// Whether the app may buffer its own output during this launch.
+    pub capture_audio: bool,
 }
 
 pub struct OpenedInstance {
@@ -131,6 +137,9 @@ pub trait InstanceControl: Send + Sync {
         }
         if self.supports_video() {
             names.extend(["screen_stream", "start_video", "stop_video"]);
+            if self.supports_audio() {
+                names.push("start_video.deviceSound");
+            }
         }
         if self.supports_pointer() {
             names.push("pointer");
@@ -194,6 +203,12 @@ pub trait InstanceControl: Send + Sync {
     }
     async fn type_focused(&self, _text: &str) -> TrailResult<()> {
         Err(unavailable("instance_type"))
+    }
+    fn supports_audio(&self) -> bool {
+        false
+    }
+    async fn audio(&self) -> TrailResult<Box<dyn audio::Source>> {
+        Err(unavailable("instance_video_sound"))
     }
     fn supports_video(&self) -> bool {
         false

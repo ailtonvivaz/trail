@@ -19,6 +19,7 @@ pub fn app_instance(value: Instance) -> api::AppInstance {
             screen_width: bar.screen_width.into(),
             screen_height: bar.screen_height.into(),
         }),
+        device_sound: value.device_sound,
         loopback_port: value.loopback_port.map(|port| i64::from(port.get())),
         state: match value.state {
             InstanceState::Ready => api::AppInstanceState::Ready,

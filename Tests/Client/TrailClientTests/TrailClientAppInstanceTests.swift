@@ -115,6 +115,18 @@ struct TrailClientAppInstanceTests {
         #expect(try GeneratedModelMapper.appInstance(value).statusBar?.style == .light)
     }
 
+    @Test("App audio is optional and independent of the offline network policy")
+    func soundPreference() async throws {
+        let api = InstancesAPI()
+        let wire = OpenAPIWireClient(api: api)
+        for preference: Bool? in [nil, true, false] {
+            let opened = try await wire.openAppInstance(build: "/Example.app", deviceSound: preference)
+            #expect(opened.instance.deviceSound == preference)
+            #expect(opened.instance.loopbackPort == nil)
+            #expect(try await wire.appInstances().instances == [opened.instance])
+        }
+    }
+
     @Test("An offline app instance reports the exact port selected at launch")
     func loopbackPort() async throws {
         let api = InstancesAPI()
@@ -163,7 +175,7 @@ extension APIProtocol {
 
 extension TrailClientWire {
     func appInstances() async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
-    func openAppInstance(build: String, loopbackPort: UInt16?) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
+    func openAppInstance(build: String, loopbackPort: UInt16?, deviceSound: Bool?) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
     func discardAppInstance(deviceID: String) async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
 }
 
@@ -200,6 +212,7 @@ private actor InstancesAPI: APIProtocol {
         case let .json(body):
             build = body.build
             opened.loopbackPort = body.loopbackPort
+            opened.deviceSound = body.deviceSound
         }
         return .ok(.init(
             headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),

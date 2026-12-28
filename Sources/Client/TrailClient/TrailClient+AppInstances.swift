@@ -16,6 +16,7 @@ public struct AppInstance: Hashable, Sendable, Identifiable {
     public let state: State
     public let operations: [String]
     public let loopbackPort: UInt16?
+    public let deviceSound: Bool?
     public let statusBar: StatusBar?
 
     public struct StatusBar: Hashable, Sendable {
@@ -54,7 +55,7 @@ public struct AppInstance: Hashable, Sendable, Identifiable {
     public init(
         deviceID: String, applicationID: String, platform: DevicePlatform, engine: String,
         version: String, state: State, operations: [String], loopbackPort: UInt16? = nil,
-        statusBar: StatusBar? = nil
+        deviceSound: Bool? = nil, statusBar: StatusBar? = nil
     ) {
         self.deviceID = deviceID
         self.applicationID = applicationID
@@ -64,6 +65,7 @@ public struct AppInstance: Hashable, Sendable, Identifiable {
         self.state = state
         self.operations = operations
         self.loopbackPort = loopbackPort
+        self.deviceSound = deviceSound
         self.statusBar = statusBar
     }
 }
@@ -85,7 +87,7 @@ public extension TrailClient {
 
     /// Opening executes a local build. Leave an ambiguous reply for the caller to reconcile
     /// with the instances topic instead of submitting the build again on a refreshed endpoint.
-    func openAppInstance(build: URL, loopbackPort: UInt16? = nil) async throws -> AppInstanceReceipt {
+    func openAppInstance(build: URL, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil) async throws -> AppInstanceReceipt {
         guard build.isFileURL else {
             throw TrailClientError(code: .invalidArgument, message: "Choose a local app build.")
         }
@@ -95,7 +97,7 @@ public extension TrailClient {
             throw TrailClientError(code: .protocolMismatch, message: "Update the daemon before opening an app instance.")
         }
         let wire = host.wireFactory.makeClient(for: endpoint)
-        return try await wire.openAppInstance(build: build.standardizedFileURL.path, loopbackPort: loopbackPort)
+        return try await wire.openAppInstance(build: build.standardizedFileURL.path, loopbackPort: loopbackPort, deviceSound: deviceSound)
     }
 
     /// The caller sets TrailCallConfirmation only after the user confirms.
@@ -145,7 +147,7 @@ extension GeneratedModelMapper {
         return AppInstance(
             deviceID: value.deviceId, applicationID: value.applicationId, platform: platform,
             engine: value.engine, version: value.version, state: state, operations: value.operations,
-            loopbackPort: port, statusBar: statusBar
+            loopbackPort: port, deviceSound: value.deviceSound, statusBar: statusBar
         )
     }
 
@@ -174,11 +176,11 @@ extension OpenAPIWireClient {
         } catch { throw normalize(error) }
     }
 
-    func openAppInstance(build: String, loopbackPort: UInt16? = nil) async throws -> AppInstanceReceipt {
+    func openAppInstance(build: String, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil) async throws -> AppInstanceReceipt {
         do {
             switch try await deviceLifecycleAPI.openInstance(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
-                body: .json(.init(build: build, loopbackPort: loopbackPort.map(Int.init)))
+                body: .json(.init(build: build, deviceSound: deviceSound, loopbackPort: loopbackPort.map(Int.init)))
             ) {
             case let .ok(response):
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)
@@ -186,6 +188,9 @@ extension OpenAPIWireClient {
                 let metadata = try GeneratedModelMapper.metadata(body.metadata)
                 try validateMetadata(metadata)
                 let instance = try GeneratedModelMapper.appInstance(body.instance)
+                guard instance.deviceSound == deviceSound else {
+                    throw GeneratedModelMapper.invalidOutputValue("instance.deviceSound")
+                }
                 guard instance.loopbackPort == loopbackPort else {
                     throw GeneratedModelMapper.invalidOutputValue("instance.loopbackPort")
                 }

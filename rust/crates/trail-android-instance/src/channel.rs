@@ -137,6 +137,14 @@ impl Channel {
         Ok(self.io)
     }
 
+    pub async fn into_audio(mut self) -> TrailResult<BufReader<TcpStream>> {
+        let reply = timeout(TIMEOUT, self.line("audiowatch")).await.map_err(|_| disconnected())??;
+        if reply != "ok audiowatch" {
+            return Err(trail_instance::unavailable("instance_video_sound"));
+        }
+        Ok(self.io)
+    }
+
     pub async fn into_video(mut self) -> TrailResult<BufReader<TcpStream>> {
         let reply = timeout(TIMEOUT, self.line("stream 80 h264 4000")).await.map_err(|_| disconnected())??;
         if reply != "ok stream h264" {

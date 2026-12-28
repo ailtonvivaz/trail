@@ -87,6 +87,7 @@ impl GeometryFeed {
 
 pub(crate) struct Connection {
     video: Hub,
+    sounds: Arc<dyn trail_screen_recording::ScreenVideoSoundFiles>,
     geometry: Arc<GeometryFeed>,
     pub(super) app: String,
     pub(super) control: Arc<dyn InstanceControl>,
@@ -104,8 +105,10 @@ impl Connection {
         events: Arc<super::SimulationEvents>,
         generation: u64,
         clock: SharedClock,
+        sounds: Arc<dyn trail_screen_recording::ScreenVideoSoundFiles>,
     ) -> Self {
         Self {
+            sounds,
             video: Hub::default(),
             geometry: Arc::default(),
             app,
@@ -294,7 +297,10 @@ impl ScreenVideoConnection for Connection {
     ) -> TrailResult<Arc<dyn PlatformScreenVideoRecording>> {
         self.ready()?;
         let subscription = self.screen_subscription(Consumer::Recorder).await?;
-        let start = EncodedScreenVideoStart::new(request, subscription, self.clock.clone());
+        let mut start = EncodedScreenVideoStart::new(request, subscription, self.clock.clone());
+        if start.request.sound && self.sounds.records_sound() {
+            start.sounds = super::audio::prepare(&*self.control, self.sounds.clone()).await;
+        }
         Ok(EncodedScreenVideoRecorder::start(start).await?)
     }
 }

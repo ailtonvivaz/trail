@@ -1,4 +1,5 @@
 //! A local, offline Android app Session backed by a separately installed runtime.
+mod audio;
 mod camera;
 mod channel;
 mod gestures;
@@ -289,6 +290,15 @@ impl InstanceControl for Control {
             channel.input(&command).await
         })
         .await
+    }
+
+    fn supports_audio(&self) -> bool {
+        true
+    }
+
+    async fn audio(&self) -> TrailResult<Box<dyn trail_instance::audio::Source>> {
+        let channel = lifecycle::connect(&self.running.journal, self.port).await?;
+        audio::open(channel, self.running.ended.clone()).await
     }
 
     fn supports_video(&self) -> bool {

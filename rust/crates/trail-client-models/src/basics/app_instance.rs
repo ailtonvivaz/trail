@@ -36,6 +36,8 @@ pub struct TrailInstance {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loopback_port: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_sound: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub status_bar: Option<TrailInstanceStatusBar>,
 }
 
@@ -105,6 +107,7 @@ impl TryFrom<trail_api::AppInstance> for TrailInstance {
                 screen_width: bar.screen_width,
                 screen_height: bar.screen_height,
             }),
+            device_sound: value.device_sound,
             loopback_port: value
                 .loopback_port
                 .map(|port| {

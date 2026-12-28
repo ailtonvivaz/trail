@@ -23,6 +23,7 @@ impl TrailClient {
         &self,
         build: &str,
         loopback_port: Option<i64>,
+        device_sound: Option<bool>,
     ) -> TrailClientResult<TrailInstanceResult> {
         let state = self.ensure_daemon_state().await?;
         let current = api::ProtocolVersion::CURRENT;
@@ -30,8 +31,12 @@ impl TrailClient {
             return Err(protocol_mismatch("Update the daemon before opening an app instance."));
         }
         let wire = self.wire(state.endpoint.naming(self.client_name()));
-        let response: TrailInstanceResult =
-            mapped(wire.open_instance(&api::OpenInstanceRequest { build: build.into(), loopback_port }).await?)?;
+        let response: TrailInstanceResult = mapped(
+            wire.open_instance(&api::OpenInstanceRequest { build: build.into(), loopback_port, device_sound }).await?,
+        )?;
+        if response.instance.device_sound != device_sound {
+            return Err(protocol_mismatch("The app instance did not report the requested video sound preference."));
+        }
         if response.instance.loopback_port.map(i64::from) != loopback_port {
             return Err(protocol_mismatch("The app instance did not report the requested localhost port."));
         }
