@@ -7,7 +7,6 @@ mod gestures;
 mod input;
 mod inspection;
 mod lifecycle;
-mod reader;
 mod simulation;
 mod storage;
 mod surface;
@@ -120,7 +119,6 @@ impl InstanceEngine for AndroidInstanceEngine {
                     camera,
                     fold,
                     initial_zone: Default::default(),
-                    reader: Mutex::default(),
                     cpu: Mutex::default(),
                     #[cfg(unix)]
                     data,
@@ -150,7 +148,6 @@ struct Control {
     fold: Option<Arc<fold::Profile>>,
     camera: Option<Mutex<camera::State>>,
     initial_zone: std::sync::OnceLock<String>,
-    reader: Mutex<reader::State>,
     cpu: Mutex<trail_instance::CpuTime>,
     #[cfg(unix)]
     data: Option<inspection::data::Storage>,
@@ -192,10 +189,6 @@ impl InstanceControl for Control {
         self.running.ended.clone()
     }
 
-    fn reader(&self) -> Option<&dyn trail_instance::reader::Reader> {
-        Some(self)
-    }
-
     fn inspection(&self) -> Option<&dyn trail_instance::Inspection> {
         Some(self)
     }
@@ -205,14 +198,13 @@ impl InstanceControl for Control {
     }
 
     fn features(&self) -> Vec<trail_instance::Feature> {
+        use trail_instance::Feature;
         let mut features = gestures::features();
         features.extend(simulation::features(&self.declarations));
-        use trail_instance::Feature;
-        features.extend([Feature::Reader, Feature::ReaderActivation, Feature::Announcements]);
-        features.extend([trail_instance::Feature::Performance, trail_instance::Feature::Logs]);
+        features.extend([Feature::Performance, Feature::Logs]);
         #[cfg(unix)]
         if self.data.is_some() {
-            features.push(trail_instance::Feature::AppData);
+            features.push(Feature::AppData);
         }
         if self.fold.is_some() {
             features.push(Feature::Fold);
@@ -273,6 +265,10 @@ impl InstanceControl for Control {
             return Err(trail_instance::unavailable("instance_pointer_busy"));
         }
         self.exchange(async |channel| channel.back(&self.app).await).await
+    }
+
+    async fn front(&self) -> TrailResult<trail_runtime::ApplicationSurface> {
+        self.exchange(async |channel| channel.front(&self.app).await).await
     }
 
     async fn press_button(&self, button: trail_runtime::HardwareButton, hold_ms: u64) -> TrailResult<()> {

@@ -284,6 +284,8 @@ struct DesktopDevice: Identifiable, Hashable, Sendable {
 
     /// The device runs its whole system: a home screen behind the app, protected screens, several fingers.
     var runsSystem: Bool { appInstance == nil }
+    /// Behind the app there is a home screen to touch.
+    var showsHomeScreen: Bool { supports("go_home.screen") }
     /// The device only stands upright or on its side, with no upside down and no left or right.
     var turnsBetweenTwoPositions: Bool { !runsSystem }
     var supportsVideoCapture: Bool { supports("start_video") }

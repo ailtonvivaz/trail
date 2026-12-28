@@ -1,10 +1,9 @@
 import Foundation
 
-/// The target's reader is VoiceOver, TalkBack or an app-scoped simulation.
+/// The screen reader a device ships: VoiceOver on iOS, TalkBack on Android.
 public enum ScreenReaderKind: String, Codable, Hashable, Sendable, CaseIterable {
     case voiceOver
     case talkBack
-    case simulated
 }
 
 /// Whether the device's screen reader is on. Carried by the device list, the Perception snapshot
@@ -17,8 +16,8 @@ public struct ScreenReaderState: Codable, Hashable, Sendable {
     public let variant: ScreenReaderVariant?
     /// Every build of the reader the device has. Nil where the platform has only one.
     public let installedVariants: [ScreenReaderVariant]?
-    /// False when touches go straight to the app while the reader is on, as on
-    /// app instances and physical iPhones on iOS 26. Nil elsewhere.
+    /// False only where the reader is on but the host's touches reach the app, not the reader (a physical iPhone on
+    /// iOS 26). Nil everywhere else: there a touch goes through the reader.
     public let touchReachesReader: Bool?
 
     public init(
@@ -41,7 +40,6 @@ public struct ScreenReaderState: Codable, Hashable, Sendable {
         case (.voiceOver, _): "VoiceOver"
         case (.talkBack, .samsung): "TalkBack (Samsung)"
         case (.talkBack, _): "TalkBack"
-        case (.simulated, _): "Simulated screen reader"
         }
     }
 
@@ -50,9 +48,6 @@ public struct ScreenReaderState: Codable, Hashable, Sendable {
     /// that drives the reader on the calling surface (CLI or MCP).
     public func touchBypassNotice(driveWith: String) -> String? {
         guard enabled, touchReachesReader == false else { return nil }
-        if reader == .simulated {
-            return "This touch went directly to the app. Control the simulated screen reader with \(driveWith)."
-        }
         return "VoiceOver is on, but on iOS 26 Trail's touches reach the app, not VoiceOver: this acted on the app "
             + "directly. To drive VoiceOver use \(driveWith)."
     }

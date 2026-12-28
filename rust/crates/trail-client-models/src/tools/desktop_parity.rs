@@ -209,7 +209,6 @@ impl From<api::ScreenReaderState> for ScreenReaderState {
             reader: match source.reader {
                 api::ScreenReaderKind::VoiceOver => ScreenReaderKind::VoiceOver,
                 api::ScreenReaderKind::TalkBack => ScreenReaderKind::TalkBack,
-                api::ScreenReaderKind::Simulated => ScreenReaderKind::Simulated,
             },
             variant: source.variant.map(Into::into),
             installed_variants: source

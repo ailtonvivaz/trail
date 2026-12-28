@@ -168,6 +168,8 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
     /// Whether who else uses the device shows as its own pill after the controls. Off where the
     /// app shows it elsewhere (the Desktop's app pill in the header).
     let showsPresencePill: Bool
+    /// The header and the controls are away: they leave at once and come back late, keeping their room.
+    let hidesPills: Bool
     /// The screen area between the header and the controls, in canvas coordinates: the 3D mirror
     /// frames the model there while drawing over the whole canvas.
     @State private var screenArea: CGRect?
@@ -183,12 +185,14 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
         model: Model,
         slots: Slots,
         layout: DeviceCanvasLayout = .standard,
-        showsPresencePill: Bool = true
+        showsPresencePill: Bool = true,
+        hidesPills: Bool = false
     ) {
         self.model = model
         self.slots = slots
         self.layout = layout
         self.showsPresencePill = showsPresencePill
+        self.hidesPills = hidesPills
     }
 
     /// The same screen, touches and presence ring without device chrome. A grid owns the
@@ -242,6 +246,7 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                     Color.clear.frame(height: max(0, topInset - layout.spacing))
                 }
                 slots.header()
+                    .modifier(PillsAway(away: hidesPills))
 
                 shell(window: window, bottomGap: gaps.bottom)
                     // The bottom edge's button icons draw over the controls under the device, until
@@ -257,6 +262,7 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                 ) { glass in
                     slots.trailingPills(glass: glass)
                 }
+                .modifier(PillsAway(away: hidesPills))
                 .onPreferenceChange(DeviceControlsOverhang.self) { controlsOverhang = $0 }
                 .task(id: controlsOverhang > 0 || model.canvasToast != nil) {
                     if controlsOverhang > 0 || model.canvasToast != nil {
@@ -381,6 +387,17 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                 DeviceSurfaceOverlay(model: model, slots: slots, mirrorPaused: mirrorPaused)
             }
             .deviceCanvasStatus(model: model, slots: slots)
+    }
+}
+
+/// Fades the pills on their own clock, whatever moves the canvas around them.
+private struct PillsAway: ViewModifier {
+    let away: Bool
+
+    func body(content: Content) -> some View {
+        content.animation(away ? .easeOut(duration: 0.1) : .easeOut(duration: 0.2).delay(0.18)) {
+            $0.opacity(away ? 0 : 1)
+        }
     }
 }
 

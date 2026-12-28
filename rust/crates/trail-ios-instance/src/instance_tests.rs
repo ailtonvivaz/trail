@@ -106,20 +106,6 @@ fn opening_a_fresh_channel_never_repeats_an_action_or_a_rejected_grant() {
 }
 
 #[test]
-fn an_accessibility_tree_is_not_offered_as_a_screen_reader() {
-    use trail_instance::Feature;
-    // The engine reports a VoiceOver setting and the app's announcements, but no reader walks the app.
-    let features = gestures::features(&json!({
-        "commands":["tree","touch","hit_test","announcements"],
-        "capture_announcements":true,
-        "fidelity":{"announcements":"partial"}
-    }));
-    for reader in [Feature::Reader, Feature::ReaderMove, Feature::ReaderActivation, Feature::Announcements] {
-        assert!(!features.contains(&reader));
-    }
-}
-
-#[test]
 fn rotation_waits_for_matching_bounds_without_accepting_an_unknown_axis() {
     let mut value = json!({"geometry":{"width":390,"height":844,"scale":3,"orientation":4,"revision":3}});
     assert!(surface::between_layouts(&value));

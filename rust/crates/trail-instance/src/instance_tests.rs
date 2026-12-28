@@ -638,6 +638,72 @@ async fn app_context_follows_only_the_activity_of_this_instance() {
     assert!(first.sequence < home.sequence && home.sequence < back.sequence);
 }
 
+/// An engine whose home screen takes touches: any of them brings the app back, unless `stays`.
+struct HomeScreen {
+    stays: bool,
+}
+
+#[async_trait]
+impl InstanceControl for HomeScreen {
+    fn ended(&self) -> CancellationToken {
+        CancellationToken::new()
+    }
+    fn features(&self) -> Vec<Feature> {
+        vec![Feature::HomeScreen]
+    }
+    async fn pointer(&self, _: trail_runtime::InteractivePointerEvent) -> TrailResult<()> {
+        Ok(())
+    }
+    async fn front(&self) -> TrailResult<trail_runtime::ApplicationSurface> {
+        use trail_runtime::ApplicationSurface::{Application, Home};
+        Ok(if self.stays { Home } else { Application("com.example.app".into()) })
+    }
+    async fn geometry(&self) -> TrailResult<ScreenGeometry> {
+        unreachable!()
+    }
+    async fn tree(&self) -> TrailResult<Surface> {
+        unreachable!()
+    }
+    async fn screenshot(&self) -> TrailResult<VerifiedCapture> {
+        unreachable!()
+    }
+    async fn tap(&self, _: &Surface, _: NormalizedPoint) -> TrailResult<()> {
+        unreachable!()
+    }
+    async fn discard(&self) -> TrailResult<()> {
+        unreachable!()
+    }
+}
+
+#[tokio::test]
+async fn a_touch_on_the_home_screen_reports_the_app_it_brought_back() {
+    use trail_application::ApplicationContextConnection;
+    use trail_runtime::{
+        ApplicationSurface, InputConnection, InteractivePointerContact, InteractivePointerEvent,
+        InteractivePointerPhase as Phase,
+    };
+    for stays in [false, true] {
+        let activity = Arc::new(SimulationEvents::default());
+        let connection = connection::Connection::new(
+            "com.example.app".into(),
+            Arc::new(HomeScreen { stays }),
+            activity.clone(),
+            1,
+            Arc::new(FakeRuntimeClock::new(1)),
+            Arc::new(trail_screen_recording::UnavailableScreenVideoSoundFiles),
+        );
+        activity.activity(true);
+        for (sequence, phase) in [(1, Phase::Began), (2, Phase::Ended)] {
+            let contact = InteractivePointerContact::new(0, phase, NormalizedPoint::new(0.5, 0.4).unwrap()).unwrap();
+            let event = InteractivePointerEvent::new("tap", sequence, vec![contact]).unwrap();
+            connection.perform_interactive_pointer(event).await.unwrap();
+        }
+        let front = connection.reconcile_application_context().await.unwrap().surface;
+        let app = ApplicationSurface::Application("com.example.app".into());
+        assert_eq!(front, if stays { ApplicationSurface::Home } else { app });
+    }
+}
+
 #[tokio::test]
 async fn the_same_device_observation_channels_wake_only_their_own_app() {
     use trail_device::{

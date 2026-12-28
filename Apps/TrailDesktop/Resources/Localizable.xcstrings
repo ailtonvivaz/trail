@@ -18188,29 +18188,6 @@
         }
       }
     },
-    "error.instance_reader_focus" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move focus to a visible control that can be activated."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mova o foco para um controle visível que possa ser ativado."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请将焦点移到可激活的可见控件上。"
-          }
-        }
-      }
-    },
     "error.instance_shake_focus" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23790,52 +23767,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 个正在打开"
-          }
-        }
-      }
-    },
-    "instance.reader.help" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touches go directly to the app. Use the navigation controls to move focus and read the text without audio."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os toques vão direto para o app. Use os controles de navegação para mover o foco e ver o texto sem áudio."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "触控操作会直接传给 App。使用导航控件移动焦点并在无音频的情况下阅读文本。"
-          }
-        }
-      }
-    },
-    "instance.reader.title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Simulated Screen Reader"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leitor de Tela Simulado"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模拟屏幕阅读器"
           }
         }
       }

@@ -136,7 +136,7 @@ private struct InstanceExpanded: View {
         let morph = !(reduced || InstanceMotion.reduced) && source != nil
         let shrunk = !enlarged && morph
 
-        DeviceCanvasView(workspace: owner, openFiles: { state.openAppBuild($0) }, paintsBackground: false)
+        DeviceCanvasView(workspace: owner, openFiles: { state.openAppBuild($0) }, paintsBackground: false, hidesPills: !enlarged)
             .frame(width: bounds.width, height: bounds.height)
             .scaleEffect(shrunk ? (source?.height ?? target.height) / target.height : 1)
             .position(
@@ -161,7 +161,8 @@ struct InstanceSurface: View {
     var body: some View {
         let live = owner.stream.hasPresentedFrame && !owner.canvasMirrorIsDown
         let selected = state.instanceBoard.acceptsInput(on: item)
-        let interactive = active && live && selected && owner.isReady && !owner.instanceInBackground
+        let interactive = active && live && selected && owner.isReady
+            && (!owner.instanceInBackground || owner.device.showsHomeScreen)
         let slots = DesktopCanvasSlots(workspace: owner, allowsScreenInput: interactive)
         DeviceCanvas(model: owner, slots: slots)
             .screenOnly
@@ -175,7 +176,7 @@ struct InstanceSurface: View {
                         .onTapGesture { state.selectInstance(item, flags: NSEvent.modifierFlags) }
                         .accessibilityLabel(Text(verbatim: state.builds.title(for: item)))
                         .accessibilityAddTraits(.isButton)
-                } else if active, owner.instanceInBackground, !owner.presence.isLocked {
+                } else if active, owner.instanceInBackground, !owner.device.showsHomeScreen, !owner.presence.isLocked {
                     Button("app_pill.open", action: owner.resumeInstance)
                         .buttonStyle(.glass)
                         .disabled(owner.applications.isBusy)

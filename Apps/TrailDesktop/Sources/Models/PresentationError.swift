@@ -149,7 +149,6 @@ struct PresentationError: Error, Identifiable, Hashable, Sendable {
         case "instance_no_focus": "error.instance_no_focus"
         case "instance_camera_image": "error.instance_camera_image"
         case "instance_shake_focus": "error.instance_shake_focus"
-        case "reader_focus", "reader_focus_changed": "error.instance_reader_focus"
         case "instance_lifecycle", "instance_command", "instance_input_unsupported",
              "instance_launch", "instance_reset", "instance_terminate", "instance_install",
              "instance_activate", "instance_uninstall", "instance_clear_data", "instance_url",

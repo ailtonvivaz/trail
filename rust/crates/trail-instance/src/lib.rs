@@ -10,7 +10,7 @@ mod registry;
 mod tools;
 pub use tools::{
     CpuTime, Inspection, PermissionChange, ProcessSample, Simulation, SimulationEvents, app_logs, camera, microphone,
-    reader, simulated_permission, traffic,
+    simulated_permission, traffic,
 };
 pub mod audio;
 mod video;
@@ -216,9 +216,6 @@ pub trait InstanceControl: Send + Sync {
         }
         names.into_iter().map(String::from).collect()
     }
-    fn reader(&self) -> Option<&dyn reader::Reader> {
-        None
-    }
     fn inspection(&self) -> Option<&dyn Inspection> {
         None
     }
@@ -249,6 +246,10 @@ pub trait InstanceControl: Send + Sync {
     /// Back can either navigate inside the app or put its launcher activity in the background.
     async fn back(&self) -> TrailResult<trail_runtime::ApplicationSurface> {
         Err(unavailable("go_back"))
+    }
+    /// What is in front now, asked after a touch on the engine's home screen (`Feature::HomeScreen`).
+    async fn front(&self) -> TrailResult<trail_runtime::ApplicationSurface> {
+        Err(unavailable("go_home.screen"))
     }
     async fn press_button(&self, _button: trail_runtime::HardwareButton, _hold_ms: u64) -> TrailResult<()> {
         Err(unavailable("press_button"))

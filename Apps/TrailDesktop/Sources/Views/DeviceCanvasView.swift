@@ -17,6 +17,8 @@ struct DeviceCanvasView: View {
     var openFiles: (([URL]) -> Bool)?
     /// Off while the canvas moves over what is behind it.
     var paintsBackground = true
+    /// The pills are away while the canvas goes back to where it grew from.
+    var hidesPills = false
     @Environment(CaptureLibrary.self) private var captures
     @State private var isInstallDropTargeted = false
     /// How the device's own window is dressed; nil in the main window.
@@ -64,12 +66,13 @@ struct DeviceCanvasView: View {
                 isInstallDropTargeted: isInstallDropTargeted,
                 isRecording: captures.isRecording(deviceID: workspace.device.id),
                 // With no home screen behind the app, a touch on its last picture would act blind.
-                allowsScreenInput: workspace.device.runsSystem || !workspace.instanceInBackground,
+                allowsScreenInput: workspace.device.showsHomeScreen || !workspace.instanceInBackground,
                 detachedChrome: chrome
             ),
             layout: layout,
             // The main window shows who else uses the device in its app pill.
-            showsPresencePill: detached
+            showsPresencePill: detached,
+            hidesPills: hidesPills
         )
         // An app file dropped anywhere on the canvas installs on this device, over the 2D and
         // the 3D mirror alike; the screen shows where it goes.

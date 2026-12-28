@@ -53,7 +53,7 @@ same_variants!(pub(crate) fn screen_reader_expectation(api::ScreenReaderExpectat
     On, Off,
 });
 
-same_variants!(fn reader_kind(ScreenReaderKind) -> api::ScreenReaderKind { VoiceOver, TalkBack, Simulated });
+same_variants!(fn reader_kind(ScreenReaderKind) -> api::ScreenReaderKind { VoiceOver, TalkBack });
 
 same_variants!(fn reader_variant(ScreenReaderVariant) -> api::ScreenReaderVariant {
     Google, Samsung,

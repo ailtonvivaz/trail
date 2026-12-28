@@ -75,25 +75,6 @@ impl Channel {
         timeout(TIMEOUT, self.line(&format!("checked {cmd}"))).await.map_err(|_| disconnected())?
     }
 
-    pub async fn reader_step(&mut self, cmd: &'static str) -> TrailResult<Option<String>> {
-        let reply = self.checked(cmd).await?;
-        match reply.as_str() {
-            "failed error: no previous element"
-            | "failed error: no next element"
-            | "failed error: nothing to focus"
-            | "failed error: the focused element is gone" => Ok(None),
-            _ if reply.starts_with("failed ") => Err(TrailError::new(
-                TrailErrorCode::TargetNotFound,
-                "The simulated screen reader cannot perform that action on its current focus.",
-            )
-            .detail("reason", "reader_focus")),
-            _ => reply
-                .strip_prefix("ok ")
-                .map(|s| Some(s.to_owned()))
-                .ok_or_else(|| invalid_reply("android_reader_reply")),
-        }
-    }
-
     pub async fn command(&mut self, cmd: &str) -> TrailResult<String> {
         let reply = self.checked(cmd).await?;
         if reply.starts_with("failed ") {
@@ -163,22 +144,26 @@ impl Channel {
         Ok(self.io)
     }
 
-    /// The Back receipt only acknowledges the queue. Let the main loop dispatch the key and
-    /// the task switch it can post, then read the actual foreground even on an animated screen.
     pub async fn back(&mut self, app: &str) -> TrailResult<trail_runtime::ApplicationSurface> {
         self.input("back").await?;
+        self.front(app).await
+    }
+
+    /// An input receipt only acknowledges the queue. Let the main loop dispatch it and
+    /// the task switch it can post, then read the actual foreground even on an animated screen.
+    pub async fn front(&mut self, app: &str) -> TrailResult<trail_runtime::ApplicationSurface> {
         let barrier = self.checked("settle 180 0 0").await.map_err(|error| {
-            LOG.debug("Android Back delivery could not be confirmed", &[("error.code", LogValue::public(error.code))]);
+            LOG.debug("Android input delivery could not be confirmed", &[("error.code", LogValue::public(error.code))]);
             uncertain()
         })?;
         if barrier.starts_with("failed error: not settled after ") {
-            LOG.debug("Android app still drawing after Back", &[]);
+            LOG.debug("Android app still drawing after an input", &[]);
         } else if !barrier.starts_with("ok settled in ") {
             return Err(uncertain());
         }
         self.invalidate_screen();
         let bars = self.command("sysbars").await?;
-        back_surface(app, &bars)
+        front_surface(app, &bars)
     }
 
     pub async fn tap(&mut self, x: u32, y: u32) -> TrailResult<()> {
@@ -202,7 +187,7 @@ impl Channel {
     }
 }
 
-fn back_surface(app: &str, bars: &str) -> TrailResult<trail_runtime::ApplicationSurface> {
+fn front_surface(app: &str, bars: &str) -> TrailResult<trail_runtime::ApplicationSurface> {
     use trail_runtime::ApplicationSurface;
     let mut hidden = bars.split_ascii_whitespace().filter_map(|v| v.strip_prefix("hidden="));
     match (hidden.next(), hidden.next()) {
@@ -217,15 +202,15 @@ mod instance_tests {
     use super::*;
     use trail_runtime::ApplicationSurface;
     #[test]
-    fn back_follows_the_engine_instead_of_guessing_from_an_empty_tree() {
+    fn front_follows_the_engine_instead_of_guessing_from_an_empty_tree() {
         let app = "com.example.app";
         assert_eq!(
-            back_surface(app, "status=50 nav=30 hidden=none").unwrap(),
+            front_surface(app, "status=50 nav=30 hidden=none").unwrap(),
             ApplicationSurface::Application(app.into())
         );
-        assert_eq!(back_surface(app, "status=50 nav=30 hidden=home").unwrap(), ApplicationSurface::Home);
+        assert_eq!(front_surface(app, "status=50 nav=30 hidden=home").unwrap(), ApplicationSurface::Home);
         for bars in ["", "hidden=none hidden=home", "hidden=lock", "hidden=other"] {
-            assert!(back_surface(app, bars).is_err());
+            assert!(front_surface(app, bars).is_err());
         }
     }
 }

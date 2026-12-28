@@ -688,7 +688,6 @@ closed_enum!(ScreenReaderCommandEffect {
 closed_enum!(ScreenReaderKind {
     VoiceOver => "voiceOver",
     TalkBack => "talkBack",
-    Simulated => "simulated",
 });
 
 closed_enum!(ScreenReaderReadKind {

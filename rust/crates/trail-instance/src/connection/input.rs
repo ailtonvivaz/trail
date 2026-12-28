@@ -68,7 +68,7 @@ impl InputConnection for Connection {
         let finished = matches!(event.contacts[0].phase, Phase::Ended | Phase::Cancelled);
         self.control.pointer(event).await?;
         if finished {
-            self.events.input();
+            self.touched().await;
         }
         Ok(())
     }
@@ -239,7 +239,7 @@ impl Connection {
         if background {
             self.events.activity(true);
         } else {
-            self.events.input();
+            self.touched().await;
         }
         resolution.geometry = Some(geometry);
         Ok(PlatformActionResult {
@@ -325,5 +325,25 @@ impl Drag {
             elapsed = (elapsed + 16).min(self.move_ms);
         }
         self.send(*sequence, Phase::Ended, self.to).await
+    }
+}
+
+impl Connection {
+    /// A touch on the engine's home screen can bring the app back without a launch.
+    async fn touched(&self) {
+        if self.events.background.load(std::sync::atomic::Ordering::Acquire)
+            && self.control.supports(Feature::HomeScreen)
+        {
+            match self.control.front().await {
+                Ok(front) => return self.events.activity(front == trail_runtime::ApplicationSurface::Home),
+                Err(error) => {
+                    LOG.debug(
+                        "The app in front is unknown after a touch",
+                        &[("error.code", LogValue::public(error.code))],
+                    );
+                }
+            }
+        }
+        self.events.input();
     }
 }

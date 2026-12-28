@@ -325,7 +325,6 @@ final class DeviceWorkspaceController {
         self.deepLinks = DeepLinksController(service: service)
         self.screenReader = ScreenReaderController(
             deviceID: device.id,
-            isInstance: device.isInstance,
             service: service
         )
         self.performance = PerformanceController(deviceID: device.id, service: service)
@@ -381,7 +380,6 @@ final class DeviceWorkspaceController {
         // The reader's speech and cursor are followed where the daemon reports their reads ready.
         toolAvailability.observeReports { [screenReader] availability in
             let capability = ToolCapabilityID.screenReader.rawValue
-            screenReader.setOperations(availability.readyOperations?[capability])
             Task {
                 await screenReader.setReadable(
                     speech: availability.isReady(capability, operation: ScreenReaderController.speechReadOperation) ?? true,
@@ -1357,13 +1355,13 @@ final class DeviceWorkspaceController {
 
     /// A reader command from the menu or the keyboard, refused like any key while someone else holds the device.
     func performScreenReader(_ command: ScreenReaderCommand) {
-        guard isReady, screenReader.isEnabled, screenReader.supports(command), !refusesKeyInput() else { return }
+        guard isReady, screenReader.isEnabled, !refusesKeyInput() else { return }
         screenReader.perform(command)
     }
 
     /// The Screen Reader menu and its keys.
     func run(_ shortcut: ScreenReaderShortcut) {
-        guard supportsReaderShortcut(shortcut) else { return }
+        guard device.supports("get_screen_reader") else { return }
         if shortcut == .shortcutList {
             showsScreenReaderShortcuts = true
             return
@@ -1807,9 +1805,6 @@ final class DeviceWorkspaceController {
                 toolAvailability.refresh()
                 if device.isInstance {
                     if device.appInstance?.operations.contains("get_fold") == true { foldDriver.start() }
-                    if device.appInstance?.operations.contains("get_screen_reader") == true {
-                        await screenReader.followState()
-                    }
                     return
                 }
                 deviceFrame.refresh()

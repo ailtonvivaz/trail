@@ -100,20 +100,6 @@ struct TrailClientAppInstanceTests {
         #expect(try JSONDecoder().decode(CameraRuntimeSnapshot.self, from: data) == state)
     }
 
-    @Test("A simulated reader sends touches to the app and never reports a system reader")
-    func simulatedReaderWire() throws {
-        let json = Data(#"{"enabled":true,"reader":"simulated","touchReachesReader":false}"#.utf8)
-        let value = try JSONDecoder().decode(Components.Schemas.ScreenReaderState.self, from: json)
-        let reader = GeneratedModelMapper.screenReaderState(value)
-        #expect(reader.reader == .simulated)
-        #expect(reader.enabled)
-        #expect(reader.touchReachesReader == false)
-        let notice = try #require(reader.touchBypassNotice(driveWith: "screen-reader"))
-        #expect(notice.contains("simulated"))
-        #expect(!notice.contains("VoiceOver"))
-        #expect(!notice.contains("TalkBack"))
-    }
-
     @Test("The opening reply, the list and the pushed snapshot identify the same app")
     func openListObserveDiscard() async throws {
         let api = InstancesAPI()

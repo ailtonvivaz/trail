@@ -44,7 +44,6 @@ struct DeviceInspectorColumn: View {
                         InspectorToolStrip(
                             tools: tools,
                             platform: workspace?.device.platform,
-                            isInstance: workspace?.device.isInstance == true,
                             selection: navigation.tool,
                             onSelect: navigation.select
                         )

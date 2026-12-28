@@ -130,7 +130,7 @@ extension DesktopAppState {
             DesktopLog.runtime.debug("Recording sound reminder skipped: screen reader unreadable code=\(error: error)")
             return true
         }
-        guard reader.enabled, reader.reader != .simulated else { return true }
+        guard reader.enabled else { return true }
         let name = String(
             localized: reader.variant == .samsung ? "screen_reader.name.talkback_samsung" : platform.screenReaderName
         )

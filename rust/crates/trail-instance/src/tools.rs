@@ -7,7 +7,6 @@ mod environment;
 mod inspection;
 mod interactions;
 pub mod microphone;
-pub mod reader;
 pub mod traffic;
 pub use inspection::{CpuTime, Inspection, ProcessSample};
 pub use interactions::simulated_permission;
@@ -92,7 +91,6 @@ pub struct SimulationEvents {
     pub(super) screen: ChangeSignal<()>,
     pub(super) fold: ChangeSignal<()>,
     pub(super) relaunched: ChangeSignal<()>,
-    reader: ChangeSignal<()>,
     clipboard: ChangeSignal<()>,
     app_data: ChangeSignal<()>,
     pub(super) permissions: ChangeSignal<()>,
@@ -120,7 +118,6 @@ impl SimulationEvents {
 
     pub(crate) fn input(&self) {
         self.screen.notify_all();
-        self.reader.notify_all();
         self.clipboard.notify_all();
         self.app_data.notify_all();
         self.permissions.notify_all();
@@ -183,8 +180,6 @@ impl Capabilities for Provider {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
         self.offer_inspection(request);
         request.offer::<dyn trail_tools::CameraToolProvider>(|| self.clone());
-        request.offer::<dyn trail_tools::ScreenReaderToolProvider>(|| self.clone());
-        request.offer::<dyn trail_tools::ScreenReaderSpeechChangeObserving>(|| self.clone());
         request.offer::<dyn AccessibilityToolProvider>(|| self.clone());
         request.offer::<dyn AccessibilitySettingsChangeObserving>(|| self.clone());
         request.offer::<dyn ClipboardToolProvider>(|| self.clone());
@@ -242,31 +237,6 @@ fn catalog(features: &[Feature]) -> Vec<ToolCapabilityAvailability> {
             operations.push("set.qr");
         }
         offer(Id::Camera, &operations);
-    }
-    if features.contains(&Feature::Reader) {
-        use trail_tools::ScreenReaderOperation as Op;
-        let mut operations = vec![
-            Op::STATE,
-            Op::ENABLE,
-            Op::DISABLE,
-            Op::CURSOR_READ,
-            Op::SPEECH_READ,
-            Op::SPEECH_STREAM,
-            "command.first",
-            "command.last",
-            "command.next",
-            "command.previous",
-        ];
-        if features.contains(&Feature::ReaderMove) {
-            operations.push(Op::CURSOR_MOVE);
-        }
-        if features.contains(&Feature::ReaderActivation) {
-            operations.push("command.activate");
-        }
-        if features.contains(&Feature::Announcements) {
-            operations.push(Op::ANNOUNCEMENTS_READ);
-        }
-        offer(Id::ScreenReader, &operations);
     }
     if features.contains(&Feature::Network) {
         let mut operations = vec!["traffic.start", "traffic.stop", "traffic.events"];

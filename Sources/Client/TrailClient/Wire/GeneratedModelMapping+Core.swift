@@ -1191,7 +1191,6 @@ enum GeneratedModelMapper {
         let reader: ScreenReaderKind = switch source.reader {
         case .voiceOver: .voiceOver
         case .talkBack: .talkBack
-        case .simulated: .simulated
         }
         func variant(_ source: Components.Schemas.ScreenReaderVariant) -> ScreenReaderVariant {
             switch source {

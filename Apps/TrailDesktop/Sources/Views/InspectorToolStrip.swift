@@ -9,7 +9,6 @@ import TrailMirror
 struct InspectorToolStrip: NSViewRepresentable {
     let tools: [InspectorTool]
     let platform: DesktopDevicePlatform?
-    var isInstance = false
     let selection: InspectorTool
     let onSelect: (InspectorTool) -> Void
 
@@ -18,7 +17,6 @@ struct InspectorToolStrip: NSViewRepresentable {
         /// What the segments were last built from; they are rebuilt only when it changes.
         var builtTools: [InspectorTool] = []
         var builtPlatform: DesktopDevicePlatform?
-        var builtInstance = false
 
         init(_ parent: InspectorToolStrip) { self.parent = parent }
 
@@ -47,13 +45,12 @@ struct InspectorToolStrip: NSViewRepresentable {
     func updateNSView(_ strip: NSSegmentedControl, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
-        if tools != coordinator.builtTools || platform != coordinator.builtPlatform || isInstance != coordinator.builtInstance {
-            coordinator.builtInstance = isInstance
+        if tools != coordinator.builtTools || platform != coordinator.builtPlatform {
             coordinator.builtTools = tools
             coordinator.builtPlatform = platform
             strip.segmentCount = tools.count
             for (index, tool) in tools.enumerated() {
-                let title = String(localized: tool.localizedTitle(platform: platform, isInstance: isInstance))
+                let title = String(localized: tool.localizedTitle(platform: platform))
                 strip.setImage(
                     DeviceSymbol.menuImage(tool.systemImage, accessibilityDescription: title),
                     forSegment: index

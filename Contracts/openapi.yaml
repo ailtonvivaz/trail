@@ -11666,8 +11666,7 @@ components:
         metadata: { $ref: "#/components/schemas/ResponseMetadata" }
     ScreenReaderKind:
       type: string
-      description: The simulated reader navigates an app instance and produces text without system speech.
-      enum: [voiceOver, talkBack, simulated]
+      enum: [voiceOver, talkBack]
     ScreenReaderVariant:
       type: string
       description: Google's TalkBack or Samsung's own TalkBack (One UI).

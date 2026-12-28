@@ -136,9 +136,8 @@ enum InspectorTool: String, CaseIterable, Identifiable, Hashable {
     }
 
     /// The strip names the device's own reader: VoiceOver or TalkBack.
-    func localizedTitle(platform: DesktopDevicePlatform?, isInstance: Bool = false) -> LocalizedStringResource {
+    func localizedTitle(platform: DesktopDevicePlatform?) -> LocalizedStringResource {
         guard self == .screenReader, let platform else { return localizedTitle }
-        if isInstance { return "instance.reader.title" }
         return platform.screenReaderName
     }
 

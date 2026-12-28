@@ -17,8 +17,8 @@ use crate::{
 pub(super) fn features() -> Vec<Feature> {
     use Feature::*;
     vec![
-        DoubleTap, Hold, Swipe, Drag, MultiTouch, Key, AppButtons, Edit, Replace, Back, Home, Activate, Relaunch, Link,
-        Rotate, Shake,
+        DoubleTap, Hold, Swipe, Drag, MultiTouch, Key, AppButtons, Edit, Replace, Back, Home, HomeScreen, Activate,
+        Relaunch, Link, Rotate, Shake,
     ]
 }
 
