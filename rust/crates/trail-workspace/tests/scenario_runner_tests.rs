@@ -622,6 +622,31 @@ async fn a_secret_on_the_screen_is_hidden_in_the_snapshot_the_step_kept_and_in_a
     }
 }
 
+#[tokio::test]
+async fn a_common_secret_leaves_the_snapshot_saying_what_each_element_is() {
+    // "app" is inside the application id and "utt" inside the role "button" and the platform role "Button".
+    let scenario = parse(
+        "vars:\n  PIN: { secret: true }\n  HINT: { secret: true }\nsteps:\n  - assert_element: { query: \"${PIN}\", until: appears }\n",
+    );
+    let env = [("PIN", "app"), ("HINT", "utt")];
+    for mode in [ScenarioEvidenceMode::Failure, ScenarioEvidenceMode::All] {
+        let fixture = fixture();
+        let plan = ActionPlan::new(vec![label_assertion("Continue", 0)]);
+        let (run, _) = fixture.run_recording(mode, &scenario, plan, &env, &[]).await;
+
+        let name = run.steps[0].evidence.clone().unwrap().snapshot.unwrap();
+        let text = fs::read_to_string(fixture.store.directory(&run.id).join(name)).unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(snapshot["applicationId"], APPLICATION, "{mode:?}");
+        let button = snapshot["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Continue").unwrap();
+        assert_eq!(
+            (&button["role"], &button["platformRole"]),
+            (&serde_json::json!("button"), &serde_json::json!("Button"))
+        );
+        fixture.runtime.shutdown().await;
+    }
+}
+
 #[test]
 fn a_run_written_before_the_evidence_choice_still_reads() {
     let root = tempfile::tempdir().unwrap();

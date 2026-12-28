@@ -14798,7 +14798,10 @@ components:
     ScenarioRun:
       type: object
       additionalProperties: false
-      description: One execution of a Scenario on one device; the content of its run.json, which also records the evidence mode it ran with. Secrets are masked.
+      description: >-
+        One execution of a Scenario on one device; the content of its run.json. Secrets are masked.
+        `evidenceMode` is written in run.json only: the daemon leaves it out of its answers and of the
+        `scenarioRun` observation.
       required: [id, scenario, device, app, startedAt, verdict, steps]
       properties:
         id: { type: string, minLength: 1 }
@@ -14828,6 +14831,8 @@ components:
           $ref: "#/components/schemas/ScenarioRunVerdict"
         error:
           $ref: "#/components/schemas/ScenarioRunFailure"
+        evidenceMode:
+          $ref: "#/components/schemas/ScenarioEvidenceMode"
         steps:
           type: array
           items:

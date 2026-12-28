@@ -152,6 +152,9 @@ pub fn scenario_run(run: &ScenarioRun) -> TrailResult<api::ScenarioRun> {
             .error
             .as_ref()
             .map(|error| api::ScenarioRunFailure { code: error.code.clone(), message: error.message.clone() }),
+        // Recorded in run.json only: a field of the shared `scenarioRun` payload would break older
+        // Trail Mobile apps.
+        evidence_mode: None,
         steps: run.steps.iter().map(run_step).collect::<TrailResult<_>>()?,
     })
 }

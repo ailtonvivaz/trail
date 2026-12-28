@@ -385,15 +385,54 @@ fn sha256(text: &str) -> String {
     })
 }
 
-/// Hides every secret in the texts of a JSON value. Keys, numbers and flags are the snapshot's own
-/// structure, never screen text: a short or numeric secret must not rewrite them.
+/// Fields of a snapshot that name its own structure (kinds, identifiers of the read, references
+/// between elements), never text a person sees. A short common secret (`text`, `app`) must not
+/// rewrite them: the file would no longer say what the element was. Any other field is masked, so
+/// a field not listed here can never let a secret out.
+/// `elementId` and `parentElementId` are always `node-<number>`, built in one place for every
+/// platform, so they never hold a label, a value or an app identifier.
+const STRUCTURAL_FIELDS: &[&str] = &[
+    "snapshotId",
+    "projection",
+    "deviceId",
+    "applicationId",
+    "sessionId",
+    "quality",
+    "readiness",
+    "elementId",
+    "parentElementId",
+    "role",
+    "platformRole",
+    "clippedFields",
+    "offscreen",
+    "side",
+];
+
+/// Hides every secret in the texts of a JSON value, except the snapshot's structural fields. Keys,
+/// numbers and flags are never touched.
 fn mask_texts(value: &mut serde_json::Value, mask: &SecretMask) {
     use serde_json::Value;
     match value {
         Value::String(text) => *text = mask.apply(text),
         Value::Array(values) => values.iter_mut().for_each(|value| mask_texts(value, mask)),
-        Value::Object(entries) => entries.values_mut().for_each(|entry| mask_texts(entry, mask)),
+        Value::Object(entries) => {
+            for (key, entry) in entries.iter_mut() {
+                if STRUCTURAL_FIELDS.contains(&key.as_str()) && is_plain_text(entry) {
+                    continue;
+                }
+                mask_texts(entry, mask);
+            }
+        }
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+/// A string, or a list of strings: the shape of a kind, an identifier or a list of kinds.
+fn is_plain_text(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::String(_) => true,
+        serde_json::Value::Array(values) => values.iter().all(serde_json::Value::is_string),
+        _ => false,
     }
 }
 
@@ -445,5 +484,31 @@ mod tests {
         mask_texts(&mut value, &mask);
 
         assert_eq!(value, json!({ "width": 100, "label": "•••• ••••" }));
+    }
+
+    #[test]
+    fn a_common_secret_never_rewrites_what_an_element_is() {
+        let mask = SecretMask::new(["text", "app", "Button"]);
+        let mut value = json!({
+            "applicationId": "com.example.app",
+            "snapshotId": "snapshot-app",
+            "elements": [{
+                "elementId": "node-1", "role": "text", "platformRole": "Button",
+                "label": "Button with app text", "clippedFields": ["label"], "offscreen": "below"
+            }]
+        });
+
+        mask_texts(&mut value, &mask);
+
+        assert_eq!(value["applicationId"], "com.example.app");
+        assert_eq!(value["snapshotId"], "snapshot-app");
+        let element = &value["elements"][0];
+        assert_eq!(
+            (&element["elementId"], &element["role"], &element["platformRole"]),
+            (&json!("node-1"), &json!("text"), &json!("Button"))
+        );
+        assert_eq!(element["label"], "•••• with •••• ••••");
+        assert_eq!(element["clippedFields"], json!(["label"]));
+        assert_eq!(element["offscreen"], "below");
     }
 }
