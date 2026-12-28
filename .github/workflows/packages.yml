@@ -152,10 +152,37 @@ jobs:
           $env:LOCALAPPDATA = "$env:RUNNER_TEMP\person"
           $env:TRAIL_RELEASES_URL = ([Uri]"$env:RUNNER_TEMP\releases").AbsoluteUri
           $trail = "$env:LOCALAPPDATA\Programs\Trail\trail.exe"
+          $version = (Get-Content VERSION).Trim()
+          $pinned = "$env:RUNNER_TEMP\releases\download\v$version"
+          New-Item -ItemType Directory -Force $pinned | Out-Null
+          Copy-Item dist\* $pinned
+          $env:TRAIL_NO_MODIFY_PATH = '1'
           foreach ($pass in 'install', 'update') {
+            if ($pass -eq 'update') {
+              if ((Get-Command trail.exe).Source -ne $trail) { throw 'Trail is missing from the current PATH' }
+              if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains (Split-Path $trail)) {
+                throw 'The installer ignored TRAIL_NO_MODIFY_PATH'
+              }
+              Remove-Item Env:TRAIL_NO_MODIFY_PATH
+              $env:TRAIL_VERSION = "v$version"
+            }
             Get-Content -Raw scripts\install.ps1 | Invoke-Expression
             if ((& $trail --version) -notmatch [regex]::Escape((Get-Content VERSION).Trim())) { throw 'wrong version' }
           }
+          Remove-Item Env:TRAIL_VERSION
+          $folder = Split-Path $trail
+          # Lock a license after the executables and Runner have been replaced. Check that all three return.
+          $marker = "$folder\runners\previous.txt"
+          Set-Content $marker 'previous'
+          $lock = [IO.File]::Open("$folder\NOTICE", 'Open', 'Read', 'None')
+          try {
+            $refused = $false
+            try { Get-Content -Raw scripts\install.ps1 | Invoke-Expression } catch { $refused = $true; "Refused: $_" }
+            if (!$refused) { throw 'Replaced a locked file' }
+          } finally { $lock.Dispose() }
+          if ((Get-Content $marker) -ne 'previous') { throw 'Lost the previous Runner' }
+          if (!(Test-Path "$folder\traild.exe")) { throw 'Lost the previous daemon' }
+          & $trail --version
           $path = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
           if (@($path -eq "$env:LOCALAPPDATA\Programs\Trail").Count -ne 1) { throw 'PATH does not have Trail once' }
           Set-Content "$releases\trail-windows-x86_64.zip.sha256" ('0' * 64)

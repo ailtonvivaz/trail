@@ -14,59 +14,89 @@ function Install-Trail {
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'Trail requires 64-bit Windows.' }
 
     $releases = if ($env:TRAIL_RELEASES_URL) { $env:TRAIL_RELEASES_URL } else { 'https://github.com/ailtonvivaz/trail/releases' }
-    $source = if ($env:TRAIL_VERSION) { "$releases/download/v$($env:TRAIL_VERSION -replace '^v')" } else { "$releases/latest/download" }
+    $requested = $env:TRAIL_VERSION -replace '^v'
+    $source = "$releases/latest/download"
+    if ($env:TRAIL_VERSION) {
+        if ($requested -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Use X.Y.Z for TRAIL_VERSION.' }
+        $source = "$releases/download/v$requested"
+    }
     $archive = 'trail-windows-x86_64.zip'
     $library = Join-Path $env:LOCALAPPDATA 'Programs\Trail'
-    $work = Join-Path ([IO.Path]::GetTempPath()) "trail-install-$([Guid]::NewGuid().ToString('N'))"
-    New-Item -ItemType Directory $work | Out-Null
+    if ((Test-Path -LiteralPath $library) -and !(Test-Path -LiteralPath "$library\trail.exe" -PathType Leaf)) {
+        throw "$library already exists. Move or rename it and run the installer again."
+    }
+    # Stage on the destination volume so each move is a rename.
+    $parent = Split-Path $library
+    $work = Join-Path $parent "trail-install-$([Guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
     try {
         Write-Host 'Downloading Trail...'
         foreach ($name in $archive, "$archive.sha256") {
             Get-TrailFile "$source/$name" (Join-Path $work $name)
         }
-        $expected = ((Get-Content -Raw (Join-Path $work "$archive.sha256")) -split '\s+')[0]
-        $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $work $archive)).Hash
-        if ($actual -ne $expected) { throw 'Checksum verification failed. Nothing was installed. Download Trail again.' }
+        $expected = (Get-Content -LiteralPath "$work\$archive.sha256" -Raw).TrimEnd()
+        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath "$work\$archive").Hash
+        if ("$actual  $archive" -ne $expected) { throw 'Checksum verification failed. Nothing was installed. Download Trail again.' }
 
-        Expand-Archive (Join-Path $work $archive) (Join-Path $work 'new')
-        $new = (Get-ChildItem -Directory (Join-Path $work 'new') | Select-Object -First 1).FullName
-        $version = & (Join-Path $new 'trail.exe') --version
-        if ($LASTEXITCODE -ne 0) { throw 'Could not run Trail on this system. Nothing was installed.' }
-
-        New-Item -ItemType Directory -Force $library | Out-Null
-        # Windows lets a running program be renamed but not replaced. Its old file goes at the next install.
-        Get-ChildItem $library -Filter '*.old' | Remove-Item -Force -ErrorAction SilentlyContinue
-        $moved = @()
-        try {
-            foreach ($name in 'trail.exe', 'traild.exe') {
-                $current = Join-Path $library $name
-                if (Test-Path $current) {
-                    $old = "$current.$([Guid]::NewGuid().ToString('N')).old"
-                    Move-Item $current $old
-                    $moved += , @($old, $current)
-                }
-            }
-            Copy-Item (Join-Path $new '*') $library -Recurse -Force
-        } catch {
-            foreach ($pair in $moved) { Move-Item $pair[0] $pair[1] -Force }
-            throw
+        Expand-Archive -LiteralPath (Join-Path $work $archive) -DestinationPath "$work\new"
+        $new = "$work\new\trail-windows-x86_64"
+        $items = @('trail.exe', 'traild.exe', 'runners', 'LICENSE', 'NOTICE', 'THIRD_PARTY_LICENSES.txt', 'TRAIL-RUST-LICENSES.txt')
+        foreach ($name in $items + 'runners\android\Artifacts') {
+            if (!(Test-Path -LiteralPath "$new\$name")) { throw "The Trail package is missing $name. Download Trail again." }
         }
-        Get-ChildItem $library -Filter '*.old' | Remove-Item -Force -ErrorAction SilentlyContinue
-
-        Add-TrailToPath $library
+        $version = & "$new\trail.exe" --version
+        if ($LASTEXITCODE -ne 0) { throw 'Could not run Trail on this system. Nothing was installed.' }
         $short = $version -replace ' \(.*'
+        if ($requested -and $short -ne "trail $requested") { throw "The package does not contain Trail $requested." }
+
+        if (!(Test-Path -LiteralPath $library)) {
+            [IO.Directory]::Move($new, $library)
+        } else {
+            Update-TrailFiles $library $new $items
+        }
+        Add-TrailToPath $library
         Write-Host "Installed $short"
         Write-Host 'Run trail doctor to check your setup.'
     } finally {
-        Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+        try { Remove-Item -LiteralPath $work -Recurse -Force }
+        catch { Write-Warning "Could not remove ${work}: $_" }
+    }
+}
+
+function Update-TrailFiles($Library, $New, $Items) {
+    # Windows allows a running executable to be renamed. Keep its backup until the process exits.
+    $backup = "$Library\.trail-backup-$([Guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $backup | Out-Null
+    $saved = @()
+    $installed = @()
+    try {
+        foreach ($name in $Items) {
+            if (Test-Path -LiteralPath "$Library\$name") {
+                Move-Item -LiteralPath "$Library\$name" -Destination "$backup\$name"
+                $saved += $name
+            }
+            Move-Item -LiteralPath "$New\$name" -Destination "$Library\$name"
+            $installed += $name
+        }
+    } catch {
+        foreach ($name in $installed) { Move-Item -LiteralPath "$Library\$name" -Destination "$New\$name" }
+        foreach ($name in $saved) { Move-Item -LiteralPath "$backup\$name" -Destination "$Library\$name" }
+        Remove-Item -LiteralPath $backup
+        throw
+    }
+    Rename-Item -LiteralPath $backup -NewName "$(Split-Path $backup -Leaf).old"
+    foreach ($old in Get-ChildItem -LiteralPath $Library -Force) {
+        if ($old.Name -notmatch '^(\.trail-backup-|traild?\.exe\.)[0-9a-f]{32}\.old$') { continue }
+        try { Remove-Item -LiteralPath $old.FullName -Recurse -Force }
+        catch { Write-Verbose "Keeping $($old.FullName) until the next installation: $_" }
     }
 }
 
 function Get-TrailFile($Address, $Destination) {
     $uri = [Uri]$Address
-    if ($uri.IsFile) {
+    if ($uri.IsFile -and !$uri.IsUnc -and $Address.StartsWith('file:///')) {
         # A folder on this computer, to try a package before it is published.
-        Copy-Item $uri.LocalPath $Destination
+        Copy-Item -LiteralPath $uri.LocalPath -Destination $Destination
         return
     }
     if ($uri.Scheme -ne 'https') { throw 'Use an HTTPS URL for TRAIL_RELEASES_URL.' }
@@ -82,12 +112,14 @@ function Add-TrailToPath($Folder) {
     try {
         $path = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
         if (($path -split ';') -contains $Folder) { return }
-        $key.SetValue('Path', (@($Folder) + @($path -split ';' | Where-Object { $_ }) -join ';'), 'ExpandString')
+        Write-Host "Adding $Folder to your user PATH."
+        $updated = (@($Folder) + @($path -split ';' | Where-Object { $_ })) -join ';'
+        $key.SetValue('Path', $updated, 'ExpandString')
     } finally {
         $key.Close()
     }
     # Setting any variable through .NET tells the open programs that the environment changed.
-    [Environment]::SetEnvironmentVariable('TRAIL_INSTALL_NOTICE', $null, 'User')
+    [Environment]::SetEnvironmentVariable('TRAIL_INSTALL_' + [Guid]::NewGuid().ToString('N'), $null, 'User')
 }
 
 Install-Trail

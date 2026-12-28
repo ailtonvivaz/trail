@@ -23,43 +23,61 @@ main() {
     command -v "$tool" >/dev/null 2>&1 || fail "Install $tool and run the installer again."
   done
 
+  requested=
+  created_link=no
   releases="${TRAIL_RELEASES_URL:-https://github.com/ailtonvivaz/trail/releases}"
   if [ -n "${TRAIL_VERSION:-}" ]; then
-    source="$releases/download/v${TRAIL_VERSION#v}"
+    requested=${TRAIL_VERSION#v}
+    case "$requested" in
+      *[!0-9.]* | .* | *. | *..* | *.*.*.*) fail "Use X.Y.Z for TRAIL_VERSION." ;;
+      *.*.*) source="$releases/download/v$requested" ;;
+      *) fail "Use X.Y.Z for TRAIL_VERSION." ;;
+    esac
   else
     source="$releases/latest/download"
   fi
   library="$HOME/.local/lib/trail"
   link="$HOME/.local/bin/trail"
-  # A file that is not a link was not put there by Trail.
-  if [ -e "$link" ] && [ ! -L "$link" ]; then
+  if [ -L "$library" ] || { [ -e "$library" ] && [ ! -f "$library/trail" ]; }; then
+    fail "$library already exists. Move or rename it and run the installer again."
+  fi
+  if [ -L "$link" ]; then
+    [ "$(readlink "$link")" = "$library/trail" ] || fail "$link points to another installation."
+  elif [ -e "$link" ]; then
     fail "$link already exists. Move or rename it and run the installer again."
   fi
 
   mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"
   # Beside the destination, so that the last step is a rename.
   work="$(mktemp -d "$HOME/.local/lib/.trail-install.XXXXXX")"
-  trap 'rm -rf "$work"' EXIT
+  trap cleanup EXIT
   trap 'exit 1' HUP INT TERM
 
   archive="trail-linux-$machine.tar.gz"
   echo "Downloading Trail..."
   fetch "$source/$archive" "$work/$archive"
   fetch "$source/$archive.sha256" "$work/$archive.sha256"
-  (cd "$work" && sha256sum -c "$archive.sha256" >/dev/null 2>&1) \
+  # Compare the complete checksum line produced by package-cli.py.
+  actual="$(cd "$work" && sha256sum "$archive")"
+  [ "$(cat "$work/$archive.sha256")" = "$actual" ] \
     || fail "Checksum verification failed. Nothing was installed. Download Trail again."
 
-  mkdir "$work/new"
-  tar -xzf "$work/$archive" -C "$work/new" --strip-components 1
-  version="$("$work/new/trail" --version)" || fail "Could not run Trail on this system. Nothing was installed."
-
-  # A daemon that is running keeps its own files until a newer command replaces it.
-  if [ -e "$library" ]; then mv "$library" "$work/old"; fi
-  if ! mv "$work/new" "$library"; then
-    if [ -e "$work/old" ]; then mv "$work/old" "$library"; fi
-    fail "Trail could not be installed in $library."
+  tar -xzf "$work/$archive" -C "$work"
+  new="$work/trail-linux-$machine"
+  [ -x "$new/trail" ] && [ -x "$new/traild" ] && [ -d "$new/runners/android/Artifacts" ] \
+    || fail "The Trail package is incomplete. Download Trail again."
+  version="$("$new/trail" --version)" || fail "Could not run Trail on this system. Nothing was installed."
+  if [ -n "$requested" ] && [ "${version%% (*}" != "trail $requested" ]; then
+    fail "The package does not contain Trail $requested."
   fi
-  ln -sfn "$library/trail" "$link"
+
+  # Create the link before replacing an existing installation. Never overwrite a different command.
+  if [ ! -L "$link" ]; then
+    ln -s "$library/trail" "$link"
+    created_link=yes
+  fi
+  if [ -e "$library" ]; then mv "$library" "$work/old"; fi
+  mv "$new" "$library" || fail "Trail could not be installed in $library."
 
   echo "Installed ${version%% (*}"
   case ":$PATH:" in
@@ -73,11 +91,22 @@ main() {
   esac
 }
 
+cleanup() {
+  if [ ! -e "$library" ]; then
+    if [ -d "$work/old" ]; then
+      mv "$work/old" "$library" || fail "Recover the previous installation from $work/old."
+    elif [ "$created_link" = yes ]; then
+      rm -f "$link"
+    fi
+  fi
+  rm -rf "$work"
+}
+
 fetch() {
   case "$1" in
-    https://*) curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1" || fail "Could not download $1" ;;
+    https://*) curl -qfsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1" || fail "Could not download $1" ;;
     # A folder on this computer, to try a package before it is published.
-    file://*) curl -fsS -o "$2" "$1" || fail "Could not read $1" ;;
+    file:///*) curl -qfsS -o "$2" "$1" || fail "Could not read $1" ;;
     *) fail "Use an HTTPS URL for TRAIL_RELEASES_URL." ;;
   esac
 }

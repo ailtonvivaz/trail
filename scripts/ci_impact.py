@@ -20,7 +20,7 @@ TOOL_FILES = {
 PACKAGING = {
     ".github/workflows/packages.yml", ".github/workflows/release.yml", ".github/workflows/mobile-testflight.yml",
     ".github/workflows/pull-request-closed.yml", "scripts/ci-packaging-news.sh",
-    "scripts/package-cli.py", "scripts/test_package_cli.py", "scripts/install.sh", "scripts/install.ps1",
+    "scripts/package-cli.py", "scripts/test_package_cli.py", "scripts/test_install.py", "scripts/install.sh", "scripts/install.ps1",
     "scripts/publish-draft.sh", "scripts/test_publish_draft.py",
 }
 # Read by the Rust crates' tests.

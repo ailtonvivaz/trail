@@ -86,6 +86,11 @@ class PublishDraftTests(unittest.TestCase):
         shutil.rmtree(self.state / "files")
         self.refused("has no install.ps1")
 
+    def test_checksum_for_another_asset_cannot_replace_the_package_checksum(self):
+        assets = self.state / "assets"
+        shutil.copy(assets / "Trail-1.2.3.dmg.sha256", assets / "trail-linux-x86_64.tar.gz.sha256")
+        self.refused("trail-linux-x86_64.tar.gz: FAILED")
+
     def test_the_update_file_must_be_of_this_version_and_dmg(self):
         self.write("assets/appcast.xml", "<sparkle:version>1.2.2</sparkle:version> length=\"15\"")
         self.refused("not of 1.2.3")
