@@ -55,7 +55,7 @@ impl InstanceEngine for AndroidInstanceEngine {
         let recovery = file.clone();
         let name = id.native_identifier().to_owned();
         let apk = build.to_owned();
-        let (journal, app) = tokio::task::spawn_blocking(move || {
+        let (journal, app, application) = tokio::task::spawn_blocking(move || {
             engine.verify()?;
             Journal::prepare(file, name, &apk)
         })
@@ -89,6 +89,7 @@ impl InstanceEngine for AndroidInstanceEngine {
                 engine: "apksim".into(),
                 version: VERSION.into(),
                 control: Arc::new(Control {
+                    application,
                     running,
                     app,
                     port,
@@ -106,6 +107,7 @@ impl InstanceEngine for AndroidInstanceEngine {
 }
 
 struct Control {
+    application: trail_instance::InstanceApplication,
     running: Running,
     app: String,
     port: u16,
@@ -135,6 +137,10 @@ impl Control {
 
 #[async_trait]
 impl InstanceControl for Control {
+    fn application(&self) -> Option<&trail_instance::InstanceApplication> {
+        Some(&self.application)
+    }
+
     fn ended(&self) -> CancellationToken {
         self.running.ended.clone()
     }

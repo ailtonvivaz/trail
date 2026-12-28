@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use trail_android::AndroidAPKPackageIdentifier;
+use trail_application::ApplicationIcon;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_host::{DaemonSecureFile, file_identity, open_file_identity};
-use trail_instance::{cleanup_required, invalid_reply};
+use trail_instance::{InstanceApplication, cleanup_required, invalid_reply};
 use trail_logging::LogValue;
 
 use crate::LOG;
@@ -27,6 +28,27 @@ pub(crate) fn unavailable() -> TrailError {
     TrailError::new(TrailErrorCode::CapabilityUnavailable,
         "Set TRAIL_APKSIM to the absolute path of a trusted apksim executable. Set TRAIL_APKSIM_SHA256 and TRAIL_APKSIM_JAR_SHA256 to the launcher and runtime JAR digests. Restart the daemon.")
         .detail("reason","android_instance_engine_unavailable")
+}
+
+fn presentation(app: &str, apk: &[u8], manifest: &[u8]) -> InstanceApplication {
+    let (name, bytes) = match AndroidAPKPackageIdentifier::presentation(apk, manifest) {
+        Ok(result) => result,
+        Err(error) => {
+            LOG.debug("APK presentation unavailable", &[("error.type", LogValue::error_type(&error))]);
+            return InstanceApplication::default();
+        }
+    };
+    let icon = bytes.and_then(|data| {
+        let media = ApplicationIcon::detected_media_type(&data)?;
+        match ApplicationIcon::new(app, media, data) {
+            Ok(image) => Some(image),
+            Err(error) => {
+                LOG.debug("APK icon unavailable", &[("error.code", LogValue::public(error.code))]);
+                None
+            }
+        }
+    });
+    InstanceApplication { name, icon }
 }
 
 fn invalid_build() -> TrailError {
@@ -153,7 +175,7 @@ impl Journal {
         Ok(Some(Self { path, root, record }))
     }
 
-    pub fn prepare(path: PathBuf, name: String, build: &Path) -> TrailResult<(Self, String)> {
+    pub fn prepare(path: PathBuf, name: String, build: &Path) -> TrailResult<(Self, String, InstanceApplication)> {
         let directory = path.parent().ok_or_else(cleanup_required)?;
         DaemonSecureFile::prepare_directory(directory).map_err(|_| cleanup_required())?;
         if Self::load(path.clone())?.is_some() {
@@ -162,6 +184,7 @@ impl Journal {
         let apk = read(build, 512 * 1024 * 1024).map_err(|_| invalid_build())?;
         let manifest = AndroidAPKPackageIdentifier::manifest_data(&apk).map_err(|_| invalid_build())?;
         let app = AndroidAPKPackageIdentifier::package_name(&manifest).map_err(|_| invalid_build())?;
+        let application = presentation(&app, &apk, &manifest);
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|_| unavailable())?;
         let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
@@ -187,7 +210,7 @@ impl Journal {
             journal.clear()?;
             return Err(error);
         }
-        Ok((journal, app))
+        Ok((journal, app, application))
     }
 
     pub fn persist(&self) -> TrailResult<()> {

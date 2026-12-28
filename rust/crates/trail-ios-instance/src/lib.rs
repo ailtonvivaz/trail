@@ -40,7 +40,13 @@ impl IosInstanceEngine {
         Self { engine: Engine { binary, manifest, root: directory.join("state") }, directory, clock }
     }
 
-    async fn connect(&self, journal: &Journal, path: &Path, cancel: CancellationToken) -> TrailResult<OpenedInstance> {
+    async fn connect(
+        &self,
+        journal: &Journal,
+        path: &Path,
+        id: &DeviceId,
+        cancel: CancellationToken,
+    ) -> TrailResult<OpenedInstance> {
         let target = lifecycle::launch(&self.engine, journal, path, &cancel).await?;
         let lease = Lease { engine: self.engine.clone(), target, journal: journal.clone(), clock: self.clock.clone() };
         lease.wait_ready(&cancel).await?;
@@ -53,6 +59,7 @@ impl IosInstanceEngine {
         let watcher = tokio::spawn(lease.clone().watch(ended.clone()));
         let application_id = journal.record().bundle;
         let control = Control {
+            application: presentation(path, id, &application_id).await,
             inner: Arc::new(Inner {
                 lease,
                 driver,
@@ -107,7 +114,7 @@ impl InstanceEngine for IosInstanceEngine {
             return Err(cleanup_required());
         }
         let journal = lifecycle::prepare(&self.engine, path, id, file).await?;
-        match self.connect(&journal, path, cancel).await {
+        match self.connect(&journal, path, id, cancel).await {
             Ok(opened) => Ok(opened),
             Err(error) => {
                 LOG.debug("Rolling back an app launch", &[("error.code", LogValue::public(error.code))]);
@@ -205,12 +212,33 @@ impl Inner {
     }
 }
 
+#[cfg(target_os = "macos")]
+async fn presentation(path: &Path, id: &DeviceId, app: &str) -> trail_instance::InstanceApplication {
+    let (path, id, app) = (path.to_owned(), id.clone(), app.to_owned());
+    match tokio::task::spawn_blocking(move || trail_ios_applications::bundle_presentation(&id, &path, &app)).await {
+        Ok(Ok((name, icon))) => return trail_instance::InstanceApplication { name, icon: Some(icon) },
+        Ok(Err(error)) => LOG.debug("Could not read app artwork", &[("error.code", LogValue::public(error.code))]),
+        Err(error) => LOG.debug("App artwork task stopped", &[("error.type", LogValue::error_type(&error))]),
+    }
+    trail_instance::InstanceApplication::default()
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn presentation(_: &Path, _: &DeviceId, _: &str) -> trail_instance::InstanceApplication {
+    trail_instance::InstanceApplication::default()
+}
+
 struct Control {
+    application: trail_instance::InstanceApplication,
     inner: Arc<Inner>,
 }
 
 #[async_trait]
 impl InstanceControl for Control {
+    fn application(&self) -> Option<&trail_instance::InstanceApplication> {
+        Some(&self.application)
+    }
+
     fn ended(&self) -> CancellationToken {
         self.inner.ended.clone()
     }

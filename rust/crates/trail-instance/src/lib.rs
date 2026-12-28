@@ -56,6 +56,23 @@ pub trait InstanceEngine: Send + Sync {
     async fn open(&self, build: &Path, id: &DeviceId, cancel: CancellationToken) -> TrailResult<OpenedInstance>;
 }
 
+/// Immutable presentation from this build. A read never needs the path or the live app,
+/// and two versions with the same bundle identifier can carry different artwork.
+#[derive(Default)]
+pub struct InstanceApplication {
+    pub name: Option<String>,
+    pub icon: Option<trail_application::ApplicationIcon>,
+}
+
+impl InstanceApplication {
+    pub fn display_name(&self) -> Option<&str> {
+        self.name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.len() <= 512 && !name.chars().any(char::is_control))
+    }
+}
+
 /// A revision is meaningful only to the engine that supplied it. No client picks a revision.
 pub struct Surface {
     pub observation: PlatformPerceptionObservation,
@@ -65,8 +82,17 @@ pub struct Surface {
 #[async_trait]
 pub trait InstanceControl: Send + Sync {
     fn ended(&self) -> CancellationToken;
+    fn application(&self) -> Option<&InstanceApplication> {
+        None
+    }
     fn operations(&self) -> Vec<String> {
         let mut names = vec!["snapshot", "tap", "take_screenshot"];
+        if let Some(app) = self.application() {
+            names.push("list_apps");
+            if app.icon.as_ref().is_some_and(|icon| icon.data.is_some()) {
+                names.push("get_app.icon");
+            }
+        }
         if self.supports_video() {
             names.extend(["screen_stream", "start_video", "stop_video"]);
         }

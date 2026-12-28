@@ -4,6 +4,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::sync::Notify;
 use trail_base::testing::FakeRuntimeClock;
 
+#[test]
+fn instance_presentation_trims_names_and_rejects_unusable_labels() {
+    let mut app = InstanceApplication { name: Some("  Example App ".into()), icon: None };
+    assert_eq!(app.display_name(), Some("Example App"));
+    for label in ["  ".to_owned(), "Example\nApp".to_owned(), "x".repeat(513)] {
+        app.name = Some(label);
+        assert!(app.display_name().is_none());
+    }
+}
+
 #[derive(Default)]
 struct Engine {
     recoveries: AtomicUsize,

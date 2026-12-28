@@ -4509,6 +4509,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "futures-util",
+ "image",
  "jiff",
  "percent-encoding",
  "quick-xml 0.38.4",
@@ -4530,6 +4531,7 @@ dependencies = [
  "trail-test-features",
  "url",
  "uuid",
+ "zeno",
  "zip",
 ]
 
@@ -4630,6 +4632,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "trail-android",
+ "trail-application",
  "trail-base",
  "trail-host",
  "trail-instance",
@@ -5770,6 +5773,7 @@ dependencies = [
  "trail-base",
  "trail-host",
  "trail-instance",
+ "trail-ios-applications",
  "trail-logging",
  "trail-runtime",
  "uuid",

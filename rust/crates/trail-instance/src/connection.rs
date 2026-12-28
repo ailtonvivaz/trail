@@ -429,11 +429,16 @@ impl InputConnection for Connection {
 impl ApplicationConnection for Connection {
     async fn list_installed_applications(&self) -> TrailResult<Vec<InstalledApplication>> {
         self.ready()?;
-        Ok(vec![InstalledApplication::new(&self.app, &self.app, false, None, None, None)?])
+        let name = self.control.application().and_then(super::InstanceApplication::display_name).unwrap_or(&self.app);
+        Ok(vec![InstalledApplication::new(&self.app, name, false, None, None, None)?])
     }
 
-    async fn application_icon(&self, _: &str) -> TrailResult<ApplicationIcon> {
-        Err(unavailable("instance_icon"))
+    async fn application_icon(&self, app: &str) -> TrailResult<ApplicationIcon> {
+        self.require_app(app)?;
+        if let Some(icon) = self.control.application().and_then(|value| value.icon.as_ref()) {
+            return Ok(icon.clone());
+        }
+        ApplicationIcon::unavailable(app, trail_application::ApplicationIconUnavailableReason::IconNotDeclared)
     }
     async fn install_application(&self, _: &Path) -> TrailResult<Option<String>> {
         Err(unavailable("instance_install"))

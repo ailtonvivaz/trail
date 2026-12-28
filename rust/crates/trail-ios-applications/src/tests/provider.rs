@@ -249,6 +249,28 @@ impl Bundle {
     }
 }
 
+#[test]
+fn instance_uses_the_build_name_and_declared_bitmap_without_following_links() {
+    let id = DeviceId::new(trail_base::DeviceNamespace::IosInstance, "a".repeat(32)).unwrap();
+    let image = png(&[1]);
+    let bundle = Bundle::new(Some("AppIcon60x60"), Some(image.clone()));
+    let resolve = |path: &Path| crate::bundle_presentation(&id, path, "com.example.Sample").unwrap();
+
+    let (name, icon) = resolve(&bundle.path);
+    assert_eq!(name.as_deref(), Some("Sample"));
+    assert_eq!(icon.data, Some(image));
+
+    let linked = bundle.root.path().join("Linked.app");
+    std::os::unix::fs::symlink(&bundle.path, &linked).unwrap();
+    let (name, icon) = resolve(&linked);
+    assert!(name.is_none() && icon.data.is_none());
+
+    let empty = Bundle::new(None, None);
+    std::os::unix::fs::symlink(bundle.path.join("AppIcon60x60@3x.png"), empty.path.join("AppIcon60x60@3x.png"))
+        .unwrap();
+    assert!(resolve(&empty.path).1.data.is_none());
+}
+
 #[tokio::test]
 async fn reads_a_declared_bundle_icon() {
     let bundle = Bundle::new(Some("AppIcon60x60"), Some(png(&[1])));

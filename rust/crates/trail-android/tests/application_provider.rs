@@ -1136,7 +1136,22 @@ fn zip(entry: &str, payload: &[u8], method: u16, uncompressed: usize) -> Vec<u8>
 
 /// Binary XML: a UTF-16 string pool and a root `<manifest package="...">` element.
 fn axml(package: &str) -> Vec<u8> {
-    let strings = ["manifest", "package", package];
+    string_attribute_element(["manifest", "package", package])
+}
+
+#[test]
+fn instance_presentation_reads_a_literal_app_label_and_checks_attribute_width() {
+    use trail_android::AndroidAPKPackageIdentifier;
+    let mut app = string_attribute_element(["application", "label", "Example App"]);
+    let result = AndroidAPKPackageIdentifier::presentation(&[], &app).unwrap();
+    assert_eq!(result, (Some("Example App".into()), None));
+    let width = app.len() - 56 + 26;
+    app[width..width + 2].copy_from_slice(&u16::MAX.to_le_bytes());
+    assert!(AndroidAPKPackageIdentifier::presentation(&[], &app).is_err());
+    assert!(AndroidAPKPackageIdentifier::presentation(&[], &app[..app.len() - 1]).is_err());
+}
+
+fn string_attribute_element(strings: [&str; 3]) -> Vec<u8> {
     let mut pool = Vec::new();
     let mut offsets = Vec::new();
     for string in strings {
