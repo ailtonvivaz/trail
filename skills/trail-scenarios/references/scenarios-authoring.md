@@ -2,6 +2,10 @@
 
 Check the installed schema and observe the flow first. Write the smallest repeatable path that proves the requested result. Describe preconditions such as a seeded list and an app that starts on Search.
 
+Set `timeout` beside the tool to allow more time for a slow response. A Scenario step accepts `1ms` to `300s` (5 minutes) and defaults to `10s`. For example, `timeout: 90s` lets a wait finish as soon as its condition holds. A number without a unit means milliseconds. Batch steps and individual calls allow up to `60s`. A wait or assertion with its own `timeoutMilliseconds` uses that value instead of the step timeout.
+
+If the daemon reports a maximum of `60s` for a Scenario step, update the daemon. Check the active limit with `trail scenario schema`.
+
 ## Choose a query
 
 - Read the current automation snapshot. Always use the element’s `accessibilityIdentifier` when it has one, with a `role` when useful: text changes with the language and the copy. Only without an identifier use `label` or text (`query: Save`) for a unique target, and tell the user which elements lack one. Recheck the entity before relying on a zero-based `index`. Never write an `@eN` reference: it names an element of one screen read.

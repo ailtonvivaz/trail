@@ -9,3 +9,6 @@ mod wire;
 
 pub use generated::contract::*;
 pub use version::ParseProtocolVersionError;
+
+/// Upper bound for the timeout written beside a tool in a Scenario file.
+pub const SCENARIO_STEP_TIMEOUT_MAX_MS: u64 = 300_000;

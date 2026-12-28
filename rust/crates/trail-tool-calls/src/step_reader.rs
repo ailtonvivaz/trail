@@ -103,8 +103,8 @@ impl<'a> StepReader<'a> {
         }
     }
 
-    /// `500ms`, `5s`, `1.5s` or a number of milliseconds; 1 ms to 60 s.
-    pub(crate) fn duration(&self, value: &ToolCallValue, field: &str) -> Read<i64> {
+    /// `500ms`, `5s`, `1.5s` or a number of milliseconds.
+    pub(crate) fn duration(&self, value: &ToolCallValue, field: &str, maximum: u64) -> Read<i64> {
         let number = |text: &str| text.parse::<f64>().ok();
         let milliseconds = match value {
             ToolCallValue::Integer(number) => Some(*number as f64),
@@ -115,8 +115,11 @@ impl<'a> StepReader<'a> {
             _ => None,
         };
         match milliseconds {
-            Some(milliseconds) if (1.0..=60_000.0).contains(&milliseconds) => Ok(milliseconds.round() as i64),
-            _ => Err(self.error(Some(field), format!("{field} is a duration from 1ms to 60s, like 500ms or 5s."))),
+            Some(milliseconds) if (1.0..=maximum as f64).contains(&milliseconds) => Ok(milliseconds.round() as i64),
+            _ => Err(self.error(
+                Some(field),
+                format!("{field} is a duration from 1ms to {}s, like 500ms or 5s.", maximum / 1_000),
+            )),
         }
     }
 

@@ -15,6 +15,8 @@ pub struct ToolCallStep {
     pub title: Option<String>,
     /// The step's implicit wait and settle, from the `timeout` key.
     pub timeout_milliseconds: Option<i64>,
+    /// A wait or assertion inherits the Scenario limit only from the step's own timeout.
+    pub inherits_scenario_timeout: bool,
     /// The step in a few words, before any `${NAME}` is replaced: `fill @e3`, `tap "Save"`.
     pub summary: String,
     pub call: ToolCall,

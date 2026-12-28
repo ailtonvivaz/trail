@@ -6,9 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::step_reader::StepReader;
 use crate::tool_spec::ToolSpec;
-use crate::{ToolCallError, ToolCallObject, ToolCallStep, ToolCallValue, ToolCallVariables};
+use crate::{ToolCall, ToolCallError, ToolCallObject, ToolCallStep, ToolCallValue, ToolCallVariables};
 
 pub struct ToolCallDecoder;
+
+enum StepSource {
+    Batch,
+    Scenario,
+}
 
 impl ToolCallDecoder {
     /// The keys a step may carry beside its tool.
@@ -39,6 +44,24 @@ impl ToolCallDecoder {
         values: &BTreeMap<String, String>,
         variable_arguments: Option<&[&str]>,
     ) -> Result<ToolCallStep, ToolCallError> {
+        Self::decode_step(step, index, values, variable_arguments, StepSource::Batch)
+    }
+
+    pub fn decode_scenario(
+        step: &ToolCallObject,
+        index: usize,
+        values: &BTreeMap<String, String>,
+    ) -> Result<ToolCallStep, ToolCallError> {
+        Self::decode_step(step, index, values, None, StepSource::Scenario)
+    }
+
+    fn decode_step(
+        step: &ToolCallObject,
+        index: usize,
+        values: &BTreeMap<String, String>,
+        variable_arguments: Option<&[&str]>,
+        source: StepSource,
+    ) -> Result<ToolCallStep, ToolCallError> {
         let refusal = |tool: Option<&str>, field: Option<&str>, message: String| ToolCallError {
             step: index,
             tool: tool.map(str::to_owned),
@@ -66,7 +89,12 @@ impl ToolCallDecoder {
         };
         let mut reader = StepReader::new(index, name, values);
         let title = reader.text(step.get("title"), "title")?;
-        reader.step_timeout = step.get("timeout").map(|value| reader.duration(value, "timeout")).transpose()?;
+        let maximum = match source {
+            StepSource::Batch => 60_000,
+            StepSource::Scenario => trail_api::SCENARIO_STEP_TIMEOUT_MAX_MS,
+        };
+        reader.step_timeout =
+            step.get("timeout").map(|value| reader.duration(value, "timeout", maximum)).transpose()?;
         let empty = ToolCallObject::new();
         let arguments = match &step[name] {
             ToolCallValue::Null => &empty,
@@ -104,6 +132,10 @@ impl ToolCallDecoder {
             tool: name.to_owned(),
             title,
             timeout_milliseconds: reader.step_timeout,
+            inherits_scenario_timeout: matches!(source, StepSource::Scenario)
+                && matches!(&call, ToolCall::Wait(_) | ToolCall::AssertElement(_))
+                && reader.step_timeout.is_some()
+                && !arguments.contains_key("timeoutMilliseconds"),
             summary,
             call,
             variables: reader.into_used(),
