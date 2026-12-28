@@ -4503,7 +4503,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "trail-android"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4535,7 +4535,7 @@ dependencies = [
 
 [[package]]
 name = "trail-android-control"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4558,7 +4558,7 @@ dependencies = [
 
 [[package]]
 name = "trail-android-device"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -4587,7 +4587,7 @@ dependencies = [
 
 [[package]]
 name = "trail-android-emulator"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4618,7 +4618,7 @@ dependencies = [
 
 [[package]]
 name = "trail-android-runner"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4647,7 +4647,7 @@ dependencies = [
 
 [[package]]
 name = "trail-android-setup"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "flate2",
@@ -4677,7 +4677,7 @@ dependencies = [
 
 [[package]]
 name = "trail-android-stream"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4703,7 +4703,7 @@ dependencies = [
 
 [[package]]
 name = "trail-android-tools"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4742,7 +4742,7 @@ dependencies = [
 
 [[package]]
 name = "trail-api"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4753,7 +4753,7 @@ dependencies = [
 
 [[package]]
 name = "trail-application"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4771,7 +4771,7 @@ dependencies = [
 
 [[package]]
 name = "trail-args"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde_json",
  "terminal_size",
@@ -4780,7 +4780,7 @@ dependencies = [
 
 [[package]]
 name = "trail-base"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -4795,7 +4795,7 @@ dependencies = [
 
 [[package]]
 name = "trail-bench"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "futures-util",
  "serde_json",
@@ -4811,7 +4811,7 @@ dependencies = [
 
 [[package]]
 name = "trail-cli"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4837,7 +4837,7 @@ dependencies = [
 
 [[package]]
 name = "trail-client"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4874,7 +4874,7 @@ dependencies = [
 
 [[package]]
 name = "trail-client-models"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -4891,7 +4891,7 @@ dependencies = [
 
 [[package]]
 name = "trail-conformance"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "futures-util",
  "regex",
@@ -4904,7 +4904,7 @@ dependencies = [
 
 [[package]]
 name = "trail-daemon"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4980,7 +4980,7 @@ dependencies = [
 
 [[package]]
 name = "trail-daemon-application"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5017,7 +5017,7 @@ dependencies = [
 
 [[package]]
 name = "trail-daemon-operations"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5050,7 +5050,7 @@ dependencies = [
 
 [[package]]
 name = "trail-daemon-runtime"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5075,7 +5075,7 @@ dependencies = [
 
 [[package]]
 name = "trail-daemon-services"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5108,7 +5108,7 @@ dependencies = [
 
 [[package]]
 name = "trail-device"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5130,7 +5130,7 @@ dependencies = [
 
 [[package]]
 name = "trail-diagnostics"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5151,7 +5151,7 @@ dependencies = [
 
 [[package]]
 name = "trail-fold-drawing"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "image",
@@ -5168,7 +5168,7 @@ dependencies = [
 
 [[package]]
 name = "trail-h264"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5187,7 +5187,7 @@ dependencies = [
 
 [[package]]
 name = "trail-host"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.3.4",
  "kqueue",
@@ -5209,7 +5209,7 @@ dependencies = [
 
 [[package]]
 name = "trail-icons"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "i_overlay",
  "kurbo",
@@ -5231,7 +5231,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "serde_json",
@@ -5250,7 +5250,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-accessibility"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -5273,7 +5273,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-applications"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "objc2",
@@ -5297,7 +5297,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-core-device"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -5317,7 +5317,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5348,7 +5348,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device-accessibility"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5368,7 +5368,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device-applications"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5391,7 +5391,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device-contracts"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5418,7 +5418,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device-diagnostics"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5446,7 +5446,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device-idevice"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -5464,7 +5464,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device-link"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5496,7 +5496,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device-setup"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5514,7 +5514,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device-stream"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -5541,7 +5541,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-device-tools"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -5568,7 +5568,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-diagnostics"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "libc",
@@ -5598,7 +5598,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-frame"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5620,7 +5620,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-guest"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5648,7 +5648,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-hooks"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -5686,7 +5686,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-input"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -5708,7 +5708,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-microphone"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -5740,7 +5740,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-profile"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5761,7 +5761,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-setup"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5786,7 +5786,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-shared"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5806,7 +5806,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-simulator"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5838,7 +5838,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-simulator-tools"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "chrono-tz",
@@ -5870,7 +5870,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-stream"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -5905,7 +5905,7 @@ dependencies = [
 
 [[package]]
 name = "trail-ios-toolchain"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -5930,7 +5930,7 @@ dependencies = [
 
 [[package]]
 name = "trail-linux-sound"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "pulseaudio",
  "trail-android-tools",
@@ -5942,7 +5942,7 @@ dependencies = [
 
 [[package]]
 name = "trail-location"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -5961,7 +5961,7 @@ dependencies = [
 
 [[package]]
 name = "trail-location-maps"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -5983,7 +5983,7 @@ dependencies = [
 
 [[package]]
 name = "trail-logging"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.3.4",
  "hmac",
@@ -6000,7 +6000,7 @@ dependencies = [
 
 [[package]]
 name = "trail-mcp"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6026,7 +6026,7 @@ dependencies = [
 
 [[package]]
 name = "trail-media-drawing"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "cosmic-text",
  "image",
@@ -6051,7 +6051,7 @@ dependencies = [
 
 [[package]]
 name = "trail-media-sound"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -6082,7 +6082,7 @@ dependencies = [
 
 [[package]]
 name = "trail-media-video"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -6116,7 +6116,7 @@ dependencies = [
 
 [[package]]
 name = "trail-network"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6150,7 +6150,7 @@ dependencies = [
 
 [[package]]
 name = "trail-network-path"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "block2",
  "dispatch2",
@@ -6164,7 +6164,7 @@ dependencies = [
 
 [[package]]
 name = "trail-react-native"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -6188,7 +6188,7 @@ dependencies = [
 
 [[package]]
 name = "trail-remote"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6228,7 +6228,7 @@ dependencies = [
 
 [[package]]
 name = "trail-runtime"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6246,7 +6246,7 @@ dependencies = [
 
 [[package]]
 name = "trail-screen-recording"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -6262,7 +6262,7 @@ dependencies = [
 
 [[package]]
 name = "trail-session"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -6284,7 +6284,7 @@ dependencies = [
 
 [[package]]
 name = "trail-setup-download"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -6299,7 +6299,7 @@ dependencies = [
 
 [[package]]
 name = "trail-sound-files"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "claxon",
@@ -6318,7 +6318,7 @@ dependencies = [
 
 [[package]]
 name = "trail-sound-output"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "tokio",
@@ -6331,7 +6331,7 @@ dependencies = [
 
 [[package]]
 name = "trail-stream"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -6350,7 +6350,7 @@ dependencies = [
 
 [[package]]
 name = "trail-support-export"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6377,7 +6377,7 @@ dependencies = [
 
 [[package]]
 name = "trail-test-features"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "bitflags 2.13.2",
  "block2",
@@ -6482,7 +6482,7 @@ dependencies = [
 
 [[package]]
 name = "trail-tool-calls"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6495,7 +6495,7 @@ dependencies = [
 
 [[package]]
 name = "trail-tools"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6520,7 +6520,7 @@ dependencies = [
 
 [[package]]
 name = "trail-videotoolbox"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -6539,7 +6539,7 @@ dependencies = [
 
 [[package]]
 name = "trail-windows"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "tempfile",
  "trail-test-features",
@@ -6549,7 +6549,7 @@ dependencies = [
 
 [[package]]
 name = "trail-windows-sound"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "trail-android-tools",
  "trail-logging",
@@ -6563,7 +6563,7 @@ dependencies = [
 
 [[package]]
 name = "trail-wire"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "percent-encoding",
@@ -6593,7 +6593,7 @@ dependencies = [
 
 [[package]]
 name = "trail-workspace"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "serde",
