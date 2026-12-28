@@ -290,6 +290,9 @@ public enum CameraSourceKind: String, Codable, Hashable, Sendable, CaseIterable 
     case image
     case video
     case webcam
+    case pattern
+    case blue
+    case red
 }
 
 public enum CameraSourceFit: String, Codable, Hashable, Sendable, CaseIterable {
@@ -324,6 +327,8 @@ public struct CameraSource: Codable, Hashable, Sendable {
             guard path != nil, webcamID == nil else { throw Self.invalid("source") }
         case .webcam:
             guard path == nil else { throw Self.invalid("path") }
+        case .pattern, .blue, .red:
+            guard path == nil, webcamID == nil, fit == .contain, mirror != true else { throw Self.invalid("source") }
         }
         self.kind = kind
         self.path = path
@@ -375,7 +380,21 @@ public struct CameraSourceSelection: Codable, Hashable, Sendable {
     public let source: CameraSource
     public let applicationID: String
 
-    public init(source: CameraSource, applicationID: String) throws {
+    /// Test text for a generated source, never included in camera observations.
+    public let qr: String?
+
+    public init(source: CameraSource, applicationID: String, qr: String? = nil) throws {
+        if let qr {
+            guard source.kind == .blue || source.kind == .red, !qr.isEmpty, qr.utf8.count <= 256, !qr.utf8.contains(0)
+            else {
+                throw TrailClientError(
+                    code: .invalidArgument,
+                    message: "Use 1 to 256 UTF-8 bytes of QR text with a blue or red camera source.",
+                    details: [.init(key: "field", value: "qr")],
+                )
+            }
+        }
+        self.qr = qr
         guard !applicationID.isEmpty,
               applicationID.utf8.count <= 255,
               applicationID == applicationID.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -396,11 +415,12 @@ public struct CameraSourceSelection: Codable, Hashable, Sendable {
         try self.init(
             source: values.decode(CameraSource.self, forKey: .source),
             applicationID: values.decode(String.self, forKey: .applicationID),
+            qr: values.decodeIfPresent(String.self, forKey: .qr),
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case source
+        case source, qr
         case applicationID = "applicationId"
     }
 }
@@ -420,6 +440,7 @@ public enum CameraAppCaptureState: String, Codable, Hashable, Sendable, CaseIter
 
 public struct CameraRuntimeSnapshot: Codable, Hashable, Sendable {
     public let state: CameraRuntimeState
+    public let hasQRCode: Bool?
     public let captureState: CameraAppCaptureState?
     public let activeSource: CameraSource?
     public let pendingSource: CameraSource?
@@ -429,6 +450,7 @@ public struct CameraRuntimeSnapshot: Codable, Hashable, Sendable {
 
     public init(
         state: CameraRuntimeState,
+        hasQRCode: Bool? = nil,
         captureState: CameraAppCaptureState? = nil,
         activeSource: CameraSource? = nil,
         pendingSource: CameraSource? = nil,
@@ -437,6 +459,7 @@ public struct CameraRuntimeSnapshot: Codable, Hashable, Sendable {
         diagnostic: SafeDiagnostic? = nil,
     ) {
         self.state = state
+        self.hasQRCode = hasQRCode
         self.captureState = captureState
         self.activeSource = activeSource
         self.pendingSource = pendingSource
@@ -447,6 +470,7 @@ public struct CameraRuntimeSnapshot: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case state, captureState, activeSource, pendingSource, diagnostic
+        case hasQRCode = "hasQrCode"
         case applicationID = "applicationId"
         case processID = "processId"
     }

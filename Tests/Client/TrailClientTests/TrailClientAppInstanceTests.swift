@@ -5,6 +5,32 @@ import TrailAPITypes
 
 @Suite("Local app instance wire")
 struct TrailClientAppInstanceTests {
+    @Test("Test camera text belongs to the request and is bounded in UTF-8 bytes")
+    func syntheticCameraWire() throws {
+        let red = try CameraSource(kind: .red)
+        let value = try CameraSourceSelection(
+            source: red, applicationID: "com.example.app", qr: String(repeating: "é", count: 128)
+        )
+        let encoded = try JSONEncoder().encode(value)
+        #expect(try JSONDecoder().decode(CameraSourceSelection.self, from: encoded) == value)
+        for text in ["", "invalid\u{0}", String(repeating: "é", count: 129)] {
+            #expect(throws: TrailClientError.self) {
+                try CameraSourceSelection(source: red, applicationID: "com.example.app", qr: text)
+            }
+        }
+        #expect(throws: TrailClientError.self) { try CameraSource(kind: .blue, mirror: true) }
+        #expect(throws: TrailClientError.self) { try CameraSource(kind: .pattern, path: "/tmp/image.png") }
+        #expect(throws: TrailClientError.self) {
+            try CameraSourceSelection(source: CameraSource(kind: .pattern), applicationID: "com.example.app", qr: "test")
+        }
+        let state = CameraRuntimeSnapshot(state: .active, hasQRCode: true, activeSource: red)
+        let data = try JSONEncoder().encode(state)
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["hasQrCode"] as? Bool == true)
+        #expect(object["qr"] == nil)
+        #expect(try JSONDecoder().decode(CameraRuntimeSnapshot.self, from: data) == state)
+    }
+
     @Test("A simulated reader sends touches to the app and never reports a system reader")
     func simulatedReaderWire() throws {
         let json = Data(#"{"enabled":true,"reader":"simulated","touchReachesReader":false}"#.utf8)

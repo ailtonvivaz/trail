@@ -88,7 +88,7 @@ async fn a_still_screen_can_wait_but_the_first_byte_starts_a_deadline() {
 #[test]
 fn opening_a_fresh_channel_never_repeats_an_action_or_a_rejected_grant() {
     let lost = disconnected();
-    for cmd in ["tree", "hit_test", "geometry", "regional_clock", "shot", "announcements"] {
+    for cmd in ["tree", "hit_test", "geometry", "regional_clock", "shot", "announcements", "camera"] {
         assert!(can_repeat_read(cmd, "", &lost));
         assert!(!can_repeat_read(cmd, "ticket", &lost));
         assert!(!can_repeat_read(cmd, "", &invalid_reply("control_handshake")));
@@ -99,7 +99,7 @@ fn opening_a_fresh_channel_never_repeats_an_action_or_a_rejected_grant() {
                 .detail("reason", "instance_authority")
         ));
     }
-    for cmd in ["touch", "fill", "shake", "set_regional_clock", "release"] {
+    for cmd in ["camera_source", "touch", "fill", "shake", "set_regional_clock", "release"] {
         assert!(!can_repeat_read(cmd, "", &lost));
         assert!(!can_repeat_read(cmd, "ticket", &lost));
     }

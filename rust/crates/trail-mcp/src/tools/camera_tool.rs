@@ -35,8 +35,19 @@ pub(crate) fn set_camera_source() -> Tool {
     Tool {
         name: "set_camera_source".into(),
         title: "Set camera source".into(),
-        description: "Picks what the device's camera shows: set_source chooses the source (selection.source.mirror flips it horizontally, on by default for a webcam, off for an image or video); clear removes it. Read it with get_camera.".into(),
-        input_schema: schema::root_one_of(vec![schema::object(&[("deviceId", support::device_id_schema()),("operation", schema::constant_string("set_source")),("selection", schema::object(&[("applicationId", schema::string()),("source", json!({"oneOf": [schema::object(&[("fit", fit_schema()),("kind", schema::constant_string("image")),("mirror", mirror_schema()),("path", schema::described_string("Local media path consumed by the Trail daemon; MCP does not open it."))], &["kind","path"]),schema::object(&[("fit", fit_schema()),("kind", schema::constant_string("video")),("mirror", mirror_schema()),("path", schema::described_string("Local media path consumed by the Trail daemon; MCP does not open it."))], &["kind","path"]),schema::object(&[("fit", fit_schema()),("kind", schema::constant_string("webcam")),("mirror", mirror_schema()),("webcamId", schema::string())], &["kind"])]}))], &["source","applicationId"]))], &["operation","selection"]),schema::object(&[("deviceId", support::device_id_schema()),("operation", schema::constant_string("clear"))], &["operation"])]),
+        description: "Sets the camera source for one app or clears it. Use get_camera describe for supported sources. Blue and red can show test QR text. Omit qr to remove the code.".into(),
+        input_schema: schema::root_one_of(vec![
+            schema::object(&[
+                ("deviceId", support::device_id_schema()),
+                ("operation", schema::constant_string("set_source")),
+                ("selection",schema::object(&[
+                    ("applicationId",schema::string()),
+                    ("source",source_schema(false)),
+                    ("qr",schema::described_string("Test text for blue or red only. Use 1 to 256 UTF-8 bytes without NUL. It may appear in captures.")),
+                ], &["source","applicationId"])),
+            ], &["operation","selection"]),
+            schema::object(&[("deviceId",support::device_id_schema()),("operation",schema::constant_string("clear"))], &["operation"]),
+        ]),
         annotations: support::mutating_annotations("Set camera source", false, false),
         output_schema: Some(schema::root_object(&[("deviceId", schema::string()),("generation", schema::integer_range(Some(0), None)),("metadata", common::response_metadata()),("report", report_schema()),("sessionId", schema::string())], &["deviceId","sessionId","generation","report","metadata"])),
         meta: None,
@@ -94,11 +105,12 @@ fn safe_area_schema() -> Value {
 fn runtime_schema() -> Value {
     schema::object(
         &[
-            ("activeSource", active_source_schema()),
+            ("activeSource", source_schema(true)),
             ("applicationId", schema::string()),
             ("captureState", schema::enumeration(&values::<CameraAppCaptureState>())),
+            ("hasQrCode", schema::boolean()),
             ("diagnostic", common::safe_diagnostic()),
-            ("pendingSource", active_source_schema()),
+            ("pendingSource", source_schema(true)),
             ("processId", schema::integer()),
             ("state", schema::enumeration(&values::<CameraRuntimeState>())),
         ],
@@ -106,8 +118,40 @@ fn runtime_schema() -> Value {
     )
 }
 
-fn active_source_schema() -> Value {
-    json!({"oneOf": [schema::object(&[("fit", fit_schema()),("kind", schema::constant_string("image")),("mirror", schema::described_boolean("Whether the picture is flipped horizontally. Only the kinds in describe's mirrorSources can be mirrored.")),("path", schema::string())], &["kind","path","fit"]),schema::object(&[("fit", fit_schema()),("kind", schema::constant_string("video")),("mirror", schema::described_boolean("Whether the picture is flipped horizontally. Only the kinds in describe's mirrorSources can be mirrored.")),("path", schema::string())], &["kind","path","fit"]),schema::object(&[("fit", fit_schema()),("kind", schema::constant_string("webcam")),("mirror", schema::described_boolean("Whether the picture is flipped horizontally. Only the kinds in describe's mirrorSources can be mirrored.")),("webcamId", schema::string())], &["kind","fit"])]})
+fn source_schema(output: bool) -> Value {
+    let mirror = || {
+        if output {
+            schema::described_boolean(
+                "Whether the picture is flipped horizontally. Only the kinds in describe's mirrorSources can be mirrored.",
+            )
+        } else {
+            mirror_schema()
+        }
+    };
+    let file = |kind: &str| {
+        schema::object(
+            &[
+                ("fit", fit_schema()),
+                ("kind", schema::constant_string(kind)),
+                ("mirror", mirror()),
+                (
+                    "path",
+                    if output {
+                        schema::string()
+                    } else {
+                        schema::described_string("Local media path consumed by the Trail daemon; MCP does not open it.")
+                    },
+                ),
+            ],
+            if output { &["kind", "path", "fit"] } else { &["kind", "path"] },
+        )
+    };
+    let required: &[&str] = if output { &["kind", "fit"] } else { &["kind"] };
+    json!({"oneOf": [
+        file("image"),file("video"),
+        schema::object(&[("fit",fit_schema()),("kind",schema::constant_string("webcam")),("mirror",mirror()),("webcamId",schema::string())],required),
+        schema::object(&[("kind",schema::enumeration(&["pattern","blue","red"])),("fit",schema::constant_string("contain")),("mirror",json!({"type":"boolean","const":false}))],required)
+    ]})
 }
 
 fn fit_schema() -> Value {
@@ -188,6 +232,7 @@ struct Arguments {
 #[serde(rename_all = "camelCase")]
 struct SelectionArguments {
     source: SourceArguments,
+    qr: Option<String>,
     application_id: String,
 }
 
@@ -206,7 +251,7 @@ impl SelectionArguments {
     fn selection(self) -> Result<CameraSourceSelection, ToolFailure> {
         let SourceArguments { kind, path, webcam_id, fit, mirror } = self.source;
         let source = CameraSource::new(kind, path, webcam_id, fit.unwrap_or(CameraSourceFit::Contain), mirror)?;
-        Ok(CameraSourceSelection::new(source, self.application_id)?)
+        Ok(CameraSourceSelection::new(source, self.application_id)?.with_qr(self.qr)?)
     }
 }
 
@@ -265,13 +310,14 @@ async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
 }
 
 fn check_selection(arguments: &ToolArguments) -> Result<(), ToolFailure> {
-    let selection = arguments::object(arguments.get("selection"), "selection", &["source", "applicationId"])?;
+    let selection = arguments::object(arguments.get("selection"), "selection", &["source", "applicationId", "qr"])?;
     let source = selection.get("source");
     let kind =
         source.and_then(|source| source.get("kind")).and_then(Value::as_str).and_then(CameraSourceKind::from_raw);
     let keys: &[&str] = match kind {
         Some(CameraSourceKind::Image | CameraSourceKind::Video) => &["kind", "fit", "mirror", "path"],
         Some(CameraSourceKind::Webcam) => &["kind", "fit", "mirror", "webcamId"],
+        Some(CameraSourceKind::Pattern | CameraSourceKind::Blue | CameraSourceKind::Red) => &["kind", "fit", "mirror"],
         None => return refuse("Camera source requires a valid kind discriminator."),
     };
     arguments::object(source, "selection.source", keys)?;

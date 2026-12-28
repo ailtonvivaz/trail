@@ -2,6 +2,7 @@
 //! call borrows the same Session as input, inspection and video, including trip playback.
 mod accessibility;
 pub mod app_logs;
+pub mod camera;
 mod environment;
 mod inspection;
 mod interactions;
@@ -34,6 +35,12 @@ pub enum PermissionChange {
 /// The default implementations refuse before any engine side effect.
 #[async_trait]
 pub trait Simulation: Send + Sync {
+    fn camera_sources(&self) -> &'static [trail_tools::CameraSourceKind] {
+        &[]
+    }
+    async fn camera(&self, _action: camera::Action<'_>) -> TrailResult<camera::Observation> {
+        Err(unavailable("get_camera"))
+    }
     async fn read_clipboard(&self) -> TrailResult<String> {
         Err(unavailable("get_clipboard"))
     }
@@ -77,6 +84,7 @@ pub trait Simulation: Send + Sync {
 pub struct SimulationEvents {
     pub(super) background: std::sync::atomic::AtomicBool,
     pub(super) application: ChangeSignal<()>,
+    pub(super) relaunched: ChangeSignal<()>,
     reader: ChangeSignal<()>,
     clipboard: ChangeSignal<()>,
     app_data: ChangeSignal<()>,
@@ -93,6 +101,11 @@ impl SimulationEvents {
             self.application.notify_all();
         }
         self.input();
+    }
+
+    pub(super) fn did_relaunch(&self) {
+        self.relaunched.notify_all();
+        self.activity(false);
     }
 
     pub(crate) fn input(&self) {
@@ -157,6 +170,7 @@ impl Provider {
 impl Capabilities for Provider {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
         self.offer_inspection(request);
+        request.offer::<dyn trail_tools::CameraToolProvider>(|| self.clone());
         request.offer::<dyn trail_tools::ScreenReaderToolProvider>(|| self.clone());
         request.offer::<dyn trail_tools::ScreenReaderSpeechChangeObserving>(|| self.clone());
         request.offer::<dyn AccessibilityToolProvider>(|| self.clone());
@@ -204,6 +218,16 @@ fn catalog(features: &[Feature]) -> Vec<ToolCapabilityAvailability> {
         accessibility.extend(["settings.read", "settings.restore", "settings.set"]);
     }
     offer(Id::Accessibility, &accessibility);
+    if features.contains(&Feature::Camera) {
+        let mut operations = vec!["describe", "health", "set"];
+        if features.contains(&Feature::CameraClear) {
+            operations.push("clear");
+        }
+        if features.contains(&Feature::CameraQr) {
+            operations.push("set.qr");
+        }
+        offer(Id::Camera, &operations);
+    }
     if features.contains(&Feature::Reader) {
         use trail_tools::ScreenReaderOperation as Op;
         let mut operations = vec![

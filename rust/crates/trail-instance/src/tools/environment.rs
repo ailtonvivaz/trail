@@ -85,7 +85,7 @@ impl RegionalToolProvider for Provider {
                 if current.capabilities.platform == trail_tools::RegionalPlatform::AndroidInstance {
                     connection.control.relaunch().await?;
                 }
-                connection.events.activity(false);
+                connection.events.did_relaunch();
             }
             connection.events.regional.notify_all();
             Ok(RegionalProviderOutcome { relaunched_application, ..RegionalProviderOutcome::IMMEDIATE })

@@ -10,6 +10,9 @@ enum DesktopCameraSourceKind: String, CaseIterable, Identifiable, Hashable, Send
     case image
     case video
     case webcam
+    case pattern
+    case blue
+    case red
 
     var id: Self { self }
 
@@ -18,18 +21,22 @@ enum DesktopCameraSourceKind: String, CaseIterable, Identifiable, Hashable, Send
         case .image: "camera.source.image"
         case .video: "camera.source.video"
         case .webcam: "camera.source.webcam"
+        case .pattern: "instance.camera.pattern"
+        case .blue: "instance.camera.blue"
+        case .red: "instance.camera.red"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .image: "trail.image"
+        case .image, .pattern, .blue, .red: "trail.image"
         case .video: "trail.video-file"
         case .webcam: "trail.webcam"
         }
     }
 
-    var isFileSource: Bool { self != .webcam }
+    var isFileSource: Bool { self == .image || self == .video }
+    var isGenerated: Bool { self == .pattern || self == .blue || self == .red }
 }
 
 enum DesktopCameraSourceFit: String, CaseIterable, Identifiable, Hashable, Sendable {
@@ -53,6 +60,7 @@ struct DesktopCameraSource: Hashable, Sendable {
     let fit: DesktopCameraSourceFit
     /// Flipped horizontally, like a selfie camera (what the app receives).
     var mirror: Bool = false
+    var qr: String? = nil
 }
 
 enum DesktopCameraRuntimeState: String, Hashable, Sendable {
@@ -97,6 +105,7 @@ struct DesktopCameraDiagnostic: Hashable, Sendable {
 
 struct DesktopCameraRuntime: Hashable, Sendable {
     let state: DesktopCameraRuntimeState
+    var hasQRCode: Bool? = nil
     var captureState: DesktopCameraAppCaptureState? = nil
     let activeSource: DesktopCameraSource?
     let pendingSource: DesktopCameraSource?

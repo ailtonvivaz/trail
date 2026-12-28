@@ -346,7 +346,7 @@ struct WorkspaceInspectorView: View {
             await workspace.camera.activate(
                 applicationID: workspace.applications.selectedApplicationID
             )
-            workspace.hostCamera.activate()
+            if !workspace.device.isInstance { workspace.hostCamera.activate() }
         } else {
             await workspace.camera.deactivate()
             await workspace.hostCamera.tearDown()

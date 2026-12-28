@@ -55,6 +55,8 @@ fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) 
         "--no-defaults",
         "--headless",
         "--network-inspect",
+        "--camera",
+        "fake",
         "--audio",
         "off",
         "--control",

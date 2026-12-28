@@ -14422,6 +14422,13 @@ components:
         applicationId: { type: string, minLength: 1, maxLength: 255 }
         source:
           $ref: "#/components/schemas/CameraSource"
+        qr:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: >-
+            Optional test data for blue or red, up to 256 UTF-8 bytes without NUL.
+            Omit it to remove the code. Responses never echo the content.
     CameraPreviewFormat:
       type: string
       enum: [png, jpeg]
@@ -14468,7 +14475,10 @@ components:
           $ref: "#/components/schemas/ResponseMetadata"
     CameraSourceKind:
       type: string
-      enum: [image, video, webcam]
+      description: >-
+        Supported sources are listed by the selected target. Pattern is a moving test
+        chart. Blue and red are test images with an optional QR code.
+      enum: [image, video, webcam, pattern, blue, red]
     CameraSourceFit:
       type: string
       enum: [contain, cover]
@@ -14511,6 +14521,9 @@ components:
       properties:
         state:
           $ref: "#/components/schemas/CameraRuntimeState"
+        hasQrCode:
+          type: boolean
+          description: Present only on sources supporting a QR code overlay.
         captureState:
           $ref: "#/components/schemas/CameraAppCaptureState"
         activeSource:

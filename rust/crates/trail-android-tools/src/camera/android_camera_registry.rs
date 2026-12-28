@@ -100,7 +100,10 @@ impl AndroidCameraRegistry {
         let live = matches!(grounded.target, AndroidCameraEmulatorTarget::Live { .. });
         let video = self.video_preparer.available();
         let supported: Vec<CameraSourceKind> =
-            CameraSourceKind::ALL.iter().copied().filter(|kind| video || *kind != CameraSourceKind::Video).collect();
+            [CameraSourceKind::Image, CameraSourceKind::Video, CameraSourceKind::Webcam]
+                .into_iter()
+                .filter(|kind| video || *kind != CameraSourceKind::Video)
+                .collect();
         Ok(CameraCapabilityDescription {
             requires_cold_boot: if live { Vec::new() } else { supported.clone() },
             fit_sources: FIT_SOURCES.into_iter().filter(|kind| supported.contains(kind)).collect(),
@@ -229,7 +232,10 @@ impl AndroidCameraRegistry {
                 };
                 self.video_preparer.poster_png(path, self.storage.canvas).await?
             }
-            Some(CameraSourceKind::Webcam) | None => return Ok(empty),
+            Some(
+                CameraSourceKind::Webcam | CameraSourceKind::Pattern | CameraSourceKind::Blue | CameraSourceKind::Red,
+            )
+            | None => return Ok(empty),
         };
         let shrink = request
             .max_width
@@ -338,6 +344,9 @@ impl AndroidCameraRegistry {
         context: &ToolSessionContext,
     ) -> TrailResult<AndroidEmulatorCameraScene> {
         match source.kind {
+            CameraSourceKind::Pattern | CameraSourceKind::Blue | CameraSourceKind::Red => {
+                Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "Unsupported camera source."))
+            }
             CameraSourceKind::Image => {
                 require_readable_file(source.path.as_deref())?;
                 let (storage, source, device_id) = (self.storage.clone(), source.clone(), context.device_id().clone());

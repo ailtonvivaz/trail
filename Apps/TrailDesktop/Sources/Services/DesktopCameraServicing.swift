@@ -82,7 +82,8 @@ extension TrailDesktopService: DesktopCameraServicing {
                 fit: Self.cameraSourceFit(source.fit),
                 mirror: source.mirror
             ),
-            applicationID: applicationID
+            applicationID: applicationID,
+            qr: source.qr
         )
         return try Self.cameraMutation(
             await client.setCameraSource(deviceID: deviceID, selection: selection),
@@ -347,6 +348,9 @@ private extension TrailDesktopService {
         case .image: .image
         case .video: .video
         case .webcam: .webcam
+        case .pattern: .pattern
+        case .blue: .blue
+        case .red: .red
         }
     }
 
@@ -355,6 +359,9 @@ private extension TrailDesktopService {
         case .image: .image
         case .video: .video
         case .webcam: .webcam
+        case .pattern: .pattern
+        case .blue: .blue
+        case .red: .red
         }
     }
 
@@ -398,6 +405,7 @@ private extension TrailDesktopService {
         }
         return DesktopCameraRuntime(
             state: state,
+            hasQRCode: runtime.hasQRCode,
             captureState: captureState,
             activeSource: runtime.activeSource.map(cameraSource),
             pendingSource: runtime.pendingSource.map(cameraSource),

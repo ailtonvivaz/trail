@@ -216,6 +216,9 @@ closed_enum!(CameraSourceKind {
     Image => "image",
     Video => "video",
     Webcam => "webcam",
+    Pattern => "pattern",
+    Blue => "blue",
+    Red => "red",
 });
 
 closed_enum!(DeviceBriefState {

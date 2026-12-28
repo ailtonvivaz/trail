@@ -471,11 +471,12 @@ impl ApplicationConnection for Connection {
         if options.relaunch {
             self.require_feature(super::Feature::Relaunch)?;
             self.control.relaunch().await?;
+            self.events.did_relaunch();
         } else {
             self.require_feature(super::Feature::Activate)?;
             self.control.activate().await?;
+            self.events.activity(false);
         }
-        self.events.activity(false);
         Ok(())
     }
     async fn activate_application(&self, app: &str) -> TrailResult<()> {

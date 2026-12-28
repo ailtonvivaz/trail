@@ -331,7 +331,7 @@ final class DeviceWorkspaceController {
             deviceID: device.id, platform: device.platform, service: service, isInstance: device.isInstance
         )
         self.reactNative = ReactNativeController(deviceID: device.id, service: service)
-        self.camera = CameraController(deviceID: device.id, service: service)
+        self.camera = CameraController(deviceID: device.id, service: service, isInstance: device.isInstance)
         self.hostCamera = HostCameraController(deviceID: device.id, service: service)
         self.microphone = MicrophoneController(deviceID: device.id, service: service)
         self.protectedScreen = ProtectedScreenController(deviceID: device.id, service: service)

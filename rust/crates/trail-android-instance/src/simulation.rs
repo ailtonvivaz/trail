@@ -75,6 +75,16 @@ async fn biometric_state(channel: &mut Channel) -> TrailResult<(bool, bool)> {
 
 #[async_trait]
 impl Simulation for Control {
+    fn camera_sources(&self) -> &'static [trail_tools::CameraSourceKind] {
+        use trail_tools::CameraSourceKind::{Image, Pattern};
+        &[Image, Pattern]
+    }
+    async fn camera(
+        &self,
+        action: trail_instance::camera::Action<'_>,
+    ) -> TrailResult<trail_instance::camera::Observation> {
+        crate::camera::apply(self, action).await
+    }
     async fn read_clipboard(&self) -> TrailResult<String> {
         self.exchange(async |channel| {
             let text = channel.command("clipboard").await?;

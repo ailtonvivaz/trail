@@ -100,6 +100,11 @@ impl Instances {
         self.changes.changes(None)
     }
 
+    /// Process-local resources can return to their defaults without the instance changing identity.
+    pub fn app_relaunches(&self, id: &DeviceId) -> TrailResult<EventStream<()>> {
+        Ok(self.events(id)?.relaunched.changes(None))
+    }
+
     fn ready(&self, id: &DeviceId) -> Option<Entry> {
         self.state()
             .current

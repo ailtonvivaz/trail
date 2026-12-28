@@ -1,5 +1,6 @@
 //! Control v2, always scoped to the driver grant of the admitted generation.
 mod appearance;
+mod camera;
 mod environment;
 pub(super) use environment::{DeviceLocation, Environment};
 mod permissions;
@@ -25,6 +26,9 @@ pub(super) fn features(hello: &Value) -> Vec<Feature> {
         |name: &str| hello["commands"].as_array().is_some_and(|list| list.iter().filter(|v| *v == name).count() == 1);
     let fidelity = &hello["fidelity"];
     let mut result = Vec::new();
+    if hello["synthetic_camera"] == true && has("camera") && has("camera_source") {
+        result.extend([Feature::Camera, Feature::CameraQr]);
+    }
     if hello["diagnostics"] == true && fidelity["diagnostics"] == "process_sample" && has("diagnostics") {
         result.push(Feature::Performance);
         if has("diagnostic_logs") {
@@ -98,6 +102,19 @@ impl Inner {
 
 #[async_trait]
 impl Simulation for Control {
+    fn camera_sources(&self) -> &'static [trail_tools::CameraSourceKind] {
+        use trail_tools::CameraSourceKind::{Blue, Red};
+        &[Blue, Red]
+    }
+
+    async fn camera(
+        &self,
+        action: trail_instance::camera::Action<'_>,
+    ) -> TrailResult<trail_instance::camera::Observation> {
+        let inner = self.run.current.read().await;
+        camera::apply(&inner, action).await
+    }
+
     async fn read_clipboard(&self) -> TrailResult<String> {
         let inner = self.run.current.read().await;
         inner.read("clipboard").await?["text"]

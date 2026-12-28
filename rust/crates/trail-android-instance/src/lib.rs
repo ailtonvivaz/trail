@@ -1,4 +1,5 @@
 //! A local, offline Android app Session backed by a separately installed runtime.
+mod camera;
 mod channel;
 mod gestures;
 mod input;
@@ -98,11 +99,12 @@ impl InstanceEngine for AndroidInstanceEngine {
                 return Err(lifecycle::cancelled());
             }
             let network = inspection::network::available(&running, port).await;
-            Ok((port, channel, data, network))
+            let camera = camera::admit(&mut channel).await?;
+            Ok((port, channel, data, network, camera))
         }
         .await;
         match start {
-            Ok((port, channel, data, network)) => Ok(OpenedInstance {
+            Ok((port, channel, data, network, camera)) => Ok(OpenedInstance {
                 application_id: app.clone(),
                 engine: "apksim".into(),
                 version: VERSION.into(),
@@ -110,6 +112,7 @@ impl InstanceEngine for AndroidInstanceEngine {
                     application,
                     declarations,
                     network,
+                    camera,
                     initial_zone: Default::default(),
                     reader: Mutex::default(),
                     cpu: Mutex::default(),
@@ -137,6 +140,7 @@ struct Control {
     application: trail_instance::InstanceApplication,
     declarations: Vec<String>,
     network: bool,
+    camera: Option<Mutex<camera::State>>,
     initial_zone: std::sync::OnceLock<String>,
     reader: Mutex<reader::State>,
     cpu: Mutex<trail_instance::CpuTime>,
@@ -200,6 +204,9 @@ impl InstanceControl for Control {
         #[cfg(unix)]
         if self.data.is_some() {
             features.push(trail_instance::Feature::AppData);
+        }
+        if self.camera.is_some() {
+            features.extend([Feature::Camera, Feature::CameraClear]);
         }
         if self.network {
             features.push(trail_instance::Feature::Network);

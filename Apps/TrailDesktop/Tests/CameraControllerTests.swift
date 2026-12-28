@@ -5,6 +5,55 @@ import Testing
 @Suite("Camera controller", .serialized)
 @MainActor
 struct CameraControllerTests {
+    @Test("An instance uses only its generated sources and reports QR presence without returning the text")
+    func instanceSources() async throws {
+        let blue = DesktopCameraSource(kind: .blue, path: nil, webcamID: nil, fit: .contain)
+        let initial = DesktopCameraRuntime(
+            state: .active, hasQRCode: false, activeSource: blue, pendingSource: nil,
+            applicationID: "com.example.app", processID: nil, diagnostic: nil
+        )
+        let service = CameraServiceStub(
+            descriptionOperation: { _ in
+                cameraDescription(
+                    previewOrigin: nil, runtime: initial, requiresColdBoot: [],
+                    coldBootPolicy: .unsupported, fitSources: [], mirrorSources: [], sources: [.blue, .red]
+                )
+            },
+            setOperation: { app, source in
+                var reported = source
+                reported.qr = nil
+                return cameraMutation(
+                    operation: .setSource,
+                    runtime: DesktopCameraRuntime(
+                        state: .active, hasQRCode: source.qr != nil, activeSource: reported, pendingSource: nil,
+                        applicationID: app, processID: nil, diagnostic: nil
+                    )
+                )
+            },
+            health: DesktopCameraHealth(healthy: true, runtime: initial)
+        )
+        let controller = CameraController(deviceID: "device", service: service, isInstance: true)
+        await controller.activate(applicationID: "com.example.app")
+        try await waitForState(controller) { $0 == .ready }
+        #expect(controller.isReplacing)
+        #expect(!controller.supportsClear)
+        controller.selectSourceKind(.webcam)
+        #expect(controller.selectedSourceKind == .blue)
+        controller.selectSourceKind(.red)
+        try await waitUntil { controller.runtime?.activeSource?.kind == .red && !controller.isMutating }
+        controller.applyTestSource(qr: String(repeating: "é", count: 129))
+        #expect(!controller.isMutating)
+        controller.applyTestSource(qr: "sample")
+        try await waitUntil { controller.runtime?.hasQRCode == true && !controller.isMutating }
+        #expect(await service.lastSelection()?.source.qr == "sample")
+        #expect(controller.runtime?.activeSource?.qr == nil)
+        controller.applyTestSource()
+        try await waitUntil { controller.runtime?.hasQRCode == false && !controller.isMutating }
+        controller.clear()
+        await controller.deactivate()
+        #expect(await service.clearCount() == 0)
+    }
+
     @Test("Leaving the Tool cancels presentation work without clearing or releasing the source")
     func deactivatePreservesRuntimeOwnership() async throws {
         let service = CameraServiceStub()
@@ -1296,13 +1345,14 @@ private func cameraDescription(
     requiresColdBoot: Set<DesktopCameraSourceKind> = [.webcam],
     coldBootPolicy: DesktopCameraColdBootPolicy = .userApprovalRequired,
     fitSources: Set<DesktopCameraSourceKind> = [.image, .video, .webcam],
-    mirrorSources: Set<DesktopCameraSourceKind> = [.image, .video, .webcam]
+    mirrorSources: Set<DesktopCameraSourceKind> = [.image, .video, .webcam],
+    sources: [DesktopCameraSourceKind] = [.image, .video, .webcam]
 ) -> DesktopCameraDescription {
     DesktopCameraDescription(
         deviceID: "device",
         sessionID: "session",
         generation: generation,
-        supportedSources: [.image, .video, .webcam],
+        supportedSources: sources,
         requiresColdBoot: requiresColdBoot,
         fitSources: fitSources,
         mirrorSources: mirrorSources,

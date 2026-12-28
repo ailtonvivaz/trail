@@ -91,13 +91,16 @@ async fn set_source(call: Call) -> OperationResult {
         api::CameraSourceKind::Image => CameraSourceKind::Image,
         api::CameraSourceKind::Video => CameraSourceKind::Video,
         api::CameraSourceKind::Webcam => CameraSourceKind::Webcam,
+        api::CameraSourceKind::Pattern => CameraSourceKind::Pattern,
+        api::CameraSourceKind::Blue => CameraSourceKind::Blue,
+        api::CameraSourceKind::Red => CameraSourceKind::Red,
     };
     let fit = match request.source.fit {
         api::CameraSourceFit::Contain => CameraSourceFit::Contain,
         api::CameraSourceFit::Cover => CameraSourceFit::Cover,
     };
     let source = CameraSource::new(kind, request.source.path, request.source.webcam_id, fit, request.source.mirror)?;
-    let selection = CameraSourceSelection::new(source, request.application_id)?;
+    let selection = CameraSourceSelection::new(source, request.application_id)?.with_qr(request.qr)?;
     let (device_id, owner) = call
         .device_and_owner(&request.device_id, request.client_kind, &request.client_instance_id, "tools.camera.set")
         .await?;

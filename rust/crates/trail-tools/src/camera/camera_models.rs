@@ -342,6 +342,9 @@ string_enum! {
         Image = "image",
         Video = "video",
         Webcam = "webcam",
+        Pattern = "pattern",
+        Blue = "blue",
+        Red = "red",
     }
 }
 
@@ -429,6 +432,11 @@ impl CameraSource {
                     return Err(invalid("webcamId"));
                 }
             }
+            CameraSourceKind::Pattern | CameraSourceKind::Blue | CameraSourceKind::Red => {
+                if path.is_some() || webcam_id.is_some() || fit != CameraSourceFit::Contain || mirror == Some(true) {
+                    return Err(invalid("source"));
+                }
+            }
         }
         Ok(Self { kind, path, webcam_id, fit, mirror: mirror.unwrap_or_else(|| Self::default_mirror(kind)) })
     }
@@ -441,6 +449,9 @@ impl CameraSource {
 #[non_exhaustive]
 pub struct CameraSourceSelection {
     pub source: CameraSource,
+    /// Test content is only sent with the selection. Runtime snapshots report presence alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qr: Option<String>,
     #[serde(rename = "applicationId")]
     pub application_id: String,
 }
@@ -448,6 +459,7 @@ pub struct CameraSourceSelection {
 #[derive(Deserialize)]
 struct SelectionSource {
     source: CameraSource,
+    qr: Option<String>,
     #[serde(rename = "applicationId")]
     application_id: String,
 }
@@ -456,7 +468,7 @@ impl TryFrom<SelectionSource> for CameraSourceSelection {
     type Error = TrailError;
 
     fn try_from(source: SelectionSource) -> TrailResult<Self> {
-        Self::new(source.source, source.application_id)
+        Self::new(source.source, source.application_id)?.with_qr(source.qr)
     }
 }
 
@@ -467,7 +479,25 @@ impl CameraSourceSelection {
             return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Camera application ID is invalid.")
                 .detail("field", "applicationId"));
         }
-        Ok(Self { source, application_id })
+        Ok(Self { source, application_id, qr: None })
+    }
+
+    pub fn with_qr(mut self, payload: Option<String>) -> TrailResult<Self> {
+        if let Some(text) = &payload {
+            if !matches!(self.source.kind, CameraSourceKind::Blue | CameraSourceKind::Red)
+                || text.is_empty()
+                || text.len() > 256
+                || text.contains('\0')
+            {
+                return Err(TrailError::new(
+                    TrailErrorCode::InvalidArgument,
+                    "Use 1 to 256 UTF-8 bytes of QR text with a blue or red camera source.",
+                )
+                .detail("field", "qr"));
+            }
+        }
+        self.qr = payload;
+        Ok(self)
     }
 }
 
@@ -496,6 +526,8 @@ string_enum! {
 pub struct CameraRuntimeSnapshot {
     pub state: CameraRuntimeState,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_qr_code: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub capture_state: Option<CameraAppCaptureState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_source: Option<CameraSource>,
@@ -514,6 +546,7 @@ impl CameraRuntimeSnapshot {
     pub fn new(state: CameraRuntimeState) -> Self {
         Self {
             state,
+            has_qr_code: None,
             capture_state: None,
             active_source: None,
             pending_source: None,

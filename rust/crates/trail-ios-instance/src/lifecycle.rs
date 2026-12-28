@@ -172,7 +172,7 @@ pub(crate) async fn launch(
     cancel: &CancellationToken,
 ) -> TrailResult<Target> {
     let mut record = journal.record();
-    let mut profile = 3_u8;
+    let mut profile = 4_u8;
     let target = loop {
         let mut args = launch_arguments(path, &record, options);
         if profile >= 1 {
@@ -190,6 +190,9 @@ pub(crate) async fn launch(
         }
         if profile >= 3 {
             args["capture_announcements"] = true.into();
+        }
+        if profile >= 4 {
+            args["synthetic_camera"] = true.into();
         }
         let response = tokio::select! {
             biased;
@@ -439,6 +442,7 @@ impl Lease {
             "diagnostics",
             "capture_network",
             "capture_announcements",
+            "synthetic_camera",
         ] {
             if hello[flag] == true {
                 args[flag] = true.into();

@@ -31,7 +31,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 sha2.workspace = true
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [dev-dependencies]
 trail-base = { workspace = true, features = ["testing"] }
