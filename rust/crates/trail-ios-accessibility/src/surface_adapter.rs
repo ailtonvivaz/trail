@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use trail_base::TrailResult;
 use trail_ios_input::{
     IosAccessibilityFieldWriting, IosAccessibilitySurfaceReading, IosAccessibilityTree, IosAccessibilityTreeNode,
-    IosSimulatorFieldIdentity,
+    IosSimulatorFieldAtPoint, IosSimulatorFieldIdentity,
 };
 use trail_ios_shared::{IosAccessibilityCandidate, IosAccessibilitySurface, IosFieldEditor, IosFocusMiss};
 use trail_runtime::{NormalizedPoint, ScreenGeometry, ScreenPoint};
@@ -115,14 +115,14 @@ impl IosAccessibilitySurfaceReading for IosAccessibilitySurfaceAdapter {
 
 #[async_trait]
 impl IosAccessibilityFieldWriting for IosAccessibilitySurfaceAdapter {
-    async fn field_identity(
+    async fn field_at_point(
         &self,
         device_id: &str,
         geometry: ScreenGeometry,
         point: NormalizedPoint,
         editor: &IosFieldEditor,
-    ) -> TrailResult<IosSimulatorFieldIdentity> {
-        self.writer()?.field_identity(device_id, geometry, point, editor).await
+    ) -> TrailResult<IosSimulatorFieldAtPoint> {
+        self.writer()?.field_at_point(device_id, geometry, point, editor).await
     }
 
     async fn focused_field_identity(

@@ -7,7 +7,10 @@ use trail_base::{RuntimeClock, TrailError, TrailErrorCode, TrailResult};
 use trail_ios_shared::{IosFieldEditor, IosFocusMiss};
 use trail_runtime::{PerformedTouch, PhysicalInputAction};
 
-use crate::{IosDirectedTyping, IosDirectedTypingDevice, IosDirectedTypingTiming, IosSimulatorFieldIdentity};
+use crate::{
+    IosDirectedTyping, IosDirectedTypingDevice, IosDirectedTypingTiming, IosSimulatorFieldAtPoint,
+    IosSimulatorFieldIdentity,
+};
 
 const FIELD: IosSimulatorFieldIdentity = IosSimulatorFieldIdentity { process_id: 42, object_id: 1 };
 const OTHER: IosSimulatorFieldIdentity = IosSimulatorFieldIdentity { process_id: 42, object_id: 2 };
@@ -31,6 +34,9 @@ impl RuntimeClock for SteppingClock {
 struct Device {
     focus_answers: Vec<Option<IosSimulatorFieldIdentity>>,
     taps: usize,
+    reads: usize,
+    /// What the hit-test at the field's point saw: neither editing nor focused.
+    unfocused_at_point: bool,
     sent: Vec<PhysicalInputAction>,
     fail_sending: bool,
     /// Reads after the tap that fail before focus is answered.
@@ -48,13 +54,15 @@ impl Device {
             deadline: Duration::from_nanos(1_000),
             poll: Duration::from_nanos(100),
         };
-        IosDirectedTyping::perform(text, replacing, FIELD, self, &timing).await
+        let field = IosSimulatorFieldAtPoint { identity: FIELD, unfocused: self.unfocused_at_point };
+        IosDirectedTyping::perform(text, replacing, field, self, &timing).await
     }
 }
 
 #[async_trait]
 impl IosDirectedTypingDevice for Device {
     async fn focused(&mut self) -> TrailResult<Result<IosSimulatorFieldIdentity, IosFocusMiss>> {
+        self.reads += 1;
         if self.taps > 0 && self.fail_reads > 0 {
             self.fail_reads -= 1;
             return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "stale tree"));
@@ -148,6 +156,26 @@ async fn a_field_without_focus_is_tapped_then_typed_into_at_the_end() {
     device.run("ab", false).await.unwrap();
     assert_eq!(device.taps, 1);
     assert_eq!(device.sent, [IosDirectedTyping::caret_to_end(), typed("ab")]);
+}
+
+#[tokio::test]
+async fn a_field_the_hit_test_saw_without_focus_is_tapped_without_reading_focus_first() {
+    let mut device = Device::new(&[Some(FIELD)]);
+    device.unfocused_at_point = true;
+    device.run("ab", false).await.unwrap();
+    assert_eq!(device.taps, 1);
+    // Only the read that proves focus arrived after the tap.
+    assert_eq!(device.reads, 1);
+    assert_eq!(device.sent, [IosDirectedTyping::caret_to_end(), typed("ab")]);
+}
+
+#[tokio::test]
+async fn a_field_the_hit_test_did_not_see_without_focus_reads_focus_before_any_tap() {
+    let mut device = Device::new(&[Some(FIELD)]);
+    device.run("ab", false).await.unwrap();
+    assert_eq!(device.taps, 0);
+    assert_eq!(device.reads, 1);
+    assert_eq!(device.sent, [typed("ab")]);
 }
 
 #[tokio::test]

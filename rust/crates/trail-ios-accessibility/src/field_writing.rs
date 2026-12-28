@@ -2,7 +2,9 @@
 
 use async_trait::async_trait;
 use trail_base::TrailResult;
-use trail_ios_input::{IosAccessibilityFieldWriting, IosAccessibilityFocus, IosSimulatorFieldIdentity};
+use trail_ios_input::{
+    IosAccessibilityFieldWriting, IosAccessibilityFocus, IosSimulatorFieldAtPoint, IosSimulatorFieldIdentity,
+};
 use trail_ios_shared::{IosFieldEditor, IosFocusMiss};
 use trail_runtime::{NormalizedPoint, ScreenGeometry};
 
@@ -14,13 +16,13 @@ use crate::text::same;
 
 #[async_trait]
 impl IosAccessibilityFieldWriting for IosSimulatorAccessibilityBridge {
-    async fn field_identity(
+    async fn field_at_point(
         &self,
         device_id: &str,
         geometry: ScreenGeometry,
         point: NormalizedPoint,
         editor: &IosFieldEditor,
-    ) -> TrailResult<IosSimulatorFieldIdentity> {
+    ) -> TrailResult<IosSimulatorFieldAtPoint> {
         let elsewhere = || IosFieldEditor::unidentified_because(Some(IosFocusMiss::PointOnAnotherElement));
         let location = screen_point(point, &geometry)?;
         let editor = editor.clone();
@@ -30,10 +32,12 @@ impl IosAccessibilityFieldWriting for IosSimulatorAccessibilityBridge {
                 if !editor.matches(&candidate, captured.traits_raw) {
                     return Err(elsewhere());
                 }
-                Ok(field_identity_of(captured))
+                let unfocused =
+                    !IosAccessibilityFocus::is_editing(captured.traits_raw) && captured.focused != Some(true);
+                Ok(field_identity_of(captured).map(|identity| IosSimulatorFieldAtPoint { identity, unfocused }))
             })
             .await?;
-        results.into_iter().next().flatten().and_then(|(_, identity)| identity).ok_or_else(elsewhere)
+        results.into_iter().next().flatten().and_then(|(_, field)| field).ok_or_else(elsewhere)
     }
 
     async fn focused_field_identity(

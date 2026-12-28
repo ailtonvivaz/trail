@@ -5,7 +5,9 @@
 //! - A field that already holds focus is not tapped (a tap there opens the edit menu, which eats the
 //!   first key) and its caret stays where it is: the text goes in at the current selection.
 //! - A field without focus is tapped; once focus has arrived, the caret moves to the end of its
-//!   text, so the text is appended.
+//!   text, so the text is appended. A field the hit-test already saw without focus (neither
+//!   editing nor focused, see [`IosSimulatorFieldAtPoint::unfocused`]) is tapped without reading
+//!   focus first; any other field reads it first, so a focused one is never tapped.
 //!
 //! With `replacing` (a `fill`, or a clear with no text) the field's whole text is selected and
 //! deleted by keys before the text is typed, so the app sees every edit as a person's keys: an input
@@ -24,7 +26,7 @@ use trail_ios_toolchain::LOG;
 use trail_logging::LogValue;
 use trail_runtime::{InputKey, InputKeyModifier, PerformedTouch, PhysicalInputAction};
 
-use crate::accessibility_surface::IosSimulatorFieldIdentity;
+use crate::accessibility_surface::{IosSimulatorFieldAtPoint, IosSimulatorFieldIdentity};
 use crate::input_plan::IosSimulatorInputPlan;
 
 /// The device as directed typing drives it.
@@ -80,12 +82,13 @@ impl IosDirectedTyping {
     pub async fn perform(
         text: &str,
         replacing: bool,
-        identity: IosSimulatorFieldIdentity,
+        field: IosSimulatorFieldAtPoint,
         device: &mut dyn IosDirectedTypingDevice,
         timing: &IosDirectedTypingTiming,
     ) -> TrailResult<Vec<PerformedTouch>> {
+        let identity = field.identity;
         let mut touches = Vec::new();
-        if miss(device.focused().await?, identity).is_some() {
+        if field.unfocused || miss(device.focused().await?, identity).is_some() {
             touches = device.focus().await?;
             let deadline = monotonic_deadline(timing.deadline, timing.clock.now());
             let mut last_miss = None;

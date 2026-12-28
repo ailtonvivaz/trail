@@ -39,15 +39,26 @@ pub struct IosSimulatorFieldIdentity {
     pub object_id: u64,
 }
 
+/// The field at the point a text action taps, as the hit-test read it there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IosSimulatorFieldAtPoint {
+    pub identity: IosSimulatorFieldIdentity,
+    /// The object reported neither `isEditing` nor `AXFocused`. Keyboard focus is held only by a
+    /// text entry element reporting one of the two (`IosAccessibilityFocus`), so this one does not
+    /// hold it: it needs a tap.
+    pub unfocused: bool,
+}
+
 #[async_trait]
 pub trait IosAccessibilityFieldWriting: Send + Sync {
-    async fn field_identity(
+    /// The field `editor` names, found by a hit-test at `point`.
+    async fn field_at_point(
         &self,
         device_id: &str,
         geometry: ScreenGeometry,
         point: NormalizedPoint,
         editor: &IosFieldEditor,
-    ) -> TrailResult<IosSimulatorFieldIdentity>;
+    ) -> TrailResult<IosSimulatorFieldAtPoint>;
 
     /// The identity of the object holding keyboard focus when it is the field `editor` names;
     /// otherwise why it is not proven (focus elsewhere or yet to arrive).
