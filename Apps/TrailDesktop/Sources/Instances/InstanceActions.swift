@@ -153,6 +153,10 @@ struct InstanceMenu: View {
                         }
                     }
                 }
+                if workspace.device.appInstance?.operations.contains("shake") == true,
+                   workspace.acceptsInput, !workspace.presence.isLocked {
+                    Button("input.shake", symbol: "trail.shake", action: workspace.shake)
+                }
                 let recording = state.captures.isRecording(deviceID: id)
                 if (gridActions || workspace.presence.isLocked) && (recording ||
                     (workspace.device.supportsVideoCapture && state.captures.isAvailable

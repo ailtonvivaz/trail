@@ -4,6 +4,7 @@ mod gestures;
 mod input;
 mod inspection;
 mod lifecycle;
+mod reader;
 mod simulation;
 mod storage;
 mod surface;
@@ -110,6 +111,7 @@ impl InstanceEngine for AndroidInstanceEngine {
                     declarations,
                     network,
                     initial_zone: Default::default(),
+                    reader: Mutex::default(),
                     cpu: Mutex::default(),
                     #[cfg(unix)]
                     data,
@@ -136,6 +138,7 @@ struct Control {
     declarations: Vec<String>,
     network: bool,
     initial_zone: std::sync::OnceLock<String>,
+    reader: Mutex<reader::State>,
     cpu: Mutex<trail_instance::CpuTime>,
     #[cfg(unix)]
     data: Option<inspection::data::Storage>,
@@ -176,6 +179,10 @@ impl InstanceControl for Control {
         self.running.ended.clone()
     }
 
+    fn reader(&self) -> Option<&dyn trail_instance::reader::Reader> {
+        Some(self)
+    }
+
     fn inspection(&self) -> Option<&dyn trail_instance::Inspection> {
         Some(self)
     }
@@ -187,6 +194,8 @@ impl InstanceControl for Control {
     fn features(&self) -> Vec<trail_instance::Feature> {
         let mut features = gestures::features();
         features.extend(simulation::features(&self.declarations));
+        use trail_instance::Feature;
+        features.extend([Feature::Reader, Feature::ReaderActivation, Feature::Announcements]);
         features.extend([trail_instance::Feature::Performance, trail_instance::Feature::Logs]);
         #[cfg(unix)]
         if self.data.is_some() {

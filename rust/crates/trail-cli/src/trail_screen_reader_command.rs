@@ -25,8 +25,8 @@ pub struct ScreenReaderCommandGroup;
 impl ScreenReaderCommandGroup {
     pub fn command() -> Command {
         Command::new("screen-reader")
-            .about("Drive the device's screen reader (VoiceOver, TalkBack) and read its cursor and speech.")
-            .discussion("Commands: next, previous, first, last, activate, longPress, rotorNext, rotorPrevious, rotorDown, rotorUp, scrollUp, scrollDown, scrollLeft, scrollRight, escape, magicTap. Trail never turns the reader on or off by itself; what it changed is restored on `off`.")
+            .about("Control the screen reader and read its cursor and speech.")
+            .discussion("Commands: next, previous, first, last, activate, longPress, rotorNext, rotorPrevious, rotorDown, rotorUp, scrollUp, scrollDown, scrollLeft, scrollRight, escape, magicTap. Only an explicit request changes the reader. On app instances the simulated reader produces text. Touches go directly to the app. Check `trail tools` for supported commands.")
             .subcommand(ScreenReaderCommandGroupStatus::command())
             .subcommand(ScreenReaderCommandGroupOn::command())
             .subcommand(ScreenReaderCommandGroupOff::command())

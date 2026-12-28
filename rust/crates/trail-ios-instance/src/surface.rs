@@ -42,25 +42,25 @@ pub(crate) fn geometry(value: &Value, capture_scale: Option<u8>) -> TrailResult<
     Ok((geometry, revision))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct Node {
-    role: String,
-    frame: [f64; 4],
-    id: Option<String>,
-    label: Option<String>,
-    value: Option<String>,
-    selected: Option<bool>,
+pub(super) struct Node {
+    pub role: String,
+    pub frame: [f64; 4],
+    pub id: Option<String>,
+    pub label: Option<String>,
+    pub value: Option<String>,
+    pub selected: Option<bool>,
     #[serde(default)]
-    secure: bool,
+    pub secure: bool,
     #[serde(default)]
-    disabled: bool,
+    pub disabled: bool,
     #[serde(default)]
-    offscreen: bool,
+    pub offscreen: bool,
     #[serde(default)]
-    covered: bool,
+    pub covered: bool,
     #[serde(default)]
-    scrolling: bool,
+    pub scrolling: bool,
 }
 
 fn role(name: &str, secure: bool) -> PerceptionRole {
@@ -85,27 +85,45 @@ pub(crate) fn hit(value: &Value) -> TrailResult<Option<usize>> {
     let result = &value["hit"];
     match (result["kind"].as_str(), result.get("index")) {
         (Some("exact" | "grouped"), Some(index)) => {
-            // The Session inserts the app root before the first public leaf.
             let leaf = index
                 .as_u64()
                 .and_then(|v| usize::try_from(v).ok())
                 .filter(|&v| value["nodes"].as_array().is_some_and(|nodes| v < nodes.len()))
                 .ok_or_else(|| invalid_reply("hit_test_index"))?;
-            Ok(Some(leaf + 1))
+            Ok(Some(leaf))
         }
         (Some("none" | "ambiguous" | "partial"), None) => Ok(None),
         _ => Err(invalid_reply("hit_test")),
     }
 }
 
-pub(crate) fn tree(app: &str, mut value: Value) -> TrailResult<Surface> {
+pub(super) struct Tree {
+    pub geometry: ScreenGeometry,
+    pub revision: u64,
+    pub identity: String,
+    pub partial: bool,
+    pub transitioning: bool,
+    pub scrolling: bool,
+    pub nodes: Vec<Node>,
+}
+
+pub(super) fn observation(mut value: Value) -> TrailResult<Tree> {
     let (geometry, revision) = geometry(&value, None)?;
     let partial = value["partial"].as_bool().ok_or_else(|| invalid_reply("tree_completeness"))?;
-    if !value["revision"].as_str().is_some_and(|s| hex(s, 64)) {
-        return Err(invalid_reply("tree_revision"));
-    }
+    let identity =
+        value["revision"].as_str().filter(|s| hex(s, 64)).ok_or_else(|| invalid_reply("tree_revision"))?.to_owned();
     let transitioning = value["transitioning"] == true;
-    let raw: Vec<Node> = serde_json::from_value(value["nodes"].take()).map_err(|_| invalid_reply("tree_nodes"))?;
+    let scrolling = value["scrolling"] == true;
+    let nodes = serde_json::from_value(value["nodes"].take()).map_err(|_| invalid_reply("tree_nodes"))?;
+    Ok(Tree { geometry, revision, identity, partial, transitioning, scrolling, nodes })
+}
+
+pub(crate) fn tree(app: &str, value: Value) -> TrailResult<Surface> {
+    project(app, observation(value)?)
+}
+
+pub(super) fn project(app: &str, tree: Tree) -> TrailResult<Surface> {
+    let Tree { geometry, revision, partial, transitioning, nodes: raw, .. } = tree;
     // A valid tree can be empty during launch. Keep the app root so a wait can observe
     // the first control without interpreting a blank screen as a transport failure.
     let mut nodes = vec![PlatformPerceptionNode::new(

@@ -70,8 +70,31 @@ impl Channel {
         String::from_utf8(bytes).map_err(|_| invalid_reply("android_control_encoding"))
     }
 
+    async fn checked(&mut self, cmd: &str) -> TrailResult<String> {
+        timeout(TIMEOUT, self.line(&format!("checked {cmd}"))).await.map_err(|_| disconnected())?
+    }
+
+    pub async fn reader_step(&mut self, cmd: &'static str) -> TrailResult<Option<String>> {
+        let reply = self.checked(cmd).await?;
+        match reply.as_str() {
+            "failed error: no previous element"
+            | "failed error: no next element"
+            | "failed error: nothing to focus"
+            | "failed error: the focused element is gone" => Ok(None),
+            _ if reply.starts_with("failed ") => Err(TrailError::new(
+                TrailErrorCode::TargetNotFound,
+                "The simulated screen reader cannot perform that action on its current focus.",
+            )
+            .detail("reason", "reader_focus")),
+            _ => reply
+                .strip_prefix("ok ")
+                .map(|s| Some(s.to_owned()))
+                .ok_or_else(|| invalid_reply("android_reader_reply")),
+        }
+    }
+
     pub async fn command(&mut self, cmd: &str) -> TrailResult<String> {
-        let reply = timeout(TIMEOUT, self.line(&format!("checked {cmd}"))).await.map_err(|_| disconnected())??;
+        let reply = self.checked(cmd).await?;
         if reply.starts_with("failed ") {
             // Error text comes from the app or engine and may echo a path or input.
             let reason = match cmd {

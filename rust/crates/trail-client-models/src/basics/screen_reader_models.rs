@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 use super::{NormalizedPoint, ResponseMetadata, Timestamp};
 
 crate::wire_enum! {
-    /// The screen reader a device ships: VoiceOver on iOS, TalkBack on Android.
+    /// The target's reader is VoiceOver, TalkBack or an app-scoped simulation.
     ScreenReaderKind {
         VoiceOver => "voiceOver",
         TalkBack => "talkBack",
+        Simulated => "simulated",
     }
 }
 
@@ -34,8 +35,8 @@ pub struct ScreenReaderState {
     /// Every build of the reader the device has. Absent where the platform has only one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed_variants: Option<Vec<ScreenReaderVariant>>,
-    /// False only where the reader is on but the host's touches reach the app, not the reader (a
-    /// physical iPhone on iOS 26). Absent everywhere else: there a touch goes through the reader.
+    /// False when touches go straight to the app while the reader is on, as on
+    /// app instances and physical iPhones on iOS 26. Absent elsewhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub touch_reaches_reader: Option<bool>,
 }
@@ -51,6 +52,7 @@ impl ScreenReaderState {
             (ScreenReaderKind::VoiceOver, _) => "VoiceOver",
             (ScreenReaderKind::TalkBack, Some(ScreenReaderVariant::Samsung)) => "TalkBack (Samsung)",
             (ScreenReaderKind::TalkBack, _) => "TalkBack",
+            (ScreenReaderKind::Simulated, _) => "Simulated screen reader",
         }
     }
 
@@ -60,6 +62,11 @@ impl ScreenReaderState {
     pub fn touch_bypass_notice(&self, drive_with: &str) -> Option<String> {
         if !self.enabled || self.touch_reaches_reader != Some(false) {
             return None;
+        }
+        if self.reader == ScreenReaderKind::Simulated {
+            return Some(format!(
+                "This touch went directly to the app. Control the simulated screen reader with {drive_with}."
+            ));
         }
         Some(format!(
             "VoiceOver is on, but on iOS 26 Trail's touches reach the app, not VoiceOver: this acted on the app \

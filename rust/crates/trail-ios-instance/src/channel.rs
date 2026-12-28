@@ -253,7 +253,7 @@ async fn receive(reader: &mut (impl AsyncBufRead + Unpin), request: &Value) -> T
             return Err(invalid_reply("reply_shape"));
         }
         if let Some(error) = value.get("error") {
-            return Err(engine_error(error.as_str().unwrap_or_default()));
+            return Err(command_error(request["cmd"].as_str().unwrap_or_default(), error.as_str().unwrap_or_default()));
         }
         if let Some(data) = value.get("chunk") {
             let chunk = data.as_str().ok_or_else(|| invalid_reply("capture_chunk"))?;
@@ -295,6 +295,17 @@ pub(super) fn signing_error(reason: &str) -> Option<TrailError> {
         _ => return None,
     };
     Some(TrailError::new(code, message).detail("reason", reason))
+}
+
+fn command_error(command: &str, code: &str) -> TrailError {
+    if command == "shake" && code == "no_focus" {
+        return TrailError::new(
+            TrailErrorCode::TargetNotActionable,
+            "The app has no first responder for a shake event.",
+        )
+        .detail("reason", "instance_shake_focus");
+    }
+    engine_error(code)
 }
 
 fn engine_error(code: &str) -> TrailError {
@@ -339,6 +350,12 @@ fn engine_error(code: &str) -> TrailError {
 #[cfg(test)]
 mod instance_tests {
     use super::*;
+
+    #[test]
+    fn a_shake_without_a_responder_never_suggests_typing() {
+        assert_eq!(command_error("shake", "no_focus").detail_value("reason"), Some("instance_shake_focus"));
+        assert_eq!(command_error("fill", "no_focus").detail_value("reason"), Some("instance_no_focus"));
+    }
 
     #[test]
     fn malformed_and_replaced_builds_are_input_errors() {

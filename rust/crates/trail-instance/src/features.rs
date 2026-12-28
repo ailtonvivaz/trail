@@ -6,6 +6,10 @@ use trail_runtime::{DevicePhysicalOrientation, InputKey, InputKeyModifier, Multi
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feature {
     HitTest,
+    Reader,
+    ReaderMove,
+    ReaderActivation,
+    Announcements,
     DoubleTap,
     Hold,
     Swipe,
@@ -42,6 +46,10 @@ pub enum Feature {
 impl Feature {
     pub fn operations(self) -> &'static [&'static str] {
         match self {
+            Self::Reader => &["get_screen_reader", "set_screen_reader", "perform_screen_reader_action"],
+            Self::ReaderMove => &["perform_screen_reader_action.move"],
+            Self::ReaderActivation => &["perform_screen_reader_action.activate"],
+            Self::Announcements => &["get_screen_reader.announcements"],
             Self::HitTest => &["get_accessibility_tree.hit_test"],
             Self::DoubleTap => &["double_tap"],
             Self::Hold => &["long_press"],

@@ -6,6 +6,27 @@ import TrailClient
 @Suite("Desktop Screen Reader controller")
 struct ScreenReaderControllerTests {
     @MainActor
+    @Test("An app reader ignores unsupported commands even from a keyboard shortcut")
+    func simulatedReaderCommands() async {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .simulated, touchReachesReader: false))
+        let controller = ScreenReaderController(deviceID: "android-instance:example", isInstance: true, service: service)
+        controller.setOperations(["command.first", "command.next", "command.activate", "cursor.read"])
+        await controller.activate()
+        #expect(await eventually { controller.isEnabled })
+        #expect(controller.supports(.first))
+        #expect(!controller.supports(.rotorDown))
+        #expect(!controller.supportsCursorMove)
+        #expect(InspectorTool.screenReader.localizedTitle(platform: .android, isInstance: true).key == "instance.reader.title")
+        controller.perform(.first)
+        controller.perform(.rotorDown)
+        controller.perform(.longPress)
+        controller.perform(.activate)
+        #expect(await eventually { controller.runningCommand == nil })
+        #expect(await service.snapshot().commands == [.first, .activate])
+        await controller.stop()
+    }
+
+    @MainActor
     @Test("A command receipt can mark a phrase already shown by the speech topic as interrupted")
     func interruptedReceipt() async throws {
         let phrase = UtterancePayload(text: "Save", timestamp: .now, mark: 5, group: "g1", interrupted: nil)

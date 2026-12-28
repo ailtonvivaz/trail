@@ -40,6 +40,21 @@ pub(super) fn features(hello: &Value) -> Vec<Feature> {
     {
         features.push(Feature::Rotate);
     }
+    if supports("tree") {
+        features.push(Feature::Reader);
+        if supports("hit_test") {
+            features.push(Feature::ReaderMove);
+            if supports("touch") {
+                features.push(Feature::ReaderActivation);
+            }
+        }
+        if supports("announcements")
+            && hello["capture_announcements"] == true
+            && hello["fidelity"]["announcements"] == "partial"
+        {
+            features.push(Feature::Announcements);
+        }
+    }
     if supports("shake")
         && hello["synthetic_motion"] == true
         && hello["offline"] == true

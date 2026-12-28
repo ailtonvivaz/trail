@@ -23,8 +23,8 @@ pub(crate) fn field<'a>(text: &'a str, key: &str) -> TrailResult<&'a str> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Display {
-    width: u32,
-    height: u32,
+    pub(super) width: u32,
+    pub(super) height: u32,
     density: f64,
     pub geometry: ScreenGeometry,
 }

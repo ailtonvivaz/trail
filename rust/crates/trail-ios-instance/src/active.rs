@@ -19,6 +19,7 @@ pub(super) struct Active {
     pub ended: CancellationToken,
     pub display: crate::status::Display,
     pub location: Mutex<simulation::DeviceLocation>,
+    pub reader: Mutex<crate::reader::State>,
     path: PathBuf,
     options: LaunchOptions,
 }
@@ -64,6 +65,7 @@ impl Active {
         let run = Arc::new(Self {
             current: RwLock::new(current),
             location: Mutex::default(),
+            reader: Mutex::default(),
             capabilities,
             inspect_data,
             ended,

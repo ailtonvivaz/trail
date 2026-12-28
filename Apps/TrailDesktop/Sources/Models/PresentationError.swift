@@ -147,6 +147,8 @@ struct PresentationError: Error, Identifiable, Hashable, Sendable {
         case "instance_disconnected", "instance_authority", "instance_ended": "error.instance_ended"
         case "android_revision_changed", "instance_target_changed": "error.instance_changed"
         case "instance_no_focus": "error.instance_no_focus"
+        case "instance_shake_focus": "error.instance_shake_focus"
+        case "reader_focus", "reader_focus_changed": "error.instance_reader_focus"
         case "instance_lifecycle", "instance_command", "instance_input_unsupported",
              "instance_launch", "instance_reset", "instance_terminate", "instance_install",
              "instance_activate", "instance_uninstall", "instance_clear_data", "instance_url",

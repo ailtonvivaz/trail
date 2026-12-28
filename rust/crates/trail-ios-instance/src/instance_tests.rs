@@ -88,7 +88,7 @@ async fn a_still_screen_can_wait_but_the_first_byte_starts_a_deadline() {
 #[test]
 fn opening_a_fresh_channel_never_repeats_an_action_or_a_rejected_grant() {
     let lost = disconnected();
-    for cmd in ["tree", "hit_test", "geometry", "regional_clock", "shot"] {
+    for cmd in ["tree", "hit_test", "geometry", "regional_clock", "shot", "announcements"] {
         assert!(can_repeat_read(cmd, "", &lost));
         assert!(!can_repeat_read(cmd, "ticket", &lost));
         assert!(!can_repeat_read(cmd, "", &invalid_reply("control_handshake")));
@@ -103,4 +103,25 @@ fn opening_a_fresh_channel_never_repeats_an_action_or_a_rejected_grant() {
         assert!(!can_repeat_read(cmd, "", &lost));
         assert!(!can_repeat_read(cmd, "ticket", &lost));
     }
+}
+
+#[test]
+fn a_read_only_tree_does_not_offer_activation_or_posts() {
+    use trail_instance::Feature;
+    let mut hello = json!({"commands":["tree","touch","announcements"]});
+    let reading = gestures::features(&hello);
+    assert!(reading.contains(&Feature::Reader));
+    assert!(!reading.contains(&Feature::ReaderMove));
+    assert!(!reading.contains(&Feature::ReaderActivation));
+    hello["commands"] = json!(["tree", "hit_test"]);
+    let focus = gestures::features(&hello);
+    assert!(focus.contains(&Feature::ReaderMove));
+    assert!(!focus.contains(&Feature::ReaderActivation));
+    assert!(!reading.contains(&Feature::Announcements));
+    hello["commands"] = json!(["tree", "touch", "hit_test", "announcements"]);
+    hello["capture_announcements"] = true.into();
+    hello["fidelity"] = json!({"announcements":"partial"});
+    let all = gestures::features(&hello);
+    assert!(all.contains(&Feature::ReaderActivation));
+    assert!(all.contains(&Feature::Announcements));
 }

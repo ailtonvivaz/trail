@@ -11665,7 +11665,8 @@ components:
         metadata: { $ref: "#/components/schemas/ResponseMetadata" }
     ScreenReaderKind:
       type: string
-      enum: [voiceOver, talkBack]
+      description: The simulated reader navigates an app instance and produces text without system speech.
+      enum: [voiceOver, talkBack, simulated]
     ScreenReaderVariant:
       type: string
       description: Google's TalkBack or Samsung's own TalkBack (One UI).
@@ -11695,7 +11696,7 @@ components:
         touchReachesReader:
           description: >-
             Present and false only where the reader is on but the host's touches reach the app,
-            not the reader (a physical iPhone on iOS 26): input acts on the app directly, and
+            not the reader (an app instance or a physical iPhone on iOS 26). Input acts on the app directly and
             the reader is driven with its own commands. Absent everywhere else.
           type: boolean
     ScrollOutcome:

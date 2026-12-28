@@ -72,30 +72,34 @@ struct ScreenReaderMenu: View {
             Divider()
             items(.activate, .longPress, .magicTap, .escape, .speakItem)
             Divider()
-            items(.rotorPrevious, .rotorNext, .rotorUp, .rotorDown)
-            Divider()
+            if reader?.supports(.rotorNext) != false {
+                items(.rotorPrevious, .rotorNext, .rotorUp, .rotorDown)
+                Divider()
+            }
             Toggle("screen_reader.quick_nav", isOn: Binding(
                 get: { reader?.isQuickNavOn == true },
                 set: { reader?.setQuickNav($0) }
             ))
             .disabled(!isOn)
-            Menu("screen_reader.scroll") {
-                ForEach([ScreenReaderCommand.scrollUp, .scrollDown, .scrollLeft, .scrollRight], id: \.self) { command in
-                    Button { workspace?.performScreenReader(command) } label: { Text(ScreenReaderCommandRows.title(command)) }
+            if reader?.isInstance != true {
+                Menu("screen_reader.scroll") {
+                    ForEach([ScreenReaderCommand.scrollUp, .scrollDown, .scrollLeft, .scrollRight], id: \.self) { command in
+                        Button { workspace?.performScreenReader(command) } label: { Text(ScreenReaderCommandRows.title(command)) }
+                    }
                 }
+                .disabled(!isOn)
+                Divider()
+                Toggle(isOn: Binding(
+                    get: { reader?.captionPanel == true },
+                    set: { _ in run(.captionPanel) }
+                )) {
+                    Text(ScreenReaderShortcut.captionPanel.title)
+                }
+                .keyboardShortcut(ScreenReaderShortcut.captionPanel.keys)
+                .disabled(!isOn || reader?.captionPanel == nil)
+                Group { items(.increaseSpeechRate, .decreaseSpeechRate) }
+                    .disabled(reader?.speechRate == nil)
             }
-            .disabled(!isOn)
-            Divider()
-            Toggle(isOn: Binding(
-                get: { reader?.captionPanel == true },
-                set: { _ in run(.captionPanel) }
-            )) {
-                Text(ScreenReaderShortcut.captionPanel.title)
-            }
-            .keyboardShortcut(ScreenReaderShortcut.captionPanel.keys)
-            .disabled(!isOn || reader?.captionPanel == nil)
-            Group { items(.increaseSpeechRate, .decreaseSpeechRate) }
-                .disabled(reader?.speechRate == nil)
             Divider()
             items(.home)
             Divider()
@@ -106,7 +110,7 @@ struct ScreenReaderMenu: View {
     }
 
     private func items(_ shortcuts: ScreenReaderShortcut...) -> some View {
-        ForEach(shortcuts, id: \.self) { shortcut in
+        ForEach(shortcuts.filter { workspace?.supportsReaderShortcut($0) != false }, id: \.self) { shortcut in
             Button { run(shortcut) } label: { Text(shortcut.title) }
                 .keyboardShortcut(shortcut.keys)
                 .disabled(!isOn)
@@ -159,7 +163,7 @@ struct ScreenReaderShortcutsSheet: View {
     /// TalkBack has no caption panel.
     private var shortcuts: [ScreenReaderShortcut] {
         ScreenReaderShortcut.allCases.filter {
-            $0 != .toggle && ($0 != .captionPanel || workspace.device.platform != .android)
+            $0 != .toggle && workspace.supportsReaderShortcut($0) && ($0 != .captionPanel || workspace.device.platform != .android)
         }
     }
 
@@ -179,7 +183,7 @@ struct ScreenReaderShortcutsSheet: View {
                 }
                 Section {
                     row("screen_reader.shortcuts.quick_nav_toggle", "← →")
-                    ForEach(Self.quickNav, id: \.0) { command, keys in
+                    ForEach(Self.quickNav.filter { workspace.screenReader.supports($0.0) }, id: \.0) { command, keys in
                         row(ScreenReaderCommandRows.title(command), keys)
                     }
                 } header: {
@@ -209,8 +213,24 @@ struct ScreenReaderShortcutsSheet: View {
 }
 
 extension DeviceWorkspaceController {
+    func supportsReaderShortcut(_ shortcut: ScreenReaderShortcut) -> Bool {
+        guard let app = device.appInstance else { return true }
+        guard app.operations.contains("get_screen_reader") else { return false }
+        if let command = shortcut.command { return screenReader.supports(command) }
+        switch shortcut {
+        case .toggle: return app.operations.contains("set_screen_reader")
+        case .home: return app.operations.contains("go_home")
+        case .speakItem: return screenReader.supportsCursorMove
+        case .captionPanel: return screenReader.captionPanel != nil
+        case .increaseSpeechRate, .decreaseSpeechRate: return screenReader.speechRate != nil
+        case .shortcutList: return true
+        default: return false
+        }
+    }
+
     /// The platform's reader, or Samsung's own TalkBack when that is the one on this device.
     var screenReaderName: LocalizedStringResource {
-        screenReader.state?.variant == .samsung ? "screen_reader.name.talkback_samsung" : device.platform.screenReaderName
+        if device.isInstance { return "instance.reader.title" }
+        return screenReader.state?.variant == .samsung ? "screen_reader.name.talkback_samsung" : device.platform.screenReaderName
     }
 }

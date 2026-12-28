@@ -3,10 +3,7 @@ import SwiftUI
 import TrailClient
 import TrailMirror
 
-/// The device's real screen reader:
-/// turn it on, see the element under its cursor, send the commands and read what it says.
-/// Touches on the mirror reach the reader as a finger; these buttons are the direct path to what
-/// on the device is a multi-finger gesture or a shortcut.
+/// One inspector for the target's reader, limited to commands that it can run.
 struct ScreenReaderInspectorView: View {
     let controller: ScreenReaderController
     let platform: DesktopDevicePlatform
@@ -15,7 +12,8 @@ struct ScreenReaderInspectorView: View {
 
     /// The platform's reader, or Samsung's own TalkBack when that is the one on this device.
     private var name: LocalizedStringResource {
-        controller.state?.variant == .samsung ? "screen_reader.name.talkback_samsung" : platform.screenReaderName
+        if controller.isInstance { return "instance.reader.title" }
+        return controller.state?.variant == .samsung ? "screen_reader.name.talkback_samsung" : platform.screenReaderName
     }
 
     var body: some View {
@@ -51,7 +49,7 @@ struct ScreenReaderInspectorView: View {
                 }
                 .disabled(controller.availability != .ready)
                 // The restore note lives in the tooltip: it happens later, off this screen.
-                .help(Text("screen_reader.toggle_help \(Text(name))"))
+                .help(controller.isInstance ? Text("instance.reader.help") : Text("screen_reader.toggle_help \(Text(name))"))
             } footer: {
                 if controller.availability == .noReader {
                     Text("screen_reader.unavailable \(Text(name))")
@@ -66,6 +64,8 @@ struct ScreenReaderInspectorView: View {
                 } else if let error = controller.followError {
                     Text(error.localizationKey)
                         .foregroundStyle(.secondary)
+                } else if controller.isInstance {
+                    Text("instance.reader.help")
                 }
             }
 
@@ -115,7 +115,19 @@ struct ScreenReaderInspectorView: View {
                     Text(verbatim: title)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    activationMenu
+                    if controller.supports(.activate) {
+                        if controller.supports(.longPress) {
+                            activationMenu
+                        } else {
+                            Button {
+                                controller.perform(.activate)
+                            } label: {
+                                Text(ScreenReaderCommandRows.title(.activate))
+                            }
+                            .fixedSize()
+                            .help(ScreenReaderShortcut.activate.help(Text(ScreenReaderCommandRows.title(.activate))))
+                        }
+                    }
                 }
             } icon: {
                 Image(symbol: node.map { AccessibilityElementTree(node: $0, children: []).systemImage } ?? "trail.reader-cursor")
@@ -211,26 +223,28 @@ struct ScreenReaderCommandRows: View {
         LabeledContent {
             HStack {
                 group(.first, .previous, .next, .last)
-                navigationMenu
+                if controller.supports(.escape) { navigationMenu }
             }
         } label: {
             Text("screen_reader.navigation")
         }
-        // The option it is on goes under the title (beside the buttons it pushed the title onto its
-        // own line); the buttons sit at the middle of the two lines.
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(platform == .android ? LocalizedStringResource("screen_reader.reading_control") : "screen_reader.rotor")
-                if let option = controller.rotorOption {
-                    Text(verbatim: option)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        if controller.supports(.rotorNext) {
+            // The option it is on goes under the title (beside the buttons it pushed the title onto its
+            // own line); the buttons sit at the middle of the two lines.
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(platform == .android ? LocalizedStringResource("screen_reader.reading_control") : "screen_reader.rotor")
+                    if let option = controller.rotorOption {
+                        Text(verbatim: option)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
+                Spacer(minLength: 8)
+                group(.rotorPrevious, .rotorNext)
+                group(.rotorUp, .rotorDown)
             }
-            Spacer(minLength: 8)
-            group(.rotorPrevious, .rotorNext)
-            group(.rotorUp, .rotorDown)
         }
     }
 
@@ -257,7 +271,7 @@ struct ScreenReaderCommandRows: View {
 
     private func group(_ commands: ScreenReaderCommand...) -> some View {
         ControlGroup {
-            ForEach(commands, id: \.self) { command in
+            ForEach(commands.filter { controller.supports($0) }, id: \.self) { command in
                 button(command)
                     .help(help(command))
             }

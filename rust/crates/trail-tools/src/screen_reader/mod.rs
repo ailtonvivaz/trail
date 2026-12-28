@@ -1,4 +1,4 @@
-//! The device's real screen reader.
+//! The target's screen reader, including app-scoped simulated readers.
 
 mod screen_reader_cursor_match;
 mod screen_reader_models;

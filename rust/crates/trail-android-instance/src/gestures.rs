@@ -17,7 +17,10 @@ use crate::{
 
 pub(super) fn features() -> Vec<Feature> {
     use Feature::*;
-    vec![DoubleTap, Hold, Swipe, Drag, MultiTouch, Key, Edit, Replace, Back, Home, Activate, Relaunch, Link, Rotate]
+    vec![
+        DoubleTap, Hold, Swipe, Drag, MultiTouch, Key, Edit, Replace, Back, Home, Activate, Relaunch, Link, Rotate,
+        Shake,
+    ]
 }
 
 fn key_command(key: InputKey, modifiers: &HashSet<InputKeyModifier>) -> String {
@@ -91,7 +94,10 @@ impl Control {
                         "ok" | "already home" => Ok(()),
                         _ => Err(uncertain()),
                     },
-                    Gesture::Shake => Err(unavailable("instance_shake")),
+                    Gesture::Shake => match channel.command("sensor shake 700").await?.as_str() {
+                        "shake 700 ms" => Ok(()),
+                        _ => Err(uncertain()),
+                    },
                 }
             })
             .await
@@ -196,7 +202,7 @@ async fn play(
 }
 
 fn needs_surface(action: &Gesture) -> bool {
-    !matches!(action, Gesture::Back | Gesture::Home)
+    !matches!(action, Gesture::Back | Gesture::Home | Gesture::Shake)
 }
 
 #[cfg(test)]
@@ -216,6 +222,8 @@ mod instance_tests {
     fn system_buttons_have_no_screen_target_but_touches_still_require_the_snapshot() {
         assert!(!needs_surface(&Gesture::Home));
         assert!(!needs_surface(&Gesture::Back));
+        assert!(features().contains(&Feature::Shake));
+        assert!(!needs_surface(&Gesture::Shake));
         assert!(needs_surface(&Gesture::DoubleTap(trail_runtime::NormalizedPoint::new(0.5, 0.5).unwrap())));
     }
 }

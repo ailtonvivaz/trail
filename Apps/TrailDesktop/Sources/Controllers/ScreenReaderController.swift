@@ -30,7 +30,7 @@ struct ScreenReaderSpeechEntry: Identifiable, Hashable, Sendable {
     var interrupted: Bool
 }
 
-/// The device's real screen reader: its state, the element under its cursor, the commands and what it
+/// The target's reader, its state, the element under its cursor, the commands and what it
 /// says. Everything comes by observation topic, so a switch, a command or a touch made anywhere (CLI,
 /// MCP, another Desktop, the device) shows here. The state is followed while the device is in use, so
 /// the shortcuts work with the tool closed; the cursor and the speech, while the tool is open. Command
@@ -101,6 +101,21 @@ final class ScreenReaderController {
     static let cursorReadOperation = "cursor.read"
 
     private let deviceID: String
+    let isInstance: Bool
+    private(set) var instanceOperations: Set<String> = []
+
+    func setOperations(_ operations: Set<String>?) {
+        if isInstance { instanceOperations = operations ?? [] }
+    }
+
+    func supports(_ command: ScreenReaderCommand) -> Bool {
+        !isInstance || instanceOperations.contains("command." + command.rawValue)
+    }
+
+    var supportsCursorMove: Bool {
+        !isInstance || instanceOperations.contains("cursor.move")
+    }
+
     private let service: any DesktopScreenReaderServicing & DesktopAccessibilityServicing
     /// Whether the daemon reports the speech and cursor reads ready on this device. Both start true:
     /// until the capability report arrives the topics are followed and a failure shows as the error.
@@ -135,9 +150,11 @@ final class ScreenReaderController {
 
     init(
         deviceID: String,
+        isInstance: Bool = false,
         service: any DesktopScreenReaderServicing & DesktopAccessibilityServicing
     ) {
         self.deviceID = deviceID
+        self.isInstance = isInstance
         self.service = service
     }
 
@@ -294,7 +311,7 @@ final class ScreenReaderController {
     /// Every click reaches the reader at once, in order, even while it still speaks: a person swipes again
     /// without waiting, and the reader stops for it. The newest command's receipt is the one shown.
     func perform(_ command: ScreenReaderCommand) {
-        guard isEnabled, pendingEnabled == nil else { return }
+        guard isEnabled, pendingEnabled == nil, supports(command) else { return }
         commandSequence &+= 1
         let sequence = commandSequence
         runningCommand = command
@@ -338,6 +355,7 @@ final class ScreenReaderController {
 
     /// The reader speaks an item when its cursor lands on it: move the cursor to where it already is.
     func speakItem() {
+        guard supportsCursorMove else { return }
         guard isEnabled, pendingEnabled == nil else { return }
         lastError = nil
         let revision = lifecycleRevision

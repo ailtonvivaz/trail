@@ -1,4 +1,4 @@
-//! The screen reader a device ships: VoiceOver on iOS, TalkBack on Android.
+//! The reader active on a target, including silent simulation in an app instance.
 //!
 //! Product surfaces that face a person name the reader itself; the contract stays generic
 //! (`screenReader`) and carries the reader here.
@@ -26,7 +26,7 @@ pub struct ScreenReaderState {
     /// platform has only one.
     pub installed_variants: Option<Vec<ScreenReaderVariant>>,
     /// `false` only where the reader is on but the host's touches reach the app, not the reader (a
-    /// physical iPhone on iOS 26). `None` everywhere else: there a touch goes through the reader.
+    /// physical iPhone on iOS 26 or an app instance). `None` everywhere else: there a touch goes through the reader.
     pub touch_reaches_reader: Option<bool>,
 }
 

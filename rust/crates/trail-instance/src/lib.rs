@@ -9,7 +9,7 @@ mod owners;
 mod registry;
 mod tools;
 pub use tools::{
-    CpuTime, Inspection, PermissionChange, ProcessSample, Simulation, SimulationEvents, app_logs, traffic,
+    CpuTime, Inspection, PermissionChange, ProcessSample, Simulation, SimulationEvents, app_logs, reader, traffic,
 };
 mod video;
 
@@ -145,6 +145,9 @@ pub trait InstanceControl: Send + Sync {
             }
         }
         names.into_iter().map(String::from).collect()
+    }
+    fn reader(&self) -> Option<&dyn reader::Reader> {
+        None
     }
     fn inspection(&self) -> Option<&dyn Inspection> {
         None

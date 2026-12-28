@@ -5,6 +5,7 @@ mod gestures;
 mod input;
 mod inspection;
 mod lifecycle;
+mod reader;
 mod simulation;
 mod status;
 mod surface;
@@ -182,6 +183,7 @@ fn can_repeat_read(cmd: &str, ticket: &str, error: &trail_base::TrailError) -> b
                 | "geometry"
                 | "regional_clock"
                 | "shot"
+                | "announcements"
                 | "diagnostics"
                 | "diagnostic_logs"
                 | "network_flows"
@@ -190,6 +192,27 @@ fn can_repeat_read(cmd: &str, ticket: &str, error: &trail_base::TrailError) -> b
 }
 
 impl Inner {
+    async fn inspection(&self, point: Option<NormalizedPoint>) -> TrailResult<(surface::Tree, Option<usize>)> {
+        let mut args = json!({});
+        if self.hello["supports_tree_containers"] == true {
+            args["containers"] = true.into();
+        }
+        let command = if let Some(point) = point {
+            let reply = self.exchange("geometry", "", json!({})).await?;
+            let (geometry, revision) = surface::geometry(&reply.value, None)?;
+            let bounds = geometry.viewport_in_screen_points;
+            args["x"] = (point.x * bounds.width).min(bounds.width.next_down()).into();
+            args["y"] = (point.y * bounds.height).min(bounds.height.next_down()).into();
+            args["revision"] = revision.into();
+            "hit_test"
+        } else {
+            "tree"
+        };
+        let reply = self.exchange(command, "", args).await?;
+        let hit = if point.is_some() { surface::hit(&reply.value)? } else { None };
+        Ok((surface::observation(reply.value)?, hit))
+    }
+
     async fn exchange(&self, cmd: &str, ticket: &str, args: Value) -> TrailResult<Reply> {
         let mut slot = self.bridge.lock().await;
         if self.ended.is_cancelled() {
@@ -293,6 +316,10 @@ impl InstanceControl for Control {
         self.run.display.subscribe()
     }
 
+    fn reader(&self) -> Option<&dyn trail_instance::reader::Reader> {
+        Some(self)
+    }
+
     fn inspection(&self) -> Option<&dyn trail_instance::Inspection> {
         Some(self)
     }
@@ -388,25 +415,9 @@ impl InstanceControl for Control {
 
     async fn inspect(&self, point: Option<NormalizedPoint>) -> TrailResult<(Surface, Option<usize>)> {
         let inner = self.run.current.read().await;
-        let mut args = json!({});
-        if inner.hello["supports_tree_containers"] == true {
-            args["containers"] = true.into();
-        }
-        let command = if let Some(point) = point {
-            let reply = inner.exchange("geometry", "", json!({})).await?;
-            let (geometry, revision) = surface::geometry(&reply.value, None)?;
-            let bounds = geometry.viewport_in_screen_points;
-            args["x"] = (point.x * bounds.width).min(bounds.width.next_down()).into();
-            args["y"] = (point.y * bounds.height).min(bounds.height.next_down()).into();
-            args["revision"] = revision.into();
-            "hit_test"
-        } else {
-            "tree"
-        };
-        let reply = inner.exchange(command, "", args).await?;
-        let hit = if point.is_some() { surface::hit(&reply.value)? } else { None };
-        let tree = surface::tree(&inner.app, reply.value)?;
-        Ok((tree, hit))
+        let (tree, hit) = inner.inspection(point).await?;
+        // The public tree inserts an application root before the first engine node.
+        Ok((surface::project(&inner.app, tree)?, hit.map(|index| index + 1)))
     }
 
     async fn screenshot(&self) -> TrailResult<trail_instance::VerifiedCapture> {

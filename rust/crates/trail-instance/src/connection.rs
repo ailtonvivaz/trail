@@ -149,6 +149,9 @@ impl Connection {
 impl Capabilities for Connection {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
         request.offer::<Self>(|| self.clone());
+        if self.control.supports(super::Feature::Reader) {
+            request.offer::<dyn trail_runtime::ScreenReaderStateConnection>(|| self.clone());
+        }
         if self.control.supports(super::Feature::Rotate) {
             request.offer::<dyn trail_device::DeviceOrientationConnection>(|| self.clone());
         }

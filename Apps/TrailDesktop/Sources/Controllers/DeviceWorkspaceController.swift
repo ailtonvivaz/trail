@@ -318,6 +318,7 @@ final class DeviceWorkspaceController {
         self.deepLinks = DeepLinksController(service: service)
         self.screenReader = ScreenReaderController(
             deviceID: device.id,
+            isInstance: device.isInstance,
             service: service
         )
         self.performance = PerformanceController(deviceID: device.id, service: service)
@@ -372,6 +373,7 @@ final class DeviceWorkspaceController {
         // The reader's speech and cursor are followed where the daemon reports their reads ready.
         toolAvailability.observeReports { [screenReader] availability in
             let capability = ToolCapabilityID.screenReader.rawValue
+            screenReader.setOperations(availability.readyOperations?[capability])
             Task {
                 await screenReader.setReadable(
                     speech: availability.isReady(capability, operation: ScreenReaderController.speechReadOperation) ?? true,
@@ -1348,12 +1350,13 @@ final class DeviceWorkspaceController {
 
     /// A reader command from the menu or the keyboard, refused like any key while someone else holds the device.
     func performScreenReader(_ command: ScreenReaderCommand) {
-        guard isReady, screenReader.isEnabled, !refusesKeyInput() else { return }
+        guard isReady, screenReader.isEnabled, screenReader.supports(command), !refusesKeyInput() else { return }
         screenReader.perform(command)
     }
 
     /// The Screen Reader menu and its keys.
     func run(_ shortcut: ScreenReaderShortcut) {
+        guard supportsReaderShortcut(shortcut) else { return }
         if shortcut == .shortcutList {
             showsScreenReaderShortcuts = true
             return
@@ -1492,6 +1495,7 @@ final class DeviceWorkspaceController {
     private(set) var shakeCount = 0
 
     func shake() {
+        guard device.appInstance?.operations.contains("shake") != false else { return }
         shakeCount &+= 1
         foldMirror.shake()
         runInputOperation { [screenCommandSender] in
@@ -1789,7 +1793,12 @@ final class DeviceWorkspaceController {
                 )
                 applications.start()
                 toolAvailability.refresh()
-                if device.isInstance { return }
+                if device.isInstance {
+                    if device.appInstance?.operations.contains("get_screen_reader") == true {
+                        await screenReader.followState()
+                    }
+                    return
+                }
                 deviceFrame.refresh()
                 foldDriver.start()
                 await screenReader.followState()

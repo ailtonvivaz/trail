@@ -61,23 +61,35 @@ impl ScreenReaderCursorMatch {
         .map(Some)
     }
 
+    /// Match in projection order. Tree IDs take precedence over app identifiers,
+    /// including when an app uses an identifier that looks like a tree ID.
+    pub fn element_position<'a>(
+        id: &str,
+        nodes: impl IntoIterator<Item = (usize, Option<&'a str>)>,
+    ) -> TrailResult<usize> {
+        let mut by_identifier = None;
+        for (position, (index, identifier)) in nodes.into_iter().enumerate() {
+            if format!("e{index}") == id {
+                return Ok(position);
+            }
+            if by_identifier.is_none() && identifier == Some(id) {
+                by_identifier = Some(position);
+            }
+        }
+        by_identifier.ok_or_else(|| {
+            TrailError::new(TrailErrorCode::TargetNotFound, "No accessibility element has that id on the screen now.")
+                .detail("elementId", id)
+        })
+    }
+
     /// The point a cursor move to an element aims at: its activation point, else its frame's
     /// centre, normalized by the tree's own viewport. The element is found by the tree's id
     /// (`e<index>`) or its accessibility identifier. One rule for every provider, so the CLI, the
     /// MCP and the Desktop move the cursor to the same place.
     pub fn activation_point(id: &str, tree: &AccessibilityTreePayload) -> TrailResult<NormalizedPoint> {
-        let node = tree
-            .nodes
-            .iter()
-            .find(|node| format!("e{}", node.index) == id)
-            .or_else(|| tree.nodes.iter().find(|node| node.identifier.as_deref() == Some(id)));
-        let Some(node) = node else {
-            return Err(TrailError::new(
-                TrailErrorCode::TargetNotFound,
-                "No accessibility element has that id on the screen now.",
-            )
-            .detail("elementId", id));
-        };
+        let position =
+            Self::element_position(id, tree.nodes.iter().map(|node| (node.index, node.identifier.as_deref())))?;
+        let node = &tree.nodes[position];
         let viewport = tree.geometry.viewport_in_screen_points;
         let point = node.activation_point_in_screen_points.map(|point| (point.x, point.y)).or_else(|| {
             node.frame_in_screen_points.map(|frame| (frame.x + frame.width / 2.0, frame.y + frame.height / 2.0))

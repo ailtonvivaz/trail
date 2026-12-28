@@ -85,6 +85,7 @@ struct ScreenReaderWindowKeys: NSViewRepresentable {
             case .taken: break
             case .toggle: reader.setQuickNav(!reader.isQuickNavOn)
             case let .run(command):
+                guard reader.supports(command) else { return false }
                 workspace.performScreenReader(command)
                 workspace.giveMirrorKeyboard()
             }
@@ -95,6 +96,7 @@ struct ScreenReaderWindowKeys: NSViewRepresentable {
             guard event.type == .keyDown, workspace.isReady,
                   let character = event.charactersIgnoringModifiers?.lowercased().first,
                   let shortcut = ScreenReaderShortcut(character: character, modifiers: Self.modifiers(event)),
+                  workspace.supportsReaderShortcut(shortcut),
                   shortcut == .toggle || reader.isEnabled || reader.pendingEnabled == true
             else { return false }
             // Keys held down repeat; one press is one command.
