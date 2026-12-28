@@ -257,6 +257,11 @@ impl SynchronizationResult {
     pub fn snapshot_after_settling(&self) -> Option<&PerceptionSnapshot> {
         self.terminal_snapshot.as_deref().filter(|_| self.observation_count > 0)
     }
+
+    /// The same screen as `snapshot_after_settling`, shared instead of borrowed.
+    pub fn shared_snapshot_after_settling(&self) -> Option<Arc<PerceptionSnapshot>> {
+        self.terminal_snapshot.clone().filter(|_| self.observation_count > 0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

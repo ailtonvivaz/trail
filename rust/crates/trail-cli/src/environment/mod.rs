@@ -48,10 +48,10 @@ use trail_client_models::{
     SoundOutputChange, SoundOutputState, SynchronizationWaitResult, ToolCapabilityReport, TrailActionBatchDetail,
     TrailActionBatchResult, TrailCaptureSettings, TrailElementAssertion, TrailNetworkSharingChange,
     TrailNetworkSharingInvitation, TrailNetworkSharingStatus, TrailPlatformSetupJob, TrailPlatformSetupLicenseText,
-    TrailPlatformSetupSnapshot, TrailQuitSettings, TrailRemoteAccessStatus, TrailScenarioRunResult,
-    TrailScenarioRunSelector, TrailScenarioRunStart, TrailScenarioValidation, TrailSimulatorMeasurement,
-    TrailSimulatorProfile, TrailSimulatorProfileCatalog, TrailSimulatorProfileChange, TrailToolset,
-    TrailToolsetSettings,
+    TrailPlatformSetupSnapshot, TrailQuitSettings, TrailRemoteAccessStatus, TrailScenarioEvidence,
+    TrailScenarioRunResult, TrailScenarioRunSelector, TrailScenarioRunStart, TrailScenarioValidation,
+    TrailSimulatorMeasurement, TrailSimulatorProfile, TrailSimulatorProfileCatalog, TrailSimulatorProfileChange,
+    TrailToolset, TrailToolsetSettings,
 };
 use uuid::Uuid;
 
@@ -1178,6 +1178,7 @@ pub trait ScenarioEnvironment: Send + Sync {
         _source: &str,
         _file_name: &str,
         _variables: &BTreeMap<String, String>,
+        _evidence: TrailScenarioEvidence,
     ) -> TrailClientResult<TrailScenarioRunStart> {
         Err(unconfigured("No scenario operation was configured."))
     }

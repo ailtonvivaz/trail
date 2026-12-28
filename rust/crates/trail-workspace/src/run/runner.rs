@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 use trail_base::{SharedClock, TrailError, TrailErrorCode};
 use trail_logging::{Area, LogValue, Logger};
-use trail_runtime::PerceptionRequest;
+use trail_runtime::{PerceptionRequest, PerceptionSnapshot};
 use trail_session::{
     ActionPlan, ActionPlanExecutor, ActionPlanResultVerdict, ActionPlanStepDetail, ActionPlanStepResult,
     ActionPlanStepResultVerdict, DeviceSessionAccess, SecretMask,
@@ -16,9 +16,9 @@ use trail_session::{
 use trail_tool_calls::{ToolCallObject, ToolCallValue};
 
 use super::{
-    ScenarioRun, ScenarioRunDevice, ScenarioRunEvidence, ScenarioRunFailure, ScenarioRunPoint, ScenarioRunRect,
-    ScenarioRunResolved, ScenarioRunSource, ScenarioRunStarter, ScenarioRunStep, ScenarioRunStepVerdict,
-    ScenarioRunStore, ScenarioRunVerdict,
+    ScenarioEvidenceMode, ScenarioRun, ScenarioRunDevice, ScenarioRunEvidence, ScenarioRunFailure, ScenarioRunPoint,
+    ScenarioRunRect, ScenarioRunResolved, ScenarioRunSource, ScenarioRunStarter, ScenarioRunStep,
+    ScenarioRunStepVerdict, ScenarioRunStore, ScenarioRunVerdict,
 };
 use crate::{Scenario, ScenarioEnvironment};
 
@@ -35,14 +35,19 @@ pub struct ScenarioRunRequest {
     pub started_by: Option<ScenarioRunStarter>,
     /// The Scenario's steps as the runtime runs them, with the Run's values in place.
     pub plan: ActionPlan,
+    /// Whether every step records a fresh screenshot and snapshot, or only the one that failed.
+    pub evidence: ScenarioEvidenceMode,
 }
 
 /// Runs a Scenario on one Session (the caller holds one owner from the first step to the last).
 /// The steps run through `ActionPlanExecutor`, the same executor as an agent's batch: each step
 /// waits for its target, acts like its own call, settles, and the first failure stops the Run.
-/// What the Scenario adds is evidence (a screenshot and a snapshot after every step that ran) and
-/// the Run written to the store and handed to `observe` after every change, so `run.json` and the
+/// What the Scenario adds is evidence and the Run written to the store and handed to `observe` after every change, so `run.json` and the
 /// `scenarioRun` topic always say the same.
+///
+/// Evidence costs no extra reads by default: a step that passed keeps the snapshot of the screen it
+/// already read (none when it read none), and only a step that failed gets a fresh screenshot and
+/// snapshot. `ScenarioEvidenceMode::All` captures both fresh after every step.
 #[derive(Clone)]
 pub struct ScenarioRunner {
     pub store: ScenarioRunStore,
@@ -84,6 +89,7 @@ impl ScenarioRunner {
             finished_at: None,
             verdict: ScenarioRunVerdict::Running,
             error: None,
+            evidence_mode: Some(request.evidence),
             steps: request
                 .scenario
                 .steps
@@ -155,9 +161,19 @@ impl ScenarioRunner {
                         step.verdict,
                         ActionPlanStepResultVerdict::Passed | ActionPlanStepResultVerdict::Failed
                     );
-                    if finished && run.steps[position].evidence.is_none() && step.duration_milliseconds.is_some() {
-                        let evidence = self.evidence(&run.id, position, &request.scenario.app, access).await;
-                        run.steps[position].evidence = Some(evidence);
+                    // Evidence is taken once, when the step first has its verdict.
+                    let recorded = matches!(
+                        run.steps[position].verdict,
+                        ScenarioRunStepVerdict::Passed | ScenarioRunStepVerdict::Failed
+                    );
+                    if finished && !recorded && step.duration_milliseconds.is_some() {
+                        let failed = step.verdict == ActionPlanStepResultVerdict::Failed;
+                        let evidence = if failed || request.evidence == ScenarioEvidenceMode::All {
+                            self.evidence(&run.id, position, &request.scenario.app, access, mask).await
+                        } else {
+                            self.reused_evidence(&run.id, position, step.screen.as_deref(), mask)
+                        };
+                        run.steps[position].evidence = evidence;
                     }
                     apply(step, &mut run.steps[position]);
                 }
@@ -202,14 +218,56 @@ impl ScenarioRunner {
         run
     }
 
-    /// The screen after a step, as the device shows it. Missing evidence is noted, never a failure.
+    /// The snapshot of the screen a passed step already read, with no screenshot and no new read.
+    /// A step that read no screen has no evidence, which is not an error.
+    fn reused_evidence(
+        &self,
+        run_id: &str,
+        index: usize,
+        screen: Option<&PerceptionSnapshot>,
+        mask: &SecretMask,
+    ) -> Option<ScenarioRunEvidence> {
+        let snapshot = screen?;
+        let write = || {
+            let data = Self::encode_snapshot(snapshot, mask)?;
+            self.store.write_evidence(&data, run_id, &format!("{index:03}-snapshot.json")).map_err(|e| e.to_string())
+        };
+        Some(match write() {
+            Ok(path) => ScenarioRunEvidence { snapshot: Some(path), ..ScenarioRunEvidence::default() },
+            Err(error) => {
+                LOG.debug(
+                    "Step snapshot not written",
+                    &[
+                        ("run", LogValue::id(run_id)),
+                        ("step", LogValue::public(index)),
+                        ("error", LogValue::private(&error)),
+                    ],
+                );
+                ScenarioRunEvidence { error: Some(format!("snapshot: {error}")), ..ScenarioRunEvidence::default() }
+            }
+        })
+    }
+
+    /// The snapshot as `run.json`'s folder keeps it, with every secret hidden.
+    fn encode_snapshot(snapshot: &PerceptionSnapshot, mask: &SecretMask) -> Result<Vec<u8>, String> {
+        let data = ScenarioRunStore::encode(snapshot).map_err(|error| error.to_string())?;
+        if mask.is_empty() {
+            return Ok(data);
+        }
+        let text = String::from_utf8(data).map_err(|error| error.to_string())?;
+        Ok(mask.apply(&text).into_bytes())
+    }
+
+    /// A fresh screenshot and snapshot of the screen after a step, as the device shows it. Missing
+    /// evidence is noted, never a failure.
     async fn evidence(
         &self,
         run_id: &str,
         index: usize,
         app: &str,
         access: &DeviceSessionAccess,
-    ) -> ScenarioRunEvidence {
+        mask: &SecretMask,
+    ) -> Option<ScenarioRunEvidence> {
         let mut evidence = ScenarioRunEvidence::default();
         let mut problems = Vec::new();
         let prefix = format!("{index:03}");
@@ -238,7 +296,7 @@ impl ScenarioRunner {
         let snapshot = async {
             let requested = PerceptionRequest::new(app).map_err(|error| error.message)?;
             let snapshot = access.capture_perception_snapshot(Some(requested)).await.map_err(|error| error.message)?;
-            let data = ScenarioRunStore::encode(&snapshot).map_err(|error| error.to_string())?;
+            let data = Self::encode_snapshot(&snapshot, mask)?;
             let name = format!("{prefix}-snapshot.json");
             self.store.write_evidence(&data, run_id, &name).map_err(|error| error.to_string())
         };
@@ -250,7 +308,7 @@ impl ScenarioRunner {
             }
         }
         evidence.error = (!problems.is_empty()).then(|| problems.join("; "));
-        evidence
+        Some(evidence)
     }
 
     async fn publish<O, Fut>(&self, run: &ScenarioRun, observe: &O)

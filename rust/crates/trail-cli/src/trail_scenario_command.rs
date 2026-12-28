@@ -8,8 +8,8 @@ use trail_client::{
     TrailCallConfirmation, TrailClientError, TrailClientErrorCode, TrailClientResult, TrailScenarioEnvironment,
 };
 use trail_client_models::{
-    TrailScenarioDiagnostic, TrailScenarioRun, TrailScenarioRunResult, TrailScenarioRunSelector, TrailScenarioRunStep,
-    TrailScenarioValidation,
+    TrailScenarioDiagnostic, TrailScenarioEvidence, TrailScenarioRun, TrailScenarioRunResult, TrailScenarioRunSelector,
+    TrailScenarioRunStep, TrailScenarioValidation,
 };
 
 use crate::environment::CommandEnvironment;
@@ -44,6 +44,22 @@ impl ScenarioCommandValidate {
     }
 }
 
+arg_enum! {
+    pub enum ScenarioEvidenceArgument {
+        Failure = "failure",
+        All = "all",
+    }
+}
+
+impl From<ScenarioEvidenceArgument> for TrailScenarioEvidence {
+    fn from(argument: ScenarioEvidenceArgument) -> Self {
+        match argument {
+            ScenarioEvidenceArgument::Failure => Self::Failure,
+            ScenarioEvidenceArgument::All => Self::All,
+        }
+    }
+}
+
 arguments! {
     pub struct ScenarioCommandRun {
         confirmation: TrailConfirmationOptions,
@@ -51,6 +67,7 @@ arguments! {
         device: Option<String> = Arg::option().help(help::DEVICE),
         env: Vec<String> = Arg::option().help("A variable value, NAME=value. Repeatable; wins over --env-file and the environment."),
         env_file: Option<String> = Arg::option().help("A file of NAME=value lines."),
+        evidence: Option<ScenarioEvidenceArgument> = Arg::option().help("What each step records: failure (default) keeps the screen a passed step already read and a fresh screenshot and snapshot of the failed step; all captures a fresh screenshot and snapshot after every step, slower."),
         json: bool = Arg::flag().help(help::JSON),
     }
 }
@@ -261,7 +278,13 @@ impl TrailRun for ScenarioCommandRun {
             let selected = select_device(self.device.as_deref(), environment)?;
             let started = TrailCallConfirmation::confirmed(
                 self.confirmation.confirm,
-                environment.scenario().start_scenario(&selected, &source, &self.file, &values),
+                environment.scenario().start_scenario(
+                    &selected,
+                    &source,
+                    &self.file,
+                    &values,
+                    self.evidence.map_or_else(TrailScenarioEvidence::default, Into::into),
+                ),
             )
             .await?;
             let Some(run) = &started.run else {

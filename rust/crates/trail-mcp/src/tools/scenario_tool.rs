@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::time::Instant;
 use trail_client::{TrailScenarioEnvironment, TrailTextFile};
-use trail_client_models::{TrailScenarioDiagnostic, TrailScenarioRunResult, TrailScenarioRunSelector};
+use trail_client_models::{
+    TrailScenarioDiagnostic, TrailScenarioEvidence, TrailScenarioRunResult, TrailScenarioRunSelector,
+};
 
 pub(crate) fn get_scenario() -> Tool {
     Tool {
@@ -34,7 +36,7 @@ pub(crate) fn run_scenario() -> Tool {
         name: "run_scenario".into(),
         title: "Run a Scenario".into(),
         description: "Runs a Scenario and returns step verdicts and evidence. erase_app steps erase app data; on a physical device Trail asks the person first, so pass confirm: true only if they already agreed.".into(),
-        input_schema: schema::as_root(json!({"additionalProperties": false,"properties": json!({"deviceId": schema::string(),"env": json!({"description": "Values of the Scenario's declared variables. Only these are sent: the MCP process environment is never read.","items": schema::object(&[("name", schema::string()),("value", schema::string())], &["name","value"]),"type": "array"}),"fileName": schema::described_string("Name shown in diagnostics; defaults to the path's name."),"operation": schema::constant_string("run"),"path": schema::described_string("Path of a .trail file on this machine, at most 1 MiB."),"source": schema::described_string("The Scenario text itself (YAML or JSON), instead of path."),"waitSeconds": schema::integer_range(Some(1), Some(1800))}),"required": [],"type": "object"})),
+        input_schema: schema::as_root(json!({"additionalProperties": false,"properties": json!({"deviceId": schema::string(),"env": json!({"description": "Values of the Scenario's declared variables. Only these are sent: the MCP process environment is never read.","items": schema::object(&[("name", schema::string()),("value", schema::string())], &["name","value"]),"type": "array"}),"evidence": json!({"description": "What each step records. failure (default): the screen a passed step already read, and a fresh screenshot and snapshot of the failed step. all: a fresh screenshot and snapshot after every step, slower.","enum": ["failure","all"],"type": "string"}),"fileName": schema::described_string("Name shown in diagnostics; defaults to the path's name."),"operation": schema::constant_string("run"),"path": schema::described_string("Path of a .trail file on this machine, at most 1 MiB."),"source": schema::described_string("The Scenario text itself (YAML or JSON), instead of path."),"waitSeconds": schema::integer_range(Some(1), Some(1800))}),"required": [],"type": "object"})),
         annotations: support::mutating_annotations("Run a Scenario", true, false),
         output_schema: Some(schema::root_any_of(vec![output_schema_schema(),output_schema_schema_2(),output_schema_schema_3(),schema::object(&[("schemaJSON", schema::string())], &["schemaJSON"])])),
         meta: None,
@@ -246,6 +248,7 @@ struct Arguments {
     env: Option<Vec<EnvironmentEntry>>,
     run_id: Option<String>,
     wait_seconds: Option<i64>,
+    evidence: Option<TrailScenarioEvidence>,
 }
 
 fn decoded(arguments: ToolArguments) -> Result<(Operation, Arguments), ToolFailure> {
@@ -256,7 +259,7 @@ fn decoded(arguments: ToolArguments) -> Result<(Operation, Arguments), ToolFailu
             ("validate", Operation::Validate, &["path", "source", "fileName"]),
             ("read", Operation::Read, &["runId", "deviceId"]),
             ("cancel", Operation::Cancel, &["runId", "deviceId"]),
-            ("run", Operation::Run, &["deviceId", "path", "source", "fileName", "env", "waitSeconds"]),
+            ("run", Operation::Run, &["deviceId", "path", "source", "fileName", "env", "waitSeconds", "evidence"]),
         ],
         "Scenario operation must be validate, schema, read, run or cancel.",
     )?;
@@ -308,7 +311,10 @@ async fn start(context: ToolContext, arguments: Arguments) -> ToolAnswer {
         arguments.env.unwrap_or_default().into_iter().map(|entry| (entry.name, entry.value)).collect();
     // The process's own environment stays out: the agent says every value it means to send.
     let values = TrailScenarioEnvironment::gather(&scenario.variables, &explicit, None, &BTreeMap::new())?;
-    let started = context.client.start_scenario_run(&device, &source, &file, &values).await?;
+    let started = context
+        .client
+        .start_scenario_run(&device, &source, &file, &values, arguments.evidence.unwrap_or_default())
+        .await?;
     let Some(run) = &started.run else {
         return answer(&formatted(&started.diagnostics, &file), &started);
     };

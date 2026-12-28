@@ -17,8 +17,8 @@ use trail_runtime::{SessionCallConfirmation, SessionClaimKind, SessionOwnerReque
 use trail_session::ActionPlan;
 use trail_wire::ActionPlanClient;
 use trail_workspace::{
-    Scenario, ScenarioEnvironment, ScenarioRun, ScenarioRunDevice, ScenarioRunRequest, ScenarioRunStarter,
-    ScenarioRunStore, ScenarioRunner,
+    Scenario, ScenarioEnvironment, ScenarioEvidenceMode, ScenarioRun, ScenarioRunDevice, ScenarioRunRequest,
+    ScenarioRunStarter, ScenarioRunStore, ScenarioRunner,
 };
 
 use crate::DaemonFeature;
@@ -33,6 +33,8 @@ pub struct ScenarioRunStart {
     pub file_name: String,
     /// The values provided for the Scenario's variables.
     pub environment: BTreeMap<String, String>,
+    /// Whether every step records a fresh screenshot and snapshot, or only the one that failed.
+    pub evidence: ScenarioEvidenceMode,
 }
 
 /// Names one Run.
@@ -216,6 +218,7 @@ impl ScenarioRuns {
             },
             started_by: Some(ScenarioRunStarter { client_kind: owner.client_kind, client_name: owner.client_name }),
             plan,
+            evidence: start.evidence,
         };
         let initial = runner.initial_run(&request);
         self.states.publish(initial.clone(), device_id);

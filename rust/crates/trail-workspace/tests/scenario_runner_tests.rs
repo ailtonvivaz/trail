@@ -21,10 +21,11 @@ use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoveryProvid
 use trail_runtime::{
     ApplicationTarget, CleanupFailure, DeviceSessionConnection, ElementInputAction, ElementQuery, ElementQueryFields,
     ElementWaitCondition, ElementWaitUntil, GenerationToken, InputAction, InputCompletionPolicy,
-    InputCompletionPolicyFields, InputResolution, InputResolutionMethod, PerceptionRole, PlatformActionResult,
-    PlatformInputAction, PlatformPerceptionNode, PlatformPerceptionObservation, PlatformScreenshot, ScreenGeometry,
-    ScreenPixelSize, ScreenRect, SessionClientKind, SessionOperationKind, SessionOwnerRequest, SessionSetupFailure,
-    SessionTeardownReport, SynchronizationMode, SynchronizationWaitRequest,
+    InputCompletionPolicyFields, InputResolution, InputResolutionMethod, NormalizedPoint, PerceptionRole,
+    PhysicalInputAction, PlatformActionResult, PlatformInputAction, PlatformPerceptionNode,
+    PlatformPerceptionObservation, PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect, SessionClientKind,
+    SessionOperationKind, SessionOwnerRequest, SessionSetupFailure, SessionTeardownReport, SynchronizationMode,
+    SynchronizationWaitRequest,
 };
 use trail_session::testing::{
     FakeIdGenerator, FakeInputFixture, FakeOutputFixture, FakeRuntimeClock, FakeSessionAdapter, FakeSessionStage,
@@ -35,8 +36,8 @@ use trail_session::{
     RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter,
 };
 use trail_workspace::{
-    Scenario, ScenarioEnvironment, ScenarioParser, ScenarioRun, ScenarioRunDevice, ScenarioRunRequest,
-    ScenarioRunStepVerdict as StepVerdict, ScenarioRunStore, ScenarioRunVerdict, ScenarioRunner,
+    Scenario, ScenarioEnvironment, ScenarioEvidenceMode, ScenarioParser, ScenarioRun, ScenarioRunDevice,
+    ScenarioRunRequest, ScenarioRunStepVerdict as StepVerdict, ScenarioRunStore, ScenarioRunVerdict, ScenarioRunner,
 };
 
 const APPLICATION: &str = "com.example.app";
@@ -124,6 +125,11 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
+    /// How many times the device was asked for `stage`.
+    fn reads(&self, stage: FakeSessionStage) -> usize {
+        self.adapter.recorded_events().into_iter().filter(|event| event.stage == stage).count()
+    }
+
     fn inputs(&self) -> Vec<String> {
         self.adapter
             .recorded_events()
@@ -137,6 +143,17 @@ impl Fixture {
     /// until exactly that instant: the list is the Run's timeline.
     async fn run(
         &self,
+        scenario: &Scenario,
+        plan: ActionPlan,
+        env: &[(&str, &str)],
+        milliseconds: &[u64],
+    ) -> (ScenarioRun, Vec<ScenarioRun>) {
+        self.run_recording(ScenarioEvidenceMode::default(), scenario, plan, env, milliseconds).await
+    }
+
+    async fn run_recording(
+        &self,
+        evidence: ScenarioEvidenceMode,
         scenario: &Scenario,
         plan: ActionPlan,
         env: &[(&str, &str)],
@@ -158,6 +175,7 @@ impl Fixture {
             },
             started_by: None,
             plan,
+            evidence,
         };
         let published = Arc::new(Mutex::new(Vec::new()));
         let clock = self.clock.clone();
@@ -232,6 +250,15 @@ fn assertion(value: &str, index: usize) -> ActionPlanStep {
     ActionPlanStep::new(index, "assert_element", "assert_element", ActionPlanStepCall::AssertElement(request))
 }
 
+/// Like `assertion`, but finds the element by its label.
+fn label_assertion(label: &str, index: usize) -> ActionPlanStep {
+    let mut step = assertion("", index);
+    let ActionPlanStepCall::AssertElement(request) = &mut step.call else { unreachable!() };
+    let query = ElementQuery::new(ElementQueryFields { label: Some(label.to_owned()), ..Default::default() }).unwrap();
+    request.element = Some(ElementWaitCondition::new(query, ElementWaitUntil::Appears, None).unwrap());
+    step
+}
+
 fn verdicts(run: &ScenarioRun) -> Vec<StepVerdict> {
     run.steps.iter().map(|step| step.verdict).collect()
 }
@@ -264,9 +291,14 @@ async fn steps_run_in_order_the_first_failure_skips_the_rest_and_each_step_leave
     assert_eq!(fixture.inputs(), ["element:tap"]);
     assert_eq!(run.steps[2].code.as_deref(), Some(ActionPlanStepResultCode::ASSERTION_FAILED));
     let evidence = |index: usize| run.steps[index].evidence.clone().unwrap_or_default();
-    assert_eq!(evidence(0).screenshot.as_deref(), Some("steps/000-screenshot.png"));
+    // A step that passed keeps the screen it read and takes no picture; the one that failed gets
+    // a fresh screenshot and snapshot.
+    assert_eq!(evidence(0).screenshot, None);
     assert_eq!(evidence(0).snapshot.as_deref(), Some("steps/000-snapshot.json"));
+    assert_eq!(evidence(1).screenshot, None);
+    assert_eq!(evidence(1).snapshot.as_deref(), Some("steps/001-snapshot.json"));
     assert_eq!(evidence(2).screenshot.as_deref(), Some("steps/002-screenshot.png"));
+    assert_eq!(evidence(2).snapshot.as_deref(), Some("steps/002-snapshot.json"));
     assert_eq!(run.steps[3].evidence, None);
     assert_eq!(run.steps[0].line, Some(4));
     assert!(run.steps[0].duration_milliseconds.is_some());
@@ -487,4 +519,117 @@ impl SessionAdapter for ApplicationAdapter {
     async fn shutdown_adapter(&self) -> Vec<CleanupFailure> {
         Vec::new()
     }
+}
+
+#[tokio::test]
+async fn a_run_that_passes_takes_no_screenshot_and_reads_the_screen_no_more_than_its_steps_do() {
+    let plan = || ActionPlan::new(vec![assertion("Continue", 0), assertion("Continue", 1)]);
+    let scenario = parse("steps:\n  - assert_element: { query: Continue }\n  - assert_element: { query: Continue }\n");
+
+    let fixture = fixture();
+    let (run, _) = fixture.run(&scenario, plan(), &[], &[]).await;
+    assert_eq!(run.verdict, ScenarioRunVerdict::Passed);
+    assert_eq!(run.evidence_mode, Some(ScenarioEvidenceMode::Failure));
+    let (screenshots, readings) =
+        (fixture.reads(FakeSessionStage::Screenshot), fixture.reads(FakeSessionStage::Perception));
+    assert_eq!(screenshots, 0);
+    for (index, step) in run.steps.iter().enumerate() {
+        let evidence = step.evidence.clone().unwrap();
+        assert_eq!(evidence.screenshot, None);
+        assert_eq!(evidence.snapshot, Some(format!("steps/{index:03}-snapshot.json")));
+        let file = fixture.store.directory(&run.id).join(evidence.snapshot.unwrap());
+        assert!(fs::read_to_string(file).unwrap().contains("Continue"));
+    }
+    fixture.runtime.shutdown().await;
+
+    // `all` is what Runs did before: a fresh screenshot and a fresh read after every step.
+    let fixture = self::fixture();
+    let (run, _) = fixture.run_recording(ScenarioEvidenceMode::All, &scenario, plan(), &[], &[]).await;
+    assert_eq!(run.evidence_mode, Some(ScenarioEvidenceMode::All));
+    assert_eq!(fixture.reads(FakeSessionStage::Screenshot), 2);
+    assert_eq!(fixture.reads(FakeSessionStage::Perception), readings + 2);
+    for (index, step) in run.steps.iter().enumerate() {
+        let evidence = step.evidence.clone().unwrap();
+        assert_eq!(evidence.screenshot, Some(format!("steps/{index:03}-screenshot.png")));
+        assert_eq!(evidence.snapshot, Some(format!("steps/{index:03}-snapshot.json")));
+    }
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_step_that_read_no_screen_has_no_evidence_and_no_error() {
+    let fixture = fixture();
+    let scenario = parse("steps:\n  - tap: { query: Continue }\n");
+    // A tap by point that completes when dispatched reads no screen before or after.
+    let action = InputAction::Physical(PhysicalInputAction::Tap { point: NormalizedPoint::new(0.5, 0.5).unwrap() });
+    let step = ActionPlanStep::new(
+        0,
+        "tap",
+        "tap",
+        ActionPlanStepCall::Input {
+            action,
+            completion: Some(InputCompletionPolicy::dispatch()),
+            scroll_into_view: false,
+            expect_screen_reader: None,
+        },
+    );
+    let (run, _) = fixture.run(&scenario, ActionPlan::new(vec![step]), &[], &[]).await;
+
+    assert_eq!(run.verdict, ScenarioRunVerdict::Passed);
+    assert_eq!(run.steps[0].evidence, None);
+    assert_eq!(fixture.reads(FakeSessionStage::Screenshot), 0);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_failure_takes_a_new_screenshot_and_snapshot_and_the_steps_before_it_keep_the_screen_they_read() {
+    let fixture = fixture();
+    let scenario = parse("steps:\n  - assert_element: { query: Continue }\n  - assert_element: { query: Missing }\n");
+    let plan = ActionPlan::new(vec![assertion("Continue", 0), assertion("Missing", 1)]);
+    let (run, _) = fixture.run(&scenario, plan, &[], &[50, 100, 150, 200]).await;
+
+    assert_eq!(verdicts(&run), [StepVerdict::Passed, StepVerdict::Failed]);
+    let first = run.steps[0].evidence.clone().unwrap();
+    assert_eq!((first.screenshot, first.snapshot.as_deref()), (None, Some("steps/000-snapshot.json")));
+    let last = run.steps[1].evidence.clone().unwrap();
+    assert_eq!(last.screenshot.as_deref(), Some("steps/001-screenshot.png"));
+    assert_eq!(last.snapshot.as_deref(), Some("steps/001-snapshot.json"));
+    assert_eq!(fixture.reads(FakeSessionStage::Screenshot), 1);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_secret_on_the_screen_is_hidden_in_the_snapshot_the_step_kept_and_in_a_fresh_one() {
+    let scenario = parse(
+        "vars:\n  PASSWORD: { secret: true }\nsteps:\n  - assert_element: { query: \"${PASSWORD}\", until: appears }\n",
+    );
+    let env = [("PASSWORD", "Continue")];
+    for mode in [ScenarioEvidenceMode::Failure, ScenarioEvidenceMode::All] {
+        let fixture = fixture();
+        let plan = ActionPlan::new(vec![label_assertion("Continue", 0)]);
+        let (run, _) = fixture.run_recording(mode, &scenario, plan, &env, &[]).await;
+
+        assert_eq!(run.steps[0].verdict, StepVerdict::Passed);
+        let name = run.steps[0].evidence.clone().unwrap().snapshot.unwrap();
+        let snapshot = fs::read_to_string(fixture.store.directory(&run.id).join(name)).unwrap();
+        assert!(!snapshot.contains("Continue"), "{mode:?}: {snapshot}");
+        assert!(snapshot.contains("••••"), "{mode:?}: {snapshot}");
+        fixture.runtime.shutdown().await;
+    }
+}
+
+#[test]
+fn a_run_written_before_the_evidence_choice_still_reads() {
+    let root = tempfile::tempdir().unwrap();
+    let store = ScenarioRunStore::new(root.path());
+    let run = r#"{"id":"11111111-2222-4333-8444-555555555555","scenario":{"name":"Old","fileName":"old.trail","sha256":"a"},
+        "device":{"id":"ios-simulator:one","platform":"ios"},"app":"com.example.app","startedAt":"2026-12-01T10:00:00Z",
+        "verdict":"passed","steps":[{"index":0,"tool":"tap","summary":"tap","verdict":"passed",
+        "evidence":{"screenshot":"steps/000-screenshot.png","snapshot":"steps/000-snapshot.json"}}]}"#;
+    store.prepare("11111111-2222-4333-8444-555555555555").unwrap();
+    fs::write(store.directory("11111111-2222-4333-8444-555555555555").join(ScenarioRunStore::RUN_FILE), run).unwrap();
+
+    let read = store.read("11111111-2222-4333-8444-555555555555").unwrap();
+    assert_eq!(read.evidence_mode, None);
+    assert_eq!(read.steps[0].evidence.as_ref().unwrap().screenshot.as_deref(), Some("steps/000-screenshot.png"));
 }

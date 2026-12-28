@@ -1276,8 +1276,9 @@ impl ScenarioEnvironment for LiveEnvironment {
         source: &str,
         file_name: &str,
         variables: &BTreeMap<String, String>,
+        evidence: TrailScenarioEvidence,
     ) -> TrailClientResult<TrailScenarioRunStart> {
-        self.client.start_scenario_run(device_id, source, file_name, variables).await
+        self.client.start_scenario_run(device_id, source, file_name, variables, evidence).await
     }
 
     async fn follow_scenario(

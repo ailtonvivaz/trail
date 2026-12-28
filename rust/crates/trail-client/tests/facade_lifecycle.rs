@@ -276,7 +276,7 @@ async fn a_scenario_start_requires_compatible_registry_and_endpoint_versions_eve
             }
             let sent = daemon.received().len();
             let options = Default::default();
-            let start = client.start_scenario_run(DEVICE, "source", "example", &options);
+            let start = client.start_scenario_run(DEVICE, "source", "example", &options, Default::default());
             let error = trail_client::TrailCallConfirmation::confirmed(true, start).await.unwrap_err();
             assert_eq!(error.code, Code::ProtocolMismatch);
             assert_eq!(daemon.received().len(), sent);
@@ -288,7 +288,10 @@ async fn a_scenario_start_requires_compatible_registry_and_endpoint_versions_eve
 async fn a_scenario_start_is_never_resent_after_an_authentication_failure() {
     let daemon = FakeDaemon::start(|_, _| (401, failure("unauthenticated"))).await;
     let client = client(&Lifecycle::ensuring([daemon.state("first"), daemon.state("second")]));
-    let error = client.start_scenario_run(DEVICE, "source", "example", &Default::default()).await.unwrap_err();
+    let error = client
+        .start_scenario_run(DEVICE, "source", "example", &Default::default(), Default::default())
+        .await
+        .unwrap_err();
     assert_eq!(error.code, Code::Unauthenticated);
     assert_eq!(daemon.tokens(), ["first"]);
 }

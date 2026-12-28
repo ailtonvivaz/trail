@@ -4,7 +4,7 @@ use trail_api as api;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_application::{ScenarioRunSelector, ScenarioRunStart};
 use trail_wire::ActionPlanClient;
-use trail_workspace::ScenarioParser;
+use trail_workspace::{ScenarioEvidenceMode, ScenarioParser};
 
 use super::operations;
 use crate::call::Call;
@@ -53,6 +53,10 @@ async fn start(call: Call) -> OperationResult {
                 source: request.source,
                 file_name: request.file_name,
                 environment: request.env,
+                evidence: match request.evidence.unwrap_or(api::ScenarioEvidenceMode::Failure) {
+                    api::ScenarioEvidenceMode::Failure => ScenarioEvidenceMode::Failure,
+                    api::ScenarioEvidenceMode::All => ScenarioEvidenceMode::All,
+                },
             };
             let run = call.application().start_scenario_run(start, &device_id, owner, client).await?;
             response.run_directory = Some(call.application().scenario_run_directory(&run.id).display().to_string());

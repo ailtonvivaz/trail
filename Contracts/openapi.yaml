@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.7.0
+  version: 0.8.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -14733,6 +14733,16 @@ components:
             Values of declared variables the client gathered (its flags, env file, process environment).
             The daemon applies defaults and `required`; an undeclared name is refused.
           additionalProperties: { type: string }
+        evidence:
+          $ref: "#/components/schemas/ScenarioEvidenceMode"
+    ScenarioEvidenceMode:
+      type: string
+      enum: [failure, all]
+      default: failure
+      description: >-
+        What a Run records for each step. `failure` (the default) keeps the snapshot of the screen a step that
+        passed already read, none when it read none, and a fresh screenshot and snapshot for the step that failed.
+        `all` captures a fresh screenshot and snapshot after every step.
     ScenarioRunStartResponse:
       type: object
       additionalProperties: false

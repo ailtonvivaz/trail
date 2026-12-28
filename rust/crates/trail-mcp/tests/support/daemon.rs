@@ -688,6 +688,7 @@ impl TrailMcpClient for FakeDaemon {
         source: &str,
         _file_name: &str,
         _environment: &BTreeMap<String, String>,
+        _evidence: TrailScenarioEvidence,
     ) -> TrailClientResult<TrailScenarioRunStart> {
         scripted(&self.handlers.start_scenario_run, (device_id.to_owned(), source.to_owned()))
     }
