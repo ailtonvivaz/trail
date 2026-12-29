@@ -114,9 +114,9 @@ fn role(element_type: &str, parent: Option<PerceptionRole>) -> PerceptionRole {
         "Slider" => Role::Slider,
         "Link" => Role::Link,
         "Image" | "Icon" => Role::Image,
-        "Table" | "CollectionView" => Role::List,
-        "Cell" => Role::ListItem,
-        "ScrollView" => Role::ScrollView,
+        // The simulator's own tree has no table or cell, and a form is one of each to the driver: as
+        // a list, no field inside it could be filled.
+        "Table" | "CollectionView" | "ScrollView" => Role::ScrollView,
         "NavigationBar" => Role::NavigationBar,
         "TabBar" => Role::TabBar,
         "SearchField" => Role::SearchField,

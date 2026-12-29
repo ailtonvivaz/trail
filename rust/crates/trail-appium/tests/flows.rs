@@ -351,3 +351,27 @@ async fn erasing_data_asks_for_a_phone_driven_by_a_server_on_this_computer() {
     assert_eq!(error.code, TrailErrorCode::ConfirmationRequired);
     assert_eq!(fake.requests().iter().filter(|r| r.body["script"] == "mobile: clearApp").count(), 0);
 }
+
+/// The driver wraps a form in a table and a cell, which the simulator's own tree does not have.
+#[tokio::test]
+async fn a_field_inside_an_ios_form_takes_text() {
+    let fake = FakeAppium::start(true).await;
+    {
+        let mut behavior = fake.behavior.lock().unwrap();
+        let field = behavior.source.find("<XCUIElementTypeTextField").unwrap();
+        behavior.source.insert_str(field, r#"<XCUIElementTypeCollectionView type="XCUIElementTypeCollectionView" enabled="true" visible="true" x="0" y="0" width="390" height="844"><XCUIElementTypeCell type="XCUIElementTypeCell" enabled="true" visible="true" x="0" y="90" width="390" height="64">"#);
+        let end = field + behavior.source[field..].find("/>").unwrap() + 2;
+        behavior.source.insert_str(end, "</XCUIElementTypeCell></XCUIElementTypeCollectionView>");
+        behavior.focused = (20.0, 100.0, 350.0, 44.0);
+    }
+    let (_fixture, _runtime, session) = started(&fake, DevicePlatform::Ios).await;
+    let fill = element(ElementInputAction::Fill {
+        application: ApplicationTarget::Foreground,
+        query: query("name-field"),
+        text: "Grace".to_owned(),
+    });
+
+    session.access().perform_input(input(1, fill)).await.unwrap();
+
+    assert_eq!(fake.count("POST", "/element/field-1/value"), 1);
+}
