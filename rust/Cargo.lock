@@ -6269,6 +6269,7 @@ version = "0.6.1"
 dependencies = [
  "async-trait",
  "futures-util",
+ "image",
  "serde",
  "serde_json",
  "tokio",

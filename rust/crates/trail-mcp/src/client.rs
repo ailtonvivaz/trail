@@ -490,6 +490,14 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
+    async fn full_page_screenshot(
+        &self,
+        _device_id: &str,
+        _request: trail_client_models::ScrollRequest,
+    ) -> TrailClientResult<trail_client_models::FullPageScreenshot> {
+        Err(unavailable())
+    }
+
     async fn capture_screen_image(&self, _device_id: &str) -> TrailClientResult<ScreenCapture> {
         Err(unavailable())
     }
@@ -1880,6 +1888,14 @@ impl TrailMcpClient for TrailClient {
 
     async fn screen_info(&self, device_id: &str) -> TrailClientResult<ScreenInfo> {
         TrailClient::screen_info(self, device_id).await
+    }
+
+    async fn full_page_screenshot(
+        &self,
+        device_id: &str,
+        request: trail_client_models::ScrollRequest,
+    ) -> TrailClientResult<trail_client_models::FullPageScreenshot> {
+        TrailClient::full_page_screenshot(self, device_id, request).await
     }
 
     async fn capture_screen_image(&self, device_id: &str) -> TrailClientResult<ScreenCapture> {

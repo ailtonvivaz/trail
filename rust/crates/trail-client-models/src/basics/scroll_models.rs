@@ -8,6 +8,33 @@ use super::{
     TrailErrorDetail,
 };
 
+/// A full-page PNG always goes back to the caller, never into the gallery.
+#[derive(Debug, Clone)]
+pub struct FullPageScreenshot {
+    pub png: Vec<u8>,
+    pub pages: u32,
+    pub stop: String,
+    pub restored: bool,
+}
+
+impl FullPageScreenshot {
+    pub fn summary(&self) -> String {
+        let stop = match self.stop.as_str() {
+            "end" => "reached the end",
+            "maxPages" => "stopped at the page limit",
+            "timeout" => "stopped at the time limit",
+            _ => "stopped at the image size limit",
+        };
+        let position = if self.restored {
+            "Returned to the starting position."
+        } else {
+            "Couldn’t verify the starting position."
+        };
+        let unit = if self.pages == 1 { "page" } else { "pages" };
+        format!("Captured {} {unit} and {stop}. {position}", self.pages)
+    }
+}
+
 crate::wire_enum! {
     /// Where the content advances: `down` reveals what is below, so the finger moves up. `auto`
     /// follows the target, or goes `down` and turns back once at the end.
@@ -92,6 +119,18 @@ impl Default for ScrollOptions {
 }
 
 impl ScrollRequest {
+    /// Each page after the first corresponds to one measured scroll.
+    pub fn for_full_page(options: ScrollOptions) -> Result<Self, TrailClientError> {
+        if !(1..=ScrollLimits::MAXIMUM_SWIPES).contains(&options.max_swipes) {
+            return Err(TrailClientError::new(
+                TrailClientErrorCode::InvalidArgument,
+                format!("maxPages must be in 1...{}.", ScrollLimits::MAXIMUM_SWIPES),
+            )
+            .with_details(vec![TrailErrorDetail::new("field", "maxPages")]));
+        }
+        Self::new(options)
+    }
+
     pub fn new(options: ScrollOptions) -> Result<Self, TrailClientError> {
         let invalid = |message: String| TrailClientError::new(TrailClientErrorCode::InvalidArgument, message);
         if options.until.as_ref().map(|condition| condition.until) == Some(ElementWaitUntil::Disappears) {

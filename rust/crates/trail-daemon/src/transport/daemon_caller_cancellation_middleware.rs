@@ -4,7 +4,8 @@
 pub struct DaemonCallerCancellationMiddleware;
 
 impl DaemonCallerCancellationMiddleware {
-    pub const CALLER_SCOPED_PATHS: &'static [&'static str] = &["/v0/synchronization-waits"];
+    pub const CALLER_SCOPED_PATHS: &'static [&'static str] =
+        &["/v0/synchronization-waits", "/v0/full-page-screenshots"];
 
     pub fn is_caller_scoped(method: &str, path: &str) -> bool {
         method == "POST" && Self::CALLER_SCOPED_PATHS.contains(&path)
@@ -16,7 +17,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_synchronization_wait_belongs_to_its_caller() {
+    fn waits_and_scrolling_screenshots_belong_to_their_caller() {
+        assert!(DaemonCallerCancellationMiddleware::is_caller_scoped("POST", "/v0/full-page-screenshots"));
         assert!(DaemonCallerCancellationMiddleware::is_caller_scoped("POST", "/v0/synchronization-waits"));
         assert!(!DaemonCallerCancellationMiddleware::is_caller_scoped("GET", "/v0/synchronization-waits"));
         assert!(!DaemonCallerCancellationMiddleware::is_caller_scoped("POST", "/v0/synchronization-waits/"));

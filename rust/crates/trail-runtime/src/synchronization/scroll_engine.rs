@@ -803,7 +803,7 @@ impl ScrollRunState {
     }
 
     /// The container already chosen, found again in a new read by its `stable_id`.
-    fn resolved_container<'s>(&self, snapshot: &'s PerceptionSnapshot) -> Option<&'s PerceptionElement> {
+    pub fn resolved_container<'s>(&self, snapshot: &'s PerceptionSnapshot) -> Option<&'s PerceptionElement> {
         let stable_id = self.container_stable_id.as_deref()?;
         snapshot.elements.iter().find(|element| element.stable_id == stable_id)
     }

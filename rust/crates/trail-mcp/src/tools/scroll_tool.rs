@@ -37,7 +37,63 @@ fn role_schema() -> Value {
     schema::enumeration(&values::<PerceptionRole>())
 }
 
+pub(crate) fn take_full_page_screenshot() -> Tool {
+    Tool {
+        name: "take_full_page_screenshot".into(),
+        title: "Take a Full-Page Screenshot".into(),
+        description: "Scrolls from top to bottom, joins pages into one PNG and tries to return to the starting position. Scrolling can load content, send analytics or mark items as seen. Use within as in scroll to choose a vertical container. Trail uses the largest by default. At maxPages (10) or timeoutMs (30000), returns the pages joined so far. Use take_screenshot for the visible screen.".into(),
+        input_schema: schema::root_object(&[
+            ("deviceId",support::device_id_schema()),
+            ("applicationId",schema::string()),
+            ("within",query_schema()),
+            ("maxPages",schema::integer_range(Some(1),Some(50))),
+            ("timeoutMs",schema::integer_range(Some(1),Some(60000))),
+        ],&[]),
+        annotations: support::mutating_annotations("Take a Full-Page Screenshot",false,false),
+        output_schema: Some(schema::root_object(&[
+            ("deviceId",schema::string()),
+            ("pages",schema::integer_range(Some(1),Some(50))),
+            ("stop",schema::enumeration(&["end","maxPages","timeout","size"])),
+            ("reachedEnd",schema::boolean()),
+            ("positionRestored",schema::boolean()),
+        ],&["deviceId","pages","stop","reachedEnd","positionRestored"])),
+        meta: None,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FullPageArguments {
+    device_id: Option<String>,
+    application_id: Option<String>,
+    within: Option<QueryArguments>,
+    max_pages: Option<i64>,
+    timeout_ms: Option<i64>,
+}
+
+async fn full_page(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments = text_queries(arguments);
+    if let Some(within) = arguments.get("within") {
+        arguments::object(Some(within), "within", QUERY_KEYS)?;
+    }
+    let options: FullPageArguments =
+        decode(arguments, &["deviceId", "applicationId", "within", "maxPages", "timeoutMs"])?;
+    let device = context.device(options.device_id.as_deref())?;
+    let request = ScrollRequest::for_full_page(ScrollOptions {
+        application_id: options.application_id,
+        within: options.within.map(QueryArguments::query).transpose()?,
+        max_swipes: options.max_pages.unwrap_or(10),
+        timeout_milliseconds: u64::try_from(options.timeout_ms.unwrap_or(30000)).unwrap_or(0),
+        ..Default::default()
+    })?;
+    let image = context.client.full_page_screenshot(&device, request).await?;
+    let details = json!({"deviceId":device,"pages":image.pages,"stop":image.stop,
+        "reachedEnd":image.stop == "end","positionRestored":image.restored});
+    crate::result::image(&image.summary(), &image.png, "image/png", details, Vec::new())
+}
+
 pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("take_full_page_screenshot", full_page);
     handlers.tool("scroll", run);
 }
 

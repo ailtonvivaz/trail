@@ -10,7 +10,24 @@ use crate::{OperationReply, OperationResult};
 
 operations! {
     "scrollUntil" => scroll,
+    "captureFullPageScreenshot" => full_page,
     "performInputAction" => perform,
+}
+
+async fn full_page(call: Call) -> OperationResult {
+    let request: api::FullPageScreenshotRequest = call.body()?;
+    let device_id = call.device(&request.device_id).await?;
+    let reader = call.reader(&device_id, request.client_kind, &request.client_instance_id)?;
+    let owner = call.reader_owner(&reader, "screen.full-page")?;
+    let scroll = AgentScreenReferences::with_reader_sync(Some(reader), || trail_wire::full_page_request(&request))?;
+    let capture = call.application().full_page_screenshot(device_id, owner, scroll).await?;
+    let headers = vec![
+        ("X-Trail-Correlation-ID", trail_wire::header_text(call.correlation_id())),
+        ("X-Trail-Page-Count", capture.pages.to_string()),
+        ("X-Trail-Page-Stop", capture.stop.to_owned()),
+        ("X-Trail-Position-Restored", capture.restored.to_string()),
+    ];
+    Ok(OperationReply::bytes("image/png", headers, capture.png))
 }
 
 async fn scroll(call: Call) -> OperationResult {

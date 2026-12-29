@@ -57,6 +57,7 @@ pub const CLI_COMMANDS: &[(&str, &str)] = &[
     ("list_captures", "trail capture list"),
     ("get_capture", "trail capture show"),
     ("capture_screen", "trail capture image|video"),
+    ("take_full_page_screenshot", "trail screen full-page <path>"),
     ("transfer_capture", "trail capture import|export"),
     ("delete_capture", "trail capture delete"),
     ("get_capture_settings", "trail capture settings"),

@@ -21,9 +21,10 @@ pub struct ScreenCommand;
 impl ScreenCommand {
     pub fn command() -> Command {
         Command::new("screen")
-            .about("Look at the screen: its geometry, or an image of it. Nothing is saved; `trail capture image` keeps one in the gallery.")
+            .about("Read screen details or save the visible screen or a scrolling page to a file.")
             .subcommand(ScreenInfoCommand::command())
             .subcommand(ScreenImageCommand::command())
+            .subcommand(FullPageCommand::command())
             .subcommand(ScreenProtectedCommand::command())
             .default_subcommand("info")
     }
@@ -68,6 +69,70 @@ arguments! {
         level: Option<i64> = Arg::option().help("With --vision: color severity or blur intensity, 0 through 10."),
         resolution: Option<String> = Arg::option().help("default: longest side 1024 px (JPEG q0.75 for .jpg). native: the captured PNG, full size, .png path only."),
         json: bool = Arg::flag().help(help::JSON),
+    }
+}
+
+arguments! {
+    /// Capture all pages in one vertical container.
+    pub struct FullPageCommand {
+        output_path: String = Arg::argument().help("Destination for the full-size PNG."),
+        within: ScrollContainerOptions,
+        app: Option<String> = Arg::option().help("App to scroll. Defaults to the selected or focused app."),
+        max_pages: i64 = Arg::option().help("Maximum pages to join, including the first (1 through 50).").default_value("10"),
+        timeout_ms: i64 = Arg::option().help("Capture time in milliseconds (1 through 60000), before restoring the scroll position.").default_value("30000"),
+        device: Option<String> = Arg::option().help(help::DEVICE),
+        force: bool = Arg::flag().help("Replace an existing destination file."),
+        json: bool = Arg::flag().help(help::JSON),
+    }
+}
+
+impl FullPageCommand {
+    pub fn command() -> Command {
+        Command::new("full-page")
+            .about("Scroll from top to bottom and save one tall PNG. Scrolling can load content, send analytics or mark items as seen.")
+            .discussion("Choose a vertical container with --within-id, --within-label, --within-role or --within-value. Trail uses the largest by default and tries to return to the starting position. A limit saves the pages joined so far. Cancel with Ctrl-C.")
+            .parses::<Self>()
+    }
+}
+
+#[async_trait]
+impl TrailRun for FullPageCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let destination = absolute_output_path(&self.output_path, &environment.current_directory())?;
+            if !destination.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png")) {
+                return Err(TrailClientError::new(
+                    TrailClientErrorCode::InvalidArgument,
+                    "Use a .png destination for a full-page screenshot.",
+                )
+                .into());
+            }
+            let request = trail_client_models::ScrollRequest::for_full_page(trail_client_models::ScrollOptions {
+                application_id: self.app.clone(),
+                within: self.within.query()?,
+                max_swipes: self.max_pages,
+                timeout_milliseconds: u64::try_from(self.timeout_ms).unwrap_or(0),
+                ..Default::default()
+            })?;
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let image = with_progress(
+                environment,
+                self.json,
+                "Capturing the page…",
+                environment.full_page_screenshot(&selected, request),
+            )
+            .await?;
+            environment.write_file(&image.png, &destination, self.force)?;
+            let path = destination.display().to_string();
+            let result = serde_json::json!({
+                "deviceId": selected, "outputPath":path, "pages":image.pages, "stop":image.stop,
+                "reachedEnd": image.stop == "end", "positionRestored":image.restored, "byteCount":image.png.len(),
+            });
+            output.success("screen.full-page", &result, self.json, &format!("{}\nSaved {path}", image.summary()))
+        }
+        .await;
+        output.finish("screen.full-page", self.json, outcome)
     }
 }
 

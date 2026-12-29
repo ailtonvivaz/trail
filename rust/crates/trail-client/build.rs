@@ -11,7 +11,7 @@ const METHODS: [&str; 5] = ["get", "put", "post", "delete", "patch"];
 /// Emulator start, a device connection, an export, an enrollment through Settings, a wait the caller may set to the whole ordinary
 /// budget. They get the long budget so the caller receives the daemon's own diagnostic instead of a
 /// client timeout.
-const LONG_OPERATIONS: [&str; 22] = [
+const LONG_OPERATIONS: [&str; 23] = [
     "startDevice",
     "stopDevice",
     "restartDevice",
@@ -30,6 +30,7 @@ const LONG_OPERATIONS: [&str; 22] = [
     "runActionBatch",
     "performInputAction",
     "scrollUntil",
+    "captureFullPageScreenshot",
     "waitForSynchronization",
     "setBiometricEnrollment",
     "getMicrophoneDriver",

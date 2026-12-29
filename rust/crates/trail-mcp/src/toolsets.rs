@@ -83,7 +83,9 @@ impl TrailToolset {
             }
             Self::Network => "proxy, traffic, flows, network conditions, network sharing, React Native",
             Self::Logs => "app logs, crashes, performance, waits for state changes",
-            Self::Capture => "videos (with device sound) and the capture library and its settings, scenarios",
+            Self::Capture => {
+                "full-page screenshots, videos with device sound, the capture library and its settings, scenarios"
+            }
             Self::Advanced => {
                 "Trail itself: daemon, doctor, platform setup, diagnostics, quit settings, web mirror, stream, remote access, command link, Simulator services"
             }
@@ -237,6 +239,7 @@ impl TrailToolset {
                 "list_captures",
                 "get_capture",
                 "capture_screen",
+                "take_full_page_screenshot",
                 "transfer_capture",
                 "delete_capture",
                 "get_capture_settings",
