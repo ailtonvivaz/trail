@@ -22,7 +22,7 @@ static LOG: Logger = Logger::new(Area::Android, "setup.avd");
 pub struct AndroidAVDSpec {
     pub name: String,
     pub display_name: String,
-    pub api_level: u32,
+    pub image_version: crate::ImageVersion,
     pub tag: String,
     pub abi: String,
     pub profile_id: String,
@@ -95,7 +95,7 @@ impl AndroidAVDWriter {
         std::fs::write(temp.join("config.ini"), config_ini(spec, &name, &display_name))
             .and_then(|()| std::fs::rename(&temp, &folder))
             .inspect_err(|_| files::remove_scratch(&temp, &LOG, "AVD temp folder after a failed write"))?;
-        files::write_atomically(&pointer, pointer_ini(&folder, &name, spec.api_level).as_bytes(), &LOG)
+        files::write_atomically(&pointer, pointer_ini(&folder, &name, spec.image_version).as_bytes(), &LOG)
             .inspect_err(|_| files::remove_scratch(&folder, &LOG, "AVD folder after a failed pointer"))?;
         Ok(name)
     }
@@ -117,8 +117,11 @@ impl AndroidAVDWriter {
     }
 }
 
-fn pointer_ini(folder: &Path, name: &str, api_level: u32) -> String {
-    format!("avd.ini.encoding=UTF-8\npath={}\npath.rel=avd/{name}.avd\ntarget=android-{api_level}\n", folder.display())
+fn pointer_ini(folder: &Path, name: &str, image_version: crate::ImageVersion) -> String {
+    format!(
+        "avd.ini.encoding=UTF-8\npath={}\npath.rel=avd/{name}.avd\ntarget=android-{image_version}\n",
+        folder.display()
+    )
 }
 
 /// Control and invisible format characters.
@@ -139,7 +142,7 @@ fn ini_value(value: &str) -> String {
 fn config_ini(spec: &AndroidAVDSpec, name: &str, display_name: &str) -> String {
     let display_name = ini_value(display_name);
     let name = ini_value(name);
-    let AndroidAVDSpec { tag, abi, api_level, .. } = spec;
+    let AndroidAVDSpec { tag, abi, image_version, .. } = spec;
     let cpu_arch = match abi.as_str() {
         "arm64-v8a" => "arm64",
         other => other,
@@ -160,10 +163,10 @@ fn config_ini(spec: &AndroidAVDSpec, name: &str, display_name: &str) -> String {
         "hw.cpu.ncore=4".to_owned(),
         format!("hw.ramSize={}", spec.ram_mb),
         format!("disk.dataPartition.size={}", spec.data_partition),
-        format!("image.sysdir.1=system-images/android-{api_level}/{tag}/{abi}/"),
+        format!("image.sysdir.1=system-images/android-{image_version}/{tag}/{abi}/"),
         format!("tag.id={tag}"),
         format!("tag.display={tag_display}"),
-        format!("target=android-{api_level}"),
+        format!("target=android-{image_version}"),
         format!("hw.lcd.width={}", spec.screen_width),
         format!("hw.lcd.height={}", spec.screen_height),
         format!("hw.lcd.density={}", spec.density),

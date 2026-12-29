@@ -409,9 +409,9 @@ pub trait PlatformSetupProvider: Send + Sync {
     async fn detect(&self) -> PlatformSetupEntry;
 
     /// The entry for what `start` asked for (a system build, a model, a version) instead of the
-    /// platform's default; the service plans from it.
-    async fn detect_requested(&self, _requested: &PlatformSetupRunInput) -> PlatformSetupEntry {
-        self.detect().await
+    /// platform's default; the service plans from it. Refuse an unavailable request before starting a job.
+    async fn detect_requested(&self, _requested: &PlatformSetupRunInput) -> TrailResult<PlatformSetupEntry> {
+        Ok(self.detect().await)
     }
 
     /// Signals that `detect()` may now answer differently.

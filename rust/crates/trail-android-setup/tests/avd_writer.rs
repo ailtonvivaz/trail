@@ -13,7 +13,7 @@ fn spec(skin: Option<PathBuf>) -> AndroidAVDSpec {
     AndroidAVDSpec {
         name: "Trail_Pixel_9".to_owned(),
         display_name: "Pixel 9".to_owned(),
-        api_level: 36,
+        image_version: ImageVersion::base(36),
         tag: "google_apis".to_owned(),
         abi: "arm64-v8a".to_owned(),
         profile_id: "pixel_9".to_owned(),

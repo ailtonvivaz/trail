@@ -17,6 +17,7 @@ use trail_device::{
 use trail_logging::{Area, LogValue, Logger};
 use trail_setup_download::file_size;
 
+use crate::ImageVersion;
 use crate::avd_writer::{AndroidAVDSpec, AndroidAVDWriteError, AndroidAVDWriter, AndroidSkinFetcher, default_avd_home};
 use crate::detector::{
     AdbPresenceSource, AndroidAddDevice, AndroidSetupComponent, AndroidSetupDetector, FreeDiskSource, ManifestSource,
@@ -240,8 +241,19 @@ impl AndroidPlatformSetupProvider {
         AndroidDeviceModels::model(input.device_type_id.as_deref().unwrap_or(AndroidSetupDetector::PROFILE_ID))
     }
 
-    fn requested_api_level(input: &PlatformSetupRunInput) -> Option<u32> {
-        input.system_version.as_deref().and_then(|version| version.parse().ok())
+    fn requested_api_level(input: &PlatformSetupRunInput) -> TrailResult<Option<u32>> {
+        input
+            .system_version
+            .as_deref()
+            .map(|value| {
+                ImageVersion::parse(value).map(|version| version.level).ok_or_else(|| {
+                    TrailError::new(
+                        TrailErrorCode::InvalidArgument,
+                        "Choose an Android API level from `trail setup catalog android`.",
+                    )
+                })
+            })
+            .transpose()
     }
 
     fn component(&self, input: &PlatformSetupRunInput) -> Result<AndroidSetupComponent, PlatformSetupRunFailure> {
@@ -292,7 +304,7 @@ impl AndroidPlatformSetupProvider {
 
         // The job's bar is one: the sum of every download the plan still needs.
         if self.aggregate().total.is_none() {
-            let entry = self.detect_requested(input).await;
+            let entry = self.detect_requested(input).await?;
             let total = entry
                 .plan
                 .iter()
@@ -349,7 +361,7 @@ impl AndroidPlatformSetupProvider {
         progress: &PlatformSetupProgressSink,
     ) -> Result<(), PlatformSetupRunFailure> {
         let sdk = self.detector.target_sdk_root();
-        let api_level = Self::requested_api_level(input).unwrap_or(AndroidSetupDetector::DEFAULT_API_LEVEL);
+        let api_level = Self::requested_api_level(input)?.unwrap_or(AndroidSetupDetector::DEFAULT_API_LEVEL);
         let Some(model) = Self::model(input) else {
             return Err(failed(PlatformSetupFailureClass::Unknown, "unknown device model"));
         };
@@ -363,10 +375,14 @@ impl AndroidPlatformSetupProvider {
         } else {
             (DEFAULT_DEVICE_NAME.to_owned(), DEFAULT_DISPLAY_NAME.to_owned())
         };
+        let image_version = self
+            .detector
+            .installed_image(&sdk, api_level)
+            .ok_or_else(|| failed(PlatformSetupFailureClass::Tool, "system image missing at device creation"))?;
         let spec = AndroidAVDSpec {
             name,
             display_name,
-            api_level,
+            image_version,
             tag: AndroidSetupDetector::IMAGE_TAG.to_owned(),
             abi: self.detector.host.image_abi().to_owned(),
             profile_id: model.id.to_owned(),
@@ -417,28 +433,45 @@ impl PlatformSetupProvider for AndroidPlatformSetupProvider {
     /// A model, an API level or a name is an add-device request: the plan is that combination's
     /// packages and always one `createDevice`, even when Android is ready. A model Trail does not
     /// know has no plan (the service then answers "nothing to set up" with the entry's status).
-    async fn detect_requested(&self, requested: &PlatformSetupRunInput) -> PlatformSetupEntry {
-        let api_level = Self::requested_api_level(requested);
+    async fn detect_requested(&self, requested: &PlatformSetupRunInput) -> TrailResult<PlatformSetupEntry> {
+        let api_level = Self::requested_api_level(requested)?;
         // Only adb (`platform-tools`) was asked for: the plan holds that package alone.
         if requested.components.iter().any(|component| component == "platform-tools") {
-            return self.detector.detect(api_level, None, true).await;
+            return Ok(self.detector.detect(api_level, None, true).await);
         }
         if !requested.is_add_device_request() {
-            return self.detector.detect(api_level, None, false).await;
+            return Ok(self.detector.detect(api_level, None, false).await);
         }
-        let api_level = Some(api_level.unwrap_or(AndroidSetupDetector::DEFAULT_API_LEVEL));
+        let level = api_level.unwrap_or(AndroidSetupDetector::DEFAULT_API_LEVEL);
         let Some(model) = Self::model(requested) else {
             let asked = requested.device_type_id.as_deref().unwrap_or_default();
             LOG.debug("Requested model is not one Trail creates", &[("model", LogValue::private(asked))]);
-            let mut entry = self.detector.detect(api_level, None, false).await;
+            let mut entry = self.detector.detect(Some(level), None, false).await;
             entry.plan = Vec::new();
             entry.licenses = Vec::new();
             entry.status = PlatformSetupStatus::NeedsAction;
             entry.reason = Some(PlatformSetupReason::DeviceMissing);
-            return entry;
+            return Ok(entry);
         };
         let adding = AndroidAddDevice { model, name: requested.device_name.clone() };
-        self.detector.detect(api_level, Some(&adding), false).await
+        let manifest = self.detector.manifest.manifest().await;
+        let entry = self.detector.detect_with_manifest(Some(level), Some(&adding), false, manifest.as_ref()).await;
+        // A failed repository lookup leaves download sizes unknown. Only a loaded catalog
+        // can rule out an image that isn't already on disk.
+        if let Some(manifest) = manifest.as_ref()
+            && !entry.system.as_ref().is_some_and(|system| system.installed)
+            && self.detector.available_image(manifest, level).is_none()
+        {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                format!(
+                    "Android API {level} is unavailable. Run `trail setup catalog android` to see available API levels."
+                ),
+            )
+            .detail("platform", "android")
+            .detail("api", level.to_string()));
+        }
+        Ok(entry)
     }
 
     /// Signals when names change in the SDK, in the system-image folder that matters, in the AVD
@@ -446,10 +479,10 @@ impl PlatformSetupProvider for AndroidPlatformSetupProvider {
     fn changes(&self) -> EventStream<()> {
         let sdk = self.detector.target_sdk_root();
         let images = sdk.join("system-images");
-        let image = images
-            .join(format!("android-{}", AndroidSetupDetector::DEFAULT_API_LEVEL))
-            .join(AndroidSetupDetector::IMAGE_TAG);
-        let mut targets = vec![sdk, images, image, self.detector.avd_home.clone()];
+        let mut targets = vec![sdk, images.clone(), self.detector.avd_home.clone()];
+        for version in ImageVersion::candidates(AndroidSetupDetector::DEFAULT_API_LEVEL) {
+            targets.push(images.join(format!("android-{version}")).join(AndroidSetupDetector::IMAGE_TAG));
+        }
         targets.extend((self.adb_watch_folders)());
         watch_names(targets, self.clock.clone())
     }

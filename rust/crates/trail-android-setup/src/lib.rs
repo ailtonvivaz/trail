@@ -25,6 +25,7 @@ mod manifest;
 mod provider;
 mod watcher;
 
+pub use api_level::ImageVersion;
 pub use archive::{ArchiveExtractor, ExtractError, ZipExtractor};
 pub use avd_writer::{
     AndroidAVDSpec, AndroidAVDWriteError, AndroidAVDWriter, AndroidSkinFetcher, HttpSkinSource, SkinSource,

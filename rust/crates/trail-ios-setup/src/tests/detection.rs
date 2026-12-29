@@ -176,7 +176,7 @@ async fn an_explicit_build_or_version_plans_for_that_runtime() {
     let by_build = PlatformSetupRunInput { build: Some("24B114".to_owned()), ..Default::default() };
     let by_version = PlatformSetupRunInput { system_version: Some("27.2".to_owned()), ..Default::default() };
     for requested in [by_build, by_version] {
-        let entry = subject.provider.detect_requested(&requested).await;
+        let entry = subject.provider.detect_requested(&requested).await.unwrap();
         assert_eq!(entry.status, PlatformSetupStatus::NeedsAction);
         assert_eq!(entry.reason, Some(PlatformSetupReason::RuntimeMissing));
         assert_eq!(entry.system.and_then(|system| system.build), Some("24B114".to_owned()));

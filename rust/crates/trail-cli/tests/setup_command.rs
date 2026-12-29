@@ -666,3 +666,18 @@ async fn a_snapshot_without_the_job_ends_the_follow_as_lost() {
         "The iOS setup job is no longer reported. Run `trail setup` to see where it stands."
     );
 }
+
+#[tokio::test]
+async fn android_setup_contacts_google_and_keeps_repeated_failures_on_android() {
+    use TrailPlatformSetupFailureClass as Failure;
+    let mut preparing = job(TrailPlatformSetupPhase::Preparing);
+    preparing.platform = DevicePlatform::Android;
+    assert_eq!(job_line(preparing).await, "Contacting Google…");
+    for (class, message) in
+        [(Failure::Server, "Google's server returned an error."), (Failure::Timeout, "Google's server didn't respond.")]
+    {
+        let mut job = failed(class, 2);
+        job.platform = DevicePlatform::Android;
+        assert_eq!(job_line(job).await, message);
+    }
+}

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use trail_base::{Buffering, DevicePlatform, EventStream, event_stream};
+use trail_base::{Buffering, DevicePlatform, EventStream, TrailResult, event_stream};
 use trail_device::{
     PlatformSetupEntry, PlatformSetupPhase, PlatformSetupProgress, PlatformSetupProgressSink, PlatformSetupProvider,
     PlatformSetupRunFailure, PlatformSetupRunInput, PlatformSetupStepKind,
@@ -108,8 +108,8 @@ impl PlatformSetupProvider for IosPlatformSetupProvider {
     /// the one the SDK matches (`trail setup start ios --build 24C5049d`). A model, a system version
     /// or a name is an add-device request: the plan is that combination's
     /// `[download?, install?, createDevice]` even when the platform is ready.
-    async fn detect_requested(&self, requested: &PlatformSetupRunInput) -> PlatformSetupEntry {
-        self.detect_entry(requested).await
+    async fn detect_requested(&self, requested: &PlatformSetupRunInput) -> TrailResult<PlatformSetupEntry> {
+        Ok(self.detect_entry(requested).await)
     }
 
     /// A simulator created or deleted outside Trail (the device set's files), or a runtime installed

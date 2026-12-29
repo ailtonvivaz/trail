@@ -15,7 +15,7 @@ use trail_device::{
 };
 use trail_logging::{Area, LogValue, Logger};
 
-use crate::api_level;
+use crate::api_level::{self, ImageVersion};
 use crate::avd_writer::AndroidAVDWriter;
 use crate::device_models::{AndroidDeviceModel, AndroidDeviceModels};
 use crate::disk::system_free_disk_bytes;
@@ -32,7 +32,7 @@ static LOG: Logger = Logger::new(Area::Android, "setup.detector");
 pub enum AndroidSetupComponent {
     PlatformTools,
     Emulator,
-    SystemImage { api_level: u32 },
+    SystemImage { version: ImageVersion },
 }
 
 impl AndroidSetupComponent {
@@ -40,7 +40,9 @@ impl AndroidSetupComponent {
         match self {
             Self::PlatformTools => "platform-tools".to_owned(),
             Self::Emulator => "emulator".to_owned(),
-            Self::SystemImage { api_level } => AndroidSetupDetector::system_image_path(api_level, host),
+            Self::SystemImage { version } => {
+                format!("system-images;android-{version};{};{}", AndroidSetupDetector::IMAGE_TAG, host.image_abi())
+            }
         }
     }
 
@@ -49,11 +51,11 @@ impl AndroidSetupComponent {
             "platform-tools" => Some(Self::PlatformTools),
             "emulator" => Some(Self::Emulator),
             _ => {
-                let parts: Vec<&str> = path.split(';').filter(|part| !part.is_empty()).collect();
+                let parts: Vec<&str> = path.split(';').collect();
                 let [group, level, tag, abi] = parts.as_slice() else { return None };
-                let api_level = api_level::exact(level)?;
+                let version = ImageVersion::from_segment(level)?;
                 (*group == "system-images" && *tag == AndroidSetupDetector::IMAGE_TAG && *abi == host.image_abi())
-                    .then_some(Self::SystemImage { api_level })
+                    .then_some(Self::SystemImage { version })
             }
         }
     }
@@ -180,12 +182,27 @@ impl AndroidSetupDetector {
         (self.free_disk_bytes)(&self.target_sdk_root())
     }
 
-    pub fn system_image_path(api_level: u32, host: AndroidRepositoryHost) -> String {
-        format!("system-images;android-{api_level};{};{}", Self::IMAGE_TAG, host.image_abi())
+    fn image_folder(&self, sdk: &Path, version: ImageVersion) -> PathBuf {
+        sdk.join("system-images").join(format!("android-{version}")).join(Self::IMAGE_TAG).join(self.host.image_abi())
     }
 
-    fn image_folder(&self, api_level: u32) -> String {
-        format!("system-images/android-{api_level}/{}/{}", Self::IMAGE_TAG, self.host.image_abi())
+    pub(crate) fn installed_image(&self, sdk: &Path, level: u32) -> Option<ImageVersion> {
+        ImageVersion::candidates(level).into_iter().find(|&version| {
+            let folder = self.image_folder(sdk, version);
+            ["source.properties", "system.img"].iter().any(|name| folder.join(name).exists())
+        })
+    }
+
+    pub(crate) fn available_image<'a>(
+        &self,
+        manifest: &'a AndroidRepositoryManifest,
+        level: u32,
+    ) -> Option<(ImageVersion, &'a AndroidRepositoryPackage)> {
+        ImageVersion::candidates(level).into_iter().find_map(|version| {
+            let component = AndroidSetupComponent::SystemImage { version };
+            let package = manifest.latest(&component.package_path(self.host), self.host)?;
+            Some((version, package))
+        })
     }
 
     pub async fn detect(
@@ -193,6 +210,17 @@ impl AndroidSetupDetector {
         requested_api_level: Option<u32>,
         adding: Option<&AndroidAddDevice>,
         adb_only: bool,
+    ) -> PlatformSetupEntry {
+        let manifest = self.manifest.manifest().await;
+        self.detect_with_manifest(requested_api_level, adding, adb_only, manifest.as_ref()).await
+    }
+
+    pub(crate) async fn detect_with_manifest(
+        &self,
+        requested_api_level: Option<u32>,
+        adding: Option<&AndroidAddDevice>,
+        adb_only: bool,
+        manifest: Option<&AndroidRepositoryManifest>,
     ) -> PlatformSetupEntry {
         let sdk = self.target_sdk_root();
         let exists = |relative: &str| sdk.join(relative).exists();
@@ -208,16 +236,18 @@ impl AndroidSetupDetector {
         let tools_installed = sdk_has_tools || host_adb != AndroidAdbPresence::None;
         let emulator_installed =
             exists("emulator/source.properties") || emulator_folder.join(self.host.executable("emulator")).exists();
-        let image_folder = self.image_folder(target_api_level);
-        let target_image_installed =
-            exists(&format!("{image_folder}/source.properties")) || exists(&format!("{image_folder}/system.img"));
-
         let avd = if adding.is_none() { self.usable_avd(requested_api_level, &sdk) } else { None };
         let effective_api_level = avd.as_ref().map_or(target_api_level, |avd| avd.api_level);
-        let effective_image_installed = avd.is_some() || target_image_installed;
+        let installed = self.installed_image(&sdk, effective_api_level);
+        let effective_image_installed = avd.is_some() || installed.is_some();
+        let version = installed
+            .or_else(|| {
+                manifest.and_then(|manifest| {
+                    self.available_image(manifest, effective_api_level).map(|(version, _)| version)
+                })
+            })
+            .unwrap_or(ImageVersion::base(effective_api_level));
 
-        let manifest = self.manifest.manifest().await;
-        let manifest = manifest.as_ref();
         let mut tools_revision = revision(&tools.join("source.properties"));
         if tools_revision.is_none()
             && let AndroidAdbPresence::Revisioned { revision, .. } = &host_adb
@@ -226,9 +256,9 @@ impl AndroidSetupDetector {
         }
         let emulator_revision = revision(&emulator_folder.join("source.properties"));
 
-        let image_component = AndroidSetupComponent::SystemImage { api_level: effective_api_level };
+        let image_component = AndroidSetupComponent::SystemImage { version };
         let image_properties = avd.as_ref().map_or_else(
-            || sdk.join(&image_folder).join("source.properties"),
+            || self.image_folder(&sdk, version).join("source.properties"),
             |avd| avd.image.join("source.properties"),
         );
         let minimum = minimum_emulator(
@@ -350,16 +380,16 @@ impl AndroidSetupDetector {
             .into_iter()
             .flat_map(|manifest| &manifest.packages)
             .filter_map(|package| match AndroidSetupComponent::from_package_path(&package.path, self.host) {
-                Some(AndroidSetupComponent::SystemImage { api_level }) => Some(api_level),
+                Some(AndroidSetupComponent::SystemImage { version }) => Some(version.level),
                 _ => None,
             })
             .collect();
         let images = sdk.join("system-images");
         if images.exists() {
             match std::fs::read_dir(&images) {
-                Ok(entries) => levels.extend(
-                    entries.flatten().filter_map(|entry| api_level::exact(&entry.file_name().to_string_lossy())),
-                ),
+                Ok(entries) => levels.extend(entries.flatten().filter_map(|entry| {
+                    ImageVersion::from_segment(&entry.file_name().to_string_lossy()).map(|version| version.level)
+                })),
                 Err(error) => LOG.debug(
                     "System images folder unreadable",
                     &[("path", LogValue::private(images.display())), ("error", LogValue::error(&error))],
@@ -370,17 +400,19 @@ impl AndroidSetupDetector {
             .into_iter()
             .rev()
             .filter(|level| *level >= Self::MINIMUM_CATALOG_API_LEVEL)
-            .map(|level| {
-                let folder = sdk.join(self.image_folder(level));
-                let installed = ["source.properties", "system.img"].iter().any(|name| folder.join(name).exists());
+            .filter_map(|level| {
+                let installed = self.installed_image(sdk, level).is_some();
                 let size = manifest
-                    .and_then(|manifest| manifest.latest(&Self::system_image_path(level, self.host), self.host))
-                    .and_then(|package| package.archive(self.host.os, self.host.arch))
+                    .and_then(|manifest| self.available_image(manifest, level))
+                    .and_then(|(_, package)| package.archive(self.host.os, self.host.arch))
                     .map(|archive| archive.size_bytes);
+                if !installed && size.is_none() {
+                    return None;
+                }
                 let mut system = PlatformSetupSystem::new(version_name(level), installed);
                 system.build = Some(level.to_string());
                 system.download_bytes = size.filter(|_| !installed);
-                system
+                Some(system)
             })
             .collect();
         let models = AndroidDeviceModels::ALL
