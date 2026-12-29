@@ -31,7 +31,7 @@ async fn health_and_the_device_list_answer_the_contract() {
     assert_eq!(health["daemonBootId"], "daemon-operations");
     assert_eq!(
         health["metadata"],
-        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 8 } })
+        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 9 } })
     );
 
     let list = daemon.json("listDevices", &Value::Null).await;
@@ -45,6 +45,35 @@ async fn health_and_the_device_list_answer_the_contract() {
     assert_eq!(refused.code, TrailErrorCode::DaemonUnavailable);
     assert_eq!(refused.message, "The daemon is draining or stopped.");
     assert!(refused.retryable);
+}
+
+#[tokio::test]
+async fn full_page_on_a_static_screen_returns_the_original_png_with_one_page() {
+    let daemon = Daemon::new();
+    let request = client(json!({"applicationId":APPLICATION}));
+    let reply = daemon.serve("captureFullPageScreenshot", &request).await.unwrap();
+    assert_eq!(reply.body, OperationBody::Bytes { content_type: "image/png".to_owned(), data: png() });
+    let scroll_headers: Vec<_> = reply
+        .headers
+        .into_iter()
+        .filter(|(key, _)| matches!(*key, "X-Trail-Page-Count" | "X-Trail-Page-Stop" | "X-Trail-Position-Restored"))
+        .collect();
+    assert_eq!(
+        scroll_headers,
+        vec![
+            ("X-Trail-Page-Count", "1".to_owned()),
+            ("X-Trail-Page-Stop", "end".to_owned()),
+            ("X-Trail-Position-Restored", "true".to_owned())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn full_page_missing_named_container_fails_before_any_swipe() {
+    let daemon = Daemon::new();
+    let request = client(json!({"applicationId":APPLICATION,"within":{"accessibilityIdentifier":"missing"}}));
+    let error = daemon.refusal("captureFullPageScreenshot", &request).await;
+    assert_eq!(error.code, TrailErrorCode::ScrollContainerNotFound);
 }
 
 #[tokio::test]

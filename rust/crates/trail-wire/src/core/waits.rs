@@ -38,6 +38,18 @@ pub(super) fn wait_request(
     )
 }
 
+pub fn full_page_request(source: &api::FullPageScreenshotRequest) -> TrailResult<ScrollRequest> {
+    ScrollRequest::new(
+        source.application_id.clone(),
+        None,
+        ScrollDirection::Down,
+        source.within.as_ref().map(element_query).transpose()?,
+        source.max_pages.map_or(10, |count| u32::try_from(count).unwrap_or(0)),
+        source.timeout_ms.map_or(30_000, |ms| u64::try_from(ms).unwrap_or(0)),
+        None,
+    )
+}
+
 pub fn scroll_request(source: &api::ScrollRequest) -> TrailResult<ScrollRequest> {
     let direction = source.direction.map_or(ScrollDirection::Auto, scroll_direction);
     ScrollRequest::new(

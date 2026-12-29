@@ -19,10 +19,7 @@ arguments! {
         until: Option<String> = Arg::option().help("appears, actionable (default with a query) or has-text."),
         text: Option<String> = Arg::option().help("Text the element must show; only with has-text."),
         direction: String = Arg::option().help("auto (default), up, down, left or right: where the content advances.").default_value("auto"),
-        within_identifier: Option<String> = Arg::option().long("within-id").help("Container to scroll: exact accessibility identifier."),
-        within_label: Option<String> = Arg::option().help("Container to scroll: exact accessibility label."),
-        within_value: Option<String> = Arg::option().help("Container to scroll: exact visible text."),
-        within_role: Option<String> = Arg::option().help("Container to scroll: canonical perception role."),
+        within: ScrollContainerOptions,
         max_swipes: i64 = Arg::option().help("Most swipes to spend (1...50).").default_value("10"),
         timeout_ms: i64 = Arg::option().help("Total deadline in milliseconds.").default_value("30000"),
         app: Option<String> = Arg::option().help("Scroll the selected app in focus or the focused app."),
@@ -41,6 +38,41 @@ impl ScrollCommand {
     }
 }
 
+arguments! {
+    pub struct ScrollContainerOptions {
+        within_identifier: Option<String> = Arg::option().long("within-id").help("Container to scroll: exact accessibility identifier."),
+        within_label: Option<String> = Arg::option().help("Container to scroll: exact accessibility label."),
+        within_value: Option<String> = Arg::option().help("Container to scroll: exact visible text."),
+        within_role: Option<String> = Arg::option().help("Container to scroll: canonical perception role."),
+    }
+}
+
+impl ScrollContainerOptions {
+    pub(crate) fn query(&self) -> TrailClientResult<Option<ElementQuery>> {
+        if self.within_identifier.is_none()
+            && self.within_label.is_none()
+            && self.within_value.is_none()
+            && self.within_role.is_none()
+        {
+            return Ok(None);
+        }
+        let role = match &self.within_role {
+            Some(raw) => Some(
+                PerceptionRole::from_raw(raw)
+                    .ok_or_else(|| invalid_field(format!("Unknown perception role '{raw}'."), "withinRole"))?,
+            ),
+            None => None,
+        };
+        Ok(Some(ElementQuery::new(ElementQuerySource {
+            value: self.within_value.clone(),
+            label: self.within_label.clone(),
+            accessibility_identifier: self.within_identifier.clone(),
+            role,
+            ..ElementQuerySource::default()
+        })?))
+    }
+}
+
 impl ScrollCommand {
     fn request(&self) -> TrailClientResult<ScrollRequest> {
         let Some(direction) = ScrollDirection::from_raw(&self.direction) else {
@@ -54,7 +86,7 @@ impl ScrollCommand {
             .filter(|timeout| *timeout > 0)
             .ok_or_else(|| invalid_field("The timeout must be greater than zero.", "timeoutMs"))?;
         let until = self.condition()?;
-        let within = self.within()?;
+        let within = self.within.query()?;
         let expect_screen_reader = match &self.expect_screen_reader {
             None => None,
             Some(raw) => Some(ScreenReaderExpectation::from_raw(raw).ok_or_else(|| {
@@ -114,30 +146,6 @@ impl ScrollCommand {
             && self.text.is_none();
         let named = self.value.as_deref().and_then(ScrollDirection::from_raw);
         named.filter(|direction| alone && *direction != ScrollDirection::Auto)
-    }
-
-    fn within(&self) -> TrailClientResult<Option<ElementQuery>> {
-        if self.within_identifier.is_none()
-            && self.within_label.is_none()
-            && self.within_value.is_none()
-            && self.within_role.is_none()
-        {
-            return Ok(None);
-        }
-        let role = match &self.within_role {
-            Some(raw) => Some(
-                PerceptionRole::from_raw(raw)
-                    .ok_or_else(|| invalid_field(format!("Unknown perception role '{raw}'."), "withinRole"))?,
-            ),
-            None => None,
-        };
-        Ok(Some(ElementQuery::new(ElementQuerySource {
-            value: self.within_value.clone(),
-            label: self.within_label.clone(),
-            accessibility_identifier: self.within_identifier.clone(),
-            role,
-            ..ElementQuerySource::default()
-        })?))
     }
 }
 

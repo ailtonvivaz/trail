@@ -127,6 +127,28 @@ impl DaemonApplication {
         self.runtime.capture_perception_snapshot(device_id, owner, request).await
     }
 
+    pub async fn full_page_screenshot(
+        &self,
+        device_id: DeviceId,
+        owner: SessionOwnerRequest,
+        request: ScrollRequest,
+    ) -> TrailResult<trail_session::FullPageScreenshot> {
+        let work = self.admit_work()?;
+        // Keep the change lease through the last in-flight gesture and best-effort restoration
+        // even when a disconnect drops the handler.
+        let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let cancellation = cancelled.clone();
+        let guard = OnDrop::new(move || cancellation.store(true, std::sync::atomic::Ordering::Release));
+        let runtime = self.runtime.clone();
+        let result = trail_base::run_to_completion(async move {
+            let _work = work;
+            runtime.full_page_screenshot(&device_id, &owner, request, cancelled).await
+        })
+        .await;
+        guard.disarm();
+        result
+    }
+
     pub async fn scroll(
         &self,
         device_id: &DeviceId,

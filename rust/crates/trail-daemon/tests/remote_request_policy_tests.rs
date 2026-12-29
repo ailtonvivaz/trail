@@ -118,7 +118,7 @@ fn the_mirrors_screen_fold_and_model_reads_are_allowed_to_paired_clients_only() 
         assert_eq!(code(operation(name, &pairing)), Some(TrailErrorCode::Unauthenticated), "{name}");
     }
     // Neighbouring reads stay closed: screenshots, perception, clipboard.
-    for name in ["captureScreenImage", "capturePerceptionSnapshot", "readClipboard"] {
+    for name in ["captureScreenImage", "captureFullPageScreenshot", "capturePerceptionSnapshot", "readClipboard"] {
         assert_eq!(code(operation(name, &paired)), Some(TrailErrorCode::Forbidden), "{name}");
     }
 }

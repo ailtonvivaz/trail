@@ -1302,6 +1302,16 @@ extension APIProtocol {
         )
     }
 
+    func captureFullPageScreenshot(
+        _ input: Operations.CaptureFullPageScreenshot.Input
+    ) async throws -> Operations.CaptureFullPageScreenshot.Output {
+        _ = input
+        throw TrailClientError(
+            code: .internal,
+            message: "The test API stub does not implement full-page screenshots."
+        )
+    }
+
     func scrollUntil(
         _ input: Operations.ScrollUntil.Input
     ) async throws -> Operations.ScrollUntil.Output {

@@ -556,6 +556,44 @@ impl TrailClient {
         screen_capture(header, response.body.clone(), TrailProtocolVersion::CURRENT).map_err(model_error)
     }
 
+    /// Scroll the device to capture a list. A partial PNG includes the reason capture stopped.
+    pub async fn full_page_screenshot(
+        &self,
+        device_id: &str,
+        request: ScrollRequest,
+    ) -> TrailClientResult<trail_client_models::FullPageScreenshot> {
+        self.validate_operation_identity(device_id)?;
+        if let Some(application_id) = &request.application_id {
+            self.validate_application_identity(application_id)?;
+        }
+        let body = api::FullPageScreenshotRequest {
+            device_id: device_id.to_owned(),
+            client_kind: self.client_kind,
+            client_instance_id: self.client_instance_id.clone(),
+            application_id: request.application_id,
+            within: request.within.as_ref().map(Into::into),
+            max_pages: Some(request.max_swipes),
+            timeout_ms: Some(i64::try_from(request.timeout_milliseconds).unwrap_or(i64::MAX)),
+        };
+        let response: BinaryResponse = send!(self, capture_full_page_screenshot, body);
+        let mismatch = || protocol_mismatch("The full-page screenshot or its scroll details are invalid.");
+        let pages = response
+            .header("X-Trail-Page-Count")
+            .and_then(|count| count.parse::<u32>().ok())
+            .filter(|&count| count > 0 && i64::from(count) <= request.max_swipes)
+            .ok_or_else(mismatch)?;
+        let stop = response
+            .header("X-Trail-Page-Stop")
+            .filter(|stop| matches!(stop.as_str(), "end" | "maxPages" | "timeout" | "size"))
+            .ok_or_else(mismatch)?;
+        let restored =
+            response.header("X-Trail-Position-Restored").and_then(|value| value.parse().ok()).ok_or_else(mismatch)?;
+        if response.content_type() != Some("image/png") || !response.body.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(mismatch());
+        }
+        Ok(trail_client_models::FullPageScreenshot { png: response.body, pages, stop, restored })
+    }
+
     pub async fn capture_perception_snapshot(
         &self,
         device_id: &str,

@@ -121,6 +121,7 @@ pub(crate) fn definitions() -> Vec<Tool> {
         capture_tool::list_captures(),
         capture_tool::get_capture(),
         capture_tool::capture_screen(),
+        scroll_tool::take_full_page_screenshot(),
         capture_tool::transfer_capture(),
         capture_tool::delete_capture(),
         crashes_tool::list_crashes(),

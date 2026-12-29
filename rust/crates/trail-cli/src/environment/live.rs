@@ -834,6 +834,14 @@ impl DaemonEnvironment for LiveEnvironment {
         self.client.protected_screen_result(device_id).await
     }
 
+    async fn full_page_screenshot(
+        &self,
+        device_id: &str,
+        request: trail_client_models::ScrollRequest,
+    ) -> TrailClientResult<trail_client_models::FullPageScreenshot> {
+        self.client.full_page_screenshot(device_id, request).await
+    }
+
     async fn capture_screen_image(&self, device_id: &str) -> TrailClientResult<ScreenCapture> {
         self.client.capture_screen_image(device_id).await
     }

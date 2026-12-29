@@ -3,8 +3,8 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.8** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
-apps' client; `info.version` 0.8.0 in both contracts). Rotating any device over REST
+The current protocol is **0.9** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
+apps' client; `info.version` 0.9.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 
@@ -193,6 +193,9 @@ Protocol:
   text fields only, never an identifier) runs when the exact one finds nothing and is only accepted with one
   candidate (otherwise `target_ambiguous` with detail `matchedBy=tolerant`).
   Input with `completion.mode = element` = `invalid_argument`;
+- `POST /v0/full-page-screenshots` scrolls a vertical container, joins verified overlaps into a PNG and tries
+  to restore the starting position. The response reports pages, stop reason and restoration. Closing the request
+  cancels capture. Scrolling can load content, send analytics or mark items as seen.
 - scrolling to an element. `POST /v0/scrolls` (`scrollUntil`): `until` =
   `ElementWaitCondition` (`appears|actionable|hasText`; `disappears` = `invalid_argument`); without `until`
   it scrolls one page; `direction` = `auto|up|down|left|right` (where the content advances); `within` =

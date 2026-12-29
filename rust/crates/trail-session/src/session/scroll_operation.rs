@@ -33,12 +33,21 @@ impl DeviceSessionAccess {
     }
 
     async fn scroll_body(&self, request: &ScrollRequest, focus: &ApplicationFocus) -> TrailResult<ScrollResult> {
+        let surface = self.scroll_surface(request, focus)?;
+        let clock = self.runtime_clock();
+        let deadline = runtime_deadline(request.timeout_nanoseconds(), clock.as_ref());
+        ScrollEngine::run(request, &focus.identifier, deadline, clock.as_ref(), &surface).await
+    }
+
+    pub(super) fn scroll_surface<'a>(
+        &'a self,
+        request: &ScrollRequest,
+        focus: &'a ApplicationFocus,
+    ) -> TrailResult<SessionScrollSurface<'a>> {
         let application_id = focus.identifier.clone();
         self.validate_reference(request.until.as_ref().map(|until| &until.query), &application_id)?;
         self.validate_reference(request.within.as_ref(), &application_id)?;
         let perception_request = PerceptionRequest::new(application_id.as_str())?;
-        let clock = self.runtime_clock();
-        let deadline = runtime_deadline(request.timeout_nanoseconds(), clock.as_ref());
         // Each swipe settles on its own Perception, which is the next read: the swipe's momentum
         // ends inside it instead of in the next comparison. The screen's pixels join it where the
         // platform samples them (a physical iPhone does not).
@@ -55,14 +64,13 @@ impl DeviceSessionAccess {
             quiet_window_milliseconds: Some(request.timeout_milliseconds.min(300)),
             ..InputCompletionPolicyFields::mode(SynchronizationMode::Settled)
         })?;
-        let surface = SessionScrollSurface {
+        Ok(SessionScrollSurface {
             access: self,
             focus,
             perception_request,
             settle,
             last_swipe_moved_pixels: AtomicBool::new(false),
-        };
-        ScrollEngine::run(request, &application_id, deadline, clock.as_ref(), &surface).await
+        })
     }
 
     /// The input tools with `scroll_into_view`: the same scroll, until the element is actionable,
@@ -106,7 +114,7 @@ impl DeviceSessionAccess {
 }
 
 /// The device as the scroll algorithm sees it through this lease.
-struct SessionScrollSurface<'a> {
+pub(super) struct SessionScrollSurface<'a> {
     access: &'a DeviceSessionAccess,
     focus: &'a ApplicationFocus,
     perception_request: PerceptionRequest,

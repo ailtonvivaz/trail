@@ -802,8 +802,26 @@ impl ScrollRunState {
             .or_else(|| ScrollEngine::overflowing_ancestor(target, snapshot))
     }
 
+    /// Follow a blocked scroller into a nested list or back to its parent, unless `within`
+    /// pins the choice. Keep the blocked container when no other scroller can continue.
+    pub fn container_for_direction<'s>(
+        &mut self,
+        snapshot: &'s PerceptionSnapshot,
+        direction: ScrollDirection,
+    ) -> Option<&'s PerceptionElement> {
+        let container = self.resolved_container(snapshot)?;
+        if !ScrollEngine::can_move(container, direction)
+            && self.request.within.is_none()
+            && let Some(nested) = ScrollEngine::nested_scroller(container, snapshot, direction)
+        {
+            self.container_stable_id = Some(nested.stable_id.clone());
+            return Some(nested);
+        }
+        Some(container)
+    }
+
     /// The container already chosen, found again in a new read by its `stable_id`.
-    fn resolved_container<'s>(&self, snapshot: &'s PerceptionSnapshot) -> Option<&'s PerceptionElement> {
+    pub fn resolved_container<'s>(&self, snapshot: &'s PerceptionSnapshot) -> Option<&'s PerceptionElement> {
         let stable_id = self.container_stable_id.as_deref()?;
         snapshot.elements.iter().find(|element| element.stable_id == stable_id)
     }
@@ -1101,7 +1119,7 @@ impl Run<'_> {
             }
 
             let target = target.map(|position| &snapshot.elements[position]);
-            let Some(mut container) = self.state.container(&snapshot, target)? else {
+            let Some(container) = self.state.container(&snapshot, target)? else {
                 let message = if self.request.within.is_none() {
                     "Nothing on screen scrolls; Trail does not swipe blind. Name the container with `within`."
                 } else {
@@ -1116,13 +1134,7 @@ impl Run<'_> {
             }
             let direction = self.state.direction.unwrap_or(ScrollDirection::Down);
 
-            if !ScrollEngine::can_move(container, direction)
-                && self.request.within.is_none()
-                && let Some(nested) = ScrollEngine::nested_scroller(container, &snapshot, direction)
-            {
-                self.state.container_stable_id = Some(nested.stable_id.clone());
-                container = nested;
-            }
+            let container = self.state.container_for_direction(&snapshot, direction).unwrap_or(container);
 
             // Android tells the end before any swipe: the container drops the scroll action. A list
             // that never exposes the action (a virtualized calendar drawn by a cross-platform

@@ -236,6 +236,20 @@ impl DaemonEnvironment for Fake {
         })
     }
 
+    async fn full_page_screenshot(
+        &self,
+        device_id: &str,
+        request: trail_client_models::ScrollRequest,
+    ) -> TrailClientResult<trail_client_models::FullPageScreenshot> {
+        self.harness.record(format!("fullPage:{device_id}:{}:{}", request.max_swipes, request.timeout_milliseconds));
+        Ok(trail_client_models::FullPageScreenshot {
+            png: self.screenshot.png.clone(),
+            pages: 3,
+            stop: "maxPages".into(),
+            restored: false,
+        })
+    }
+
     async fn capture_screen_image(&self, device_id: &str) -> TrailClientResult<ScreenCapture> {
         self.harness.record(format!("captureScreenImage:{device_id}"));
         Ok(self.screenshot.clone())
@@ -400,6 +414,92 @@ async fn screen_protected_reads_the_protected_screen_as_json_and_as_one_human_li
     assert_eq!(run(&human, &["screen", "protected", "--device", "android:explicit"]).await, 0);
     let output = human.harness.output();
     assert!(output.contains("Protected: Lock screen PIN entry."), "{output}");
+}
+
+#[tokio::test]
+async fn full_page_writes_a_partial_png_and_reports_its_limit_and_position() {
+    let fake = Fake::new();
+    let args = [
+        "screen",
+        "image",
+        "page.png",
+        "--full-page",
+        "--device",
+        "ios:explicit",
+        "--max-pages",
+        "3",
+        "--timeout-ms",
+        "12000",
+        "--json",
+    ];
+    assert_eq!(run(&fake, &args).await, 0, "{}", fake.harness.errors());
+    assert_eq!(fake.harness.calls(), ["fullPage:ios:explicit:3:12000"]);
+    let files = locked(&fake.harness.files);
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].1, fake.screenshot.png);
+    let envelope = fake.harness.json();
+    assert_eq!(envelope["command"], "screen.image");
+    let data = &envelope["data"];
+    assert_eq!(data["pages"], 3);
+    assert_eq!(data["stop"], "maxPages");
+    assert_eq!(data["reachedEnd"], false);
+    assert_eq!(data["positionRestored"], false);
+    assert_eq!(data.get("png"), None);
+}
+
+#[tokio::test]
+async fn full_page_uses_the_capture_defaults_only_when_requested() {
+    let fake = Fake::new();
+    let args = ["screen", "image", "page.png", "--full-page", "--device", "ios:explicit"];
+    assert_eq!(run(&fake, &args).await, 0, "{}", fake.harness.errors());
+    assert_eq!(fake.harness.calls(), ["fullPage:ios:explicit:10:30000"]);
+}
+
+#[tokio::test]
+async fn full_page_rejects_mixed_modes_before_contacting_the_device() {
+    for options in [
+        &["--app", "com.example.app"][..],
+        &["--within-id", "list"],
+        &["--max-pages", "10"],
+        &["--timeout-ms", "30000"],
+        &["--full-page", "--vision", "blurred"],
+        &["--full-page", "--level", "2"],
+        &["--full-page", "--resolution", "default"],
+    ] {
+        let fake = Fake::new();
+        let mut args = vec!["screen", "image", "page.png", "--device", "ios:explicit", "--json"];
+        args.extend_from_slice(options);
+        assert_ne!(run(&fake, &args).await, 0, "{args:?}");
+        assert!(fake.harness.calls().is_empty());
+        assert!(locked(&fake.harness.files).is_empty());
+        let envelope = fake.harness.json();
+        assert_eq!(envelope["command"], "screen.image");
+        assert_eq!(envelope["status"], "error");
+        assert!(envelope["error"]["message"].as_str().unwrap().contains("--full-page"));
+    }
+}
+
+#[tokio::test]
+async fn full_page_rejects_invalid_limits_and_non_png_paths_before_scrolling() {
+    for (name, pages, ms) in
+        [("page.png", "0", "1"), ("page.png", "51", "1"), ("page.png", "1", "60001"), ("page.jpg", "1", "1")]
+    {
+        let fake = Fake::new();
+        let args = [
+            "screen",
+            "image",
+            name,
+            "--full-page",
+            "--device",
+            "ios:explicit",
+            "--max-pages",
+            pages,
+            "--timeout-ms",
+            ms,
+        ];
+        assert_ne!(run(&fake, &args).await, 0);
+        assert_eq!(fake.harness.calls(), Vec::<String>::new());
+    }
 }
 
 #[tokio::test]

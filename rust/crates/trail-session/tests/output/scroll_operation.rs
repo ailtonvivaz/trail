@@ -192,6 +192,98 @@ async fn scroll_to_the_row(access: DeviceSessionAccess) -> TrailResult<ScrollRes
     access.scroll(request).await
 }
 
+fn screenshot(offset: u32) -> PlatformScreenshot {
+    let image = image::RgbaImage::from_fn(200, 400, |x, y| {
+        let row = (y + offset).to_le_bytes();
+        image::Rgba([x as u8, row[0], row[1], 255])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    PlatformScreenshot::new(bytes.into_inner(), geometry(), format!("{offset:064x}")).unwrap()
+}
+
+fn page(offset: u32, end: u32, nested: bool) -> PlatformPerceptionObservation {
+    let mut observation = list(f64::from(offset) / 2.0);
+    let nodes = &mut observation.nodes;
+    nodes[1].scrollable = Some(true);
+    nodes[1].can_scroll_forward = Some(offset < end);
+    nodes[1].can_scroll_backward = Some(offset > 0);
+    if nested {
+        // The toolbar reaches its limit on the first swipe. The list keeps moving.
+        let mut outer = PlatformPerceptionNode::new(
+            1,
+            Some(0),
+            PerceptionRole::ScrollView,
+            "ScrollView",
+            rect(0.0, 0.0, 100.0, 200.0),
+            true,
+        );
+        outer.scrollable = Some(true);
+        outer.can_scroll_forward = Some(offset == 0);
+        outer.can_scroll_backward = Some(offset > 0);
+        nodes[1].frame_in_screen_points = rect(0.0, 20.0, 100.0, 180.0);
+        for node in &mut nodes[1..] {
+            node.index += 1;
+            node.parent_index = Some(node.parent_index.unwrap() + 1);
+        }
+        nodes.insert(1, outer);
+    }
+    observation
+}
+
+async fn capture_pages(offsets: &[u32], nested: bool, swipe_ms: u64) -> (u32, &'static str, bool, u32) {
+    let fixture = fixture_sampling_pixels(false);
+    let clock = fixture.clock.clone();
+    fixture.adapter.set_input_fixture(Some(FakeInputFixture::with_operation(move |_| {
+        clock.advance_by(milliseconds(swipe_ms));
+        Ok(PlatformActionResult {
+            resolution: Some(InputResolution::new(InputResolutionMethod::ExplicitPoint)),
+            resolution_nanoseconds: 0,
+            dispatch_nanoseconds: milliseconds(swipe_ms),
+            touches: Vec::new(),
+        })
+    })));
+    let end = *offsets.iter().max().unwrap();
+    let mut reads = vec![page(0, end, nested)];
+    for &offset in &offsets[1..] {
+        reads.extend(std::iter::repeat_n(page(offset, end, nested), 4));
+    }
+    fixture.adapter.set_perception_sequence(reads, APPLICATION_ID);
+    fixture.adapter.set_screenshot_sequence(offsets.iter().copied().map(screenshot).collect());
+    let wakes: Vec<u64> = (1..offsets.len() as u64)
+        .flat_map(|swipe| [100, 200, 300].map(move |poll| swipe * swipe_ms + (swipe - 1) * 300 + poll))
+        .collect();
+    let capture = settled_through(&fixture, &wakes, |access| async move {
+        let request =
+            ScrollRequest::new(Some(APPLICATION_ID.to_owned()), None, ScrollDirection::Down, None, 10, 30_000, None)?;
+        access.full_page_screenshot(request, &std::sync::atomic::AtomicBool::new(false)).await
+    })
+    .await;
+    let height = image::load_from_memory(&capture.png).unwrap().height();
+    fixture.runtime.shutdown().await;
+    (capture.pages, capture.stop, capture.restored, height)
+}
+
+#[tokio::test]
+async fn full_page_continues_inside_a_collapsed_toolbar() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    assert_eq!(capture_pages(&[0, 100, 200, 100, 0], true, 0).await, (3, "end", true, 600));
+}
+
+#[tokio::test]
+async fn full_page_restores_the_top_even_when_return_swipes_skip_a_screen() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let offsets = [0, 120, 240, 360, 480, 600, 720, 240, 0];
+    assert_eq!(capture_pages(&offsets, false, 0).await, (7, "end", true, 1120));
+}
+
+#[tokio::test]
+async fn full_page_allows_the_time_spent_scrolling_to_return_to_the_top() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let offsets = [0, 120, 240, 360, 480, 600, 720, 600, 480, 360, 240, 120, 0];
+    assert_eq!(capture_pages(&offsets, false, 1500).await, (7, "end", true, 1120));
+}
+
 #[tokio::test]
 async fn a_scroll_settles_on_the_tree_alone_where_the_platform_samples_no_pixels() {
     let fixture = fixture_sampling_pixels(false);

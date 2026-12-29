@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.8.0
+  version: 0.9.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -3258,6 +3258,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ScreenInfoResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/full-page-screenshots:
+    post:
+      operationId: captureFullPageScreenshot
+      description: >-
+        Scroll to the top, join overlapping screenshots and try to restore the original position.
+        Scrolling can load content, send analytics or mark items as seen. Disconnect to cancel.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FullPageScreenshotRequest"
+      responses:
+        "200":
+          description: A native PNG, including the verified portion when a limit stopped capture.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+            X-Trail-Page-Count:
+              schema: { type: integer, minimum: 1 }
+            X-Trail-Page-Stop:
+              schema: { type: string, enum: [end, maxPages, timeout, size] }
+            X-Trail-Position-Restored:
+              schema: { type: boolean }
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
         default:
           $ref: "#/components/responses/ErrorResponse"
   /v0/screen-images:
@@ -11458,6 +11491,28 @@ components:
         up). `auto` follows the target, or goes `down` and turns back once at the end.
       type: string
       enum: [auto, up, down, left, right]
+    FullPageScreenshotRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId, clientKind, clientInstanceId]
+      properties:
+        deviceId: { type: string, minLength: 1 }
+        clientKind:
+          $ref: "#/components/schemas/ClientKind"
+        clientInstanceId: { type: string, minLength: 1 }
+        applicationId: { type: string, minLength: 1, maxLength: 255 }
+        within:
+          $ref: "#/components/schemas/ElementQuery"
+        maxPages:
+          description: Maximum frames to join, including the first. Defaults to 10.
+          type: integer
+          minimum: 1
+          maximum: 50
+        timeoutMs:
+          description: Capture budget in milliseconds, excluding best-effort restoration. Defaults to 30000.
+          type: integer
+          minimum: 1
+          maximum: 60000
     ScrollRequest:
       type: object
       additionalProperties: false

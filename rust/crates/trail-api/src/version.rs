@@ -17,7 +17,7 @@ pub struct ProtocolVersion {
 
 impl ProtocolVersion {
     /// The version these types describe: `info.version` of the OpenAPI contract.
-    pub const CURRENT: Self = Self { major: 0, minor: 8 };
+    pub const CURRENT: Self = Self { major: 0, minor: 9 };
 
     /// The oldest version the remote listener still speaks. It goes up only with a change that
     /// breaks what Trail Mobile reaches; a change that only adds leaves it alone.

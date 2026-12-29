@@ -762,6 +762,14 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No protected screen operation was configured."))
     }
 
+    async fn full_page_screenshot(
+        &self,
+        _device_id: &str,
+        _request: trail_client_models::ScrollRequest,
+    ) -> TrailClientResult<trail_client_models::FullPageScreenshot> {
+        Err(unconfigured("No full-page screenshot operation was configured."))
+    }
+
     async fn capture_screen_image(&self, _device_id: &str) -> TrailClientResult<ScreenCapture> {
         Err(unconfigured("No capture screen image operation was configured."))
     }

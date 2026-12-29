@@ -78,6 +78,15 @@ fn a_read_only_tool_never_deletes_and_only_the_approved_tools_are_destructive() 
 }
 
 #[test]
+fn full_page_screenshots_report_the_effects_of_scrolling() {
+    let capture = tool("take_full_page_screenshot");
+    assert!(!capture.annotations.read_only_hint);
+    assert!(!capture.annotations.idempotent_hint);
+    assert!(!capture.annotations.destructive_hint);
+    assert!(capture.description.contains("seen"));
+}
+
+#[test]
 fn every_reading_tool_is_read_only() {
     let prefixes = ["get_", "list_", "probe_", "wait_for_"];
     for tool in catalog::current() {

@@ -19,6 +19,15 @@ struct Client {
 
 #[async_trait]
 impl TrailMcpClient for Client {
+    async fn full_page_screenshot(
+        &self,
+        device_id: &str,
+        request: ScrollRequest,
+    ) -> TrailClientResult<FullPageScreenshot> {
+        assert_eq!((device_id, request.max_swipes, request.timeout_milliseconds), ("device-a", 4, 2500));
+        Ok(FullPageScreenshot { png: self.png.clone(), pages: 2, stop: "end".into(), restored: true })
+    }
+
     async fn capture_screen_image(&self, _device_id: &str) -> TrailClientResult<ScreenCapture> {
         Ok(ScreenCapture {
             device_id: "device-a".into(),
@@ -137,6 +146,20 @@ fn synthetic_screen() -> Vec<u8> {
 
 fn red() -> Vec<u8> {
     png(4, 4, &[[255, 0, 0]], |_, _| 0)
+}
+
+#[tokio::test]
+async fn a_full_page_screenshot_returns_the_native_png_and_scroll_result() {
+    let original = red();
+    let mut session = session(&original).await;
+    let result = session.call("take_full_page_screenshot", json!({"maxPages":4,"timeoutMs":2500})).await;
+    assert_eq!(image(&result), (original, "image/png".into()));
+    assert_eq!(
+        result.output(),
+        &json!({
+            "deviceId":"device-a","pages":2,"stop":"end","reachedEnd":true,"positionRestored":true
+        })
+    );
 }
 
 #[tokio::test]

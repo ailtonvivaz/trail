@@ -42,7 +42,9 @@ pub use screen::*;
 pub use sessions::*;
 pub use simulator_profile::*;
 pub use tool_capabilities::*;
-pub use waits::{scroll_request, scroll_response, synchronization_wait_request, synchronization_wait_response};
+pub use waits::{
+    full_page_request, scroll_request, scroll_response, synchronization_wait_request, synchronization_wait_response,
+};
 
 #[cfg(test)]
 mod tests;

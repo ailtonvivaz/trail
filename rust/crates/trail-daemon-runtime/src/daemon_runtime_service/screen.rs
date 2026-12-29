@@ -155,6 +155,21 @@ impl DaemonRuntimeService {
         .await
     }
 
+    pub async fn full_page_screenshot(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+        request: ScrollRequest,
+        cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> TrailResult<trail_session::FullPageScreenshot> {
+        self.change(device_id, owner, |access| {
+            let request = request.clone();
+            let cancelled = cancelled.clone();
+            async move { access.full_page_screenshot(request, &cancelled).await }
+        })
+        .await
+    }
+
     pub async fn scroll(
         &self,
         device_id: &DeviceId,
