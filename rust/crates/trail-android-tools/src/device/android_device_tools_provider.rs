@@ -180,7 +180,7 @@ impl AndroidToolsPlatform for AndroidDevicePlatform {
         catalog.push(tools.permissions_capability());
         catalog.push(tools.app_data_capability());
         catalog.push(tools.regional_capability(runner.regional));
-        catalog.push(tools.network_unsupported_capability());
+        catalog.push(tools.network_capability());
         catalog.push(tools.mock_location_capability());
         Ok(catalog)
     }
