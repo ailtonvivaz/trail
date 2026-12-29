@@ -324,7 +324,7 @@ impl Captures {
                 SystemTime::now(),
                 screen.geometry,
                 &screen.png,
-                Some((screen.pages, screen.stop)),
+                Some(&screen),
             )
             .await;
         self.changes.notify_all();
@@ -341,7 +341,7 @@ impl Captures {
         created_at: SystemTime,
         geometry: ScreenGeometry,
         png: &[u8],
-        pages: Option<(u32, &str)>,
+        pages: Option<&trail_session::FullPageScreenshot>,
     ) -> TrailResult<DaemonCaptureStatus> {
         let foldable = pages.is_none() && geometry.display.as_ref().is_some_and(|display| display.is_foldable());
         let hinge = if foldable { self.hinge_angle(device_id, owner).await } else { None };
@@ -364,8 +364,11 @@ impl Captures {
             .await;
         manifest.image = Some(DaemonCaptureImage {
             file: DaemonCaptureImage::FILENAME.to_owned(),
-            page_count: pages.map(|(count, _)| count),
-            page_stop: pages.map(|(_, stop)| stop.to_owned()),
+            page_count: pages.map(|page| page.pages),
+            page_stop: pages.map(|page| page.stop.to_owned()),
+            viewport_height: pages.map(|page| page.viewport.height),
+            fixed_top_height: pages.and_then(|page| page.viewport.fixed_top_height),
+            fixed_bottom_height: pages.and_then(|page| page.viewport.fixed_bottom_height),
         });
         if foldable {
             manifest.fold = Some(DaemonCaptureFold { hinge_angle_degrees: hinge });

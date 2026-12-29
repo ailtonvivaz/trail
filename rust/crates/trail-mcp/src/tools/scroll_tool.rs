@@ -85,8 +85,7 @@ async fn full_page(context: ToolContext, arguments: ToolArguments) -> ToolAnswer
         options.timeout_ms,
     )?;
     let image = context.client.full_page_screenshot(&device, request).await?;
-    let details = json!({"deviceId":device,"pages":image.pages,"stop":image.stop,
-        "reachedEnd":image.stop == "end"});
+    let details = image.details(&device);
     crate::result::image(&image.summary(), &image.png, "image/png", details, Vec::new())
 }
 

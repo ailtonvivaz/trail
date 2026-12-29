@@ -116,10 +116,9 @@ impl ScreenImageCommand {
         .await?;
         environment.write_file(&image.png, &destination, self.force)?;
         let path = destination.display().to_string();
-        let result = serde_json::json!({
-            "deviceId": selected, "outputPath":path, "pages":image.pages, "stop":image.stop,
-            "reachedEnd": image.stop == "end", "byteCount":image.png.len(),
-        });
+        let mut result = image.details(&selected);
+        result["outputPath"] = path.as_str().into();
+        result["byteCount"] = image.png.len().into();
         output.success("screen.image", &result, self.json, &format!("{}\nSaved {path}", image.summary()))
     }
 }

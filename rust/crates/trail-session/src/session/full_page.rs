@@ -3,11 +3,14 @@
 mod indicator;
 mod overlap;
 mod stroke;
+mod viewport;
+
+pub use viewport::PageViewport;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
+use image::RgbaImage;
 use trail_base::{TrailError, TrailErrorCode, TrailResult, runtime_deadline};
 use trail_runtime::{
     InputDuration, LiveScreenFrameConnection, PagePanConnection, PerceptionElement, PerceptionSnapshot,
@@ -23,6 +26,7 @@ use stroke::Stroke;
 pub struct FullPageScreenshot {
     pub png: Vec<u8>,
     pub geometry: trail_runtime::ScreenGeometry,
+    pub viewport: PageViewport,
     pub pages: u32,
     pub stop: &'static str,
 }
@@ -80,7 +84,14 @@ impl DeviceSessionAccess {
             let capture = self.capture_screenshot().await?;
             focus.confirm().await?;
             progress(1);
-            return Ok(FullPageScreenshot { geometry: capture.geometry, png: capture.png, pages: 1, stop: "end" });
+            let height = trail_runtime::png_pixel_size(&capture.png)?.height;
+            return Ok(FullPageScreenshot {
+                geometry: capture.geometry,
+                png: capture.png,
+                viewport: PageViewport::single(u32::try_from(height).map_err(|_| unreliable())?),
+                pages: 1,
+                stop: "end",
+            });
         };
         // Without directional flags we must probe both edges with a swipe and
         // distinguish elastic motion from a change to the visible rows.
@@ -130,7 +141,7 @@ impl DeviceSessionAccess {
             deadline,
             cancelled,
         };
-        let (pages, stop, output) = run.collect(maximum, progress).await?;
+        let Collected { pages, stop, output, viewport: page_viewport } = run.collect(maximum, progress).await?;
         run.limit()?;
         let mut geometry = capture.geometry;
         let png = if let Some(output) = output {
@@ -145,19 +156,13 @@ impl DeviceSessionAccess {
                 None,
                 None,
             )?;
-            tokio::task::spawn_blocking(move || {
-                let mut bytes = Vec::new();
-                PngEncoder::new(&mut bytes)
-                    .write_image(&output, output.width(), output.height(), image::ExtendedColorType::Rgba8)
-                    .map_err(|_| TrailError::new(TrailErrorCode::Internal, "Couldn’t encode the full-page PNG."))?;
-                Ok::<_, TrailError>(bytes)
-            })
-            .await
-            .map_err(|_| TrailError::new(TrailErrorCode::Internal, "PNG encoder stopped."))??
+            tokio::task::spawn_blocking(move || page_viewport.encode(&output))
+                .await
+                .map_err(|_| TrailError::new(TrailErrorCode::Internal, "PNG encoder stopped."))??
         } else {
             capture.png
         };
-        Ok(FullPageScreenshot { geometry, png, pages, stop })
+        Ok(FullPageScreenshot { geometry, png, pages, stop, viewport: page_viewport })
     }
 }
 
@@ -196,6 +201,13 @@ fn unreliable() -> TrailError {
     .detail("reason", "full_page_overlap")
 }
 
+struct Collected {
+    pages: u32,
+    stop: &'static str,
+    output: Option<RgbaImage>,
+    viewport: PageViewport,
+}
+
 struct Run<'a> {
     access: &'a DeviceSessionAccess,
     surface: &'a dyn ScrollSurface,
@@ -226,11 +238,7 @@ impl Run<'_> {
         Ok((self.access.runtime_clock().now() >= self.deadline).then_some("timeout"))
     }
 
-    async fn collect(
-        &mut self,
-        maximum: u32,
-        progress: &(dyn Fn(u32) + Send + Sync),
-    ) -> TrailResult<(u32, &'static str, Option<RgbaImage>)> {
+    async fn collect(&mut self, maximum: u32, progress: &(dyn Fn(u32) + Send + Sync)) -> TrailResult<Collected> {
         // Never label a middle page as the top of a long feed.
         let reference = self.frame.clone();
         let mut climbed = false;
@@ -246,6 +254,8 @@ impl Run<'_> {
             }
             climbed = true;
         }
+        let first = self.frame.clone();
+        let mut viewport = PageViewport::candidates(first.image.height(), self.visible_rows()?);
         let mut output = self.frame.image.clone();
         let mut pages = 1;
         progress(pages);
@@ -279,11 +289,15 @@ impl Run<'_> {
                 if !motion.append(&mut output, &frame.image) {
                     break 'capture "size";
                 }
+                viewport.verify(&first, &frame, self.visible_rows()?);
                 pages += 1;
                 progress(pages);
             }
         };
-        Ok((pages, stop, (pages > 1 || climbed).then_some(output)))
+        if pages == 1 {
+            viewport = PageViewport::single(first.image.height());
+        }
+        Ok(Collected { pages, stop, output: (pages > 1 || climbed).then_some(output), viewport })
     }
 
     async fn swipe(&mut self, direction: ScrollDirection, continuous: bool) -> TrailResult<Stroke> {

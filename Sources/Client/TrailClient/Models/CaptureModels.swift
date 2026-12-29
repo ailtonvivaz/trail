@@ -37,6 +37,10 @@ public struct CaptureView: Codable, Hashable, Sendable {
 public struct CaptureImage: Codable, Hashable, Sendable {
     public let pageStop: String?
     public let pageCount: Int?
+    /// Original screen and independently verified stationary edges, in PNG pixels.
+    public let viewportHeight: Int?
+    public let fixedTopHeight: Int?
+    public let fixedBottomHeight: Int?
     public var isFullPage: Bool { pageStop != nil }
     /// The upright PNG inside the Capture's folder.
     public let file: String
@@ -54,10 +58,16 @@ public struct CaptureImage: Codable, Hashable, Sendable {
         hingeAngleDegrees: Double?,
         view: CaptureView?,
         pageStop: String? = nil,
-        pageCount: Int? = nil
+        pageCount: Int? = nil,
+        viewportHeight: Int? = nil,
+        fixedTopHeight: Int? = nil,
+        fixedBottomHeight: Int? = nil
     ) {
         self.pageStop = pageStop
         self.pageCount = pageCount
+        self.viewportHeight = viewportHeight
+        self.fixedTopHeight = fixedTopHeight
+        self.fixedBottomHeight = fixedBottomHeight
         self.file = file
         self.width = width
         self.height = height

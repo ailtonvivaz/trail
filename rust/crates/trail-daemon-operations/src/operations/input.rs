@@ -21,11 +21,18 @@ async fn full_page(call: Call) -> OperationResult {
     let owner = call.reader_owner(&reader, "screen.full-page")?;
     let scroll = AgentScreenReferences::with_reader_sync(Some(reader), || trail_wire::full_page_request(&request))?;
     let capture = call.application().full_page_screenshot(device_id, owner, scroll).await?;
-    let headers = vec![
+    let mut headers = vec![
         ("X-Trail-Correlation-ID", trail_wire::header_text(call.correlation_id())),
         ("X-Trail-Page-Count", capture.pages.to_string()),
         ("X-Trail-Page-Stop", capture.stop.to_owned()),
+        ("X-Trail-Viewport-Height", capture.viewport.height.to_string()),
     ];
+    if let Some(top) = capture.viewport.fixed_top_height {
+        headers.push(("X-Trail-Fixed-Top-Height", top.to_string()));
+    }
+    if let Some(bottom) = capture.viewport.fixed_bottom_height {
+        headers.push(("X-Trail-Fixed-Bottom-Height", bottom.to_string()));
+    }
     Ok(OperationReply::bytes("image/png", headers, capture.png))
 }
 

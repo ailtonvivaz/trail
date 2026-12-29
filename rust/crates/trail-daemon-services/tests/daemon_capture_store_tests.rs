@@ -43,6 +43,9 @@ fn manifest_of(id: &str, kind: DaemonCaptureKind) -> DaemonCaptureManifest {
         image: (kind == DaemonCaptureKind::Image).then(|| DaemonCaptureImage {
             page_stop: None,
             page_count: None,
+            viewport_height: None,
+            fixed_top_height: None,
+            fixed_bottom_height: None,
             file: "screen.png".to_owned(),
         }),
         video: None,
@@ -55,6 +58,23 @@ fn manifest_of(id: &str, kind: DaemonCaptureKind) -> DaemonCaptureManifest {
 
 fn manifest(id: &str) -> DaemonCaptureManifest {
     manifest_of(id, DaemonCaptureKind::Image)
+}
+
+#[test]
+fn full_page_edges_are_optional_in_saved_images() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let mut image: DaemonCaptureImage = serde_json::from_str(r#"{"file":"screen.png"}"#).unwrap();
+    assert_eq!(image.viewport_height, None);
+    assert_eq!(serde_json::to_value(&image).unwrap(), serde_json::json!({"file":"screen.png"}));
+    image.page_count = Some(3);
+    image.page_stop = Some("timeout".to_owned());
+    image.viewport_height = Some(800);
+    image.fixed_top_height = Some(100);
+    let saved = serde_json::to_value(&image).unwrap();
+    assert_eq!(saved["viewportHeight"], 800);
+    assert_eq!(saved["fixedTopHeight"], 100);
+    assert!(saved.get("fixedBottomHeight").is_none());
+    assert_eq!(serde_json::from_value::<DaemonCaptureImage>(saved).unwrap(), image);
 }
 
 fn new_id() -> String {
@@ -145,7 +165,7 @@ fn a_package_naming_a_file_outside_itself_is_refused() {
         std::fs::create_dir_all(&package).unwrap();
         std::os::unix::fs::symlink(&outside, package.join("linked.png")).unwrap();
         let mut manifest = manifest(&new_id());
-        manifest.image = Some(DaemonCaptureImage { page_stop: None, page_count: None, file: file.to_owned() });
+        manifest.image.as_mut().unwrap().file = file.to_owned();
         place(&manifest, &package);
 
         refused(DaemonCaptureStore::read(&package), TrailErrorCode::InvalidArgument);

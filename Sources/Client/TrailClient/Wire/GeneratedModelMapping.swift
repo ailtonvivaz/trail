@@ -1721,7 +1721,10 @@ extension GeneratedModelMapper {
                     hingeAngleDegrees: image.hingeAngleDegrees,
                     view: image.view.map(captureView),
                     pageStop: image.pageStop,
-                    pageCount: image.pageCount
+                    pageCount: image.pageCount,
+                    viewportHeight: image.viewportHeight,
+                    fixedTopHeight: image.fixedTopHeight,
+                    fixedBottomHeight: image.fixedBottomHeight
                 )
             },
             video: try source.video.map { video in

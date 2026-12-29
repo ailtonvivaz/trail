@@ -384,6 +384,8 @@ async fn full_page_does_not_pull_down_a_sheet_by_swiping_its_background() {
     .await;
     assert_eq!(inputs(&fixture), Vec::<String>::new());
     assert_eq!((capture.pages, capture.stop), (1, "end"));
+    assert_eq!(capture.viewport.height, 400);
+    assert_eq!((capture.viewport.fixed_top_height, capture.viewport.fixed_bottom_height), (None, None));
     fixture.runtime.shutdown().await;
 }
 
@@ -418,6 +420,35 @@ async fn full_page_uses_stable_controls_to_disambiguate_repeated_form_sections()
     .await;
     assert_eq!((capture.pages, capture.stop), (2, "end"));
     assert_eq!(image::load_from_memory(&capture.png).unwrap().height(), 620);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_partial_page_pins_only_the_verified_area_outside_the_list() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let fixture = fixture_sampling_pixels(false);
+    let screen = |offset| {
+        let mut screen = page(offset, 300, false);
+        screen.nodes[1].frame_in_screen_points = rect(0.0, 20.0, 100.0, 160.0);
+        screen
+    };
+    let mut reads = vec![screen(0)];
+    reads.extend(std::iter::repeat_n(screen(120), 4));
+    fixture.adapter.set_perception_sequence(reads, APPLICATION_ID);
+    // The area above the list repaints while the footer stays in place.
+    fixture.adapter.set_screenshot_sequence(vec![screenshot(0), screenshot(120)]);
+    let capture = settled(&fixture, |access| async move {
+        let request =
+            ScrollRequest::new(Some(APPLICATION_ID.into()), None, ScrollDirection::Down, None, 2, 30_000, None)?;
+        access.full_page_screenshot(request, &std::sync::atomic::AtomicBool::new(false)).await
+    })
+    .await;
+    assert_eq!((capture.pages, capture.stop), (2, "maxPages"));
+    assert_eq!(capture.geometry.pixel_size.unwrap().height, 520);
+    assert_eq!(
+        capture.viewport,
+        trail_session::PageViewport { height: 400, fixed_top_height: None, fixed_bottom_height: Some(40) }
+    );
     fixture.runtime.shutdown().await;
 }
 

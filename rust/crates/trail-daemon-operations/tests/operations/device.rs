@@ -53,6 +53,8 @@ async fn full_page_on_a_static_screen_returns_the_original_png_with_one_page() {
     let request = client(json!({"applicationId":APPLICATION}));
     let reply = daemon.serve("captureFullPageScreenshot", &request).await.unwrap();
     assert_eq!(reply.body, OperationBody::Bytes { content_type: "image/png".to_owned(), data: png() });
+    assert!(reply.headers.contains(&("X-Trail-Viewport-Height", "400".to_owned())));
+    assert!(!reply.headers.iter().any(|(key, _)| key.starts_with("X-Trail-Fixed-")));
     let scroll_headers: Vec<_> = reply
         .headers
         .into_iter()

@@ -6,6 +6,26 @@ import TrailAPITypes
 
 @Suite("TrailClient R2 output wire")
 struct TrailClientOutputWireTests {
+    @Test("A full page keeps its original viewport and only the verified edge")
+    func fullPageViewport() throws {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+        let data = Data("""
+        {"captureId":"example","kind":"image","name":"Example","formatVersion":1,"phase":"ready",
+        "createdAt":0,"path":"Example.trailcapture","foldable":false,
+        "image":{"file":"screen.png","width":400,"height":1200,"pageCount":2,"pageStop":"end",
+        "viewportHeight":800,"fixedBottomHeight":100,
+        "geometry":{"viewportInScreenPoints":{"x":0,"y":0,"width":200,"height":600},
+        "scale":2,"orientation":"portrait","pixelSize":{"width":400,"height":1200}}}}
+        """.utf8)
+        let source = try JSONDecoder().decode(Components.Schemas.Capture.self, from: data)
+        let capture = try GeneratedModelMapper.capture(source)
+        let image = try #require(capture.image)
+        #expect(image.height == 1200)
+        #expect(image.viewportHeight == 800)
+        #expect(image.fixedBottomHeight == 100)
+        #expect(image.fixedTopHeight == nil)
+    }
+
     @Test("An export timeout leaves the result unconfirmed and never asks for a retry")
     func exportTimeout() async {
         let api = OutputAPIStub(exportFailure: URLError(.timedOut))

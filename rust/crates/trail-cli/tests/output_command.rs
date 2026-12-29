@@ -246,6 +246,9 @@ impl DaemonEnvironment for Fake {
             png: self.screenshot.png.clone(),
             pages: 3,
             stop: "maxPages".into(),
+            viewport_height: 400,
+            fixed_top_height: Some(40),
+            fixed_bottom_height: None,
         })
     }
 
@@ -442,6 +445,9 @@ async fn full_page_writes_a_partial_png_and_reports_its_limit() {
     assert_eq!(data["pages"], 3);
     assert_eq!(data["stop"], "maxPages");
     assert_eq!(data["reachedEnd"], false);
+    assert_eq!(data["viewportHeight"], 400);
+    assert_eq!(data["fixedTopHeight"], 40);
+    assert_eq!(data.get("fixedBottomHeight"), None);
     assert_eq!(data.get("positionRestored"), None);
     assert_eq!(data.get("png"), None);
 }

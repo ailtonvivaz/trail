@@ -575,21 +575,13 @@ impl TrailClient {
             max_pages: Some(request.max_swipes),
             timeout_ms: Some(i64::try_from(request.timeout_milliseconds).unwrap_or(i64::MAX)),
         };
-        let response: BinaryResponse = send!(self, capture_full_page_screenshot, body);
-        let mismatch = || protocol_mismatch("The full-page screenshot or its scroll details are invalid.");
-        let pages = response
-            .header("X-Trail-Page-Count")
-            .and_then(|count| count.parse::<u32>().ok())
-            .filter(|&count| count > 0 && i64::from(count) <= request.max_swipes)
-            .ok_or_else(mismatch)?;
-        let stop = response
-            .header("X-Trail-Page-Stop")
-            .filter(|stop| matches!(stop.as_str(), "end" | "maxPages" | "timeout" | "size"))
-            .ok_or_else(mismatch)?;
-        if response.content_type() != Some("image/png") || !response.body.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Err(mismatch());
+        let mut response: BinaryResponse = send!(self, capture_full_page_screenshot, body);
+        if response.content_type() != Some("image/png") {
+            return Err(protocol_mismatch("The full-page screenshot or its scroll details are invalid."));
         }
-        Ok(trail_client_models::FullPageScreenshot { png: response.body, pages, stop })
+        let png = std::mem::take(&mut response.body);
+        trail_client_models::full_page_capture(|name| response.header(name), png, request.max_swipes)
+            .map_err(model_error)
     }
 
     pub async fn capture_perception_snapshot(

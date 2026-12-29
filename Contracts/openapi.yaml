@@ -3284,6 +3284,15 @@ paths:
               schema: { type: integer, minimum: 1 }
             X-Trail-Page-Stop:
               schema: { type: string, enum: [end, maxPages, timeout, size] }
+            X-Trail-Viewport-Height:
+              description: Original screen height in PNG pixels. Joined PNGs also carry this as viewportHeight in tEXt.
+              schema: { type: integer, minimum: 1 }
+            X-Trail-Fixed-Top-Height:
+              description: Verified top band in pixels. Also stored as fixedTopHeight in the joined PNG when known.
+              schema: { type: integer, minimum: 1 }
+            X-Trail-Fixed-Bottom-Height:
+              description: Verified bottom band in pixels. Also stored as fixedBottomHeight in the joined PNG when known.
+              schema: { type: integer, minimum: 1 }
           content:
             image/png:
               schema:
@@ -10471,6 +10480,18 @@ components:
         pageCount:
           type: integer
           minimum: 1
+        viewportHeight:
+          type: integer
+          minimum: 1
+          description: Original screen height in PNG pixels before joining the full page.
+        fixedTopHeight:
+          type: integer
+          minimum: 1
+          description: Verified stationary rows at the top of a full page. Omitted when uncertain.
+        fixedBottomHeight:
+          type: integer
+          minimum: 1
+          description: Verified stationary rows at the bottom of a full page. Omitted when uncertain.
         width: { type: integer, minimum: 1 }
         height: { type: integer, minimum: 1 }
         geometry:

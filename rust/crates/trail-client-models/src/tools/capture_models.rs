@@ -52,6 +52,12 @@ pub struct CaptureImage {
     pub page_stop: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub viewport_height: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed_top_height: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed_bottom_height: Option<i64>,
     /// The upright PNG inside the Capture's folder.
     pub file: String,
     pub width: i64,
@@ -770,6 +776,9 @@ fn capture_image(source: api::CaptureImage) -> Result<CaptureImage, TrailClientE
     Ok(CaptureImage {
         page_stop: source.page_stop,
         page_count: source.page_count,
+        viewport_height: source.viewport_height,
+        fixed_top_height: source.fixed_top_height,
+        fixed_bottom_height: source.fixed_bottom_height,
         file: source.file,
         width: source.width,
         height: source.height,

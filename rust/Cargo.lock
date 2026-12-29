@@ -6270,6 +6270,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "image",
+ "png 0.18.1",
  "serde",
  "serde_json",
  "tokio",
