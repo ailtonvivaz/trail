@@ -506,6 +506,7 @@ fn every_scenario_example_parses_with_the_reader_that_runs_it() {
     assert_eq!(
         steps,
         [
+            ("scenarios-authoring".to_owned(), 2),
             ("scenarios-authoring".to_owned(), 5),
             ("scenarios-authoring".to_owned(), 7),
             ("scenarios-example".to_owned(), 5)
