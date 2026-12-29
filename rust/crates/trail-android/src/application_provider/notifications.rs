@@ -59,7 +59,7 @@ impl AndroidApplicationProvider {
     async fn send_push(&self, message: &PushMessage) -> TrailResult<Option<bool>> {
         let app = &message.application_id;
         let message = fields(&message.content)?;
-        validate(app, &message).map_err(|error| error.detail("reason", "push_invalid_firebase"))?;
+        validate(app, &message)?;
         let user = AndroidDeviceUser::query(&self.adb_path, &self.serial, &self.runner).await.ok_or_else(|| {
             TrailError::new(TrailErrorCode::DeviceNotReady, "Could not identify the current Android user.")
         })?;
@@ -152,15 +152,20 @@ fn fields(content: &PushContent) -> TrailResult<Cow<'_, PushFields>> {
         #[serde(default)]
         data: BTreeMap<String, String>,
     }
-    let value = serde_json::Value::Object(document.clone().into_iter().collect());
-    let decoded: Document = serde_json::from_value(value).map_err(|_| {
+    let invalid = || {
         TrailError::new(
             TrailErrorCode::InvalidArgument,
             "Use notification with title or body, data with string values, or both for Android.",
         )
         .detail("field", "payload")
         .detail("reason", "push_invalid_firebase")
-    })?;
+    };
+    // A derived struct also decodes positional arrays. Firebase requires a named object.
+    if document.get("notification").is_some_and(|value| !value.is_object()) {
+        return Err(invalid());
+    }
+    let value = serde_json::Value::Object(document.clone().into_iter().collect());
+    let decoded: Document = serde_json::from_value(value).map_err(|_| invalid())?;
     Ok(Cow::Owned(PushFields {
         title: decoded.notification.title,
         body: decoded.notification.body,
@@ -169,6 +174,9 @@ fn fields(content: &PushContent) -> TrailResult<Cow<'_, PushFields>> {
 }
 
 fn validate(app: &str, message: &PushFields) -> TrailResult<()> {
+    let invalid = |message: &str| {
+        TrailError::new(TrailErrorCode::InvalidArgument, message).detail("reason", "push_invalid_firebase")
+    };
     if !AndroidApplicationParser::is_valid_application_id(app)
         || !app.contains('.')
         || app.starts_with('-')
@@ -197,8 +205,7 @@ fn validate(app: &str, message: &PushFields) -> TrailResult<()> {
                     | "wrapped_intent"
             )
         {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
+            return Err(invalid(
                 "Use app data keys with letters, digits, underscores, periods or hyphens. Firebase control fields are reserved.",
             ));
         }
@@ -206,18 +213,19 @@ fn validate(app: &str, message: &PushFields) -> TrailResult<()> {
     }
     for value in message.title.iter().chain(&message.body).chain(message.data.values()) {
         if value.contains('\0') {
-            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Push text cannot contain a null character."));
+            return Err(invalid("Push text cannot contain a null character."));
         }
     }
     bytes += message.title.as_ref().map_or(0, String::len) + message.body.as_ref().map_or(0, String::len);
     if bytes > 4096 || message.data.len() > 100 {
-        return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Use at most 4096 bytes and 100 data fields."));
+        return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Use at most 4096 bytes and 100 data fields.")
+            .detail("reason", "push_firebase_limit"));
     }
     if message.title.as_deref().is_none_or(str::is_empty)
         && message.body.as_deref().is_none_or(str::is_empty)
         && message.data.is_empty()
     {
-        return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Provide a notification title, body or data."));
+        return Err(invalid("Provide a notification title, body or data."));
     }
     Ok(())
 }
@@ -322,7 +330,12 @@ mod tests {
         push.body = Some("é".repeat(2048));
         assert_eq!(validate(APP, &push), Ok(()));
         push.body = Some("é".repeat(2049));
-        assert_eq!(validate(APP, &push).unwrap_err().code, TrailErrorCode::InvalidArgument);
+        let error = validate(APP, &push).unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+        assert_eq!(error.detail_value("reason"), Some("push_firebase_limit"));
+        push.body = None;
+        push.data = (0..101).map(|index| (index.to_string(), "x".into())).collect();
+        assert_eq!(validate(APP, &push).unwrap_err().detail_value("reason"), Some("push_firebase_limit"));
     }
 
     #[test]
@@ -355,6 +368,8 @@ mod tests {
         }
         for document in [
             json!({"aps":{"alert":"Ready"}}),
+            json!({"notification":["Ready","Collect it"]}),
+            json!({"notification":[],"data":{"order":"42"}}),
             json!({"notification":{"title":"Ready","tag":"other"}}),
             json!({"notification":{"title":null,"body":"Ready"}}),
             json!({"notification":{"body":null},"data":{"order":"42"}}),

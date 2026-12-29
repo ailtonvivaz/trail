@@ -67,7 +67,8 @@ struct PushFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach($parent.children) { $field in
-                let isAPS = !android && depth == 0 && field.key == "aps" && field.kind == .object
+                // Only protect the first aps. A custom object renamed to aps must remain removable.
+                let isAPS = !android && depth == 0 && field.kind == .object && parent["aps"]?.id == field.id
                 let expanded = !closed.contains(field.id)
                 HStack(spacing: 6) {
                     if field.kind.container {

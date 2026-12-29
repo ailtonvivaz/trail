@@ -268,7 +268,7 @@ extension LocalizationTests {
             "application_changes_unavailable", "requires_dev_signed_app", "ios_device_clipboard_text_promised",
             "push_requires_simulator", "notifications_not_authorized", "push_invalid_apns", "push_wrong_application",
             "push_too_large", "push_background_rejected", "push_rejected", "push_requires_debug",
-            "push_requires_firebase", "push_run_as", "push_invalid_firebase",
+            "push_requires_firebase", "push_run_as", "push_invalid_firebase", "push_firebase_limit",
         ]
         for reason in reasons {
             let error = PresentationError.map(TrailClientError(

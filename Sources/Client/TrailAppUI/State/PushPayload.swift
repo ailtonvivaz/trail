@@ -116,7 +116,7 @@ public struct PushField: Identifiable, Equatable, Sendable {
 
     public static func read(_ source: String) throws -> Self {
         guard source.utf8.count <= PushDraft.inputLimit else { throw PushPayloadError.tooLarge }
-        var reader = Reader(rest: source[...])
+        var reader = Reader(rest: Array(source.utf8)[...])
         let root = try reader.field(key: "", depth: 0)
         guard root.kind == .object, reader.rest.isEmpty else { throw PushPayloadError.invalid }
         return root
@@ -125,31 +125,39 @@ public struct PushField: Identifiable, Equatable, Sendable {
     /// Dictionaries discard duplicate keys before the editor can flag them. Read each
     /// member separately and let Foundation decode JSON string escapes.
     private struct Reader {
-        var rest: Substring
+        // JSON delimiters are ASCII bytes. A combining mark can share a Swift
+        // Character with the opening quote, but it belongs to the string.
+        var rest: ArraySlice<UInt8>
         var fieldCount = 0
 
         mutating func consume(_ token: String) -> Bool {
-            guard rest.hasPrefix(token) else { return false }
-            rest.removeFirst(token.count)
+            guard rest.starts(with: token.utf8) else { return false }
+            rest.removeFirst(token.utf8.count)
             skipSpaces()
             return true
         }
 
         mutating func skipSpaces() {
-            rest = rest.drop(while: { character in
-                switch character {
-                case " ", "\r", "\n", "\t", "\r\n": true
-                default: false
-                }
-            })
+            rest = rest.drop(while: { $0 == 32 || $0 == 13 || $0 == 10 || $0 == 9 })
         }
 
         mutating func string() throws -> String {
-            guard let match = rest.prefixMatch(of: /"(?:[^"\\]|\\.)*"/) else { throw PushPayloadError.invalid }
-            let value = try JSONDecoder().decode(String.self, from: Data(match.output.utf8))
-            rest = rest[match.range.upperBound...]
-            skipSpaces()
-            return value
+            guard rest.first == UInt8(ascii: "\"") else { throw PushPayloadError.invalid }
+            var escaped = false
+            for index in rest.indices.dropFirst() {
+                let byte = rest[index]
+                if escaped {
+                    escaped = false
+                } else if byte == UInt8(ascii: "\\") {
+                    escaped = true
+                } else if byte == UInt8(ascii: "\"") {
+                    let value = try JSONDecoder().decode(String.self, from: Data(rest[...index]))
+                    rest = rest[(index + 1)...]
+                    skipSpaces()
+                    return value
+                }
+            }
+            throw PushPayloadError.invalid
         }
 
         mutating func field(key: String, depth: Int) throws -> PushField {
@@ -170,11 +178,11 @@ public struct PushField: Identifiable, Equatable, Sendable {
                 guard consume(end) else { throw PushPayloadError.invalid }
                 return result
             }
-            if rest.first == "\"" { return PushField(key: key, value: try string()) }
+            if rest.first == UInt8(ascii: "\"") { return PushField(key: key, value: try string()) }
             if consume("true") { return PushField(key: key, kind: .boolean, value: "true") }
             if consume("false") { return PushField(key: key, kind: .boolean, value: "false") }
             if consume("null") { return PushField(key: key, kind: .null) }
-            let number = String(rest.prefix(while: { "-0123456789.eE+".contains($0) }))
+            let number = String(decoding: rest.prefix(while: { "-0123456789.eE+".utf8.contains($0) }), as: UTF8.self)
             guard PushField.isNumber(number), consume(number) else { throw PushPayloadError.invalid }
             return PushField(key: key, kind: .number, value: number)
         }

@@ -18647,6 +18647,29 @@
         }
       }
     },
+    "error.push.android_limit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use up to 4096 bytes and 100 data fields for an Android push."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use até 4096 bytes e 100 campos de dados no push do Android."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android推送最多可包含4096字节和100个数据字段。"
+          }
+        }
+      }
+    },
     "error.push.android_payload" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45125,7 +45148,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta mensagem contém apenas dados do app."
+            "value" : "A mensagem só contém dados do app."
           }
         },
         "zh-Hans" : {

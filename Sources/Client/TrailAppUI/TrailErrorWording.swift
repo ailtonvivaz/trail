@@ -107,6 +107,7 @@ public enum TrailErrorWording {
         case "push_requires_firebase": "error.push.firebase"
         case "push_run_as": "error.push.run_as"
         case "push_invalid_firebase": "error.push.android_payload"
+        case "push_firebase_limit": "error.push.android_limit"
         case "capture_export_timeout": "error.capture_export_timeout"
         case "device_locked": "error.device_locked_until_unlock"
         // A physical iPhone's accessibility service went silent; the Elements tool offers the restart.

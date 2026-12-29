@@ -51,6 +51,18 @@ struct PushPayloadTests {
         #expect(before == after)
     }
 
+    @Test("A combining mark beside a JSON delimiter stays part of the key or value")
+    func combiningMark() throws {
+        let mark = "\u{301}"
+        let literal = "{\"\(mark)key\":\"\(mark)text\"}"
+        for source in [literal, #"{"\u0301key":"\u0301text"}"#] {
+            let fields = try PushField.read(source)
+            #expect(fields[mark + "key"]?.text == mark + "text")
+            let roundTrip = try PushField.read(fields.json())
+            #expect(roundTrip[mark + "key"]?.text == mark + "text")
+        }
+    }
+
     @Test("Invalid JSON never replaces the last complete preview or becomes sendable")
     func incompleteJSON() {
         var draft = PushDraft(.example(android: false, title: "Order ready", body: "Collect it"))
@@ -122,6 +134,7 @@ struct PushPayloadTests {
             ("push_wrong_application", "error.push.target"),
             ("push_requires_debug", "error.push.debug"),
             ("push_requires_firebase", "error.push.firebase"),
+            ("push_firebase_limit", "error.push.android_limit"),
         ] {
             let error = TrailClientError(
                 code: .capabilityUnavailable, message: "Diagnostic",

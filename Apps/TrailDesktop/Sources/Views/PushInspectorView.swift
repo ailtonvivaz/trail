@@ -195,7 +195,8 @@ private struct PushEditor: View {
         let body = alert?["body"]?.text ?? ""
         return Section {
             if title.isEmpty && subtitle.isEmpty && body.isEmpty {
-                if !android && draft.fields["aps"]?["content-available"]?.value == "1" && alert == nil
+                if !android, let background = draft.fields["aps"]?["content-available"],
+                    background.kind == .number, Double(background.value) == 1, alert == nil
                     && draft.fields["aps"]?["sound"] == nil && draft.fields["aps"]?["badge"] == nil {
                     Text("push.preview.background").foregroundStyle(.secondary)
                 } else if android && alert == nil && draft.fields["data"]?.children.isEmpty == false {
