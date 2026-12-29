@@ -212,7 +212,8 @@ mod tests {
     #[test]
     fn only_the_current_version_is_accepted() {
         assert_eq!(negotiate_locally(Some("0.10")).unwrap(), ProtocolVersion::CURRENT);
-        assert_eq!(negotiate_locally(Some("00.09")).unwrap(), ProtocolVersion::CURRENT);
+        assert_eq!(negotiate_locally(Some("00.010")).unwrap(), ProtocolVersion::CURRENT);
+        assert_eq!(negotiate_locally(Some("00.09")).unwrap_err().code, TrailErrorCode::ProtocolMismatch);
         let missing = negotiate_locally(None).unwrap_err();
         assert_eq!(missing.code, TrailErrorCode::InvalidArgument);
         assert_eq!(missing.message, "The protocol version header is required.");

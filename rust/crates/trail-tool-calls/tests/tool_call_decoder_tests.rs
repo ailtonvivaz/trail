@@ -401,7 +401,7 @@ fn a_whole_number_is_an_integer_however_it_is_written() {
             ToolCallValue::Integer(1_000),
             ToolCallValue::Number(1.5),
             ToolCallValue::Integer(0),
-            ToolCallValue::Number(9_223_372_036_854_775_808.0),
+            ToolCallValue::Unsigned(9_223_372_036_854_775_808),
             ToolCallValue::Null,
             ToolCallValue::Bool(true),
         ]
