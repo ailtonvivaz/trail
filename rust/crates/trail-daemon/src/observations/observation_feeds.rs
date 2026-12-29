@@ -51,6 +51,7 @@ fn encode<Element: Serialize>(element: &Element) -> Result<Vec<u8>, ObservationF
 /// The current value of a state topic, every time it changes.
 pub struct StateObservationFeed<Value> {
     source: ObservationEncodingSource<Value>,
+    emits_invalidations: bool,
     value: PhantomData<fn() -> Value>,
 }
 
@@ -62,12 +63,25 @@ impl<Value: Serialize + Send + 'static> StateObservationFeed<Value> {
         + Sync
         + 'static,
     ) -> Self {
-        Self { source: ObservationEncodingSource::Throwing(Arc::new(values)), value: PhantomData }
+        Self {
+            source: ObservationEncodingSource::Throwing(Arc::new(values)),
+            emits_invalidations: false,
+            value: PhantomData,
+        }
+    }
+
+    pub(super) fn with_invalidations(mut self, enabled: bool) -> Self {
+        self.emits_invalidations = enabled;
+        self
     }
 }
 
 #[async_trait]
 impl<Value: Serialize + Send + 'static> ObservationFeed for StateObservationFeed<Value> {
+    fn emits_invalidations(&self) -> bool {
+        self.emits_invalidations
+    }
+
     async fn run(&self, emit: ObservationEmitter) -> Result<(), ObservationFailure> {
         self.source.run(emit).await
     }

@@ -25,7 +25,7 @@ use crate::wire::{ObservationFailure, observation_public_error};
 
 static LOG: Logger = Logger::new(Area::Daemon, "observations");
 
-/// A value a state topic can carry: equal values are not sent again.
+/// A value a state topic can compare with the previous reading.
 pub trait ObservedValue: Serialize + Clone + PartialEq + Send + Sync + 'static {}
 
 impl<Value: Serialize + Clone + PartialEq + Send + Sync + 'static> ObservedValue for Value {}
@@ -503,11 +503,13 @@ impl<Value: ObservedValue> SignaledDeviceTopic<Value> {
 
     /// The feed of one key; a key without a device is refused.
     pub fn feed(self, key: &ObservationKey) -> Result<Arc<dyn ObservationFeed>, ObservationFailure> {
-        let (device_id, key) = (device_of(self.name, key)?, key.clone());
-        Ok(Arc::new(StateObservationFeed::new(move || {
-            let source = self.source(&device_id, &key);
+        let source = self.source(&device_of(self.name, key)?, key);
+        let refresh = source.refresh_on_signal;
+        let feed = StateObservationFeed::new(move || {
+            let source = source.clone();
             Box::pin(async move { Ok(source.values()) })
-        })))
+        });
+        Ok(Arc::new(feed.with_invalidations(refresh)))
     }
 
     pub fn descriptor(self) -> ObservationTopicDescriptor {
