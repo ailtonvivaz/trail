@@ -6,6 +6,62 @@ import TrailClient
 @Suite("Desktop Network controller")
 struct NetworkControllerTests {
     @MainActor
+    @Test("A refused automatic Metro start leaves manual inspection available")
+    func refusedMetroStart() async {
+        var capability = readyNetworkCapability
+        capability.supportsDebugInspection = true
+        let service = NetworkServiceSpy(
+            capability: capability,
+            startState: debugState(),
+            reactNative: connectedReactNative,
+            openPlans: [.source(NetworkTestSource())]
+        )
+        await service.refuseMetro()
+        let controller = makeController(service: service)
+        await controller.activate(applicationID: "app.one")
+        #expect(await service.startModes == [true])
+        #expect(!controller.usesJavaScriptSource)
+        #expect(controller.canStart)
+        #expect(controller.usesDebugSource)
+        await controller.startTraffic()
+        #expect(await service.startModes == [true, false])
+        await controller.deactivate()
+    }
+
+    @MainActor
+    @Test("Retry starts a new debug capture and switching apps clears the failed one")
+    func failedDebugCapture() async {
+        let failed = debugState(lifecycle: .failed)
+        let first = NetworkTestSource()
+        let service = NetworkServiceSpy(
+            state: debugState(),
+            startState: debugState(),
+            openPlans: [.source(first), .source(NetworkTestSource())]
+        )
+        let controller = makeController(service: service)
+        await controller.activate(applicationID: "app.one")
+        #expect(await eventually { controller.presentationState == .intercepting })
+        await service.setState(failed)
+        #expect(await eventually {
+            if case .failed = controller.presentationState { return true }
+            return false
+        })
+        #expect(await service.startModes.isEmpty)
+        await controller.retry()
+        #expect(await service.startModes == [false])
+        #expect(controller.trafficState?.lifecycle == .intercepting)
+        await controller.deactivate()
+
+        let other = NetworkServiceSpy(state: failed)
+        let switched = makeController(service: other)
+        await switched.activate(applicationID: "app.two")
+        #expect(await other.snapshot().stopCalls == 1)
+        #expect(switched.canStart)
+        #expect(switched.trafficState?.lifecycle == .off)
+        await switched.deactivate()
+    }
+
+    @MainActor
     @Test("A missing application stays local")
     func requiresApplication() async {
         let service = NetworkServiceSpy()
@@ -629,11 +685,18 @@ private actor NetworkServiceSpy: DesktopNetworkServicing {
         return currentState
     }
 
+    private(set) var startModes: [Bool] = []
+    private var refusesMetro = false
+    func refuseMetro() { refusesMetro = true }
+
     func startNetworkTraffic(
         deviceID _: String,
         applicationID: String,
-        trafficID _: String?
+        trafficID _: String?,
+        javascriptOnly: Bool
     ) async throws -> DesktopNetworkTrafficState {
+        startModes.append(javascriptOnly)
+        if javascriptOnly && refusesMetro { throw NetworkTestError.retryable }
         startApplications.append(applicationID)
         currentState = configuredStartState
         return currentState
@@ -853,6 +916,25 @@ private func offState() -> DesktopNetworkTrafficState {
         verified: nil,
         openConnectionCount: 0,
         reason: nil
+    )
+}
+
+private func debugState(lifecycle: DesktopNetworkTrafficLifecycle = .intercepting) -> DesktopNetworkTrafficState {
+    DesktopNetworkTrafficState(
+        deviceID: "ios:one",
+        lifecycle: lifecycle,
+        trafficID: "traffic-1",
+        applicationID: "app.one",
+        sessionID: "session",
+        generation: 1,
+        proxy: nil,
+        mechanism: "android-jdwp-http-url-connection",
+        caInstalled: nil,
+        requiresRelaunch: false,
+        verified: false,
+        openConnectionCount: 0,
+        reason: lifecycle == .failed ? "android-debugger-disconnected" : nil,
+        source: .debug
     )
 }
 

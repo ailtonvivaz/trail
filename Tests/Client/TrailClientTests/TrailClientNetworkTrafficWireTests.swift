@@ -13,6 +13,7 @@ struct TrailClientNetworkTrafficWireTests {
             deviceID: trafficDeviceID,
             applicationID: trafficApplicationID,
             trafficID: trafficID,
+            javascriptOnly: true,
             clientKind: .cli,
             clientInstanceID: "cli-network-traffic"
         )
@@ -35,6 +36,7 @@ struct TrailClientNetworkTrafficWireTests {
         #expect(startBody.deviceId == trafficDeviceID)
         #expect(startBody.applicationId == trafficApplicationID)
         #expect(startBody.trafficId == trafficID)
+        #expect(startBody.javascriptOnly == true)
         #expect(startBody.clientKind == .cli)
         #expect(startBody.clientInstanceId == "cli-network-traffic")
 

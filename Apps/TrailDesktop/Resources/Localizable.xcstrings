@@ -61050,19 +61050,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail uses the Android debugger to read HttpURLConnection requests in the selected app. Keep the app open."
+            "value" : "Keep the selected app open. The Android debugger shows only requests made with Android’s HttpURLConnection after a response arrives. Trail saves up to 128 KiB per body."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Trail usa o depurador do Android para ler as requisições de HttpURLConnection no app selecionado. Mantenha o app aberto."
+            "value" : "Mantenha o app selecionado aberto. O depurador só mostra requisições feitas com HttpURLConnection do Android depois que a resposta chega. O Trail salva até 128 KiB de cada corpo."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail 使用 Android 调试器读取所选 App 中的 HttpURLConnection 请求。请保持 App 打开。"
+            "value" : "请保持所选 App 打开。Android 调试器仅在收到响应后显示通过 Android 的 HttpURLConnection 发出的请求。Trail 为每个请求体和响应体最多保存 128 KiB。"
           }
         }
       }

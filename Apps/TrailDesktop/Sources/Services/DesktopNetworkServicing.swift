@@ -8,7 +8,8 @@ protocol DesktopNetworkServicing: Sendable {
     func startNetworkTraffic(
         deviceID: String,
         applicationID: String,
-        trafficID: String?
+        trafficID: String?,
+        javascriptOnly: Bool
     ) async throws -> DesktopNetworkTrafficState
     func stopNetworkTraffic(deviceID: String) async throws -> DesktopNetworkTrafficState
     /// Relaunches the app so the traffic attaches, returning it once it intercepts: the same
@@ -288,13 +289,15 @@ extension TrailDesktopService: DesktopNetworkServicing {
     func startNetworkTraffic(
         deviceID: String,
         applicationID: String,
-        trafficID: String?
+        trafficID: String?,
+        javascriptOnly: Bool
     ) async throws -> DesktopNetworkTrafficState {
         try Self.mapNetworkTrafficState(
             try await client.startNetworkTraffic(
                 deviceID: deviceID,
                 applicationID: applicationID,
-                trafficID: trafficID
+                trafficID: trafficID,
+                javascriptOnly: javascriptOnly
             ),
             expectedDeviceID: deviceID,
             expectedApplicationID: applicationID,

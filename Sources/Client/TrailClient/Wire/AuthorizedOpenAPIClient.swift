@@ -3211,6 +3211,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
         deviceID: String,
         applicationID: String,
         trafficID: String?,
+        javascriptOnly: Bool,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> NetworkTrafficState {
@@ -3223,7 +3224,8 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
                     clientKind: generatedKind,
                     clientInstanceId: clientInstanceID,
                     applicationId: applicationID,
-                    trafficId: trafficID
+                    trafficId: trafficID,
+                    javascriptOnly: javascriptOnly ? true : nil
                 ))
             ) {
             case let .ok(response):

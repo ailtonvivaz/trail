@@ -176,6 +176,7 @@ enum TrafficSource {
 }
 
 struct DebugTraffic {
+    observed: Arc<std::sync::atomic::AtomicBool>,
     cancel: tokio_util::sync::CancellationToken,
     task: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -329,6 +330,12 @@ impl DaemonNetworkTrafficController {
                 }
                 if let Some(existing) = state.entries.get(device_id) {
                     if let Entry::Active(traffic) = existing {
+                        if request.javascript_only && !matches!(traffic.source, TrafficSource::ReactNative(_)) {
+                            return Err(TrailError::new(
+                                TrailErrorCode::ClaimConflict,
+                                "Network inspection is already active.",
+                            ));
+                        }
                         if matches!(&traffic.source, TrafficSource::Debug(d) if d.cancel.is_cancelled()) {
                             return Ok(Admission::Replace(traffic.clone()));
                         }
@@ -381,7 +388,7 @@ impl DaemonNetworkTrafficController {
         }
 
         let mut attempt = Attempt::default();
-        match self.attach(device_id, &traffic_id, &request.application_id, owner, &mut attempt).await {
+        match self.attach(device_id, &traffic_id, request, owner, &mut attempt).await {
             Ok(state) => Ok(state),
             Err(error) => {
                 let refusal = attempt.react_native_refusal.take();
@@ -406,10 +413,11 @@ impl DaemonNetworkTrafficController {
         &self,
         device_id: &DeviceId,
         traffic_id: &str,
-        application_id: &str,
+        request: &NetworkTrafficStartRequest,
         owner: &SessionOwnerRequest,
         attempt: &mut Attempt,
     ) -> TrailResult<NetworkTrafficState> {
+        let application_id = request.application_id.as_str();
         let store = {
             let (artifacts, traffic_id) = (self.artifacts.clone(), traffic_id.to_owned());
             off_thread(move || artifacts.open_traffic(&traffic_id)).await?.map_err(artifact_error)?
@@ -439,6 +447,14 @@ impl DaemonNetworkTrafficController {
             return Ok(state);
         }
 
+        if request.javascript_only {
+            return Err(TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "JavaScript inspection is unavailable.",
+            )
+            .detail("reason", "javascript_unavailable"));
+        }
+
         if device_id.namespace() == DeviceNamespace::AndroidDevice
             || (device_id.namespace() == DeviceNamespace::AndroidEmulator
                 && cfg!(debug_assertions)
@@ -451,8 +467,18 @@ impl DaemonNetworkTrafficController {
                 event_sink,
                 dropped_sink,
             );
-            let reader =
-                runtime.debug_traffic_using(opened.handle.access(), application_id, pump.offer_function()).await?;
+            let observed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let offer = {
+                let (seen, signal, device, send) =
+                    (observed.clone(), self.signal.clone(), device_id.clone(), pump.offer_function());
+                Arc::new(move |observation| {
+                    send(observation);
+                    if !seen.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                        signal.notify(&device);
+                    }
+                })
+            };
+            let reader = runtime.debug_traffic_using(opened.handle.access(), application_id, offer).await?;
             let cancel = tokio_util::sync::CancellationToken::new();
             let token = cancel.clone();
             let (signal, device) = (self.signal.clone(), device_id.clone());
@@ -471,14 +497,17 @@ impl DaemonNetworkTrafficController {
                     signal.notify(&device);
                 }
             });
-            let source =
-                TrafficSource::Debug(Arc::new(DebugTraffic { cancel, task: tokio::sync::Mutex::new(Some(task)) }));
+            let source = TrafficSource::Debug(Arc::new(DebugTraffic {
+                observed,
+                cancel,
+                task: tokio::sync::Mutex::new(Some(task)),
+            }));
             let mut state =
                 opened_state(device_id, NetworkTrafficLifecycle::Intercepting, traffic_id, application_id, &opened);
             state.mechanism = Some("android-jdwp-http-url-connection".to_owned());
             state.source = Some(NetworkTrafficSource::Debug);
             state.requires_relaunch = Some(false);
-            state.verified = Some(true);
+            state.verified = Some(false);
             self.publish(device_id, ActiveTraffic { state: state.clone(), opened, source })?;
             return Ok(state);
         }
@@ -825,6 +854,7 @@ impl DaemonNetworkTrafficController {
         refreshed.open_connection_count = 0;
         match &traffic.source {
             TrafficSource::Debug(source) => {
+                refreshed.verified = Some(source.observed.load(std::sync::atomic::Ordering::Acquire));
                 if source.cancel.is_cancelled() {
                     refreshed.lifecycle = NetworkTrafficLifecycle::Failed;
                     refreshed.verified = Some(false);

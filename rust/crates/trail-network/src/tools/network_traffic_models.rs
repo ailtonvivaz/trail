@@ -48,6 +48,8 @@ pub struct NetworkTrafficStartRequest {
     pub application_id: String,
     #[serde(rename = "trafficId", skip_serializing_if = "Option::is_none")]
     pub traffic_id: Option<String>,
+    #[serde(rename = "javascriptOnly", skip_serializing_if = "std::ops::Not::not")]
+    pub javascript_only: bool,
 }
 
 impl NetworkTrafficStartRequest {
@@ -58,7 +60,11 @@ impl NetworkTrafficStartRequest {
             traffic_id.clone().unwrap_or_else(|| "generated-traffic".to_owned()),
             application_id,
         )?;
-        Ok(Self { application_id: validated.application_id, traffic_id: traffic_id.map(|_| validated.traffic_id) })
+        Ok(Self {
+            application_id: validated.application_id,
+            traffic_id: traffic_id.map(|_| validated.traffic_id),
+            javascript_only: false,
+        })
     }
 }
 
@@ -70,9 +76,14 @@ impl<'de> Deserialize<'de> for NetworkTrafficStartRequest {
             application_id: String,
             #[serde(rename = "trafficId")]
             traffic_id: Option<String>,
+            #[serde(default, rename = "javascriptOnly")]
+            javascript_only: bool,
         }
         let raw = Raw::deserialize(deserializer)?;
-        Self::new(raw.application_id, raw.traffic_id).map_err(|error| serde::de::Error::custom(error.message))
+        let mut request =
+            Self::new(raw.application_id, raw.traffic_id).map_err(|error| serde::de::Error::custom(error.message))?;
+        request.javascript_only = raw.javascript_only;
+        Ok(request)
     }
 }
 

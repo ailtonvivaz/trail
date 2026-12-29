@@ -110,7 +110,8 @@ async fn reconnect_react_native(call: Call) -> OperationResult {
 async fn start_traffic(call: Call) -> OperationResult {
     let request: api::NetworkTrafficStartRequest = call.body()?;
     let device_id = call.device(&request.device_id).await?;
-    let start = NetworkTrafficStartRequest::new(request.application_id.as_str(), request.traffic_id.clone())?;
+    let mut start = NetworkTrafficStartRequest::new(request.application_id.as_str(), request.traffic_id.clone())?;
+    start.javascript_only = request.javascript_only.unwrap_or_default();
     let owner = call.owner(request.client_kind, &request.client_instance_id, "tools.network.capture")?;
     let state = call.application().start_network_traffic(&device_id, start, &owner).await?;
     OperationReply::json(&trail_wire::network_traffic_state(&state, call.correlation_id(), call.version())?)

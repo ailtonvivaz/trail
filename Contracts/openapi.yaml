@@ -13855,6 +13855,9 @@ components:
         clientInstanceId: { type: string, minLength: 1 }
         applicationId: { type: string, minLength: 1, maxLength: 255 }
         trafficId: { type: string, minLength: 1, maxLength: 255 }
+        javascriptOnly:
+          type: boolean
+          description: Require the JavaScript inspector. If unavailable, fail without attaching a debugger or configuring a proxy.
     NetworkTrafficDeviceRequest:
       type: object
       additionalProperties: false

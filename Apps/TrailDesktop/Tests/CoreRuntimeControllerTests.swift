@@ -3279,7 +3279,8 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
     func startNetworkTraffic(
         deviceID: String,
         applicationID: String,
-        trafficID: String?
+        trafficID: String?,
+        javascriptOnly: Bool
     ) async throws -> DesktopNetworkTrafficState {
         throw CoreRuntimeTestError.unavailable
     }

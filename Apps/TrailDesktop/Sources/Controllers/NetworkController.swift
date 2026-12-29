@@ -185,6 +185,11 @@ final class NetworkController {
     }
 
     func retry() async {
+        if let state = trafficState, state.source == .debug, state.lifecycle == .failed,
+           state.applicationID == applicationID {
+            await startTraffic()
+            return
+        }
         guard let applicationID else {
             presentationState = .requiresApplication
             return
@@ -219,7 +224,8 @@ final class NetworkController {
             let state = try await service.startNetworkTraffic(
                 deviceID: deviceID,
                 applicationID: applicationID,
-                trafficID: nil
+                trafficID: nil,
+                javascriptOnly: false
             )
             try Task.checkCancellation()
             guard revision == lifecycleRevision else { return }
@@ -338,7 +344,8 @@ final class NetworkController {
             guard revision == lifecycleRevision else { return }
             // Switching apps ends the previous app's read-only inspection. A device proxy
             // must be stopped explicitly.
-            if state.isActive, state.source != .proxy, state.applicationID != applicationID {
+            if state.isActive || (state.source == .debug && state.lifecycle == .failed),
+               state.source != .proxy, state.applicationID != applicationID {
                 state = try await service.stopNetworkTraffic(deviceID: deviceID)
                 try Task.checkCancellation()
                 guard revision == lifecycleRevision else { return }
@@ -351,7 +358,7 @@ final class NetworkController {
                 return
             }
             // A React Native app with Metro starts on its own: there is nothing for the user to choose.
-            if !state.isActive, reactNative?.isConnected == true, openObserver {
+            if state.lifecycle == .off, reactNative?.isConnected == true, openObserver {
                 await startJavaScriptTraffic(applicationID: applicationID, revision: revision)
                 return
             }
@@ -406,7 +413,8 @@ final class NetworkController {
             let state = try await service.startNetworkTraffic(
                 deviceID: deviceID,
                 applicationID: applicationID,
-                trafficID: nil
+                trafficID: nil,
+                javascriptOnly: true
             )
             try Task.checkCancellation()
             guard revision == lifecycleRevision else { return }
@@ -418,7 +426,10 @@ final class NetworkController {
             DesktopLog.tools.debug("React Native network start cancelled")
         } catch {
             guard revision == lifecycleRevision else { return }
-            presentationState = .failed(Self.presentationError(error))
+            DesktopLog.tools.debug("Automatic JavaScript inspection unavailable: \(error: error)")
+            reactNative = nil
+            presentationState = .ready
+            followUntilTrafficStarts(applicationID: applicationID, revision: revision)
         }
     }
 
@@ -596,6 +607,7 @@ final class NetworkController {
             // The stream opening does not mean the app is attached: only the topic's verified
             // reading leaves the relaunch banner.
             if case .requiresRelaunch = presentationState { break }
+            if trafficState?.lifecycle == .failed { break }
             presentationState = .intercepting
         case let .snapshot(snapshot):
             apply(snapshot)
@@ -608,12 +620,18 @@ final class NetworkController {
                 presentationState = .requiresRelaunch
             case .intercepting:
                 if case .requiresRelaunch = presentationState { presentationState = .intercepting }
+            case .failed where state.source == .debug:
+                presentationState = .failed(Self.trafficFailedError(state))
             default:
                 break
             }
         case let .reconnecting(attempt):
             presentationState = .reconnecting(attempt: attempt)
         case .trafficEnded:
+            if let state = trafficState, state.source == .debug, state.lifecycle == .failed {
+                presentationState = .failed(Self.trafficFailedError(state))
+                return
+            }
             presentationState = isVisible ? .ready : .inactive(intercepting: false)
             if isVisible, let applicationID { followUntilTrafficStarts(applicationID: applicationID, revision: revision) }
         case let .failed(error):
