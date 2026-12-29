@@ -1,4 +1,5 @@
-//! Builds the web mirror's icon sprite and the daemon's REST operation table.
+//! Builds the web mirror's icon sprite and the daemon's REST operation table, and gives `traild.exe` its
+//! file details on Windows.
 //! Each entry records the method, path, operation ID and request inputs declared in
 //! `Contracts/openapi.yaml` so the daemon routes and reads exactly what the contract declares.
 
@@ -26,6 +27,11 @@ fn resolve<'a>(document: &'a Yaml, value: &'a Yaml) -> &'a Yaml {
 }
 
 fn main() {
+    trail_version_info::link(&trail_version_info::Program {
+        target: "traild",
+        description: "Trail daemon",
+        original_filename: "traild.exe",
+    });
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set"));
     let contract = manifest.join("../../../Contracts/openapi.yaml");
     println!("cargo:rerun-if-changed={}", contract.display());

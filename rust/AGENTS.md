@@ -16,6 +16,7 @@ serve Android devices and physical iPhones, on Windows Android devices.
 | `trail-android*` | adb, Emulator and physical Android; the host side of the Runner ([android/AGENTS.md](../android/AGENTS.md)) |
 | `trail-media-*`, `trail-screen-recording`, `trail-videotoolbox`, `trail-h264`, `trail-sound-*`, `trail-*-sound` | Captures, video and sound |
 | `trail-conformance`, `trail-bench` | Compares two daemons; measurements |
+| `trail-version-info` | Build script helper: the product name and version in the file details of the Windows programs |
 
 `rust/swift/TrailFoldDrawing` is the one Swift piece `traild` loads, on a Mac: RealityKit draws foldables in 3D.
 
