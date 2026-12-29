@@ -5,13 +5,18 @@ import TrailMirror
 
 /// The gallery the daemon keeps: images and videos of a device, the same ones the
 /// CLI and MCP capture, list and export; and `.trailcapture` packages opened from anywhere.
+struct DesktopGallery: Sendable {
+    let captures: [Capture]
+    var scans: [PageScan] = []
+}
+
 protocol DesktopCaptureServicing: DeviceArtServicing {
     func startCapture(deviceID: String, kind: CaptureKind, applicationID: String?) async throws -> Capture
     func stopCapture(captureID: String) async throws -> Capture
     func captures() async throws -> [Capture]
     /// The gallery the daemon pushes (`captures` topic): the current list, then every change from
     /// any client. The client below reconnects and resubscribes on its own.
-    func observeCaptures() async -> AsyncThrowingStream<DesktopObserved<[Capture]>, any Error>
+    func observeCaptures() async -> AsyncThrowingStream<DesktopObserved<DesktopGallery>, any Error>
     func exportCapture(_ reference: CaptureReference, options: CaptureExportOptions) async throws -> CaptureExport
     func readCapture(path: String) async throws -> Capture
     func importCapture(path: String) async throws -> CaptureImportResult
@@ -24,12 +29,12 @@ protocol DesktopCaptureServicing: DeviceArtServicing {
 
 extension DesktopCaptureServicing {
     /// Services without the observation channel: one listing, then the end. Never a timer.
-    func observeCaptures() async -> AsyncThrowingStream<DesktopObserved<[Capture]>, any Error> {
+    func observeCaptures() async -> AsyncThrowingStream<DesktopObserved<DesktopGallery>, any Error> {
         let service = self
         return AsyncThrowingStream { continuation in
             let read = Task {
                 do {
-                    continuation.yield(.value(try await service.captures()))
+                    continuation.yield(.value(DesktopGallery(captures: try await service.captures())))
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -41,8 +46,10 @@ extension DesktopCaptureServicing {
 }
 
 extension TrailDesktopService: DesktopCaptureServicing {
-    func observeCaptures() async -> AsyncThrowingStream<DesktopObserved<[Capture]>, any Error> {
-        Self.desktopObservation(client.observe(.captures), topic: "captures") { $0.captures }
+    func observeCaptures() async -> AsyncThrowingStream<DesktopObserved<DesktopGallery>, any Error> {
+        Self.desktopObservation(client.observe(.captures), topic: "captures") {
+            DesktopGallery(captures: $0.captures, scans: $0.pageScans ?? [])
+        }
     }
 
     func startCapture(deviceID: String, kind: CaptureKind, applicationID: String?) async throws -> Capture {

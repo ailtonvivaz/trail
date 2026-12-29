@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import TrailClient
@@ -540,6 +541,43 @@ struct CoreRuntimeControllerTests {
         #expect(await eventually { workspace.geometry?.orientation == "landscape" })
         #expect(workspace.geometry?.physicalOrientation == "landscapeLeft")
         #expect(await service.screenInfoCallCount() == reads)
+        await workspace.stop()
+    }
+
+    @MainActor
+    @Test("A page scan blocks only this mirror’s screenshots and never resizes it")
+    func pageScanAvailability() async throws {
+        let service = CoreRuntimeServiceSpy()
+        let workspace = DeviceWorkspaceController(device: CoreRuntimeServiceSpy.device(id: "ios:first"), service: service)
+        workspace.start()
+        #expect(await eventually { workspace.canTakeScreenshot })
+        let original = workspace.geometry
+        var saved: DesktopScreenshot?
+        workspace.onScreenshotCaptured = { saved = $0 }
+        await service.blockNextScreenshot()
+        workspace.captureScreenshot(fullPage: true)
+        #expect(await eventually { await service.screenshotCallCount() == 1 })
+        #expect(workspace.scannedPages == 0)
+        #expect(!workspace.canTakeScreenshot)
+        workspace.captureScreenshot()
+        workspace.captureScreenshot(askingWhere: true)
+        workspace.captureScreenshot(fullPage: true)
+        await service.resumeScreenshot()
+        #expect(await eventually { workspace.canTakeScreenshot })
+        #expect(await service.screenshotCallCount() == 1)
+        let capture = try #require(saved?.capture)
+        #expect(capture.image?.pageCount == 3)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let gallery = CaptureLibrary(service: nil)
+        let data = Data([0, 1, 2])
+        gallery.added(capture, png: data, pasteboard: board)
+        #expect(board.data(forType: .png) == data)
+        #expect(gallery.canvasToast(deviceID: "ios:first") == nil)
+        #expect(gallery.canvasToast(deviceID: "ios:first", page: true)?.action != nil)
+        #expect(workspace.geometry == original)
+        #expect(workspace.screenshotExportRequest == nil)
+        #expect(workspace.scannedPages == nil)
         await workspace.stop()
     }
 
@@ -2869,8 +2907,15 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
         return providedDeviceFrame
     }
 
-    func captureImage(deviceID: String, applicationID: String?) async throws -> DesktopScreenshot {
+    func captureImage(deviceID: String, applicationID: String?, fullPage: Bool) async throws -> DesktopScreenshot {
         var screenshot = try await screenshot(deviceID: deviceID)
+        let geometry = ScreenGeometry(
+            viewportInScreenPoints: .init(x: 0, y: 0, width: 390, height: 2000),
+            pixelSize: .init(width: 1170, height: 6000), scale: 3, orientation: .portrait
+        )
+        if fullPage {
+            screenshot = DesktopScreenshot(png: Data(), geometry: MirrorScreenGeometry(geometry), sha256: "fixture")
+        }
         screenshot.capture = Capture(
             captureID: "01JBX3K9Q8M2T7V5C4N6R1H0\(deviceID.count % 10)Z",
             kind: .image,
@@ -2882,7 +2927,10 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
             path: NSTemporaryDirectory(),
             foldable: false,
             preview: nil,
-            image: nil,
+            image: fullPage ? CaptureImage(
+                file: "screen.png", width: 1170, height: 6000, geometry: geometry,
+                hingeAngleDegrees: nil, view: nil, pageStop: "end", pageCount: 3
+            ) : nil,
             video: nil
         )
         return screenshot

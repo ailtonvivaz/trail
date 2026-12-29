@@ -90,6 +90,7 @@ public enum TrailErrorWording {
     /// artifact the provider refused, or a device whose lock screen holds the tool back.
     public static func reasonKey(_ reason: String) -> LocalizedStringResource? {
         switch reason {
+        case "full_page_overlap": "error.full_page_overlap"
         case newerDaemonRunningReason: "error.newer_daemon_running"
         case "daemon_busy": "error.daemon_busy"
         case "daemon_replacement_deferred": "error.daemon_replacement_deferred"

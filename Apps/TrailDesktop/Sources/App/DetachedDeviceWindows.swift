@@ -667,6 +667,7 @@ final class DetachedTitlebarAccessory: NSTitlebarAccessoryViewController {
     @Observable
     final class Model {
         var compact = false
+        var menuCaptures = false
     }
 
     private let model = Model()
@@ -726,14 +727,15 @@ final class DetachedTitlebarAccessory: NSTitlebarAccessoryViewController {
 
     private func updateLayout(for window: NSWindow, force: Bool) {
         let width = window.frame.width
-        // The traffic lights are gone: the controls fold into `⋯` only below 200 pt.
-        let shouldCompact = width < 200
+        let shouldCompact = width < 260
+        let menuCaptures = width < 336
         // The title takes what the controls leave (16 pt in, 8 pt before them) and truncates.
-        let slotWidth: CGFloat = shouldCompact ? 54 : 92
+        let slotWidth: CGFloat = shouldCompact ? 54 : (menuCaptures ? 92 : 212)
         let room = width - slotWidth - DetachedTitle.leading - 8
         if chrome.titleRoom != room { chrome.titleRoom = room }
         window.titleVisibility = .hidden
-        guard force || model.compact != shouldCompact else { return }
+        guard force || model.compact != shouldCompact || model.menuCaptures != menuCaptures else { return }
+        model.menuCaptures = menuCaptures
         model.compact = shouldCompact
         // AppKit sizes `.right` accessories from `view.frame.width`: keep it exact so the glass
         // never clips on the right edge when toggling between one and two buttons.
@@ -758,16 +760,24 @@ private struct DetachedTitlebarControls: View {
     var body: some View {
         if let workspace = state.detachedWorkspaces[deviceID] {
             GlassEffectContainer(spacing: 8) {
-                ControlPill(glass: ("detachedToolbar", glass)) {
-                    if !model.compact {
-                        Button("window.attach", symbol: "trail.attach-window", action: onReattach)
-                            .help(Text("window.attach_help"))
+                HStack(spacing: 8) {
+                    if !model.menuCaptures {
+                        ControlPill(glass: ("capture", glass)) {
+                            DeviceCaptureControls(workspace: workspace)
+                        }
                     }
-                    DeviceActionsMenu(
-                        workspace: workspace,
-                        onReattach: foldedReattach,
-                        windowPreferences: preferences
-                    )
+                    ControlPill(glass: ("detachedToolbar", glass)) {
+                        if !model.compact {
+                            Button("window.attach", symbol: "trail.attach-window", action: onReattach)
+                                .help(Text("window.attach_help"))
+                        }
+                        DeviceActionsMenu(
+                            workspace: workspace,
+                            menuCaptures: model.menuCaptures,
+                            onReattach: foldedReattach,
+                            windowPreferences: preferences
+                        )
+                    }
                 }
             }
             .fixedSize()
@@ -903,6 +913,7 @@ struct DeviceButtonsMenu: View {
 /// (`DeviceDetailToolbar`) and in a detached window's. Only the main window's offers Stop Using.
 struct DeviceActionsMenu: View {
     @Bindable var workspace: DeviceWorkspaceController
+    var menuCaptures = false
     /// Provided when a narrow detached window folds Return to Main Window into this menu.
     var onReattach: (() -> Void)? = nil
     /// Stop Using a physical device (it is used, not powered by Trail); nil leaves the item out.
@@ -912,6 +923,10 @@ struct DeviceActionsMenu: View {
 
     var body: some View {
         Menu("input.more", systemImage: "ellipsis") {
+            if menuCaptures {
+                DeviceCaptureControls(workspace: workspace, menu: true)
+                Divider()
+            }
             if let onReattach {
                 Button("window.attach", symbol: "trail.attach-window", action: onReattach)
                 Divider()

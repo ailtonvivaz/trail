@@ -1189,6 +1189,7 @@ final class DesktopAppState {
         }
         next.openScenarioFile = { [weak self] url in self?.openScenarioFile(url, id) }
         next.openScenarioRun = { [weak self] run in self?.openScenarioRun(run) }
+        next.captureLibrary = captures
         next.captureToast = { [weak self] in self?.captures.canvasToast(deviceID: id) }
         next.onScreenshotStarted = { [weak self] preview in
             guard let self else { return }

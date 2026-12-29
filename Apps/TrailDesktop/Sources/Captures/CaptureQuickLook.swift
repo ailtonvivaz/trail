@@ -75,7 +75,7 @@ final class CaptureQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanel
     private static func files(_ captures: [DesktopCapture], framed: Bool, library: CaptureLibrary) async -> [URL] {
         var files: [URL] = []
         for capture in captures {
-            if framed, capture.kind == .image, capture.capture.preview != nil,
+            if framed, !capture.isFullPage, capture.kind == .image, capture.capture.preview != nil,
                let png = await library.exportedImage(capture, framed: true) {
                 do {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

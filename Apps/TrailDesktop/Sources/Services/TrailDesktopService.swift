@@ -198,7 +198,7 @@ protocol DesktopServicing:
     func screenshot(deviceID: String) async throws -> DesktopScreenshot
     /// Captures an image of `applicationID` (the one selected) into the daemon's gallery and reads
     /// it back.
-    func captureImage(deviceID: String, applicationID: String?) async throws -> DesktopScreenshot
+    func captureImage(deviceID: String, applicationID: String?, fullPage: Bool) async throws -> DesktopScreenshot
     func tap(deviceID: String, point: CGPoint) async throws -> DesktopInputReceipt
     func swipe(deviceID: String, from: CGPoint, to: CGPoint) async throws -> DesktopInputReceipt
     func type(deviceID: String, text: String) async throws -> DesktopInputReceipt
@@ -691,8 +691,10 @@ actor TrailDesktopService: DesktopServicing {
         try await deviceModels.model(for: deviceID, client: client)
     }
 
-    func captureImage(deviceID: String, applicationID: String?) async throws -> DesktopScreenshot {
-        let capture = try await client.startCapture(deviceID: deviceID, kind: .image, applicationID: applicationID).capture
+    func captureImage(deviceID: String, applicationID: String?, fullPage: Bool) async throws -> DesktopScreenshot {
+        let capture = try await client.startCapture(
+            deviceID: deviceID, kind: .image, applicationID: applicationID, fullPage: fullPage
+        ).capture
         guard let image = capture.image else {
             throw TrailClientError(code: .internal, message: "The daemon kept no image for the Capture.")
         }

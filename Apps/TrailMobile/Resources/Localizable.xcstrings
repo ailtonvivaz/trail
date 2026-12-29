@@ -209,6 +209,29 @@
         }
       }
     },
+    "error.full_page_overlap": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail couldn’t match the sections of the page. Wait for the content to stop changing and try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Trail não conseguiu juntar os trechos da página. Espere o conteúdo parar de mudar e tente de novo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail 无法拼接页面。请等内容停止变化后再试。"
+          }
+        }
+      }
+    },
     "fold.pose.book": {
       "extractionState": "manual",
       "localizations": {
