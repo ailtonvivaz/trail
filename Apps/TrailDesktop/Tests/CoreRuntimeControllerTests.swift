@@ -1657,6 +1657,28 @@ struct ApplicationControllerTests {
     }
 
     @MainActor
+    @Test("Push sends the editor document only to the app still selected on that device")
+    func pushUsesConfirmedSelection() async throws {
+        let service = CoreRuntimeServiceSpy()
+        await service.setApplications(["app.fixture", "app.other"], selectedApplicationID: "app.fixture")
+        let controller = ApplicationController(deviceID: "ios:first", service: service)
+        controller.start()
+        #expect(await eventually { controller.selectedApplication?.id == "app.fixture" })
+        let payload = Data(#"{"aps":{"alert":"Ready"},"order":{"id":42}}"#.utf8)
+        let receipt = try await controller.sendPush(payload, to: "app.fixture")
+        #expect(receipt.deviceID == "ios:first")
+        #expect(receipt.applicationID == "app.fixture")
+        #expect(receipt.notificationsAllowed == nil)
+        controller.select("app.other")
+        #expect(await eventually { controller.selectedApplication?.id == "app.other" })
+        await #expect(throws: CancellationError.self) {
+            try await controller.sendPush(payload, to: "app.fixture")
+        }
+        #expect(await service.receivedPushes == [payload])
+        await controller.stop()
+    }
+
+    @MainActor
     @Test("Uninstalling the selected application clears the confirmed selection")
     func uninstallSelectedApplicationClearsSelection() async throws {
         let service = CoreRuntimeServiceSpy()
@@ -1940,6 +1962,13 @@ private final class ScreenCommandSpy: ScreenCommandSending {
 }
 
 private actor CoreRuntimeServiceSpy: DesktopServicing {
+    private(set) var receivedPushes: [Data] = []
+
+    func sendPush(deviceID: String, applicationID: String, payload: Data) async throws -> SimulatedPushReceipt {
+        receivedPushes.append(payload)
+        return SimulatedPushReceipt(deviceID: deviceID, applicationID: applicationID, notificationsAllowed: nil)
+    }
+
     private(set) var forgottenDeviceIDs: [String] = []
     private(set) var deletedDeviceIDs: [String] = []
     private(set) var usedDeviceIDs: [String] = []

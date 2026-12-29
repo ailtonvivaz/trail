@@ -371,6 +371,7 @@ struct DesktopApplicationDetails: Hashable, Sendable {
     var xcodeBuild: String? = nil
     /// Debug, Profile (Android only) or Release, when the build tells.
     let buildType: DesktopApplicationBuildType?
+    var pushUnavailableReason: String? = nil
     let urlSchemes: [String]
     let linkDomains: [String]
     let bundleSizeBytes: Int64?
