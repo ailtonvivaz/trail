@@ -723,8 +723,8 @@ fn a_payload_that_is_not_a_command_link_state_is_a_protocol_mismatch() {
 }
 
 #[test]
-fn the_client_speaks_protocol_0_8() {
-    assert_eq!(trail_api::ProtocolVersion::CURRENT, trail_api::ProtocolVersion { major: 0, minor: 9 });
+fn the_client_speaks_protocol_0_10() {
+    assert_eq!(trail_api::ProtocolVersion::CURRENT, trail_api::ProtocolVersion { major: 0, minor: 10 });
 }
 
 #[test]

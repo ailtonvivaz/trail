@@ -178,6 +178,7 @@ pub(crate) fn network_traffic_source_description(state: &NetworkTrafficState) ->
                 .unwrap_or_default();
             format!("JavaScript via Metro ({endpoint}{version}); no proxy.")
         }
+        Some(NetworkTrafficSource::Debug) => "Android debugger (HttpURLConnection).".to_owned(),
         Some(NetworkTrafficSource::Proxy) | None => {
             let proxy = state.proxy.as_ref().map(|proxy| format!(" ({proxy})")).unwrap_or_default();
             format!("proxy{proxy}.")

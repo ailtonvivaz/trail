@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.9.0
+  version: 0.10.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -13888,7 +13888,7 @@ components:
           description: >-
             Where the traffic's requests come from, chosen automatically when it starts:
             `javascript` for a React Native app in Debug with a reachable Metro (read over its
-            inspector, no proxy), `proxy` for anything else.
+            inspector, no proxy), `debug` for an app debugger, or `proxy` for intercepted traffic.
           $ref: "#/components/schemas/NetworkTrafficSource"
         inspector:
           $ref: "#/components/schemas/NetworkTrafficInspector"
@@ -13896,7 +13896,7 @@ components:
           $ref: "#/components/schemas/ResponseMetadata"
     NetworkTrafficSource:
       type: string
-      enum: [proxy, javascript]
+      enum: [proxy, javascript, debug]
     NetworkTrafficInspector:
       description: The React Native inspector a `javascript` traffic reads from.
       type: object

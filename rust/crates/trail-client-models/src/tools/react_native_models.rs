@@ -6,12 +6,11 @@ use crate::{ResponseMetadata, TrailClientError};
 use crate::{invalid_output, is_canonical_identifier, wire_metadata};
 
 crate::wire_enum! {
-    /// Where a Network traffic's requests come from. Chosen automatically by the
-    /// daemon: a React Native app in Debug with a reachable Metro is read from its JavaScript; any
-    /// other app goes through the proxy.
+    /// The single source chosen by the daemon for this app.
     NetworkTrafficSource {
         Proxy => "proxy",
         Javascript => "javascript",
+        Debug => "debug",
     }
 }
 
@@ -83,6 +82,7 @@ impl From<trail_api::NetworkTrafficSource> for NetworkTrafficSource {
         match source {
             trail_api::NetworkTrafficSource::Proxy => Self::Proxy,
             trail_api::NetworkTrafficSource::Javascript => Self::Javascript,
+            trail_api::NetworkTrafficSource::Debug => Self::Debug,
         }
     }
 }
