@@ -43,7 +43,15 @@ Instale o Trail neste Mac e conecte-o a você. Siga https://gettrail.dev/install
 
 ### Linux e Windows
 
-A [versão 0.5.1](https://github.com/ailtonvivaz/trail/releases/tag/v0.5.1) só está disponível para Mac. **Os comandos abaixo só funcionam quando a [versão mais recente](https://github.com/ailtonvivaz/trail/releases/latest) inclui o instalador e o pacote do seu sistema.**
+O comando `trail` e o servidor MCP rodam no Linux x86_64 e no Windows x64, sem o app. Eles funcionam com emuladores e celulares Android e com iPhone ou iPad de verdade. Rode `trail web start` para ver o aparelho no navegador. Os simuladores iOS e o Trail Desktop precisam de um Mac. Essa versão é mais nova e menos testada, e os programas do Windows ainda não são assinados, então o Windows pode mostrar um aviso.
+
+```sh
+curl -fsSL https://gettrail.dev/install.sh | sh
+```
+
+```powershell
+irm https://gettrail.dev/install.ps1 | iex
+```
 
 <details>
 <summary>Detalhes da instalação</summary>
@@ -52,15 +60,7 @@ Os endereços curtos redirecionam para os instaladores no GitHub Releases. Esses
 
 **Linux x86_64** exige `curl`, `tar`, `sha256sum` e `flock`. O [install.sh](scripts/install.sh) instala a CLI e o servidor MCP em `~/.local/lib/trail`. Ele cria o link `~/.local/bin/trail` quando o nome está livre e mantém o perfil do shell intacto.
 
-```sh
-curl -fsSL https://gettrail.dev/install.sh | sh
-```
-
 **Windows x64** usa o PowerShell. O [install.ps1](scripts/install.ps1) instala a CLI e o servidor MCP em `%LOCALAPPDATA%\Programs\Trail`. Ele adiciona a pasta ao fim do PATH do usuário se outro comando não tiver prioridade. Para manter o PATH das próximas sessões, defina `$env:TRAIL_NO_MODIFY_PATH = '1'` antes de instalar.
-
-```powershell
-irm https://gettrail.dev/install.ps1 | iex
-```
 
 O instalador baixa o pacote e a soma SHA-256 da mesma tag. Essa conferência detecta arquivos corrompidos. Se você já tiver a soma do pacote de uma fonte independente e confiável, defina `TRAIL_ARCHIVE_SHA256` com os 64 dígitos hexadecimais. Essa verificação cobre apenas o pacote. Confira o script antes de executá-lo.
 
@@ -182,6 +182,7 @@ Com um só aparelho ligado, não precisa dizer qual. Com vários, ou em um scrip
 
 ## Requisitos
 
+- Linux x86_64 ou Windows x64 para o comando `trail` e o servidor MCP. O `trail doctor` diz o que falta.
 - O Trail Desktop exige um Mac com Apple silicon e macOS 26.3 ou mais novo.
 - Xcode para usar simuladores iOS; Android SDK para emuladores e celulares Android.
 - Trail Mobile: iOS ou iPadOS 26 ou mais novo.
