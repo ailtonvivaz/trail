@@ -281,7 +281,7 @@ impl DaemonEnvironment for Fake {
         _kind: Option<api::CaptureKind>,
     ) -> TrailClientResult<CaptureListResult> {
         let capture = self.capture.clone().ok_or_else(unexpected)?;
-        Ok(CaptureListResult { captures: vec![capture], metadata: metadata() })
+        Ok(CaptureListResult { page_scans: vec![], captures: vec![capture], metadata: metadata() })
     }
 
     async fn read_capture(&self, _capture: &CaptureReference) -> TrailClientResult<CaptureResult> {

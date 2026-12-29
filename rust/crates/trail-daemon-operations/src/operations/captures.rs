@@ -28,6 +28,24 @@ async fn start(call: Call) -> OperationResult {
         api::CaptureKind::Image => (DaemonCaptureKind::Image, "capture.image"),
         api::CaptureKind::Video => (DaemonCaptureKind::Video, "capture.video"),
     };
+    if request.full_page == Some(true) {
+        if kind != DaemonCaptureKind::Image {
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Only images can capture a full page.").into());
+        }
+        let reader = call.reader(&device_id, request.client_kind, &request.client_instance_id)?;
+        let owner = call.reader_owner(&reader, "screen.full-page")?;
+        let scroll = trail_wire::full_page_request(&api::FullPageScreenshotRequest {
+            device_id: request.device_id,
+            client_kind: request.client_kind,
+            client_instance_id: request.client_instance_id,
+            application_id: None,
+            within: None,
+            max_pages: None,
+            timeout_ms: None,
+        })?;
+        let status = call.application().capture_full_page(&device_id, request.application_id, &owner, scroll).await?;
+        return capture(&call, &status);
+    }
     let owner = call.owner(request.client_kind, &request.client_instance_id, operation)?;
     let status = call
         .application()
@@ -105,6 +123,13 @@ async fn list(call: Call) -> OperationResult {
     });
     let captures = call.application().list_captures(device_id.as_ref(), kind)?;
     OperationReply::json(&api::CaptureListResponse {
+        page_scans: Some(
+            call.application()
+                .page_scans(device_id.as_ref())
+                .into_iter()
+                .map(|(device_id, pages)| api::PageScan { device_id, pages: pages.into() })
+                .collect(),
+        ),
         captures: captures.iter().map(trail_wire::capture).collect::<TrailResult<_>>()?,
         metadata: trail_wire::metadata(call.correlation_id(), call.version()),
     })

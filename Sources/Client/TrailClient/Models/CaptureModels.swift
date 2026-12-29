@@ -35,6 +35,9 @@ public struct CaptureView: Codable, Hashable, Sendable {
 
 /// An image's screen and how the device was at that instant.
 public struct CaptureImage: Codable, Hashable, Sendable {
+    public let pageStop: String?
+    public let pageCount: Int?
+    public var isFullPage: Bool { pageStop != nil }
     /// The upright PNG inside the Capture's folder.
     public let file: String
     public let width: Int
@@ -49,8 +52,12 @@ public struct CaptureImage: Codable, Hashable, Sendable {
         height: Int,
         geometry: ScreenGeometry,
         hingeAngleDegrees: Double?,
-        view: CaptureView?
+        view: CaptureView?,
+        pageStop: String? = nil,
+        pageCount: Int? = nil
     ) {
+        self.pageStop = pageStop
+        self.pageCount = pageCount
         self.file = file
         self.width = width
         self.height = height
@@ -530,11 +537,23 @@ extension CaptureVideoSound {
     }
 }
 
+public struct PageScan: Codable, Hashable, Sendable {
+    public let deviceId: String
+    public let pages: Int
+
+    public init(deviceId: String, pages: Int) {
+        self.deviceId = deviceId
+        self.pages = pages
+    }
+}
+
 public struct CaptureListResult: Codable, Hashable, Sendable {
+    public let pageScans: [PageScan]?
     public let captures: [Capture]
     public let metadata: ResponseMetadata
 
-    public init(captures: [Capture], metadata: ResponseMetadata) {
+    public init(captures: [Capture], pageScans: [PageScan]? = nil, metadata: ResponseMetadata) {
+        self.pageScans = pageScans
         self.captures = captures
         self.metadata = metadata
     }

@@ -84,6 +84,7 @@ protocol TrailClientWire: TrailClientCoreWire {
         kind: CaptureKind,
         applicationID: String?,
         deviceSound: Bool?,
+        fullPage: Bool,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> CaptureResult

@@ -267,7 +267,8 @@ extension TrailClient {
         deviceID: String,
         kind: CaptureKind,
         applicationID: String? = nil,
-        deviceSound: Bool? = nil
+        deviceSound: Bool? = nil,
+        fullPage: Bool = false
     ) async throws -> CaptureResult {
         try validateOperationIdentity(deviceID: deviceID)
         if let applicationID { try validateApplicationIdentity(applicationID) }
@@ -277,6 +278,7 @@ extension TrailClient {
                 kind: kind,
                 applicationID: applicationID,
                 deviceSound: kind == .video ? deviceSound : nil,
+                fullPage: fullPage,
                 clientKind: clientKind,
                 clientInstanceID: clientInstanceID
             )

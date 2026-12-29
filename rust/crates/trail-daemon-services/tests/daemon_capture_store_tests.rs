@@ -40,7 +40,11 @@ fn manifest_of(id: &str, kind: DaemonCaptureKind) -> DaemonCaptureManifest {
         },
         app: None,
         screen: None,
-        image: (kind == DaemonCaptureKind::Image).then(|| DaemonCaptureImage { file: "screen.png".to_owned() }),
+        image: (kind == DaemonCaptureKind::Image).then(|| DaemonCaptureImage {
+            page_stop: None,
+            page_count: None,
+            file: "screen.png".to_owned(),
+        }),
         video: None,
         fold: None,
         view: None,
@@ -141,7 +145,7 @@ fn a_package_naming_a_file_outside_itself_is_refused() {
         std::fs::create_dir_all(&package).unwrap();
         std::os::unix::fs::symlink(&outside, package.join("linked.png")).unwrap();
         let mut manifest = manifest(&new_id());
-        manifest.image = Some(DaemonCaptureImage { file: file.to_owned() });
+        manifest.image = Some(DaemonCaptureImage { page_stop: None, page_count: None, file: file.to_owned() });
         place(&manifest, &package);
 
         refused(DaemonCaptureStore::read(&package), TrailErrorCode::InvalidArgument);

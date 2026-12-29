@@ -194,7 +194,11 @@ impl TrailMcpClient for Client {
         _device_id: Option<&str>,
         _kind: Option<trail_api::CaptureKind>,
     ) -> TrailClientResult<CaptureListResult> {
-        Ok(CaptureListResult { captures: vec![full_image(), full_video()], metadata: model(metadata()) })
+        Ok(CaptureListResult {
+            page_scans: vec![],
+            captures: vec![full_image(), full_video()],
+            metadata: model(metadata()),
+        })
     }
 
     async fn export_capture(

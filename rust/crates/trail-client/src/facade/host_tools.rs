@@ -29,6 +29,20 @@ static CAPTURE_SOUND_LOG: Logger = Logger::new(Area::Client, "capture-sound");
 const SOUND_ADVICE_TIMEOUT: Duration = Duration::from_millis(1_500);
 
 impl TrailClient {
+    pub async fn capture_full_page_image(&self, device_id: &str) -> TrailClientResult<CaptureResult> {
+        self.validate_operation_identity(device_id)?;
+        let request = api::CaptureStartRequest {
+            device_id: device_id.to_owned(),
+            kind: api::CaptureKind::Image,
+            full_page: Some(true),
+            application_id: None,
+            device_sound: None,
+            client_kind: self.client_kind,
+            client_instance_id: self.client_instance_id.clone(),
+        };
+        mapped(send!(self, start_capture, request))
+    }
+
     pub async fn start_capture(
         &self,
         device_id: &str,
@@ -42,6 +56,7 @@ impl TrailClient {
         }
         let video = kind == api::CaptureKind::Video;
         let request = api::CaptureStartRequest {
+            full_page: None,
             device_id: device_id.to_owned(),
             kind,
             application_id: application_id.map(str::to_owned),

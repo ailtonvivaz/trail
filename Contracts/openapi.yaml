@@ -10380,6 +10380,9 @@ components:
           description: >-
             The application the Capture is of, as the client knows it (the one it selected); else
             the daemon keeps the one focused on screen when the device can tell.
+        fullPage:
+          type: boolean
+          description: Image only. Scroll from the top and keep the verified pages without a device frame.
         deviceSound:
           type: boolean
           description: >-
@@ -10462,6 +10465,12 @@ components:
           type: string
           minLength: 1
           description: The upright PNG inside the package.
+        pageStop:
+          type: string
+          description: Present only for full-page images. One of end, maxPages, timeout or size.
+        pageCount:
+          type: integer
+          minimum: 1
         width: { type: integer, minimum: 1 }
         height: { type: integer, minimum: 1 }
         geometry:
@@ -10902,11 +10911,22 @@ components:
           items: { type: string, minLength: 1 }
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
+    PageScan:
+      type: object
+      additionalProperties: false
+      required: [deviceId, pages]
+      properties:
+        deviceId: { type: string, minLength: 1 }
+        pages: { type: integer, minimum: 0, description: Verified pages so far. }
     CaptureListResponse:
       type: object
       additionalProperties: false
       required: [captures, metadata]
       properties:
+        pageScans:
+          type: array
+          items:
+            $ref: "#/components/schemas/PageScan"
         captures:
           type: array
           items:

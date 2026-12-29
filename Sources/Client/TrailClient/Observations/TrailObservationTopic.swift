@@ -183,6 +183,7 @@ extension TrailObservationTopic where Value == CaptureListResult {
         TrailObservationTopic(name: "captures", wire: Components.Schemas.CaptureListResponse.self) {
             CaptureListResult(
                 captures: try $0.captures.map(GeneratedModelMapper.capture),
+                pageScans: $0.pageScans?.map { PageScan(deviceId: $0.deviceId, pages: $0.pages) },
                 metadata: try GeneratedModelMapper.metadata($0.metadata)
             )
         }
