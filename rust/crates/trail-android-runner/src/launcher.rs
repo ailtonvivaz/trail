@@ -225,6 +225,7 @@ impl AndroidRunnerLauncher {
         &self,
         context: &AndroidRunnerLaunchContext,
     ) -> Result<Arc<dyn AndroidRunnerSessionCapabilityConnection>, AndroidRunnerLaunchError> {
+        let _transition = context.cleanup.begin_launch()?;
         let error = match self.launch_once(context).await {
             Ok(connection) => return Ok(connection),
             Err(error) => error,
@@ -307,7 +308,7 @@ impl AndroidRunnerLauncher {
             build_identity: artifact.manifest.build_identity.clone(),
             user,
         })?;
-        let process = parts.process_supervisor.start(launch)?;
+        let process = context.cleanup.start_runner(launch, &context.boot_identity)?;
         let connection = self
             .await_ready_connection(
                 process.as_ref(),

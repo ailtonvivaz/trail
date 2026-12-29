@@ -1230,9 +1230,33 @@ impl AndroidEmulatorAdapter {
         };
         let recovery: AndroidRunnerRecovery = {
             let cleanup = session_cleanup.clone();
+            let resolver = instance_resolver.clone();
+            let device_id = device.device_id.clone();
+            let serial = initial_instance.serial.clone();
             Arc::new(move |_| {
                 let cleanup = cleanup.clone();
-                Box::pin(async move { cleanup.recover(None).await })
+                let (resolver, device_id, serial) = (resolver.clone(), device_id.clone(), serial.clone());
+                Box::pin(async move {
+                    // Emulator ports are reusable. A new Session can name the same AVD on a
+                    // different boot. Never force-stop its Runner to clean up an earlier one.
+                    if let Some(boot) = cleanup.runner_boot() {
+                        let failure = match resolver.resolve(&device_id, Some(&boot)).await {
+                            Ok(instance) if instance.serial == serial => None,
+                            Ok(_) => Some(CleanupFailure::new(
+                                "android-runner-process",
+                                TrailErrorCode::DeviceChanged,
+                                "The Android Emulator port changed before Runner cleanup.",
+                            )),
+                            Err(error) => {
+                                Some(CleanupFailure::new("android-runner-process", error.code, error.message))
+                            }
+                        };
+                        if let Some(failure) = failure {
+                            return SessionTeardownReport::new(false, vec![failure]);
+                        }
+                    }
+                    cleanup.recover(None).await
+                })
             })
         };
         if !self.state.attach_teardown(teardown, recovery, token) {

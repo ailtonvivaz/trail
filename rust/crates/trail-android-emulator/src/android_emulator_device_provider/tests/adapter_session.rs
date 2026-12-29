@@ -13,9 +13,10 @@ use trail_android_runner::{
     AndroidRunnerArtifact, AndroidRunnerArtifactError, AndroidRunnerArtifactIdentities, AndroidRunnerArtifactInputs,
     AndroidRunnerArtifactManifest, AndroidRunnerArtifactMaterializing, AndroidRunnerInstallOutcome,
     AndroidRunnerInstallReceipt, AndroidRunnerInstallTarget, AndroidRunnerInstallerError, AndroidRunnerInstalling,
-    AndroidRunnerLaunchError, AndroidRunnerOutputConnection, AndroidRunnerProcessExecuting, AndroidRunnerProcessResult,
-    AndroidRunnerProcessSupervisor, AndroidRunnerRecoverableConnection, AndroidRunnerRunningProcess,
-    AndroidRunnerSessionCapabilityConnection, AndroidRunnerSessionOpenRequest, AndroidRunnerSessionOpening,
+    AndroidRunnerLaunchContext, AndroidRunnerLaunchError, AndroidRunnerOutputConnection, AndroidRunnerProcessExecuting,
+    AndroidRunnerProcessResult, AndroidRunnerProcessSupervisor, AndroidRunnerRecoverableConnection,
+    AndroidRunnerRunningProcess, AndroidRunnerSessionCapabilityConnection, AndroidRunnerSessionCleanup,
+    AndroidRunnerSessionOpenRequest, AndroidRunnerSessionOpening,
 };
 use trail_application::ApplicationContextConnection;
 use trail_base::testing::FakeRuntimeClock;
@@ -446,6 +447,118 @@ async fn restart_whose_reboot_cannot_run_fails_in_session_terms() {
     assert!(report.resource_absence_proven);
 }
 
+/// The old AVD port can be another emulator's by the time the Session retires.
+/// A Runner stopped before reboot needs no further commands on that port.
+#[tokio::test]
+async fn restart_retirement_leaves_a_reused_port_alone() {
+    let fixture = AdapterFixture::new(FixtureOptions {
+        opener_outcomes: vec![
+            AdapterOpenOutcome::Connection(FakeRecoverableConnection::new()),
+            AdapterOpenOutcome::Connection(FakeRecoverableConnection::new()),
+        ],
+        ..FixtureOptions::default()
+    });
+    let connection = fixture.create_session().await.unwrap();
+    let restart = capability_of::<dyn DeviceRestartInSessionConnection, _>(&connection).unwrap();
+    let error = restart.restart_in_session().await.expect_err("the fake reboot fails after Runner release");
+    assert_eq!(error.code, TrailErrorCode::HostTransportUnavailable);
+    assert_eq!(fixture.command_executor.pidof_count(), 2);
+
+    let before = fixture.command_executor.commands().len();
+    fixture.command_executor.state.lock().unwrap().port_reused = true;
+    let report = connection.shutdown().await;
+    assert!(report.resource_absence_proven);
+    let next = token(&fixture.device.device_id, 2, "session-2");
+    let session = fixture.adapter.create_session(&fixture.device, &next, &RuntimePolicy::DEFAULT).await.unwrap();
+    assert!(session.shutdown().await.resource_absence_proven);
+    let commands = fixture.command_executor.commands();
+    let stops: Vec<_> = commands[before..]
+        .iter()
+        .filter(|command| command.arguments.iter().any(|word| word == "force-stop" || word == "pidof"))
+        .map(|command| command.arguments[1].as_str())
+        .collect();
+    assert_eq!(stops, ["emulator-5556"; 4]);
+    assert_eq!(fixture.process_executor.termination_counts(), vec![1, 1]);
+}
+
+/// Failing to prove the process gone cannot grant the exemption for a completed release.
+#[tokio::test]
+async fn restart_retirement_keeps_an_unproven_runner_reserved() {
+    let fixture = AdapterFixture::new(FixtureOptions::default());
+    let connection = fixture.create_session().await.unwrap();
+    let restart = capability_of::<dyn DeviceRestartInSessionConnection, _>(&connection).unwrap();
+    fixture.command_executor.state.lock().unwrap().probe_unavailable = true;
+    let error = restart.restart_in_session().await.expect_err("no absence proof");
+    assert_eq!(error.code, TrailErrorCode::RunnerUnavailable);
+    assert!(!connection.shutdown().await.resource_absence_proven);
+    let before = fixture.command_executor.commands().len();
+    fixture.command_executor.state.lock().unwrap().port_reused = true;
+    let next = token(&fixture.device.device_id, 2, "session-2");
+    let failure = fixture.adapter.create_session(&fixture.device, &next, &RuntimePolicy::DEFAULT).await.err().unwrap();
+    assert_eq!(failure.error.code, TrailErrorCode::RunnerUnavailable);
+    let commands = fixture.command_executor.commands();
+    assert!(!commands[before..].iter().any(|command| command.arguments.iter().any(|word| word == "force-stop")));
+    assert_eq!(fixture.process_executor.start_count(), 1);
+}
+
+/// A launch cannot slip between proving absence and recording the release. A later
+/// launch on the next boot owns its own shutdown even though the Session is the same.
+#[tokio::test]
+async fn restart_retirement_fences_a_launch_until_the_preceding_release_finishes() {
+    let fixture = AdapterFixture::new(FixtureOptions {
+        opener_outcomes: vec![
+            AdapterOpenOutcome::Connection(FakeRecoverableConnection::new()),
+            AdapterOpenOutcome::Connection(FakeRecoverableConnection::new()),
+        ],
+        ..FixtureOptions::default()
+    });
+    let adapter = &fixture.adapter;
+    let adb = adapter.tools.as_ref().unwrap().adb.executable_path.clone();
+    let cleanup = Arc::new(AndroidRunnerSessionCleanup::new(
+        &adb,
+        "emulator-5554",
+        fixture.token.clone(),
+        adapter.process_supervisor.clone(),
+        adapter.state.clone(),
+        Duration::from_secs(1),
+    ));
+    let mut context = AndroidRunnerLaunchContext {
+        device_id: fixture.device.device_id.clone(),
+        token: fixture.token.clone(),
+        boot_identity: BOOT_IDENTITY.to_owned(),
+        policy: RuntimePolicy::DEFAULT,
+        adb_path: adb,
+        initial_serial: "emulator-5554".into(),
+        cleanup: cleanup.clone(),
+        launch_identity: None,
+    };
+    let launcher = adapter.runner_launcher().unwrap();
+    launcher.launch(&context).await.unwrap();
+    let (probing, started) = tokio::sync::oneshot::channel();
+    let (finish, resume) = tokio::sync::oneshot::channel();
+    fixture.command_executor.state.lock().unwrap().probe_gate = Some((probing, resume));
+    let release = tokio::spawn({
+        let cleanup = cleanup.clone();
+        async move { cleanup.release_runner().await }
+    });
+    started.await.unwrap();
+    let error = launcher.launch(&context).await.err().expect("release is in progress");
+    assert_eq!(error.trail_error().code, TrailErrorCode::SessionStale);
+    assert_eq!(fixture.process_executor.start_count(), 1);
+    finish.send(()).unwrap();
+    assert!(release.await.unwrap().resource_absence_proven);
+    assert_eq!(cleanup.runner_boot(), None);
+
+    let new_boot = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    fixture.command_executor.state.lock().unwrap().boot = new_boot;
+    context.boot_identity = new_boot.to_owned();
+    launcher.launch(&context).await.unwrap();
+    assert_eq!(cleanup.runner_boot().as_deref(), Some(new_boot));
+    assert!(cleanup.run().await.resource_absence_proven);
+    assert_eq!(fixture.process_executor.termination_counts(), vec![1, 1]);
+    assert_eq!(fixture.command_executor.pidof_count(), 4);
+}
+
 /// A device that returned from outside forgets its Runner install record once on the next Session.
 #[tokio::test]
 async fn returned_device_invalidates_installer_once() {
@@ -469,6 +582,10 @@ async fn returned_device_invalidates_installer_once() {
 }
 
 struct CommandState {
+    probe_gate: Option<(tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>)>,
+    boot: &'static str,
+    port_reused: bool,
+    probe_unavailable: bool,
     pid_absence: Vec<bool>,
     /// `sys.user.0.ce_available` answers in order, the last repeating; `None` fails the read (the
     /// launch then goes ahead, as before the lock was known).
@@ -489,6 +606,10 @@ impl AdapterCommandExecutor {
         Self {
             serials: serials.into_iter().map(str::to_owned).collect(),
             state: Mutex::new(CommandState {
+                probe_gate: None,
+                boot: BOOT_IDENTITY,
+                port_reused: false,
+                probe_unavailable: false,
                 pid_absence,
                 user_storage: user_storage.map(|answers| answers.into_iter().map(str::to_owned).collect()),
                 device_list_count: 0,
@@ -522,15 +643,30 @@ fn success(output: impl Into<String>) -> Result<CommandResult, CommandError> {
 
 impl CommandRunner for AdapterCommandExecutor {
     async fn run(&self, command: AndroidCommand, _timeout: Duration) -> Result<CommandResult, CommandError> {
+        let has = |argument: &str| command.arguments.iter().any(|candidate| candidate == argument);
+        if has("pidof") {
+            let gate = self.state.lock().unwrap().probe_gate.take();
+            if let Some((probing, resume)) = gate {
+                probing.send(()).unwrap();
+                resume.await.unwrap();
+            }
+        }
         let mut state = self.state.lock().unwrap();
         state.commands.push(command.clone());
-        let has = |argument: &str| command.arguments.iter().any(|candidate| candidate == argument);
         if command.arguments == ["devices", "-l"] {
+            if state.port_reused {
+                return success(
+                    "List of devices attached\nemulator-5554 device transport_id:2\nemulator-5556 device transport_id:3\n",
+                );
+            }
             let serial = &self.serials[state.device_list_count.min(self.serials.len() - 1)];
             state.device_list_count += 1;
             return success(format!("List of devices attached\n{serial} device transport_id:1\n"));
         }
         if has("emu") && has("avd") && has("name") {
+            if state.port_reused && has("emulator-5554") {
+                return success("Other_AVD\nOK\n");
+            }
             return success("Pixel_API_36\nOK\n");
         }
         if has("getprop") && has("sys.boot_completed") {
@@ -543,13 +679,16 @@ impl CommandRunner for AdapterCommandExecutor {
             return success(format!("{answer}\n"));
         }
         if has("cat") && has("/proc/sys/kernel/random/boot_id") {
-            return success(format!("{BOOT_IDENTITY}\n"));
+            return success(format!("{}\n", state.boot));
         }
         if has("force-stop") {
             return success("");
         }
         if has("pidof") {
             state.pidof_count += 1;
+            if state.probe_unavailable {
+                return Err(CommandError::new(CommandErrorKind::SubprocessFailed, &command, None));
+            }
             let absent = if state.pid_absence.is_empty() { true } else { state.pid_absence.remove(0) };
             return Ok(CommandResult {
                 termination: CommandTermination::Exited(if absent { 1 } else { 0 }),

@@ -6,12 +6,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use trail_android_stream::AndroidScreenStreamHubbing;
-use trail_base::{OwnedTask, TrailErrorCode};
+use trail_base::{OwnedTask, TrailError, TrailErrorCode};
 use trail_runtime::{CleanupFailure, GenerationToken, SessionTeardownReport};
 
 use crate::connection::AndroidRunnerRecoverableConnection;
 use crate::generation_state::AndroidRunnerGenerationState;
+use crate::launch_error::AndroidRunnerLaunchError;
 use crate::memoized_task::MemoizedTeardown;
+use crate::process::{AndroidRunnerLaunchRequest, AndroidRunnerRunningProcess};
 use crate::process_supervisor::AndroidRunnerProcessSupervisor;
 
 type HostResourceClose = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
@@ -21,6 +23,9 @@ type UnlockWatcher = Arc<tokio::sync::Mutex<Option<OwnedTask<()>>>>;
 
 #[derive(Default)]
 struct Attached {
+    /// The boot whose Runner must still be retired. None only after a pre-reboot release
+    /// proved both the channel and the supervised process gone, until the next launch.
+    runner_boot: Option<String>,
     connection: Option<Arc<dyn AndroidRunnerRecoverableConnection>>,
     stream_hub: Option<Arc<dyn AndroidScreenStreamHubbing>>,
     unlock_watcher: Option<UnlockWatcher>,
@@ -38,6 +43,9 @@ struct Inner {
     state: Arc<AndroidRunnerGenerationState>,
     timeout: Duration,
     attached: Mutex<Attached>,
+    /// Spans the async process probe and recording its result. A launch that overlaps a
+    /// release must fail rather than wait and start against the boot being retired.
+    runner_transition: tokio::sync::Mutex<()>,
 }
 
 pub struct AndroidRunnerSessionCleanup {
@@ -69,6 +77,9 @@ impl Inner {
     }
 
     async fn stop_process_and_prove_absence(&self, guest_serial: Option<&str>) -> SessionTeardownReport {
+        if self.attached().runner_boot.is_none() {
+            return proven();
+        }
         let absence = self
             .process_supervisor
             .stop_and_prove_absence(&self.adb_path, &self.serial, guest_serial, self.timeout)
@@ -118,13 +129,50 @@ impl AndroidRunnerSessionCleanup {
             inner: Arc::new(Inner {
                 adb_path: adb_path.into(),
                 serial: serial.into(),
+                runner_transition: tokio::sync::Mutex::new(()),
+                attached: Mutex::new(Attached {
+                    runner_boot: Some(token.boot_identity.clone()),
+                    ..Attached::default()
+                }),
                 token,
                 process_supervisor,
                 state,
                 timeout,
-                attached: Mutex::default(),
             }),
         }
+    }
+
+    /// A restart keeps the Session token but changes the boot to which its Runner belongs.
+    pub fn runner_boot(&self) -> Option<String> {
+        self.inner.attached().runner_boot.clone()
+    }
+
+    pub(crate) fn begin_launch(&self) -> Result<tokio::sync::MutexGuard<'_, ()>, TrailError> {
+        let guard = self
+            .inner
+            .runner_transition
+            .try_lock()
+            .map_err(|_| TrailError::new(TrailErrorCode::SessionStale, "The Android Runner is changing state."))?;
+        if self.inner.attached().cleanup.is_some() {
+            return Err(TrailError::new(TrailErrorCode::SessionStale, "The Android Session is shutting down."));
+        }
+        Ok(guard)
+    }
+
+    /// Publish the obligation to stop the next Runner atomically with its start. Even a failed
+    /// handshake leaves a supervised process for teardown to retire.
+    pub(crate) fn start_runner(
+        &self,
+        request: AndroidRunnerLaunchRequest,
+        boot_identity: &str,
+    ) -> Result<Arc<dyn AndroidRunnerRunningProcess>, AndroidRunnerLaunchError> {
+        let mut attached = self.inner.attached();
+        if attached.cleanup.is_some() {
+            return Err(TrailError::new(TrailErrorCode::SessionStale, "The Android Session is shutting down.").into());
+        }
+        let process = self.inner.process_supervisor.start(request)?;
+        attached.runner_boot = Some(boot_identity.to_owned());
+        Ok(process)
     }
 
     pub fn attach_connection(&self, connection: Arc<dyn AndroidRunnerRecoverableConnection>) -> bool {
@@ -176,8 +224,11 @@ impl AndroidRunnerSessionCleanup {
     /// absent. The stream hub and the Emulator connection stay; afterwards a new Runner and unlock
     /// watcher can be attached.
     pub async fn release_runner(&self) -> SessionTeardownReport {
-        let watcher = {
-            let attached = self.inner.attached();
+        let watcher = self.inner.attached().unlock_watcher.clone();
+        settle(watcher).await;
+        let _transition = self.inner.runner_transition.lock().await;
+        let released = {
+            let mut attached = self.inner.attached();
             if attached.cleanup.is_some() {
                 return SessionTeardownReport::new(
                     false,
@@ -188,11 +239,6 @@ impl AndroidRunnerSessionCleanup {
                     )],
                 );
             }
-            attached.unlock_watcher.clone()
-        };
-        settle(watcher).await;
-        let released = {
-            let mut attached = self.inner.attached();
             attached.unlock_watcher = None;
             attached.connection.take()
         };
@@ -201,7 +247,13 @@ impl AndroidRunnerSessionCleanup {
             None => proven(),
         };
         let process_report = self.inner.stop_process_and_prove_absence(None).await;
-        combined([proven(), connection_report, process_report])
+        let report = combined([proven(), connection_report, process_report]);
+        if report.resource_absence_proven {
+            // During reboot adb disappears and the same port can be assigned to a different
+            // emulator. Repeating the stop then would address a device we no longer own.
+            self.inner.attached().runner_boot = None;
+        }
+        report
     }
 
     pub async fn run(&self) -> SessionTeardownReport {
@@ -216,6 +268,7 @@ impl AndroidRunnerSessionCleanup {
                 let inner = self.inner.clone();
                 let cleanup = MemoizedTeardown::start(async move {
                     settle(watcher).await;
+                    let _transition = inner.runner_transition.lock().await;
                     // Read after the watcher settled: a Runner it attached is shut down here.
                     let connection = inner.attached().connection.clone();
                     let stream_report = match stream_hub {
