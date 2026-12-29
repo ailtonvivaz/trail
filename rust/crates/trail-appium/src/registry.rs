@@ -343,6 +343,16 @@ fn checked_url(raw: &str, allow_plain_http: bool) -> TrailResult<Url> {
     Ok(url)
 }
 
+pub(crate) fn is_this_computer(url: &Url) -> bool {
+    let Some(host) = url.host_str() else { return false };
+    host == "localhost"
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback() || address.is_unspecified())
+}
+
 /// This computer or an address of its own network, where `http` is accepted.
 pub(crate) fn is_local_address(url: &Url) -> bool {
     let Some(host) = url.host_str() else { return false };

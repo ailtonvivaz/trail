@@ -21,6 +21,8 @@ pub(crate) struct WebDriverClient {
     authorization: Option<HeaderValue>,
     /// Never to show in a message, whatever the server echoes back.
     secrets: Vec<String>,
+    /// The server runs here, so its physical devices are the ones plugged into this computer.
+    pub(crate) on_this_computer: bool,
 }
 
 impl WebDriverClient {
@@ -69,6 +71,7 @@ impl WebDriverClient {
             base: url.as_str().trim_end_matches('/').to_owned(),
             authorization,
             secrets,
+            on_this_computer: crate::registry::is_this_computer(url),
         })
     }
 

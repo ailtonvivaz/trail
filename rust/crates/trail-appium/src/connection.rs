@@ -2,7 +2,7 @@
 //! the Session leaves the farm session open; only stopping the device ends that.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -17,7 +17,7 @@ use trail_device::{DeviceOrientationConnection, HeldOrientation};
 use trail_runtime::{
     DevicePhysicalOrientation, DeviceSessionConnection, InputConnection, PerceptionOutputConnection, PerceptionRequest,
     PerceptionScope, PlatformPerceptionObservation, PlatformScreenshot, ScreenGeometry, ScreenOutputConnection,
-    SessionTeardownReport, png_pixel_size,
+    SessionConnectionContext, SessionContextBindingConnection, SessionTeardownReport, png_pixel_size,
 };
 
 use crate::commands::Call;
@@ -35,12 +35,19 @@ pub(crate) struct AppiumConnection {
     pub(crate) session: Arc<FarmSession>,
     pub(crate) front: FrontApp,
     surface: Mutex<Option<Surface>>,
+    context: Mutex<Option<SessionConnectionContext>>,
     closed: AtomicBool,
 }
 
 impl AppiumConnection {
     pub(crate) fn new(session: Arc<FarmSession>, generation: u64) -> Self {
-        Self { session, front: FrontApp::new(generation), surface: Mutex::new(None), closed: AtomicBool::new(false) }
+        Self {
+            session,
+            front: FrontApp::new(generation),
+            surface: Mutex::new(None),
+            context: Mutex::new(None),
+            closed: AtomicBool::new(false),
+        }
     }
 
     pub(crate) fn require_open(&self) -> TrailResult<()> {
@@ -53,6 +60,10 @@ impl AppiumConnection {
 
     pub(crate) fn is_ios(&self) -> bool {
         self.session.platform() == DevicePlatform::Ios
+    }
+
+    pub(crate) fn session_context(&self) -> Option<SessionConnectionContext> {
+        self.context.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     async fn screenshot_png(&self) -> TrailResult<Vec<u8>> {
@@ -147,6 +158,7 @@ impl Capabilities for AppiumConnection {
         request.offer::<dyn ApplicationConnection>(|| self.clone());
         request.offer::<dyn ApplicationContextConnection>(|| self.clone());
         request.offer::<dyn DeviceOrientationConnection>(|| self.clone());
+        request.offer::<dyn SessionContextBindingConnection>(|| self.clone());
     }
 }
 
@@ -165,6 +177,12 @@ impl DeviceSessionConnection for AppiumConnection {
         self.closed.store(true, Ordering::Release);
         self.front.close();
         SessionTeardownReport::clean()
+    }
+}
+
+impl SessionContextBindingConnection for AppiumConnection {
+    fn bind_session(&self, context: SessionConnectionContext) {
+        *self.context.lock().unwrap_or_else(PoisonError::into_inner) = Some(context);
     }
 }
 

@@ -3,7 +3,7 @@
 use crate::support::{ANDROID_ALERT_SOURCE, APP, FakeAppium, Fixture, IOS_ALERT_SOURCE, Reply};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
-use trail_base::{ContinuousRuntimeClock, DevicePlatform, TrailErrorCode};
+use trail_base::{ContinuousRuntimeClock, DeviceEnvironment, DevicePlatform, TrailErrorCode};
 use trail_runtime::{
     ApplicationTarget, ElementInputAction, ElementQuery, ElementQueryFields, ElementWaitCondition, ElementWaitUntil,
     InputAction, InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields, InputDuration,
@@ -331,4 +331,23 @@ async fn a_command_running_when_the_session_ends_fails_with_the_same_reason() {
     let error = running.await.unwrap().unwrap_err();
 
     assert!(error.message.contains("The server ended the session"), "{}", error.message);
+}
+
+#[tokio::test]
+async fn erasing_data_asks_for_a_phone_driven_by_a_server_on_this_computer() {
+    let fake = FakeAppium::start(true).await;
+    let fixture = Fixture::new(&fake, DevicePlatform::Android);
+    let mut own = crate::support::new_device("Grace", DevicePlatform::Android);
+    own.environment = DeviceEnvironment::Physical;
+    let phone = fixture.registry.add_device(own).unwrap();
+    let host = fixture.host(Arc::new(ContinuousRuntimeClock));
+    let runtime = RuntimeCoordinator::new(RuntimeCoordinatorConfiguration::new("daemon", host.adapters())).unwrap();
+    runtime.start_power_watch(host.changes());
+    runtime.start_device(&phone.device_id, false).await.unwrap();
+    let session = runtime.open_session(&phone.device_id, &owner("flow")).await.unwrap();
+
+    let error = session.access().clear_application_data(Some(APP)).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::ConfirmationRequired);
+    assert_eq!(fake.requests().iter().filter(|r| r.body["script"] == "mobile: clearApp").count(), 0);
 }
