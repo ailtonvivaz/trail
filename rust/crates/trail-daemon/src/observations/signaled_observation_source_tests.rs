@@ -205,6 +205,63 @@ async fn signals_during_a_read_are_one_read_after_it() {
 }
 
 #[tokio::test]
+async fn an_explicit_invalidation_refreshes_equal_data_but_a_safety_read_does_not() {
+    let (clock, device) = (Arc::new(FakeRuntimeClock::new(0)), Device::new(0));
+    let (sender, signals) = signal();
+    let mut observed = source(&clock, once(signals), &device);
+    observed.refresh_on_signal = true;
+    observed.safety_interval = Some(Duration::from_millis(20));
+    let mut values = observed.values();
+    assert_eq!(values.next().await, Ok(Some(0)));
+    sender.send(());
+    assert_eq!(values.next().await, Ok(Some(0)));
+    clock.advance_to_sleep_until(milliseconds(20)).await;
+    device.wait_for_reads(3).await;
+    device.set(1);
+    sender.send(());
+    assert_eq!(values.next().await, Ok(Some(1)));
+    assert_eq!(device.reads(), 4);
+}
+
+#[tokio::test]
+async fn an_android_package_signal_gives_subscribers_a_revision_even_when_the_list_is_identical() {
+    use crate::observations::{ObservationHub, ObservationMessage, ObservationOpening};
+
+    let (sender, signals) = signal();
+    let open = once(signals);
+    let mut topic = SignaledDeviceTopic::new(
+        "applications",
+        None,
+        Arc::new(move |_, _| open()),
+        Arc::new(ended),
+        Arc::new(|_, _| Box::pin(async { Ok(vec!["com.example.app".to_owned()]) })),
+    );
+    topic.refresh_on_signal = |device| device.namespace() == DeviceNamespace::AndroidEmulator;
+    topic.debounce = Duration::ZERO;
+    let descriptor = topic.descriptor();
+    let device = DeviceId::new(DeviceNamespace::AndroidEmulator, "probe").unwrap();
+    let key = ObservationKey::new("applications", Some(device), Default::default());
+    let client = ObservationClientIdentity { kind: "test".to_owned(), instance_id: "package-change".to_owned() };
+    let hub = ObservationHub::new("probe", Arc::new(FakeRuntimeClock::new(0)));
+    let mut subscription = hub
+        .subscribe(key.clone(), descriptor.topic_class, None, Box::new(move || (descriptor.make_feed)(key, client)))
+        .await
+        .unwrap();
+    let ObservationOpening::Value { revision, body, .. } = &subscription.opening else {
+        panic!("the application list is available on subscribe")
+    };
+    sender.send(());
+    let Some(ObservationMessage::State { revision: next, body: refreshed, .. }) = subscription.messages.next().await
+    else {
+        panic!("the package change must reach the subscriber")
+    };
+    assert_eq!(&refreshed, body);
+    assert!(next > *revision);
+    subscription.close();
+    hub.shutdown().await;
+}
+
+#[tokio::test]
 async fn the_safety_interval_reads_again_without_any_signal() {
     let (clock, device) = (Arc::new(FakeRuntimeClock::new(0)), Device::new(0));
     let (_sender, signals) = signal();

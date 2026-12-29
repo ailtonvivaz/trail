@@ -72,9 +72,12 @@ struct LocalizationTests {
             "Views/DeepLinksInspectorView.swift",
             "Views/PerformanceInspectorView.swift",
             "Views/PerformanceMetricsDetailView.swift",
+            "Views/PushFields.swift",
+            "Views/PushInspectorView.swift",
+            "Views/LogsDetailView.swift",
         ]
         let keyPattern = try NSRegularExpression(
-            pattern: #"\"((?:accessibility\.application|application\.context|camera\.(?:cold_boot|host_catalog)|deep_links|performance)\.[a-z0-9_.]+)\""#
+            pattern: #"\"((?:accessibility\.application|application\.context|camera\.(?:cold_boot|host_catalog)|deep_links|performance|push)\.[a-z0-9_.]+)\""#
         )
         var sourceKeys: Set<String> = []
 
@@ -106,6 +109,7 @@ struct LocalizationTests {
             "input.shake",
             "input.shake_help",
             "inspector.deep_links",
+            "inspector.push",
         ])
 
         for key in sourceKeys.sorted() {
@@ -192,6 +196,7 @@ struct LocalizationTests {
             "appData",
             "location",
             "deepLinks",
+            "push",
             "camera",
             "microphone",
             "logs",
@@ -209,6 +214,7 @@ struct LocalizationTests {
             "inspector.app_data",
             "inspector.location",
             "inspector.deep_links",
+            "inspector.push",
             "inspector.camera",
             "inspector.microphone",
             "inspector.logs",
@@ -260,6 +266,9 @@ extension LocalizationTests {
             "screenshot_failed", "screen_size_unavailable", "device_preparing", "session_open_failed",
             "use_stopped", "character_untypeable", "focus_not_acquired", "ui_orientation_unknown",
             "application_changes_unavailable", "requires_dev_signed_app", "ios_device_clipboard_text_promised",
+            "push_requires_simulator", "notifications_not_authorized", "push_invalid_apns", "push_wrong_application",
+            "push_too_large", "push_background_rejected", "push_rejected", "push_requires_debug",
+            "push_requires_firebase", "push_run_as", "push_invalid_firebase", "push_firebase_limit",
         ]
         for reason in reasons {
             let error = PresentationError.map(TrailClientError(

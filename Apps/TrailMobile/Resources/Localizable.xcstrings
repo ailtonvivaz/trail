@@ -232,6 +232,282 @@
         }
       }
     },
+    "error.push.android_limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use up to 4096 bytes and 100 data fields for an Android push."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use até 4096 bytes e 100 campos de dados no push do Android."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android推送最多可包含4096字节和100个数据字段。"
+          }
+        }
+      }
+    },
+    "error.push.android_payload": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use “notification” with a title or body and “data” with string values. You can use either field or both."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use “notification” com título ou mensagem e “data” com valores de texto. Você pode usar um dos campos ou os dois."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“notification”中填入标题或正文，在“data”中填入字符串值。可以使用其中一个字段，也可以同时使用两个。"
+          }
+        }
+      }
+    },
+    "error.push.apns": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the “aps” object and the types of its fields in the APNs payload."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confira o objeto “aps” e os tipos dos campos no payload do APNs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查APNs负载中的“aps”对象及其字段类型。"
+          }
+        }
+      }
+    },
+    "error.push.background": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The simulator rejected the background push. Add “alert” to “aps” or test background delivery through APNs."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O simulador recusou o push silencioso. Adicione “alert” a “aps” ou teste o envio em segundo plano pelo APNs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模拟器拒绝了后台推送。请在“aps”中添加“alert”，或通过APNs测试后台推送。"
+          }
+        }
+      }
+    },
+    "error.push.debug": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build doesn’t allow debugging. Install a debug build of the app."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versão não permite depuração. Instale uma versão de depuração do app."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本不允许调试。请安装App的调试版本。"
+          }
+        }
+      }
+    },
+    "error.push.firebase": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app can’t receive Firebase messages. Install a build with Firebase Cloud Messaging enabled."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O app não recebe mensagens do Firebase. Instale uma versão com o Firebase Cloud Messaging ativado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此App无法接收Firebase消息。请安装已启用Firebase Cloud Messaging的版本。"
+          }
+        }
+      }
+    },
+    "error.push.permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow notifications for this app in Settings > Notifications on the simulator. Check the app before trying again. It may have processed the message."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No simulador, abra Ajustes › Notificações e permita notificações para o app. Confira o app antes de tentar novamente. Ele pode ter processado a mensagem."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在模拟器中打开“设置”>“通知”，允许此App发送通知。重试前请检查App，消息可能已经处理。"
+          }
+        }
+      }
+    },
+    "error.push.rejected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The simulator rejected the push. Check the APNs payload and the simulator’s notification services."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O simulador recusou o push. Confira o payload do APNs e os serviços de notificação do simulador."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模拟器拒绝了推送。请检查APNs负载和模拟器的通知服务。"
+          }
+        }
+      }
+    },
+    "error.push.run_as": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android couldn’t send the push. Check that the app allows run-as."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Android não conseguiu enviar o push. Confira se o app permite o uso de run-as."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android无法发送推送。请检查App是否允许使用run-as。"
+          }
+        }
+      }
+    },
+    "error.push.simulator": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local pushes require an iOS Simulator. Use APNs to test on an iPhone or iPad."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O envio local requer um simulador de iOS. Para testar em um iPhone ou iPad físico, use o APNs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地推送需要iOS模拟器。如要在iPhone或iPad真机上测试，请使用APNs。"
+          }
+        }
+      }
+    },
+    "error.push.size": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reduce the APNs payload to 4096 bytes or less, including the JSON structure."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reduza o payload do APNs para até 4096 bytes, incluindo a estrutura JSON."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将APNs负载的大小减至4096字节以内（包括JSON结构）。"
+          }
+        }
+      }
+    },
+    "error.push.target": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set “Simulator Target Bundle” to the selected app’s bundle ID or remove the field."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em “Simulator Target Bundle”, use o identificador de pacote do app selecionado ou remova o campo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将“Simulator Target Bundle”设为所选App的套装ID，或移除此字段。"
+          }
+        }
+      }
+    },
     "fold.pose.book": {
       "extractionState": "manual",
       "localizations": {

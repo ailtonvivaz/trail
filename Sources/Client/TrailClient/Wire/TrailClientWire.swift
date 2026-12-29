@@ -140,6 +140,13 @@ protocol TrailClientWire: TrailClientCoreWire {
         applicationID: String,
         linkID: String,
     ) async throws -> SavedDeepLinkDeletion
+    func sendPush(
+        deviceID: String,
+        applicationID: String,
+        payload: Data,
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> SimulatedPushReceipt
     func performApplicationOperation(
         deviceID: String,
         operation: ClientApplicationOperation,

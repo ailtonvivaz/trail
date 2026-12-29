@@ -282,12 +282,13 @@ impl HubInner {
                 Ok(feed) => {
                     let emit_hub = hub.clone();
                     let emit_key = feed_key.clone();
+                    let emits_invalidations = feed.emits_invalidations();
                     let emitter = ObservationEmitter::new(move |body| {
                         let hub = emit_hub.clone();
                         let key = emit_key.clone();
                         Box::pin(async move {
                             if let Some(hub) = hub.upgrade() {
-                                HubInner::publish(&hub, &key, generation, body);
+                                HubInner::publish(&hub, &key, generation, body, emits_invalidations);
                             }
                         })
                     });
@@ -458,13 +459,13 @@ impl HubInner {
         }
     }
 
-    fn publish(inner: &Arc<Self>, key: &ObservationKey, generation: u64, body: Vec<u8>) {
+    fn publish(inner: &Arc<Self>, key: &ObservationKey, generation: u64, body: Vec<u8>, emits_invalidations: bool) {
         let mut state = locked(&inner.state);
         let Some(shared) = Self::current(&state, key, generation) else { return };
         let mut shared_state = locked(&shared.state);
         match shared.topic_class {
             ObservationTopicClass::State => {
-                if !shared_state.is_new_state(&body) {
+                if !emits_invalidations && !shared_state.is_new_state(&body) {
                     return;
                 }
                 state.last_revision += 1;

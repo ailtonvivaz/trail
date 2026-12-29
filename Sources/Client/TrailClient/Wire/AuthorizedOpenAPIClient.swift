@@ -42,6 +42,56 @@ extension OpenAPIWireClient {
         }
     }
 
+    func sendPush(
+        deviceID: String,
+        applicationID: String,
+        payload: Data,
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> SimulatedPushReceipt {
+        do {
+            let request = Components.Schemas.NotificationOperationRequest(
+                deviceId: deviceID,
+                clientKind: try parityClientKind(clientKind),
+                clientInstanceId: clientInstanceID,
+                operation: .sendPush,
+                applicationId: applicationID,
+                payload: try decodePushPayload(payload)
+            )
+            switch try await api.performNotificationOperation(
+                headers: .init(xTrailProtocolVersion: requestedProtocol.description),
+                body: .json(request)
+            ) {
+            case let .ok(response):
+                _ = try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                let receipt = try response.body.json
+                try validateMetadata(GeneratedModelMapper.metadata(receipt.metadata))
+                try validateResolvedDeviceID(receipt.deviceId, context: "app.send-push")
+                guard receipt.operation == .sendPush, receipt.applicationId == applicationID else {
+                    throw parityProtocolError("notificationOperation")
+                }
+                return SimulatedPushReceipt(
+                    deviceID: receipt.deviceId,
+                    applicationID: applicationID,
+                    notificationsAllowed: receipt.notificationsAllowed
+                )
+            case let .default(_, response):
+                _ = try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                throw GeneratedModelMapper.clientError(try response.body.json.error)
+            }
+        } catch {
+            throw normalize(error)
+        }
+    }
+
+    private func decodePushPayload<Payload: Decodable>(_ data: Data) throws -> Payload {
+        do {
+            return try JSONDecoder().decode(Payload.self, from: data)
+        } catch {
+            throw TrailClientError(code: .invalidArgument, message: "Provide a JSON object for the push payload.")
+        }
+    }
+
     func savedDeepLinks(applicationID: String) async throws -> SavedDeepLinkCollection {
         do {
             let response: Operations.ListSavedDeepLinks.Output.Ok

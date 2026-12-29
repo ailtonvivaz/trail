@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.9.0
+  version: 0.10.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -1341,7 +1341,7 @@ paths:
               $ref: "#/components/schemas/NotificationOperationRequest"
       responses:
         "200":
-          description: The app receiver accepted the message or Android opened the notification shade.
+          description: The iOS Simulator or the Android app receiver accepted the push, or Android opened the notification shade.
           headers:
             X-Trail-Protocol-Version:
               $ref: "#/components/headers/ProtocolVersionHeader"
@@ -6982,6 +6982,9 @@ components:
           minLength: 1
           description: iOS only. That Xcode's build, from DTXcodeBuild ("17C52").
         buildType: { $ref: "#/components/schemas/ApplicationBuildType" }
+        pushUnavailableReason:
+          type: string
+          description: Known reason this app cannot receive a simulated push. Omission does not guarantee delivery.
         urlSchemes:
           type: array
           description: Custom URL schemes the app declares it opens (never http/https).
@@ -7040,6 +7043,10 @@ components:
         data:
           type: object
           additionalProperties: { type: string }
+        payload:
+          type: object
+          additionalProperties: true
+          description: The complete APNs object on iOS Simulator or notification and string data on Android. Use instead of title, body and data.
     NotificationOperationResponse:
       type: object
       additionalProperties: false

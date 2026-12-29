@@ -4,7 +4,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{DeviceId, DevicePlatform, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_application::DaemonApplication;
 use trail_diagnostics::{AppDataLimits, AppDataListSourcesRequest, AppDataReadContentRequest, AppDataReadTableRequest};
 use trail_runtime::SessionClientKind::Daemon;
@@ -53,7 +53,7 @@ pub(super) fn application_context(application: &Arc<DaemonApplication>) -> Obser
 /// installed, updated or removed, by Trail or anything else, with a 30 s safety read.
 pub(super) fn applications(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
     const APPLICATIONS: &str = "observation-applications";
-    device_topic(
+    let mut topic = device_topic(
         application,
         "applications",
         SAFETY_INTERVAL,
@@ -66,8 +66,11 @@ pub(super) fn applications(application: &Arc<DaemonApplication>) -> ObservationT
             let list = application.list_applications(&device_id, &owner).await?;
             Ok(trail_wire::application_list(&list, CORRELATION, VERSION))
         },
-    )
-    .descriptor()
+    );
+    // A package change can enable a receiver or replace a build while every
+    // visible list field stays equal. Invalidate details on that event only.
+    topic.refresh_on_signal = |device| device.namespace().platform() == DevicePlatform::Android;
+    topic.descriptor()
 }
 
 /// `appDataSources` (device, state): the sources of one application. Parameters: `applicationId`.

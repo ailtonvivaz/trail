@@ -54,11 +54,11 @@ fn pairs(details: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn only_the_current_protocol_is_accepted() {
-    assert!(negotiate_protocol_version(Some("0.9")).is_ok());
-    for requested in ["1.105", "0.1", "0.2", "0.4", "0.5", "0.6", "0.7", "0.8", "0.0", "2.0"] {
+    assert!(negotiate_protocol_version(Some("0.10")).is_ok());
+    for requested in ["1.105", "0.1", "0.2", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.0", "2.0"] {
         let error = negotiate_protocol_version(Some(requested)).expect_err(requested);
         assert_eq!(error.code, TrailErrorCode::ProtocolMismatch);
-        assert_eq!(error.detail_value("supported"), Some("0.9"));
+        assert_eq!(error.detail_value("supported"), Some("0.10"));
     }
     for requested in [None, Some(""), Some("1"), Some("a.b"), Some("1.2.3")] {
         let error = negotiate_protocol_version(requested).expect_err("malformed");
@@ -291,7 +291,11 @@ fn application_details_carry_data_access_and_distribution() {
     let mut details = ApplicationDetails::new(application);
     details.data_access = Some(trail_application::ApplicationDataAccess::Documents);
     details.distribution = Some(trail_application::ApplicationDistribution::AdHoc);
+    details.push_unavailable_reason = Some("push_requires_simulator".into());
+    let older = to_json(&application_details(&details, "c", ProtocolVersion { major: 0, minor: 9 }));
+    assert!(older.get("pushUnavailableReason").is_none());
     let wire = to_json(&application_details(&details, "c", ProtocolVersion::CURRENT));
+    assert_eq!(wire["pushUnavailableReason"], "push_requires_simulator");
     assert_eq!(wire["dataAccess"], "documents");
     assert_eq!(wire["distribution"], "adHoc");
 }

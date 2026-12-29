@@ -20,6 +20,8 @@ use crate::application_artifact::{self as artifact, ExtractionDirectory, Kind};
 use crate::application_icon;
 use crate::property_list::{parse, parse_dictionary, string};
 
+mod notifications;
+
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
 const COMMAND_OUTPUT_LIMIT_BYTES: usize = 1_024 * 1_024;

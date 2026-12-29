@@ -62,3 +62,25 @@ async fn an_application_starts_without_the_accessibility_service_too() {
 
     phone.connection.shutdown().await;
 }
+
+#[tokio::test]
+async fn physical_devices_explain_how_to_test_a_push() {
+    use trail_application::{NotificationOperation, PushMessage};
+    use trail_base::TrailErrorCode;
+
+    let phone = FakePhone::new(Vec::new());
+    let push = NotificationOperation::SendPush(
+        PushMessage::new(APP.into(), Some("Order ready".into()), None, None, None).unwrap(),
+    );
+    let error = phone.connection.perform_notification(&push).await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(error.detail_value("capability"), Some("sendPush"));
+    assert_eq!(error.detail_value("reason"), Some("push_requires_simulator"));
+    assert!(error.message.contains("APNs"));
+    assert!(error.message.contains("iOS Simulator"));
+
+    let error = phone.connection.perform_notification(&NotificationOperation::OpenNotifications).await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(error.detail_value("capability"), Some("openNotifications"));
+    phone.connection.shutdown().await;
+}

@@ -73,6 +73,7 @@ fn value(source: &ToolCallValue) -> Rc<Node> {
         ToolCallValue::Null => plain("null"),
         ToolCallValue::Bool(flag) => plain(if *flag { "true" } else { "false" }),
         ToolCallValue::Integer(number) => plain(&number.to_string()),
+        ToolCallValue::Unsigned(number) => plain(&number.to_string()),
         ToolCallValue::Number(number) => plain(&format!("{number:?}")),
         ToolCallValue::String(string) => text(string),
         ToolCallValue::Array(values) => {

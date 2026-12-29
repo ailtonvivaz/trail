@@ -510,14 +510,37 @@ private struct LogsJSONNode: Identifiable {
 // MARK: - Text view
 
 /// `NSTextView` (TextKit 2): lays out only the visible part, find bar with ⌘F, real selection.
-private struct LogsMessageView: NSViewRepresentable {
+struct LogsMessageView: NSViewRepresentable {
     let text: String
     let highlightsJSON: Bool
     let wraps: Bool
 
-    final class Coordinator {
+    var editor: Binding<String>? = nil
+
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var text: String?
         var wraps: Bool?
+        var editor: Binding<String>?
+        var applying = false
+        var highlightsJSON = false
+
+        func textDidChange(_ notification: Notification) {
+            guard !applying, let editor, let view = notification.object as? NSTextView,
+                  !view.hasMarkedText() else { return }
+            let source = view.string
+            text = source
+            editor.wrappedValue = source
+            // Change only the attributes, preserving the insertion point and undo history.
+            guard let storage = view.textStorage else { return }
+            applying = true
+            defer { applying = false }
+            let styled = LogsMessageView.styled(source, json: highlightsJSON)
+            storage.beginEditing()
+            styled.enumerateAttributes(in: NSRange(location: 0, length: styled.length)) { style, range, _ in
+                storage.setAttributes(style, range: range)
+            }
+            storage.endEditing()
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -527,20 +550,36 @@ private struct LogsMessageView: NSViewRepresentable {
         scroll.drawsBackground = false
         scroll.autohidesScrollers = true
         let view = scroll.documentView as! NSTextView
-        view.isEditable = false
+        view.isEditable = editor != nil
+        if editor != nil {
+            context.coordinator.editor = editor
+            view.delegate = context.coordinator
+            view.isRichText = false
+            view.allowsUndo = true
+            view.isAutomaticQuoteSubstitutionEnabled = false
+            view.isAutomaticDashSubstitutionEnabled = false
+            view.isAutomaticTextReplacementEnabled = false
+            view.isAutomaticSpellingCorrectionEnabled = false
+            view.isContinuousSpellCheckingEnabled = false
+            view.setAccessibilityLabel(String(localized: "push.json_editor"))
+        }
         view.isSelectable = true
         view.drawsBackground = false
         view.usesFindBar = true
         view.isIncrementalSearchingEnabled = true
-        view.textContainerInset = NSSize(width: 8, height: 10)
+        view.textContainerInset = editor == nil ? NSSize(width: 8, height: 10) : NSSize(width: 0, height: 8)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let view = scroll.documentView as! NSTextView
-        if context.coordinator.text != text {
+        context.coordinator.editor = editor
+        context.coordinator.highlightsJSON = highlightsJSON
+        if context.coordinator.text != text, editor == nil || !view.hasMarkedText() {
+            context.coordinator.applying = true
             context.coordinator.text = text
             view.textStorage?.setAttributedString(Self.styled(text, json: highlightsJSON))
+            context.coordinator.applying = false
             view.scroll(.zero)
         }
         if context.coordinator.wraps != wraps, let container = view.textContainer {

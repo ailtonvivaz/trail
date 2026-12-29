@@ -31,6 +31,14 @@ extension TrailClientWire {
         clientInstanceID _: String
     ) async throws -> ApplicationExport { throw parityUnavailable() }
 
+    func sendPush(
+        deviceID _: String,
+        applicationID _: String,
+        payload _: Data,
+        clientKind _: TrailClientKind,
+        clientInstanceID _: String
+    ) async throws -> SimulatedPushReceipt { throw parityUnavailable() }
+
     func savedDeepLinks(applicationID _: String) async throws -> SavedDeepLinkCollection {
         throw parityUnavailable()
     }

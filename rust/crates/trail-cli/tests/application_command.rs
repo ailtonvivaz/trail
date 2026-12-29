@@ -62,6 +62,47 @@ fn receipt(operation: ApplicationOperation, application_id: Option<&str>) -> App
 
 #[async_trait]
 impl ApplicationEnvironment for Fake {
+    async fn details(
+        &self,
+        device_id: &str,
+        application_id: Option<&str>,
+        _include_data_size: bool,
+    ) -> TrailClientResult<trail_client_models::ApplicationDetails> {
+        assert_eq!(device_id, DEVICE);
+        assert_eq!(application_id, Some("com.example.Sample"));
+        Ok(serde_json::from_value(json!({
+            "application": {"applicationID":"com.example.Sample", "name":"Sample", "isSystem":false},
+            "buildType":"debug",
+            "pushUnavailableReason":"push_requires_firebase",
+            "urlSchemes":[], "linkDomains":[], "metadata":metadata()
+        }))
+        .unwrap())
+    }
+
+    async fn perform_notification(
+        &self,
+        device_id: &str,
+        action: trail_client::NotificationAction,
+    ) -> TrailClientResult<trail_client::NotificationReceipt> {
+        let trail_client::NotificationAction::SendPush { application_id, title, body, data, payload } = action else {
+            panic!("expected send_push")
+        };
+        if let Some(payload) = payload {
+            assert!(title.is_none() && body.is_none() && data.is_none());
+            assert_eq!(json!(payload), json!({"aps":{"alert":"Order ready"},"order":{"id":42}}));
+        } else {
+            assert_eq!(title.as_deref(), Some("Order ready"));
+            assert_eq!(body.as_deref(), Some("Collect your order"));
+            assert_eq!(data, Some([("order".to_owned(), "42".to_owned())].into()));
+        }
+        Ok(trail_client::NotificationReceipt {
+            operation: "send_push".to_owned(),
+            device_id: device_id.to_owned(),
+            application_id: Some(application_id),
+            notifications_allowed: None,
+        })
+    }
+
     async fn list(&self, device_id: &str) -> TrailClientResult<ApplicationList> {
         self.harness.record(format!("list:{device_id}"));
         Ok(ApplicationList {
@@ -135,6 +176,88 @@ impl ApplicationEnvironment for Fake {
             metadata: metadata(),
         })
     }
+}
+
+#[tokio::test]
+async fn send_push_forwards_the_message_and_only_reports_simulator_acceptance() {
+    let fake = Fake::new();
+    let arguments = [
+        "app",
+        "send-push",
+        "com.example.Sample",
+        "--device",
+        DEVICE,
+        "--title",
+        "Order ready",
+        "--body",
+        "Collect your order",
+        "--data",
+        r#"{"order":"42"}"#,
+        "--json",
+    ];
+    assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
+    let result = fake.harness.json();
+    assert_eq!(result["command"], "app.send-push");
+    assert_eq!(
+        result["data"],
+        json!({"operation": "send_push", "applicationId": "com.example.Sample", "deviceId": DEVICE})
+    );
+}
+
+#[tokio::test]
+async fn send_push_accepts_inline_json_and_a_relative_apns_file_without_echoing_the_document() {
+    let source = r#"{"aps":{"alert":"Order ready"},"order":{"id":42}}"#;
+    let name = format!("{}.apns", uuid::Uuid::new_v4());
+    let path = std::env::temp_dir().join(&name);
+    std::fs::write(&path, source).unwrap();
+    for document in [source.to_owned(), format!("@{name}")] {
+        let mut fake = Fake::new();
+        fake.harness.current_directory = std::env::temp_dir();
+        let args = ["app", "send-push", "com.example.Sample", "--device", DEVICE, "--payload", &document, "--json"];
+        assert_eq!(run(&fake, &args).await, 0, "{}", fake.harness.errors());
+        let receipt = fake.harness.json();
+        assert_eq!(receipt["data"]["operation"], "send_push");
+        assert!(!receipt.to_string().contains("Order ready"));
+        assert!(!receipt.to_string().contains(&name));
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn send_push_rejects_invalid_documents_and_mixed_inputs_before_dispatch() {
+    let context = trail_args::Context { columns: 80, shell: None };
+    for (extra, expected) in [
+        (vec!["--payload", "@"], "Provide a file name"),
+        (vec!["--payload", "[1]"], "expects a JSON object"),
+        (vec!["--payload", "{private"], "expects a JSON object"),
+        (vec!["--payload", "@missing.apns"], "Cannot read missing.apns"),
+        (vec!["--payload", "{}", "--body", "private"], "Use --payload without"),
+        (vec!["--payload", "{}", "--data", "{}"], "Use --payload without"),
+    ] {
+        let fake = Fake::new();
+        let mut args = vec!["app", "send-push", "com.example.Sample", "--device", DEVICE];
+        args.extend(extra);
+        let arguments: Vec<_> = args.into_iter().map(str::to_owned).collect();
+        let command = trail_args::parse(&trail_cli::TrailCommand::command(), &arguments, &context).unwrap();
+        let trail_cli::CommandFailure::Usage(message) = command.run(&fake).await.unwrap_err() else {
+            panic!("expected a usage error");
+        };
+        assert!(message.contains(expected), "unexpected usage diagnostic: {message}");
+        assert!(!message.contains("private"));
+    }
+}
+
+#[tokio::test]
+async fn app_info_explains_a_known_push_restriction_in_text_and_json() {
+    let text = Fake::new();
+    let args = ["app", "info", "com.example.Sample", "--device", DEVICE];
+    assert_eq!(run(&text, &args).await, 0, "{}", text.harness.errors());
+    assert!(text.harness.output().contains("Install a build with Firebase Cloud Messaging enabled."));
+    let json = Fake::new();
+    let mut args = args.to_vec();
+    args.push("--json");
+    assert_eq!(run(&json, &args).await, 0, "{}", json.harness.errors());
+    assert_eq!(json.harness.json()["data"]["pushUnavailableReason"], "push_requires_firebase");
 }
 
 #[tokio::test]

@@ -177,10 +177,11 @@ impl ApplicationResetCommand {
 
 arguments! {
     pub struct SendPushCommand {
-        application_id: String = Arg::argument().help("Package name of your debuggable Android test app."),
+        application_id: String = Arg::argument().help(help::APPLICATION_IDENTIFIER),
         title: Option<String> = Arg::option().help("Notification title."),
         body: Option<String> = Arg::option().help("Notification text."),
         data: Option<String> = Arg::option().help("App data as a JSON object of string values."),
+        payload: Option<String> = Arg::option().help("APNs or Android JSON, inline or from @file.apns or @file.json. Omit --title, --body and --data."),
         options: ApplicationDeviceOptions,
     }
 }
@@ -188,7 +189,7 @@ arguments! {
 impl SendPushCommand {
     pub fn command() -> Command {
         Command::new("send-push")
-            .about("Send a simulated Firebase message to your Android test app. Provide a title, body, data or a combination.")
+            .about("Send a simulated push to an iOS Simulator app or a debuggable Android app with Firebase Cloud Messaging.")
             .parses::<Self>()
     }
 }
@@ -494,6 +495,23 @@ impl TrailRun for ApplicationResetCommand {
 #[async_trait]
 impl TrailRun for SendPushCommand {
     async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        if self.payload.is_some() && (self.title.is_some() || self.body.is_some() || self.data.is_some()) {
+            return Err(CommandFailure::Usage("Use --payload without --title, --body or --data.".into()));
+        }
+        let payload = if let Some(source) = self.payload {
+            let text = match source.strip_prefix('@') {
+                Some("") => return Err(CommandFailure::Usage("Provide a file name after @.".into())),
+                Some(path) => {
+                    read_text_file(path, environment).map_err(|error| CommandFailure::Usage(error.message))?
+                }
+                None => source,
+            };
+            Some(serde_json::from_str(&text).map_err(|_| {
+                CommandFailure::Usage("--payload expects a JSON object or @file.apns or @file.json.".into())
+            })?)
+        } else {
+            None
+        };
         let data = self
             .data
             .as_deref()
@@ -505,6 +523,7 @@ impl TrailRun for SendPushCommand {
             title: self.title,
             body: self.body,
             data,
+            payload,
         };
         notification_result(environment, self.options, "app.send-push", action).await
     }
@@ -749,6 +768,15 @@ pub(crate) fn application_details_text(details: &ApplicationDetails) -> String {
             first.make_ascii_uppercase();
         }
         lines.push(format!("Build type:\t{name}"));
+    }
+    if let Some(reason) = details.push_unavailable_reason.as_deref() {
+        let remedy = match reason {
+            "push_requires_simulator" => "Use an iOS Simulator or send through APNs.",
+            "push_requires_debug" => "Install a debuggable build of the app.",
+            "push_requires_firebase" => "Install a build with Firebase Cloud Messaging enabled.",
+            _ => "This app cannot receive a simulated push.",
+        };
+        lines.push(format!("Simulated push unavailable. {remedy}"));
     }
     if !details.url_schemes.is_empty() {
         lines.push(format!("URL schemes:\t{}", details.url_schemes.join(", ")));

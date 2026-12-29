@@ -113,6 +113,7 @@ public struct ApplicationInfoBrief: Codable, Hashable, Sendable {
     public let xcodeVersion: String?
     public let xcodeBuild: String?
     public let buildType: ApplicationBuildType?
+    public let pushUnavailableReason: String?
     public let urlSchemes: [String]?
     public let linkDomains: [String]?
     public let bundleSizeBytes: Int64?
@@ -131,6 +132,7 @@ public struct ApplicationInfoBrief: Codable, Hashable, Sendable {
         xcodeVersion = details.xcodeVersion
         xcodeBuild = details.xcodeBuild
         buildType = details.buildType
+        pushUnavailableReason = details.pushUnavailableReason
         urlSchemes = details.urlSchemes.isEmpty ? nil : details.urlSchemes
         linkDomains = details.linkDomains.isEmpty ? nil : details.linkDomains
         bundleSizeBytes = details.bundleSizeBytes

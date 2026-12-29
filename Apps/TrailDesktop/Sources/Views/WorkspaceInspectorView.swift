@@ -258,6 +258,14 @@ struct WorkspaceInspectorView: View {
                 applicationID: workspace.applications.selectedApplicationID,
                 showApplications: { navigation.select(.applications) }
             )
+        case .push:
+            PushInspectorView(
+                applications: workspace.applications,
+                isAndroid: workspace.device.platform == .android,
+                isPhysical: workspace.device.isPhysical,
+                showApplications: { navigation.select(.applications) }
+            )
+            .id(workspace.device.id)
         case .location:
             LocationTab(
                 controller: workspace.location,

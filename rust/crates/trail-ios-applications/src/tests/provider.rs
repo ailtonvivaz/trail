@@ -413,3 +413,139 @@ async fn names_what_is_wrong_with_an_artifact() {
     assert_eq!(reason(&without_application), Some("archive_without_application"));
     assert!(!executor.arguments().iter().any(|arguments| arguments.iter().any(|argument| argument == "install")));
 }
+
+mod notifications {
+    use super::*;
+    use serde_json::{Value, json};
+    use trail_application::{NotificationOperation, PushContent, PushFields, PushMessage};
+
+    fn fields() -> PushFields {
+        PushFields {
+            title: Some("Order ready".into()),
+            body: Some("Ada's café\n☕".into()),
+            data: [("order".into(), "42".into())].into(),
+        }
+    }
+
+    fn push(fields: PushFields) -> PushMessage {
+        PushMessage { application_id: "com.example.Sample".into(), content: PushContent::Fields(fields) }
+    }
+
+    fn message() -> PushMessage {
+        push(fields())
+    }
+
+    #[tokio::test]
+    async fn a_complete_push_keeps_custom_types_and_only_uses_the_selected_app() {
+        let executor = Executor::new([success(LIST_APPS_PLIST), success("Notification sent")]);
+        let mut document = json!({
+            "Simulator Target Bundle": "com.example.Sample",
+            "aps": {"alert":{"title":"Original title","body":"Check the title"}, "mutable-content":1},
+            "order":{"id":42,"tags":["ready","store"],"paid":true}
+        });
+        let message = PushMessage::new(
+            "com.example.Sample".into(),
+            None,
+            None,
+            None,
+            Some(serde_json::from_value(document.clone()).unwrap()),
+        )
+        .unwrap();
+        provider(&executor).perform_notification(&NotificationOperation::SendPush(message)).await.unwrap();
+        let commands = executor.commands();
+        assert_eq!(commands[1].arguments, ["simctl", "push", UDID, "com.example.Sample", "-"]);
+        document.as_object_mut().unwrap().remove("Simulator Target Bundle");
+        assert_eq!(serde_json::from_slice::<Value>(commands[1].standard_input.as_ref().unwrap()).unwrap(), document);
+    }
+
+    #[tokio::test]
+    async fn only_the_named_app_receives_the_json_on_standard_input() {
+        let executor = Executor::new([success(LIST_APPS_PLIST), success("Notification sent")]);
+        let operation = NotificationOperation::SendPush(message());
+        assert_eq!(provider(&executor).perform_notification(&operation).await, Ok(None));
+        let commands = executor.commands();
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].arguments, ["simctl", "listapps", UDID]);
+        assert_eq!(commands[1].arguments, ["simctl", "push", UDID, "com.example.Sample", "-"]);
+        assert_eq!(
+            serde_json::from_slice::<Value>(commands[1].standard_input.as_ref().unwrap()).unwrap(),
+            json!({"aps":{"alert":{"title":"Order ready","body":"Ada's café\n☕"}}, "order":"42"})
+        );
+    }
+
+    #[tokio::test]
+    async fn data_alone_requests_a_background_update() {
+        let executor = Executor::new([success(LIST_APPS_PLIST), success("")]);
+        let push = push(PushFields { title: None, body: None, ..fields() });
+        let operation = NotificationOperation::SendPush(push);
+        assert_eq!(provider(&executor).perform_notification(&operation).await, Ok(None));
+        let commands = executor.commands();
+        assert_eq!(
+            serde_json::from_slice::<Value>(commands[1].standard_input.as_ref().unwrap()).unwrap(),
+            json!({"aps":{"content-available":1}, "order":"42"})
+        );
+    }
+
+    #[tokio::test]
+    async fn a_background_refusal_suggests_an_alert_or_apns() {
+        let executor = Executor::new([success(LIST_APPS_PLIST), Outcome::Failure("private text".into())]);
+        let push = push(PushFields { title: None, body: None, ..fields() });
+        let error = provider(&executor).perform_notification(&NotificationOperation::SendPush(push)).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+        assert_eq!(error.detail_value("reason"), Some("push_background_rejected"));
+        assert!(error.message.contains("background push"));
+        assert!(error.message.contains("APNs"));
+        assert!(!format!("{error:?}").contains("private text"));
+    }
+
+    #[tokio::test]
+    async fn check_installation_before_reporting_notification_permission() {
+        let executor = Executor::new([success(LIST_APPS_PLIST)]);
+        let push = PushMessage { application_id: "com.example.missing".into(), ..message() };
+        let error = provider(&executor).perform_notification(&NotificationOperation::SendPush(push)).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::ApplicationNotInstalled);
+        assert_eq!(executor.arguments(), [["simctl", "listapps", UDID]]);
+    }
+
+    #[tokio::test]
+    async fn the_authorization_error_has_a_remedy_and_no_native_output() {
+        let failure = "Underlying error (domain=UNErrorDomain, code=2003): private text";
+        let executor = Executor::new([success(LIST_APPS_PLIST), Outcome::Failure(failure.into())]);
+        let error =
+            provider(&executor).perform_notification(&NotificationOperation::SendPush(message())).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+        assert_eq!(error.detail_value("reason"), Some("notifications_not_authorized"));
+        assert!(error.message.contains("Settings > Notifications"));
+        assert!(error.message.contains("may have processed"));
+        assert!(!format!("{error:?}").contains("private text"));
+        assert_eq!(executor.commands().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn invalid_messages_never_reach_the_simulator() {
+        let executor = Executor::new([]);
+        for push in [
+            PushMessage { application_id: "--help".into(), ..message() },
+            push(PushFields::default()),
+            push(PushFields { body: Some("bad\0text".into()), ..fields() }),
+            push(PushFields { data: [("aps".into(), "replace".into())].into(), ..fields() }),
+            push(PushFields { data: [("Simulator Target Bundle".into(), "other".into())].into(), ..fields() }),
+            push(PushFields { data: (0..101).map(|i| (i.to_string(), "x".into())).collect(), ..fields() }),
+        ] {
+            let operation = NotificationOperation::SendPush(push);
+            let error = provider(&executor).perform_notification(&operation).await.unwrap_err();
+            assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+        }
+        assert!(executor.commands().is_empty());
+    }
+
+    #[tokio::test]
+    async fn opening_notification_center_does_not_send_a_blind_gesture() {
+        let executor = Executor::new([]);
+        let error =
+            provider(&executor).perform_notification(&NotificationOperation::OpenNotifications).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+        assert_eq!(error.detail_value("capability"), Some("openNotifications"));
+        assert!(executor.commands().is_empty());
+    }
+}

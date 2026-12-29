@@ -1,5 +1,18 @@
 import Foundation
 
+/// The target accepted a push. Notification permission, when known, does not guarantee a banner.
+public struct SimulatedPushReceipt: Hashable, Sendable {
+    public let deviceID: String
+    public let applicationID: String
+    public let notificationsAllowed: Bool?
+
+    public init(deviceID: String, applicationID: String, notificationsAllowed: Bool?) {
+        self.deviceID = deviceID
+        self.applicationID = applicationID
+        self.notificationsAllowed = notificationsAllowed
+    }
+}
+
 public struct InstalledApplication: Codable, Sendable, Hashable {
     public let applicationID: String
     public let name: String
@@ -147,6 +160,7 @@ public struct ApplicationDetails: Codable, Sendable, Hashable {
     public let xcodeBuild: String?
     /// How the build was made (`profile` only on Android).
     public let buildType: ApplicationBuildType?
+    public let pushUnavailableReason: String?
     /// Custom URL schemes the app declares it opens.
     public let urlSchemes: [String]
     /// Web domains the app declares as its links.
@@ -171,6 +185,7 @@ public struct ApplicationDetails: Codable, Sendable, Hashable {
         xcodeVersion: String? = nil,
         xcodeBuild: String? = nil,
         buildType: ApplicationBuildType?,
+        pushUnavailableReason: String? = nil,
         urlSchemes: [String],
         linkDomains: [String],
         bundleSizeBytes: Int64?,
@@ -189,6 +204,7 @@ public struct ApplicationDetails: Codable, Sendable, Hashable {
         self.xcodeVersion = xcodeVersion
         self.xcodeBuild = xcodeBuild
         self.buildType = buildType
+        self.pushUnavailableReason = pushUnavailableReason
         self.urlSchemes = urlSchemes
         self.linkDomains = linkDomains
         self.bundleSizeBytes = bundleSizeBytes

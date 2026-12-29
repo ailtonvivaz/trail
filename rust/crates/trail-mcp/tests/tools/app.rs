@@ -342,6 +342,13 @@ async fn invalid_application_shapes_are_refused_before_dispatch() {
         ("install_app", json!({ "path": "build/Sample.app" })),
         ("open_url", json!({})),
         ("open_url", json!({ "url": "checkout" })),
+        ("send_push", json!({"applicationId": APPLICATION, "payload": "@private.apns"})),
+        ("send_push", json!({"applicationId": APPLICATION, "title":"Ready", "data":null})),
+        ("send_push", json!({"applicationId": APPLICATION, "payload": null, "body":"mixed"})),
+        ("send_push", json!({"applicationId": APPLICATION, "payload": {"aps":{"alert":"Ready"}}, "body":null})),
+        ("send_push", json!({"applicationId": APPLICATION, "payload": {"aps":{"alert":"Ready"}}, "data": []})),
+        ("send_push", json!({"applicationId": APPLICATION, "payload": {"aps":{"alert":"Ready"}}, "title":"mixed"})),
+        ("send_push", json!({"applicationId": APPLICATION, "payload": {}, "endpoint":"not-accepted"})),
         ("launch_app", json!({ "operation": "launch", "arguments": "-UITests" })),
     ] {
         server.call(name, arguments.clone()).await.refusal();
@@ -391,10 +398,13 @@ fn the_brief_info_drops_metadata_and_empty_lists_and_conforms() {
 #[test]
 fn info_with_data_access_and_distribution_conforms() {
     let schema = tool("get_app").output_schema.unwrap();
-    let details = details(json!({ "dataAccess": "documents", "distribution": "adHoc" }));
+    let details = details(
+        json!({ "dataAccess": "documents", "distribution": "adHoc", "pushUnavailableReason":"push_requires_simulator" }),
+    );
     let output = wire(&ApplicationInfoBrief::from(&details));
     assert_eq!(output["dataAccess"], "documents");
     assert_eq!(output["distribution"], "adHoc");
+    assert_eq!(output["pushUnavailableReason"], "push_requires_simulator");
     assert_eq!(crate::tools::schema::violations(&output, &schema), Vec::<String>::new());
 }
 
@@ -413,7 +423,16 @@ fn simulated_push_requires_a_named_app_and_keeps_notification_data_as_strings() 
     let input = tool("send_push").input_schema;
     let valid = json!({"applicationId":"com.example.app","title":"Order ready","data":[{"key":"order","value":"42"}]});
     assert_eq!(crate::tools::schema::violations(&valid, &input), Vec::<String>::new());
+    assert_eq!(input["additionalProperties"], false);
+    for payload in [
+        json!({"aps":{"alert":"Ready","mutable-content":1},"order":{"items":[42,true]}}),
+        json!({"notification":{"title":"Ready"},"data":{"order":"42"}}),
+    ] {
+        let full = json!({"applicationId": APPLICATION, "payload":payload});
+        assert!(crate::tools::schema::violations(&full, &input).is_empty());
+    }
     for bad in [
+        json!({"applicationId":"com.example.app","payload":"@file.apns"}),
         json!({"applicationId":"com.example.app","data":[{"key":"order","value":42}]}),
         json!({"body":"Order"}),
         json!({"applicationId":"com.example.app","component":"Other"}),

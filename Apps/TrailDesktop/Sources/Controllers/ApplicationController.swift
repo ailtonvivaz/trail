@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import TrailAppUI
 import TrailClient
 import TrailLogging
 
@@ -48,6 +49,8 @@ enum ApplicationLifecycleFeedback: Hashable, Sendable {
 final class ApplicationController {
     private(set) var availability: CapabilityAvailability = .unknown
     private(set) var inventory: DesktopApplicationInventory?
+    /// A fresh inventory can represent a reinstall with the same app ID, version and build.
+    private(set) var inventoryRevision: UInt64 = 0
     /// True only while the initial `applications` reading or an explicit retry is in flight with
     /// no list yet; stops as soon as a reading fails or the observation ends.
     private(set) var isLoadingInventory = false
@@ -82,6 +85,8 @@ final class ApplicationController {
     /// Typed per app in its detail (Apps tab), kept while the window lives; used whenever that
     /// app opens or reopens, whoever asks.
     var launchArgumentsByApplication: [String: String] = [:]
+    /// Unsaved edits follow the app until its window closes.
+    var pushDrafts: [String: PushDraft] = [:]
     var openURLText = ""
     var presentedError: PresentationError?
     /// An operation the daemon refused until the person confirms it (physical iPhone).
@@ -480,6 +485,11 @@ final class ApplicationController {
         }
     }
 
+    func sendPush(_ payload: Data, to applicationID: String) async throws -> SimulatedPushReceipt {
+        guard selectedApplication?.id == applicationID else { throw CancellationError() }
+        return try await service.sendPush(deviceID: deviceID, applicationID: applicationID, payload: payload)
+    }
+
     /// One app's details for the Apps tab; the data size only when asked for.
     func details(_ applicationID: String, includeDataSize: Bool) async throws -> DesktopApplicationDetails {
         try await service.applicationDetails(
@@ -618,6 +628,7 @@ final class ApplicationController {
     /// The first reading opens the list; a later one replaces it only when the apps changed. The
     /// selection follows the application context, so it stays unless its app is gone.
     private func applyInventory(_ next: DesktopApplicationInventory) {
+        inventoryRevision &+= 1
         isLoadingInventory = false
         availability = .available
         inventoryError = nil

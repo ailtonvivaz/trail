@@ -133,6 +133,8 @@ pub struct ApplicationDetails {
     /// How the build was made (`profile` only on Android).
     #[serde(rename = "buildType", skip_serializing_if = "Option::is_none")]
     pub build_type: Option<ApplicationBuildType>,
+    #[serde(rename = "pushUnavailableReason", skip_serializing_if = "Option::is_none")]
+    pub push_unavailable_reason: Option<String>,
     /// Custom URL schemes the app declares it opens.
     #[serde(rename = "urlSchemes")]
     pub url_schemes: Vec<String>,

@@ -323,7 +323,7 @@ async fn simulated_push_reports_the_app_permission_without_echoing_the_message()
             json!({
                 "operation": "send_push",
                 "applicationId": "com.example.app",
-                "deviceId": DEVICE,
+                "deviceId": PHYSICAL,
                 "notificationsAllowed": false,
                 "metadata": metadata(),
             }),
@@ -336,12 +336,13 @@ async fn simulated_push_reports_the_app_permission_without_echoing_the_message()
         title: Some("Order".into()),
         body: None,
         data: Some([("order".into(), "42".into())].into()),
+        payload: None,
     };
-    let receipt = client.perform_notification(DEVICE, action).await.unwrap();
+    let receipt = client.perform_notification(PHYSICAL, action).await.unwrap();
     assert_eq!(
         serde_json::to_value(&receipt).unwrap(),
         json!({
-            "operation": "send_push", "applicationId": "com.example.app", "deviceId": DEVICE, "notificationsAllowed": false
+            "operation": "send_push", "applicationId": "com.example.app", "deviceId": PHYSICAL, "notificationsAllowed": false
         })
     );
     assert!(receipt.text().contains("Notifications are off"));
@@ -350,6 +351,70 @@ async fn simulated_push_reports_the_app_permission_without_echoing_the_message()
     assert_eq!(sent["applicationId"], "com.example.app");
     assert_eq!(sent["data"], json!({"order":"42"}));
     assert_eq!(sent["title"], "Order");
+}
+
+#[tokio::test]
+async fn simulator_acceptance_does_not_claim_app_delivery_or_permission() {
+    let daemon = FakeDaemon::start(|_, _| {
+        (
+            200,
+            json!({
+                "operation":"send_push", "applicationId":"com.example.app", "deviceId":DEVICE, "metadata":metadata()
+            }),
+        )
+    })
+    .await;
+    let (client, _) = daemon.client();
+    let action = trail_client::NotificationAction::SendPush {
+        application_id: "com.example.app".into(),
+        title: None,
+        body: None,
+        data: None,
+        payload: Some([("aps".into(), json!({"alert":"Order ready"})), ("order".into(), json!({"id":42}))].into()),
+    };
+    let receipt = client.perform_notification(DEVICE, action).await.unwrap();
+    let sent = &daemon.bodies("/v0/notification-operations")[0];
+    assert_eq!(sent["payload"], json!({"aps":{"alert":"Order ready"}, "order":{"id":42}}));
+    for field in ["title", "body", "data"] {
+        assert!(sent.get(field).is_none());
+    }
+    assert_eq!(
+        serde_json::to_value(&receipt).unwrap(),
+        json!({"operation":"send_push", "applicationId":"com.example.app", "deviceId":DEVICE})
+    );
+    assert_eq!(
+        receipt.text(),
+        "The iOS Simulator accepted the push for com.example.app. Check the app or screen to confirm delivery."
+    );
+}
+
+#[tokio::test]
+async fn a_push_requires_confirmation_for_the_same_operation_and_app() {
+    for (operation, target, device) in [
+        ("send_push", Some("com.example.other"), DEVICE),
+        ("send_push", None, DEVICE),
+        ("open_notifications", Some("com.example.app"), DEVICE),
+        ("send_push", Some("com.example.app"), " "),
+    ] {
+        let daemon = FakeDaemon::start(move |_, _| {
+            let mut response = json!({"operation":operation,"deviceId":device,"metadata":metadata()});
+            if let Some(app) = target {
+                response["applicationId"] = json!(app);
+            }
+            (200, response)
+        })
+        .await;
+        let (client, _) = daemon.client();
+        let action = trail_client::NotificationAction::SendPush {
+            application_id: "com.example.app".into(),
+            title: Some("Order ready".into()),
+            body: None,
+            data: None,
+            payload: None,
+        };
+        let error = client.perform_notification("@started", action).await.unwrap_err();
+        assert_eq!(error.code, Code::ProtocolMismatch);
+    }
 }
 
 #[tokio::test]

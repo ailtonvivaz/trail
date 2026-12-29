@@ -65,6 +65,7 @@ extension TrailDesktopService: DesktopApplicationInventoryServicing {
                 case .release: .release
                 }
             },
+            pushUnavailableReason: details.pushUnavailableReason,
             urlSchemes: details.urlSchemes,
             linkDomains: details.linkDomains,
             bundleSizeBytes: details.bundleSizeBytes,

@@ -39,7 +39,34 @@ Verify the final entity, not just a navigation change. For negative tests, requi
 
 A step that names no `applicationId` acts on the Scenario's `app`. The schema has no screen reader commands or speech assertions. For a spoken error, author the functional check here and run a separate reader journey. `assert_element` does not prove speech.
 
-## Android push notifications
+## Push notifications
+
+Use `title`, `body` and string `data` on both platforms. For a complete message, supply only
+`payload` alongside the optional app identifier. The Scenario takes the object itself.
+
+```yaml
+name: Receive an order update
+app: com.example.app
+platform: ios
+steps:
+  - go_home
+  - send_push:
+      payload:
+        aps:
+          alert: { title: "Order 42 ready", body: "Collect your order" }
+          mutable-content: 1
+        order: { id: 42, items: ["notebook"] }
+```
+
+On Android the equivalent object is `{notification: {title: "Order 42 ready", body: "Collect your order"}, data: {order: "42"}}`.
+
+On the iOS Simulator, allow notifications in the app, then use `go_home` and `send_push` as in the
+example above. The receipt confirms that the simulator accepted the push. To open the alert, skip
+`open_notifications` and target the banner button in `com.apple.springboard` while it is visible.
+Use a unique title and verify the destination in the app after the tap. For a data-only push, Trail
+requests a background update. The simulator may reject it. Physical iPhones and iPads require APNs.
+
+### Android
 
 Use a debuggable test app with Firebase Cloud Messaging. Send a message with `send_push` while the app
 is in the background. The package defaults to the Scenario's app. A data-only message exercises the app's

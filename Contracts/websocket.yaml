@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Trail Local WebSocket API
-  version: 0.9.0
+  version: 0.10.0
   description: >-
     Public local WebSocket contracts for connection-scoped Session ownership, the
     low-latency screen stream with interactive mirror pointer control and its commands
@@ -1061,7 +1061,7 @@ x-trail-upgrade-policy:
       value: requested major.minor
   responseHeaders:
     X-Trail-Protocol-Version: selected major.minor
-  protocolVersion: "0.9"
+  protocolVersion: "0.10"
   remoteMinimumProtocolVersion: "0.5"
   screenStreamUpgradeFailure: >-
     Authentication, Host, Origin, or version failure rejects the HTTP upgrade. Because no
@@ -1193,9 +1193,10 @@ x-trail-topics:
     params: none
     payload: "reading of openapi.yaml#/components/schemas/ApplicationListResponse"
     source: >-
-      re-read when an application is installed, updated or removed (Android Emulator: the Runner's package
+      re-read when an application is installed, updated or removed (Android: the Runner's package
       broadcasts; iOS Simulator: file-system events on the simulator's bundle folder), plus a 30000 ms
-      safety read
+      safety read. Android package events also refresh an equal list because app details such as
+      enabled receivers may have changed. An unchanged safety read sends nothing.
   - name: regional
     class: state
     scope: device

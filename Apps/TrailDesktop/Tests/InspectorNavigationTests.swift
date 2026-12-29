@@ -4,6 +4,20 @@ import Testing
 
 @Suite("Inspector tools a device offers")
 struct InspectorNavigationTests {
+    @MainActor
+    @Test("Push opens in Simulate and stays visible to explain device restrictions")
+    func pushNavigation() {
+        #expect(InspectorTool.push.group == .simulate)
+        #expect(InspectorTool.push.capabilityIDs.isEmpty)
+        let navigation = makeNavigation()
+        navigation.switchDevice(to: "A") { _ in true }
+        navigation.select(.push)
+        navigation.switchDevice(to: "B") { _ in true }
+        navigation.switchDevice(to: "A") { _ in true }
+        #expect(navigation.group == .simulate)
+        #expect(navigation.tool == .push)
+    }
+
     @Test("A physical device without a proxy channel still offers Network for a React Native app")
     func networkFromJavaScript() {
         #expect(InspectorGroup.offers(.network, hiddenByDevice: true, javaScriptNetwork: true))

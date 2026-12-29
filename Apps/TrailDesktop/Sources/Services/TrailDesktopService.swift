@@ -48,6 +48,10 @@ protocol DesktopDeviceModelServicing: Sendable {
 }
 
 extension DesktopServicing {
+    func sendPush(deviceID _: String, applicationID _: String, payload _: Data) async throws -> SimulatedPushReceipt {
+        throw TrailClientError(code: .capabilityUnavailable, message: "This service cannot send push notifications.")
+    }
+
     /// Services without the observation channel: one listing, then the end. Never a timer.
     func observeApplications(
         deviceID: String
@@ -125,6 +129,7 @@ protocol DesktopServicing:
     DesktopScenarioServicing,
     Sendable
 {
+    func sendPush(deviceID: String, applicationID: String, payload: Data) async throws -> SimulatedPushReceipt
     func ensureDaemon() async throws -> DesktopDaemonIdentity
     func finishObservationsForExit() async
     /// A setup window closing can release an idle daemon, never another client's work.
@@ -214,6 +219,10 @@ protocol DesktopServicing:
 }
 
 actor TrailDesktopService: DesktopServicing {
+    func sendPush(deviceID: String, applicationID: String, payload: Data) async throws -> SimulatedPushReceipt {
+        try await client.sendPush(deviceID: deviceID, applicationID: applicationID, payload: payload)
+    }
+
     let client: TrailClient
 
     init(client: TrailClient = TrailClient(clientKind: .desktop, clientName: DesktopWorktree.clientName)) {

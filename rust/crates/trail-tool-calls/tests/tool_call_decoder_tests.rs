@@ -401,7 +401,7 @@ fn a_whole_number_is_an_integer_however_it_is_written() {
             ToolCallValue::Integer(1_000),
             ToolCallValue::Number(1.5),
             ToolCallValue::Integer(0),
-            ToolCallValue::Number(9_223_372_036_854_775_808.0),
+            ToolCallValue::Unsigned(9_223_372_036_854_775_808),
             ToolCallValue::Null,
             ToolCallValue::Bool(true),
         ]
@@ -415,15 +415,42 @@ fn push_steps_name_the_app_without_recording_the_payload_in_the_summary() {
     assert_eq!(push.summary, "send_push com.example.app");
     assert_eq!(
         push.call,
-        ToolCall::Notification(NotificationOperation::SendPush(PushMessage {
-            application_id: "com.example.app".into(),
-            title: None,
-            body: Some("Order ready".into()),
-            data: [("order".into(), "42".into())].into(),
-        }))
+        ToolCall::Notification(NotificationOperation::SendPush(
+            PushMessage::new(
+                "com.example.app".into(),
+                None,
+                Some("Order ready".into()),
+                Some([("order".into(), "42".into())].into()),
+                None,
+            )
+            .unwrap()
+        ))
     );
     assert_eq!(
         step(r#"{"open_notifications":{}}"#).call,
         ToolCall::Notification(NotificationOperation::OpenNotifications)
     );
+}
+
+#[test]
+fn a_push_step_keeps_a_complete_document_private_and_rejects_mixed_inputs() {
+    use trail_application::{NotificationOperation, PushContent};
+    let raw = json!({"aps":{"alert":"Ready"}, "order":{"id":9_223_372_036_854_775_809_u64, "paid":true, "items":["one",null]}});
+    let decoded = step(&json!({"send_push":{"applicationId":"com.example.app", "payload":raw}}).to_string());
+    assert_eq!(decoded.summary, "send_push com.example.app");
+    let ToolCall::Notification(NotificationOperation::SendPush(message)) = decoded.call else {
+        panic!("expected a push")
+    };
+    let PushContent::Payload(document) = message.content else { panic!("expected a complete document") };
+    assert_eq!(json!(document), raw);
+    for invalid in [
+        r#"{"send_push":{"applicationId":"com.example.app","payload":[]}}"#,
+        r#"{"send_push":{"applicationId":"com.example.app","payload":{"aps":{"alert":"private"}},"body":null}}"#,
+        r#"{"send_push":{"applicationId":"com.example.app","payload":null,"title":"private"}}"#,
+        r#"{"send_push":{"applicationId":"com.example.app","payload":{"aps":{"alert":"private"}},"title":"mixed"}}"#,
+    ] {
+        let error = refusal(invalid);
+        assert_eq!(error.field.as_deref(), Some("payload"));
+        assert!(!error.message.contains("private"));
+    }
 }

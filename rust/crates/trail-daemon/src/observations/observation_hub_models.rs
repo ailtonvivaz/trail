@@ -53,6 +53,12 @@ impl ObservationEmitter {
 /// The source of one shared observation: it emits until it ends or is dropped.
 #[async_trait]
 pub trait ObservationFeed: Send + Sync {
+    /// Some sources also signal a change to details outside the encoded snapshot.
+    /// They suppress ordinary duplicate reads before emitting a new revision.
+    fn emits_invalidations(&self) -> bool {
+        false
+    }
+
     async fn run(&self, emit: ObservationEmitter) -> Result<(), ObservationFailure>;
 }
 

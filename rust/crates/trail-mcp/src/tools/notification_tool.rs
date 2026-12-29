@@ -1,4 +1,4 @@
-//! Simulated pushes to Android test apps and opening the notification shade.
+//! Simulated pushes on iOS and Android, and the Android notification shade.
 
 use crate::arguments::{TrailMcpArgumentError, decode};
 use crate::schema;
@@ -24,13 +24,14 @@ pub(crate) fn send_push() -> Tool {
     Tool {
         name: "send_push".into(),
         title: "Send a simulated push".into(),
-        description: "Simulates a Firebase message for your debuggable Android test app. Provide a notification title or body, data with string values, or both. The receipt confirms receiver acceptance. Check notificationsAllowed, then use open_notifications to look for the alert.".into(),
+        description: "Send a simulated push to iOS Simulator or a debuggable Android app with Firebase. Use title, body and string data or a complete payload. Acceptance only. Tap the iOS banner. On Android, check notificationsAllowed and use open_notifications.".into(),
         input_schema: schema::root_object(&[
-            ("applicationId", schema::described_string("Package name of your test app.")),
+            ("applicationId", schema::described_string("Bundle ID or package name.")),
             ("deviceId", support::device_id_schema()),
             ("title", schema::string()),
             ("body", schema::string()),
             ("data", schema::bounded_array(schema::object(&[("key", schema::string()), ("value", schema::string())], &["key", "value"]), 100)),
+            ("payload", serde_json::json!({"type":"object", "additionalProperties":true, "description":"APNs with aps on iOS, or notification and/or data on Android."})),
         ], &["applicationId"]),
         annotations: support::mutating_annotations("Send a simulated push", false, false),
         output_schema: Some(receipt()),
@@ -63,6 +64,7 @@ struct Push {
     title: Option<String>,
     body: Option<String>,
     data: Option<Vec<DataField>>,
+    payload: Option<std::collections::BTreeMap<String, serde_json::Value>>,
 }
 
 #[derive(Deserialize)]
@@ -73,7 +75,18 @@ struct DataField {
 }
 
 async fn send(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
-    let push: Push = decode(arguments, &["deviceId", "applicationId", "title", "body", "data"])?;
+    if arguments.values().any(serde_json::Value::is_null) {
+        return Err(TrailMcpArgumentError::new("Omit unused push fields instead of passing null.").into());
+    }
+    if let Some(payload) = arguments.get("payload") {
+        if !payload.is_object() {
+            return Err(TrailMcpArgumentError::new("Provide the push payload as a JSON object.").into());
+        }
+        if ["title", "body", "data"].iter().any(|key| arguments.contains_key(*key)) {
+            return Err(TrailMcpArgumentError::new("Use payload without title, body or data.").into());
+        }
+    }
+    let push: Push = decode(arguments, &["deviceId", "applicationId", "title", "body", "data", "payload"])?;
     let device = context.device(push.device_id.as_deref())?;
     let mut data = std::collections::BTreeMap::new();
     for field in push.data.unwrap_or_default() {
@@ -86,6 +99,7 @@ async fn send(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
         title: push.title,
         body: push.body,
         data: (!data.is_empty()).then_some(data),
+        payload: push.payload,
     };
     let result = context.client.perform_notification(&device, action).await?;
     answer(&result.text(), &result)

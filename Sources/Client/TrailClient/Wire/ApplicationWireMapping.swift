@@ -36,6 +36,7 @@ extension GeneratedModelMapper {
             xcodeVersion: source.xcodeVersion,
             xcodeBuild: source.xcodeBuild,
             buildType: source.buildType.flatMap { ApplicationBuildType(rawValue: $0.rawValue) },
+            pushUnavailableReason: source.pushUnavailableReason,
             urlSchemes: source.urlSchemes,
             linkDomains: source.linkDomains,
             bundleSizeBytes: source.bundleSizeBytes,

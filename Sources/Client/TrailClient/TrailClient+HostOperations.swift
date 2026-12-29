@@ -710,6 +710,25 @@ extension TrailClient {
         }
     }
 
+    /// Sends a complete APNs or Firebase JSON object to the specified app.
+    public func sendPush(
+        deviceID: String,
+        applicationID: String,
+        payload: Data
+    ) async throws -> SimulatedPushReceipt {
+        try validateOperationIdentity(deviceID: deviceID)
+        try validateApplicationIdentity(applicationID)
+        return try await withEnsuredHostWire { wire in
+            try await wire.sendPush(
+                deviceID: deviceID,
+                applicationID: applicationID,
+                payload: payload,
+                clientKind: clientKind,
+                clientInstanceID: clientInstanceID
+            )
+        }
+    }
+
     public func readLogBackfill(
         deviceID: String,
         scope: LogBackfillScope,

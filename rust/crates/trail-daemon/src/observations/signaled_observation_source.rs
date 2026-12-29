@@ -25,7 +25,7 @@ use crate::wire::{ObservationFailure, observation_public_error};
 
 static LOG: Logger = Logger::new(Area::Daemon, "observations");
 
-/// A value a state topic can carry: equal values are not sent again.
+/// A value a state topic can compare with the previous reading.
 pub trait ObservedValue: Serialize + Clone + PartialEq + Send + Sync + 'static {}
 
 impl<Value: Serialize + Clone + PartialEq + Send + Sync + 'static> ObservedValue for Value {}
@@ -106,6 +106,9 @@ pub struct SignaledObservationSource<Value> {
     /// reading needs it.
     pub recoveries: OpenRecoveries,
     pub needs_recovery: fn(&Value) -> bool,
+    /// A platform event can invalidate details absent from the snapshot. A
+    /// safety read still publishes only changes.
+    pub refresh_on_signal: bool,
     pub read: ReadObservation<Value>,
 }
 
@@ -129,6 +132,7 @@ impl<Value> SignaledObservationSource<Value> {
             signals,
             recoveries: Arc::new(ended),
             needs_recovery: |_| false,
+            refresh_on_signal: false,
             read,
         }
     }
@@ -215,6 +219,7 @@ impl<Value: ObservedValue> SignaledObservationSource<Value> {
         let mut timer = self.start_timer(round, &wake, recovery.is_signal_open());
 
         while let Some(reason) = wakes.next().await {
+            let refresh = self.refresh_on_signal && matches!(reason, Wake::Signal);
             match reason {
                 Wake::Signal => {
                     self.clock.sleep_for(self.debounce).await;
@@ -231,8 +236,9 @@ impl<Value: ObservedValue> SignaledObservationSource<Value> {
                 Ok(value) => value,
                 Err(error) => return error,
             };
-            recovery.record((self.needs_recovery)(&value));
-            if value != last {
+            let unavailable = (self.needs_recovery)(&value);
+            recovery.record(unavailable);
+            if value != last || (refresh && !unavailable) {
                 last = value.clone();
                 output.send(value);
             }
@@ -441,7 +447,8 @@ pub type ReadDevice<Value> =
 /// one, as a net for a change the platform does not signal.
 ///
 /// `read` is the finite read the REST route does, a failure is an `unavailable` reading and the loop
-/// goes on, and only a changed reading is sent. A signal source that cannot open, ends or fails is
+/// goes on. Only changes are sent unless a signal also invalidates related details on that device.
+/// A signal source that cannot open, ends or fails is
 /// opened again with a backoff (`signal_retry`), the safety interval covering the gap.
 ///
 /// `recoveries` says the device may have become reachable (another Trail let go of it, the host
@@ -467,6 +474,7 @@ pub struct SignaledDeviceTopic<Value> {
     pub poll_exception: Option<ObservationPollExceptionEntry>,
     pub signals: OpenDeviceSignals,
     pub recoveries: OpenRecoveries,
+    pub refresh_on_signal: fn(&DeviceId) -> bool,
     pub read: ReadDevice<Value>,
 }
 
@@ -488,17 +496,20 @@ impl<Value: ObservedValue> SignaledDeviceTopic<Value> {
             poll_exception: None,
             signals,
             recoveries,
+            refresh_on_signal: |_| false,
             read,
         }
     }
 
     /// The feed of one key; a key without a device is refused.
     pub fn feed(self, key: &ObservationKey) -> Result<Arc<dyn ObservationFeed>, ObservationFailure> {
-        let (device_id, key) = (device_of(self.name, key)?, key.clone());
-        Ok(Arc::new(StateObservationFeed::new(move || {
-            let source = self.source(&device_id, &key);
+        let source = self.source(&device_of(self.name, key)?, key);
+        let refresh = source.refresh_on_signal;
+        let feed = StateObservationFeed::new(move || {
+            let source = source.clone();
             Box::pin(async move { Ok(source.values()) })
-        })))
+        });
+        Ok(Arc::new(feed.with_invalidations(refresh)))
     }
 
     pub fn descriptor(self) -> ObservationTopicDescriptor {
@@ -532,6 +543,7 @@ impl<Value: ObservedValue> SignaledDeviceTopic<Value> {
                 .clone()
                 .filter(|exception| exception.platforms.contains(&device_id.namespace().platform())),
             recoveries: self.recoveries.clone(),
+            refresh_on_signal: (self.refresh_on_signal)(device_id),
             needs_recovery: |reading| matches!(reading, ObservationReading::Unavailable { .. }),
             ..SignaledObservationSource::new(
                 self.name,

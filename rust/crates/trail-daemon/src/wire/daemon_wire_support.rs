@@ -170,35 +170,35 @@ mod tests {
     }
 
     #[test]
-    fn the_current_protocol_is_zero_dot_nine() {
-        assert_eq!(DaemonWireProtocol::CURRENT, ProtocolVersion { major: 0, minor: 9 });
-        assert_eq!(DaemonWireProtocol::current_text(), "0.9");
+    fn the_current_protocol_is_zero_dot_ten() {
+        assert_eq!(DaemonWireProtocol::CURRENT, ProtocolVersion { major: 0, minor: 10 });
+        assert_eq!(DaemonWireProtocol::current_text(), "0.10");
     }
 
     #[test]
     fn a_peer_on_any_other_version_is_refused_with_protocol_mismatch() {
-        for requested in ["1.105", "0.1", "0.2", "0.4", "0.5", "0.6", "0.7", "0.8", "0.0", "2.0"] {
+        for requested in ["1.105", "0.1", "0.2", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.0", "2.0"] {
             let error = negotiate_locally(Some(requested)).unwrap_err();
             assert_eq!(error.code, TrailErrorCode::ProtocolMismatch, "{requested}");
-            assert!(error.details.iter().any(|detail| detail.key == "supported" && detail.value == "0.9"));
+            assert!(error.details.iter().any(|detail| detail.key == "supported" && detail.value == "0.10"));
         }
         assert!(negotiate_locally(Some("1.105")).is_err());
-        assert_eq!(negotiate_locally(Some("0.9")).unwrap(), DaemonWireProtocol::CURRENT);
+        assert_eq!(negotiate_locally(Some("0.10")).unwrap(), DaemonWireProtocol::CURRENT);
     }
 
     #[test]
     fn the_remote_listener_speaks_its_range_as_asked_and_refuses_the_versions_around_it() {
         let negotiate =
             |requested| DaemonWireProtocol::negotiate(Some(requested), &DaemonWireProtocol::REMOTE_VERSIONS);
-        for requested in ["0.5", "0.6", "0.7", "0.8", "0.9"] {
+        for requested in ["0.5", "0.6", "0.7", "0.8", "0.9", "0.10"] {
             assert_eq!(DaemonWireProtocol::text(negotiate(requested).unwrap()), requested);
         }
-        for requested in ["0.4", "0.10", "1.5"] {
+        for requested in ["0.4", "0.11", "1.5"] {
             let error = negotiate(requested).unwrap_err();
             assert_eq!(error.code, TrailErrorCode::ProtocolMismatch, "{requested}");
             let details: Vec<_> =
                 error.details.iter().map(|detail| (detail.key.as_str(), detail.value.as_str())).collect();
-            assert_eq!(details, [("requested", requested), ("supported", "0.9"), ("minimum", "0.5")]);
+            assert_eq!(details, [("requested", requested), ("supported", "0.10"), ("minimum", "0.5")]);
         }
     }
 
@@ -211,20 +211,21 @@ mod tests {
 
     #[test]
     fn only_the_current_version_is_accepted() {
-        assert_eq!(negotiate_locally(Some("0.9")).unwrap(), ProtocolVersion::CURRENT);
-        assert_eq!(negotiate_locally(Some("00.09")).unwrap(), ProtocolVersion::CURRENT);
+        assert_eq!(negotiate_locally(Some("0.10")).unwrap(), ProtocolVersion::CURRENT);
+        assert_eq!(negotiate_locally(Some("00.010")).unwrap(), ProtocolVersion::CURRENT);
+        assert_eq!(negotiate_locally(Some("00.09")).unwrap_err().code, TrailErrorCode::ProtocolMismatch);
         let missing = negotiate_locally(None).unwrap_err();
         assert_eq!(missing.code, TrailErrorCode::InvalidArgument);
         assert_eq!(missing.message, "The protocol version header is required.");
         assert_eq!(missing.detail_value("field"), Some("X-Trail-Protocol-Version"));
-        for invalid in ["", "0", "0.9.1", "a.b", "+0.9", "0.-5", "65536.0", "0.", ".5", "٠.٥"] {
+        for invalid in ["", "0", "0.10.1", "a.b", "+0.10", "0.-5", "65536.0", "0.", ".5", "٠.٥"] {
             let error = negotiate_locally(Some(invalid)).unwrap_err();
             assert_eq!(error.message, "The protocol version header is invalid.", "{invalid}");
         }
         let mismatch = negotiate_locally(Some("1.0")).unwrap_err();
         assert_eq!(mismatch.code, TrailErrorCode::ProtocolMismatch);
         assert_eq!(mismatch.detail_value("requested"), Some("1.0"));
-        assert_eq!(mismatch.detail_value("supported"), Some("0.9"));
+        assert_eq!(mismatch.detail_value("supported"), Some("0.10"));
     }
 
     #[test]

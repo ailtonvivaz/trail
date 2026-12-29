@@ -45,6 +45,20 @@ impl Call {
         serde_json::from_slice(body).map_err(|_| OperationFailure::RequestMismatch)
     }
 
+    /// A typed Option treats null as absent. For mutually exclusive inputs the
+    /// presence of a field matters, even when it contains no value. Only check
+    /// the outer fields, leaving nested JSON documents free to contain nulls.
+    pub(crate) fn body_without_null_fields<T: DeserializeOwned>(&self) -> Result<T, OperationFailure> {
+        let request = self.body()?;
+        if self.request.body.windows(4).any(|word| word == b"null") {
+            let fields: serde_json::Map<String, serde_json::Value> = self.body()?;
+            if fields.values().any(serde_json::Value::is_null) {
+                return Err(OperationFailure::RequestMismatch);
+            }
+        }
+        Ok(request)
+    }
+
     pub(crate) fn path_parameter(&self, name: &str) -> Option<&str> {
         self.request.path.get(name).map(String::as_str)
     }

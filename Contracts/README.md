@@ -3,8 +3,8 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.9** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
-apps' client; `info.version` 0.9.0 in both contracts). Rotating any device over REST
+The current protocol is **0.10** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
+apps' client; `info.version` 0.10.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 
@@ -253,7 +253,8 @@ Protocol:
   process is still alive), with the ANR's `crashId` in the `details`;
 - the app inventory: `POST /v0/applications/details` (`getApplicationDetails`:
   installed/updated at, minimum OS, build type (`buildType` debug|profile|release; profile on Android only), declared URL schemes and domains,
-  app size and, with `includeDataSize`, data size; on iOS also the data folder on the Mac),
+  app size and, with `includeDataSize`, data size, on iOS also the data folder on the Mac, and
+  `pushUnavailableReason` from protocol 0.10 when the app cannot receive a simulated push),
   `POST /v0/applications/exports` (`exportApplication`: `.app` on iOS, base APK + splits on Android,
   into a folder on the Mac, without overwriting) and the `clear_data` operation in `performApplicationOperation`
   (terminates and erases the data; the app stays installed and closed).
@@ -469,10 +470,17 @@ Protocol:
 - `/v0/device-starts` starts only the selected device; it does not acquire a
   Session or open the Runner.
 - `/v0/notification-operations` is local to the host. `send_push` accepts a title, body, string data or
-  a combination for a debuggable Android test app. A successful response confirms the Firebase receiver
-  accepted the message. `notificationsAllowed` reports the app's notification permission when known.
-  `open_notifications` opens the shade on an unlocked Android device. Use the existing perception and
-  input operations with the explicit target `com.android.systemui` to inspect and tap a notification.
+  a combination. Alternatively, `payload` takes the complete JSON object for the target platform.
+  The CLI reads `--payload @file.apns` or `--payload @file.json` locally. Only the JSON travels to
+  the daemon. A file's optional `Simulator Target Bundle` must match the selected app.
+  On an iOS Simulator, data fields go alongside `aps`. Data alone requests a background
+  update. Success confirms the simulator accepted the payload. Check the app or the banner to verify
+  delivery. A physical iPhone or iPad requires APNs.
+  On Android, `payload` accepts `notification` with `title` or `body`, a string-valued `data` object,
+  or both. Success confirms the Firebase receiver in the debuggable test app accepted the message.
+  `notificationsAllowed` reports the app's notification permission when known. `open_notifications`
+  opens the shade on an unlocked Android device. Use the existing perception and input operations with
+  the explicit target `com.android.systemui` to inspect and tap a notification.
 - `/v0/device-stops` blocks new Sessions, drains owners/streams and retained
   Network/Camera state, confirms the shutdown in the provider and does not erase the device's data.
 - `/v0/device-frames` and `/v0/device-frame-assets`. The first resolves a

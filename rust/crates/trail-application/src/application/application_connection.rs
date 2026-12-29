@@ -36,7 +36,7 @@ pub trait ApplicationConnection: DeviceSessionConnection {
     async fn perform_notification(&self, _operation: &crate::NotificationOperation) -> TrailResult<Option<bool>> {
         Err(trail_base::TrailError::new(
             trail_base::TrailErrorCode::CapabilityUnavailable,
-            "Simulated pushes and the notification shade require Android.",
+            "This device does not support notification operations. Use an iOS Simulator or an Android test device.",
         ))
     }
     /// Whether the app is installed, listed or not: iOS leaves system apps off the home screen

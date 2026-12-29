@@ -598,6 +598,7 @@ fn the_application_list_and_info_drop_metadata_and_empty_lists() {
         xcode_version: None,
         xcode_build: None,
         build_type: Some(ApplicationBuildType::Debug),
+        push_unavailable_reason: Some("push_requires_firebase".into()),
         url_schemes: Vec::new(),
         link_domains: Vec::new(),
         bundle_size_bytes: None,
@@ -609,7 +610,7 @@ fn the_application_list_and_info_drop_metadata_and_empty_lists() {
     };
     encodes(
         &ApplicationInfoBrief::from(&details),
-        json!({"application": entry, "minimumOSVersion": "17.0", "buildType": "debug"}),
+        json!({"application": entry, "minimumOSVersion": "17.0", "buildType": "debug", "pushUnavailableReason": "push_requires_firebase"}),
     );
 }
 
