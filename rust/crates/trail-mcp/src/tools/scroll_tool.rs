@@ -55,7 +55,10 @@ pub(crate) fn take_full_page_screenshot() -> Tool {
             ("pages",schema::integer_range(Some(1),Some(50))),
             ("stop",schema::enumeration(&["end","maxPages","timeout","size"])),
             ("reachedEnd",schema::boolean()),
-        ],&["deviceId","pages","stop","reachedEnd"])),
+            ("viewportHeight",schema::integer_range(Some(1),None)),
+            ("fixedTopHeight",schema::integer_range(Some(1),None)),
+            ("fixedBottomHeight",schema::integer_range(Some(1),None)),
+        ],&["deviceId","pages","stop","reachedEnd","viewportHeight"])),
         meta: None,
     }
 }

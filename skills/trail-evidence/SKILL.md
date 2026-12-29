@@ -9,6 +9,8 @@ Confirm the device, app, scope and intended audience. Use synthetic data. Treat 
 
 For a long list, use `take_full_page_screenshot` or `trail screen image page.png --full-page`. Scrolling can load content, send analytics or mark items as seen. The screen stays where capture stops. Check `reachedEnd` and `stop` before treating the image as complete. Use `within` as in `scroll`, `maxPages` (default 10) and `timeoutMs` (default 30000) to bound capture.
 
+`viewportHeight` is the original screen height in PNG pixels. When replaying a scroll, pin only the edges reported by `fixedTopHeight` and `fixedBottomHeight`. Let any unreported edge scroll with the page.
+
 Use `take_screenshot` for an immediate view without adding a gallery item. To keep a permitted image, use `trail capture image --app com.example.app` or `capture_screen` with `action` set to `image`. Confirm focus first. The app ID does not crop the screen or hide notifications.
 
 The MCP tools are in the `capture` toolset. Turn it on with `set_toolsets`, without asking. Recording the test device needs no question. Ask before evidence leaves this Mac. Check for an existing recording first. Keep the returned `captureId`. After a lost reply, identify your capture before acting. Never repeat a start blindly or stop someone else’s video. See [Record and recover a video](references/evidence-video.md) or `trail guide evidence-video`.
