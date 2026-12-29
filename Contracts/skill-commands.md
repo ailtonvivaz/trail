@@ -151,7 +151,7 @@ MCP lists the toolsets that are on in this session. Check `list_toolsets` and tu
 - `list_captures` (read) → `trail capture list`
 - `get_capture` (read) → `trail capture show`
 - `capture_screen` (changes) → `trail capture image|video`
-- `take_full_page_screenshot` (changes) → `trail screen full-page <path>`
+- `take_full_page_screenshot` (changes) → `trail screen image <path> --full-page`
 - `transfer_capture` (changes) → `trail capture import|export`
 - `delete_capture` (erases) → `trail capture delete`
 - `get_capture_settings` (read) → `trail capture settings`

@@ -421,8 +421,9 @@ async fn full_page_writes_a_partial_png_and_reports_its_limit_and_position() {
     let fake = Fake::new();
     let args = [
         "screen",
-        "full-page",
+        "image",
         "page.png",
+        "--full-page",
         "--device",
         "ios:explicit",
         "--max-pages",
@@ -436,7 +437,9 @@ async fn full_page_writes_a_partial_png_and_reports_its_limit_and_position() {
     let files = locked(&fake.harness.files);
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].1, fake.screenshot.png);
-    let data = fake.harness.json()["data"].clone();
+    let envelope = fake.harness.json();
+    assert_eq!(envelope["command"], "screen.image");
+    let data = &envelope["data"];
     assert_eq!(data["pages"], 3);
     assert_eq!(data["stop"], "maxPages");
     assert_eq!(data["reachedEnd"], false);
@@ -445,12 +448,55 @@ async fn full_page_writes_a_partial_png_and_reports_its_limit_and_position() {
 }
 
 #[tokio::test]
+async fn full_page_uses_the_capture_defaults_only_when_requested() {
+    let fake = Fake::new();
+    let args = ["screen", "image", "page.png", "--full-page", "--device", "ios:explicit"];
+    assert_eq!(run(&fake, &args).await, 0, "{}", fake.harness.errors());
+    assert_eq!(fake.harness.calls(), ["fullPage:ios:explicit:10:30000"]);
+}
+
+#[tokio::test]
+async fn full_page_rejects_mixed_modes_before_contacting_the_device() {
+    for options in [
+        &["--app", "com.example.app"][..],
+        &["--within-id", "list"],
+        &["--max-pages", "10"],
+        &["--timeout-ms", "30000"],
+        &["--full-page", "--vision", "blurred"],
+        &["--full-page", "--level", "2"],
+        &["--full-page", "--resolution", "default"],
+    ] {
+        let fake = Fake::new();
+        let mut args = vec!["screen", "image", "page.png", "--device", "ios:explicit", "--json"];
+        args.extend_from_slice(options);
+        assert_ne!(run(&fake, &args).await, 0, "{args:?}");
+        assert!(fake.harness.calls().is_empty());
+        assert!(locked(&fake.harness.files).is_empty());
+        let envelope = fake.harness.json();
+        assert_eq!(envelope["command"], "screen.image");
+        assert_eq!(envelope["status"], "error");
+        assert!(envelope["error"]["message"].as_str().unwrap().contains("--full-page"));
+    }
+}
+
+#[tokio::test]
 async fn full_page_rejects_invalid_limits_and_non_png_paths_before_scrolling() {
     for (name, pages, ms) in
         [("page.png", "0", "1"), ("page.png", "51", "1"), ("page.png", "1", "60001"), ("page.jpg", "1", "1")]
     {
         let fake = Fake::new();
-        let args = ["screen", "full-page", name, "--device", "ios:explicit", "--max-pages", pages, "--timeout-ms", ms];
+        let args = [
+            "screen",
+            "image",
+            name,
+            "--full-page",
+            "--device",
+            "ios:explicit",
+            "--max-pages",
+            pages,
+            "--timeout-ms",
+            ms,
+        ];
         assert_ne!(run(&fake, &args).await, 0);
         assert_eq!(fake.harness.calls(), Vec::<String>::new());
     }

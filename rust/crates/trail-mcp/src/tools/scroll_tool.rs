@@ -79,13 +79,12 @@ async fn full_page(context: ToolContext, arguments: ToolArguments) -> ToolAnswer
     let options: FullPageArguments =
         decode(arguments, &["deviceId", "applicationId", "within", "maxPages", "timeoutMs"])?;
     let device = context.device(options.device_id.as_deref())?;
-    let request = ScrollRequest::for_full_page(ScrollOptions {
-        application_id: options.application_id,
-        within: options.within.map(QueryArguments::query).transpose()?,
-        max_swipes: options.max_pages.unwrap_or(10),
-        timeout_milliseconds: u64::try_from(options.timeout_ms.unwrap_or(30000)).unwrap_or(0),
-        ..Default::default()
-    })?;
+    let request = ScrollRequest::for_full_page(
+        options.application_id,
+        options.within.map(QueryArguments::query).transpose()?,
+        options.max_pages,
+        options.timeout_ms,
+    )?;
     let image = context.client.full_page_screenshot(&device, request).await?;
     let details = json!({"deviceId":device,"pages":image.pages,"stop":image.stop,
         "reachedEnd":image.stop == "end","positionRestored":image.restored});

@@ -120,7 +120,19 @@ impl Default for ScrollOptions {
 
 impl ScrollRequest {
     /// Each page after the first corresponds to one measured scroll.
-    pub fn for_full_page(options: ScrollOptions) -> Result<Self, TrailClientError> {
+    pub fn for_full_page(
+        application_id: Option<String>,
+        within: Option<ElementQuery>,
+        max_pages: Option<i64>,
+        timeout_ms: Option<i64>,
+    ) -> Result<Self, TrailClientError> {
+        let mut options = ScrollOptions { application_id, within, ..Default::default() };
+        if let Some(pages) = max_pages {
+            options.max_swipes = pages;
+        }
+        if let Some(ms) = timeout_ms {
+            options.timeout_milliseconds = u64::try_from(ms).unwrap_or(0);
+        }
         if !(1..=ScrollLimits::MAXIMUM_SWIPES).contains(&options.max_swipes) {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::InvalidArgument,
