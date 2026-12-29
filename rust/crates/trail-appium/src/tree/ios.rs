@@ -19,12 +19,8 @@ pub(crate) fn has_alert(source: &XmlElement) -> bool {
     source.any(&|element| element.name == "XCUIElementTypeAlert")
 }
 
-pub(crate) fn has_keyboard(source: &XmlElement) -> bool {
-    source.any(&|element| element.name == "XCUIElementTypeKeyboard" && element.flag("visible") != Some(false))
-}
-
-fn shows_anything(element: &XmlElement) -> bool {
-    element.any(&|element| element.flag("visible") != Some(false))
+pub(crate) fn has_keyboard(source: &XmlElement, surface: &Surface) -> bool {
+    source.any(&|element| element.name == "XCUIElementTypeKeyboard" && on_screen(element, surface))
 }
 
 fn on_screen(element: &XmlElement, surface: &Surface) -> bool {
@@ -53,9 +49,8 @@ fn walk(
         }
         return;
     }
-    // The driver calls some elements invisible that take a touch, so only one that is also off the
-    // screen is left out.
-    if parent.is_some() && !shows_anything(element) && !on_screen(element, surface) {
+    // By place alone: the driver calls some elements invisible that take a touch.
+    if parent.is_some() && !element.any(&|element| on_screen(element, surface)) {
         return;
     }
     let name = element.attribute("type").unwrap_or(&element.name);

@@ -553,8 +553,12 @@ fn capabilities(device: &AppiumDevice) -> Map<String, Value> {
     set("appium:newCommandTimeout", (device.idle_limit_seconds + SERVER_IDLE_MARGIN_SECONDS).into());
     // Trail waits for the screen to settle itself; a driver waiting too only adds its limit.
     if ios {
-        set("appium:waitForIdleTimeout", json!(0.5));
-        set("appium:settings[animationCoolOffTimeout]", json!(0.5));
+        // Only zero turns these off. With any other value, an app that keeps animating makes the driver
+        // write a diagnostic report of it, for up to a minute, on any read, touch or launch.
+        set("appium:waitForIdleTimeout", json!(0));
+        set("appium:settings[animationCoolOffTimeout]", json!(0));
+        // The driver spends most of a screen read on these two, and Trail uses neither.
+        set("appium:settings[pageSourceExcludedAttributes]", json!("visible,accessible"));
         set("appium:settings[respectSystemAlerts]", json!(true));
     } else {
         set("appium:settings[waitForIdleTimeout]", json!(500));

@@ -43,6 +43,9 @@ pub struct Behavior {
     pub alert: bool,
     /// Where the focused element is, in driver units: left, top, width, height.
     pub focused: (f64, f64, f64, f64),
+    /// What the field shows after each write; then, the text as it was written.
+    pub shown: std::collections::VecDeque<&'static str>,
+    pub written: String,
     /// Answers given before the default ones, by method and the end of the path.
     pub overrides: Vec<(&'static str, &'static str, Answer)>,
 }
@@ -139,7 +142,7 @@ impl FakeAppium {
     }
 
     fn reply(&self, request: &Request) -> Reply {
-        let behavior = locked(&self.behavior);
+        let mut behavior = locked(&self.behavior);
         for (method, end, answer) in &behavior.overrides {
             if request.method == *method
                 && request.path.ends_with(end)
@@ -175,6 +178,14 @@ impl FakeAppium {
             }
             "GET" if path.ends_with("/element/active") => {
                 Reply::Value(json!({ "element-6066-11e4-a52e-4f735466cecf": "field-1" }))
+            }
+            "GET" if path.ends_with("/element/field-1/text") => {
+                let written = behavior.written.clone();
+                Reply::Value(behavior.shown.pop_front().map_or(written, str::to_owned).into())
+            }
+            "POST" if path.ends_with("/element/field-1/value") => {
+                behavior.written = request.body["text"].as_str().unwrap_or_default().to_owned();
+                Reply::Value(Value::Null)
             }
             "GET" if path.ends_with("/rect") => {
                 let (x, y, width, height) = behavior.focused;

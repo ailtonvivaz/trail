@@ -130,8 +130,9 @@ impl AppiumConnection {
             .await?;
         let owner = self.observed_ios_front(front?, &source, application_id);
         let tree = ios_tree(&source, owner, &surface)?;
+        let keyboard = crate::tree::has_keyboard(&source, &surface);
         let mut observation = PlatformPerceptionObservation::new(application_id, surface.geometry, tree.nodes);
-        observation.keyboard_visible = Some(crate::tree::has_keyboard(&source));
+        observation.keyboard_visible = Some(keyboard);
         observation.truncated = tree.truncated;
         Ok(observation)
     }

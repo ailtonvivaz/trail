@@ -1,11 +1,12 @@
-//! Touch and text. An element is touched where the Runtime found it in the tree; a touch, a key
-//! or a text is sent once and never again.
+//! Touch and text. An element is touched where the Runtime found it in the tree; a touch or a key
+//! is sent once and never again. Only a fill, which replaces the whole text, may write twice.
 
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_logging::LogValue;
 use trail_runtime::{
     ElementGrounding, GroundedElement, InputConnection, InputKey, InputKeyModifier, InputResolution,
     InputResolutionMethod, NormalizedPoint, PerformedTouch, PerformedTouchLog, PhysicalInputAction,
@@ -24,6 +25,8 @@ const DOUBLE_TAP_GAP_MILLISECONDS: u64 = 100;
 /// The field takes the keyboard a moment after the tap.
 const FOCUS_ATTEMPTS: u32 = 10;
 const FOCUS_POLL: Duration = Duration::from_millis(200);
+/// How many times a fill writes a text the field shows with letters missing.
+const FILL_ATTEMPTS: u32 = 3;
 const ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
 
 /// One finger's path, in the driver's coordinates.
@@ -148,6 +151,12 @@ fn modifier_codes(modifier: InputKeyModifier) -> (&'static str, u32) {
         InputKeyModifier::Option => ("\u{E00A}", 2),
         InputKeyModifier::Command => ("\u{E03D}", 65536),
     }
+}
+
+/// Whether `shown` is `written` with some of its letters missing.
+fn lost_letters(written: &str, shown: &str) -> bool {
+    let mut left = written.chars();
+    shown.len() < written.len() && shown.chars().all(|letter| left.any(|other| other == letter))
 }
 
 fn unsupported(what: &str) -> TrailError {
@@ -286,6 +295,42 @@ impl AppiumConnection {
         .generation_intact())
     }
 
+    /// Replaces the text of `field`. The driver types faster than some apps take the letters (a field
+    /// whose text the app sets back at every edit), so what the field shows is read, and a text with
+    /// letters missing is written again. The same text twice is the app's own rule, like a length limit.
+    async fn fill(&self, field: &str, text: &str) -> TrailResult<()> {
+        let mut before = None;
+        for _ in 0..FILL_ATTEMPTS {
+            let clear = vec![Call::post(format!("element/{field}/clear"), json!({}))];
+            self.session.run("clearing a field", Effect::Change, clear).await?;
+            if text.is_empty() {
+                return Ok(());
+            }
+            let write = vec![Call::post(format!("element/{field}/value"), json!({ "text": text }))];
+            self.session.run("filling a field", Effect::Change, write).await?;
+            let path = format!("element/{field}/text");
+            let shown = match self.session.send(&reqwest::Method::GET, &path, None, Effect::Read).await {
+                Ok(shown) => shown.as_str().unwrap_or_default().to_owned(),
+                // The app may leave the screen as soon as the text is complete.
+                Err(failure) => {
+                    let error = self.session.error(&failure, "filled field", Effect::Read);
+                    LOG.debug("The filled field could not be read back", &[("error.type", LogValue::error(&error))]);
+                    return Ok(());
+                }
+            };
+            if !lost_letters(text, &shown) || before.as_ref() == Some(&shown) {
+                return Ok(());
+            }
+            LOG.debug("The filled field shows letters missing", &[]);
+            before = Some(shown);
+        }
+        Err(TrailError::new(
+            TrailErrorCode::ActionOutcomeUnknown,
+            "The field lost letters each time the text was written. Read the screen before filling it again.",
+        )
+        .generation_intact())
+    }
+
     async fn element(
         &self,
         action: &PlatformElementInputAction,
@@ -319,12 +364,7 @@ impl AppiumConnection {
             }
             PlatformElementInputAction::Fill { text, .. } => {
                 let field = self.focused_field(&surface, point).await?;
-                let clear = vec![Call::post(format!("element/{field}/clear"), json!({}))];
-                self.session.run("clearing a field", Effect::Change, clear).await?;
-                if !text.is_empty() {
-                    let write = vec![Call::post(format!("element/{field}/value"), json!({ "text": text }))];
-                    self.session.run("filling a field", Effect::Change, write).await?;
-                }
+                self.fill(&field, text).await?;
             }
             _ => {}
         }

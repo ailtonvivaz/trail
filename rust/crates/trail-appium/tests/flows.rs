@@ -3,7 +3,7 @@
 use crate::support::{ANDROID_ALERT_SOURCE, APP, FakeAppium, Fixture, IOS_ALERT_SOURCE, Reply};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
-use trail_base::{ContinuousRuntimeClock, DeviceEnvironment, DevicePlatform, TrailErrorCode};
+use trail_base::{ContinuousRuntimeClock, DeviceEnvironment, DevicePlatform, TrailErrorCode, TrailResult};
 use trail_runtime::{
     ApplicationTarget, ElementInputAction, ElementQuery, ElementQueryFields, ElementWaitCondition, ElementWaitUntil,
     InputAction, InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields, InputDuration,
@@ -374,4 +374,46 @@ async fn a_field_inside_an_ios_form_takes_text() {
     session.access().perform_input(input(1, fill)).await.unwrap();
 
     assert_eq!(fake.count("POST", "/element/field-1/value"), 1);
+}
+
+/// Fills the name field of a fake that shows `shown` after each write; the writes it took.
+async fn writes_until_shown(shown: &[&'static str]) -> (TrailResult<()>, usize) {
+    let fake = FakeAppium::start(true).await;
+    {
+        let mut behavior = fake.behavior.lock().unwrap();
+        behavior.shown = shown.iter().copied().collect();
+        behavior.focused = (20.0, 100.0, 350.0, 44.0);
+    }
+    let (_fixture, _runtime, session) = started(&fake, DevicePlatform::Ios).await;
+    let fill = element(ElementInputAction::Fill {
+        application: ApplicationTarget::Foreground,
+        query: query("name-field"),
+        text: "Grace-01".to_owned(),
+    });
+    let result = session.access().perform_input(input(1, fill)).await.map(drop);
+    (result, fake.count("POST", "/element/field-1/value"))
+}
+
+#[tokio::test]
+async fn a_fill_that_lost_letters_is_written_again() {
+    let (result, writes) = writes_until_shown(&["Gr-01"]).await;
+    result.unwrap();
+    assert_eq!(writes, 2);
+}
+
+#[tokio::test]
+async fn a_fill_that_keeps_losing_letters_fails() {
+    let (result, writes) = writes_until_shown(&["Gr-01", "Grac01", "G01"]).await;
+    assert_eq!(result.unwrap_err().code, TrailErrorCode::ActionOutcomeUnknown);
+    assert_eq!(writes, 3);
+}
+
+#[tokio::test]
+async fn a_text_the_app_changes_by_its_own_rule_is_accepted() {
+    let (cut, writes) = writes_until_shown(&["Grace", "Grace"]).await;
+    cut.unwrap();
+    assert_eq!(writes, 2);
+    let (secure, writes) = writes_until_shown(&["••••••••"]).await;
+    secure.unwrap();
+    assert_eq!(writes, 1);
 }
