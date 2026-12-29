@@ -481,7 +481,7 @@ fn is_path_segment(id: &str) -> bool {
 }
 
 /// What a server might echo back and no message may show: the app's address and what the person
-/// put in the extra options.
+/// put in the extra capabilities.
 fn private_values(device: &AppiumDevice) -> Vec<String> {
     /// Shorter words of ordinary options would blank out unrelated text.
     const SHORTEST_ORDINARY: usize = 8;

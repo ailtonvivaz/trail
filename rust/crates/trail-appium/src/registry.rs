@@ -90,7 +90,7 @@ pub struct AppiumDevice {
 }
 
 impl fmt::Debug for AppiumDevice {
-    /// The app's address and the extra options are private.
+    /// The app's address and the extra capabilities are private.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AppiumDevice")
             .field("device_id", &self.device_id)
@@ -414,7 +414,7 @@ fn refuse_repeated_options(new: &NewAppiumDevice) -> TrailResult<()> {
     let nested = new.capabilities.values().filter_map(Value::as_object).flat_map(Map::keys);
     if new.capabilities.iter().any(|(key, value)| holds_access_key(key, value)) {
         return Err(invalid(
-            "Do not put the access key in the extra options: it belongs to the saved server.",
+            "Do not put the access key in the extra capabilities: it belongs to the saved server.",
             "capabilities",
         ));
     }
@@ -430,7 +430,7 @@ fn refuse_repeated_options(new: &NewAppiumDevice) -> TrailResult<()> {
     let mut repeated: Vec<String> = repeated.into_iter().collect();
     repeated.sort();
     Err(invalid(
-        &format!("The same option is given twice. Remove it from the extra options: {}.", repeated.join(", ")),
+        &format!("The same capability is given twice. Remove it from the extra capabilities: {}.", repeated.join(", ")),
         "capabilities",
     ))
 }

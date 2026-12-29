@@ -50,7 +50,7 @@ impl AppiumCommand {
             )
             .subcommand(
                 Command::new("device")
-                    .about("Saved devices of those servers. Turn one on with devices start.")
+                    .about("Saved devices of those servers. Start one with `trail devices start`.")
                     .subcommand(
                         Command::new("add")
                             .about("Save a device of a saved server. Opens no session.")
