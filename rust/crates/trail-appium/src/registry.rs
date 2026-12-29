@@ -361,6 +361,18 @@ fn namespace(platform: DevicePlatform, environment: DeviceEnvironment) -> TrailR
         })
 }
 
+/// Whether an access key is named at any depth.
+fn holds_access_key(key: &str, value: &Value) -> bool {
+    fn within(value: &Value) -> bool {
+        match value {
+            Value::Object(entries) => entries.iter().any(|(key, value)| holds_access_key(key, value)),
+            Value::Array(values) => values.iter().any(within),
+            _ => false,
+        }
+    }
+    key.to_lowercase().replace('_', "").ends_with("accesskey") || within(value)
+}
+
 /// A field and an extra option saying the same thing: which one wins would be a guess.
 fn refuse_repeated_options(new: &NewAppiumDevice) -> TrailResult<()> {
     let mut repeated = HashSet::new();
@@ -372,14 +384,14 @@ fn refuse_repeated_options(new: &NewAppiumDevice) -> TrailResult<()> {
     ];
     let plain = |key: &str| key.strip_prefix("appium:").unwrap_or(key).to_owned();
     let nested = new.capabilities.values().filter_map(Value::as_object).flat_map(Map::keys);
+    if new.capabilities.iter().any(|(key, value)| holds_access_key(key, value)) {
+        return Err(invalid(
+            "Do not put the access key in the extra options: it belongs to the saved server.",
+            "capabilities",
+        ));
+    }
     for key in new.capabilities.keys().chain(nested) {
         let key_name = plain(key);
-        if key_name.to_lowercase().replace('_', "").ends_with("accesskey") {
-            return Err(invalid(
-                "Do not put the access key in the extra options: it belongs to the saved server.",
-                "capabilities",
-            ));
-        }
         if let Some((_, _, field)) = fields.iter().find(|(option, given, _)| *given && *option == key_name) {
             repeated.insert(format!("{key} (also given as the {field})"));
         }

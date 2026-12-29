@@ -126,7 +126,7 @@ impl AppiumHost {
                 self.forget(&record.attempt);
                 continue;
             };
-            let client = self.registry.stored_server(&record.server).and_then(|server| client(&server, None));
+            let client = self.registry.stored_server(&record.server).and_then(|server| client(&server, Vec::new()));
             match client {
                 Ok(client) => endings.push(self.spawn_ending(Ending {
                     client,
@@ -245,7 +245,7 @@ impl AppiumHost {
     async fn start(self: &Arc<Self>, device_id: &DeviceId) -> TrailResult<DeviceStartResult> {
         let device = self.registry.device(device_id)?;
         let server = self.registry.stored_server(&device.server)?;
-        let client = client(&server, device.app.as_deref())?;
+        let client = client(&server, private_values(&device))?;
         let attempt = uuid::Uuid::new_v4().to_string();
         let already = {
             let mut states = locked(&self.states);
@@ -429,7 +429,34 @@ fn is_path_segment(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-fn client(server: &StoredServer, app: Option<&str>) -> TrailResult<Arc<WebDriverClient>> {
+/// What a server might echo back and no message may show: the app's address and what the person
+/// put in the extra options.
+fn private_values(device: &AppiumDevice) -> Vec<String> {
+    /// Shorter words of ordinary options would blank out unrelated text.
+    const SHORTEST_ORDINARY: usize = 8;
+    const SHORTEST_SECRET: usize = 3;
+    fn collect(value: &Value, secret: bool, found: &mut Vec<String>) {
+        match value {
+            Value::String(text) if text.len() >= if secret { SHORTEST_SECRET } else { SHORTEST_ORDINARY } => {
+                found.push(text.clone());
+            }
+            Value::Array(values) => values.iter().for_each(|value| collect(value, secret, found)),
+            Value::Object(entries) => {
+                for (key, value) in entries {
+                    let key = key.to_lowercase();
+                    let named = ["pass", "key", "token", "secret", "pin", "auth"].iter().any(|m| key.contains(m));
+                    collect(value, secret || named, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found: Vec<String> = device.app.iter().cloned().collect();
+    collect(&Value::Object(device.capabilities.clone()), false, &mut found);
+    found
+}
+
+fn client(server: &StoredServer, private: Vec<String>) -> TrailResult<Arc<WebDriverClient>> {
     let unusable = || {
         TrailError::new(
             TrailErrorCode::InvalidArgument,
@@ -437,7 +464,6 @@ fn client(server: &StoredServer, app: Option<&str>) -> TrailResult<Arc<WebDriver
         )
     };
     let url = Url::parse(&server.url).map_err(|_| unusable())?;
-    let private = app.map(str::to_owned).into_iter().collect();
     WebDriverClient::new(&url, server.credentials(), private).map(Arc::new).ok_or_else(unusable)
 }
 

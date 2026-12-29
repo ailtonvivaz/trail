@@ -51,6 +51,8 @@ async fn an_option_given_twice_or_a_key_in_the_options_is_refused_naming_it() {
     let key = add(json!({ "vendor:options": { "accessKey": KEY } }));
     assert_eq!(refused(key.clone()), (TrailErrorCode::InvalidArgument, "capabilities".to_owned()));
     assert!(!key.message.contains(KEY));
+    let deep = add(json!({ "vendor:options": { "tunnel": [{ "access_key": KEY }] } }));
+    assert_eq!(refused(deep), (TrailErrorCode::InvalidArgument, "capabilities".to_owned()));
 }
 
 #[tokio::test]
