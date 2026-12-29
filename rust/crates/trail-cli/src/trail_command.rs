@@ -83,6 +83,7 @@ impl TrailCommand {
             .subcommand(SimulatorCommand::command())
             .subcommand(RemoteCommand::command())
             .subcommand(NetworkSharingCommand::command())
+            .subcommand(WebCommand::command())
             .subcommand(FoldCommand::command())
             .subcommand(RotateCommand::command())
             .subcommand(RotationCommand::command())

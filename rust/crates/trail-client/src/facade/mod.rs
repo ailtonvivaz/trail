@@ -30,6 +30,7 @@ mod screen_reader;
 mod simulator_profile;
 mod sound_output;
 mod toolsets;
+mod web_mirror;
 
 pub use client::InputOptions;
 pub use desktop_link::TrailDesktopLink;

@@ -22,3 +22,4 @@ mod following_watch_stream_tests;
 mod known_device_tests;
 mod physical_device_preferences_tests;
 mod shared_ios_device_list_tests;
+mod web_mirror_service_tests;

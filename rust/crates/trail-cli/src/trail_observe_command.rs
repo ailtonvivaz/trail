@@ -56,6 +56,7 @@ arg_enum! {
         HostReadiness = "hostReadiness",
         Toolsets = "toolsets",
         NetworkSharing = "networkSharing",
+        WebMirror = "webMirror",
         CommandLink = "commandLink",
         Applications = "applications",
         Regional = "regional",
@@ -343,6 +344,7 @@ impl ObserveTopicArgument {
                 | Topic::HostReadiness
                 | Topic::Toolsets
                 | Topic::NetworkSharing
+                | Topic::WebMirror
                 | Topic::CommandLink
         )
     }
@@ -677,6 +679,10 @@ impl ObserveCommand {
             Topic::NetworkSharing => follow!(
                 observe.network_sharing(),
                 typed("networkSharing", models::TrailNetworkSharingStatus::try_from, network_sharing_text)
+            ),
+            Topic::WebMirror => follow!(
+                observe.web_mirror(),
+                typed("webMirror", |wire| Ok(models::TrailWebMirrorStatus::from(wire)), web_mirror_text)
             ),
             Topic::DeviceArt => follow!(observe.device_art(), device_art_message),
             Topic::DevicePairings => follow!(
@@ -1214,6 +1220,10 @@ fn network_sharing_text(status: &models::TrailNetworkSharingStatus) -> String {
         status.devices.len(),
         status.devices.iter().filter(|device| device.in_use).count()
     )
+}
+
+fn web_mirror_text(status: &models::TrailWebMirrorStatus) -> String {
+    format!("enabled={} listening={} url={}", status.enabled, status.listening, status.url.as_deref().unwrap_or("none"))
 }
 
 fn pairings_text(list: &models::PhysicalDevicePairingList) -> String {

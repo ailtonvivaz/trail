@@ -92,6 +92,8 @@ pub const CLI_COMMANDS: &[(&str, &str)] = &[
     ("export_diagnostics", "trail diagnostics export"),
     ("get_quit_settings", "trail quit-settings"),
     ("set_quit_settings", "trail quit-settings"),
+    ("get_web", "trail web status"),
+    ("set_web", "trail web start|stop"),
     ("list_capabilities", "trail tools"),
     ("list_toolsets", "trail integrations toolsets get"),
     ("set_toolsets", "trail integrations toolsets set"),

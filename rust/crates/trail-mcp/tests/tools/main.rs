@@ -69,3 +69,4 @@ mod tool_capabilities;
 mod tool_contract;
 mod toolset;
 mod wait_for_change;
+mod web;

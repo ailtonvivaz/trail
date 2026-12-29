@@ -76,5 +76,6 @@ pub const TOPICS: &[ContractTopic] = &[
     global("hostReadiness"),
     global("toolsets"),
     global("networkSharing"),
+    global("webMirror"),
     global("commandLink"),
 ];

@@ -51,7 +51,7 @@ use trail_client_models::{
     TrailPlatformSetupSnapshot, TrailQuitSettings, TrailRemoteAccessStatus, TrailScenarioEvidence,
     TrailScenarioRunResult, TrailScenarioRunSelector, TrailScenarioRunStart, TrailScenarioValidation,
     TrailSimulatorMeasurement, TrailSimulatorProfile, TrailSimulatorProfileCatalog, TrailSimulatorProfileChange,
-    TrailToolset, TrailToolsetSettings,
+    TrailToolset, TrailToolsetSettings, TrailWebMirrorStatus,
 };
 use uuid::Uuid;
 
@@ -506,6 +506,14 @@ pub trait DaemonEnvironment: Send + Sync {
 
     async fn start_network_sharing_invitation(&self) -> TrailClientResult<TrailNetworkSharingInvitation> {
         Err(unconfigured("No start network sharing invitation operation was configured."))
+    }
+
+    async fn web_mirror(&self) -> TrailClientResult<TrailWebMirrorStatus> {
+        Err(unconfigured("No web mirror operation was configured."))
+    }
+
+    async fn change_web_mirror(&self, _enabled: bool) -> TrailClientResult<TrailWebMirrorStatus> {
+        Err(unconfigured("No change web mirror operation was configured."))
     }
 
     async fn simulator_profile(
@@ -1330,6 +1338,10 @@ pub trait ObservationEnvironment: Send + Sync {
     }
 
     fn network_sharing(&self) -> Events<TrailObserved<api::NetworkSharingStatus>> {
+        unobserved()
+    }
+
+    fn web_mirror(&self) -> Events<TrailObserved<api::WebMirrorStatus>> {
         unobserved()
     }
 

@@ -1,7 +1,6 @@
-//! Writes the table of the contract's REST operations from `Contracts/openapi.yaml`: every method,
-//! path and `operationId`, with what the daemon reads of a request before the operation runs (its
-//! query items, the confirmation header, its body), so the daemon routes and reads exactly what the
-//! contract declares.
+//! Builds the web mirror's icon sprite and the daemon's REST operation table.
+//! Each entry records the method, path, operation ID and request inputs declared in
+//! `Contracts/openapi.yaml` so the daemon routes and reads exactly what the contract declares.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -88,6 +87,10 @@ fn main() {
         }
     }
     out.push(']');
-    let target = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR is set")).join("contract_operations.rs");
-    std::fs::write(&target, out).expect("write contract_operations.rs");
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is set"));
+    std::fs::write(out_dir.join("contract_operations.rs"), out).expect("write contract_operations.rs");
+
+    let icons = manifest.join("../../../Design/Icons");
+    println!("cargo:rerun-if-changed={}", icons.display());
+    trail_icons::generate(trail_icons::Format::Web, &icons, &out_dir).expect("generate web mirror icons");
 }

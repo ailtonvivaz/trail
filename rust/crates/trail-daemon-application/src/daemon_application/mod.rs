@@ -44,7 +44,8 @@ use trail_daemon_services::{
     CaptureMediaCodec, DaemonApplicationIconStore, DaemonCaptureSettingsStore, DaemonCrashEvidenceProvider,
     DaemonDeepLinkStore, DaemonDeviceFrameStore, DaemonDeviceModelSource, DaemonDeviceModelStore,
     DaemonQuitSettingsStore, DaemonToolsetsStore, FilePhysicalDevicePreferencesStore,
-    PhysicalDevicePreferencesController, UnavailableDeviceModelSource,
+    PhysicalDevicePreferencesController, UnavailableDeviceModelSource, UnavailableWebMirrorListener,
+    WebMirrorListening, WebMirrorService,
 };
 use trail_device::{
     DeviceDiscoverySnapshot, HostReadinessReport, ObservationPollException, PlatformSetupProvider,
@@ -226,6 +227,8 @@ pub struct DaemonApplicationConfiguration {
     pub platform_setup_network: Option<Arc<dyn PlatformSetupNetworkMonitoring>>,
     /// Free space on the system volume; by default a host that reports none.
     pub platform_setup_disk_space: PlatformSetupDiskSpace,
+    /// Serves the mirror page to this computer's browsers; by default a daemon that serves none.
+    pub web_mirror_listener: Arc<dyn WebMirrorListening>,
     pub shutdown_stage_timeout: Duration,
 }
 
@@ -262,6 +265,7 @@ impl DaemonApplicationConfiguration {
             platform_setup_providers: Vec::new(),
             platform_setup_network: None,
             platform_setup_disk_space: Arc::new(|| None),
+            web_mirror_listener: Arc::new(UnavailableWebMirrorListener),
             shutdown_stage_timeout: SHUTDOWN_STAGE_TIMEOUT,
         }
     }
@@ -286,6 +290,7 @@ pub struct DaemonApplication {
     network_events: Arc<NetworkEvents>,
     network_traffic: Arc<NetworkTraffic>,
     network_sharing: Arc<NetworkSharingService>,
+    web_mirror: Arc<WebMirrorService>,
     captures: Arc<Captures>,
     camera: Arc<DaemonCameraController>,
     microphone: MicrophoneParts,
@@ -355,6 +360,7 @@ impl DaemonApplication {
             platform_setup_providers,
             platform_setup_network,
             platform_setup_disk_space,
+            web_mirror_listener,
             shutdown_stage_timeout,
         } = configuration;
         let action_batches = Arc::new(ActionBatches::new(stream_clock.clone()));
@@ -369,6 +375,11 @@ impl DaemonApplication {
             product_data_directory.join("runtime").join("network-sharing"),
             NetworkSharingListener::new(NetworkSharingListenerConfiguration::default()),
         ));
+        let web_mirror = WebMirrorService::new(
+            &product_data_directory.join("runtime").join("web-mirror"),
+            web_mirror_listener,
+            stream_clock.clone(),
+        );
         let traffic_configuration = NetworkTrafficConfiguration::new(
             runtime.clone(),
             network_event_broker.clone(),
@@ -430,6 +441,7 @@ impl DaemonApplication {
             network_events,
             network_traffic,
             network_sharing,
+            web_mirror,
             captures,
             camera,
             microphone,
@@ -486,6 +498,12 @@ impl DaemonApplication {
     /// What quitting Trail Desktop does (`quit-settings.json`).
     pub fn quit_settings(&self) -> &DaemonQuitSettingsStore {
         &self.quit_settings
+    }
+
+    /// The mirror page for this computer's browsers: the composition calls `restore` once the daemon
+    /// is ready and `stop_listening` when it shuts down.
+    pub fn web_mirror(&self) -> &Arc<WebMirrorService> {
+        &self.web_mirror
     }
 
     pub(crate) fn device_frames(&self) -> &DaemonDeviceFrameStore {

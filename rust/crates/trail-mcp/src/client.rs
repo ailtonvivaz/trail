@@ -994,6 +994,14 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
+    async fn web_mirror(&self) -> TrailClientResult<TrailWebMirrorStatus> {
+        Err(unavailable())
+    }
+
+    async fn change_web_mirror(&self, _enabled: bool) -> TrailClientResult<TrailWebMirrorStatus> {
+        Err(unavailable())
+    }
+
     async fn simulator_profile(
         &self,
         _device_id: Option<&str>,
@@ -2395,6 +2403,14 @@ impl TrailMcpClient for TrailClient {
 
     async fn start_network_sharing_invitation(&self) -> TrailClientResult<TrailNetworkSharingInvitation> {
         TrailClient::start_network_sharing_invitation(self).await
+    }
+
+    async fn web_mirror(&self) -> TrailClientResult<TrailWebMirrorStatus> {
+        TrailClient::web_mirror(self).await
+    }
+
+    async fn change_web_mirror(&self, enabled: bool) -> TrailClientResult<TrailWebMirrorStatus> {
+        TrailClient::change_web_mirror(self, enabled).await
     }
 
     async fn simulator_profile(

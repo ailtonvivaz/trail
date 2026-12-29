@@ -4940,6 +4940,7 @@ dependencies = [
  "trail-fold-drawing",
  "trail-h264",
  "trail-host",
+ "trail-icons",
  "trail-ios",
  "trail-ios-accessibility",
  "trail-ios-device",

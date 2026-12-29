@@ -1,4 +1,4 @@
-//! The daemon's HTTP/1.1 server, on loopback and on the remote listener: REST operations through the request guard, and
+//! The daemon's HTTP/1.1 server, on loopback, on the web mirror's listener and on the remote one: REST operations through the request guard, and
 //! WebSocket upgrades for the channels. A request outside the contract answers `404` with an empty
 //! body; an operation the daemon does not serve answers `503 capability_unavailable` after the
 //! guard. Every routed response names the server `Trail`.
@@ -46,6 +46,7 @@ use super::log_follow_connection::serve_log_follow;
 use super::network_event_connection::serve_network_events;
 use super::screen_stream_connection::{ScreenStreamEnding, serve_screen_stream};
 use super::session_hold_connection::serve_session_hold;
+use super::web_mirror_host_transport::WebMirrorServing;
 use super::{
     ContractOperation, ContractQueryItem, ContractRouter, DaemonCallConfirmationMiddleware,
     DaemonCallerCancellationMiddleware, DaemonHostTransportOptions, DaemonOperations,
@@ -197,6 +198,8 @@ pub(super) struct ServerShared {
     pub(super) connections: mpsc::Sender<()>,
     /// Set on the remote listener.
     pub(super) remote: Option<Arc<RemoteServing>>,
+    /// Set on the web mirror's listener.
+    pub(super) web_mirror: Option<Arc<WebMirrorServing>>,
 }
 
 /// What the remote listener asks about its clients.
@@ -211,6 +214,8 @@ pub(super) struct RemoteServing {
 const UNPAIRED_BODY_LIMIT: usize = 16 * 1024;
 /// Every operation a paired device may call takes a small JSON body.
 const PAIRED_BODY_LIMIT: usize = 256 * 1024;
+/// So does every operation of the mirror page.
+const WEB_MIRROR_BODY_LIMIT: usize = 256 * 1024;
 
 impl RemoteServing {
     /// Who sends the requests of this connection, asked for each one: a client revoked meanwhile is
@@ -263,8 +268,8 @@ impl RemotePeer {
     }
 }
 
-/// A request's body: still arriving on loopback; already read, under a cap, on the remote
-/// listener.
+/// A request's body: still arriving on loopback; already read, under a cap, on the other
+/// listeners.
 enum RequestBody {
     Arriving(Incoming),
     Read(Vec<u8>),
@@ -337,6 +342,7 @@ pub(crate) async fn run_available_host_transport(options: DaemonHostTransportOpt
             stopping,
             connections,
             remote: None,
+            web_mirror: None,
         });
         let listening_port = listener.local_addr().ok().map(|address| address.port());
         let (announced, accepting) = oneshot::channel();
@@ -465,7 +471,7 @@ pub(super) async fn until_stopping(stopping: &mut watch::Receiver<bool>) {
 }
 
 /// Accepts connections once the listener has been announced, until it stops.
-async fn serve(listener: TcpListener, shared: Arc<ServerShared>, announced: oneshot::Receiver<()>) {
+pub(super) async fn serve(listener: TcpListener, shared: Arc<ServerShared>, announced: oneshot::Receiver<()>) {
     let mut stopping = shared.stopping.clone();
     tokio::select! {
         () = until_stopping(&mut stopping) => return,
@@ -575,9 +581,17 @@ async fn read_remote_body(
 async fn handle(
     shared: Arc<ServerShared>,
     peer: Option<Arc<RemotePeer>>,
-    request: Request<Incoming>,
+    mut request: Request<Incoming>,
     first_request: bool,
 ) -> DaemonWireResponse {
+    if let Some(web_mirror) = &shared.web_mirror {
+        let own = web_mirror.page(&request).or_else(|| web_mirror.download(&request, &shared.application));
+        if let Some(mut page) = own {
+            WebMirrorServing::protect(page.headers_mut());
+            return page;
+        }
+        WebMirrorServing::complete(request.headers_mut());
+    }
     let remote = shared.remote.clone().zip(peer);
     let caller = remote.as_ref().map(|(remote, peer)| remote.caller(peer));
     if first_request && let Some(key) = web_socket_key(request.headers()) {
@@ -594,6 +608,11 @@ async fn handle(
     }
     let (parts, body) = request.into_parts();
     let body = match &remote {
+        None if shared.web_mirror.is_some() => match collect_body(body, WEB_MIRROR_BODY_LIMIT).await {
+            Ok(body) => RequestBody::Read(body),
+            Err(BodyFailure::TooLarge) => return empty_response(StatusCode::PAYLOAD_TOO_LARGE),
+            Err(BodyFailure::Transport) => return empty_response(StatusCode::BAD_REQUEST),
+        },
         None => RequestBody::Arriving(body),
         Some((remote, peer)) => {
             let paired = caller.as_ref().is_some_and(|caller| caller.client.is_some());
@@ -607,7 +626,11 @@ async fn handle(
             }
         }
     };
+    let web_mirror = shared.web_mirror.is_some();
     let mut response = route(shared, caller, Request::from_parts(parts, body)).await;
+    if web_mirror {
+        WebMirrorServing::protect(response.headers_mut());
+    }
     response.headers_mut().insert(header::SERVER, HeaderValue::from_static("Trail"));
     response
 }
@@ -674,7 +697,7 @@ async fn route(
     }
 }
 
-fn empty_response(status: StatusCode) -> DaemonWireResponse {
+pub(super) fn empty_response(status: StatusCode) -> DaemonWireResponse {
     let mut response = Response::new(DaemonWireBody::empty());
     *response.status_mut() = status;
     response
@@ -1324,8 +1347,14 @@ async fn run_observation_connection<S>(
         }),
         WEB_SOCKET_LOG,
     );
-    // Through the remote listener the daemon names the client itself.
-    options.forced_client_kind = through_remote.then(|| SessionClientKind::Remote.as_str().to_owned());
+    // Through the remote listener and the web mirror the daemon names the client itself. The page is
+    // a person's mirror on this computer, as Trail Desktop is.
+    options.forced_client_kind = if shared.web_mirror.is_some() {
+        Some(SessionClientKind::Desktop)
+    } else {
+        through_remote.then_some(SessionClientKind::Remote)
+    }
+    .map(|kind| kind.as_str().to_owned());
     let session = match DaemonObservationChannelWireSession::new(options) {
         Ok(session) => session,
         Err(_) => {

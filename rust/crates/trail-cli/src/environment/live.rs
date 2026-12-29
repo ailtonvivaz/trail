@@ -566,6 +566,14 @@ impl DaemonEnvironment for LiveEnvironment {
         self.client.start_network_sharing_invitation().await
     }
 
+    async fn web_mirror(&self) -> TrailClientResult<TrailWebMirrorStatus> {
+        self.client.web_mirror().await
+    }
+
+    async fn change_web_mirror(&self, enabled: bool) -> TrailClientResult<TrailWebMirrorStatus> {
+        self.client.change_web_mirror(enabled).await
+    }
+
     async fn simulator_profile_catalog(&self) -> TrailClientResult<TrailSimulatorProfileCatalog> {
         self.client.simulator_profile_catalog().await
     }
@@ -1463,6 +1471,10 @@ impl ObservationEnvironment for LiveEnvironment {
 
     fn network_sharing(&self) -> Events<TrailObserved<api::NetworkSharingStatus>> {
         self.client.observe(TrailObservationTopic::network_sharing()).boxed()
+    }
+
+    fn web_mirror(&self) -> Events<TrailObserved<api::WebMirrorStatus>> {
+        self.client.observe(TrailObservationTopic::web_mirror()).boxed()
     }
 
     fn microphone(&self, device_id: &str) -> Events<TrailObserved<api::MicrophoneState>> {

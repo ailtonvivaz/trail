@@ -176,6 +176,12 @@ impl Topic<api::NetworkSharingStatus> {
     }
 }
 
+impl Topic<api::WebMirrorStatus> {
+    pub fn web_mirror() -> Self {
+        global("webMirror")
+    }
+}
+
 // Microphone.
 
 impl Topic<api::MicrophoneState> {

@@ -28,6 +28,7 @@ mod simulation;
 mod simulator_profile;
 mod sound_output;
 mod tools;
+mod web_mirror;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -94,6 +95,7 @@ impl OperationTable {
             simulator_profile::OPERATIONS,
             sound_output::OPERATIONS,
             tools::OPERATIONS,
+            web_mirror::OPERATIONS,
         ]
         .into_iter()
         .flatten()

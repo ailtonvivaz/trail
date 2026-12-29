@@ -1,7 +1,9 @@
-//! The daemon's own settings: quit behavior, capture sound and the enabled toolsets.
+//! The daemon's own settings: quit behavior, capture sound, the enabled toolsets and the web mirror.
 
 use trail_api as api;
-use trail_daemon_services::{CaptureSettingsState, QuitDevicesPolicy, QuitSettings, ToolsetSettings};
+use trail_daemon_services::{
+    CaptureSettingsState, QuitDevicesPolicy, QuitSettings, ToolsetSettings, WebMirrorIssue, WebMirrorSnapshot,
+};
 use trail_device::SystemAudioPermission;
 
 use crate::core::metadata;
@@ -15,6 +17,26 @@ same_names!(pub fn quit_devices_policy_wire(QuitDevicesPolicy) -> api::QuitDevic
 same_names!(fn audio_permission(SystemAudioPermission) -> api::SystemAudioPermission {
     Granted, Denied, NotDetermined,
 });
+
+same_names!(fn web_mirror_issue(WebMirrorIssue) -> api::WebMirrorStatusIssue {
+    PortUnavailable,
+});
+
+/// `/v0/web-mirror` and the `webMirror` topic.
+pub fn web_mirror_status_response(
+    snapshot: &WebMirrorSnapshot,
+    correlation_id: &str,
+    version: api::ProtocolVersion,
+) -> api::WebMirrorStatus {
+    api::WebMirrorStatus {
+        enabled: snapshot.enabled,
+        listening: snapshot.listening,
+        issue: snapshot.issue().map(web_mirror_issue),
+        port: i64::from(snapshot.port),
+        url: snapshot.url(),
+        metadata: metadata(correlation_id, version),
+    }
+}
 
 /// `/v0/quit-settings` and the `quitSettings` topic.
 pub fn quit_settings_response(
