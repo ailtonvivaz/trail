@@ -284,7 +284,9 @@ sealed partial class Shell
                     if (d.Agent) EndGesture("cancelled");
                     if (stream == null) StartStream(d, ct);
                     Mirror();
-                    RefreshInspector();
+                    // Read-only tools keep their selection and log buffer across control handoffs.
+                    if (activeTool == null || Groups[group].Tools[tabs[group]] is not ("logs" or "accessibility_elements"))
+                        RefreshInspector();
                 }
                 else
                 {

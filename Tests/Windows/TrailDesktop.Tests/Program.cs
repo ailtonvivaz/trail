@@ -396,6 +396,90 @@ static void WheelTicksMoveFivePercentInEitherDirection()
     Expect(1d, Shell.ScrollPosition(.99, 120), "Lower bound");
 }
 
+static void TheMapPreservesCoordinatesAndWrapsAtTheAntimeridian()
+{
+    const int zoom = 14;
+    var point = LocationProjection.Project(-22.9519, -43.2105, zoom);
+    var position = LocationProjection.Unproject(point, zoom);
+    Expect(-22.9519, Math.Round(position.lat, 4), "Selected latitude");
+    Expect(-43.2105, Math.Round(position.lon, 4), "Selected longitude");
+    Expect(new Point(512, 512), LocationProjection.Project(0, 0, 2), "Equator at prime meridian");
+    Expect(-90d, LocationProjection.Unproject(new Point(1280, 512), 2).lon, "Drag east across the date line");
+    Expect(90d, LocationProjection.Unproject(new Point(-256, 512), 2).lon, "Drag west across the date line");
+    Expect(true, double.IsFinite(LocationProjection.Project(90, 0, zoom).Y), "Finite position near pole");
+}
+
+static void TheAppMenuUpdatesWhenTheInventoryChanges()
+{
+    var state = new AppContextState();
+    var first = new { name = "Example Air", applicationId = "com.example.air", system = false };
+    var other = new { name = "Example App", applicationId = "com.example.app", system = false };
+    state.UpdateInventory(JsonSerializer.SerializeToElement(new { applications = new[] { other, first } }));
+    Expect(2, state.Installed.Length, "Both applications appear");
+    Expect(first.applicationId, state.Installed[0].Str("applicationId"), "App menu sorted by display name");
+    state.UpdateInventory(JsonSerializer.SerializeToElement(new { applications = new[] { other } }));
+    Expect(other.applicationId, state.Installed.Single().Str("applicationId"), "Removed application leaves the menu");
+}
+
+static void AndroidPreservesTheNativeParentsAndUsesTheViewportForHighlights()
+{
+    var snapshot = JsonSerializer.SerializeToElement(new
+    {
+        geometry = new { viewportInScreenPoints = new { x = 10, y = 20, width = 400, height = 800 } },
+        elements = new object[]
+        {
+            new { elementId = "node-0", role = "application" },
+            new { elementId = "node-1", parentElementId = "node-0", role = "group" },
+            new { elementId = "node-2", parentElementId = "node-1", role = "button", label = "Next",
+                frameInScreenPoints = new { x = 110, y = 420, width = 200, height = 80 } },
+            new { elementId = "node-3", parentElementId = "node-0", role = "secureTextField", value = "private" }
+        }
+    });
+    var tree = new SnapshotHierarchy(snapshot);
+    Expect("node-0", tree.Children("").Single().Str("id"), "Single root");
+    Expect("node-1,node-3", string.Join(",", tree.Children("node-0").Select(e => e.Str("id"))), "Sibling order");
+    Expect("", tree.Children("node-0").Last().Str("value"), "Secure text excluded from search and detail");
+    var button = tree.Children("node-1").Single();
+    Expect("Next", button.Str("label"), "Nested button");
+    var bounds = button.Field("frame");
+    Expect(.25, bounds.Field("x").GetDouble(), "Horizontal offset");
+    Expect(.5, bounds.Field("y").GetDouble(), "Vertical offset");
+    Expect(.5, bounds.Field("width").GetDouble(), "Relative width");
+    Expect(.1, Math.Round(bounds.Field("height").GetDouble(), 4), "Relative height");
+}
+
+static void DeviceNameTracksCompatibleModelsUntilEdited()
+{
+    var form = new NewDeviceForm();
+    var models = new[] { JsonSerializer.SerializeToElement(new { id = "a", name = "Phone A" }),
+        JsonSerializer.SerializeToElement(new { id = "b", name = "Phone B" }) };
+    var systems = new[] { JsonSerializer.SerializeToElement(new { version = "16", modelIds = new[] { "a" } }),
+        JsonSerializer.SerializeToElement(new { version = "15", installed = true }) };
+    Expect(1, form.SystemIndex(systems), "Prefer an installed system");
+    form.SelectSystem(systems[1], models);
+    Expect("Phone A", form.Name, "First compatible model suggests the name");
+    form.WriteName("Phone A");
+    form.SelectModel(models[1]);
+    Expect("Phone B", form.Name, "Committing unchanged text keeps the suggestion");
+    var next = form.SelectSystem(systems[0], models);
+    Expect("a", next.Models.Single().Str("id"), "Only compatible models remain");
+    Expect("Phone A", form.Name, "A system change can suggest another name");
+    form.WriteName("Example");
+    form.SelectSystem(systems[1], models);
+    form.SelectModel(models[1]);
+    Expect("Example", form.Name, "Keep an edited name");
+    Expect(1, form.SelectSystem(systems[1], models).Index, "Keep a compatible model when catalog refreshes");
+    form.WriteName("");
+    form.SelectModel(models[0]);
+    Expect("Phone A", form.Name, "Clearing the name resets the next suggestion");
+}
+
+DeviceNameTracksCompatibleModelsUntilEdited();
+AndroidPreservesTheNativeParentsAndUsesTheViewportForHighlights();
+TheMapPreservesCoordinatesAndWrapsAtTheAntimeridian();
+TheAppMenuUpdatesWhenTheInventoryChanges();
+if (args is ["--inspector"]) return;
+
 WheelTicksMoveFivePercentInEitherDirection();
 await StreamControlsWaitForTheirOwnReplyAndKeepGestureBoundaries();
 

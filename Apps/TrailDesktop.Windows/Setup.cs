@@ -1,8 +1,55 @@
 namespace TrailDesktop;
 
+internal sealed class NewDeviceForm
+{
+    string system = "", model = "", modelName = "";
+    bool customName;
+    internal string Name { get; private set; } = "";
+
+    internal int SystemIndex(JsonElement[] systems)
+    {
+        int selected = Array.FindIndex(systems, s => s.Str("version") == system);
+        return selected >= 0 ? selected : Math.Max(0, Array.FindIndex(systems, s => s.Flag("installed")));
+    }
+
+    internal (JsonElement[] Models, int Index) SelectSystem(JsonElement selected, JsonElement[] models)
+    {
+        system = selected.Str("version");
+        var allowed = selected.Items("modelIds").Select(id => id.GetString()).ToHashSet();
+        var compatible = models.Where(m => allowed.Contains(m.Str("id"))).ToArray();
+        if (compatible.Length == 0) compatible = models;
+        int index = Math.Max(0, Array.FindIndex(compatible, m => m.Str("id") == model));
+        SelectModel(compatible[index]);
+        return (compatible, index);
+    }
+
+    internal void SelectModel(JsonElement selected)
+    {
+        model = selected.Str("id");
+        modelName = selected.Str("name");
+        if (!customName) Name = modelName;
+    }
+
+    internal void WriteName(string value)
+    {
+        if (Name == value) return;
+        Name = value;
+        customName = !string.IsNullOrWhiteSpace(value) && value != modelName;
+    }
+}
+
 sealed partial class Shell
 {
-    void SetupPage(StackPanel body)
+    void NewDevice()
+    {
+        var panel = Stack();
+        var submit = ActionButton("new_device.create", () => { }, true);
+        submit.IsEnabled = false;
+        SetupPage(panel, submit);
+        Dialog(T("sidebar.add_device"), panel, submit, 466);
+    }
+
+    void SetupPage(StackPanel body, Button? create = null)
     {
         if (client == null)
         {
@@ -14,21 +61,24 @@ sealed partial class Shell
         var feed = CancellationTokenSource.CreateLinkedTokenSource(Lifetime);
         state.Unloaded += (_, _) => { feed.Cancel(); feed.Dispose(); };
         body.Children.Add(state);
-        _ = SetupFeedAsync(client, state, feed.Token);
+        _ = SetupFeedAsync(client, state, feed.Token, create);
     }
 
-    async Task SetupFeedAsync(TrailClient api, StackPanel panel, CancellationToken ct)
+    async Task SetupFeedAsync(TrailClient api, StackPanel panel, CancellationToken ct, Button? create)
     {
         try
         {
+            var form = new NewDeviceForm();
+            if (create != null) create.Click += (_, _) => (create.Tag as Action)?.Invoke();
             panel.Children.Add(new ProgressBar { IsIndeterminate = true });
             await api.ObserveAsync([new { topic = "platformSetup" }], message =>
             {
                 var snapshot = message.Field("value");
                 if (ct.IsCancellationRequested || snapshot.ValueKind != JsonValueKind.Object) return;
+                if (create != null) { create.Tag = null; create.IsEnabled = false; }
                 panel.Children.Clear();
                 foreach (var item in snapshot.Items("platforms").Where(p => p.Str("platform") == "android"))
-                    DrawAndroid(api, panel, item, ct);
+                    DrawAndroid(api, panel, item, ct, create, form);
                 if (panel.Children.Count == 0) panel.Children.Add(Txt(T("unsupported")));
             }, ct);
         }
@@ -37,22 +87,26 @@ sealed partial class Shell
         {
             if (ct.IsCancellationRequested) return;
             panel.Children.Clear();
+            if (create != null) { create.Tag = null; create.IsEnabled = false; }
             panel.Children.Add(Txt(ErrorText(ex)));
         }
     }
 
-    void DrawAndroid(TrailClient api, StackPanel panel, JsonElement entry, CancellationToken ct)
+    void DrawAndroid(TrailClient api, StackPanel panel, JsonElement entry, CancellationToken ct, Button? create, NewDeviceForm form)
     {
         bool ready = entry.Str("status") == "ready";
-        var heading = Txt(T(ready ? "settings.platforms.status.ready" : "settings.platforms.status.not_configured"), 13, false,
-            ready ? Success : Muted);
-        panel.Children.Add(Pair(Line(Icon("android-phone"), Txt(T("settings.platforms.android"), 16, true).MarginOf(10)), heading));
-        var tools = entry.Field("toolchain");
-        if (tools.Str("name") != "")
-            panel.Children.Add(Txt((tools.Str("name") + " " + tools.Str("version")).Trim(), 13, false, Muted).MarginOf(0, 10));
-        var system = entry.Field("system");
-        if (system.Str("name").Length > 0) panel.Children.Add(Txt(system.Str("name") + " " + system.Str("version")));
-        panel.Children.Add(Rule().MarginOf(0, 14, 0, 14));
+        if (create == null)
+        {
+            var heading = Txt(T(ready ? "settings.platforms.status.ready" : "settings.platforms.status.not_configured"), 13, false,
+                ready ? Success : Muted);
+            panel.Children.Add(Pair(Line(Icon("android-phone"), Txt(T("settings.platforms.android"), 16, true).MarginOf(10)), heading));
+            var tools = entry.Field("toolchain");
+            if (tools.Str("name") != "")
+                panel.Children.Add(Txt((tools.Str("name") + " " + tools.Str("version")).Trim(), 13, false, Muted).MarginOf(0, 10));
+            var system = entry.Field("system");
+            if (system.Str("name").Length > 0) panel.Children.Add(Txt(system.Str("name") + " " + system.Str("version")));
+            panel.Children.Add(Rule().MarginOf(0, 14, 0, 14));
+        }
 
         var job = entry.Field("job");
         var phase = job.Str("phase");
@@ -78,6 +132,12 @@ sealed partial class Shell
             return;
         }
 
+        if (create != null && !ready)
+        {
+            panel.Children.Add(Txt(T("settings.platforms.status.not_configured"), 14));
+            panel.Children.Add(ActionButton("settings.tab.platforms", () => SettingsPage(1)).Place(H.Left).MarginOf(0, 14));
+            return;
+        }
         var steps = entry.Items("plan").ToArray();
         foreach (var step in steps)
         {
@@ -96,36 +156,47 @@ sealed partial class Shell
         var systems = catalog.Items("systems").Where(s => s.Str("unsupportedReason") == "").ToArray();
         var models = catalog.Items("models").ToArray();
         var custom = ready && systems.Length > 0 && models.Length > 0;
+        if (ready && !custom) { if (create != null) panel.Children.Add(Txt(T("unsupported"))); return; }
+        if (ready && create == null)
+        {
+            panel.Children.Add(ActionButton("sidebar.add_device", NewDevice).Place(H.Right));
+            return;
+        }
         ComboBox? version = null, model = null;
         JsonElement[] supported = [];
-        var label = new TextBox { MaxLength = 64 };
+        var label = new TextBox { MaxLength = 64, Height = 32, VerticalAlignment = V.Center, VerticalContentAlignment = V.Center };
         if (custom)
         {
-            panel.Children.Add(Txt(T("sidebar.add_device"), 15, true).MarginOf(0, 0, 0, 14));
+            panel.Children.Add(Line(Icon("android-phone", 20, AccentText),
+                Txt(T("settings.platforms.android"), 15, true).MarginOf(9)).MarginOf(0, 2, 0, 12));
             Name(label, T("new_device.field.name"));
-            void Models(int i)
+            void SelectModel(int index)
             {
-                var allowed = systems[i].Items("modelIds").Select(n => n.GetString()).ToHashSet();
-                supported = models.Where(m => allowed.Count == 0 || allowed.Contains(m.Str("id"))).ToArray();
-                model!.ItemsSource = supported.Select(m => m.Str("name")).ToArray();
-                if (supported.Length != 0) model.SelectedIndex = 0;
+                form.SelectModel(supported[index]);
+                label.Text = form.Name;
             }
-            model = Choose(T("info.model"), [], -1, _ => { });
-            version = Choose(T("info.system"), systems.Select(s => s.Str("version")),
-                Math.Max(0, Array.FindIndex(systems, s => s.Flag("installed"))), Models);
+            void Models(int index)
+            {
+                var choice = form.SelectSystem(systems[index], models);
+                supported = choice.Models;
+                model!.ItemsSource = supported.Select(m => m.Str("name")).ToArray();
+                model.SelectedIndex = choice.Index;
+                label.Text = form.Name;
+            }
+            model = Choose(T("info.model"), [], -1, SelectModel);
+            version = Choose(T("info.system"), systems.Select(s => s.Str("version")), form.SystemIndex(systems), Models);
             Models(version.SelectedIndex);
-            panel.Children.Add(Pair(Txt(T("info.model")), model));
-            panel.Children.Add(Pair(Txt(T("info.system")), version).MarginOf(0, 10, 0, 8));
-            panel.Children.Add(Txt(T("new_device.field.name")));
-            panel.Children.Add(label.MarginOf(0, 6, 0, 12));
+            label.TextChanged += (_, _) => form.WriteName(label.Text);
+            model.Width = version.Width = label.Width = 238;
+            panel.Children.Add(Card(Row(T("info.system"), version), Row(T("info.model"), model),
+                Row(T("new_device.field.name"), label)));
         }
-        if (ready && !custom) return;
 
         var licenses = entry.Items("licenses").Where(l => !l.Flag("accepted")).Select(l => l.Str("id")).ToArray();
         var checks = new List<CheckBox>();
-        var submit = ActionButton(custom ? "new_device.create" : "setup.install", () => { }, true);
+        var submit = create ?? ActionButton("setup.install", () => { }, true);
         void Enable() => submit.IsEnabled = checks.All(c => c.IsChecked == true) &&
-            (!custom || model!.SelectedIndex >= 0 && version!.SelectedIndex >= 0);
+            (!custom || model!.SelectedIndex >= 0 && version!.SelectedIndex >= 0 && !string.IsNullOrWhiteSpace(label.Text));
         foreach (var id in licenses)
         {
             var accept = new CheckBox { Content = T("setup.accept") };
@@ -139,6 +210,7 @@ sealed partial class Shell
                     if (ct.IsCancellationRequested) return;
                     var text = new TextBox { Text = license.Str("text"), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
                         Height = 198, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+                    if (!panel.Children.Contains(accept)) return;
                     panel.Children.Insert(panel.Children.IndexOf(accept), text);
                     accept.IsEnabled = text.Text.Length > 0;
                 }
@@ -150,8 +222,9 @@ sealed partial class Shell
             panel.Children.Add(accept.MarginOf(0, 4, 0, 12));
         }
 
+        label.TextChanged += (_, _) => Enable();
         if (model != null) model.SelectionChanged += (_, _) => Enable();
-        submit.Click += (_, _) =>
+        void Submit()
         {
             if (ct.IsCancellationRequested) return;
             var payload = new Dictionary<string, object> { ["platform"] = "android", ["confirm"] = true };
@@ -161,19 +234,24 @@ sealed partial class Shell
                 payload["model"] = supported[model!.SelectedIndex].Str("id");
                 var systemChoice = systems[version!.SelectedIndex];
                 payload["systemVersion"] = systemChoice.Str("build") is { Length: > 0 } build ? build : systemChoice.Str("version");
-                if (label.Text.Trim().Length != 0) payload["deviceName"] = label.Text.Trim();
+                payload["deviceName"] = label.Text.Trim();
             }
             var details = Txt(T("setup.confirm"), 14);
             details.TextWrapping = TextWrapping.Wrap;
             Dialog(T(custom ? "new_device.create" : "setup.install"), details,
                 ActionButton(custom ? "new_device.create" : "setup.install", () =>
                 {
-                    SettingsPage(1);
+                    if (custom) NewDevice(); else SettingsPage(1);
                     _ = SetupActionAsync(api, "/v0/platform-setup-jobs", payload, Lifetime);
                 }, true));
-        };
+        }
         Enable();
-        panel.Children.Add(submit.Place(H.Right).MarginOf(0, 12));
+        if (create != null) create.Tag = (Action)Submit;
+        else
+        {
+            submit.Click += (_, _) => Submit();
+            panel.Children.Add(submit.Place(H.Right).MarginOf(0, 12));
+        }
     }
 
     async Task SetupActionAsync(TrailClient api, string path, object request, CancellationToken ct)

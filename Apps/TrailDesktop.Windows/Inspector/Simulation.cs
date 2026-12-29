@@ -15,37 +15,8 @@ sealed partial class Shell
             return box;
         }
 
-        public void Location()
-        {
-            var live = Slot();
-            var latitude = Input("tools.latitude", 24);
-            var longitude = Input("tools.longitude", 24);
-            var apply = ActionButton("apply", () =>
-            {
-                if (!Coordinate(latitude.Text, 90, out var lat) || !Coordinate(longitude.Text, 180, out var lon))
-                {
-                    Message(T("tools.invalid_coordinates"));
-                    return;
-                }
-                _ = Post("locations", new { deviceId, latitude = lat, longitude = lon });
-            });
-            var clear = Send("tools.restore_location", "locations/clear", () => new { deviceId });
-            apply.IsEnabled = CanChange;
-            Section(Slot(), T("tools.coordinates"),
-                Row(T("tools.latitude"), latitude.Size(174, 32)),
-                Row(T("tools.longitude"), longitude.Size(174, 32)),
-                Row(clear, apply));
-            Watch("location", data =>
-            {
-                var current = data.Str("state") == "set"
-                    ? Display(data, "latitude") + ", " + Display(data, "longitude")
-                    : T("tools.actual_location");
-                Section(live, T("inspector.location"), Value(T("tools.coordinates"), current));
-            });
-        }
-
         static bool Coordinate(string input, double limit, out double value)
-            => (double.TryParse(input, NumberStyles.Float, CultureInfo.CurrentCulture, out value)
+            => (double.TryParse(input, NumberStyles.Float, LanguageCulture, out value)
                 || double.TryParse(input, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
                 && Math.Abs(value) <= limit;
 
@@ -55,9 +26,10 @@ sealed partial class Shell
             var label = Input("tools.link_name", 512);
             void Open(string address) => _ = Post("application-operations",
                 new { deviceId, applicationId, operation = "open_url", url = address });
-            var open = ActionButton("deep_links.open", () => Open(url.Text.Trim()));
+            var open = ActionButton("deep_links.open", () => Open(url.Text.Trim()), true);
             var save = Send("action.save", "saved-deep-links",
-                () => new { applicationId, name = label.Text.Trim(), url = url.Text.Trim() });
+                () => new { applicationId, name = label.Text.Trim(), url = url.Text.Trim() },
+                _ => { url.Clear(); label.Clear(); });
             void Validate()
             {
                 open.IsEnabled = CanChange && Uri.TryCreate(url.Text.Trim(), UriKind.Absolute, out _);
@@ -65,22 +37,34 @@ sealed partial class Shell
             }
             url.TextChanged += (_, _) => Validate();
             label.TextChanged += (_, _) => Validate();
+            url.KeyDown += (_, e) => { if (e.Key == Key.Enter && open.IsEnabled) Open(url.Text.Trim()); };
             Validate();
-            Section(Slot(), appName,
-                Txt(T("deep_links.url"), 13, false, Muted).MarginOf(0, 6),
-                Row(url.MarginOf(0, 0, 8), open),
-                Txt(T("tools.link_name"), 13, false, Muted).MarginOf(0, 8),
-                Row(label.MarginOf(0, 0, 8), save));
+            Section(Slot(), appName, Stack(
+                Txt(T("deep_links.url"), 13, true), url.MarginOf(0, 5, 0, 10),
+                Txt(T("tools.link_name"), 13, true), label.MarginOf(0, 5, 0, 12),
+                Line(save.MarginOf(0, 0, 8), open).Place(H.Right)).MarginOf(12, 12, 12, 12));
             var library = Slot();
             Watch("deepLinks", data =>
             {
-                var rows = data.Items("links").Select(item =>
+                var rows = new List<UIElement>();
+                foreach (var item in data.Items("links"))
                 {
                     var linkId = item.Str("id");
-                    var launch = Btn(item.Str("name"), () => Open(item.Str("url")), item.Str("url"));
+                    var address = item.Str("url");
+                    var name = item.Str("name");
+                    var title = Stack(Txt(name, 14, true), Txt(address, 12, false, Muted).MarginOf(0, 3));
+                    var launch = Btn(title, () => Open(address), address);
+                    launch.HorizontalContentAlignment = H.Stretch;
                     launch.IsEnabled = CanChange;
-                    return Row(launch, Send("action.delete", "saved-deep-link-deletions", () => new { applicationId, linkId }));
-                });
+                    Name(launch, T("deep_links.open") + " " + name);
+                    var copy = Tool("copy", T("links.copy"), () => shell.Copy(address));
+                    var remove = Tool("trash", T("action.delete"), () =>
+                        _ = Post("saved-deep-link-deletions", new { applicationId, linkId }));
+                    remove.IsEnabled = CanChange;
+                    Name(remove, T("action.delete") + " " + name);
+                    rows.Add(Pair(launch, Line(copy, remove)).MarginOf(4, 5, 6, 5));
+                }
+                if (rows.Count == 0) rows.Add(ToolNote(T("links.empty")).MarginOf(12, 12, 12, 12));
                 Section(library, T("inspector.deep_links"), rows.ToArray());
             }, new { applicationId }, global: true);
         }
@@ -92,124 +76,383 @@ sealed partial class Shell
             if (dialog.ShowDialog(shell.Window) == true && CanChange) select(dialog.FileName);
         }
 
+        static string SourceLabel(string kind) => T(kind switch
+        {
+            "image" => "tools.image",
+            "video" => "tools.video",
+            "webcam" => "tools.webcam",
+            "off" => "tools.off",
+            "silence" => "tools.silence",
+            "host" => "tools.host",
+            "file" => "tools.audio",
+            "speech" => "tools.speech",
+            "unsupported" => "tools.unavailable",
+            "failed" => "tools.failed",
+            _ => "tools.pending"
+        });
+
+        static FrameworkElement SourcePicker(string[] kinds, string current, Action<string> change)
+        {
+            var icon = new ContentControl();
+            void Update(string kind)
+            {
+                icon.Content = Icon(kind switch
+                {
+                    "image" => "image", "video" => "video", "webcam" => "webcam",
+                    "silence" => "microphone-off", "host" => "microphone", "file" => "audio",
+                    _ => "spoken-text"
+                }, 18, AccentText);
+            }
+            Update(current);
+            var picker = Choose(T("source"), kinds.Select(SourceLabel), Array.IndexOf(kinds, current), i =>
+            {
+                Update(kinds[i]);
+                change(kinds[i]);
+            }, 188);
+            return Row(Line(icon, Txt(T("source")).MarginOf(8)), picker);
+        }
+
         public void Camera()
         {
-            var source = Slot();
+            var options = Slot();
             var health = Slot();
+            var preview = Slot();
+            var previewImage = new Image { MaxHeight = 270, Stretch = Stretch.Uniform };
+            var previewBody = Stack();
+            Name(previewImage, T("simulation.preview"));
+            var capture = ActionButton("simulation.frame", () =>
+            {
+                var ct = DetailToken();
+                _ = Run(async () =>
+                {
+                    var bytes = await target.Api.AssetAsync("/v0/camera-previews",
+                        new { deviceId, maxWidth = 720, format = "png" }, ct);
+                    ct.ThrowIfCancellationRequested();
+                    using var stream = new MemoryStream(bytes);
+                    var frame = new BitmapImage();
+                    frame.BeginInit();
+                    frame.CacheOption = BitmapCacheOption.OnLoad;
+                    frame.DecodePixelWidth = 720;
+                    frame.StreamSource = stream;
+                    frame.EndInit();
+                    frame.Freeze();
+                    previewImage.Source = frame;
+                    previewImage.Visibility = Visibility.Visible;
+                }, ct);
+            });
+            previewBody.Children.Add(previewImage.MarginOf(10, 10, 10));
+            previewBody.Children.Add(capture.Place(H.Center).MarginOf(10, 10, 10, 10));
+            Section(preview, T("simulation.preview"), previewBody);
+            preview.Visibility = Visibility.Collapsed;
+            bool hasPreview = false, active = false;
+            string lastSource = "";
+            void UpdatePreview() => preview.Visibility = active && hasPreview ? Visibility.Visible : Visibility.Collapsed;
             Watch("camera", data =>
             {
                 var runtime = data.Field("runtime");
-                var current = runtime.Field("activeSource").Str("kind");
-                var caption = T(current switch
+                var state = runtime.Str("state");
+                active = state == "active";
+                var current = runtime.Field("activeSource");
+                string fingerprint = current.ToString() + state;
+                if (fingerprint != lastSource)
                 {
-                    "image" => "tools.image",
-                    "video" => "tools.video",
-                    "webcam" => "tools.webcam",
-                    _ => "none"
-                });
-                Section(health, T("inspector.camera"), Value(T("source"), caption),
-                    Row(T("tools.restore"), Send("tools.off", "camera-clears", () => new { deviceId })));
+                    lastSource = fingerprint;
+                    detailLife?.Cancel();
+                    previewImage.Source = null;
+                    previewImage.Visibility = Visibility.Collapsed;
+                }
+                var caption = SourceLabel(active ? current.Str("kind") : state);
+                var clear = Send("tools.restore", "camera-clears", () => new { deviceId });
+                clear.IsEnabled = CanChange && state != "off";
+                Section(health, T("simulation.current"), Row(caption, clear));
+                UpdatePreview();
             });
             if (applicationId == "") { RequireApp(); return; }
             Read("camera-descriptions", new { deviceId }, data =>
             {
                 var description = data.Field("description");
-                var supported = Values(description, "supportedSources");
+                var supported = Values(description, "supportedSources").Where(k => k is "image" or "video" or "webcam").ToArray();
                 var coldBoot = Values(description, "requiresColdBoot");
-                var choices = new List<UIElement>();
-                foreach (var kind in supported.Where(k => k is "image" or "video"))
-                {
-                    var key = kind == "image" ? "tools.image" : "tools.video";
-                    if (coldBoot.Contains(kind)) { choices.Add(Value(T(key), T("tools.requires_restart"))); continue; }
-                    var choose = ActionButton("tools.choose_file", () =>
-                        FileInput(key, path => _ = Post("camera-sources",
-                            new { deviceId, applicationId, source = new { kind, path, fit = "contain" } })));
-                    choose.IsEnabled = CanChange;
-                    choices.Add(Row(T(key), choose));
-                }
+                if (supported.Length == 0) { Hint("tools.unavailable"); return; }
+                var activeSource = description.Field("runtime").Field("activeSource");
+                string selected = activeSource.Str("kind");
+                if (!supported.Contains(selected)) selected = supported.FirstOrDefault(k => !coldBoot.Contains(k)) ?? supported[0];
+                hasPreview = description.Str("previewOrigin") != "";
+                UpdatePreview();
+                var editor = Stack();
+                var webcams = Stack();
+                string? webcamId = null;
+                Button? apply = null;
                 if (supported.Contains("webcam") && !coldBoot.Contains("webcam"))
                 {
-                    var cameras = new StackPanel();
-                    choices.Add(cameras.MarginOf(12, 9, 12, 9));
                     Watch("hostCameras", hosts =>
                     {
-                        cameras.Children.Clear();
-                        foreach (var camera in hosts.Field("catalog").Items("devices").Where(c => c.Flag("supported")))
-                        {
-                            var webcamId = camera.Str("id");
-                            cameras.Children.Add(Row(camera.Str("name"), Send("tools.use", "camera-sources",
-                                () => new { deviceId, applicationId, source = new { kind = "webcam", webcamId, fit = "contain" } })));
-                        }
-                        if (cameras.Children.Count == 0) cameras.Children.Add(ToolNote(T("tools.no_webcam")));
+                        var cameras = hosts.Field("catalog").Items("devices").Where(c => c.Flag("supported")).ToArray();
+                        webcams.Children.Clear();
+                        int index = Array.FindIndex(cameras, c => c.Str("id") == (webcamId ?? activeSource.Str("webcamId")));
+                        webcamId = cameras.Length > 0 ? cameras[Math.Max(index, 0)].Str("id") : null;
+                        if (selected == "webcam" && apply != null) apply.IsEnabled = CanChange && webcamId != null;
+                        if (cameras.Length == 0) webcams.Children.Add(ToolNote(T("tools.no_webcam")).MarginOf(12, 9, 12, 9));
+                        else webcams.Children.Add(Row(T("inspector.camera"), Choose(T("inspector.camera"), cameras.Select(c => c.Str("name")),
+                            Math.Max(index, 0), i => webcamId = cameras[i].Str("id"))));
                     });
                 }
-                if (choices.Count == 0) choices.Add(ToolNote(T("tools.unavailable")).MarginOf(13, 10, 13, 10));
-                Section(source, appName, choices.ToArray());
+                void Edit(string kind)
+                {
+                    selected = kind;
+                    editor.Children.Clear();
+                    webcams.Visibility = kind == "webcam" ? Visibility.Visible : Visibility.Collapsed;
+                    apply = null;
+                    if (coldBoot.Contains(kind))
+                    {
+                        editor.Children.Add(ToolNote(T("tools.requires_restart")).MarginOf(12, 9, 12, 9));
+                        return;
+                    }
+                    var existing = activeSource.Str("kind") == kind ? activeSource : default;
+                    string path = existing.Str("path");
+                    bool cover = existing.Str("fit") == "cover";
+                    bool mirror = existing.Field("mirror").ValueKind == JsonValueKind.Undefined ? kind == "webcam" : existing.Flag("mirror");
+                    var canMirror = description.Field("mirrorSources").ValueKind == JsonValueKind.Undefined
+                        || Values(description, "mirrorSources").Contains(kind);
+                    var submit = ActionButton("apply", () =>
+                    {
+                        var source = new Dictionary<string, object> { ["kind"] = kind, ["fit"] = cover ? "cover" : "contain" };
+                        if (canMirror) source["mirror"] = mirror;
+                        if (kind == "webcam") source["webcamId"] = webcamId!;
+                        else source["path"] = path;
+                        _ = Post("camera-sources", new { deviceId, applicationId, source });
+                    }, true);
+                    apply = submit;
+                    submit.IsEnabled = CanChange && (kind == "webcam" ? webcamId != null : path.Length > 0);
+                    if (kind != "webcam")
+                    {
+                        var title = Txt(path.Length > 0 ? System.IO.Path.GetFileName(path) : T("simulation.file"));
+                        var choose = ActionButton("tools.choose_file", () => FileInput(kind == "image" ? "tools.image" : "tools.video", file =>
+                        {
+                            path = file;
+                            title.Text = System.IO.Path.GetFileName(file);
+                            submit.IsEnabled = CanChange;
+                        }));
+                        choose.IsEnabled = CanChange;
+                        editor.Children.Add(Row(title, choose));
+                    }
+                    if (Values(description, "fitSources").Contains(kind))
+                        editor.Children.Add(Row(T("simulation.fit"), Choose(T("simulation.fit"),
+                            [T("simulation.contain"), T("simulation.cover")], cover ? 1 : 0, i => cover = i == 1)));
+                    if (canMirror)
+                        editor.Children.Add(Row(T("simulation.mirror"), Switch(T("simulation.mirror"), mirror, value => mirror = value)));
+                    editor.Children.Add(submit.Place(H.Right).MarginOf(9, 6, 9, 9));
+                }
+                Section(options, appName, SourcePicker(supported, selected, Edit), webcams, editor);
+                Edit(selected);
             });
         }
 
         public void Microphone()
         {
             var controls = Slot();
-            var level = Slot();
-            string[]? lastSources = null;
+            var health = Slot();
+            var recent = Slot();
+            var meter = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6 };
+            Name(meter, T("tools.level"));
+            var sourceCaption = Txt("");
+            var off = Send("tools.restore", "microphone-sources", () => new { deviceId, source = "off" });
+            Section(health, T("simulation.current"), Row(sourceCaption, off), meter.MarginOf(12, 12, 12, 12));
             var text = Input("tools.speech", 256);
+            text.TextWrapping = TextWrapping.Wrap;
+            text.AcceptsReturn = true;
+            text.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            text.Height = 81;
+            var count = Txt("", 12, false, Muted);
+            Button? speechApply = null;
+            void ValidateSpeech()
+            {
+                count.Text = $"{text.Text.Length}/256";
+                if (speechApply != null) speechApply.IsEnabled = CanChange && !string.IsNullOrWhiteSpace(text.Text);
+            }
+            text.TextChanged += (_, _) => ValidateSpeech();
+            string lastOptions = "", lastHistory = "", selected = "", path = "", language = "", input = "";
+            bool loop = false;
+            StackPanel body = Stack();
+            MediaPlayer? player = null;
+            void Stop()
+            {
+                var old = player;
+                player = null;
+                old?.Close();
+            }
+            View.Unloaded += (_, _) => Stop();
             Watch("microphone", data =>
             {
-                var sources = Values(data, "supportedSources");
                 var current = data.Str("source");
-                var source = T(current switch
-                {
-                    "off" => "tools.off",
-                    "silence" => "tools.silence",
-                    "host" => "tools.host",
-                    "file" => "tools.audio",
-                    "speech" => "tools.speech",
-                    "unsupported" => "tools.unavailable",
-                    _ => "tools.pending"
-                });
-                var meter = new ProgressBar { Minimum = 0, Maximum = 1, Height = 8, Width = 166 };
-                Name(meter, T("tools.level"));
+                var sources = Values(data, "supportedSources").Where(k => k is "silence" or "host" or "file" or "speech").ToArray();
+                sourceCaption.Text = SourceLabel(data.Flag("pending") ? "pending" : current);
+                off.IsEnabled = CanChange && current is not ("off" or "unsupported");
+                meter.Visibility = Visibility.Collapsed;
                 if (data.Field("level") is { ValueKind: JsonValueKind.Number } value)
                 {
+                    meter.Visibility = Visibility.Visible;
                     meter.Value = value.GetDouble();
-                    Section(level, T("inspector.microphone"), Value(T("source"), source), Row(T("tools.level"), meter));
                 }
-                else Section(level, T("inspector.microphone"), Value(T("source"), source));
-                if (lastSources != null && lastSources.SequenceEqual(sources)) return;
-                lastSources = sources;
-                var rows = new List<UIElement>();
+
+                string historyKey = data.Field("history").ToString();
+                if (lastHistory != historyKey)
+                {
+                    lastHistory = historyKey;
+                    var rows = new List<UIElement>();
+                    foreach (var entry in data.Items("history").Reverse().Where(e => e.Str("kind") == "selected"
+                        && e.Str("source") is "speech" or "file").Take(5))
+                    {
+                        bool speech = entry.Str("source") == "speech";
+                        var label = entry.Str(speech ? "text" : "fileName");
+                        if (label.Length == 0) continue;
+                        string time = "";
+                        if (entry.Field("timestamp") is { ValueKind: JsonValueKind.Number } timestamp
+                            && timestamp.TryGetDouble(out var seconds) && seconds is >= -62135596800 and < 253402300800)
+                            time = DateTimeOffset.FromUnixTimeSeconds((long)seconds).ToLocalTime().ToString("g", LanguageCulture);
+                        var row = new DockPanel();
+                        row.Children.Add(Icon(speech ? "spoken-text" : "audio", 18, Muted).MarginOf(0, 0, 12));
+                        row.Children.Add(Stack(Txt(label), Txt(time, 12, false, Muted)));
+                        rows.Add(row.MarginOf(13, 9, 13, 9));
+                    }
+                    recent.Children.Clear();
+                    if (rows.Count > 0) Section(recent, T("simulation.recent"), rows.ToArray());
+                }
+
+                // Meter readings must not reconstruct the editor while a person is typing.
+                string options = string.Join(",", sources) + "|" + data.Field("inputs") + "|" + data.Str("defaultInput");
+                if (lastOptions == options) return;
+                Stop();
+                lastOptions = options;
+                body.Children.Clear();
+                body = Stack();
+                controls.Children.Clear();
                 if (sources.Length == 0)
                 {
-                    rows.Add(ToolNote(T("tools.unavailable")).MarginOf(12, 9, 12, 9));
-                }
-                else if (applicationId == "")
-                {
-                    RequireApp();
+                    controls.Children.Add(ToolNote(T("tools.unavailable")).MarginOf(0, 16));
                     return;
                 }
-                else
+                if (applicationId.Length == 0)
                 {
-                    if (sources.Contains("silence"))
-                        rows.Add(Row(T("tools.silence"), Send("tools.use", "microphone-sources",
-                            () => new { deviceId, applicationId, source = "silence" })));
-                    if (sources.Contains("host"))
-                        rows.Add(Row(T("tools.host"), Send("tools.use", "microphone-sources",
-                            () => new { deviceId, applicationId, source = "host" })));
-                    if (sources.Contains("file"))
-                    {
-                        var file = ActionButton("tools.choose_file", () => FileInput("tools.audio", path =>
-                            _ = Post("microphone-sources", new { deviceId, source = "file", applicationId, path })));
-                        file.IsEnabled = CanChange;
-                        rows.Add(Row(T("tools.audio"), file));
-                    }
-                    if (sources.Contains("speech"))
-                        rows.Add(Row(text.MarginOf(0, 0, 7), Send("tools.speech", "microphone-sources",
-                            () => new { deviceId, applicationId, source = "speech", text = text.Text })));
-                    rows.Add(Row(T("tools.restore"), Send("tools.off", "microphone-sources", () => new { deviceId, source = "off" })));
+                    controls.Children.Add(ActionButton("application.context.picker", shell.PickApp).MarginOf(0, 16));
+                    return;
                 }
-                Section(controls, appName.Length > 0 ? appName : T("source"), rows.ToArray());
+                if (!sources.Contains(selected))
+                {
+                    selected = sources.Contains(current) ? current : sources.Contains("speech") ? "speech" : sources[0];
+                    var existing = data.Field("selection");
+                    if (existing.Str("applicationId") == applicationId)
+                    {
+                        text.Text = existing.Str("text");
+                        path = existing.Str("path");
+                        loop = existing.Flag("loop");
+                        language = existing.Str("language");
+                        input = existing.Str("input");
+                    }
+                }
+                var inputs = data.Items("inputs").ToArray();
+                void Edit(string kind)
+                {
+                    Stop();
+                    selected = kind;
+                    body.Children.Clear();
+                    speechApply = null;
+                    var apply = ActionButton("apply", () =>
+                    {
+                        var request = new Dictionary<string, object>
+                        {
+                            ["deviceId"] = deviceId, ["applicationId"] = applicationId, ["source"] = kind
+                        };
+                        if (kind == "speech")
+                        {
+                            request["text"] = text.Text;
+                            if (language.Length > 0) request["language"] = language;
+                        }
+                        if (kind == "file") { request["path"] = path; request["loop"] = loop; }
+                        if (kind == "host" && input.Length > 0) request["input"] = input;
+                        _ = Post("microphone-sources", request);
+                    }, true);
+                    apply.IsEnabled = CanChange;
+                    if (kind == "speech")
+                    {
+                        count.Text = $"{text.Text.Length}/256";
+                        count.Place(H.Right);
+                        body.Children.Add(text.MarginOf(12, 12, 12, 3));
+                        body.Children.Add(count.MarginOf(12, 0, 12, 2));
+                        var languages = new[] { "", "en-US", "pt-BR", "zh-CN", language }.Distinct().ToArray();
+                        string Caption(string code) => code switch
+                        {
+                            "" => T("simulation.default"),
+                            "en-US" or "pt-BR" or "zh-CN" => CultureInfo.GetCultureInfo(code).NativeName,
+                            _ => code
+                        };
+                        body.Children.Add(Row(T("simulation.language"), Choose(T("simulation.language"),
+                            languages.Select(Caption), Array.IndexOf(languages, language), i => language = languages[i])));
+                        speechApply = apply;
+                        ValidateSpeech();
+                    }
+                    if (kind == "file")
+                    {
+                        bool IsLocalAudio(string file) => System.IO.Path.IsPathFullyQualified(file) &&
+                            Uri.TryCreate(file, UriKind.Absolute, out var uri) && uri.IsFile && !uri.IsUnc;
+                        var title = Txt(path.Length > 0 ? System.IO.Path.GetFileName(path) : T("simulation.file"));
+                        Button listen = null!;
+                        void Halt()
+                        {
+                            Stop();
+                            listen.Content = Icon("play");
+                            Name(listen, T("simulation.listen"));
+                            listen.ToolTip = T("simulation.listen");
+                        }
+                        listen = Tool("play", T("simulation.listen"), () =>
+                        {
+                            if (player != null) { Halt(); return; }
+                            var sound = new MediaPlayer();
+                            player = sound;
+                            sound.MediaEnded += (_, _) => { if (player == sound) Halt(); };
+                            sound.MediaFailed += (_, error) =>
+                            {
+                                if (player != sound) return;
+                                System.Diagnostics.Debug.WriteLine($"Audio preview failed: {error.ErrorException.GetType().Name}");
+                                Halt();
+                                Message(T("simulation.audio_error"));
+                            };
+                            sound.Open(new Uri(path, UriKind.Absolute));
+                            sound.Play();
+                            listen.Content = Icon("stop");
+                            Name(listen, T("simulation.stop"));
+                            listen.ToolTip = T("simulation.stop");
+                        });
+                        listen.IsEnabled = IsLocalAudio(path);
+                        var choose = ActionButton("tools.choose_file", () => FileInput("tools.audio", file =>
+                        {
+                            Halt();
+                            path = file;
+                            title.Text = System.IO.Path.GetFileName(file);
+                            apply.IsEnabled = CanChange;
+                            listen.IsEnabled = IsLocalAudio(path);
+                        }));
+                        apply.IsEnabled = CanChange && path.Length > 0;
+                        choose.IsEnabled = CanChange;
+                        body.Children.Add(Row(title, Line(listen, choose)));
+                        body.Children.Add(Row(T("simulation.repeat"), Switch(T("simulation.repeat"), loop, value => loop = value)));
+                    }
+                    if (kind == "host")
+                    {
+                        if (!inputs.Any(i => i.Str("id") == input)) input = "";
+                        if (inputs.Length > 0)
+                        {
+                            var names = inputs.Select(i => i.Str("name")).Prepend(T("simulation.default"));
+                            body.Children.Add(Row(T("simulation.input"), Choose(T("simulation.input"), names,
+                                Array.FindIndex(inputs, x => x.Str("id") == input) + 1, i => input = i == 0 ? "" : inputs[i-1].Str("id"))));
+                        }
+                    }
+                    body.Children.Add(apply.Place(H.Right).MarginOf(9, 7, 9, 9));
+                }
+                Section(controls, appName, SourcePicker(sources, selected, Edit), body);
+                Edit(selected);
             });
         }
+
     }
 }

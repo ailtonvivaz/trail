@@ -14,8 +14,11 @@ internal readonly record struct AppBar(string? DisplayId, string? Title, string?
 internal sealed class AppContextState
 {
     readonly Dictionary<string, (string Name, bool System)> inventory = new();
+    public JsonElement[] Installed { get; private set; } = [];
+    public Dictionary<string, BitmapSource> Icons { get; } = new();
     string? selected, observed, hint, presence;
     public AppBar Bar { get; private set; }
+    public event Action? PresenceChanged;
 
     public bool ApplyContext(JsonElement snapshot)
     {
@@ -33,7 +36,9 @@ internal sealed class AppContextState
     public bool UpdateInventory(JsonElement data)
     {
         inventory.Clear();
-        foreach (var app in data.Items("applications"))
+        Icons.Clear();
+        Installed = data.Items("applications").OrderBy(a => a.Str("name"), StringComparer.CurrentCultureIgnoreCase).ToArray();
+        foreach (var app in Installed)
             inventory[app.Str("applicationId")] = (app.Str("name"), app.Flag("system"));
         return Update();
     }
@@ -44,7 +49,9 @@ internal sealed class AppContextState
         var name = id != null && inventory.TryGetValue(id, out var app) ? app.Name : id;
         var next = new AppBar(id, name, selected, presence, Offer());
         if (next == Bar) return false;
+        bool presenceChanged = next.Presence != Bar.Presence;
         Bar = next;
+        if (presenceChanged) PresenceChanged?.Invoke();
         return true;
     }
 
@@ -91,17 +98,19 @@ sealed partial class Shell
         device.AppIcon = null;
     }
 
-    async void LoadAppIcon(Device d, string id, CancellationToken lifetimeToken)
+    static readonly SemaphoreSlim IconRequests = new(3);
+
+    static async Task<BitmapSource?> ReadIcon(Device d, string id, CancellationToken ct)
     {
-        CancelAppIcon();
-        d.IconLife = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
-        var ct = d.IconLife.Token;
+        if (d.Applications.Icons.TryGetValue(id, out var cached)) return cached;
+        await IconRequests.WaitAsync(ct);
         try
         {
+            if (d.Applications.Icons.TryGetValue(id, out cached)) return cached;
             var info = await d.Api.PostAsync("/v0/application-icons", new { deviceId = d.Id, applicationId = id }, ct);
-            if (ct.IsCancellationRequested || !info.Flag("assetAvailable") || info.Str("applicationId") != id) return;
+            if (ct.IsCancellationRequested || !info.Flag("assetAvailable") || info.Str("applicationId") != id) return null;
             var bytes = await d.Api.IconAsync(d.Id, id, info.Str("revision"), info.Str("sha256"), ct);
-            if (ct.IsCancellationRequested || d.AppId != id || device != d) return;
+            if (ct.IsCancellationRequested) return null;
             using var input = new MemoryStream(bytes, false);
             var image = new BitmapImage();
             image.BeginInit();
@@ -110,6 +119,41 @@ sealed partial class Shell
             image.StreamSource = input;
             image.EndInit();
             image.Freeze();
+            d.Applications.Icons[id] = image;
+            return image;
+        }
+        finally { IconRequests.Release(); }
+    }
+
+    static FrameworkElement AppBadge(Device d, string id, double size, CancellationToken ct)
+    {
+        var host = Box(Icon("app", size, Muted)).Size(size, size);
+        async void Load(object sender, RoutedEventArgs e)
+        {
+            if (ct.IsCancellationRequested) return;
+            try
+            {
+                var source = d.AppId == id && d.AppIcon != null ? d.AppIcon : await ReadIcon(d, id, ct);
+                if (source == null || ct.IsCancellationRequested) return;
+                host.Child = new Image { Source = source, Stretch = Stretch.Uniform };
+                host.Loaded -= Load;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine("Application icon: " + error.GetType().Name); }
+        }
+        host.Loaded += Load;
+        return host;
+    }
+
+    async void LoadAppIcon(Device d, string id, CancellationToken lifetimeToken)
+    {
+        CancelAppIcon();
+        d.IconLife = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
+        var ct = d.IconLife.Token;
+        try
+        {
+            var image = await ReadIcon(d, id, ct);
+            if (ct.IsCancellationRequested || d.AppId != id || device != d) return;
             d.AppIcon = image;
             Mirror();
         }

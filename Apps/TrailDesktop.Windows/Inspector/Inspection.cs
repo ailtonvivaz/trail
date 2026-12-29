@@ -6,54 +6,6 @@ sealed partial class Shell
 {
     sealed partial class ToolPage
     {
-        public void Elements()
-        {
-            var items = new ListBox { HorizontalContentAlignment = H.Stretch, MaxHeight = 600 };
-            Name(items, T("inspector.accessibility_elements"));
-            ScrollViewer.SetHorizontalScrollBarVisibility(items, ScrollBarVisibility.Disabled);
-            items.SelectionChanged += (_, _) =>
-            {
-                if (items.SelectedItem is ListBoxItem { Tag: ElementEntry selected }) shell.HighlightElement(selected.Frame);
-            };
-            var explanation = Stack(Txt(T("inspector.accessibility_elements"), 14, true), ToolNote(T("reader.note")).MarginOf(0, 8));
-            form.Children.Add(explanation.MarginOf(0, 16, 0, 8));
-            form.Children.Add(items);
-
-            Watch("accessibilityTree", data =>
-            {
-                var prior = ((items.SelectedItem as ListBoxItem)?.Tag as ElementEntry)?.Identity;
-                var elements = new List<ListBoxItem>();
-                void Collect(JsonElement element, int depth)
-                {
-                    var label = element.Str("label");
-                    if (label == "") label = element.Str("identifier");
-                    if (label == "") label = element.Str("value");
-                    var role = RoleTitle(element.Str("role"));
-                    var caption = string.IsNullOrEmpty(label) ? role : role + "   " + label;
-                    var frame = element.Field("frame");
-                    var text = Txt(caption);
-                    text.TextWrapping = TextWrapping.Wrap;
-                    text.MarginOf(Math.Min(depth, 6) * 10, 4, 8, 4);
-                    var row = new ListBoxItem
-                    {
-                        Content = text,
-                        HorizontalContentAlignment = H.Stretch,
-                        Tag = new ElementEntry(frame, element.Str("id") + caption)
-                    };
-                    Name(row, caption);
-                    elements.Add(row);
-                    foreach (var child in element.Items("children")) Collect(child, depth + 1);
-                }
-                foreach (var element in data.Items("elements")) Collect(element, 0);
-                var selected = elements.FirstOrDefault(row => row.Tag is ElementEntry entry && entry.Identity == prior);
-                items.ItemsSource = elements;
-                items.SelectedItem = selected;
-                shell.HighlightElement((selected?.Tag as ElementEntry)?.Frame ?? default);
-            }, applicationId == "" ? null : new { applicationId });
-        }
-
-        record ElementEntry(JsonElement Frame, string Identity);
-
         static string RoleTitle(string role) => T(role switch
         {
             "application" => "tools.role.application",

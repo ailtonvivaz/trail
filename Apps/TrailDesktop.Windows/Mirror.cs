@@ -20,7 +20,7 @@ sealed partial class Shell
                 panel.Children.Add(ActionButton("retry", Connect, true).Place(H.Center));
 
             if (!connecting && client != null)
-                panel.Children.Add(ActionButton("sidebar.add_device", () => SettingsPage(1), true).Place(H.Center).MarginOf(0, 14));
+                panel.Children.Add(ActionButton("sidebar.add_device", NewDevice, true).Place(H.Center).MarginOf(0, 14));
             center.Children.Add(panel.Place(H.Center));
             return;
         }
@@ -225,33 +225,7 @@ sealed partial class Shell
         picker.Click += (_, _) =>
         {
             if (!CanUse || target != device || target.Applications.Bar != state) return;
-            if (state.SelectedId is not { } id) { PickApp(); return; }
-            var menu = MenuOf(Option(T("app_pill.switch"), "apps", PickApp));
-            if (state.Presence != "not-running")
-            {
-                foreach (var operation in new[] { "relaunch", "terminate" })
-                {
-                    string prefix = "app_pill." + operation;
-                    menu.Items.Add(Option(T(prefix), operation == "relaunch" ? "restart" : "stop", () =>
-                    {
-                        if (!CanUse || target != device || selection == null || target.Applications.Bar != state) return;
-                        var token = selection.Token;
-                        var confirm = ActionButton(prefix + ".confirm", () =>
-                        {
-                            Dismiss();
-                            if (!token.IsCancellationRequested && CanUse && target.Applications.Bar.SelectedId == id)
-                                Execute(target, "/v0/application-operations", new
-                                {
-                                    deviceId = target.Id, applicationId = id,
-                                    operation = operation == "relaunch" ? "launch" : "terminate",
-                                    relaunch = operation == "relaunch"
-                                });
-                        }, true);
-                        Dialog(T(prefix + ".title %@").Replace("%@", name), Txt(T(prefix + ".message")), confirm);
-                    }));
-                }
-            }
-            Drop(picker, menu);
+            Drop(picker, AppMenu(target));
         };
 
         var parts = new List<UIElement> { picker };
@@ -311,43 +285,77 @@ sealed partial class Shell
         return fit;
     }
 
-    async void PickApp()
+    void PickApp()
     {
-        if (!CanUse || device == null) return;
-        var d = device;
-        var ct = selection!.Token;
-        try
+        if (CanUse && device != null)
+            Drop(Keyboard.FocusedElement as FrameworkElement ?? mirrorHost, AppMenu(device));
+    }
+
+    void InstallApplication(Device target)
+    {
+        if (!CanUse || target != device || selection == null || !target.Android) return;
+        var token = selection.Token;
+        var file = new Microsoft.Win32.OpenFileDialog { Title = T("apps.install"), Filter = "APK (*.apk)|*.apk" };
+        if (file.ShowDialog(Window) != true || token.IsCancellationRequested || !CanUse || target != device) return;
+        Execute(target, "/v0/application-operations", new { deviceId = target.Id, operation = "install", bundlePath = file.FileName });
+    }
+
+    ContextMenu AppMenu(Device target)
+    {
+        var state = target.Applications.Bar;
+        var name = state.Title ?? T("application.context.picker");
+        var menu = MenuOf();
+        var feed = CancellationTokenSource.CreateLinkedTokenSource(selection?.Token ?? target.Token);
+        var ct = feed.Token;
+        menu.Closed += (_, _) => { feed.Cancel(); feed.Dispose(); };
+        foreach (var app in target.Applications.Installed.Where(a => !a.Flag("system")))
         {
-            var list = await d.Api.PostAsync("/v0/applications/query", new { deviceId = d.Id }, ct);
-            if (ct.IsCancellationRequested) return;
-            var rows = Stack();
-            var field = new TextBox();
-            Name(field, T("search"));
-            void Filter()
+            var appId = app.Str("applicationId");
+            var option = Option(app.Str("name"), null, () =>
             {
-                rows.Children.Clear();
-                foreach (var app in list.Items("applications").Where(a =>
-                    a.Str("name").Contains(field.Text, StringComparison.CurrentCultureIgnoreCase) ||
-                    a.Str("applicationId").Contains(field.Text, StringComparison.OrdinalIgnoreCase)))
+                if (!CanUse || target != device || state != target.Applications.Bar) return;
+                Execute(target, "/v0/application-operations", new { deviceId = target.Id, applicationId = appId, operation = "select" });
+            });
+            option.ToolTip = appId;
+            option.Icon = AppBadge(target, appId, 20, ct);
+            option.Header = Pair(Txt(app.Str("name"), 14, appId == state.SelectedId).MarginOf(0, 2, 12, 2),
+                appId == state.SelectedId ? Icon("check", 16, AccentText) : Box(null).Size(16, 16));
+            option.MaxWidth = 364;
+            Name(option, app.Str("name"));
+            menu.Items.Add(option);
+        }
+        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = T("empty.apps"), IsEnabled = false });
+        if (target.Android)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Option(T("apps.install"), "download", () => InstallApplication(target)));
+        }
+        if (state.SelectedId is { } id)
+        {
+            menu.Items.Add(new Separator());
+            foreach (var operation in new[] { "relaunch", "terminate" })
+            {
+                if (operation == "terminate" && state.Presence == "not-running") continue;
+                string prefix = "app_pill." + operation;
+                menu.Items.Add(Option(T(prefix), operation == "relaunch" ? "restart" : "stop", () =>
                 {
-                    string id = app.Str("applicationId"), title = app.Str("name");
-                    var choose = Btn(Stack(Txt(title), Txt(id, 12, false, Muted)), () =>
+                    if (!CanUse || target != device || selection == null || target.Applications.Bar != state) return;
+                    var token = selection.Token;
+                    var confirm = ActionButton(prefix + ".confirm", () =>
                     {
                         Dismiss();
-                        if (ct.IsCancellationRequested || !CanUse || device != d) return;
-                        Execute(d, "/v0/application-operations", new { deviceId = d.Id, applicationId = id, operation = "select" });
-                    });
-                    choose.HorizontalContentAlignment = H.Left;
-                    rows.Children.Add(choose);
-                }
-                if (rows.Children.Count == 0) rows.Children.Add(Txt(T("empty.apps")));
+                        if (!token.IsCancellationRequested && CanUse && target.Applications.Bar.SelectedId == id)
+                            Execute(target, "/v0/application-operations", new
+                            {
+                                deviceId = target.Id, applicationId = id,
+                                operation = operation == "relaunch" ? "launch" : "terminate",
+                                relaunch = operation == "relaunch"
+                            });
+                    }, true);
+                    Dialog(T(prefix + ".title %@").Replace("%@", name), Txt(T(prefix + ".message")), confirm);
+                }));
             }
-            field.TextChanged += (_, _) => Filter();
-            Filter();
-            Dialog(T("application.context.picker"), Above(field, Scroll(rows).Size(374, 330)));
-            field.Focus();
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception ex) { Notify(ErrorText(ex)); }
+        return menu;
     }
 }

@@ -48,7 +48,7 @@ sealed partial class Shell
         var slot=Layers(captures);
         if(inLibrary){var marker=Pill(true).MarginOf(4);marker.IsHitTestVisible=false;slot.Children.Add(marker);}
         header.Children.Add(slot);
-        header.Children.Add(Entry("add", "sidebar.add_device", () => SettingsPage(1)));
+        header.Children.Add(Entry("add", "sidebar.add_device", NewDevice));
         footer.Children.Add(Rule());
         footer.Children.Add(Entry("scenario", "command.open_scenario", OpenScenario));
         footer.Children.Add(Entry("settings", "accessibility.lens.settings", Settings));
@@ -78,7 +78,7 @@ sealed partial class Shell
                 Txt(T(available ? "sidebar.available" : "sidebar.unavailable"), 14, true).MarginOf(16, 13, 8, 10));
             foreach (var d in visible)
             {
-                var disc = Box(Icon(d.Glyph, 22, Ink, d.On), d.On ? "ControlSolidFillColorDefaultBrush" : Hover, 17, d.On ? Edge : null).Size(34, 34);
+                var disc = Box(Icon(d.Glyph, 19, Ink, d.On), d.On ? "ControlSolidFillColorDefaultBrush" : Hover, 17, d.On ? Edge : null).Size(34, 34);
                 if (!d.On) disc.Opacity = .52;
                 var text = Stack(Txt(d.Name), Txt(d.OS, 12, false, Muted).MarginOf(0, 2));
                 text.VerticalAlignment = V.Center;

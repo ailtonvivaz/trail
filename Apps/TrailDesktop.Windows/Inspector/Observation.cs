@@ -8,9 +8,9 @@ sealed partial class Shell
 {
     sealed partial class ToolPage
     {
-        void Follow(string path, object hello, Action<JsonElement> receive, CancellationToken ct)
+        void Follow(string path, object hello, Action<JsonElement> receive, CancellationToken ct, Action? ended = null)
         {
-            _ = Run(() => target.Api.FollowAsync("/v0/" + path, hello, data =>
+            void Receive(JsonElement data)
             {
                 if (ct.IsCancellationRequested) return;
                 switch (data.Str("type"))
@@ -30,7 +30,12 @@ sealed partial class Shell
                         receive(data);
                         break;
                 }
-            }, ct), ct);
+            }
+            _ = Run(async () =>
+            {
+                try { await target.Api.FollowAsync("/v0/" + path, hello, Receive, ct); }
+                finally { if (!ct.IsCancellationRequested) ended?.Invoke(); }
+            }, ct);
         }
 
         ListBox EventList(string title, ObservableCollection<string> lines)
@@ -54,12 +59,178 @@ sealed partial class Shell
             lines.Add(value.Length > 4096 ? value[..4096] + "…" : value);
         }
 
+        sealed record LogLine(string Message, string Source, string Level, string Context)
+        {
+            public static LogLine From(JsonElement item)
+            {
+                var message = item.Str("message");
+                var timestamp = item.Str("sourceTimestamp");
+                var display = item.Str("tag");
+                if (display.Length == 0) display = item.Str("category");
+                if (display.Length == 0) display = item.Str("process");
+                var source = item.Str("source");
+                var level = item.Str("severity");
+                var context = string.Join("  ·  ", new[] { timestamp, display, source switch
+                {
+                    "javascript" => "JavaScript", "system" => T("log.view.system"), _ => ""
+                }, level }.Where(x => x.Length > 0));
+                return new(message, source, level, context);
+            }
+
+            public ListBoxItem Row(Shell owner)
+            {
+                var (glyph, brush) = Level switch
+                {
+                    "critical" or "error" => ("error-fill", Critical),
+                    "warning" => ("warning-fill", Ink),
+                    "info" or "notice" => ("info-fill", AccentText),
+                    _ => ("logs", Muted)
+                };
+                var summary = Message.Length > 4096 ? Message[..4096] + "…" : Message;
+                var heading = Txt(summary, 12);
+                heading.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+                var content = new DockPanel();
+                content.Children.Add(Icon(glyph, 15, brush).Place(H.Left, V.Top).MarginOf(0, 2, 9));
+                content.Children.Add(Stack(heading, Txt(Context, 11, false, Muted).MarginOf(0, 3)));
+                var row = new ListBoxItem
+                {
+                    Content = content,
+                    Padding = new Thickness(8, 5, 8, 5),
+                    Margin = new Thickness(0, 1, 0, 1),
+                    HorizontalContentAlignment = H.Stretch,
+                    ContextMenu = MenuOf(Option(T("log.view.copy"), "copy", () => owner.Copy(Message))),
+                    ToolTip = ToolNote(summary).Size(350, double.NaN)
+                };
+                Name(row, summary + " " + Context);
+                row.Selected += (_, _) => heading.TextWrapping = TextWrapping.Wrap;
+                row.Unselected += (_, _) => heading.TextWrapping = TextWrapping.NoWrap;
+                return row;
+            }
+        }
+
         public void Logs()
         {
-            var lines = new ObservableCollection<string>();
-            var list = EventList(T("inspector.logs"), lines);
-            form.Children.Add(list);
-            FitList(list);
+            const int capacity = 500;
+            var history = new Queue<LogLine>();
+            LogLine[]? frozen = null;
+            var visible = new Queue<bool>();
+            var list = new ListBox
+            {
+                HorizontalContentAlignment = H.Stretch,
+                Background = Brushes.Transparent, BorderThickness = new Thickness(0)
+            };
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+            Name(list, T("inspector.logs"));
+            var search = Input("log.view.search");
+            var prompt = Line(Icon("search", 15, Muted), Txt(T("log.view.search"), 13, false, Muted).MarginOf(7)).MarginOf(12);
+            prompt.IsHitTestVisible = false;
+            var emptyText = Txt("", 15, true, Muted).MarginOf(0, 10);
+            var empty = Stack(Icon("logs", 28, Muted).Place(H.Center), emptyText).Place(H.Center);
+            empty.IsHitTestVisible = false;
+            var state = Txt("", 12, true);
+            var count = Txt("", 12, false, Muted).MarginOf(9);
+            bool live = false, pinned = true, scrollPending = false;
+            list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) =>
+            {
+                if (e.VerticalChange != 0 && e.ExtentHeightChange == 0)
+                    pinned = e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 0.1;
+            }));
+            void FollowTail()
+            {
+                if (!pinned || scrollPending || frozen != null || list.Items.Count == 0) return;
+                scrollPending = true;
+                _ = list.Dispatcher.InvokeAsync(() =>
+                {
+                    scrollPending = false;
+                    if (pinned && frozen == null && list.Items.Count > 0 && !token.IsCancellationRequested)
+                        list.ScrollIntoView(list.Items[list.Items.Count - 1]);
+                }, DispatcherPriority.Background);
+            }
+            int severity = 0, source = 0;
+            Button pause = null!, clear = null!;
+            pause = Tool("pause", T("log.view.pause"), TogglePause);
+            clear = Tool("trash", T("log.clear"), () =>
+            {
+                history.Clear();
+                if (frozen != null) frozen = [];
+                Render();
+            });
+            var level = Choose(T("log.view.severity"), [T("log.view.all"), T("log.view.errors"), T("log.view.warnings"), "Info", "Debug"],
+                0, i => { severity = i; Render(); }, double.NaN);
+            var origin = Choose(T("source"), [T("log.view.sources"), T("log.view.system"), "JavaScript"],
+                0, i => { source = i; Render(); }, double.NaN);
+            var filters = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+            filters.Children.Add(level.MarginOf(0, 0, 4));
+            filters.Children.Add(origin.MarginOf(4));
+            form.Children.Add(Pair(Line(state, count), Line(pause, clear)).MarginOf(0, 7));
+            form.Children.Add(Layers(search, prompt).MarginOf(0, 3, 0, 8));
+            form.Children.Add(filters);
+            form.Children.Add(Layers(list, empty).MarginOf(0, 8));
+            FitList(list, 22);
+            search.TextChanged += (_, _) => Render();
+
+            void Update()
+            {
+                state.Text = T(frozen != null ? "log.view.paused" : live ? "log.view.live" : "log.view.waiting");
+                state.SetResourceReference(TextBlock.ForegroundProperty, live && frozen == null ? Success : Muted);
+                count.Text = $"{list.Items.Count} / {visible.Count}";
+                empty.Visibility = list.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                emptyText.Text = T(visible.Count == 0 ? "log.view.empty" : "log.view.none");
+                clear.IsEnabled = history.Count > 0 || visible.Count > 0;
+                pause.IsEnabled = live || frozen != null;
+            }
+
+            void TogglePause()
+            {
+                frozen = frozen == null ? history.ToArray() : null;
+                var title = T(frozen == null ? "log.view.pause" : "log.view.resume");
+                pause.Content = Icon(frozen == null ? "pause" : "play");
+                Name(pause, title);
+                pause.ToolTip = title;
+                if (frozen == null)
+                {
+                    pinned = true;
+                    Render();
+                    FollowTail();
+                }
+                else Update();
+            }
+
+            bool Matches(LogLine line)
+            {
+                if (source == 1 && line.Source != "system" || source == 2 && line.Source != "javascript") return false;
+                if (severity switch
+                {
+                    1 => line.Level is not ("critical" or "error"),
+                    2 => line.Level != "warning",
+                    3 => line.Level is not ("info" or "notice"),
+                    4 => line.Level is not ("debug" or "trace"),
+                    _ => false
+                }) return false;
+                var term = search.Text.Trim();
+                return line.Message.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || line.Context.Contains(term, StringComparison.OrdinalIgnoreCase);
+            }
+
+            void Add(LogLine line)
+            {
+                if (visible.Count == capacity && visible.Dequeue()) list.Items.RemoveAt(0);
+                var row = Matches(line) ? line.Row(shell) : null;
+                visible.Enqueue(row != null);
+                if (row != null) list.Items.Add(row);
+            }
+
+            void Render()
+            {
+                prompt.Visibility = search.Text.Length == 0 && !search.IsKeyboardFocused ? Visibility.Visible : Visibility.Hidden;
+                list.Items.Clear();
+                visible.Clear();
+                foreach (var line in frozen?.AsEnumerable() ?? history) Add(line);
+                Update();
+            }
+            search.GotKeyboardFocus += (_, _) => prompt.Visibility = Visibility.Hidden;
+            search.LostKeyboardFocus += (_, _) => prompt.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+            Update();
             var scope = applicationId == "" ? "device" : "application";
             var open = new
             {
@@ -69,11 +240,17 @@ sealed partial class Shell
             };
             Follow("log-follows", open, frame =>
             {
+                if (frame.Str("type") == "logs.opened") { live = true; Update(); return; }
                 if (frame.Str("type") != "logs.entry") return;
-                var item = frame.Field("entry");
-                var label = item.Str("tag");
-                Append(lines, label.Length == 0 ? item.Str("message") : label + "   " + item.Str("message"));
-            }, token);
+                live = true;
+                var entry = LogLine.From(frame.Field("entry"));
+                if (history.Count == capacity) history.Dequeue();
+                history.Enqueue(entry);
+                if (frozen != null) return;
+                Add(entry);
+                Update();
+                FollowTail();
+            }, token, () => { live = false; Update(); });
         }
 
         public void Crashes()
@@ -194,12 +371,12 @@ sealed partial class Shell
             });
         }
 
-        void FitList(ListBox list)
+        void FitList(ListBox list, double bottom = 16)
         {
             void Resize()
             {
                 if (list.IsLoaded && View.IsAncestorOf(list))
-                    list.Height = Math.Max(130, View.ActualHeight - list.TranslatePoint(new Point(), View).Y - 16);
+                    list.Height = Math.Max(130, View.ActualHeight - list.TranslatePoint(new Point(), View).Y - bottom);
             }
             list.Loaded += (_, _) => Resize();
             View.SizeChanged += (_, _) => Resize();

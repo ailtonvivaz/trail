@@ -296,7 +296,7 @@ sealed partial class Shell
             }
         }
 
-        async Task Post(string route, object payload, Action<JsonElement>? done = null)
+        async Task Post(string route, object payload, Action<JsonElement>? done = null, bool confirm = false)
         {
             if (busy || token.IsCancellationRequested) return;
             if (!CanChange)
@@ -311,7 +311,7 @@ sealed partial class Shell
             {
                 await Run(async () =>
                 {
-                    var reply = await target.Api.PostAsync("/v0/" + route, payload, token);
+                    var reply = await target.Api.PostAsync("/v0/" + route, payload, token, confirm);
                     token.ThrowIfCancellationRequested();
                     Message("");
                     done?.Invoke(reply);
@@ -470,32 +470,81 @@ sealed partial class Shell
 
         public void Applications()
         {
-            var list = new ListBox { HorizontalContentAlignment = H.Stretch, Height = 360 };
-            Name(list, T("inspector.applications"));
-            var query = new TextBox();
+            var query = new TextBox { Height = 32, VerticalContentAlignment = V.Center };
             Name(query, T("search"));
+            var hint = Txt(T("search"), 14, false, Muted).MarginOf(10);
+            hint.IsHitTestVisible = false;
+            var system = Tool("filter", T("apps.show_system"), () => { });
+            bool showSystem = false;
+            var panels = Stack();
             var apps = Array.Empty<JsonElement>();
+            var filter = Pair(Layers(query, hint), system.MarginOf(6));
+            var install = Tool("add", T("apps.install"), () => shell.InstallApplication(target));
+            install.IsEnabled = CanChange;
+            install.Visibility = target.Android ? Visibility.Visible : Visibility.Collapsed;
+            form.Children.Add(Pair(Txt(T("apps.installed"), 14, true), install).MarginOf(0, 9, 0, 5));
+            form.Children.Add(panels);
+            var view = (DockPanel)View;
+            DockPanel.SetDock(filter, Dock.Bottom);
+            view.Children.Insert(1, filter.MarginOf(16, 8, 16, 12));
+            FrameworkElement ApplicationRow(JsonElement app)
+            {
+                var id = app.Str("applicationId");
+                var title = app.Str("name");
+                var version = app.Str("version");
+                var selected = target.Applications.Bar.SelectedId == id;
+                var running = selected && target.Applications.Bar.Presence is "foreground" or "covered" or "background";
+                var launch = Send("apps.open", "application-operations",
+                    () => new { deviceId, applicationId = id, operation = "launch" });
+                launch.Padding = new Thickness(11, 4, 11, 4);
+                var heading = Pair(Txt(title, 14, true), Txt(version, 12, false, Muted).MarginOf(6));
+                var details = Stack(heading, Txt(id, 12, false, Muted).MarginOf(0, 2));
+                if (selected)
+                {
+                    var dot = Box(null, running ? Success : Accent, 4).Size(7, 7).Place(H.Center);
+                    details.Children.Add(Line(dot, Txt(T(running ? "apps.running" : "apps.active"), 12, false, Muted)
+                        .MarginOf(6)).MarginOf(0, 3));
+                }
+                var badge = AppBadge(target, id, 32, token).Place(H.Center).MarginOf(0, 0, 11);
+                var label = new DockPanel();
+                label.Children.Add(badge);
+                label.Children.Add(details);
+                var choose = Btn(label,
+                    () => _ = Post("application-operations", new { deviceId, applicationId = id, operation = "select" }),
+                    title + " · " + id);
+                choose.IsEnabled = CanChange;
+                choose.HorizontalContentAlignment = H.Stretch;
+                choose.Padding = new Thickness(10, 9, 9, 9);
+                var row = Pair(choose, launch.MarginOf(4, 0, 10));
+                if (!selected) return row;
+                var mark = Pill(true);
+                mark.IsHitTestVisible = false;
+                return Layers(row, mark);
+            }
             void Filter()
             {
-                list.Items.Clear();
-                foreach (var app in apps.Where(a => a.Str("name").Contains(query.Text, StringComparison.CurrentCultureIgnoreCase)
-                    || a.Str("applicationId").Contains(query.Text, StringComparison.OrdinalIgnoreCase)))
+                panels.Children.Clear();
+                var phrase = query.Text.Trim();
+                hint.Visibility = query.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+                var matches = apps.Where(a => a.Str("name").Contains(phrase, StringComparison.CurrentCultureIgnoreCase)
+                    || a.Str("applicationId").Contains(phrase, StringComparison.OrdinalIgnoreCase));
+                foreach (var group in matches.Where(a => showSystem || !a.Flag("system")).GroupBy(a => a.Flag("system")))
                 {
-                    var id = app.Str("applicationId");
-                    var title = app.Str("name");
-                    var launch = Send("apps.open", "application-operations",
-                        () => new { deviceId, applicationId = id, operation = "launch" });
-                    var name = Btn(Stack(Txt(title, 14, true), Txt(id, 12, false, Muted)),
-                        () => _ = Post("application-operations", new { deviceId, applicationId = id, operation = "select" }),
-                        T("application.context.picker"));
-                    name.IsEnabled = CanChange;
-                    name.HorizontalContentAlignment = H.Left;
-                    list.Items.Add(new ListBoxItem { Content = Row(name, launch), IsSelected = id == target.Applications.Bar.SelectedId });
+                    if (group.Key) panels.Children.Add(Txt(T("apps.system"), 14, true).MarginOf(0, 16, 0, 8));
+                    panels.Children.Add(Card(group.Select(ApplicationRow).ToArray()));
                 }
+                if (panels.Children.Count == 0) panels.Children.Add(ToolNote(T("empty.apps")).MarginOf(0, 16));
             }
+            system.Click += (_, _) => Drop(system, MenuOf(Option(T("apps.show_system"), null, () =>
+            {
+                showSystem = !showSystem;
+                if (showSystem) system.Fill(Hover);
+                else system.ClearValue(Control.BackgroundProperty);
+                Filter();
+            }, showSystem)));
             query.TextChanged += (_, _) => Filter();
-            form.Children.Add(query.MarginOf(0, 15, 0, 8));
-            form.Children.Add(list);
+            target.Applications.PresenceChanged += Filter;
+            token.Register(() => target.Applications.PresenceChanged -= Filter);
             Watch("applications", data =>
             {
                 apps = data.Items("applications").OrderBy(a => a.Flag("system"))
@@ -559,22 +608,120 @@ sealed partial class Shell
         public void Accessibility()
         {
             var panel = Slot();
-            Watch("accessibilitySettings", data =>
+            JsonElement baseline = default;
+            var restore = ActionButton("accessibility.restore", () => { }).Place(H.Left).MarginOf(0, 16);
+            restore.IsEnabled = false;
+            restore.Click += (_, _) =>
             {
-                var rows = new List<UIElement>();
-                foreach (var descriptor in data.Items("catalog"))
+                if (baseline.ValueKind == JsonValueKind.Array)
+                    _ = Post("accessibility-settings-restores", new { deviceId, settings = baseline }, Render, confirm: true);
+            };
+            form.Children.Add(restore);
+            async Task<string?> Set(string key, string value)
+            {
+                string? result = null;
+                await Post("accessibility-setting-mutations", new { deviceId, key, value }, reply =>
                 {
-                    var key = descriptor.Str("key");
-                    var state = data.Items("settings").FirstOrDefault(s => s.Str("key") == key);
-                    var values = Values(descriptor, "acceptedValues");
-                    if (!state.Flag("supported") || values.Length == 0) continue;
-                    var label = SettingName(key);
-                    var choice = Selection(label, values.Select(SettingValue), Array.IndexOf(values, state.Str("value")),
-                        "accessibility-setting-mutations", index => new { deviceId, key, value = values[index] });
-                    rows.Add(Row(label, choice));
+                    var current = reply.Field("current").Str("value");
+                    if (current.Length > 0) result = current;
+                }, confirm: true);
+                return result;
+            }
+            Watch("accessibilitySettings", Render);
+            void Render(JsonElement data)
+            {
+                panel.Children.Clear();
+                var catalog = data.Items("catalog").ToDictionary(d => d.Str("key"));
+                var settings = data.Items("settings").ToDictionary(d => d.Str("key"));
+                if (baseline.ValueKind == JsonValueKind.Undefined && settings.Count > 0 && settings.Count == catalog.Count)
+                    baseline = data.Field("settings").Clone();
+                restore.IsEnabled = CanChange && baseline.ValueKind == JsonValueKind.Array &&
+                    settings.Count == baseline.GetArrayLength() && !JsonElement.DeepEquals(baseline, data.Field("settings"));
+                void Group(string? heading, params string[] keys)
+                {
+                    var rows = new List<UIElement>();
+                    foreach (var key in keys)
+                    {
+                        if (!catalog.TryGetValue(key, out var descriptor) || !settings.TryGetValue(key, out var state)) continue;
+                        var label = SettingName(key);
+                        var values = Values(descriptor, "acceptedValues");
+                        var current = state.Str("value");
+                        var index = Array.IndexOf(values, current);
+                        if (!state.Flag("supported") || index < 0 || values.Length < 2)
+                        {
+                            rows.Add(Value(label, index < 0 || !state.Flag("supported") ? T("unsupported") : SettingValue(current)));
+                            continue;
+                        }
+                        if (key is "text-size" or "display-size")
+                        {
+                            rows.Add(ScaleRow(label, values, index, v => Set(key, v)));
+                            continue;
+                        }
+                        if (values.Length == 2 && values.Contains("on") && values.Contains("off"))
+                        {
+                            var toggle = Switch(label, current == "on", _ => { });
+                            toggle.IsEnabled = CanChange;
+                            toggle.Click += async (_, _) =>
+                            {
+                                current = await Set(key, toggle.IsChecked == true ? "on" : "off") ?? current;
+                                toggle.IsChecked = current == "on";
+                            };
+                            rows.Add(Row(label, toggle));
+                            continue;
+                        }
+                        var choice = Choose(label, values.Select(SettingValue), index, _ => { });
+                        choice.IsEnabled = CanChange;
+                        bool restoring = false;
+                        choice.SelectionChanged += async (_, _) =>
+                        {
+                            if (restoring || choice.SelectedIndex < 0) return;
+                            current = await Set(key, values[choice.SelectedIndex]) ?? current;
+                            restoring = true;
+                            choice.SelectedIndex = Array.IndexOf(values, current);
+                            restoring = false;
+                        };
+                        rows.Add(Row(label, choice));
+                    }
+                    if (rows.Count == 0) return;
+                    if (heading != null) panel.Children.Add(Txt(T(heading), 14, true).MarginOf(0, 18, 0, 7));
+                    panel.Children.Add(Card(rows.ToArray()).MarginOf(0, heading == null ? 16 : 0));
                 }
-                Section(panel, T("inspector.accessibility_settings"), rows.ToArray());
-            });
+                Group(null, "appearance");
+                Group("accessibility.display", "text-size", "display-size", "bold-text");
+                Group("accessibility.vision", "increase-contrast", "reduce-transparency", "button-shapes", "invert-colors", "color-filter");
+                Group("accessibility.motion", "reduce-motion");
+                if (panel.Children.Count == 0) panel.Children.Add(ToolNote(T("tools.no_data")));
+            }
+        }
+
+        FrameworkElement ScaleRow(string label, string[] values, int active, Func<string, Task<string?>> set)
+        {
+            var slider = new Slider
+            {
+                Maximum = values.Length - 1, TickFrequency = 1, IsSnapToTickEnabled = true,
+                SmallChange = 1, LargeChange = 1, IsMoveToPointEnabled = true,
+                Value = active, IsEnabled = CanChange, VerticalAlignment = V.Center
+            };
+            var reading = Txt(values[active], 14, false, Muted);
+            Name(slider, label);
+            async void Apply()
+            {
+                var next = (int)Math.Round(slider.Value);
+                if (active == next || !slider.IsLoaded || busy) return;
+                var result = await set(values[next]);
+                var index = result == null ? -1 : Array.IndexOf(values, result);
+                if (index >= 0) active = index;
+                slider.Value = active;
+            }
+            slider.ValueChanged += (_, _) =>
+            {
+                reading.Text = values[(int)Math.Round(slider.Value)];
+                AutomationProperties.SetHelpText(slider, reading.Text);
+                if (!slider.IsMouseCaptureWithin && Mouse.LeftButton != MouseButtonState.Pressed) Apply();
+            };
+            slider.LostMouseCapture += (_, _) => Apply();
+            slider.PreviewMouseLeftButtonUp += (_, _) => Apply();
+            return Stack(Pair(Txt(label), reading), slider.MarginOf(0, 4)).MarginOf(15, 10, 14, 8);
         }
 
         static string SettingValue(string value) => value switch

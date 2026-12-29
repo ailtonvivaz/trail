@@ -168,7 +168,7 @@ internal static class UI
     }
 
     // The Trail SVGs use a 20-point grid. Cut layers punch through earlier paths.
-    record Part(string Role, string D, double Width, bool Filled);
+    record Part(string Role, string D, double Width, bool Filled, string? Color, double Opacity);
     static readonly Dictionary<string, Part[]> Parts = new();
     static Part[] Symbol(string id)
     {
@@ -179,7 +179,8 @@ internal static class UI
         var parts = group.Elements().Where(p => p.Name.LocalName == "path")
             .Select(p => new Part((string?)p.Attribute("data-role") ?? "line",
                 (string)p.Attribute("d")!, (double?)p.Attribute("stroke-width") ?? 0,
-                (string?)p.Attribute("fill") != "none")).ToArray();
+                (string?)p.Attribute("fill") != "none", (string?)p.Attribute("fill"),
+                (double?)p.Attribute("fill-opacity") ?? 1)).ToArray();
         Parts[id] = parts;
         return parts;
     }
@@ -210,8 +211,8 @@ internal static class UI
             canvas.Children.Add(new Path
             {
                 Data = Geometry.Parse(p.D),
-                Fill = new LinearGradientBrush(
-                Color.FromRgb(63, 148, 255), Color.FromRgb(72, 206, 224), 90)
+                Fill = p.Color is { } color && color.StartsWith('#') ? Paint(color) : SystemColors.HighlightBrush,
+                Opacity = p.Opacity
             });
         if (id == "rotate-portrait")
             canvas.RenderTransform = new ScaleTransform(1.27, 1.27, 10, 10);
