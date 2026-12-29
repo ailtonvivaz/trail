@@ -40,8 +40,8 @@ struct TrailClientCommandLinkTopicTests {
         }
     }
 
-    @Test("The client speaks protocol 0.9")
+    @Test("The client speaks protocol 0.10")
     func protocolVersion() {
-        #expect(TrailProtocolVersion.current == TrailProtocolVersion(major: 0, minor: 9))
+        #expect(TrailProtocolVersion.current == TrailProtocolVersion(major: 0, minor: 10))
     }
 }

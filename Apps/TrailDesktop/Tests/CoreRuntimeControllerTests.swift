@@ -1657,6 +1657,21 @@ struct ApplicationControllerTests {
     }
 
     @MainActor
+    @Test("A package event invalidates push eligibility even when the app list looks the same")
+    func pushEligibilityFollowsPackageChanges() async {
+        let service = CoreRuntimeServiceSpy()
+        await service.setApplications(["app.fixture"], selectedApplicationID: "app.fixture")
+        let controller = ApplicationController(deviceID: "android:first", service: service)
+        controller.start()
+        #expect(await eventually { controller.selectedApplication?.id == "app.fixture" })
+        let revision = controller.inventoryRevision
+        await service.setInstalledApplications(["app.fixture"])
+        #expect(await eventually { controller.inventoryRevision > revision })
+        #expect(controller.selectedApplication?.id == "app.fixture")
+        await controller.stop()
+    }
+
+    @MainActor
     @Test("Push sends the editor document only to the app still selected on that device")
     func pushUsesConfirmedSelection() async throws {
         let service = CoreRuntimeServiceSpy()

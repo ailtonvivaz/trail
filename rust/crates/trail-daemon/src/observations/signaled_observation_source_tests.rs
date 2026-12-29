@@ -205,6 +205,25 @@ async fn signals_during_a_read_are_one_read_after_it() {
 }
 
 #[tokio::test]
+async fn an_explicit_invalidation_refreshes_equal_data_but_a_safety_read_does_not() {
+    let (clock, device) = (Arc::new(FakeRuntimeClock::new(0)), Device::new(0));
+    let (sender, signals) = signal();
+    let mut observed = source(&clock, once(signals), &device);
+    observed.refresh_on_signal = true;
+    observed.safety_interval = Some(Duration::from_millis(20));
+    let mut values = observed.values();
+    assert_eq!(values.next().await, Ok(Some(0)));
+    sender.send(());
+    assert_eq!(values.next().await, Ok(Some(0)));
+    clock.advance_to_sleep_until(milliseconds(20)).await;
+    device.wait_for_reads(3).await;
+    device.set(1);
+    sender.send(());
+    assert_eq!(values.next().await, Ok(Some(1)));
+    assert_eq!(device.reads(), 4);
+}
+
+#[tokio::test]
 async fn the_safety_interval_reads_again_without_any_signal() {
     let (clock, device) = (Arc::new(FakeRuntimeClock::new(0)), Device::new(0));
     let (_sender, signals) = signal();

@@ -129,7 +129,7 @@ pub fn application_details(
         xcode_version: source.xcode_version.clone(),
         xcode_build: source.xcode_build.clone(),
         build_type: source.build_type.map(build_type),
-        push_unavailable_reason: if version >= (api::ProtocolVersion { major: 0, minor: 9 }) {
+        push_unavailable_reason: if version >= (api::ProtocolVersion { major: 0, minor: 10 }) {
             source.push_unavailable_reason.clone()
         } else {
             None
