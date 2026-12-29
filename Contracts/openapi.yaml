@@ -7040,6 +7040,10 @@ components:
         data:
           type: object
           additionalProperties: { type: string }
+        payload:
+          type: object
+          additionalProperties: true
+          description: The complete APNs object on iOS Simulator or notification and string data on Android. Use instead of title, body and data.
     NotificationOperationResponse:
       type: object
       additionalProperties: false

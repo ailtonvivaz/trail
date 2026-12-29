@@ -1,7 +1,11 @@
 //! Simulate the local handoff to the Firebase receiver of a developer's debug build.
 //! Android enforces the app identity. A refused handoff is final.
 
-use trail_application::{NotificationOperation, PushMessage};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use trail_application::{NotificationOperation, PushContent, PushFields, PushMessage};
 use uuid::Uuid;
 
 use super::{
@@ -26,8 +30,9 @@ impl AndroidApplicationProvider {
     }
 
     async fn send_push(&self, message: &PushMessage) -> TrailResult<Option<bool>> {
-        validate(message)?;
         let app = &message.application_id;
+        let message = fields(&message.content)?;
+        validate(app, &message).map_err(|error| error.detail("reason", "push_invalid_firebase"))?;
         let user = AndroidDeviceUser::query(&self.adb_path, &self.serial, &self.runner).await.ok_or_else(|| {
             TrailError::new(TrailErrorCode::DeviceNotReady, "Could not identify the current Android user.")
         })?;
@@ -37,7 +42,10 @@ impl AndroidApplicationProvider {
         let dump = self.successful_adb(shell(words), "sendPush", COMMAND_TIMEOUT, INVENTORY_OUTPUT_LIMIT_BYTES).await?;
         let package = AndroidApplicationParser::package_details(&dump.standard_output, &TimeZone::UTC);
         if package.debuggable != Some(true) || package.is_system || is_private_runner_application(app) {
-            return Err(unavailable("Install a debuggable build of your Android test app to simulate a push."));
+            return Err(unavailable(
+                "push_requires_debug",
+                "Install a debuggable build of your Android test app to simulate a push.",
+            ));
         }
 
         let mut query = literals(["cmd", "package", "query-receivers", "--components"]);
@@ -47,7 +55,10 @@ impl AndroidApplicationProvider {
         let receivers = self.successful(shell(query), "sendPush").await?;
         let target = format!("{app}/{RECEIVER}");
         if !receivers.standard_output.lines().any(|line| line.trim() == target) {
-            return Err(unavailable("Install a test build with Firebase Cloud Messaging and its receiver enabled."));
+            return Err(unavailable(
+                "push_requires_firebase",
+                "Install a test build with Firebase Cloud Messaging and its receiver enabled.",
+            ));
         }
 
         let allowed = notification_permission(&dump.standard_output, user);
@@ -57,7 +68,7 @@ impl AndroidApplicationProvider {
                 "The Android user changed. Start a new Session before sending a push.",
             ));
         }
-        let arguments = broadcast(message, user, &target);
+        let arguments = broadcast(app, &message, user, &target);
         // Android prints the extras, including the caller's data. Keep both streams out of errors.
         let result = self
             .execute_adb(arguments, "sendPush", COMMAND_TIMEOUT, COMMAND_OUTPUT_LIMIT_BYTES)
@@ -71,6 +82,7 @@ impl AndroidApplicationProvider {
             })?;
         if !result.termination.succeeded() {
             return Err(unavailable(
+                "push_run_as",
                 "Android could not send the push as the test app. Check that the app allows run-as.",
             ));
         }
@@ -79,12 +91,50 @@ impl AndroidApplicationProvider {
     }
 }
 
-fn unavailable(reason: &str) -> TrailError {
-    TrailError::new(TrailErrorCode::CapabilityUnavailable, reason).detail("capability", "sendPush")
+fn unavailable(reason: &str, message: &str) -> TrailError {
+    TrailError::new(TrailErrorCode::CapabilityUnavailable, message)
+        .detail("capability", "sendPush")
+        .detail("reason", reason)
 }
 
-fn validate(message: &PushMessage) -> TrailResult<()> {
-    let app = &message.application_id;
+/// Only the notification and app data can come from a document. In particular,
+/// the receiver, package, user and Firebase control extras are never caller-supplied.
+fn fields(content: &PushContent) -> TrailResult<Cow<'_, PushFields>> {
+    let document = match content {
+        PushContent::Fields(fields) => return Ok(Cow::Borrowed(fields)),
+        PushContent::Payload(document) => document,
+    };
+    #[derive(Deserialize, Default)]
+    #[serde(deny_unknown_fields)]
+    struct Notification {
+        title: Option<String>,
+        body: Option<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Document {
+        #[serde(default)]
+        notification: Notification,
+        #[serde(default)]
+        data: BTreeMap<String, String>,
+    }
+    let value = serde_json::Value::Object(document.clone().into_iter().collect());
+    let decoded: Document = serde_json::from_value(value).map_err(|_| {
+        TrailError::new(
+            TrailErrorCode::InvalidArgument,
+            "Use notification with title or body, data with string values, or both for Android.",
+        )
+        .detail("field", "payload")
+        .detail("reason", "push_invalid_firebase")
+    })?;
+    Ok(Cow::Owned(PushFields {
+        title: decoded.notification.title,
+        body: decoded.notification.body,
+        data: decoded.data,
+    }))
+}
+
+fn validate(app: &str, message: &PushFields) -> TrailResult<()> {
     if !AndroidApplicationParser::is_valid_application_id(app)
         || !app.contains('.')
         || app.starts_with('-')
@@ -138,9 +188,9 @@ fn validate(message: &PushMessage) -> TrailResult<()> {
     Ok(())
 }
 
-fn broadcast(message: &PushMessage, user: AndroidDeviceUser, target: &str) -> Vec<String> {
+fn broadcast(app: &str, message: &PushFields, user: AndroidDeviceUser, target: &str) -> Vec<String> {
     let mut words = literals(["run-as"]);
-    words.push(AndroidShellWord::value(&message.application_id));
+    words.push(AndroidShellWord::value(app));
     words.extend(user.words());
     words.extend(literals(["/system/bin/am", "broadcast"]));
     words.extend(user.words());
@@ -170,6 +220,7 @@ fn check_result(output: &str) -> TrailResult<()> {
     match output.lines().rev().find_map(|line| line.trim().strip_prefix("Broadcast completed: result=")) {
         Some("-1") => Ok(()),
         Some("0") => Err(unavailable(
+            "push_requires_firebase",
             "The Firebase receiver did not accept the push. Check the installed debug build and its messaging receiver.",
         )),
         _ => Err(TrailError::new(
@@ -193,9 +244,10 @@ fn notification_permission(package: &str, user: AndroidDeviceUser) -> Option<boo
 mod tests {
     use super::*;
 
-    fn message() -> PushMessage {
-        PushMessage {
-            application_id: "com.example.app".into(),
+    const APP: &str = "com.example.app";
+
+    fn message() -> PushFields {
+        PushFields {
             title: None,
             body: Some("Ada's order & $(example)".into()),
             data: [("order".into(), "42".into())].into(),
@@ -205,7 +257,7 @@ mod tests {
     #[test]
     fn extras_stay_in_one_argument_of_the_named_debug_app() {
         let target = format!("com.example.app/{RECEIVER}");
-        let words = broadcast(&message(), AndroidDeviceUser::new(10), &target);
+        let words = broadcast(APP, &message(), AndroidDeviceUser::new(10), &target);
         assert_eq!(
             &words[..8],
             ["shell", "run-as", "com.example.app", "--user", "10", "/system/bin/am", "broadcast", "--user"]
@@ -217,14 +269,12 @@ mod tests {
     #[test]
     fn invalid_targets_and_control_fields_are_rejected_before_dispatch() {
         for app in ["--user", "com.example/.Activity", "com.example;echo", "com.example.app\0"] {
-            let mut push = message();
-            push.application_id = app.to_owned();
-            assert_eq!(validate(&push).unwrap_err().code, TrailErrorCode::InvalidArgument);
+            assert_eq!(validate(app, &message()).unwrap_err().code, TrailErrorCode::InvalidArgument);
         }
         for key in ["from", "gcm.n.link", "google.message_id", "message_type", "bad key"] {
             let mut push = message();
             push.data.insert(key.to_owned(), "x".to_owned());
-            assert_eq!(validate(&push).unwrap_err().code, TrailErrorCode::InvalidArgument);
+            assert_eq!(validate(APP, &push).unwrap_err().code, TrailErrorCode::InvalidArgument);
         }
     }
 
@@ -232,13 +282,42 @@ mod tests {
     fn an_empty_or_oversized_message_is_refused_but_data_alone_is_valid() {
         let mut push = message();
         push.body = None;
-        assert_eq!(validate(&push), Ok(()));
+        assert_eq!(validate(APP, &push), Ok(()));
         push.data.clear();
-        assert_eq!(validate(&push).unwrap_err().code, TrailErrorCode::InvalidArgument);
+        assert_eq!(validate(APP, &push).unwrap_err().code, TrailErrorCode::InvalidArgument);
         push.body = Some("é".repeat(2048));
-        assert_eq!(validate(&push), Ok(()));
+        assert_eq!(validate(APP, &push), Ok(()));
         push.body = Some("é".repeat(2049));
-        assert_eq!(validate(&push).unwrap_err().code, TrailErrorCode::InvalidArgument);
+        assert_eq!(validate(APP, &push).unwrap_err().code, TrailErrorCode::InvalidArgument);
+    }
+
+    #[test]
+    fn a_document_uses_the_same_receiver_and_data_rules_as_the_short_form() {
+        use serde_json::json;
+        let decode = |value| PushContent::Payload(serde_json::from_value(value).unwrap());
+        let raw = decode(json!({"notification":{"title":"Ready","body":"Go"},"data":{"order":"42"}}));
+        let parsed = fields(&raw).unwrap();
+        assert_eq!(parsed.title.as_deref(), Some("Ready"));
+        assert_eq!(parsed.body.as_deref(), Some("Go"));
+        assert_eq!(parsed.data["order"], "42");
+        assert_eq!(validate(APP, &parsed), Ok(()));
+        for document in [json!({"notification":{"body":"Ready"}}), json!({"data":{"order":"42"}})] {
+            assert!(validate(APP, &fields(&decode(document)).unwrap()).is_ok());
+        }
+        for document in [
+            json!({"aps":{"alert":"Ready"}}),
+            json!({"notification":{"title":"Ready","tag":"other"}}),
+            json!({"notification":{"body":"Ready"},"to":"other"}),
+            json!({"data":{"order":42}}),
+            json!({"data":{"gcm.n.title":"private"}}),
+            json!({"data":{"from":"private"}}),
+            json!({}),
+        ] {
+            let raw = decode(document);
+            let error = fields(&raw).and_then(|fields| validate(APP, &fields)).unwrap_err();
+            assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+            assert!(!error.message.contains("private"));
+        }
     }
 
     #[test]

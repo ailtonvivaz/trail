@@ -149,6 +149,9 @@ fn every_object_of_the_schemas_is_closed() {
         "run_batch.input$.properties.steps.items",
         "get_batch.output$.properties.result",
         "get_batch.output$.properties.steps.items",
+        // App-defined JSON keys are delivered as message data. The tool's arguments,
+        // including the target device and app, remain closed and are decoded separately.
+        "send_push.input$.properties.payload",
     ];
     let mut violations = Vec::new();
     for tool in catalog::current() {

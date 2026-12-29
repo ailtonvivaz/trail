@@ -125,7 +125,7 @@ impl ToolSpec {
                 Target::Element | Target::FocusedOrElement => (keys, &[INPUT_KEYS, ELEMENT_KEYS]),
                 Target::Screen => (keys, &[INPUT_KEYS]),
             },
-            ToolKind::SendPush => (&["applicationId", "title", "body", "data"], &[]),
+            ToolKind::SendPush => (&["applicationId", "title", "body", "data", "payload"], &[]),
             ToolKind::OpenNotifications => (&[], &[]),
             ToolKind::Scroll => (SCROLL_KEYS, &[]),
             ToolKind::WaitForElement | ToolKind::AssertElement => (ELEMENT_WAIT_KEYS, &[]),
@@ -269,15 +269,14 @@ fn push(reader: &StepReader<'_>, arguments: &ToolCallObject) -> Built {
     let application_id = reader
         .text(arguments.get("applicationId"), "applicationId")?
         .ok_or_else(|| reader.error(Some("applicationId"), "Name the app to test."))?;
-    let message = PushMessage {
+    let message = PushMessage::new(
         application_id,
-        title: reader.text(arguments.get("title"), "title")?,
-        body: reader.text(arguments.get("body"), "body")?,
-        data: optional_wire(reader, arguments, "data")?.unwrap_or_default(),
-    };
-    if message.title.is_none() && message.body.is_none() && message.data.is_empty() {
-        return Err(reader.error(None, "Provide a notification title, body or data."));
-    }
+        reader.text(arguments.get("title"), "title")?,
+        reader.text(arguments.get("body"), "body")?,
+        optional_wire(reader, arguments, "data")?,
+        optional_wire(reader, arguments, "payload")?,
+    )
+    .map_err(|error| reader.error(error.detail_value("field"), error.message.clone()))?;
     Ok(ToolCall::Notification(NotificationOperation::SendPush(message)))
 }
 

@@ -70,7 +70,10 @@ pub const CLI_COMMANDS: &[(&str, &str)] = &[
     ("terminate_app", "trail app terminate"),
     ("install_app", "trail app install [--launch]"),
     ("open_url", "trail app open-url"),
-    ("send_push", "trail app send-push <application-id> [--title <title>] [--body <body>] [--data <json>]"),
+    (
+        "send_push",
+        "trail app send-push <application-id> [--title <title>] [--body <body>] [--data <json>] or --payload <json|@file>",
+    ),
     ("open_notifications", "trail devices open-notifications"),
     ("select_app", "trail app select"),
     ("erase_app", "trail app uninstall|reset|clear-data [--confirm]"),

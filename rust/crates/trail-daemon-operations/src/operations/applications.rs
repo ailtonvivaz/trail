@@ -125,20 +125,19 @@ async fn notification(call: Call) -> OperationResult {
 
     let request: api::NotificationOperationRequest = call.body()?;
     let operation = match request.operation {
-        api::NotificationOperation::SendPush => NotificationOperation::SendPush(PushMessage {
-            application_id: request
-                .application_id
-                .clone()
-                .ok_or_else(|| missing("Name the app to test.", "applicationId"))?,
-            title: request.title,
-            body: request.body,
-            data: request.data.unwrap_or_default(),
-        }),
+        api::NotificationOperation::SendPush => NotificationOperation::SendPush(PushMessage::new(
+            request.application_id.clone().ok_or_else(|| missing("Name the app to test.", "applicationId"))?,
+            request.title,
+            request.body,
+            request.data,
+            request.payload,
+        )?),
         api::NotificationOperation::OpenNotifications => {
             if request.application_id.is_some()
                 || request.title.is_some()
                 || request.body.is_some()
                 || request.data.is_some()
+                || request.payload.is_some()
             {
                 return Err(missing("Opening the notification shade takes only a device.", "operation").into());
             }

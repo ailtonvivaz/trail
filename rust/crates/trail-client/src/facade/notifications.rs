@@ -8,6 +8,7 @@ pub enum NotificationAction {
         title: Option<String>,
         body: Option<String>,
         data: Option<std::collections::BTreeMap<String, String>>,
+        payload: Option<std::collections::BTreeMap<String, serde_json::Value>>,
     },
     OpenNotifications,
 }
@@ -58,14 +59,16 @@ impl TrailClient {
             title: None,
             body: None,
             data: None,
+            payload: None,
         };
-        if let NotificationAction::SendPush { application_id, title, body, data } = action {
+        if let NotificationAction::SendPush { application_id, title, body, data, payload } = action {
             self.validate_application_identity(&application_id)?;
             request.operation = api::NotificationOperation::SendPush;
             request.application_id = Some(application_id);
             request.title = title;
             request.body = body;
             request.data = data;
+            request.payload = payload;
         }
         let response: api::NotificationOperationResponse = send!(self, perform_notification_operation, request);
         Ok(NotificationReceipt {

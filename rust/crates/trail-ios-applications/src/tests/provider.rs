@@ -417,15 +417,45 @@ async fn names_what_is_wrong_with_an_artifact() {
 mod notifications {
     use super::*;
     use serde_json::{Value, json};
-    use trail_application::{NotificationOperation, PushMessage};
+    use trail_application::{NotificationOperation, PushContent, PushFields, PushMessage};
 
-    fn message() -> PushMessage {
-        PushMessage {
-            application_id: "com.example.Sample".into(),
+    fn fields() -> PushFields {
+        PushFields {
             title: Some("Order ready".into()),
             body: Some("Ada's café\n☕".into()),
             data: [("order".into(), "42".into())].into(),
         }
+    }
+
+    fn push(fields: PushFields) -> PushMessage {
+        PushMessage { application_id: "com.example.Sample".into(), content: PushContent::Fields(fields) }
+    }
+
+    fn message() -> PushMessage {
+        push(fields())
+    }
+
+    #[tokio::test]
+    async fn a_complete_push_keeps_custom_types_and_only_uses_the_selected_app() {
+        let executor = Executor::new([success(LIST_APPS_PLIST), success("Notification sent")]);
+        let mut document = json!({
+            "Simulator Target Bundle": "com.example.Sample",
+            "aps": {"alert":{"title":"Original title","body":"Check the title"}, "mutable-content":1},
+            "order":{"id":42,"tags":["ready","store"],"paid":true}
+        });
+        let message = PushMessage::new(
+            "com.example.Sample".into(),
+            None,
+            None,
+            None,
+            Some(serde_json::from_value(document.clone()).unwrap()),
+        )
+        .unwrap();
+        provider(&executor).perform_notification(&NotificationOperation::SendPush(message)).await.unwrap();
+        let commands = executor.commands();
+        assert_eq!(commands[1].arguments, ["simctl", "push", UDID, "com.example.Sample", "-"]);
+        document.as_object_mut().unwrap().remove("Simulator Target Bundle");
+        assert_eq!(serde_json::from_slice::<Value>(commands[1].standard_input.as_ref().unwrap()).unwrap(), document);
     }
 
     #[tokio::test]
@@ -446,7 +476,7 @@ mod notifications {
     #[tokio::test]
     async fn data_alone_requests_a_background_update() {
         let executor = Executor::new([success(LIST_APPS_PLIST), success("")]);
-        let push = PushMessage { title: None, body: None, ..message() };
+        let push = push(PushFields { title: None, body: None, ..fields() });
         let operation = NotificationOperation::SendPush(push);
         assert_eq!(provider(&executor).perform_notification(&operation).await, Ok(None));
         let commands = executor.commands();
@@ -459,9 +489,10 @@ mod notifications {
     #[tokio::test]
     async fn a_background_refusal_suggests_an_alert_or_apns() {
         let executor = Executor::new([success(LIST_APPS_PLIST), Outcome::Failure("private text".into())]);
-        let push = PushMessage { title: None, body: None, ..message() };
+        let push = push(PushFields { title: None, body: None, ..fields() });
         let error = provider(&executor).perform_notification(&NotificationOperation::SendPush(push)).await.unwrap_err();
         assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+        assert_eq!(error.detail_value("reason"), Some("push_background_rejected"));
         assert!(error.message.contains("background push"));
         assert!(error.message.contains("APNs"));
         assert!(!format!("{error:?}").contains("private text"));
@@ -495,11 +526,11 @@ mod notifications {
         let executor = Executor::new([]);
         for push in [
             PushMessage { application_id: "--help".into(), ..message() },
-            PushMessage { title: None, body: None, data: Default::default(), ..message() },
-            PushMessage { body: Some("bad\0text".into()), ..message() },
-            PushMessage { data: [("aps".into(), "replace".into())].into(), ..message() },
-            PushMessage { data: [("Simulator Target Bundle".into(), "other".into())].into(), ..message() },
-            PushMessage { data: (0..101).map(|i| (i.to_string(), "x".into())).collect(), ..message() },
+            push(PushFields::default()),
+            push(PushFields { body: Some("bad\0text".into()), ..fields() }),
+            push(PushFields { data: [("aps".into(), "replace".into())].into(), ..fields() }),
+            push(PushFields { data: [("Simulator Target Bundle".into(), "other".into())].into(), ..fields() }),
+            push(PushFields { data: (0..101).map(|i| (i.to_string(), "x".into())).collect(), ..fields() }),
         ] {
             let operation = NotificationOperation::SendPush(push);
             let error = provider(&executor).perform_notification(&operation).await.unwrap_err();

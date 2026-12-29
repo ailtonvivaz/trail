@@ -469,10 +469,14 @@ Protocol:
 - `/v0/device-starts` starts only the selected device; it does not acquire a
   Session or open the Runner.
 - `/v0/notification-operations` is local to the host. `send_push` accepts a title, body, string data or
-  a combination. On an iOS Simulator, data fields go alongside `aps`. Data alone requests a background
+  a combination. Alternatively, `payload` takes the complete JSON object for the target platform.
+  The CLI reads `--payload @file.apns` or `--payload @file.json` locally. Only the JSON travels to
+  the daemon. A file's optional `Simulator Target Bundle` must match the selected app.
+  On an iOS Simulator, data fields go alongside `aps`. Data alone requests a background
   update. Success confirms the simulator accepted the payload. Check the app or the banner to verify
   delivery. A physical iPhone or iPad requires APNs.
-  On Android, success confirms the Firebase receiver in the debuggable test app accepted the message.
+  On Android, `payload` accepts `notification` with `title` or `body`, a string-valued `data` object,
+  or both. Success confirms the Firebase receiver in the debuggable test app accepted the message.
   `notificationsAllowed` reports the app's notification permission when known. `open_notifications`
   opens the shade on an unlocked Android device. Use the existing perception and input operations with
   the explicit target `com.android.systemui` to inspect and tap a notification.

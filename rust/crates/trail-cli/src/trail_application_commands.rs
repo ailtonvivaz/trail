@@ -181,6 +181,7 @@ arguments! {
         title: Option<String> = Arg::option().help("Notification title."),
         body: Option<String> = Arg::option().help("Notification text."),
         data: Option<String> = Arg::option().help("App data as a JSON object of string values."),
+        payload: Option<String> = Arg::option().help("APNs or Android JSON, inline or from @file.apns or @file.json. Omit --title, --body and --data."),
         options: ApplicationDeviceOptions,
     }
 }
@@ -188,7 +189,7 @@ arguments! {
 impl SendPushCommand {
     pub fn command() -> Command {
         Command::new("send-push")
-            .about("Send a simulated push to an iOS Simulator app or a debuggable Android app with Firebase Cloud Messaging. Provide a title, body, data or a combination.")
+            .about("Send a simulated push to an iOS Simulator app or a debuggable Android app with Firebase Cloud Messaging.")
             .parses::<Self>()
     }
 }
@@ -494,6 +495,21 @@ impl TrailRun for ApplicationResetCommand {
 #[async_trait]
 impl TrailRun for SendPushCommand {
     async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        if self.payload.is_some() && (self.title.is_some() || self.body.is_some() || self.data.is_some()) {
+            return Err(CommandFailure::Usage("Use --payload without --title, --body or --data.".into()));
+        }
+        let payload = if let Some(source) = self.payload {
+            let text = match source.strip_prefix('@') {
+                Some("") => return Err(CommandFailure::Usage("Provide a file name after @.".into())),
+                Some(path) => read_text_file(path, environment)?,
+                None => source,
+            };
+            Some(serde_json::from_str(&text).map_err(|_| {
+                CommandFailure::Usage("--payload expects a JSON object or @file.apns or @file.json.".into())
+            })?)
+        } else {
+            None
+        };
         let data = self
             .data
             .as_deref()
@@ -505,6 +521,7 @@ impl TrailRun for SendPushCommand {
             title: self.title,
             body: self.body,
             data,
+            payload,
         };
         notification_result(environment, self.options, "app.send-push", action).await
     }

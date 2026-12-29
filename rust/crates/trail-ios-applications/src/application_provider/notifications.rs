@@ -2,7 +2,7 @@
 //! simulator acceptance only. It cannot tell us if an alert appeared or a handler ran.
 
 use serde_json::{Map, Value, json};
-use trail_application::{NotificationOperation, PushMessage};
+use trail_application::{NotificationOperation, PushContent, PushFields, PushMessage};
 use trail_ios_toolchain::SimulatorCommandTermination;
 
 use super::{
@@ -49,7 +49,7 @@ impl IosSimulatorApplicationProvider {
 }
 
 fn invalid(message: &str) -> TrailError {
-    TrailError::new(TrailErrorCode::InvalidArgument, message)
+    TrailError::new(TrailErrorCode::InvalidArgument, message).detail("reason", "push_invalid_apns")
 }
 
 #[cfg_attr(test, derive(Debug))]
@@ -68,6 +68,13 @@ fn payload(message: &PushMessage) -> TrailResult<Payload> {
         return Err(invalid("Enter an iOS bundle identifier.").detail("field", "applicationId"));
     }
 
+    match &message.content {
+        PushContent::Payload(document) => encode_apns(app, document.clone().into_iter().collect()),
+        PushContent::Fields(fields) => encode_fields(app, fields),
+    }
+}
+
+fn encode_fields(app: &str, message: &PushFields) -> TrailResult<Payload> {
     let mut fields = Map::new();
     if message.data.len() > 100 {
         return Err(invalid("Use at most 100 push data fields."));
@@ -103,8 +110,12 @@ fn encode_apns(app: &str, mut fields: Map<String, Value>) -> TrailResult<Payload
     if let Some(target) = fields.remove("Simulator Target Bundle")
         && target.as_str() != Some(app)
     {
-        return Err(invalid("Set Simulator Target Bundle to the selected app's bundle ID or remove it.")
-            .detail("field", "Simulator Target Bundle"));
+        return Err(TrailError::new(
+            TrailErrorCode::InvalidArgument,
+            "Set Simulator Target Bundle to the selected app's bundle ID or remove it.",
+        )
+        .detail("reason", "push_wrong_application")
+        .detail("field", "Simulator Target Bundle"));
     }
     let aps = fields
         .get("aps")
@@ -139,7 +150,11 @@ fn encode_apns(app: &str, mut fields: Map<String, Value>) -> TrailResult<Payload
         aps.contains_key("content-available") && !["alert", "badge", "sound"].iter().any(|key| aps.contains_key(*key));
     let bytes = Value::Object(fields).to_string().into_bytes();
     if bytes.len() > 4096 {
-        return Err(invalid("Reduce the APNs payload to 4096 bytes or less, including the JSON structure."));
+        return Err(TrailError::new(
+            TrailErrorCode::InvalidArgument,
+            "Reduce the APNs payload to 4096 bytes or less, including the JSON structure.",
+        )
+        .detail("reason", "push_too_large"));
     }
     Ok(Payload { bytes, background })
 }
@@ -170,13 +185,15 @@ fn check_result(result: &SimulatorCommandResult, background: bool) -> TrailResul
             TrailErrorCode::CapabilityUnavailable,
             "The iOS Simulator rejected the background push. Add a title or body to send an alert, or test background delivery through APNs.",
         )
-        .detail("capability", "sendPush"));
+        .detail("capability", "sendPush")
+        .detail("reason", "push_background_rejected"));
     }
     Err(TrailError::new(
         TrailErrorCode::CapabilityUnavailable,
         "The iOS Simulator rejected the push. Check the APNs payload and the simulator's notification services.",
     )
-    .detail("capability", "sendPush"))
+    .detail("capability", "sendPush")
+    .detail("reason", "push_rejected"))
 }
 
 #[cfg(test)]
@@ -247,17 +264,12 @@ mod tests {
 
     #[test]
     fn the_size_limit_counts_utf8_and_the_entire_envelope() {
-        let mut push = PushMessage {
-            application_id: "com.example.app".into(),
-            title: None,
-            body: Some("é".into()),
-            data: Default::default(),
-        };
+        let mut push = PushFields { title: None, body: Some("é".into()), data: Default::default() };
         let overhead = r#"{"aps":{"alert":{"body":""}}}"#.len();
         push.body.as_mut().unwrap().push_str(&"x".repeat(4096 - overhead - "é".len()));
-        assert_eq!(payload(&push).unwrap().bytes.len(), 4096);
+        assert_eq!(encode_fields("com.example.app", &push).unwrap().bytes.len(), 4096);
         push.body.as_mut().unwrap().push('x');
-        assert_eq!(payload(&push).unwrap_err().code, TrailErrorCode::InvalidArgument);
+        assert_eq!(encode_fields("com.example.app", &push).unwrap_err().code, TrailErrorCode::InvalidArgument);
     }
 
     #[test]
@@ -273,7 +285,8 @@ mod tests {
             };
             let error = check_result(&result, false).unwrap_err();
             assert_eq!(error.code, code);
-            assert_eq!(error.detail_value("reason"), None);
+            let reason = (code == TrailErrorCode::CapabilityUnavailable).then_some("push_rejected");
+            assert_eq!(error.detail_value("reason"), reason);
             assert!(!format!("{error:?}").contains("private text"));
         }
     }

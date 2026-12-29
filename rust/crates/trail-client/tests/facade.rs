@@ -336,6 +336,7 @@ async fn simulated_push_reports_the_app_permission_without_echoing_the_message()
         title: Some("Order".into()),
         body: None,
         data: Some([("order".into(), "42".into())].into()),
+        payload: None,
     };
     let receipt = client.perform_notification(PHYSICAL, action).await.unwrap();
     assert_eq!(
@@ -367,10 +368,16 @@ async fn simulator_acceptance_does_not_claim_app_delivery_or_permission() {
     let action = trail_client::NotificationAction::SendPush {
         application_id: "com.example.app".into(),
         title: None,
-        body: Some("Order ready".into()),
+        body: None,
         data: None,
+        payload: Some([("aps".into(), json!({"alert":"Order ready"})), ("order".into(), json!({"id":42}))].into()),
     };
     let receipt = client.perform_notification(DEVICE, action).await.unwrap();
+    let sent = &daemon.bodies("/v0/notification-operations")[0];
+    assert_eq!(sent["payload"], json!({"aps":{"alert":"Order ready"}, "order":{"id":42}}));
+    for field in ["title", "body", "data"] {
+        assert!(sent.get(field).is_none());
+    }
     assert_eq!(
         serde_json::to_value(&receipt).unwrap(),
         json!({"operation":"send_push", "applicationId":"com.example.app", "deviceId":DEVICE})

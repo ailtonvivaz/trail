@@ -67,12 +67,17 @@ impl ApplicationEnvironment for Fake {
         device_id: &str,
         action: trail_client::NotificationAction,
     ) -> TrailClientResult<trail_client::NotificationReceipt> {
-        let trail_client::NotificationAction::SendPush { application_id, title, body, data } = action else {
+        let trail_client::NotificationAction::SendPush { application_id, title, body, data, payload } = action else {
             panic!("expected send_push")
         };
-        assert_eq!(title.as_deref(), Some("Order ready"));
-        assert_eq!(body.as_deref(), Some("Collect your order"));
-        assert_eq!(data, Some([("order".to_owned(), "42".to_owned())].into()));
+        if let Some(payload) = payload {
+            assert!(title.is_none() && body.is_none() && data.is_none());
+            assert_eq!(json!(payload), json!({"aps":{"alert":"Order ready"},"order":{"id":42}}));
+        } else {
+            assert_eq!(title.as_deref(), Some("Order ready"));
+            assert_eq!(body.as_deref(), Some("Collect your order"));
+            assert_eq!(data, Some([("order".to_owned(), "42".to_owned())].into()));
+        }
         Ok(trail_client::NotificationReceipt {
             operation: "send_push".to_owned(),
             device_id: device_id.to_owned(),
@@ -180,6 +185,43 @@ async fn send_push_forwards_the_message_and_only_reports_simulator_acceptance() 
         result["data"],
         json!({"operation": "send_push", "applicationId": "com.example.Sample", "deviceId": DEVICE})
     );
+}
+
+#[tokio::test]
+async fn send_push_accepts_inline_json_and_a_relative_apns_file_without_echoing_the_document() {
+    let source = r#"{"aps":{"alert":"Order ready"},"order":{"id":42}}"#;
+    let name = format!("{}.apns", uuid::Uuid::new_v4());
+    let path = std::env::temp_dir().join(&name);
+    std::fs::write(&path, source).unwrap();
+    for document in [source.to_owned(), format!("@{name}")] {
+        let mut fake = Fake::new();
+        fake.harness.current_directory = std::env::temp_dir();
+        let args = ["app", "send-push", "com.example.Sample", "--device", DEVICE, "--payload", &document, "--json"];
+        assert_eq!(run(&fake, &args).await, 0, "{}", fake.harness.errors());
+        let receipt = fake.harness.json();
+        assert_eq!(receipt["data"]["operation"], "send_push");
+        assert!(!receipt.to_string().contains("Order ready"));
+        assert!(!receipt.to_string().contains(&name));
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn send_push_rejects_invalid_documents_and_mixed_inputs_before_dispatch() {
+    for extra in [
+        vec!["--payload", "@"],
+        vec!["--payload", "[1]"],
+        vec!["--payload", "{private"],
+        vec!["--payload", "@missing.apns"],
+        vec!["--payload", "{}", "--body", "private"],
+        vec!["--payload", "{}", "--data", "{}"],
+    ] {
+        let fake = Fake::new();
+        let mut args = vec!["app", "send-push", "com.example.Sample", "--device", DEVICE];
+        args.extend(extra);
+        assert_ne!(run(&fake, &args).await, 0);
+        assert!(!fake.harness.errors().contains("private"));
+    }
 }
 
 #[tokio::test]
