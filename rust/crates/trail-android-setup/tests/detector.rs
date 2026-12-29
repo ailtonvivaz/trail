@@ -376,3 +376,66 @@ async fn an_x86_host_plans_the_x86_image() {
     assert!(steps(&entry).contains(&"download:system-images;android-36;google_apis;x86_64".to_owned()));
     assert_eq!(license_ids(&entry), ["android-sdk-license"]);
 }
+
+#[tokio::test]
+async fn api_37_catalog_merges_installed_aliases_and_ignores_unusable_images() {
+    let fixture = tooled("37.2.11");
+    let mut manifest = sample_manifest();
+    let image = manifest.packages.iter().find(|package| package.path == IMAGE_PACKAGE).unwrap().clone();
+    for version in ["37.0", "37", "38.0", "39.0", "40.0-beta1", "41.1"] {
+        let mut package = image.clone();
+        package.path = IMAGE_PACKAGE.replace("android-36", &format!("android-{version}"));
+        match version {
+            "38.0" => package.channel = "channel-1".to_owned(),
+            "39.0" => package.archives.clear(),
+            _ => {}
+        }
+        manifest.packages.push(package);
+    }
+    fixture.install("system-images/android-37.0/google_apis/arm64-v8a", "1", "");
+    fixture.install("system-images/android-42.0/google_apis/x86_64", "1", "");
+    let entry = fixture.detector(true, Some(manifest)).detect(Some(37), None, false).await;
+    let systems = &entry.catalog.as_ref().unwrap().systems;
+    assert_eq!(systems.iter().map(|s| s.build.as_deref()).collect::<Vec<_>>(), [Some("37"), Some("36")]);
+    assert!(systems[0].installed);
+    assert_eq!(systems[0].download_bytes, None);
+    assert_eq!(steps(&entry), ["create_device:-"]);
+}
+
+#[tokio::test]
+async fn api_37_prefers_an_installed_plain_image_to_a_dotted_download() {
+    let fixture = tooled("37.2.11");
+    fixture.install("system-images/android-37/google_apis/arm64-v8a", "1", "");
+    let mut manifest = sample_manifest();
+    let image = manifest.packages.iter_mut().find(|package| package.path == IMAGE_PACKAGE).unwrap();
+    image.path = IMAGE_PACKAGE.replace("android-36", "android-37.0");
+    let entry = fixture.detector(true, Some(manifest)).detect(Some(37), None, false).await;
+    assert_eq!(steps(&entry), ["create_device:-"]);
+    let catalog = entry.catalog.unwrap();
+    assert_eq!(catalog.systems.len(), 1);
+    assert!(catalog.systems[0].installed);
+}
+
+#[tokio::test]
+async fn api_37_uses_the_linux_x86_archive_and_its_emulator_dependency() {
+    let fixture = tooled("36.1.9");
+    let mut manifest = sample_manifest();
+    let image = manifest.packages.iter_mut().find(|package| package.path == IMAGE_PACKAGE).unwrap();
+    image.path = "system-images;android-37.0;google_apis;x86_64".to_owned();
+    image.dependencies[0].min_revision = Some(AndroidRepositoryRevision::new(37, 2, 11));
+    image.license_id = Some("android-sdk-license".to_owned());
+    let mut detector = fixture.detector(true, Some(manifest));
+    detector.host = AndroidRepositoryHost::new("linux", "x64");
+    let entry = detector.detect(Some(37), None, false).await;
+    assert_eq!(
+        steps(&entry),
+        [
+            "download:emulator",
+            "install:emulator",
+            "download:system-images;android-37.0;google_apis;x86_64",
+            "install:system-images;android-37.0;google_apis;x86_64",
+            "create_device:-",
+        ]
+    );
+    assert_eq!(license_ids(&entry), ["android-sdk-license"]);
+}

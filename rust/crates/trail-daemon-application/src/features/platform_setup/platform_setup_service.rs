@@ -281,7 +281,7 @@ impl PlatformSetupService {
         }
 
         let is_default = requested == PlatformSetupRunInput::default();
-        let entry = if is_default { provider.detect().await } else { provider.detect_requested(&requested).await };
+        let entry = if is_default { provider.detect().await } else { provider.detect_requested(&requested).await? };
         {
             let mut state = self.inner.lock();
             // Only the default plan is what the platform shows; a requested build is this job's alone.

@@ -127,8 +127,13 @@ struct Rig {
 
 /// `corrupted` serves other bytes than the manifest announces for that package.
 fn rig(corrupted: Option<&str>, drop_after: Option<usize>) -> Rig {
+    rig_with_image(corrupted, drop_after, IMAGE_PACKAGE)
+}
+
+fn rig_with_image(corrupted: Option<&str>, drop_after: Option<usize>, path: &'static str) -> Rig {
     let fixture = SdkFixture::new();
-    let packages = packages();
+    let mut packages = packages();
+    packages[2].path = path;
     let sizes = [0, 1, 2].map(|index| packages[index].data.len() as i64);
     let files = packages
         .iter()
@@ -340,7 +345,7 @@ async fn a_requested_model_trail_does_not_create_has_no_plan() {
     let rig = rig(None, None);
     let requested =
         PlatformSetupRunInput { device_type_id: Some("nexus_one".to_owned()), ..PlatformSetupRunInput::default() };
-    let entry = rig.provider.detect_requested(&requested).await;
+    let entry = rig.provider.detect_requested(&requested).await.unwrap();
     assert!(entry.plan.is_empty() && entry.licenses.is_empty());
     assert_eq!(entry.reason, Some(PlatformSetupReason::DeviceMissing));
 }
@@ -362,4 +367,73 @@ async fn a_folder_that_appears_later_is_watched_too() {
     assert_eq!(changes.next().await, Some(()));
     std::fs::create_dir(images.join("android-99")).unwrap();
     assert_eq!(changes.next().await, Some(()));
+}
+
+const DOTTED_IMAGE: &str = "system-images;android-37.0;google_apis;arm64-v8a";
+
+#[tokio::test]
+async fn api_37_downloads_installs_and_reuses_the_exact_repository_image() {
+    let rig = rig_with_image(None, None, DOTTED_IMAGE);
+    let requested = PlatformSetupRunInput {
+        system_version: Some("37".to_owned()),
+        device_name: Some("Example".to_owned()),
+        ..input(None)
+    };
+    let entry = rig.provider.detect_requested(&requested).await.unwrap();
+    let catalog = entry.catalog.unwrap();
+    assert_eq!(catalog.systems.len(), 1);
+    assert_eq!(catalog.systems[0].build.as_deref(), Some("37"));
+    assert_eq!(catalog.systems[0].download_bytes, Some(rig.sizes[2]));
+    assert_eq!(entry.plan[4].component.as_deref(), Some(DOTTED_IMAGE));
+    assert_eq!(entry.plan[5].component.as_deref(), Some(DOTTED_IMAGE));
+    let log = Log::default();
+    for step in entry.plan {
+        let mut request = requested.clone();
+        request.component = step.component;
+        run(&rig, step.kind, request, &log).await.unwrap();
+    }
+    let folder = "system-images/android-37.0/google_apis/arm64-v8a/";
+    assert!(read(&rig.fixture.avd_home.join("Example.ini")).contains("target=android-37.0\n"));
+    assert!(rig.fixture.sdk.join(folder).join("source.properties").exists());
+    let config = read(&rig.fixture.avd_home.join("Example.avd/config.ini"));
+    assert!(config.contains(&format!("image.sysdir.1={folder}\n")));
+    assert!(config.contains("target=android-37.0\n"));
+    let again = rig.provider.detect_requested(&requested).await.unwrap();
+    assert_eq!(again.plan.len(), 1);
+    assert_eq!(again.plan[0].kind, PlatformSetupStepKind::CreateDevice);
+    assert!(again.catalog.unwrap().systems[0].installed);
+}
+
+#[tokio::test]
+async fn api_37_uses_a_local_dotted_image_even_when_the_repository_has_only_36() {
+    let rig = rig(None, None);
+    rig.fixture.install("platform-tools", "37", "");
+    rig.fixture.install("emulator", "37", "");
+    rig.fixture.install("system-images/android-37.0/google_apis/arm64-v8a", "1", "AndroidVersion.ApiLevel=37\n");
+    for version in ["37", "37.0"] {
+        let request = PlatformSetupRunInput { system_version: Some(version.to_owned()), ..input(None) };
+        let entry = rig.provider.detect_requested(&request).await.unwrap();
+        assert!(entry.system.unwrap().installed);
+        assert!(entry.licenses.is_empty());
+        assert_eq!(entry.plan.len(), 1);
+        assert_eq!(entry.plan[0].kind, PlatformSetupStepKind::CreateDevice);
+        let catalog = entry.catalog.unwrap();
+        assert_eq!(catalog.systems[0].build.as_deref(), Some("37"));
+        assert!(catalog.systems[0].installed);
+    }
+}
+
+#[tokio::test]
+async fn api_37_missing_from_the_sdk_and_catalog_is_refused_before_download() {
+    let rig = rig(None, None);
+    for version in ["37", "37.1", "preview"] {
+        let request = PlatformSetupRunInput { system_version: Some(version.to_owned()), ..input(None) };
+        let error = rig.provider.detect_requested(&request).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+        assert!(error.message.contains("trail setup catalog android"));
+        if version == "37" {
+            assert!(error.message.contains("Android API 37"));
+        }
+    }
+    assert!(!rig.fixture.sdk.join(".temp").exists());
 }

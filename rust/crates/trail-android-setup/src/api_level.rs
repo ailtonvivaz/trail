@@ -1,12 +1,40 @@
-//! How Android API levels are read from package paths and SDK folder names.
-//!
-//! Levels are whole numbers (`android-36`). Newer packages also carry a minor version
-//! (`android-37.0`): the two readings below decide what happens to it, so it changes here.
+//! Android API levels and their spelling in the SDK.
 
-/// The level of a package path or SDK folder segment that is exactly `android-<level>`. A segment
-/// with a minor version (`android-37.0`) or a preview name has none.
-pub(crate) fn exact(segment: &str) -> Option<u32> {
-    segment.strip_prefix("android-")?.parse().ok()
+/// Both `android-37` and `android-37.0` name API 37. Keep the spelling for package
+/// lookup and AVD files. A nonzero minor or a preview is a different image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ImageVersion {
+    pub level: u32,
+    dotted: bool,
+}
+
+impl ImageVersion {
+    pub fn base(level: u32) -> Self {
+        Self { level, dotted: false }
+    }
+
+    pub(crate) fn candidates(level: u32) -> [Self; 2] {
+        [Self::base(level), Self { level, dotted: true }]
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        let major = value.strip_suffix(".0").unwrap_or(value);
+        let level = major.parse::<u32>().ok()?;
+        if level.to_string() != major {
+            return None;
+        }
+        Some(Self { level, dotted: major != value })
+    }
+
+    pub(crate) fn from_segment(segment: &str) -> Option<Self> {
+        Self::parse(segment.strip_prefix("android-")?)
+    }
+}
+
+impl std::fmt::Display for ImageVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}{}", self.level, if self.dotted { ".0" } else { "" })
+    }
 }
 
 /// The level a path component of an AVD's image folder starts with: `android-37.0` is 37.
@@ -36,9 +64,15 @@ pub(crate) fn marketing_version(api_level: u32) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_minor_version_counts_only_in_an_image_folder() {
-        assert_eq!(super::exact("android-36"), Some(36));
-        assert_eq!(super::exact("android-37.0"), None);
+    fn base_images_accept_an_optional_zero_minor_and_preserve_the_package_name() {
+        for (version, level) in [("36", 36), ("37", 37), ("37.0", 37)] {
+            let image = super::ImageVersion::from_segment(&format!("android-{version}")).unwrap();
+            assert_eq!(image.level, level);
+            assert_eq!(image.to_string(), version);
+        }
+        for segment in ["android-37.1", "android-37.0-beta", "android-37.", "android-Baklava"] {
+            assert_eq!(super::ImageVersion::from_segment(segment), None);
+        }
         assert_eq!(super::leading("android-37.0"), Some(37));
         assert_eq!(super::leading("android-Baklava"), None);
     }

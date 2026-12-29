@@ -58,8 +58,14 @@ pub(crate) fn platform_name(platform: DevicePlatform) -> &'static str {
     }
 }
 
-pub(crate) fn failure_phrase(failure: TrailPlatformSetupFailureClass) -> &'static str {
+pub(crate) fn failure_phrase(platform: DevicePlatform, failure: TrailPlatformSetupFailureClass) -> &'static str {
     match failure {
+        TrailPlatformSetupFailureClass::Server if platform == DevicePlatform::Android => {
+            "Google's server returned an error."
+        }
+        TrailPlatformSetupFailureClass::Timeout if platform == DevicePlatform::Android => {
+            "Google's server didn't respond."
+        }
         TrailPlatformSetupFailureClass::Network => "The download stopped: the connection dropped.",
         TrailPlatformSetupFailureClass::Server => "Apple's server returned an error.",
         TrailPlatformSetupFailureClass::Timeout => "Apple's server didn't respond.",
@@ -73,6 +79,9 @@ pub(crate) fn failure_phrase(failure: TrailPlatformSetupFailureClass) -> &'stati
 /// The progress text of a running job: the `downloading` line is `3.2 of 8.3 GB · 6 min`.
 pub(crate) fn progress(job: &TrailPlatformSetupJob, entry: Option<&TrailPlatformSetupEntry>) -> String {
     match job.phase {
+        TrailPlatformSetupPhase::Preparing if job.platform == DevicePlatform::Android => {
+            "Contacting Google…".to_owned()
+        }
         TrailPlatformSetupPhase::Preparing => "Contacting Apple…".to_owned(),
         TrailPlatformSetupPhase::Downloading => {
             let Some(done) = job.bytes_done else { return "Downloading…".to_owned() };
@@ -131,8 +140,9 @@ fn failure_text(
     job: &TrailPlatformSetupJob,
     entry: Option<&TrailPlatformSetupEntry>,
 ) -> String {
-    let phrase = failure_phrase(failure);
-    if job.consecutive_failures >= 2 && !entry.is_some_and(sets_up_a_real_iphone) {
+    let phrase = failure_phrase(job.platform, failure);
+    if job.platform == DevicePlatform::Ios && job.consecutive_failures >= 2 && !entry.is_some_and(sets_up_a_real_iphone)
+    {
         return format!("{phrase} {XCODE_FALLBACK}");
     }
     phrase.to_owned()
