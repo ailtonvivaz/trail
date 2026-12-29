@@ -149,6 +149,18 @@ private struct InstanceExpanded: View {
     }
 }
 
+extension View {
+    /// Whether any part of the view shows in its scroll view: at first, and on every change.
+    func onScrolledIntoView(_ action: @escaping (Bool) -> Void) -> some View {
+        onGeometryChange(for: Bool.self) { proxy in
+            guard let shown = proxy.bounds(of: .scrollView) else { return true }
+            return shown.intersects(CGRect(origin: .zero, size: proxy.size))
+        } action: {
+            action($0)
+        }
+    }
+}
+
 /// An app's screen in its card. Inside the scroll view, so the wheel over it scrolls the grid.
 struct InstanceSurface: View {
     let state: DesktopAppState
@@ -175,12 +187,7 @@ struct InstanceSurface: View {
                     maximumFramesPerSecond: state.instanceBoard.maximumFramesPerSecond(for: item)
                 )
             }
-            .onGeometryChange(for: Bool.self) { proxy in
-                guard let shown = proxy.bounds(of: .scrollView) else { return true }
-                return shown.intersects(CGRect(origin: .zero, size: proxy.size))
-            } action: {
-                inView = $0
-            }
+            .onScrolledIntoView { inView = $0 }
             .environment(\.instanceSelection, InstanceClickSelection(state: state, item: item))
             .overlay {
                 if !selected {

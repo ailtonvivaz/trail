@@ -26,6 +26,7 @@ struct InstanceProgress: View {
     let item: InstanceCard
     let owner: DeviceWorkspaceController?
     @State private var slow = false
+    @State private var inView = true
 
     private var discarding: Bool {
         item.isDiscarding || item.deviceID.map(state.deletingDeviceIDs.contains) == true
@@ -71,8 +72,10 @@ struct InstanceProgress: View {
         .controlSize(.small)
         .animation(InstanceMotion.short, value: slow)
         .animation(InstanceMotion.short, value: item.deviceID)
-        .task(id: item.isOpening) {
+        .onScrolledIntoView { inView = $0 }
+        .task(id: state.instanceBoard.wait(for: item, inView: inView)) {
             slow = false
+            guard state.instanceBoard.wait(for: item, inView: inView) != nil else { return }
             do {
                 try await Task.sleep(for: .seconds(8))
                 slow = true

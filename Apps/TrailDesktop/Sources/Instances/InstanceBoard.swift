@@ -3,6 +3,10 @@ import Observation
 import TrailClient
 import TrailMirror
 
+enum InstanceWait {
+    case opening, picture
+}
+
 /// A card keeps its identity from the drop through the first frame. The daemon alone supplies
 /// the live target. Never associate two launches by file, application, platform or arrival order.
 @MainActor @Observable
@@ -232,5 +236,11 @@ final class InstanceBoard {
     func hiddenReason(inView: Bool) -> MirrorHiddenReason? {
         if focused != nil { return .covered }
         return inView ? nil : .scrolledAway
+    }
+
+    /// What a card without a picture waits for. One out of view asked for none, so it waits for nothing.
+    func wait(for item: InstanceCard, inView: Bool) -> InstanceWait? {
+        if item.isOpening { return .opening }
+        return hiddenReason(inView: inView) == nil ? .picture : nil
     }
 }

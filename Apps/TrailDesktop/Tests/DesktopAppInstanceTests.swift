@@ -58,6 +58,21 @@ struct DesktopAppInstanceTests {
         #expect(board.hiddenReason(inView: true) == nil)
     }
 
+    @Test("A card waits for its picture only while it can be seen, and for its app all along")
+    func pictureWait() throws {
+        let board = InstanceBoard()
+        board.reconcile([app("a", .ios)])
+        let ready = try #require(board.cards.first)
+        #expect(board.wait(for: ready, inView: true) == .picture)
+        #expect(board.wait(for: ready, inView: false) == nil)
+        board.expand(ready)
+        #expect(board.wait(for: ready, inView: true) == nil)
+
+        let opening = InstanceCard()
+        #expect(board.wait(for: opening, inView: true) == .opening)
+        #expect(board.wait(for: opening, inView: false) == .opening)
+    }
+
     @Test("The sound menu follows a live app output independently of video support, siblings and host refreshes")
     func soundOutputsByInstance() throws {
         struct Service: SoundOutputServicing {}
