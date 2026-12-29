@@ -603,6 +603,13 @@ impl SessionAdapter for AppiumSessionAdapter {
         }
     }
 
+    async fn live_stop_reason(&self, device_id: &DeviceId) -> Option<TrailError> {
+        match locked(&self.host.states).devices.get(device_id) {
+            Some(DeviceState::Stopped(end)) => Some(end.error()),
+            _ => None,
+        }
+    }
+
     async fn start_device(&self, device_id: &DeviceId) -> TrailResult<DeviceStartResult> {
         self.device(device_id)?;
         self.host.start(device_id).await

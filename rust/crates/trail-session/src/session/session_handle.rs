@@ -24,7 +24,7 @@ use trail_runtime::{
     InteractivePointerEvent, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo, ScreenReaderExpectation,
     ScreenReaderExpectationExt, ScreenReaderState, ScreenReaderTouch, ScreenVideo, ScreenVideoContinuation,
     ScreenVideoRequest, SessionClaimKind, SessionMutationReceipt, SessionPingReceipt, SessionPingScope,
-    SynchronizationResult, SynchronizationWaitRequest, VisualObservation,
+    SynchronizationResult, SynchronizationWaitRequest, VisualObservation, VisualOutputConnection,
 };
 
 use trail_stream::ScreenStream;
@@ -491,6 +491,10 @@ impl DeviceSessionAccess {
     }
 
     /// Whether the platform connection of this generation offers the trait `C`.
+    pub fn offers_visual_sample(&self) -> TrailResult<bool> {
+        self.offers_platform_connection::<dyn VisualOutputConnection>()
+    }
+
     pub(crate) fn offers_platform_connection<C: ?Sized + 'static>(&self) -> TrailResult<bool> {
         self.slot.offers_platform_connection::<C>(&self.lease)
     }

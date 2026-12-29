@@ -284,9 +284,22 @@ impl ActionPlanExecutor {
                     focused = actionable.application.or(focused);
                     screen = actionable.screen;
                 }
+                // A gesture that names no app, on a device with no picture to wait on: the wait
+                // reads whatever is in front once the gesture is done.
+                let mut settle_after_sending = None;
                 let policy = match completion {
                     Some(completion) => completion.clone(),
-                    None => Self::settled_policy_for(action, focused.as_deref(), timeout)?,
+                    None => {
+                        let visual = self.offers_visual_sample().await;
+                        let policy = Self::settled_policy_for(action, focused.as_deref(), visual, timeout)?;
+                        if !visual && policy.application_id.is_none() && matches!(action, InputAction::Physical(_)) {
+                            settle_after_sending =
+                                Some(SynchronizationWaitRequest::new(None, policy, None, None, None)?);
+                            InputCompletionPolicy::dispatch()
+                        } else {
+                            policy
+                        }
+                    }
                 };
                 let request = InputActionRequest::new(
                     uuid::Uuid::new_v4().to_string(),
@@ -298,7 +311,17 @@ impl ActionPlanExecutor {
                 )?;
                 sent.store(true, Ordering::Release);
                 let receipt = self.performer.perform_input(request).await?;
-                let synchronization = receipt.synchronization.as_deref().cloned();
+                let synchronization = match settle_after_sending {
+                    Some(request) => match self.performer.wait_for_synchronization(&request).await {
+                        Ok(result) => Some(result),
+                        Err(error) => {
+                            // The gesture was sent, so this is a note and never a failed step.
+                            LOG.debug("Settle after a gesture failed", &[("error", LogValue::error(&error))]);
+                            None
+                        }
+                    },
+                    None => receipt.synchronization.as_deref().cloned(),
+                };
                 // The screen the step waited on before acting; else the one it settled on.
                 let screen = screen.or_else(|| {
                     synchronization.as_ref().and_then(SynchronizationResult::shared_snapshot_after_settling)
@@ -423,7 +446,7 @@ impl ActionPlanExecutor {
         let settled = async {
             let request = SynchronizationWaitRequest::new(
                 application.clone(),
-                Self::settled_policy(application.as_deref(), timeout)?,
+                Self::settled_policy(application.as_deref(), self.offers_visual_sample().await, timeout)?,
                 None,
                 None,
                 None,
@@ -452,7 +475,8 @@ impl ActionPlanExecutor {
     /// reading).
     async fn final_screen(&self) -> Option<SynchronizationResult> {
         let screen = async {
-            let request = SynchronizationWaitRequest::new(None, Self::settled_policy(None, 3_000)?, None, None, None)?;
+            let policy = Self::settled_policy(None, self.offers_visual_sample().await, 3_000)?;
+            let request = SynchronizationWaitRequest::new(None, policy, None, None, None)?;
             self.performer.wait_for_synchronization(&request).await
         };
         match screen.await {
@@ -556,6 +580,14 @@ impl ActionPlanExecutor {
 
     // MARK: Policies
 
+    async fn offers_visual_sample(&self) -> bool {
+        self.performer.offers_visual_sample().await.unwrap_or_else(|error| {
+            // The step's own call reports what is wrong with the device.
+            LOG.debug("Whether the device samples its picture is unknown", &[("error", LogValue::error(&error))]);
+            true
+        })
+    }
+
     /// The default completion of an input step: settled on an app's accessibility tree (the one
     /// the step names, else the one in focus when the screen was last read), else on the screen
     /// image. The image never settles while a text cursor blinks, so the tree is preferred
@@ -563,6 +595,7 @@ impl ActionPlanExecutor {
     fn settled_policy_for(
         action: &InputAction,
         focused: Option<&str>,
+        visual: bool,
         timeout: u64,
     ) -> TrailResult<InputCompletionPolicy> {
         let mut application = focused;
@@ -571,13 +604,16 @@ impl ActionPlanExecutor {
         {
             application = Some(identifier);
         }
-        Self::settled_policy(application, timeout)
+        Self::settled_policy(application, visual, timeout)
     }
 
-    fn settled_policy(application: Option<&str>, timeout: u64) -> TrailResult<InputCompletionPolicy> {
+    fn settled_policy(application: Option<&str>, visual: bool, timeout: u64) -> TrailResult<InputCompletionPolicy> {
         let mut fields = InputCompletionPolicyFields::mode(SynchronizationMode::Settled);
-        fields.signal =
-            Some(if application.is_none() { SynchronizationSignal::Visual } else { SynchronizationSignal::Semantic });
+        fields.signal = Some(if application.is_none() && visual {
+            SynchronizationSignal::Visual
+        } else {
+            SynchronizationSignal::Semantic
+        });
         fields.application_id = application.map(str::to_owned);
         fields.timeout_milliseconds = Some(timeout);
         fields.poll_interval_milliseconds = Some(timeout.min(100));
@@ -747,13 +783,15 @@ mod tests {
     fn a_step_that_names_no_app_settles_on_the_app_last_seen_in_focus_and_on_the_image_when_none_was() {
         let typing = InputAction::Physical(PhysicalInputAction::TypeFocused { text: "Ada".to_owned() });
 
-        let focused = ActionPlanExecutor::settled_policy_for(&typing, Some(APPLICATION_ID), 5_000).unwrap();
-        let unknown = ActionPlanExecutor::settled_policy_for(&typing, None, 5_000).unwrap();
+        let focused = ActionPlanExecutor::settled_policy_for(&typing, Some(APPLICATION_ID), true, 5_000).unwrap();
+        let unknown = ActionPlanExecutor::settled_policy_for(&typing, None, true, 5_000).unwrap();
+        let without_picture = ActionPlanExecutor::settled_policy_for(&typing, None, false, 5_000).unwrap();
 
         assert_eq!(focused.signal, SynchronizationSignal::Semantic);
         assert_eq!(focused.application_id.as_deref(), Some(APPLICATION_ID));
         assert_eq!(unknown.signal, SynchronizationSignal::Visual);
         assert_eq!(unknown.application_id, None);
+        assert_eq!(without_picture.signal, SynchronizationSignal::Semantic);
     }
 
     #[test]

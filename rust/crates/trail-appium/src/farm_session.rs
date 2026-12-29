@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::Value;
+use tokio::sync::watch;
 use trail_base::{DeviceId, DevicePlatform, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult};
 
 use crate::adapter::AppiumHost;
@@ -57,6 +58,8 @@ pub(crate) struct FarmSession {
     clock: SharedClock,
     host: Weak<AppiumHost>,
     activity: Mutex<Activity>,
+    /// Set when the session is over, so a command still waiting for its answer stops waiting.
+    over: watch::Sender<bool>,
     idle_watch: Mutex<Option<OwnedTask<()>>>,
 }
 
@@ -93,6 +96,7 @@ impl FarmSession {
             host: Arc::downgrade(host),
             activity: Mutex::new(Activity { running: 0, opened_at: now, last_command_ended_at: now, ended: None }),
             idle_watch: Mutex::new(None),
+            over: watch::Sender::new(false),
         });
         *locked(&session.idle_watch) = Some(OwnedTask::spawn(watch_idle(Arc::downgrade(&session))));
         session
@@ -137,6 +141,7 @@ impl FarmSession {
 
     pub(crate) fn mark_ended(&self, end: SessionEnd) {
         locked(&self.activity).ended.get_or_insert(end);
+        self.over.send_replace(true);
     }
 
     pub(crate) fn end(&self) -> Option<SessionEnd> {
@@ -160,10 +165,20 @@ impl FarmSession {
             Effect::Read => READ_TIMEOUT,
             Effect::Change => CHANGE_TIMEOUT,
         };
-        let mut answer = self.client.request(method.clone(), &path, body, timeout).await;
-        if effect == Effect::Read && matches!(answer, Err(WebDriverFailure::NoAnswer { .. })) {
-            answer = self.client.request(method.clone(), &path, body, timeout).await;
-        }
+        let mut over = self.over.subscribe();
+        let exchange = async {
+            let answer = self.client.request(method.clone(), &path, body, timeout).await;
+            if effect == Effect::Read && matches!(answer, Err(WebDriverFailure::NoAnswer { .. })) {
+                return self.client.request(method.clone(), &path, body, timeout).await;
+            }
+            answer
+        };
+        let answer = tokio::select! {
+            biased;
+            answer = exchange => answer,
+            // The sender lives as long as this session, so this only fires once it is over.
+            _ = over.wait_for(|over| *over) => return Err(WebDriverFailure::session_gone()),
+        };
         if answer.as_ref().is_err_and(WebDriverFailure::is_session_gone)
             && let Some(host) = self.host.upgrade()
         {

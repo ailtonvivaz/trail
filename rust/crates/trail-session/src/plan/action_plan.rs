@@ -79,6 +79,9 @@ pub enum ActionPlanApplicationOperation {
 /// daemon implements it over its own request path; tests over fakes.
 #[async_trait]
 pub trait ActionStepPerformer: Send + Sync {
+    /// Whether the device gives samples of its picture to wait on. Without them a wait that names
+    /// no app reads the tree of the screen in front.
+    async fn offers_visual_sample(&self) -> TrailResult<bool>;
     async fn perform_input(&self, request: InputActionRequest) -> TrailResult<ActionReceipt>;
     async fn wait_for_synchronization(
         &self,

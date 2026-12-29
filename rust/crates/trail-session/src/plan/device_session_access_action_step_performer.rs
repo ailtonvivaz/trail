@@ -12,6 +12,10 @@ use crate::DeviceSessionAccess;
 
 #[async_trait]
 impl ActionStepPerformer for DeviceSessionAccess {
+    async fn offers_visual_sample(&self) -> TrailResult<bool> {
+        DeviceSessionAccess::offers_visual_sample(self)
+    }
+
     async fn perform_input(&self, request: InputActionRequest) -> TrailResult<ActionReceipt> {
         DeviceSessionAccess::perform_input(self, request).await
     }

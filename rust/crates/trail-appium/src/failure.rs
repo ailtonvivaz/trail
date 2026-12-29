@@ -19,6 +19,11 @@ impl WebDriverFailure {
         Self::Refused { status, error: error.into(), message: message.into() }
     }
 
+    /// For a command whose session ended while it waited.
+    pub(crate) fn session_gone() -> Self {
+        Self::refused(404, "invalid session id", "")
+    }
+
     /// The server has no such session: it ended it.
     pub(crate) fn is_session_gone(&self) -> bool {
         matches!(self, Self::Refused { error, .. } if error == "invalid session id")

@@ -2,6 +2,7 @@
 
 use crate::support::{ANDROID_ALERT_SOURCE, APP, FakeAppium, Fixture, IOS_ALERT_SOURCE, Reply};
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 use trail_base::{ContinuousRuntimeClock, DevicePlatform, TrailErrorCode};
 use trail_runtime::{
     ApplicationTarget, ElementInputAction, ElementQuery, ElementQueryFields, ElementWaitCondition, ElementWaitUntil,
@@ -9,7 +10,10 @@ use trail_runtime::{
     NormalizedPoint, PerceptionSnapshot, PhysicalInputAction, SessionClientKind, SessionOwnerRequest,
     SynchronizationMode, SynchronizationTerminal, SynchronizationWaitRequest,
 };
-use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, SessionHandle};
+use trail_session::{
+    ActionPlan, ActionPlanExecutor, ActionPlanResultVerdict, ActionPlanStep, ActionPlanStepCall, RuntimeCoordinator,
+    RuntimeCoordinatorConfiguration, SessionHandle,
+};
 
 pub fn owner(name: &str) -> SessionOwnerRequest {
     SessionOwnerRequest::new(SessionClientKind::Test, name, "appium.test", name, None).unwrap()
@@ -281,4 +285,50 @@ async fn a_tap_a_gateway_lost_has_an_unknown_outcome() {
 
     assert_eq!(error.code, TrailErrorCode::ActionOutcomeUnknown);
     assert_eq!(fake.count("POST", "/actions"), 1);
+}
+
+#[tokio::test]
+async fn a_plan_with_no_known_app_and_no_picture_waits_on_the_screen_in_front() {
+    let fake = FakeAppium::start(false).await;
+    let (_fixture, _runtime, session) = started(&fake, DevicePlatform::Android).await;
+    let swipe = InputAction::Physical(PhysicalInputAction::Swipe {
+        from: NormalizedPoint::new(0.5, 0.8).unwrap(),
+        to: NormalizedPoint::new(0.5, 0.2).unwrap(),
+        duration: InputDuration::new(100).unwrap(),
+    });
+    let step = ActionPlanStep::new(
+        0,
+        "swipe",
+        "swipe up",
+        ActionPlanStepCall::Input {
+            action: swipe,
+            completion: None,
+            scroll_into_view: false,
+            expect_screen_reader: None,
+        },
+    );
+    let executor = ActionPlanExecutor::new(Arc::new(session.access().clone()), Arc::new(ContinuousRuntimeClock));
+
+    let result = executor.run(&ActionPlan::new(vec![step]), &CancellationToken::new(), |_| async {}).await;
+
+    assert_eq!(result.verdict, ActionPlanResultVerdict::Passed, "{:?}", result.steps);
+    let synchronization = result.synchronization.expect("the screen after the plan");
+    assert!(synchronization.terminal_snapshot.is_some());
+}
+
+#[tokio::test]
+async fn a_command_running_when_the_session_ends_fails_with_the_same_reason() {
+    let fake = FakeAppium::start(true).await;
+    let (_fixture, runtime, session) = started(&fake, DevicePlatform::Ios).await;
+    fake.answer("GET", "/screenshot", |_| Some(Reply::Silence));
+    fake.answer("GET", "/source", |_| Some(Reply::Error(404, "invalid session id", "gone".into())));
+    let access = session.access().clone();
+    let running = tokio::spawn(async move { access.capture_screenshot().await });
+    fake.wait_for("GET", "/screenshot", 1).await;
+
+    let _ = session.access().capture_perception_snapshot(None).await;
+    runtime.retire_sessions_of_stopped_devices().await;
+    let error = running.await.unwrap().unwrap_err();
+
+    assert!(error.message.contains("The server ended the session"), "{}", error.message);
 }

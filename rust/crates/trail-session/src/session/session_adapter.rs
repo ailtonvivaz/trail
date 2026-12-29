@@ -154,6 +154,13 @@ pub trait SessionAdapter: DeviceDiscoveryProvider {
         false
     }
 
+    /// For a device whose `live_power_state` is no longer `Started`: what ends its Session, when
+    /// the adapter knows more than that it stopped outside Trail.
+    async fn live_stop_reason(&self, device_id: &DeviceId) -> Option<TrailError> {
+        let _ = device_id;
+        None
+    }
+
     /// For a physical device whose `live_power_state` is `Unavailable`: why, as the adapter sees
     /// it now (disconnected, no longer trusted, OS unsupported). `None` reads as disconnected.
     async fn live_unavailability(&self, device_id: &DeviceId) -> Option<SafeDiagnostic> {

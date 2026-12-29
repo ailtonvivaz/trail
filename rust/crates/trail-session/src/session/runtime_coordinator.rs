@@ -1278,6 +1278,8 @@ impl RuntimeCoordinator {
             let reason = if physical && power == DeviceObservedState::Unavailable {
                 let diagnostic = adapter.live_unavailability(&device_id).await;
                 TrailError::physical_device_unavailable(&device_id, diagnostic.as_ref())
+            } else if let Some(reason) = adapter.live_stop_reason(&device_id).await {
+                reason.detail("deviceId", device_id.as_str())
             } else {
                 TrailError::new(TrailErrorCode::DeviceNotReady, "The device stopped outside Trail.")
                     .retryable(true)

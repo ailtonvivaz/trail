@@ -26,6 +26,10 @@ fn refused() -> TrailError {
 
 #[async_trait]
 impl ActionStepPerformer for Performer {
+    async fn offers_visual_sample(&self) -> TrailResult<bool> {
+        Ok(true)
+    }
+
     async fn perform_input(&self, _: InputActionRequest) -> TrailResult<ActionReceipt> {
         Err(refused())
     }
@@ -136,6 +140,10 @@ struct Confirmation(std::sync::Mutex<Vec<bool>>);
 
 #[async_trait]
 impl ActionStepPerformer for Confirmation {
+    async fn offers_visual_sample(&self) -> TrailResult<bool> {
+        Ok(true)
+    }
+
     async fn perform_input(&self, _: InputActionRequest) -> TrailResult<ActionReceipt> {
         Err(refused())
     }

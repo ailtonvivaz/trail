@@ -127,6 +127,11 @@ impl DaemonApplication {
         self.runtime.capture_perception_snapshot(device_id, owner, request).await
     }
 
+    pub async fn offers_visual_sample(&self, device_id: &DeviceId, owner: &SessionOwnerRequest) -> TrailResult<bool> {
+        self.require_admission()?;
+        self.runtime.offers_visual_sample(device_id, owner).await
+    }
+
     pub async fn scroll(
         &self,
         device_id: &DeviceId,

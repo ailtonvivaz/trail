@@ -4797,6 +4797,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-util",
  "trail-application",
  "trail-base",
  "trail-device",

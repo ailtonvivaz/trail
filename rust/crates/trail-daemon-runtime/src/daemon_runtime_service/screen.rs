@@ -181,6 +181,10 @@ impl DaemonRuntimeService {
         .await
     }
 
+    pub async fn offers_visual_sample(&self, device_id: &DeviceId, owner: &SessionOwnerRequest) -> TrailResult<bool> {
+        self.read(device_id, owner, |access| async move { access.offers_visual_sample() }).await
+    }
+
     pub async fn wait_for_synchronization(
         &self,
         device_id: &DeviceId,

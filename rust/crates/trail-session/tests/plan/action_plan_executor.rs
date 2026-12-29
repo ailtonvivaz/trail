@@ -306,6 +306,10 @@ struct KeyboardCoverPerformer {
 
 #[async_trait]
 impl ActionStepPerformer for KeyboardCoverPerformer {
+    async fn offers_visual_sample(&self) -> TrailResult<bool> {
+        Ok(true)
+    }
+
     async fn perform_input(&self, _: InputActionRequest) -> TrailResult<ActionReceipt> {
         lock(&self.calls).push("input".to_owned());
         Err(TrailError::new(TrailErrorCode::Internal, "Unexpected input."))
@@ -373,6 +377,10 @@ impl StaleReferencePerformer {
 
 #[async_trait]
 impl ActionStepPerformer for StaleReferencePerformer {
+    async fn offers_visual_sample(&self) -> TrailResult<bool> {
+        Ok(true)
+    }
+
     async fn perform_input(&self, _: InputActionRequest) -> TrailResult<ActionReceipt> {
         lock(&self.calls).push("input".to_owned());
         Err(TrailError::new(TrailErrorCode::TargetNotFound, Self::MESSAGE).detail("reason", "stale_ref"))
@@ -503,6 +511,10 @@ enum Interference {
 
 #[async_trait]
 impl ActionStepPerformer for InterferingPerformer {
+    async fn offers_visual_sample(&self) -> TrailResult<bool> {
+        Ok(true)
+    }
+
     async fn perform_input(&self, request: InputActionRequest) -> TrailResult<ActionReceipt> {
         match &self.on_input {
             Interference::Fail(error) => Err(error.clone()),

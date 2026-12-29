@@ -92,6 +92,11 @@ impl DaemonActionBatchPerformer {
 
 #[async_trait]
 impl ActionStepPerformer for DaemonActionBatchPerformer {
+    async fn offers_visual_sample(&self) -> TrailResult<bool> {
+        let owner = self.owner("synchronization.settled")?;
+        self.application()?.offers_visual_sample(&self.device_id, &owner).await
+    }
+
     async fn perform_input(&self, request: InputActionRequest) -> TrailResult<ActionReceipt> {
         let owner = self.owner(&format!("input.{}", request.action.summary().kind.as_str()))?;
         self.application()?.perform_input(&self.device_id, &owner, request).await
