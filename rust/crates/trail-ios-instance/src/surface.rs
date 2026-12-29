@@ -5,8 +5,8 @@ use serde_json::Value;
 use trail_base::TrailResult;
 use trail_instance::{Obstruction, Surface, invalid_reply};
 use trail_runtime::{
-    DevicePhysicalOrientation, PerceptionRole, PlatformPerceptionNode, PlatformPerceptionObservation, ScreenGeometry,
-    ScreenPixelSize, ScreenRect,
+    ApplicationSurface, DevicePhysicalOrientation, PerceptionRole, PlatformPerceptionNode,
+    PlatformPerceptionObservation, ScreenGeometry, ScreenPixelSize, ScreenRect,
 };
 
 use crate::channel::hex;
@@ -102,6 +102,14 @@ fn role(name: &str, secure: bool) -> PerceptionRole {
         "slider" => Role::Slider,
         "link" => Role::Link,
         _ => Role::Other,
+    }
+}
+
+pub(crate) fn front(lifecycle: &Value, app: &str) -> TrailResult<ApplicationSurface> {
+    match lifecycle["state"].as_str() {
+        Some("background") => Ok(ApplicationSurface::Home),
+        Some("foreground") => Ok(ApplicationSurface::Application(app.to_owned())),
+        _ => Err(invalid_reply("lifecycle_state")),
     }
 }
 

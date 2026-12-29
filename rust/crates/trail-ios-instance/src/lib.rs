@@ -185,6 +185,7 @@ fn can_repeat_read(cmd: &str, ticket: &str, error: &trail_base::TrailError) -> b
             "tree"
                 | "hit_test"
                 | "geometry"
+                | "lifecycle"
                 | "regional_clock"
                 | "shot"
                 | "announcements"
@@ -405,6 +406,12 @@ impl InstanceControl for Control {
     async fn activate(&self) -> TrailResult<()> {
         let inner = self.run.current.read().await;
         inner.mutate("app_state", json!({"value":"foreground"})).await
+    }
+
+    async fn front(&self) -> TrailResult<trail_runtime::ApplicationSurface> {
+        let inner = self.run.current.read().await;
+        let state = inner.exchange("lifecycle", "", json!({})).await?.value;
+        surface::front(&state, &inner.app)
     }
 
     fn supports_pointer(&self) -> bool {

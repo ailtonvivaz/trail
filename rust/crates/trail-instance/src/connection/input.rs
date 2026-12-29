@@ -182,7 +182,7 @@ impl Connection {
         start: u64,
     ) -> TrailResult<PlatformActionResult> {
         if let Action::Element(action) = &request.action {
-            self.require_app(action.application_id())?;
+            self.require_front(action.application_id())?;
         }
         let surface = self.control.tree().await?;
         self.require_app(&surface.observation.application_id)?;

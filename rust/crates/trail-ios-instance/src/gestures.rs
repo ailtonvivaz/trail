@@ -47,6 +47,10 @@ pub(super) fn features(hello: &Value) -> Vec<Feature> {
     {
         features.push(Feature::Shake);
     }
+    // Without a screen of its own, the engine keeps showing the app's last picture in the background.
+    if supports("app_state") && supports("lifecycle") && hello["fidelity"]["home"] == "engine_screen" {
+        features.push(Feature::HomeScreen);
+    }
     features
 }
 
@@ -190,6 +194,11 @@ mod instance_tests {
         assert!(available.contains(&Feature::Drag));
         assert!(!available.contains(&Feature::Rotate));
         assert!(!available.contains(&Feature::Replace));
+        assert!(!available.contains(&Feature::HomeScreen));
+        let mut home = json!({"commands":["app_state","lifecycle"]});
+        assert!(!features(&home).contains(&Feature::HomeScreen));
+        home["fidelity"] = json!({"home":"engine_screen"});
+        assert!(features(&home).contains(&Feature::HomeScreen));
         let plain = HashSet::new();
         assert_eq!(key_name(InputKey::Return, &plain, &hint).unwrap(), "return");
         assert!(key_name(InputKey::ArrowLeft, &plain, &hint).is_err());

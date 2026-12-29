@@ -86,6 +86,9 @@ impl GeometryFeed {
     }
 }
 
+/// Who owns the engine's home screen: no app does, and reading or touching it names this instead.
+pub(crate) const HOME: &str = "app-instance.home";
+
 pub(crate) struct Connection {
     video: Hub,
     sounds: Arc<dyn trail_screen_recording::ScreenVideoSoundFiles>,
@@ -130,14 +133,41 @@ impl Connection {
     ) -> TrailResult<(PlatformPerceptionObservation, Option<usize>)> {
         self.ready()?;
         let (surface, hit) = self.control.inspect(point).await?;
-        let observation = surface.observation;
-        self.require_app(&observation.application_id)?;
-        self.geometry.record(observation.geometry);
-        Ok((observation, hit))
+        Ok((self.owned(surface.observation)?, hit))
     }
 
     pub(super) fn ready(&self) -> TrailResult<()> {
         if self.closed.is_cancelled() { Err(disconnected()) } else { Ok(()) }
+    }
+
+    /// A reading of the screen, under the name of who is on it.
+    fn owned(&self, mut observation: PlatformPerceptionObservation) -> TrailResult<PlatformPerceptionObservation> {
+        self.require_app(&observation.application_id)?;
+        self.geometry.record(observation.geometry);
+        self.front().clone_into(&mut observation.application_id);
+        Ok(observation)
+    }
+
+    fn home(&self) -> Option<&'static str> {
+        self.control.supports(super::Feature::HomeScreen).then_some(HOME)
+    }
+
+    fn front(&self) -> &str {
+        self.home().filter(|_| self.events.background.load(Ordering::Acquire)).unwrap_or(&self.app)
+    }
+
+    pub(super) fn require_front(&self, app: &str) -> TrailResult<()> {
+        self.ready()?;
+        let front = self.front();
+        if app == front {
+            return Ok(());
+        }
+        if app != self.app && app != HOME {
+            return self.require_app(app);
+        }
+        Err(TrailError::new(TrailErrorCode::ApplicationNotForeground, "The app is not in front.")
+            .detail("expected", app)
+            .detail("observed", front))
     }
 
     pub(super) fn require_app(&self, app: &str) -> TrailResult<()> {
@@ -214,7 +244,7 @@ impl ApplicationContextConnection for Connection {
         sender.on_termination(move |_| subscription.cancel());
         let events = self.events.clone();
         let mut activity = events.application.changes(None);
-        let (app, generation) = (self.app.clone(), self.generation);
+        let (app, home, generation) = (self.app.clone(), self.home(), self.generation);
         let (sequence, clock) = (self.sequence.clone(), self.clock.clone());
         tokio::spawn(async move {
             loop {
@@ -222,7 +252,7 @@ impl ApplicationContextConnection for Connection {
                     _ = closed.cancelled() => break,
                     changed = activity.next() => {
                         if changed.is_none() { break; }
-                        sender.send(events.observation(&app, generation, &sequence, &clock));
+                        sender.send(events.observation(&app, home, generation, &sequence, &clock));
                     }
                 }
             }
@@ -233,7 +263,7 @@ impl ApplicationContextConnection for Connection {
 
     async fn reconcile_application_context(&self) -> TrailResult<ApplicationContextObservation> {
         self.ready()?;
-        self.events.observation(&self.app, self.generation, &self.sequence, &self.clock)
+        self.events.observation(&self.app, self.home(), self.generation, &self.sequence, &self.clock)
     }
 }
 
@@ -241,6 +271,7 @@ impl super::SimulationEvents {
     fn observation(
         &self,
         app: &str,
+        home: Option<&str>,
         generation: u64,
         sequence: &AtomicU64,
         clock: &SharedClock,
@@ -255,7 +286,7 @@ impl super::SimulationEvents {
             visible_application_ids: None,
             evidence: None,
             run_state: None,
-            home_application_id: None,
+            home_application_id: home.map(str::to_owned),
             generation,
             sequence: sequence.fetch_add(1, Ordering::Relaxed),
             observed_at_monotonic_nanoseconds: clock.now(),
@@ -266,11 +297,8 @@ impl super::SimulationEvents {
 #[async_trait]
 impl PerceptionOutputConnection for Connection {
     async fn capture_perception(&self, request: &PerceptionRequest) -> TrailResult<PlatformPerceptionObservation> {
-        self.require_app(&request.application_id)?;
-        let observation = self.control.tree().await?.observation;
-        self.require_app(&observation.application_id)?;
-        self.geometry.record(observation.geometry);
-        Ok(observation)
+        self.require_front(&request.application_id)?;
+        self.owned(self.control.tree().await?.observation)
     }
 }
 

@@ -52,6 +52,15 @@ fn snapshot_keeps_points_hides_secure_values_and_tells_covered_or_moving_from_di
 }
 
 #[test]
+fn the_engine_says_whether_its_home_screen_or_the_app_is_in_front() {
+    use trail_runtime::ApplicationSurface::{Application, Home};
+    let front = |state| surface::front(&json!({"state":state}), "com.example.app");
+    assert_eq!(front("background").unwrap(), Home);
+    assert_eq!(front("foreground").unwrap(), Application("com.example.app".into()));
+    assert!(front("inactive").is_err());
+}
+
+#[test]
 fn a_blank_launch_frame_can_be_observed_before_the_first_control_appears() {
     let value = json!({"geometry":{"width":390,"height":844,"scale":3,"orientation":1,"revision":7},
         "partial":false,"revision":"a".repeat(64),"nodes":[]});
@@ -97,7 +106,7 @@ async fn a_still_screen_can_wait_but_the_first_byte_starts_a_deadline() {
 #[test]
 fn opening_a_fresh_channel_never_repeats_an_action_or_a_rejected_grant() {
     let lost = disconnected();
-    for cmd in ["tree", "hit_test", "geometry", "regional_clock", "shot", "announcements", "camera"] {
+    for cmd in ["tree", "hit_test", "geometry", "lifecycle", "regional_clock", "shot", "announcements", "camera"] {
         assert!(can_repeat_read(cmd, "", &lost));
         assert!(!can_repeat_read(cmd, "ticket", &lost));
         assert!(!can_repeat_read(cmd, "", &invalid_reply("control_handshake")));

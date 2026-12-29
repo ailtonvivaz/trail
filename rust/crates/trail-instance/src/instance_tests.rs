@@ -726,7 +726,10 @@ impl InstanceControl for HomeScreen {
         unreachable!()
     }
     async fn tree(&self) -> TrailResult<Surface> {
-        unreachable!()
+        let viewport = trail_runtime::ScreenRect::new(0., 0., 400., 800.).unwrap();
+        let geometry = ScreenGeometry::new(viewport, None, 2., None, None, None).unwrap();
+        let observation = trail_runtime::PlatformPerceptionObservation::new("com.example.app", geometry, vec![]);
+        Ok(Surface { observation, revision: 1, obstructions: None })
     }
     async fn screenshot(&self) -> TrailResult<VerifiedCapture> {
         unreachable!()
@@ -736,6 +739,30 @@ impl InstanceControl for HomeScreen {
     }
     async fn discard(&self) -> TrailResult<()> {
         unreachable!()
+    }
+}
+
+#[tokio::test]
+async fn the_home_screen_is_read_under_its_own_name_and_never_as_the_app() {
+    use trail_application::ApplicationContextConnection;
+    let activity = Arc::new(SimulationEvents::default());
+    let connection = connection::Connection::new(
+        "com.example.app".into(),
+        Arc::new(HomeScreen { stays: true }),
+        activity.clone(),
+        1,
+        Arc::new(FakeRuntimeClock::new(1)),
+        Arc::new(trail_screen_recording::UnavailableScreenVideoSoundFiles),
+    );
+    for (background, front, other) in
+        [(false, "com.example.app", connection::HOME), (true, connection::HOME, "com.example.app")]
+    {
+        activity.activity(background);
+        assert_eq!(connection.read_elements(None).await.unwrap().0.application_id, front);
+        assert!(connection.require_front(front).is_ok());
+        assert_eq!(connection.require_front(other).unwrap_err().code, TrailErrorCode::ApplicationNotForeground);
+        let context = connection.reconcile_application_context().await.unwrap();
+        assert_eq!(context.home_application_id.as_deref(), Some(connection::HOME));
     }
 }
 
