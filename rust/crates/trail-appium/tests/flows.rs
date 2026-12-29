@@ -346,6 +346,8 @@ async fn erasing_data_asks_for_a_phone_driven_by_a_server_on_this_computer() {
     runtime.start_device(&phone.device_id, false).await.unwrap();
     let session = runtime.open_session(&phone.device_id, &owner("flow")).await.unwrap();
 
+    let listed = runtime.discover_devices().await.devices;
+    assert!(listed.iter().any(|device| device.device_id == phone.device_id && device.is_persons_own()));
     let error = session.access().clear_application_data(Some(APP)).await.unwrap_err();
 
     assert_eq!(error.code, TrailErrorCode::ConfirmationRequired);
@@ -377,7 +379,7 @@ async fn a_field_inside_an_ios_form_takes_text() {
 }
 
 /// Fills the name field of a fake that shows `shown` after each write; the writes it took.
-async fn writes_until_shown(shown: &[&'static str]) -> (TrailResult<()>, usize) {
+async fn writes_until_shown(text: &str, shown: &[&'static str]) -> (TrailResult<()>, usize) {
     let fake = FakeAppium::start(true).await;
     {
         let mut behavior = fake.behavior.lock().unwrap();
@@ -388,7 +390,7 @@ async fn writes_until_shown(shown: &[&'static str]) -> (TrailResult<()>, usize) 
     let fill = element(ElementInputAction::Fill {
         application: ApplicationTarget::Foreground,
         query: query("name-field"),
-        text: "Grace-01".to_owned(),
+        text: text.to_owned(),
     });
     let result = session.access().perform_input(input(1, fill)).await.map(drop);
     (result, fake.count("POST", "/element/field-1/value"))
@@ -396,24 +398,33 @@ async fn writes_until_shown(shown: &[&'static str]) -> (TrailResult<()>, usize) 
 
 #[tokio::test]
 async fn a_fill_that_lost_letters_is_written_again() {
-    let (result, writes) = writes_until_shown(&["Gr-01"]).await;
+    let (result, writes) = writes_until_shown("Grace-01", &["Gr-01"]).await;
     result.unwrap();
     assert_eq!(writes, 2);
 }
 
 #[tokio::test]
 async fn a_fill_that_keeps_losing_letters_fails() {
-    let (result, writes) = writes_until_shown(&["Gr-01", "Grac01", "G01"]).await;
+    let (result, writes) = writes_until_shown("Grace-01", &["Gr-01", "Grac01", "G01"]).await;
     assert_eq!(result.unwrap_err().code, TrailErrorCode::ActionOutcomeUnknown);
     assert_eq!(writes, 3);
 }
 
 #[tokio::test]
 async fn a_text_the_app_changes_by_its_own_rule_is_accepted() {
-    let (cut, writes) = writes_until_shown(&["Grace", "Grace"]).await;
+    let (cut, writes) = writes_until_shown("Grace-01", &["Grace", "Grace"]).await;
     cut.unwrap();
     assert_eq!(writes, 2);
-    let (secure, writes) = writes_until_shown(&["••••••••"]).await;
+    let (secure, writes) = writes_until_shown("Grace-01", &["••••••••"]).await;
     secure.unwrap();
     assert_eq!(writes, 1);
+}
+
+#[tokio::test]
+async fn a_fill_that_may_have_submitted_is_written_once() {
+    for (text, shown) in [("Grace-01", ""), ("Grace\n", "Grac")] {
+        let (result, writes) = writes_until_shown(text, &[shown]).await;
+        result.unwrap();
+        assert_eq!(writes, 1, "{text:?}");
+    }
 }

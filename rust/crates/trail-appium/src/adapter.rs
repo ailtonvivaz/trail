@@ -10,8 +10,8 @@ use reqwest::{Method, Url};
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
 use trail_base::{
-    Capabilities, ChangeSignal, DeviceId, DeviceNamespace, DevicePlatform, EventStream, SharedClock, TrailError,
-    TrailErrorCode, TrailResult, monotonic_deadline,
+    Capabilities, ChangeSignal, DeviceEnvironment, DeviceId, DeviceNamespace, DevicePlatform, EventStream, SharedClock,
+    TrailError, TrailErrorCode, TrailResult, monotonic_deadline,
 };
 use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoveryProvider, DeviceObservedState, DeviceStartResult,
@@ -280,6 +280,8 @@ impl AppiumHost {
         init.boot_identity = boot_identity;
         init.diagnostic = end.filter(|end| *end != SessionEnd::Stopped).map(diagnostic);
         init.is_known = true;
+        init.is_plugged_in_here = device.device_id.namespace().environment() == DeviceEnvironment::Physical
+            && self.registry.is_on_this_computer(&device.server);
         DeviceDescriptor::new(init)
     }
 

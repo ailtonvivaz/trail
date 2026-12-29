@@ -1,5 +1,5 @@
 //! Touch and text. An element is touched where the Runtime found it in the tree; a touch or a key
-//! is sent once and never again. Only a fill, which replaces the whole text, may write twice.
+//! is sent once and never again. Only a fill, which replaces the whole text, may write again.
 
 use std::time::Duration;
 
@@ -153,10 +153,11 @@ fn modifier_codes(modifier: InputKeyModifier) -> (&'static str, u32) {
     }
 }
 
-/// Whether `shown` is `written` with some of its letters missing.
+/// Whether `shown` is `written` with some of its letters missing. A field that shows nothing took the
+/// text and moved on, like a search or a code that submits itself: writing again would submit twice.
 fn lost_letters(written: &str, shown: &str) -> bool {
     let mut left = written.chars();
-    shown.len() < written.len() && shown.chars().all(|letter| left.any(|other| other == letter))
+    !shown.is_empty() && shown.len() < written.len() && shown.chars().all(|letter| left.any(|other| other == letter))
 }
 
 fn unsupported(what: &str) -> TrailError {
@@ -308,6 +309,10 @@ impl AppiumConnection {
             }
             let write = vec![Call::post(format!("element/{field}/value"), json!({ "text": text }))];
             self.session.run("filling a field", Effect::Change, write).await?;
+            // A line break may submit, so a text with one is written once, whatever the field shows.
+            if text.contains(['\n', '\r']) {
+                return Ok(());
+            }
             let path = format!("element/{field}/text");
             let shown = match self.session.send(&reqwest::Method::GET, &path, None, Effect::Read).await {
                 Ok(shown) => shown.as_str().unwrap_or_default().to_owned(),

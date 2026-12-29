@@ -38,15 +38,16 @@ impl ActionPlan {
     }
 
     /// Erasing app data runs without a question on a simulator, an emulator or a device a server
-    /// provides, where nothing is the person's own. On their own device the data is real: the plan asks for this call's
-    /// confirmation before its first step, so a Run never stops halfway on its own erase step.
+    /// provides, where nothing is the person's own. On their own device the data is real: the plan
+    /// asks for this call's confirmation before its first step, so a Run never stops halfway on its
+    /// own erase step.
     pub fn require_erasure_confirmation(
         &self,
         device: &DeviceDescriptor,
         subject: &str,
         selected_application: Option<&str>,
     ) -> TrailResult<()> {
-        if !device.device_id.namespace().is_local_hardware() || SessionCallConfirmation::is_confirmed() {
+        if !device.is_persons_own() || SessionCallConfirmation::is_confirmed() {
             return Ok(());
         }
         let applications = self.erased_applications(selected_application);

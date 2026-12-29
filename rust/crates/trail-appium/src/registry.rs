@@ -158,6 +158,14 @@ impl AppiumRegistry {
         self.load()?.servers.into_iter().find(|server| server.name == name).ok_or_else(|| unknown_server(name))
     }
 
+    /// Whether the server called `name` runs on this computer. One that cannot be read counts as it.
+    pub(crate) fn is_on_this_computer(&self, name: &str) -> bool {
+        self.stored_server(name)
+            .ok()
+            .and_then(|server| Url::parse(&server.url).ok())
+            .is_none_or(|url| is_this_computer(&url))
+    }
+
     pub fn add_server(&self, new: NewAppiumServer) -> TrailResult<AppiumServer> {
         let name = checked_name(&new.name)?;
         let url = checked_url(&new.url, new.allow_plain_http)?;
@@ -346,12 +354,15 @@ fn checked_url(raw: &str, allow_plain_http: bool) -> TrailResult<Url> {
 pub(crate) fn is_this_computer(url: &Url) -> bool {
     let Some(host) = url.host_str() else { return false };
     let host = host.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
+    if let Ok(address) = host.parse::<std::net::IpAddr>() {
+        let address = address.to_canonical();
+        // Only an address of this computer can be bound here; nothing is sent.
+        return address.is_loopback() || address.is_unspecified() || std::net::UdpSocket::bind((address, 0)).is_ok();
+    }
     host == "localhost"
         || host.ends_with(".localhost")
-        || host.parse::<std::net::IpAddr>().is_ok_and(|address| {
-            let address = address.to_canonical();
-            address.is_loopback() || address.is_unspecified()
-        })
+        || trail_host::local_host_name()
+            .is_some_and(|name| host == name || Some(host.as_str()) == name.strip_suffix(".local"))
 }
 
 /// This computer or an address of its own network, where `http` is accepted.
@@ -433,6 +444,9 @@ mod tests {
         let here = ["localhost", "LOCALHOST.", "a.localhost", "127.0.0.2", "[::1]", "[::ffff:127.0.0.1]", "0.0.0.0"];
         for host in here {
             assert!(is_this_computer(&Url::parse(&format!("http://{host}:4723")).unwrap()), "{host}");
+        }
+        if let Some(name) = trail_host::local_host_name() {
+            assert!(is_this_computer(&Url::parse(&format!("http://{name}:4723")).unwrap()));
         }
         for host in ["example.com", "192.0.2.10", "localhost.example.com"] {
             assert!(!is_this_computer(&Url::parse(&format!("http://{host}:4723")).unwrap()), "{host}");

@@ -296,6 +296,7 @@ pub struct DeviceDescriptorInit {
     pub physical_connection: Option<PhysicalDeviceConnection>,
     pub presence: Option<DevicePresence>,
     pub is_known: bool,
+    pub is_plugged_in_here: bool,
     pub last_seen_milliseconds: Option<i64>,
     pub last_transport: Option<DeviceTransport>,
     pub last_had_wireless_route: bool,
@@ -329,6 +330,7 @@ impl DeviceDescriptorInit {
             physical_connection: None,
             presence: None,
             is_known: false,
+            is_plugged_in_here: false,
             last_seen_milliseconds: None,
             last_transport: None,
             last_had_wireless_route: false,
@@ -383,6 +385,9 @@ pub struct DeviceDescriptor {
     /// True once Trail remembers the device (always for a virtual one, which the platform keeps).
     /// A physical device from discovery is not known until `KnownDeviceMerge` records it.
     pub is_known: bool,
+    /// A physical device plugged into this computer but driven by an Appium server on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_plugged_in_here: bool,
     /// Last instant a daemon saw the physical device present. Only for a remembered physical device.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_seen_milliseconds: Option<i64>,
@@ -434,6 +439,7 @@ impl DeviceDescriptor {
             diagnostic: init.diagnostic,
             physical_connection: init.physical_connection,
             presence,
+            is_plugged_in_here: init.is_plugged_in_here,
             is_known: if physical { init.is_known } else { init.environment != DeviceEnvironment::Instance },
             last_seen_milliseconds: init.last_seen_milliseconds.filter(|_| physical),
             last_transport: init.last_transport.filter(|_| physical),
@@ -501,6 +507,11 @@ impl DeviceDescriptor {
         Ok(Some(presence))
     }
 
+    /// Hardware plugged into this computer, whoever drives it: its data is the person's own.
+    pub fn is_persons_own(&self) -> bool {
+        self.is_plugged_in_here || self.device_id.namespace().is_local_hardware()
+    }
+
     /// The parts this descriptor was made from, to build a changed copy.
     pub fn to_init(&self) -> DeviceDescriptorInit {
         let this = self.clone();
@@ -520,6 +531,7 @@ impl DeviceDescriptor {
             physical_connection: this.physical_connection,
             presence: this.presence,
             is_known: this.is_known,
+            is_plugged_in_here: this.is_plugged_in_here,
             last_seen_milliseconds: this.last_seen_milliseconds,
             last_transport: this.last_transport,
             last_had_wireless_route: this.last_had_wireless_route,

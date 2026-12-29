@@ -140,7 +140,7 @@ async fn add_device(call: Call) -> OperationResult {
         os_version: request.os_version,
         app: request.app,
         capabilities: request.capabilities.unwrap_or_default().into_iter().collect(),
-        idle_limit_seconds: request.idle_limit_seconds.and_then(|limit| u64::try_from(limit).ok()),
+        idle_limit_seconds: request.idle_limit_seconds.map(|limit| u64::try_from(limit).unwrap_or(0)),
     })?;
     call.application().runtime().invalidate_device_catalog();
     devices_reply(&call)

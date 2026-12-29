@@ -676,6 +676,10 @@ async fn erasing_app_data_asks_only_on_the_persons_own_device_and_only_without_t
     assert_eq!(error.code, TrailErrorCode::ConfirmationRequired);
     assert_eq!(error.detail_value("deviceId"), Some(physical.device_id.as_str()));
     assert!(error.message.contains("com.example.app, com.example.other"));
+    // A server on this computer drives the person's own phone.
+    let mut driven_here = plan_device(DeviceNamespace::AndroidAppiumDevice);
+    driven_here.is_plugged_in_here = true;
+    erase.require_erasure_confirmation(&driven_here, "batch", None).unwrap_err();
     SessionCallConfirmation::scope(true, async {
         erase.require_erasure_confirmation(&physical, "batch", None).unwrap();
     })
