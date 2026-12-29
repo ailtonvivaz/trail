@@ -193,13 +193,14 @@ async fn scroll_to_the_row(access: DeviceSessionAccess) -> TrailResult<ScrollRes
 }
 
 fn screenshot(offset: u32) -> PlatformScreenshot {
-    screenshot_with_footer(offset, 0)
+    screenshot_with_footer(offset, None)
 }
 
-fn screenshot_with_footer(offset: u32, footer: u8) -> PlatformScreenshot {
+fn screenshot_with_footer(offset: u32, footer: Option<u8>) -> PlatformScreenshot {
     let image = image::RgbaImage::from_fn(200, 400, |x, y| {
-        let row = (y + offset).to_le_bytes();
-        image::Rgba([if y >= 360 { x as u8 ^ footer } else { x as u8 }, row[0], row[1], 255])
+        let fixed = footer.filter(|_| y >= 360);
+        let row = (if fixed.is_some() { y } else { y + offset }).to_le_bytes();
+        image::Rgba([x as u8 ^ fixed.unwrap_or_default(), row[0], row[1], 255])
     });
     let mut bytes = std::io::Cursor::new(Vec::new());
     image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
@@ -351,7 +352,7 @@ async fn full_page_ignores_a_collapsing_bar_below_an_unchanged_list() {
     reads.extend(std::iter::repeat_n(screen(7.0), 14));
     reads.extend(std::iter::repeat_n(screen(10.0), 14));
     fixture.adapter.set_perception_sequence(reads, APPLICATION_ID);
-    fixture.adapter.set_screenshot_sequence(vec![screenshot(0), screenshot_with_footer(0, 255), screenshot(0)]);
+    fixture.adapter.set_screenshot_sequence(vec![screenshot(0), screenshot_with_footer(0, Some(255)), screenshot(0)]);
     let wakes = (1..=26).map(|n| n * 100).collect::<Vec<_>>();
     let capture = settled_through(&fixture, &wakes, |access| async move {
         let request =
@@ -436,7 +437,9 @@ async fn a_partial_page_pins_only_the_verified_area_outside_the_list() {
     reads.extend(std::iter::repeat_n(screen(120), 4));
     fixture.adapter.set_perception_sequence(reads, APPLICATION_ID);
     // The area above the list repaints while the footer stays in place.
-    fixture.adapter.set_screenshot_sequence(vec![screenshot(0), screenshot(120)]);
+    fixture
+        .adapter
+        .set_screenshot_sequence(vec![screenshot_with_footer(0, Some(0)), screenshot_with_footer(120, Some(0))]);
     let capture = settled(&fixture, |access| async move {
         let request =
             ScrollRequest::new(Some(APPLICATION_ID.into()), None, ScrollDirection::Down, None, 2, 30_000, None)?;
