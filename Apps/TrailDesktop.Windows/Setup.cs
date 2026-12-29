@@ -6,6 +6,12 @@ internal sealed class NewDeviceForm
     bool customName;
     internal string Name { get; private set; } = "";
 
+    internal static bool CanChooseModel(JsonElement entry) =>
+        entry.Str("status") == "ready" ||
+        (entry.Str("status") == "needs_action" && entry.Str("reason") == "device_missing" &&
+         entry.Items("plan").All(step => step.Str("kind") == "create_device" &&
+             step.Field("blockedBy").ValueKind != JsonValueKind.Object));
+
     internal int SystemIndex(JsonElement[] systems)
     {
         int selected = Array.FindIndex(systems, s => s.Str("version") == system);
@@ -95,9 +101,11 @@ sealed partial class Shell
     void DrawAndroid(TrailClient api, StackPanel panel, JsonElement entry, CancellationToken ct, Button? create, NewDeviceForm form)
     {
         bool ready = entry.Str("status") == "ready";
+        bool selectable = NewDeviceForm.CanChooseModel(entry);
         if (create == null)
         {
-            var heading = Txt(T(ready ? "settings.platforms.status.ready" : "settings.platforms.status.not_configured"), 13, false,
+            var heading = Txt(T(ready ? "settings.platforms.status.ready" :
+                selectable ? "setup.device_missing" : "settings.platforms.status.not_configured"), 13, false,
                 ready ? Success : Muted);
             panel.Children.Add(Pair(Line(Icon("android-phone"), Txt(T("settings.platforms.android"), 16, true).MarginOf(10)), heading));
             var tools = entry.Field("toolchain");
@@ -113,7 +121,8 @@ sealed partial class Shell
         if (phase.Length != 0 && job.Str("outcome") == "")
         {
             var progress = new ProgressBar { Height = 6, IsIndeterminate = true };
-            if (job.Field("bytesTotal").ValueKind == JsonValueKind.Number && job.Field("bytesTotal").GetInt64() > 0)
+            if (job.Field("bytesDone").ValueKind == JsonValueKind.Number &&
+                job.Field("bytesTotal").ValueKind == JsonValueKind.Number && job.Field("bytesTotal").GetInt64() > 0)
             {
                 progress.IsIndeterminate = false;
                 progress.Maximum = job.Field("bytesTotal").GetInt64();
@@ -121,6 +130,7 @@ sealed partial class Shell
             }
             var cancel = ActionButton("action.cancel", () => _ = SetupActionAsync(api,
                 "/v0/platform-setup-cancellations", new { platform = "android" }, ct));
+            cancel.Visibility = SidebarSetup.Cancellable(phase) ? Visibility.Visible : Visibility.Collapsed;
             panel.Children.Add(Pair(Txt(LabelOrDefault("setup.phase." + phase, "tools.pending")), cancel));
             panel.Children.Add(progress.MarginOf(0, 14));
             return;
@@ -132,13 +142,13 @@ sealed partial class Shell
             return;
         }
 
-        if (create != null && !ready)
+        if (create != null && !selectable)
         {
             panel.Children.Add(Txt(T("settings.platforms.status.not_configured"), 14));
             panel.Children.Add(ActionButton("settings.tab.platforms", () => SettingsPage(1)).Place(H.Left).MarginOf(0, 14));
             return;
         }
-        var steps = entry.Items("plan").ToArray();
+        var steps = selectable && create != null ? [] : entry.Items("plan").ToArray();
         foreach (var step in steps)
         {
             var description = Line(Icon("chevron-right", 14), Txt(LabelOrDefault("setup.step." + step.Str("kind"), "unsupported")).MarginOf(8));
@@ -155,9 +165,9 @@ sealed partial class Shell
         var catalog = entry.Field("catalog");
         var systems = catalog.Items("systems").Where(s => s.Str("unsupportedReason") == "").ToArray();
         var models = catalog.Items("models").ToArray();
-        var custom = ready && systems.Length > 0 && models.Length > 0;
-        if (ready && !custom) { if (create != null) panel.Children.Add(Txt(T("unsupported"))); return; }
-        if (ready && create == null)
+        var custom = selectable && systems.Length > 0 && models.Length > 0;
+        if (!custom && (ready || create != null)) { if (create != null) panel.Children.Add(Txt(T("unsupported"))); return; }
+        if (custom && create == null)
         {
             panel.Children.Add(ActionButton("sidebar.add_device", NewDevice).Place(H.Right));
             return;

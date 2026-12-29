@@ -4,13 +4,83 @@ namespace TrailDesktop;
 
 sealed partial class Shell
 {
-    void AgentsPage(StackPanel panel)
+    static readonly string[] Agents = ["codex", "claude-code"];
+    static string AgentTitle(string id) => id == "codex" ? "agent.codex" : "agent.claude";
+
+    // Only offer a connection for an explicitly detected, unregistered agent.
+    // A conflicting or unreadable registration is left alone.
+    internal static string[] AvailableAgents(string status)
+    {
+        var found = new HashSet<string>();
+        string? current = null;
+        bool detected = false;
+        using var reader = new StringReader(status);
+        while (reader.ReadLine() is { } line)
+        {
+            if (!line.StartsWith(' '))
+            {
+                current = Agents.FirstOrDefault(id => line.StartsWith(id + " (", StringComparison.Ordinal));
+                detected = false;
+            }
+            else if (current != null)
+            {
+                var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (fields is ["detected", "true"]) detected = true;
+                if (detected && fields is ["mcp", "not", "registered"]) found.Add(current);
+            }
+        }
+        return Agents.Where(found.Contains).ToArray();
+    }
+
+    bool readingAgents, refreshAgents;
+    async Task RefreshAgentsAsync()
+    {
+        if (readingAgents) { refreshAgents = true; return; }
+        readingAgents = true;
+        try
+        {
+            do
+            {
+                refreshAgents = false;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Lifetime);
+                timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "trail.exe"))
+                {
+                    CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+                    ArgumentList = { "integrations", "status" }
+                };
+                using var process = Process.Start(info) ?? throw new IOException();
+                var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+                await Task.WhenAll(output, process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token),
+                    process.WaitForExitAsync(timeout.Token));
+                if (process.ExitCode != 0) throw new IOException("Agent status failed.");
+                var ids = AvailableAgents(await output);
+                if (!ids.SequenceEqual(agentOffers))
+                {
+                    agentOffers = ids;
+                    offerIndex = 0;
+                    DrawOffers();
+                }
+            } while (refreshAgents && !Lifetime.IsCancellationRequested);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException)
+        {
+            Debug.WriteLine($"Agent status unavailable: {ex.GetType().Name}");
+            agentOffers = [];
+            DrawOffers();
+        }
+        finally { readingAgents = false; }
+    }
+
+
+    void AgentsPage(StackPanel panel, string? preferred)
     {
         var info = Txt(T("agents.summary"), 14, false, Muted);
         info.TextWrapping = TextWrapping.Wrap;
         panel.Children.Add(info);
-        foreach (var (agent, title) in new[] { ("codex", "agent.codex"), ("claude-code", "agent.claude") })
+        foreach (var agent in Agents.OrderByDescending(id => id == preferred))
         {
+            string title = AgentTitle(agent);
             var card = Stack(Txt(T(title), 15, true).MarginOf(0, 16, 0, 12));
             var feedback = Txt("", 13, false, Muted);
             feedback.TextWrapping = TextWrapping.Wrap;
@@ -77,6 +147,7 @@ sealed partial class Shell
             var ct = deadline.Token;
             await Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, ct),
                 process.StandardError.BaseStream.CopyToAsync(Stream.Null, ct), process.WaitForExitAsync(ct));
+            if (process.ExitCode == 0 && operation == "connect") _ = RefreshAgentsAsync();
             feedback.Text = T(process.ExitCode == 0 ? remove ? "agent.removed" : "agent.installed" : "agent.error");
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException)

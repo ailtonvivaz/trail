@@ -21,6 +21,7 @@ sealed partial class Shell
         CloseActivity();
         activity = CancellationTokenSource.CreateLinkedTokenSource(Lifetime);
         SyncActivity();
+        ObserveSidebar(activity.Token);
         _ = WatchActivityAsync(new { topic = "captures" }, UpdateLibrary, activity.Token, gallery: true);
     }
 
@@ -92,6 +93,9 @@ sealed partial class Shell
         activity?.Cancel();
         activity?.Dispose();
         activity = null;
+        androidSetup = null;
+        adbIssue = null;
+        DrawPending();
         foreach (var source in runFeeds.Values) source.Dispose();
         runFeeds.Clear();
         latestRuns.Clear();

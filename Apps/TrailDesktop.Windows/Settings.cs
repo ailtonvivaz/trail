@@ -9,7 +9,7 @@ sealed partial class Shell
         Environment.GetEnvironmentVariable("TRAIL_HOME") ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Trail"), "desktop.json");
 
-    sealed record Preferences(string Language, int Theme, bool Tools, bool? Sidebar, bool Welcomed);
+    sealed record Preferences(string Language, int Theme, bool Tools, bool? Sidebar, bool Welcomed, string[]? DismissedOffers = null);
 
     bool welcomed;
     int? settingsTab;
@@ -25,6 +25,7 @@ sealed partial class Shell
             showInspector = entry.Tools;
             expanded = entry.Sidebar;
             welcomed = entry.Welcomed;
+            dismissedOffers.UnionWith(entry.DismissedOffers ?? []);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -38,7 +39,7 @@ sealed partial class Shell
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(OptionsPath)!);
-            File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(new Preferences(Language, theme, showInspector, expanded, welcomed)));
+            File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(new Preferences(Language, theme, showInspector, expanded, welcomed, dismissedOffers.ToArray())));
             File.Move(temporary, OptionsPath, true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -82,7 +83,7 @@ sealed partial class Shell
 
     void Settings() => SettingsPage(0);
 
-    void SettingsPage(int tab)
+    void SettingsPage(int tab, string? agent = null)
     {
         Dismiss();
         var body = Stack();
@@ -136,7 +137,7 @@ sealed partial class Shell
                     SetupPage(body);
                     break;
                 case 2:
-                    AgentsPage(body);
+                    AgentsPage(body, agent);
                     break;
                 case 3:
                     var version = typeof(App).Assembly.GetName().Version!;

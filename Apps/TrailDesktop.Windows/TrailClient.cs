@@ -245,6 +245,13 @@ sealed partial class TrailClient : IDisposable
         return response.IsSuccessStatusCode ? data : throw JsonSerializer.Deserialize<JsonElement>(data).Failure();
     }
 
+    public Task RestartAdbAsync(CancellationToken ct)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/v0/adb-server-restarts");
+        request.Headers.Add("Trail-Confirm", "true");
+        return RequestAsync(request, ct);
+    }
+
     HttpRequestMessage Post(string path, object payload)
     {
         var body = JsonSerializer.SerializeToNode(payload)!.AsObject();
@@ -268,6 +275,7 @@ sealed partial class TrailClient : IDisposable
             if (request.RequestUri?.IsAbsoluteUri != false || request.RequestUri.OriginalString.StartsWith("//"))
                 throw new ArgumentException(nameof(request));
             using var response = await http.SendAsync(request, ct);
+            if (response.StatusCode == System.Net.HttpStatusCode.NoContent) return default;
             var value = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsByteArrayAsync(ct));
             if (!response.IsSuccessStatusCode) throw value.Failure();
             return value;

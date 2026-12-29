@@ -48,12 +48,16 @@ sealed partial class Shell
         var slot=Layers(captures);
         if(inLibrary){var marker=Pill(true).MarginOf(4);marker.IsHitTestVisible=false;slot.Children.Add(marker);}
         header.Children.Add(slot);
+        header.Children.Add(Entry("scenario", "command.open_scenario", OpenScenario));
         header.Children.Add(Entry("add", "sidebar.add_device", NewDevice));
+        var notices = SidebarFooter(compact);
+        footer.Children.Add(notices);
         footer.Children.Add(Rule());
-        footer.Children.Add(Entry("scenario", "command.open_scenario", OpenScenario));
         footer.Children.Add(Entry("settings", "accessibility.lens.settings", Settings));
         var list = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var p = new DockPanel();
+        // Keep at least one device and the fixed Settings entry within reach.
+        p.SizeChanged += (_, _) => notices.MaxHeight = Math.Max(88, p.ActualHeight - header.ActualHeight - 132);
         DockPanel.SetDock(footer, Dock.Bottom); p.Children.Add(footer);
         DockPanel.SetDock(header, Dock.Top); p.Children.Add(header);
         p.Children.Add(list); nav.Children.Add(p);
@@ -102,7 +106,6 @@ sealed partial class Shell
                 var b = Btn(row, () => Select(d), d.Name + " · " + d.OS);
                 if (d == device && !inLibrary) b.Fill(Hover);
                 b.Height = compact ? 46 : 52; b.HorizontalContentAlignment = H.Stretch;
-                b.HorizontalContentAlignment = H.Stretch;
                 b.Padding = new Thickness(9, 0, 12, 0);
                 b.ContextMenu = new ContextMenu();
                 b.ContextMenuOpening += (_, e) =>

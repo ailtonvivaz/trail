@@ -486,6 +486,57 @@ static void ScenarioArgumentsPreserveWholePathsAndOpenEachFileOnce()
     Expect(0, Shell.ScenarioPaths([]).Length, "Ordinary launch");
 }
 
+static void SidebarOnlyShowsActionableIssues()
+{
+    static JsonElement Snapshot(object value) => JsonSerializer.SerializeToElement(value);
+    static JsonElement Setup(string status, object? job = null) =>
+        Snapshot(new { platforms = new[] { new { platform = "android", status, job } } });
+    Expect(null, SidebarSetup.Read(Setup("ready")), "Ready platform");
+    Expect(null, SidebarSetup.Read(Setup("checking")), "Checking is not an issue");
+    Expect("", SidebarSetup.Read(Setup("needs_action"))!.Phase, "Platform needs setup");
+    var firstDevice = Snapshot(new { status = "needs_action", reason = "device_missing",
+        plan = new[] { new { kind = "create_device" } } });
+    Expect(true, NewDeviceForm.CanChooseModel(firstDevice), "Allow model selection for the first emulator");
+    var blocked = Snapshot(new { status = "needs_action", reason = "device_missing",
+        plan = new[] { new { kind = "create_device", blockedBy = new { } } } });
+    Expect(false, NewDeviceForm.CanChooseModel(blocked), "Do not skip a setup blocker");
+    Expect(false, NewDeviceForm.CanChooseModel(Snapshot(new { status = "needs_action", reason = "tools_missing" })),
+        "Configure missing tools first");
+    var download = SidebarSetup.Read(Setup("ready", new { phase = "downloading", bytesDone = 64, bytesTotal = 100 }))!;
+    Expect(true, download.CanCancel, "Cancellable download");
+    Expect(.64, download.Progress, "Progress fraction");
+    var install = SidebarSetup.Read(Setup("needs_action", new { phase = "installing", bytesTotal = 0 }))!;
+    Expect(false, install.CanCancel, "Installation cannot be cancelled");
+    Expect(null, install.Progress, "No total");
+    Expect(true, SidebarSetup.Read(Setup("ready", new { phase = "creating", outcome = "failed" }))!.Failed, "Failure after setup");
+    Expect(null, SidebarSetup.Read(Setup("ready", new { phase = "creating", outcome = "succeeded" })), "Job completed");
+    static string? Check(string code, string status, string platform = "android") =>
+        SidebarSetup.AdbIssue(Snapshot(new { probes = new[] { new { platform,
+            hostChecks = new[] { new { status, diagnostic = new { code } } } } } }));
+    Expect(null, Check("adb_server_running", "passed"), "Healthy server");
+    Expect(null, Check("adb_server_unavailable", "unknown"), "Missing signal");
+    Expect(null, Check("local_network_unknown", "attention", "ios"), "Unrelated advice");
+    Expect("sidebar.footer.adb_mismatch", Check("adb_server_version_mismatch", "attention"), "Version conflict");
+    Expect("sidebar.footer.adb_unavailable", Check("adb_server_unavailable", "blocked"), "Server unavailable");
+}
+
+static void AgentCardsRequireAnExplicitlyUnregisteredAgent()
+{
+    static string Agent(string id, string detected, string registration) =>
+        $"{id} (folder)\r\n  detected  {detected}\r\n  skill  not installed\r\n  mcp    {registration}\r\n";
+    var codex = Agent("codex", "true", "not registered");
+    var claude = Agent("claude-code", "true", "not registered");
+    Expect("codex,claude-code", string.Join(",", Shell.AvailableAgents(claude + codex)), "Same order as Settings");
+    Expect("codex", Shell.AvailableAgents(Agent("claude-code", "false", "not registered") + codex).Single(), "Skip undetected");
+    foreach (var state in new[] { "registered", "unknown: conflict", "registered to another command" })
+        Expect(0, Shell.AvailableAgents(Agent("codex", "true", state)).Length, "Respect existing or unreadable registration");
+}
+
+SidebarOnlyShowsActionableIssues();
+AgentCardsRequireAnExplicitlyUnregisteredAgent();
+if (args is ["--sidebar"]) return;
+
+
 ScenarioArgumentsPreserveWholePathsAndOpenEachFileOnce();
 if (args is ["--scenario-files"]) return;
 

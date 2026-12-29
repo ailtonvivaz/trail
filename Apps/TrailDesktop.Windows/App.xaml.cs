@@ -78,6 +78,7 @@ sealed partial class Shell
         };
         Window.StateChanged += (_, _) => { root.Margin = Window.WindowState == WindowState.Maximized ? new Thickness(7) : Zero; Title(); };
         Window.PreviewKeyDown += KeyDown;
+        Window.Activated += (_, _) => _ = RefreshAgentsAsync();
         PrepareDisplay();
         mirrorHost.SizeChanged += (_, _) => FitVisibleDisplay();
         Window.Loaded += (_, _) =>

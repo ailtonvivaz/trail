@@ -57,6 +57,7 @@ sealed partial class Shell
 
     void OpenScenario()
     {
+        if (drawerNav) Dismiss();
         var picker = new OpenFileDialog
         {
             Title = T("command.open_scenario"), Filter = T("scenario") + "|*.trail",
