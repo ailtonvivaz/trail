@@ -21,13 +21,15 @@ pub(crate) struct Channel {
     // Metrics are valid only for this connection's last observed UI revision.
     screen: Option<(u64, surface::Display)>,
     pub(super) fold: Option<std::sync::Arc<crate::fold::Profile>>,
+    /// The app's name, which its home screen shows.
+    pub(super) name: Option<String>,
 }
 
 impl Channel {
     async fn connect(port: u16) -> TrailResult<Self> {
         let socket = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.map_err(|_| disconnected())?;
         socket.set_nodelay(true).map_err(|_| disconnected())?;
-        Ok(Self { io: BufReader::new(socket), screen: None, fold: None })
+        Ok(Self { io: BufReader::new(socket), screen: None, fold: None, name: None })
     }
 
     /// A successful auth line alone is not evidence of enforcement. An unprotected engine
@@ -166,6 +168,10 @@ impl Channel {
         front_surface(app, &bars)
     }
 
+    pub async fn at_home(&mut self) -> TrailResult<bool> {
+        Ok(hidden(&self.command("sysbars").await?) == Some("home"))
+    }
+
     pub async fn tap(&mut self, x: u32, y: u32) -> TrailResult<()> {
         self.input(&format!("tap {x} {y}")).await
     }
@@ -187,12 +193,17 @@ impl Channel {
     }
 }
 
+/// Why the engine shows a screen of its own instead of the app, or `none`.
+fn hidden(bars: &str) -> Option<&str> {
+    let mut hidden = bars.split_ascii_whitespace().filter_map(|v| v.strip_prefix("hidden="));
+    hidden.next().filter(|_| hidden.next().is_none())
+}
+
 fn front_surface(app: &str, bars: &str) -> TrailResult<trail_runtime::ApplicationSurface> {
     use trail_runtime::ApplicationSurface;
-    let mut hidden = bars.split_ascii_whitespace().filter_map(|v| v.strip_prefix("hidden="));
-    match (hidden.next(), hidden.next()) {
-        (Some("home"), None) => Ok(ApplicationSurface::Home),
-        (Some("none"), None) => Ok(ApplicationSurface::Application(app.to_owned())),
+    match hidden(bars) {
+        Some("home") => Ok(ApplicationSurface::Home),
+        Some("none") => Ok(ApplicationSurface::Application(app.to_owned())),
         _ => Err(uncertain()),
     }
 }

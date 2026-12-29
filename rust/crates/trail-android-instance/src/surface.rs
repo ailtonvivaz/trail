@@ -259,6 +259,15 @@ pub(super) fn projected(
     Ok((Surface { observation, revision, obstructions: None }, selected.map(|(_, index)| index)))
 }
 
+/// A touch anywhere on the engine's home screen brings the app back, so its button is the whole screen.
+fn home_button(geometry: &ScreenGeometry, name: Option<String>) -> PlatformPerceptionNode {
+    let frame = geometry.viewport_in_screen_points;
+    let mut button = PlatformPerceptionNode::new(1, Some(0), PerceptionRole::Button, "button", frame, true);
+    button.accessibility_identifier = Some("apksim.home.app".to_owned());
+    button.label = name;
+    button
+}
+
 /// A layout change during a read is transient. Let the Session wait for a fresh
 /// observation within its existing deadline, without retrying an input.
 pub(crate) async fn observe(app: &str, channel: &mut Channel) -> TrailResult<Surface> {
@@ -293,8 +302,14 @@ pub(crate) async fn inspect(
         } else {
             Vec::new()
         };
+        // The engine draws its home screen without describing it: only then is a blank tree the home screen.
+        let home = serde_json::from_str::<Tree>(&reply).is_ok_and(|tree| tree.count == 0) && channel.at_home().await?;
         if before == revision(channel).await? {
             match projected(app, display, before, &reply, &structure, &path) {
+                Ok((mut surface, _)) if home => {
+                    surface.observation.nodes.push(home_button(&surface.observation.geometry, channel.name.clone()));
+                    return Ok((surface, point.map(|_| 1)));
+                }
                 Err(error) if error.code == TrailErrorCode::ObservationStale => {
                     crate::LOG.debug("Android accessibility changed during inspection", &[]);
                 }

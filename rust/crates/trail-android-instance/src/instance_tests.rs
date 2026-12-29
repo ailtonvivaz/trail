@@ -238,6 +238,7 @@ async fn layout_churn_invalidates_a_read_but_never_retries_a_touch() {
         let tree = format!("ok {INFO}\n");
         let changed = ("checked ui rev", "ok {\"rev\":84}\n");
         let nodes = ("checked ui find visible=true limit=4096", "ok {\"count\":0,\"nodes\":[]}\n");
+        let app = ("checked sysbars", "ok status=50 nav=30 hidden=none\n");
         let read = ("checked ui tree", tree.as_str());
         accept(
             &listener,
@@ -247,20 +248,30 @@ async fn layout_churn_invalidates_a_read_but_never_retries_a_touch() {
                 read,
                 nodes,
                 ("checked nodes tree ids", "ok \n"),
+                app,
                 changed,
                 changed,
                 read,
                 nodes,
                 ("checked nodes tree ids", "ok \n"),
+                app,
                 changed,
                 changed,
                 read,
                 nodes,
                 ("checked nodes tree ids", "ok \n"),
+                app,
                 changed,
                 ("checked ui rev", "ok {\"rev\":83}\n"),
                 nodes,
                 ("checked nodes tree ids", "ok \n"),
+                app,
+                ("checked ui rev", "ok {\"rev\":83}\n"),
+                ("checked ui rev", "ok {\"rev\":83}\n"),
+                nodes,
+                ("checked nodes tree ids", "ok \n"),
+                ("checked ui at 540 1170", "ok {\"id\":null}\n"),
+                ("checked sysbars", "ok status=50 nav=30 hidden=home\n"),
                 ("checked ui rev", "ok {\"rev\":83}\n"),
             ],
         )
@@ -271,7 +282,15 @@ async fn layout_churn_invalidates_a_read_but_never_retries_a_touch() {
         let err = surface::observe(APP, &mut channel).await.err().unwrap();
         assert_eq!(err.code, TrailErrorCode::ObservationStale);
         assert!(err.retryable);
-        assert_eq!(surface::observe(APP, &mut channel).await.unwrap().revision, 83);
+        let blank = surface::observe(APP, &mut channel).await.unwrap();
+        assert_eq!((blank.revision, blank.observation.nodes.len()), (83, 1));
+        channel.name = Some("Example App".to_owned());
+        let center = NormalizedPoint::new(0.5, 0.5).unwrap();
+        let (home, hit) = surface::inspect(APP, &mut channel, Some(center)).await.unwrap();
+        let button = &home.observation.nodes[hit.unwrap()];
+        assert_eq!(button.label.as_deref(), Some("Example App"));
+        assert_eq!(button.accessibility_identifier.as_deref(), Some("apksim.home.app"));
+        assert_eq!(button.frame_in_screen_points, home.observation.geometry.viewport_in_screen_points);
         assert_eq!(surface::stale_input().code, TrailErrorCode::TargetNotActionable);
         assert!(!surface::stale_input().retryable);
     };

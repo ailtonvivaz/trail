@@ -172,6 +172,7 @@ impl Control {
             None => lifecycle::connect(&self.running.journal, self.port).await?,
         };
         channel.fold = self.fold.clone();
+        channel.name = self.application.name().map(str::to_owned);
         let result = body(&mut channel).await?;
         *slot = Some(channel);
         Ok(result)

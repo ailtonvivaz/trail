@@ -161,6 +161,10 @@ impl InstanceApplication {
         Self { details: Some(details), icon }
     }
 
+    pub fn name(&self) -> Option<&str> {
+        self.details.as_ref().map(|details| details.application.name.as_str())
+    }
+
     fn display_name(value: &str) -> Option<&str> {
         let value = value.trim();
         (!value.is_empty()
