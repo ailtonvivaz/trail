@@ -440,6 +440,9 @@ fn private_values(device: &AppiumDevice) -> Vec<String> {
             Value::String(text) if text.len() >= if secret { SHORTEST_SECRET } else { SHORTEST_ORDINARY } => {
                 found.push(text.clone());
             }
+            Value::Number(number) if secret && number.to_string().len() >= SHORTEST_SECRET => {
+                found.push(number.to_string());
+            }
             Value::Array(values) => values.iter().for_each(|value| collect(value, secret, found)),
             Value::Object(entries) => {
                 for (key, value) in entries {

@@ -92,10 +92,16 @@ async fn a_start_refusal_that_echoes_the_extra_options_shows_none_of_them() {
     let fake = FakeAppium::start(true).await;
     let fixture = Fixture::new(&fake, DevicePlatform::Ios);
     let mut device = crate::support::new_device("Grace", DevicePlatform::Ios);
-    device.capabilities = serde_json::json!({ "vendor:options": { "password": "pw-9", "note": "tunnel-of-ada" } })
-        .as_object()
-        .unwrap()
-        .clone();
+    device.capabilities = serde_json::json!({ "vendor:options": {
+        "password": "pw-9",
+        "pin": 481516,
+        "token": "say\"friend\"",
+        "short": "tunnel-of",
+        "note": "tunnel-of-ada",
+    } })
+    .as_object()
+    .unwrap()
+    .clone();
     let device = fixture.registry.add_device(device).unwrap();
     fake.answer("POST", "/session", |request| {
         Some(Reply::Error(500, "session not created", format!("refused {}", request.body)))
@@ -105,7 +111,7 @@ async fn a_start_refusal_that_echoes_the_extra_options_shows_none_of_them() {
 
     let error = adapter.start_device(&device.device_id).await.unwrap_err();
 
-    for private in ["pw-9", "tunnel-of-ada", "https://example.com/app.zip"] {
+    for private in ["pw-9", "481516", "friend", "-ada", "https://example.com/app.zip"] {
         assert!(!error.message.contains(private), "{}", error.message);
     }
 }

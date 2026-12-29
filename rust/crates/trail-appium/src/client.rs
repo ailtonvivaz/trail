@@ -53,7 +53,17 @@ impl WebDriverClient {
         if crate::registry::is_local_address(url) {
             builder = builder.no_proxy();
         }
+        // A server echoes what it was sent as JSON, where a quote or a backslash is written escaped.
+        let escaped: Vec<String> = secrets
+            .iter()
+            .filter_map(|secret| serde_json::to_string(secret).ok())
+            .filter_map(|quoted| quoted.strip_prefix('"')?.strip_suffix('"').map(str::to_owned))
+            .collect();
+        secrets.extend(escaped);
         secrets.retain(|secret| !secret.is_empty());
+        // The longest first: one secret inside another must not leave the rest of it showing.
+        secrets.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        secrets.dedup();
         Some(Self {
             http: builder.build().ok()?,
             base: url.as_str().trim_end_matches('/').to_owned(),
