@@ -503,6 +503,8 @@ impl TrailClient {
                 api::ApplicationOperation::OpenUrl
             }
         };
+        // A server may take over a minute to bring an app to the front.
+        let long = long || DeviceId::parse(device_id).is_ok_and(|id| id.namespace().is_appium());
         let response = self
             .call(|wire| {
                 let request = &request;
