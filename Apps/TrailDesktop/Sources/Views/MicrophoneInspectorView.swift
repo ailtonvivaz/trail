@@ -96,10 +96,6 @@ struct MicrophoneInspectorView: View {
                     Text(error.localizationKey)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .ready where controller.isInstance && !controller.isSimulating:
-                ContentUnavailableView {
-                    Label { Text("microphone.failed") } icon: { Image(symbol: "trail.warning") }
-                }
             case .ready:
                 form
             }
@@ -108,31 +104,9 @@ struct MicrophoneInspectorView: View {
 
     private var form: some View {
         Form {
-            if controller.isInstance, controller.isSimulating {
-                Section {
-                    LabeledContent("microphone.source") { Text("instance.microphone.source") }
-                    LabeledContent("permissions.status") {
-                        if controller.isRecording {
-                            Text("captures.recording")
-                        } else {
-                            Text("instance.microphone.idle")
-                        }
-                    }
-                    if let count = controller.state?.completedRecordings {
-                        LabeledContent("instance.microphone.completed") {
-                            Text(count, format: .number)
-                                .monospacedDigit()
-                                .contentTransition(.numericText())
-                        }
-                    }
-                } footer: {
-                    Text("instance.microphone.help")
-                }
-            } else {
-                sourceSection
-                if controller.isSimulating || !controller.presets.isEmpty {
-                    recentsSection
-                }
+            sourceSection
+            if controller.isSimulating || !controller.presets.isEmpty {
+                recentsSection
             }
         }
         .formStyle(.grouped)

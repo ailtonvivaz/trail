@@ -126,15 +126,13 @@ final class MicrophoneController {
     private var adoptedChoice: MicrophoneSelection?
 
     let deviceID: String
-    let isInstance: Bool
     private(set) var applicationID: String?
 
     private let service: any DesktopMicrophoneServicing
     private var followTasks: [Task<Void, Never>] = []
     private var lifecycleRevision: UInt64 = 0
 
-    init(deviceID: String, service: any DesktopMicrophoneServicing, isInstance: Bool = false) {
-        self.isInstance = isInstance
+    init(deviceID: String, service: any DesktopMicrophoneServicing) {
         self.deviceID = deviceID
         self.service = service
     }
@@ -150,10 +148,7 @@ final class MicrophoneController {
     }
 
     /// The switch: on while a source follows the selected app.
-    var isSimulating: Bool {
-        if isInstance { return state?.source == "testSignal" && state?.applicationID == applicationID }
-        return activeSource != nil
-    }
+    var isSimulating: Bool { activeSource != nil }
 
     /// Speech this window chose is being prepared (the first one of a daemon run takes about a second).
     var isPreparingSpeech: Bool { isApplying && usedDraft?.source == .speech && usedDraft?.isComplete == true }
@@ -178,12 +173,7 @@ final class MicrophoneController {
         return other
     }
 
-    var isRecording: Bool {
-        if isInstance {
-            return state?.source == "testSignal" && state?.applicationID == applicationID && state?.injecting == true
-        }
-        return activeSource != nil && state?.injecting == true
-    }
+    var isRecording: Bool { activeSource != nil && state?.injecting == true }
 
     /// The source the app hears is the one this window chose last, not one from an agent, the CLI
     /// or another window.
@@ -280,9 +270,7 @@ final class MicrophoneController {
         presentedError = nil
         let service = self.service
         let microphone = await service.observeMicrophone(deviceID: deviceID)
-        let saved = if let applicationID, !isInstance {
-            await service.observeMicrophonePresets(applicationID: applicationID)
-        } else {
+        let saved = if let applicationID { await service.observeMicrophonePresets(applicationID: applicationID) } else {
             AsyncThrowingStream<DesktopObserved<MicrophonePresetCollection>, any Error> { $0.finish() }
         }
         guard revision == lifecycleRevision else { return }
@@ -336,7 +324,7 @@ final class MicrophoneController {
     /// The switch. On plays the draft (silence while it is incomplete); off gives the device its
     /// input back.
     func setSimulating(_ on: Bool) {
-        guard !isInstance, pendingSimulating == nil else { return }
+        guard pendingSimulating == nil else { return }
         if on, needsDriver {
             confirmDriverInstall()
             return
@@ -349,7 +337,7 @@ final class MicrophoneController {
     /// draft plays silence. A choice made while another is on its way waits for it, so the
     /// daemon never sees two at once.
     func apply(force: Bool = false) {
-        guard !isInstance, force || isSimulating || isApplying, let applicationID, offeredSources.contains(draft.source) else { return }
+        guard force || isSimulating || isApplying, let applicationID, offeredSources.contains(draft.source) else { return }
         guard !isApplying else {
             applyAgain = true
             return
@@ -379,7 +367,6 @@ final class MicrophoneController {
 
     /// Gives the simulator its own input back.
     func turnOff() {
-        guard !isInstance else { return }
         let selection = MicrophoneSelection(source: "off")
         perform("off") { service, deviceID in try await service.setMicrophone(selection, deviceID: deviceID) } done: { controller in
             controller.pendingSimulating = nil

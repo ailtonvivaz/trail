@@ -338,9 +338,9 @@ final class DeviceWorkspaceController {
             canInspectAppMetro: device.appInstance?.operations.contains("get_react_native") == true
         )
         self.reactNative = ReactNativeController(deviceID: device.id, service: service)
-        self.camera = CameraController(deviceID: device.id, service: service, isInstance: device.isInstance)
+        self.camera = CameraController(deviceID: device.id, service: service)
         self.hostCamera = HostCameraController(deviceID: device.id, service: service)
-        self.microphone = MicrophoneController(deviceID: device.id, service: service, isInstance: device.isInstance)
+        self.microphone = MicrophoneController(deviceID: device.id, service: service)
         self.protectedScreen = ProtectedScreenController(deviceID: device.id, service: service)
         self.rotationLock = RotationLockController(deviceID: device.id, service: service)
         self.protectedScreen.onProtectedScreenLeft = { [stream] in

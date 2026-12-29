@@ -266,6 +266,7 @@ struct DesktopRuntimeOperabilityControllerTests {
             capability("accessibility", ["tree"]), capability("biometrics", ["match"]),
             capability("network", ["traffic.start", "traffic.stop", "traffic.events"]),
             capability("performance", ["sample"]), capability("logs", ["backfill", "follow"]),
+            capability("camera", ["describe", "health", "set", "set.qr"]), capability("microphone", ["get"]),
             capability("appData", ["listSources", "readContent", "readTable"])
         ])
         availability.refresh()
@@ -279,9 +280,15 @@ struct DesktopRuntimeOperabilityControllerTests {
         #expect(!availability.hides(.logs))
         #expect(!availability.hides(.appData))
         #expect(availability.hides(.location))
-        await service.setToolCapabilities([capability("accessibility", ["settings.read"]), capability("location", ["set"])])
+        #expect(availability.hides(.camera))
+        #expect(availability.hides(.microphone))
+        await service.setToolCapabilities([
+            capability("camera", ["describe", "health", "set", "clear"]), capability("microphone", ["get", "set"]),
+            capability("accessibility", ["settings.read"]), capability("location", ["set"])])
         availability.refresh()
         #expect(await operabilityEventually { !availability.hides(.location) })
+        #expect(!availability.hides(.camera))
+        #expect(!availability.hides(.microphone))
         #expect(!availability.hides(.accessibilitySettings))
         #expect(availability.hides(.accessibilityElements))
         #expect(availability.hides(.permissions))

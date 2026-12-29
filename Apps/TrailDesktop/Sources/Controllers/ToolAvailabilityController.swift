@@ -121,6 +121,9 @@ final class ToolAvailabilityController {
             case .crashes: return !instanceOperations.contains("list_crashes")
             case .deepLinks: return !instanceOperations.contains("open_url")
             case .info: return false
+            // The usual panels, or none: their switch needs an engine that takes a source and gives it back.
+            case .camera: return reportedOperations?["camera"]?.contains("clear") != true
+            case .microphone: return reportedOperations?["microphone"]?.contains("set") != true
             default: break
             }
         }

@@ -20,7 +20,6 @@ struct CameraInspectorView: View {
     var confirmColdBoot: () -> Void
     var reopenApplication: () -> Void
     @State private var isChoosingFile = false
-    @State private var qrText = ""
     /// The live preview layer drew a frame: the still that stood in for it steps aside.
     @State private var liveDrawn = false
 
@@ -34,22 +33,14 @@ struct CameraInspectorView: View {
                 controller.completeFileImport(result)
             }
             .onAppear {
-                if !controller.isInstance { hostCameraController.activate() }
+                hostCameraController.activate()
                 controller.startHealthWatch()
             }
-            .onDisappear {
-                qrText = ""
-                controller.stopHealthWatch()
-            }
-            .onChange(of: ObjectIdentifier(controller)) { qrText = "" }
-            .onChange(of: controller.isMutating) { _, busy in
-                if !busy, controller.lastMutation?.committed == true { qrText = "" }
-            }
+            .onDisappear { controller.stopHealthWatch() }
             // The watch follows the daemon's pushed Camera state while the tab is visible; a load
             // that cancelled it (app or device change) starts it again once ready.
             .onChange(of: controller.runtime?.state) { _, _ in controller.startHealthWatch() }
             .onChange(of: hostCameraController.catalog?.authorization, initial: true) { _, authorization in
-                guard !controller.isInstance else { return }
                 controller.hostCameraAuthorizationChanged(
                     to: authorization,
                     defaultWebcamID: hostCameraController.defaultDeviceID
@@ -65,7 +56,7 @@ struct CameraInspectorView: View {
             // macOS sends no notification for it, so the person's return is the receipt. The daemon
             // looks at the grant once and pushes the change on the topic, whatever state shows now.
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                if !controller.isInstance { hostCameraController.grantMayHaveChanged() }
+                hostCameraController.grantMayHaveChanged()
             }
             .errorAlert(error: controller.presentedError) { controller.presentedError = nil }
             .confirmationDialog(
@@ -133,31 +124,22 @@ struct CameraInspectorView: View {
     private func form(_ state: CameraTabState) -> some View {
         Form {
             Section {
-                if controller.supportsClear {
-                    PendingToggle(
-                        isOn: controller.isReplacing,
-                        pending: controller.isMutating ? controller.isReplacing : nil,
-                        set: { controller.setReplacing($0) }
-                    ) {
-                        Text(controller.isInstance ? LocalizedStringResource("instance.camera.title") : "camera.toggle")
-                    }
-                    .disabled(controller.isMutating)
+                PendingToggle(
+                    isOn: controller.isReplacing,
+                    pending: controller.isMutating ? controller.isReplacing : nil,
+                    set: { controller.setReplacing($0) }
+                ) {
+                    Text("camera.toggle")
                 }
+                .disabled(controller.isMutating)
                 if controller.isReplacing {
                     sourceRows(state)
                 }
             } footer: {
-                if controller.isInstance {
-                    if !controller.isReplacing { Text("instance.camera.off") }
-                } else {
-                    notice(state)
-                }
+                notice(state)
             }
 
-            if let hasCode = controller.runtime?.hasQRCode {
-                qrSection(hasCode: hasCode)
-            }
-            if controller.isReplacing && !controller.isInstance {
+            if controller.isReplacing {
                 Section {
                     preview(state)
                     if let codes = state.codes {
@@ -173,30 +155,6 @@ struct CameraInspectorView: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    private func qrSection(hasCode: Bool) -> some View {
-        let valid = !qrText.isEmpty && qrText.utf8.count <= 256 && !qrText.utf8.contains(0)
-        return Section {
-            HStack {
-                TextField("instance.camera.text", text: $qrText)
-                    .onSubmit { if valid { controller.applyTestSource(qr: qrText) } }
-                Button("instance.camera.apply") { controller.applyTestSource(qr: qrText) }
-                    .disabled(!valid)
-            }
-            if hasCode {
-                Button("instance.camera.remove") { controller.applyTestSource() }
-            }
-        } header: {
-            Text("instance.camera.qr")
-        } footer: {
-            if qrText.utf8.count > 256 {
-                Text("instance.camera.size")
-            } else {
-                Text("instance.camera.help")
-            }
-        }
-        .disabled(controller.isMutating)
     }
 
     // MARK: Source
@@ -220,7 +178,7 @@ struct CameraInspectorView: View {
             .disabled(controller.isMutating)
             if controller.selectedSourceKind == .webcam {
                 webcamRows(state)
-            } else if controller.selectedSourceKind.isFileSource {
+            } else {
                 fileRow(state)
             }
             // Only where the fit changes what the app sees: the Android Emulator crops a webcam
@@ -535,7 +493,6 @@ struct CameraInspectorView: View {
         }
         if !state.hasSource {
             switch controller.selectedSourceKind {
-            case .pattern, .blue, .red: return nil
             case .webcam:
                 if hostCameraController.presentationState == .authorized,
                    hostCameraController.visibleDevices.isEmpty
@@ -657,7 +614,7 @@ struct CameraInspectorView: View {
             return platform == .android
                 ? .emulatorWebcam(id: id, frame: frame)
                 : .simulatorWebcam(id: id, fit: source.fit, mirror: source.mirror, frame: frame)
-        case .image, .pattern, .blue, .red:
+        case .image:
             return nil
         }
     }
@@ -750,9 +707,9 @@ struct CameraInspectorView: View {
 
     private var allowedContentTypes: [UTType] {
         switch controller.selectedSourceKind {
-        case .image: controller.isInstance ? [.png, .jpeg] : [.image]
+        case .image: [.image]
         case .video: [.movie]
-        case .webcam, .pattern, .blue, .red: [.data]
+        case .webcam: [.data]
         }
     }
 }
@@ -827,7 +784,6 @@ struct CameraTabState {
         hasSource = switch controller.selectedSourceKind {
         case .webcam: isWebcamUsable && !pickerWebcamID.isEmpty && !disconnected
         case .image, .video: controller.selectedFileURL != nil && !fileMissing
-        case .pattern, .blue, .red: controller.runtime?.state == .active
         }
 
         if phase == .streaming || (phase == .waitingApp && controller.selectedSourceKind == .image),

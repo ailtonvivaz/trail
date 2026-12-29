@@ -70,7 +70,7 @@ struct NetworkInspectorView: View {
                     } else {
                         interceptionSection
                     }
-                    if !controller.isInstance || controller.conditionAvailability.isAppConnectivity {
+                    if controller.offersCondition {
                         NetworkConditionSection(
                             availability: controller.conditionAvailability,
                             controller: controller.networkCondition
@@ -138,7 +138,7 @@ struct NetworkInspectorView: View {
                 set: { on in Task { on ? await controller.startTraffic() : await controller.stopTraffic() } }
             ) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(controller.isInstance ? "instance.network.observe" : "network.traffic.intercept")
+                    Text("network.traffic.intercept")
                     if let applicationID {
                         Text(verbatim: applicationID)
                             .font(.caption)
@@ -202,7 +202,7 @@ struct NetworkInspectorView: View {
                 }
             }
         } footer: {
-            if controller.isInstance {
+            if isIntercepting, controller.trafficState?.source == .instance {
                 Text(controller.platform == .iOS ? "instance.network.ios" : "instance.network.android")
             } else {
                 Text(isIntercepting ? "network.traffic.footer_on" : "network.traffic.footer_off")

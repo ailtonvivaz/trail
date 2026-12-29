@@ -21,9 +21,12 @@ final class NetworkController {
     var conditionAvailability: NetworkConditionAvailability {
         NetworkConditionAvailability(
             trafficState: trafficState, usesJavaScriptSource: usesJavaScriptSource,
-            supportsAppConnectivity: isInstance && capability?.appConnectivity == true
+            supportsAppConnectivity: capability?.appConnectivity == true
         )
     }
+
+    /// An instance has no proxy: it can only take its app offline, and only some can.
+    var offersCondition: Bool { !isInstance || capability?.appConnectivity == true }
 
     /// The source is automatic. A React Native app with its Metro reachable is
     /// read from its JavaScript and the proxy controls go away; the origin is always stated.
@@ -35,7 +38,7 @@ final class NetworkController {
 
     private let deviceID: String
     let platform: DesktopDevicePlatform
-    let isInstance: Bool
+    private let isInstance: Bool
     let canInspectAppMetro: Bool
     private let service: any DesktopNetworkServicing
     private let accumulator: NetworkFlowAccumulator

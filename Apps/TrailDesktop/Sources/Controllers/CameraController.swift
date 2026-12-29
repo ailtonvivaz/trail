@@ -41,7 +41,6 @@ final class CameraController {
         }
     }
 
-    let isInstance: Bool
     private let deviceID: String
     private let service: any DesktopCameraServicing
     private var lifecycleRevision: UInt64 = 0
@@ -91,10 +90,8 @@ final class CameraController {
         return true
     }
 
-    var supportsClear: Bool { !isInstance || description?.supportedSources.contains(.pattern) == true }
-
     var canClear: Bool {
-        supportsClear && !isMutating && runtime?.state != .off
+        !isMutating && runtime?.state != .off
     }
 
     var canConfirm: Bool {
@@ -198,11 +195,9 @@ final class CameraController {
     init(
         deviceID: String,
         service: any DesktopCameraServicing,
-        isInstance: Bool = false,
         fileExists: @escaping @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     ) {
         self.deviceID = deviceID
-        self.isInstance = isInstance
         self.service = service
         self.fileExists = fileExists
     }
@@ -344,7 +339,6 @@ final class CameraController {
         health = pushed
         runtime = pushed.runtime
         if pushed.runtime.state == .off {
-            if isInstance { isChoosingSource = false }
             isStopping = false
         }
         if pushed.runtime.captureState == .streaming, previousCaptureState != .streaming {
@@ -404,7 +398,7 @@ final class CameraController {
     }
 
     func selectSourceKind(_ kind: DesktopCameraSourceKind) {
-        guard !isMutating, description?.supportedSources.contains(kind) == true else { return }
+        guard description?.supportedSources.contains(kind) == true else { return }
         selectedSourceKind = kind
         mirrorOverride = nil
         selectedFileURL = nil
@@ -415,7 +409,6 @@ final class CameraController {
             adoptSelection(from: source)
         } else {
             hasUnappliedSelection = true
-            if kind.isGenerated { applyTestSource() }
         }
     }
 
@@ -426,9 +419,7 @@ final class CameraController {
         if on {
             isChoosingSource = true
             isStopping = false
-            if isInstance, description?.supportedSources.contains(.pattern) == true {
-                selectSourceKind(.pattern)
-            } else if selectedSourceKind.isFileSource {
+            if selectedSourceKind.isFileSource {
                 if !isSelectedFileMissing { applySelectedFile() }
             } else {
                 applySelectedWebcam()
@@ -584,22 +575,6 @@ final class CameraController {
         }
     }
 
-    func applyTestSource(qr: String? = nil) {
-        guard isInstance, !isMutating, let applicationID,
-              selectedSourceKind.isGenerated,
-              description?.supportedSources.contains(selectedSourceKind) == true
-        else { return }
-        if let qr {
-            guard runtime?.hasQRCode != nil, !qr.isEmpty, qr.utf8.count <= 256, !qr.utf8.contains(0) else { return }
-        }
-        let source = DesktopCameraSource(
-            kind: selectedSourceKind, path: nil, webcamID: nil, fit: .contain, qr: qr
-        )
-        runMutation(operation: "set_source") { [service, deviceID] in
-            try await service.setCameraSource(deviceID: deviceID, applicationID: applicationID, source: source)
-        }
-    }
-
     func applySelectedWebcam() {
         guard canApplyWebcam,
               let applicationID,
@@ -623,7 +598,7 @@ final class CameraController {
 
     func clear() {
         guard canClear else { return }
-        clearStartedWhileActive = !isInstance && runtime?.state == .active
+        clearStartedWhileActive = runtime?.state == .active
             && (runtime?.captureState == nil || runtime?.captureState == .streaming)
         runMutation(operation: "clear") { [service, deviceID] in
             try await service.clearCamera(deviceID: deviceID)
@@ -1101,7 +1076,6 @@ private extension CameraController {
         isMutating = false
         mutationTask = nil
         if mutation.committed {
-            if isInstance { isChoosingSource = false }
             switch mutation.operation {
             case .setSource, .restartRuntime:
                 hasUnappliedSelection = false
@@ -1126,7 +1100,6 @@ private extension CameraController {
             }
         }
         clearStartedWhileActive = false
-        if !mutation.committed { restoreGeneratedChoice() }
         applyDeferredPushIfIdle()
         if !mutation.committed {
             let error = PresentationError(
@@ -1168,7 +1141,7 @@ private extension CameraController {
         // A webcam in demand-driven standby intentionally holds no frames while the app is not capturing.
         let webcamInStandby = selectedSourceKind == .webcam
             && (state == .pending || runtime?.captureState == .waiting || runtime?.captureState == .closed)
-        if !webcamInStandby && !isInstance {
+        if !webcamInStandby {
             capturePreview(emptyFrameRetries: Self.emptyFrameRetries, presentsErrors: false)
             readCodes(presentsErrors: false)
         }
@@ -1193,13 +1166,6 @@ private extension CameraController {
         }
     }
 
-    private func restoreGeneratedChoice() {
-        guard isInstance, selectedSourceKind.isGenerated else { return }
-        hasUnappliedSelection = false
-        isChoosingSource = false
-        if let source = runtimeSource { adoptSelection(from: source) }
-    }
-
     func finishOperation(
         _ error: any Error,
         revision: UInt64,
@@ -1211,7 +1177,6 @@ private extension CameraController {
         isMutating = false
         mutationTask = nil
         presentedError = mapped
-        restoreGeneratedChoice()
         applyDeferredPushIfIdle()
         DesktopLog.application.error(
             "Camera operation failed operation=\(operation, privacy: .private) code=\(error: error)"
@@ -1249,8 +1214,7 @@ private extension CameraController {
             return
         }
         guard !description.supportedSources.contains(selectedSourceKind) else { return }
-        selectedSourceKind = isInstance && description.supportedSources.contains(.pattern)
-            ? .pattern : (description.fileSources.first ?? description.supportedSources.first ?? .image)
+        selectedSourceKind = description.fileSources.first ?? description.supportedSources.first ?? .image
         selectedFileURL = nil
         selectedWebcamID = nil
     }
