@@ -62,6 +62,25 @@ fn receipt(operation: ApplicationOperation, application_id: Option<&str>) -> App
 
 #[async_trait]
 impl ApplicationEnvironment for Fake {
+    async fn perform_notification(
+        &self,
+        device_id: &str,
+        action: trail_client::NotificationAction,
+    ) -> TrailClientResult<trail_client::NotificationReceipt> {
+        let trail_client::NotificationAction::SendPush { application_id, title, body, data } = action else {
+            panic!("expected send_push")
+        };
+        assert_eq!(title.as_deref(), Some("Order ready"));
+        assert_eq!(body.as_deref(), Some("Collect your order"));
+        assert_eq!(data, Some([("order".to_owned(), "42".to_owned())].into()));
+        Ok(trail_client::NotificationReceipt {
+            operation: "send_push".to_owned(),
+            device_id: device_id.to_owned(),
+            application_id: Some(application_id),
+            notifications_allowed: None,
+        })
+    }
+
     async fn list(&self, device_id: &str) -> TrailClientResult<ApplicationList> {
         self.harness.record(format!("list:{device_id}"));
         Ok(ApplicationList {
@@ -135,6 +154,32 @@ impl ApplicationEnvironment for Fake {
             metadata: metadata(),
         })
     }
+}
+
+#[tokio::test]
+async fn send_push_forwards_the_message_and_only_reports_simulator_acceptance() {
+    let fake = Fake::new();
+    let arguments = [
+        "app",
+        "send-push",
+        "com.example.Sample",
+        "--device",
+        DEVICE,
+        "--title",
+        "Order ready",
+        "--body",
+        "Collect your order",
+        "--data",
+        r#"{"order":"42"}"#,
+        "--json",
+    ];
+    assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
+    let result = fake.harness.json();
+    assert_eq!(result["command"], "app.send-push");
+    assert_eq!(
+        result["data"],
+        json!({"operation": "send_push", "applicationId": "com.example.Sample", "deviceId": DEVICE})
+    );
 }
 
 #[tokio::test]

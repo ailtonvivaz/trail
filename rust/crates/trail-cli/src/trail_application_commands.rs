@@ -177,7 +177,7 @@ impl ApplicationResetCommand {
 
 arguments! {
     pub struct SendPushCommand {
-        application_id: String = Arg::argument().help("Package name of your debuggable Android test app."),
+        application_id: String = Arg::argument().help(help::APPLICATION_IDENTIFIER),
         title: Option<String> = Arg::option().help("Notification title."),
         body: Option<String> = Arg::option().help("Notification text."),
         data: Option<String> = Arg::option().help("App data as a JSON object of string values."),
@@ -188,7 +188,7 @@ arguments! {
 impl SendPushCommand {
     pub fn command() -> Command {
         Command::new("send-push")
-            .about("Send a simulated Firebase message to your Android test app. Provide a title, body, data or a combination.")
+            .about("Send a simulated push to an iOS Simulator app or a debuggable Android app with Firebase Cloud Messaging. Provide a title, body, data or a combination.")
             .parses::<Self>()
     }
 }

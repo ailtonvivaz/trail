@@ -457,6 +457,17 @@ mod notifications {
     }
 
     #[tokio::test]
+    async fn a_background_refusal_suggests_an_alert_or_apns() {
+        let executor = Executor::new([success(LIST_APPS_PLIST), Outcome::Failure("private text".into())]);
+        let push = PushMessage { title: None, body: None, ..message() };
+        let error = provider(&executor).perform_notification(&NotificationOperation::SendPush(push)).await.unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+        assert!(error.message.contains("background push"));
+        assert!(error.message.contains("APNs"));
+        assert!(!format!("{error:?}").contains("private text"));
+    }
+
+    #[tokio::test]
     async fn check_installation_before_reporting_notification_permission() {
         let executor = Executor::new([success(LIST_APPS_PLIST)]);
         let push = PushMessage { application_id: "com.example.missing".into(), ..message() };
@@ -474,6 +485,7 @@ mod notifications {
         assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
         assert_eq!(error.detail_value("reason"), Some("notifications_not_authorized"));
         assert!(error.message.contains("Settings > Notifications"));
+        assert!(error.message.contains("may have processed"));
         assert!(!format!("{error:?}").contains("private text"));
         assert_eq!(executor.commands().len(), 2);
     }

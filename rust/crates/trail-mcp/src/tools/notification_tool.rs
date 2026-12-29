@@ -1,4 +1,4 @@
-//! Simulated pushes to Android test apps and opening the notification shade.
+//! Simulated pushes on iOS and Android, and the Android notification shade.
 
 use crate::arguments::{TrailMcpArgumentError, decode};
 use crate::schema;
@@ -24,9 +24,9 @@ pub(crate) fn send_push() -> Tool {
     Tool {
         name: "send_push".into(),
         title: "Send a simulated push".into(),
-        description: "Simulates a Firebase message for your debuggable Android test app. Provide a notification title or body, data with string values, or both. The receipt confirms receiver acceptance. Check notificationsAllowed, then use open_notifications to look for the alert.".into(),
+        description: "Send a title, body or string data to an iOS Simulator app or a debuggable Android app with Firebase Cloud Messaging. The receipt confirms acceptance only. Tap the banner on iOS. On Android, check notificationsAllowed and use open_notifications.".into(),
         input_schema: schema::root_object(&[
-            ("applicationId", schema::described_string("Package name of your test app.")),
+            ("applicationId", schema::described_string("Bundle ID or package name.")),
             ("deviceId", support::device_id_schema()),
             ("title", schema::string()),
             ("body", schema::string()),

@@ -23,7 +23,7 @@ impl IosSimulatorApplicationProvider {
         };
 
         let app = &message.application_id;
-        let bytes = payload(message)?;
+        let payload = payload(message)?;
         // An unknown app can get the same authorization error as an installed
         // app with notifications off. Check the full inventory, including hidden apps.
         if !self.is_application_installed(app).await? {
@@ -36,14 +36,14 @@ impl IosSimulatorApplicationProvider {
 
         // Keep the payload out of process arguments, files and error details.
         let command = SimulatorCommand::new(self.xcrun_path.clone(), ["simctl", "push", self.udid(), app, "-"])
-            .standard_input(bytes)
+            .standard_input(payload.bytes)
             .output_limit_bytes(COMMAND_OUTPUT_LIMIT_BYTES);
         let result = self
             .command_executor
             .run(command, COMMAND_TIMEOUT)
             .await
             .map_err(|error| unknown_outcome().detail("cause", error.code.as_str()))?;
-        check_result(&result)?;
+        check_result(&result, payload.background)?;
         Ok(None)
     }
 }
@@ -52,7 +52,13 @@ fn invalid(message: &str) -> TrailError {
     TrailError::new(TrailErrorCode::InvalidArgument, message)
 }
 
-fn payload(message: &PushMessage) -> TrailResult<Vec<u8>> {
+#[derive(Debug)]
+struct Payload {
+    bytes: Vec<u8>,
+    background: bool,
+}
+
+fn payload(message: &PushMessage) -> TrailResult<Payload> {
     let app = &message.application_id;
     if app.is_empty()
         || app.len() > 255
@@ -81,7 +87,8 @@ fn payload(message: &PushMessage) -> TrailResult<Vec<u8>> {
             alert.insert(key.to_owned(), Value::String(text.clone()));
         }
     }
-    let aps = if !alert.is_empty() {
+    let background = alert.is_empty();
+    let aps = if !background {
         json!({"alert": alert})
     } else if !fields.is_empty() {
         json!({"content-available": 1})
@@ -93,7 +100,7 @@ fn payload(message: &PushMessage) -> TrailResult<Vec<u8>> {
     if bytes.len() > 4096 {
         return Err(invalid("Reduce the APNs payload to 4096 bytes or less, including the JSON structure."));
     }
-    Ok(bytes)
+    Ok(Payload { bytes, background })
 }
 
 fn unknown_outcome() -> TrailError {
@@ -103,7 +110,7 @@ fn unknown_outcome() -> TrailError {
     )
 }
 
-fn check_result(result: &SimulatorCommandResult) -> TrailResult<()> {
+fn check_result(result: &SimulatorCommandResult, background: bool) -> TrailResult<()> {
     match result.termination {
         SimulatorCommandTermination::Exited(0) => return Ok(()),
         SimulatorCommandTermination::Signaled(_) => return Err(unknown_outcome()),
@@ -113,9 +120,16 @@ fn check_result(result: &SimulatorCommandResult) -> TrailResult<()> {
     if error.contains("(domain=UNErrorDomain, code=2003)") {
         return Err(TrailError::new(
             TrailErrorCode::CapabilityUnavailable,
-            "Open the app and allow notifications. If you already declined, turn them on in Settings > Notifications.",
+            "Notifications aren't allowed. Open the app to allow them or use Settings > Notifications. Check the app before retrying. It may have processed the push.",
         )
         .detail("reason", "notifications_not_authorized"));
+    }
+    if background {
+        return Err(TrailError::new(
+            TrailErrorCode::CapabilityUnavailable,
+            "The iOS Simulator rejected the background push. Add a title or body to send an alert, or test background delivery through APNs.",
+        )
+        .detail("capability", "sendPush"));
     }
     Err(TrailError::new(
         TrailErrorCode::CapabilityUnavailable,
@@ -138,7 +152,7 @@ mod tests {
         };
         let overhead = r#"{"aps":{"alert":{"body":""}}}"#.len();
         push.body.as_mut().unwrap().push_str(&"x".repeat(4096 - overhead - "é".len()));
-        assert_eq!(payload(&push).unwrap().len(), 4096);
+        assert_eq!(payload(&push).unwrap().bytes.len(), 4096);
         push.body.as_mut().unwrap().push('x');
         assert_eq!(payload(&push).unwrap_err().code, TrailErrorCode::InvalidArgument);
     }
@@ -154,7 +168,7 @@ mod tests {
                 standard_error: "Failure (domain=UNErrorDomain, code=20030): private text".into(),
                 standard_output: String::new(),
             };
-            let error = check_result(&result).unwrap_err();
+            let error = check_result(&result, false).unwrap_err();
             assert_eq!(error.code, code);
             assert_eq!(error.detail_value("reason"), None);
             assert!(!format!("{error:?}").contains("private text"));
