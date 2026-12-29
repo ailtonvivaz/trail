@@ -200,6 +200,13 @@ extension APIProtocol {
         throw TrailClientError(code: .internal, message: "The test API stub does not implement saved Deep Link deletion.")
     }
 
+    func performNotificationOperation(
+        _ input: Operations.PerformNotificationOperation.Input
+    ) async throws -> Operations.PerformNotificationOperation.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement notification operations.")
+    }
+
     func performApplicationOperation(
         _ input: Operations.PerformApplicationOperation.Input
     ) async throws -> Operations.PerformApplicationOperation.Output {
