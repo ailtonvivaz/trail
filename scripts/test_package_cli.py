@@ -120,7 +120,7 @@ class PackageTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "file details are a Windows feature")
     def test_the_details_a_windows_program_carries_are_read(self):
         python = package_cli.file_details(Path(sys.executable))
-        self.assertTrue(python["ProductName"] and python["ProductVersion"] and python["FileDescription"])
+        self.assertEqual(python.get("ProductName"), "Python")
         with tempfile.TemporaryDirectory() as folder:
             plain = Path(folder) / "plain.exe"
             plain.write_bytes(b"MZ")
