@@ -75,10 +75,15 @@ struct DataField {
 }
 
 async fn send(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
-    let push: Push = decode(arguments, &["deviceId", "applicationId", "title", "body", "data", "payload"])?;
-    if push.payload.is_some() && (push.title.is_some() || push.body.is_some() || push.data.is_some()) {
-        return Err(TrailMcpArgumentError::new("Use payload without title, body or data.").into());
+    if let Some(payload) = arguments.get("payload") {
+        if !payload.is_object() {
+            return Err(TrailMcpArgumentError::new("Provide the push payload as a JSON object.").into());
+        }
+        if ["title", "body", "data"].iter().any(|key| arguments.contains_key(*key)) {
+            return Err(TrailMcpArgumentError::new("Use payload without title, body or data.").into());
+        }
     }
+    let push: Push = decode(arguments, &["deviceId", "applicationId", "title", "body", "data", "payload"])?;
     let device = context.device(push.device_id.as_deref())?;
     let mut data = std::collections::BTreeMap::new();
     for field in push.data.unwrap_or_default() {

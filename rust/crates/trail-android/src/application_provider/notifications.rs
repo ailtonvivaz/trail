@@ -104,10 +104,17 @@ fn fields(content: &PushContent) -> TrailResult<Cow<'_, PushFields>> {
         PushContent::Fields(fields) => return Ok(Cow::Borrowed(fields)),
         PushContent::Payload(document) => document,
     };
+    // A missing alert field is allowed. If present it must be a string, including
+    // when the document also has valid app data.
+    fn text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+        String::deserialize(deserializer).map(Some)
+    }
     #[derive(Deserialize, Default)]
     #[serde(deny_unknown_fields)]
     struct Notification {
+        #[serde(default, deserialize_with = "text")]
         title: Option<String>,
+        #[serde(default, deserialize_with = "text")]
         body: Option<String>,
     }
     #[derive(Deserialize)]
@@ -307,6 +314,8 @@ mod tests {
         for document in [
             json!({"aps":{"alert":"Ready"}}),
             json!({"notification":{"title":"Ready","tag":"other"}}),
+            json!({"notification":{"title":null,"body":"Ready"}}),
+            json!({"notification":{"body":null},"data":{"order":"42"}}),
             json!({"notification":{"body":"Ready"},"to":"other"}),
             json!({"data":{"order":42}}),
             json!({"data":{"gcm.n.title":"private"}}),
