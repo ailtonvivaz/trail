@@ -124,6 +124,14 @@ pub(super) struct SessionScrollSurface<'a> {
     last_swipe_moved_pixels: AtomicBool,
 }
 
+impl SessionScrollSurface<'_> {
+    /// A transient scroll indicator can outlive the movement of the rows it overlays.
+    pub(super) fn wait_for_indicator_fade(&mut self, capture_timeout: u64) {
+        self.settle.timeout_milliseconds = capture_timeout.min(4_500);
+        self.settle.quiet_window_milliseconds = capture_timeout.min(1_300);
+    }
+}
+
 #[async_trait]
 impl ScrollSurface for SessionScrollSurface<'_> {
     async fn read(&self) -> TrailResult<Arc<PerceptionSnapshot>> {

@@ -11,11 +11,11 @@ const MAX_HEIGHT: u32 = 32_768;
 
 pub(super) struct Frame {
     pub image: RgbaImage,
-    pub rows: Vec<Row>,
+    rows: Vec<Row>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
-pub(super) struct Row {
+struct Row {
     fingerprint: u64,
     textured: bool,
 }
@@ -54,8 +54,47 @@ impl Frame {
         Self { image, rows }
     }
 
-    pub fn matches(&self, rows: &[Row]) -> bool {
-        self.rows.len() == rows.len() && self.rows.iter().zip(rows).filter(|(a, b)| a != b).count() <= rows.len() / 200
+    /// A bounce can repaint a translucent bar with small rounding differences. The clock
+    /// can also tick while scrolling. Only a stationary frame gets this allowance: votes
+    /// and the entire band around a join still require identical fingerprints.
+    pub fn matches(&self, other: &Self) -> bool {
+        self.matches_in(other, 0..self.rows.len())
+    }
+
+    pub fn matches_in(&self, other: &Self, rows: std::ops::Range<usize>) -> bool {
+        if rows.is_empty() || rows.end > self.rows.len() || self.image.dimensions() != other.image.dimensions() {
+            return false;
+        }
+        let width = self.image.width();
+        let margin = width / 40;
+        // At most one eighth of the samples in a row may differ, even in the status bar.
+        let max_differences = width / 32;
+        let allowed_rows = rows.len() / 200;
+        let mut changed = 0;
+        for y in rows {
+            if self.rows[y] == other.rows[y] {
+                continue;
+            }
+            let in_status_bar = y < self.rows.len() / 20;
+            let mut differences = 0;
+            for x in (margin..width - margin).step_by(4) {
+                let left = self.image.get_pixel(x, y as u32);
+                let right = other.image.get_pixel(x, y as u32);
+                if left == right {
+                    continue;
+                }
+                differences += 1;
+                let rounding = left.0.iter().zip(right.0).all(|(l, r)| l.abs_diff(r) <= 2);
+                if differences > max_differences || !(in_status_bar || rounding) {
+                    changed += 1;
+                    if changed > allowed_rows {
+                        return false;
+                    }
+                    break;
+                }
+            }
+        }
+        true
     }
 
     /// Vote only with distinctive, moving rows. Uniform backgrounds and separators repeated
@@ -64,7 +103,7 @@ impl Frame {
         if self.image.dimensions() != next.image.dimensions() {
             return Err(unreliable());
         }
-        if self.matches(&next.rows) {
+        if self.matches(next) {
             return Ok(None);
         }
         let height = self.rows.len();
@@ -142,6 +181,31 @@ mod tests {
             };
             Rgba([value, x as u8, 0, 255])
         })
+    }
+
+    #[test]
+    fn a_translucent_bar_redrawn_after_bouncing_has_not_scrolled() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+        // The same strip of the navigation bar before and after pulling down at the top on iOS.
+        let before = Frame::decode(include_bytes!("bar-start.png")).unwrap();
+        let after = Frame::decode(include_bytes!("bar-end.png")).unwrap();
+        assert_ne!(before.image, after.image);
+        assert_eq!(before.motion(&after).unwrap(), None);
+    }
+
+    #[test]
+    fn a_clock_tick_does_not_move_the_list_but_a_changed_row_is_not_a_boundary() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+        let before = Frame::new(page(0));
+        let mut after = page(0);
+        for y in 1..5 {
+            after.put_pixel(5, y, Rgba([10, 10, 10, 255]));
+        }
+        assert_eq!(before.motion(&Frame::new(after.clone())).unwrap(), None);
+        for y in 55..60 {
+            after.put_pixel(5, y, Rgba([10, 10, 10, 255]));
+        }
+        assert_eq!(before.motion(&Frame::new(after)).unwrap_err().code, TrailErrorCode::ObservationStale);
     }
 
     #[test]

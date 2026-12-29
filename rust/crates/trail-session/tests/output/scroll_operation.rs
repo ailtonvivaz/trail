@@ -193,9 +193,13 @@ async fn scroll_to_the_row(access: DeviceSessionAccess) -> TrailResult<ScrollRes
 }
 
 fn screenshot(offset: u32) -> PlatformScreenshot {
+    screenshot_with_footer(offset, 0)
+}
+
+fn screenshot_with_footer(offset: u32, footer: u8) -> PlatformScreenshot {
     let image = image::RgbaImage::from_fn(200, 400, |x, y| {
         let row = (y + offset).to_le_bytes();
-        image::Rgba([x as u8, row[0], row[1], 255])
+        image::Rgba([if y >= 360 { x as u8 ^ footer } else { x as u8 }, row[0], row[1], 255])
     });
     let mut bytes = std::io::Cursor::new(Vec::new());
     image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
@@ -232,6 +236,15 @@ fn page(offset: u32, end: u32, nested: bool) -> PlatformPerceptionObservation {
 }
 
 async fn capture_pages(offsets: &[u32], nested: bool, swipe_ms: u64) -> (u32, &'static str, bool, u32) {
+    capture_with_boundaries(offsets, nested, swipe_ms, true).await
+}
+
+async fn capture_with_boundaries(
+    offsets: &[u32],
+    nested: bool,
+    swipe_ms: u64,
+    reports_boundaries: bool,
+) -> (u32, &'static str, bool, u32) {
     let fixture = fixture_sampling_pixels(false);
     let clock = fixture.clock.clone();
     fixture.adapter.set_input_fixture(Some(FakeInputFixture::with_operation(move |_| {
@@ -244,14 +257,23 @@ async fn capture_pages(offsets: &[u32], nested: bool, swipe_ms: u64) -> (u32, &'
         })
     })));
     let end = *offsets.iter().max().unwrap();
-    let mut reads = vec![page(0, end, nested)];
+    let reading = |offset| {
+        let mut screen = page(offset, end, nested);
+        if !reports_boundaries {
+            screen.nodes[1].can_scroll_forward = None;
+            screen.nodes[1].can_scroll_backward = None;
+        }
+        screen
+    };
+    let polls = if reports_boundaries { 3 } else { 13 };
+    let mut reads = vec![reading(offsets[0])];
     for &offset in &offsets[1..] {
-        reads.extend(std::iter::repeat_n(page(offset, end, nested), 4));
+        reads.extend(std::iter::repeat_n(reading(offset), polls as usize + 1));
     }
     fixture.adapter.set_perception_sequence(reads, APPLICATION_ID);
     fixture.adapter.set_screenshot_sequence(offsets.iter().copied().map(screenshot).collect());
     let wakes: Vec<u64> = (1..offsets.len() as u64)
-        .flat_map(|swipe| [100, 200, 300].map(move |poll| swipe * swipe_ms + (swipe - 1) * 300 + poll))
+        .flat_map(|swipe| (1..=polls).map(move |poll| swipe * swipe_ms + ((swipe - 1) * polls + poll) * 100))
         .collect();
     let capture = settled_through(&fixture, &wakes, |access| async move {
         let request =
@@ -262,6 +284,70 @@ async fn capture_pages(offsets: &[u32], nested: bool, swipe_ms: u64) -> (u32, &'
     let height = image::load_from_memory(&capture.png).unwrap().height();
     fixture.runtime.shutdown().await;
     (capture.pages, capture.stop, capture.restored, height)
+}
+
+#[tokio::test]
+async fn full_page_ignores_a_collapsing_bar_below_an_unchanged_list() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let fixture = fixture_sampling_pixels(false);
+    let screen = |inset: f64| {
+        let mut screen = list(0.0);
+        screen.nodes[1].frame_in_screen_points = rect(0.0, 0.0, 100.0, 180.0);
+        screen.nodes.push(PlatformPerceptionNode::new(
+            screen.nodes.len(),
+            Some(1),
+            PerceptionRole::Other,
+            "AXGroup",
+            rect(0.0, 180.0 - inset, 100.0, inset),
+            true,
+        ));
+        screen
+    };
+    let mut reads = vec![screen(10.0)];
+    reads.extend(std::iter::repeat_n(screen(7.0), 14));
+    reads.extend(std::iter::repeat_n(screen(10.0), 14));
+    fixture.adapter.set_perception_sequence(reads, APPLICATION_ID);
+    fixture.adapter.set_screenshot_sequence(vec![screenshot(0), screenshot_with_footer(0, 255), screenshot(0)]);
+    let wakes = (1..=26).map(|n| n * 100).collect::<Vec<_>>();
+    let capture = settled_through(&fixture, &wakes, |access| async move {
+        let request =
+            ScrollRequest::new(Some(APPLICATION_ID.into()), None, ScrollDirection::Down, None, 10, 30_000, None)?;
+        access.full_page_screenshot(request, &std::sync::atomic::AtomicBool::new(false)).await
+    })
+    .await;
+    assert_eq!((capture.pages, capture.stop, capture.restored), (1, "end", true));
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn full_page_does_not_pull_down_a_sheet_by_swiping_its_background() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let fixture = fixture_sampling_pixels(false);
+    let mut screen = list(0.0);
+    screen.nodes.truncate(4);
+    screen.nodes[1].role = PerceptionRole::Other;
+    screen.nodes[2].role = PerceptionRole::Other;
+    screen.nodes[2].accessibility_identifier = Some("PopoverDismissRegion".into());
+    screen.nodes[2].frame_in_screen_points = rect(-100.0, -200.0, 300.0, 600.0);
+    fixture.adapter.set_perception_sequence(vec![screen], APPLICATION_ID);
+    fixture.adapter.set_screenshot_sequence(vec![screenshot(0), screenshot(0)]);
+    let wakes = (1..=26).map(|n| n * 100).collect::<Vec<_>>();
+    let capture = settled_through(&fixture, &wakes, |access| async move {
+        let request =
+            ScrollRequest::new(Some(APPLICATION_ID.into()), None, ScrollDirection::Down, None, 1, 30_000, None)?;
+        access.full_page_screenshot(request, &std::sync::atomic::AtomicBool::new(false)).await
+    })
+    .await;
+    assert_eq!(inputs(&fixture), Vec::<String>::new());
+    assert_eq!((capture.pages, capture.stop, capture.restored), (1, "end", true));
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn full_page_recognizes_a_visual_top_even_when_the_return_skips_a_screen() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let offsets = [0, 0, 120, 240, 360, 480, 480, 0];
+    assert_eq!(capture_with_boundaries(&offsets, false, 0, false).await, (5, "end", true, 880));
 }
 
 #[tokio::test]
