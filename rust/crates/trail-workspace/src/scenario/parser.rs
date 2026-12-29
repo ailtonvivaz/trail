@@ -333,7 +333,7 @@ impl NodeReader {
             probe.entry(variable.name.clone()).or_insert(value);
         }
         let call = step.call_with_defaults(app.unwrap_or("com.example.app"));
-        match ToolCallDecoder::decode(&call, index, &probe, None) {
+        match ToolCallDecoder::decode_scenario(&call, index, &probe) {
             Ok(decoded) => {
                 step.title = decoded.title;
                 step.summary = decoded.summary;
@@ -342,7 +342,11 @@ impl NodeReader {
             }
             Err(error) => {
                 let at = locate(error.field.as_deref(), node, tool).map_or(node, AsRef::as_ref);
-                let path = error.field.map_or(path.clone(), |field| format!("{path}.{tool}.{field}"));
+                let path = match error.field.as_deref() {
+                    Some(field) if ToolCallDecoder::STEP_KEYS.contains(&field) => format!("{path}.{field}"),
+                    Some(field) => format!("{path}.{tool}.{field}"),
+                    None => path,
+                };
                 self.fail(at, &path, Code::InvalidValue, error.message);
                 None
             }

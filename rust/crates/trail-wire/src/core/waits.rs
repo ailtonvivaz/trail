@@ -22,9 +22,16 @@ use crate::core::screen::screen_rect;
 pub fn synchronization_wait_request(
     source: &api::SynchronizationWaitRequest,
 ) -> TrailResult<SynchronizationWaitRequest> {
+    wait_request(source, false)
+}
+
+pub(super) fn wait_request(
+    source: &api::SynchronizationWaitRequest,
+    inherits_scenario_timeout: bool,
+) -> TrailResult<SynchronizationWaitRequest> {
     SynchronizationWaitRequest::new(
         source.application_id.clone(),
-        input_completion_policy(&source.policy)?,
+        completion_policy(&source.policy, inherits_scenario_timeout)?,
         source.baseline.as_ref().map(observation_reference).transpose()?,
         source.visual_baseline.as_ref().map(visual_observation_reference).transpose()?,
         source.element.as_ref().map(element_wait_condition).transpose()?,
@@ -141,6 +148,13 @@ same_variants!(fn terminal_wire(SynchronizationTerminal) -> api::Synchronization
 });
 
 pub(crate) fn input_completion_policy(source: &api::InputCompletionPolicy) -> TrailResult<InputCompletionPolicy> {
+    completion_policy(source, false)
+}
+
+fn completion_policy(
+    source: &api::InputCompletionPolicy,
+    inherits_scenario_timeout: bool,
+) -> TrailResult<InputCompletionPolicy> {
     let invalid =
         || TrailError::new(TrailErrorCode::InvalidArgument, "Synchronization timings must be zero or greater.");
     let timeout = u64::try_from(source.timeout_milliseconds).map_err(|_| invalid())?;
@@ -150,7 +164,7 @@ pub(crate) fn input_completion_policy(source: &api::InputCompletionPolicy) -> Tr
         Some(value) => u16::try_from(value).map_err(|_| invalid())?,
         None => synchronization_limits::DEFAULT_VISUAL_DIFFERENCE_THRESHOLD_PERMILLE,
     };
-    InputCompletionPolicy::new(InputCompletionPolicyFields {
+    let fields = InputCompletionPolicyFields {
         mode: synchronization_mode(source.mode),
         signal: Some(source.signal.map_or(SynchronizationSignal::Semantic, synchronization_signal)),
         application_id: source.application_id.clone(),
@@ -158,7 +172,8 @@ pub(crate) fn input_completion_policy(source: &api::InputCompletionPolicy) -> Tr
         poll_interval_milliseconds: Some(poll),
         quiet_window_milliseconds: Some(quiet),
         visual_difference_threshold_permille: Some(visual_threshold),
-    })
+    };
+    if inherits_scenario_timeout { InputCompletionPolicy::for_step(fields) } else { InputCompletionPolicy::new(fields) }
 }
 
 fn observation_is_canonical(value: &str) -> bool {

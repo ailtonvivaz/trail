@@ -21,9 +21,7 @@ use uuid::Uuid;
 use crate::core::applications::application_operation_kind;
 use crate::core::input::{input_action_request, input_action_response};
 use crate::core::mapping::{clamped, same_variants, wire_date};
-use crate::core::waits::{
-    scroll_request, scroll_response, synchronization_wait_request, synchronization_wait_response,
-};
+use crate::core::waits::{scroll_request, scroll_response, synchronization_wait_response, wait_request};
 
 pub const ACTION_BATCH_MAXIMUM_STEPS: usize = 20;
 pub const ACTION_BATCH_MAXIMUM_STEP_BYTES: usize = 16 * 1024;
@@ -165,8 +163,8 @@ fn action_plan_step(step: &ToolCallStep, client: ActionPlanClient) -> TrailResul
                 expect_screen_reader: mapped.expect_screen_reader,
             }
         }
-        ToolCall::Wait(wait) => {
-            ActionPlanStepCall::Wait(synchronization_wait_request(&api::SynchronizationWaitRequest {
+        ToolCall::Wait(wait) => ActionPlanStepCall::Wait(wait_request(
+            &api::SynchronizationWaitRequest {
                 device_id,
                 client_kind: client.kind,
                 client_instance_id,
@@ -176,13 +174,15 @@ fn action_plan_step(step: &ToolCallStep, client: ActionPlanClient) -> TrailResul
                 visual_baseline: None,
                 perception_projection: None,
                 element: wait.element.clone(),
-            })?)
-        }
+            },
+            step.inherits_scenario_timeout,
+        )?),
         ToolCall::AssertElement(assertion) => ActionPlanStepCall::AssertElement(assertion_wait_request(
             assertion.element.clone(),
             assertion.application_id.clone(),
             assertion.timeout_milliseconds,
             assertion.poll_interval_milliseconds,
+            step.inherits_scenario_timeout,
             client,
         )?),
         ToolCall::Scroll(scroll) => ActionPlanStepCall::Scroll(scroll_request(&api::ScrollRequest {
@@ -219,6 +219,7 @@ pub fn element_assertion_wait_request(
         source.application_id.clone(),
         Some(source.timeout_milliseconds),
         source.poll_interval_milliseconds,
+        false,
         ActionPlanClient {
             device_id: &source.device_id,
             kind: source.client_kind,
@@ -232,29 +233,33 @@ fn assertion_wait_request(
     application_id: Option<String>,
     timeout_milliseconds: Option<i64>,
     poll_interval_milliseconds: Option<i64>,
+    inherits_scenario_timeout: bool,
     client: ActionPlanClient,
 ) -> TrailResult<SynchronizationWaitRequest> {
     let timeout = timeout_milliseconds.unwrap_or(ToolCallDefaults::SYNCHRONIZATION_TIMEOUT_MILLISECONDS);
-    synchronization_wait_request(&api::SynchronizationWaitRequest {
-        device_id: client.device_id.to_owned(),
-        client_kind: client.kind,
-        client_instance_id: client.instance_id.to_owned(),
-        application_id: application_id.clone(),
-        policy: api::InputCompletionPolicy {
-            mode: api::SynchronizationMode::Element,
-            signal: None,
-            application_id,
-            timeout_milliseconds: timeout,
-            poll_interval_milliseconds: poll_interval_milliseconds
-                .unwrap_or_else(|| ToolCallDefaults::POLL_INTERVAL_MILLISECONDS.min(timeout)),
-            quiet_window_milliseconds: ToolCallDefaults::QUIET_WINDOW_MILLISECONDS.min(timeout),
-            visual_difference_threshold_permille: None,
+    wait_request(
+        &api::SynchronizationWaitRequest {
+            device_id: client.device_id.to_owned(),
+            client_kind: client.kind,
+            client_instance_id: client.instance_id.to_owned(),
+            application_id: application_id.clone(),
+            policy: api::InputCompletionPolicy {
+                mode: api::SynchronizationMode::Element,
+                signal: None,
+                application_id,
+                timeout_milliseconds: timeout,
+                poll_interval_milliseconds: poll_interval_milliseconds
+                    .unwrap_or_else(|| ToolCallDefaults::POLL_INTERVAL_MILLISECONDS.min(timeout)),
+                quiet_window_milliseconds: ToolCallDefaults::QUIET_WINDOW_MILLISECONDS.min(timeout),
+                visual_difference_threshold_permille: None,
+            },
+            baseline: None,
+            visual_baseline: None,
+            perception_projection: None,
+            element: Some(element),
         },
-        baseline: None,
-        visual_baseline: None,
-        perception_projection: None,
-        element: Some(element),
-    })
+        inherits_scenario_timeout,
+    )
 }
 
 /// The completion of a step that names none, only to pass the single call's checks: the plan

@@ -390,3 +390,18 @@ fn a_unicode_line_separator_is_refused_at_its_position() {
         assert_eq!(positions(&failure), [at(1, 15)]);
     }
 }
+
+#[test]
+fn scenario_step_timeout_bounds_apply_at_validation_and_execution() {
+    let source = |duration: &str| scenario("", &format!("  - tap: {{ query: Save }}\n    timeout: {duration}"));
+    for (duration, expected) in [("1ms", 1), ("90s", 90_000), ("120s", 120_000), ("300s", 300_000), ("300000", 300_000)]
+    {
+        let steps = read(&source(duration)).decoded_steps(&BTreeMap::new()).unwrap();
+        assert_eq!(steps[0].timeout_milliseconds, Some(expected));
+    }
+    for duration in ["0ms", "300001", "300.001s", "301s", "5m"] {
+        let error = failure(&source(duration));
+        assert_eq!(error.diagnostics[0].path, "steps[0].timeout");
+        assert_eq!(error.diagnostics[0].message, "timeout is a duration from 1ms to 300s, like 500ms or 5s.");
+    }
+}

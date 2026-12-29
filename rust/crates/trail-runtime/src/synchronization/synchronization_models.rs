@@ -39,6 +39,7 @@ pub fn includes_visual(signal: SynchronizationSignal) -> bool {
 }
 
 pub mod synchronization_limits {
+    pub use trail_api::SCENARIO_STEP_TIMEOUT_MAX_MS;
     pub const MAXIMUM_TIMEOUT_MILLISECONDS: u64 = 60_000;
     pub const MINIMUM_POLL_INTERVAL_MILLISECONDS: u64 = 10;
     pub const MAXIMUM_POLL_INTERVAL_MILLISECONDS: u64 = 5_000;
@@ -82,6 +83,22 @@ impl InputCompletionPolicy {
     }
 
     pub fn new(fields: InputCompletionPolicyFields) -> TrailResult<Self> {
+        Self::validated(
+            fields,
+            synchronization_limits::MAXIMUM_TIMEOUT_MILLISECONDS,
+            synchronization_limits::MINIMUM_POLL_INTERVAL_MILLISECONDS,
+        )
+    }
+
+    /// Only for a step's own timeout. Batches already bound it to 60s when decoding the plan.
+    pub fn for_step(fields: InputCompletionPolicyFields) -> TrailResult<Self> {
+        // A step shorter than one poll has only its initial read.
+        let minimum_poll = synchronization_limits::MINIMUM_POLL_INTERVAL_MILLISECONDS
+            .min(fields.timeout_milliseconds.unwrap_or(u64::MAX));
+        Self::validated(fields, synchronization_limits::SCENARIO_STEP_TIMEOUT_MAX_MS, minimum_poll)
+    }
+
+    fn validated(fields: InputCompletionPolicyFields, maximum: u64, minimum_poll: u64) -> TrailResult<Self> {
         let defaults = Self::defaults(fields.mode);
         let policy = Self {
             mode: fields.mode,
@@ -100,13 +117,11 @@ impl InputCompletionPolicy {
             PerceptionRequest::new(application_id.as_str())?;
         }
         let timeout = policy.timeout_milliseconds;
-        if timeout == 0 || timeout > synchronization_limits::MAXIMUM_TIMEOUT_MILLISECONDS {
-            return Err(invalid("Synchronization timeout must be in 1...60000 milliseconds."));
+        if timeout == 0 || timeout > maximum {
+            return Err(invalid(&format!("Synchronization timeout must be in 1...{maximum} milliseconds.")));
         }
         let poll = policy.poll_interval_milliseconds;
-        if !((synchronization_limits::MINIMUM_POLL_INTERVAL_MILLISECONDS
-            ..=synchronization_limits::MAXIMUM_POLL_INTERVAL_MILLISECONDS)
-            .contains(&poll)
+        if !((minimum_poll..=synchronization_limits::MAXIMUM_POLL_INTERVAL_MILLISECONDS).contains(&poll)
             && poll <= timeout)
         {
             return Err(invalid("Synchronization poll interval is outside its bounded timeout."));

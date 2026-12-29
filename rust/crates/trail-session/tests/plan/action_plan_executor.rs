@@ -114,6 +114,10 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_with_button(true)
+}
+
+fn fixture_with_button(initially_visible: bool) -> Fixture {
     let device =
         started_device(&trail_base::DeviceId::new(DeviceNamespace::IosSimulator, "plan-device").unwrap(), "boot-plan");
     let viewport = ScreenRect::new(0.0, 0.0, 100.0, 200.0).unwrap();
@@ -135,6 +139,13 @@ fn fixture() -> Fixture {
     png.extend(*b"IHDR");
     png.extend([0, 0, 0, 200, 0, 0, 1, 144]);
     let screenshot = PlatformScreenshot::new(png, geometry, "a".repeat(64)).unwrap();
+    let delayed = if initially_visible {
+        None
+    } else {
+        let mut loading = observation.clone();
+        loading.nodes.truncate(1);
+        Some(vec![loading, observation.clone()])
+    };
     let output =
         FakeOutputFixture::new(geometry, screenshot, HashMap::from([(APPLICATION_ID.to_owned(), observation)]));
     let input = FakeInputFixture::with_operation(|action| {
@@ -158,6 +169,9 @@ fn fixture() -> Fixture {
         Some(input),
         None,
     ));
+    if let Some(sequence) = delayed {
+        adapter.set_perception_sequence(sequence, APPLICATION_ID);
+    }
     let harness = runtime_with(vec![adapter.clone()], 0).unwrap();
     Fixture { device, adapter, runtime: harness.runtime, clock: harness.clock }
 }
@@ -672,4 +686,49 @@ async fn erasing_app_data_asks_only_on_a_physical_device_and_only_without_this_c
     let mut unnamed = vec![ActionPlan::SELECTED_APPLICATION.to_owned(), "com.example.other".to_owned()];
     unnamed.sort();
     assert_eq!(erase.erased_applications(None), unnamed);
+}
+
+#[tokio::test]
+async fn a_long_step_taps_when_the_button_appears_after_seventy_seconds() {
+    let fixture = fixture_with_button(false);
+    let plan = ActionPlan::new(vec![tap("Continue", 0, Some(90_000), Some(InputCompletionPolicy::dispatch()))]);
+    let clock = fixture.clock.clone();
+    let advance = async move {
+        clock.wait_for_sleep_until(100_000_000).await;
+        clock.advance_to(70_000_000_000);
+    };
+    let run = fixture.run(&plan, &[70_100]);
+    tokio::pin!(run);
+    let (result, _) = tokio::select! {
+        result = &mut run => result,
+        () = advance => run.await,
+    };
+    assert_eq!(result.verdict, ActionPlanResultVerdict::Passed);
+    assert_eq!(result.steps[0].duration_milliseconds, Some(70_100));
+    assert_eq!(fixture.input_details(), ["element:tap"]);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn cancelling_at_sixty_five_seconds_releases_the_session_without_waiting_for_ninety() {
+    let fixture = fixture();
+    let plan = ActionPlan::new(vec![tap("Missing", 0, Some(90_000), None)]);
+    let token = CancellationToken::new();
+    let cancel = async {
+        fixture.clock.wait_for_sleep_until(100_000_000).await;
+        fixture.clock.advance_to(65_000_000_000);
+        fixture.clock.wait_for_sleep_until(65_100_000_000).await;
+        token.cancel();
+    };
+    let run = fixture.run_through(&plan, &[], |access| (access, token.clone()));
+    tokio::pin!(run);
+    let result = tokio::select! {
+        result = &mut run => result,
+        () = cancel => run.await,
+    };
+    assert_eq!(result.verdict, ActionPlanResultVerdict::Cancelled);
+    assert_eq!(result.steps[0].duration_milliseconds, Some(65_000));
+    assert!(fixture.input_details().is_empty());
+    fixture.with_access(|_| async {}).await;
+    fixture.runtime.shutdown().await;
 }

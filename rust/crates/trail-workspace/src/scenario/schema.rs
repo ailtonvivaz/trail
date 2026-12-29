@@ -64,9 +64,10 @@ impl ScenarioSchema {
                     ],
                 },
                 "duration": {
+                    "description": "A Scenario step waits up to 10s by default. Set timeout from 1ms to 300s. Batch steps allow up to 60s.",
                     "oneOf": [
                         { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(ms|s)$" },
-                        { "type": "integer", "minimum": 1, "maximum": 60000 },
+                        { "type": "integer", "minimum": 1, "maximum": trail_runtime::synchronization_limits::SCENARIO_STEP_TIMEOUT_MAX_MS },
                     ],
                 },
             },
@@ -145,7 +146,8 @@ fn bare_step() -> Value {
                 source: String::new(),
             };
             // A tool that needs an argument is not a step by its name alone.
-            ToolCallDecoder::decode(&step.call_with_defaults("com.example.app"), 0, &Default::default(), None).is_ok()
+            ToolCallDecoder::decode_scenario(&step.call_with_defaults("com.example.app"), 0, &Default::default())
+                .is_ok()
         })
         .collect();
     json!({ "type": "string", "enum": tools })

@@ -893,3 +893,64 @@ fn screen_info_carries_the_display_and_a_fold_receipt_carries_both_states() {
     assert_eq!(wire["after"]["orientation"], "landscapeLeft");
     assert_eq!(wire["durationMilliseconds"], 2);
 }
+
+#[test]
+fn only_the_scenario_steps_own_timeout_can_extend_a_wait() {
+    use trail_session::ActionPlanStepCall;
+    use trail_workspace::ScenarioParser;
+
+    let client = ActionPlanClient { device_id: "ios:one", kind: trail_api::ClientKind::Test, instance_id: "one" };
+    let plan = |step: &str| {
+        let source = format!("name: Readiness\napp: com.example.app\nsteps:\n  - {step}\n");
+        let scenario = ScenarioParser::parse(&source).unwrap();
+        scenario_plan(&scenario, &Default::default(), client)
+    };
+    for tool in ["wait_for_element", "assert_element"] {
+        for (options, expected) in
+            [("", 10_000), ("\n    timeout: 1ms", 1), ("\n    timeout: 90s", 90_000), ("\n    timeout: 300s", 300_000)]
+        {
+            let plan = plan(&format!("{tool}: {{ query: Done, until: appears }}{options}")).unwrap();
+            let request = match &plan.steps[0].call {
+                ActionPlanStepCall::Wait(request) | ActionPlanStepCall::AssertElement(request) => request,
+                other => panic!("unexpected step: {other:?}"),
+            };
+            assert_eq!(request.policy.timeout_milliseconds, expected);
+        }
+        let step = format!("{tool}: {{ query: Done, until: appears, timeoutMilliseconds: 90000 }}\n    timeout: 90s");
+        assert_eq!(plan(&step).unwrap_err().code, TrailErrorCode::InvalidArgument);
+    }
+    let settled = plan("wait_for_settled: {}\n    timeout: 300s").unwrap();
+    let ActionPlanStepCall::Wait(request) = &settled.steps[0].call else { panic!("expected a wait") };
+    assert_eq!(request.policy.timeout_milliseconds, 300_000);
+}
+
+#[test]
+fn a_batch_refuses_a_step_over_sixty_seconds_before_execution() {
+    let batch = |timeout: &str| {
+        from_json(json!({
+            "deviceId": "ios:one", "clientKind": "test", "clientInstanceId": "one",
+            "batchId": "00000000-0000-4000-8000-000000000001",
+            "steps": [{"tap": {"query": "Save"}, "timeout": timeout}]
+        }))
+    };
+    assert_eq!(validate_action_batch(&batch("60s")).unwrap().plan.steps[0].timeout_milliseconds, Some(60_000));
+    let error = validate_action_batch(&batch("61s")).unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+    assert_eq!(error.detail_value("field"), Some("timeout"));
+    assert!(error.message.contains("timeout is a duration from 1ms to 60s"));
+}
+
+#[test]
+fn standalone_synchronization_still_refuses_more_than_sixty_seconds() {
+    let request = from_json(json!({
+        "deviceId": "ios:one", "clientKind": "test", "clientInstanceId": "one",
+        "applicationId": "com.example.app",
+        "policy": {
+            "mode": "settled", "timeoutMilliseconds": 60001,
+            "pollIntervalMilliseconds": 100, "quietWindowMilliseconds": 300
+        }
+    }));
+    let error = synchronization_wait_request(&request).unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+    assert_eq!(error.message, "Synchronization timeout must be in 1...60000 milliseconds.");
+}

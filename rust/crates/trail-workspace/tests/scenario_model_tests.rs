@@ -84,6 +84,7 @@ fn run_ids_are_canonical_lowercase_uuids_and_never_a_path() {
 #[test]
 fn the_schema_has_one_closed_step_branch_per_tool_with_its_argument_keys() {
     let document = ScenarioSchema::document();
+    assert_eq!(document["$defs"]["duration"]["oneOf"][1], json!({"type": "integer", "minimum": 1, "maximum": 300000}));
     assert_eq!(document["additionalProperties"], false);
     assert_eq!(document["required"], json!(["name", "app", "steps"]));
     let branches = document["properties"]["steps"]["items"]["oneOf"].as_array().unwrap();

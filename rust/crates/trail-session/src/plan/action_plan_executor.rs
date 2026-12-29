@@ -582,7 +582,7 @@ impl ActionPlanExecutor {
         fields.timeout_milliseconds = Some(timeout);
         fields.poll_interval_milliseconds = Some(timeout.min(100));
         fields.quiet_window_milliseconds = Some(timeout.min(300));
-        InputCompletionPolicy::new(fields)
+        InputCompletionPolicy::for_step(fields)
     }
 
     fn element_wait(
@@ -601,7 +601,7 @@ impl ActionPlanExecutor {
         fields.quiet_window_milliseconds = Some(timeout.min(300));
         SynchronizationWaitRequest::new(
             application_id,
-            InputCompletionPolicy::new(fields)?,
+            InputCompletionPolicy::for_step(fields)?,
             None,
             None,
             Some(condition),

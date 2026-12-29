@@ -5,9 +5,9 @@ description: Write, validate, run or diagnose a Trail .trail YAML Scenario for a
 
 # Build a Scenario
 
-A Scenario's steps are batch steps: each is one tool with that tool's arguments (`- tap: { query: { accessibilityIdentifier: save } }`). Check `trail scenario schema` or `get_scenario` with `{"operation":"schema"}` for the tools and keys. Name every element by its `accessibilityIdentifier`, read from the app; use text only where it has none. Never persist snapshot references such as `@e12`. Start from a known state and use synthetic data.
+Each step calls one tool (`- tap: { query: { accessibilityIdentifier: save } }`). Set `timeout` beside the tool (default `10s`, maximum `300s` in a Scenario or `60s` in a batch). Check `trail scenario schema` or `get_scenario` with `{"operation":"schema"}` for the tools and keys. Name every element by its `accessibilityIdentifier`, read from the app; use text only where it has none. Never persist snapshot references such as `@e12`. Start from a known state and use synthetic data.
 
-Reader actions and speech assertions require a separate interactive test. For a complete five-step example, see [Scenario with waits and assertions](references/scenarios-example.md) or `trail guide scenarios-example`.
+Reader actions and speech assertions require a separate interactive test. See [Scenario with waits and assertions](references/scenarios-example.md) or `trail guide scenarios-example`.
 
 - [Queries, variables, form input and scoped scrolling](references/scenarios-authoring.md) or `trail guide scenarios-authoring`
 - [Validation, failed steps and uncertain Runs](references/scenarios-diagnosis.md) or `trail guide scenarios-diagnosis`

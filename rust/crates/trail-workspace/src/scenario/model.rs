@@ -92,7 +92,7 @@ impl Scenario {
             .enumerate()
             .map(|(index, step)| match self.secret_misuse(step, index) {
                 Some(misuse) => Err(misuse),
-                None => ToolCallDecoder::decode(&step.call_with_defaults(&self.app), index, values, None),
+                None => ToolCallDecoder::decode_scenario(&step.call_with_defaults(&self.app), index, values),
             })
             .collect()
     }
