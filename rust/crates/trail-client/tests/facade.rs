@@ -389,6 +389,35 @@ async fn simulator_acceptance_does_not_claim_app_delivery_or_permission() {
 }
 
 #[tokio::test]
+async fn a_push_requires_confirmation_for_the_same_operation_and_app() {
+    for (operation, target, device) in [
+        ("send_push", Some("com.example.other"), DEVICE),
+        ("send_push", None, DEVICE),
+        ("open_notifications", Some("com.example.app"), DEVICE),
+        ("send_push", Some("com.example.app"), " "),
+    ] {
+        let daemon = FakeDaemon::start(move |_, _| {
+            let mut response = json!({"operation":operation,"deviceId":device,"metadata":metadata()});
+            if let Some(app) = target {
+                response["applicationId"] = json!(app);
+            }
+            (200, response)
+        })
+        .await;
+        let (client, _) = daemon.client();
+        let action = trail_client::NotificationAction::SendPush {
+            application_id: "com.example.app".into(),
+            title: Some("Order ready".into()),
+            body: None,
+            data: None,
+            payload: None,
+        };
+        let error = client.perform_notification("@started", action).await.unwrap_err();
+        assert_eq!(error.code, Code::ProtocolMismatch);
+    }
+}
+
+#[tokio::test]
 async fn an_install_forwards_the_standardized_path() {
     let daemon = FakeDaemon::start(|_, _| {
         (

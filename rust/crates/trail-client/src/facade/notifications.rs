@@ -1,5 +1,5 @@
 //! The same short receipt for the command line and MCP. Never echo a message payload.
-use super::{TrailClient, TrailClientResult, send};
+use super::{TrailClient, TrailClientResult, protocol_mismatch, send, validate_resolved_device_id};
 use trail_api as api;
 
 pub enum NotificationAction {
@@ -70,7 +70,13 @@ impl TrailClient {
             request.data = data;
             request.payload = payload;
         }
+        let operation = request.operation;
+        let application_id = request.application_id.clone();
         let response: api::NotificationOperationResponse = send!(self, perform_notification_operation, request);
+        validate_resolved_device_id(&response.device_id, "notification.operation")?;
+        if response.operation != operation || response.application_id != application_id {
+            return Err(protocol_mismatch("The notification receipt does not match the requested action and app."));
+        }
         Ok(NotificationReceipt {
             operation: response.operation.as_str().to_owned(),
             device_id: response.device_id,
