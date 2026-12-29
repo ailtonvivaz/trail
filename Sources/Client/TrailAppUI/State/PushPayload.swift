@@ -30,6 +30,11 @@ public struct PushField: Identifiable, Equatable, Sendable {
 
     public var text: String? { kind == .text ? value : nil }
 
+    fileprivate var apsObjectID: UUID? {
+        guard let aps = self["aps"], aps.kind == .object else { return nil }
+        return aps.id
+    }
+
     public func alert(android: Bool) -> PushField? {
         let node = android ? self["notification"] : self["aps"]?["alert"]
         guard let string = node?.text else { return node }
@@ -197,6 +202,8 @@ public struct PushDraft: Sendable {
     static let inputLimit = 65_536
 
     public private(set) var fields: PushField
+    /// A temporarily duplicated key must not transfer protection to a different row.
+    public private(set) var protectedAPSID: UUID?
     public private(set) var source = ""
     public private(set) var problem: PushPayloadError?
     public private(set) var incompleteJSON = false
@@ -218,6 +225,7 @@ public struct PushDraft: Sendable {
                 return
             }
             source = json
+            protectedAPSID = next.apsObjectID
         } catch {
             AppUILog.files.debug("Push field encoding failed")
             problem = .invalid
@@ -234,6 +242,7 @@ public struct PushDraft: Sendable {
             problem = next.problem
             guard problem == nil else { return }
             fields = next
+            protectedAPSID = next.apsObjectID
             incompleteJSON = false
         } catch let issue as PushPayloadError {
             problem = issue

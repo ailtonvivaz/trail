@@ -19,6 +19,7 @@ struct PushFields: View {
     @Binding var parent: PushField
     let android: Bool
     var depth = 0
+    var protectedAPSID: UUID? = nil
     @State private var closed = Set<UUID>()
     @State private var hovered: UUID?
 
@@ -67,8 +68,7 @@ struct PushFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach($parent.children) { $field in
-                // Only protect the first aps. A custom object renamed to aps must remain removable.
-                let isAPS = !android && depth == 0 && field.kind == .object && parent["aps"]?.id == field.id
+                let isAPS = !android && field.id == protectedAPSID
                 let expanded = !closed.contains(field.id)
                 HStack(spacing: 6) {
                     if field.kind.container {

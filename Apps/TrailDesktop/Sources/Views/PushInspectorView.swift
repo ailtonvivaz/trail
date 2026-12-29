@@ -240,7 +240,7 @@ private struct PushEditor: View {
                 LogsMessageView(text: draft.source, highlightsJSON: true, wraps: true, editor: json)
                     .frame(height: 240)
             } else {
-                PushFields(parent: fields, android: android)
+                PushFields(parent: fields, android: android, protectedAPSID: draft.protectedAPSID)
             }
             actions
         } header: {

@@ -82,6 +82,30 @@ struct PushPayloadTests {
         #expect(draft.problem == nil)
     }
 
+    @Test("Renaming another object keeps the original APNs envelope protected in either order")
+    func protectedEnvelope() throws {
+        var draft = PushDraft(.example(android: false, title: "Example", body: "Body"))
+        for source in [
+            #"{"order":{},"aps":{"alert":"Ready"}}"#,
+            #"{"aps":{"alert":"Ready"},"order":{}}"#,
+        ] {
+            draft.type(source)
+            let original = try #require(draft.fields["aps"]?.id)
+            #expect(draft.protectedAPSID == original)
+            var edited = draft.fields
+            let custom = try #require(edited.children.firstIndex { $0.key == "order" })
+            edited.children[custom].key = "aps"
+            draft.edit(edited)
+            #expect(draft.problem == .duplicate("aps"))
+            #expect(draft.protectedAPSID == original)
+            #expect(draft.protectedAPSID != edited.children[custom].id)
+            edited.children.remove(at: custom)
+            draft.edit(edited)
+            #expect(draft.problem == nil)
+            #expect(draft.fields["aps"]?["alert"]?.text == "Ready")
+        }
+    }
+
     @Test("The tree flags incomplete keys, repeated keys and invalid numbers")
     func invalidTree() throws {
         var draft = PushDraft(.example(android: false, title: "Order ready", body: "Collect it"))
