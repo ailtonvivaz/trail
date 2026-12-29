@@ -37,7 +37,8 @@ pub(crate) fn android_tree(hierarchy: &XmlElement, application_id: &str, surface
         let is_front = front.is_some_and(|front| std::ptr::eq(front, child));
         let package = child.attribute("package");
         let shares_screen = system_owner.is_some() || front_package == Some(application_id);
-        if !is_front && !(shares_screen && package == Some(application_id)) {
+        let belongs = is_front || (shares_screen && package == Some(application_id));
+        if !belongs {
             continue;
         }
         let mut window = PlatformPerceptionNode::new(
