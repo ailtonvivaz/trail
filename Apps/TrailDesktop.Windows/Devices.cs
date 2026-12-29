@@ -99,6 +99,7 @@ sealed partial class Shell
                         if (settingsTab.HasValue) SettingsPage(settingsTab.Value);
                     }
                     UpdateDevices(value);
+                    OpenStartupScenarios();
                 }, attempt.Token);
             }
             catch (OperationCanceledException) when (attempt.IsCancellationRequested) { return; }
@@ -116,6 +117,7 @@ sealed partial class Shell
         }
         connecting = false;
         Mirror();
+        if (!Lifetime.IsCancellationRequested) OpenStartupScenarios();
         if (settingsTab.HasValue) SettingsPage(settingsTab.Value);
     }
 

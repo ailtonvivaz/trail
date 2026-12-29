@@ -11,7 +11,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        var shell = new Shell();
+        var shell = new Shell(e.Args);
         MainWindow = shell.Window;
         MainWindow.Show();
     }
@@ -41,8 +41,9 @@ sealed partial class Shell
     double CenterWidth => Width - (Compact ? 60 : 280) - (InspectorOpen ? 452 : 49);
     static readonly Thickness Zero = new(0);
 
-    public Shell()
+    public Shell(string[] args)
     {
+        startupScenarios = ScenarioPaths(args);
         LoadPreferences();
         var work = SystemParameters.WorkArea;
         Window = new Window
@@ -82,7 +83,7 @@ sealed partial class Shell
         Window.Loaded += (_, _) =>
         {
             Connect();
-            if (!welcomed) Welcome();
+            if (!welcomed && startupScenarios.Length == 0) Welcome();
         };
         Window.Closed += (_, _) => Shutdown();
         root.RowDefinitions.Add(new() { Height = new GridLength(48) });

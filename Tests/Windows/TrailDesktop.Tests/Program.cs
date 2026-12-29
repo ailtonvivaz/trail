@@ -474,6 +474,21 @@ static void DeviceNameTracksCompatibleModelsUntilEdited()
     Expect("Phone A", form.Name, "Clearing the name resets the next suggestion");
 }
 
+static void ScenarioArgumentsPreserveWholePathsAndOpenEachFileOnce()
+{
+    const string name = "Example scenario.trail";
+    var first = Path.GetFullPath(name);
+    var second = Path.GetFullPath("Example 2.TRAIL");
+    var paths = Shell.ScenarioPaths([first, @".\Example scenario.trail", second, "ignore.trail.txt", "not-a-file"]);
+    Expect(2, paths.Length, "Only distinct scenario documents");
+    Expect(true, paths.Contains(first), "Keep spaces in the Explorer path");
+    Expect(true, paths.Contains(second), "Match the extension regardless of case");
+    Expect(0, Shell.ScenarioPaths([]).Length, "Ordinary launch");
+}
+
+ScenarioArgumentsPreserveWholePathsAndOpenEachFileOnce();
+if (args is ["--scenario-files"]) return;
+
 DeviceNameTracksCompatibleModelsUntilEdited();
 AndroidPreservesTheNativeParentsAndUsesTheViewportForHighlights();
 TheMapPreservesCoordinatesAndWrapsAtTheAntimeridian();

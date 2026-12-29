@@ -29,6 +29,32 @@ sealed partial class Shell
     readonly List<ScenarioPage> scenarioPages = [];
     bool expandedSteps;
 
+    string[] startupScenarios;
+
+    internal static string[] ScenarioPaths(string[] args)
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var arg in args)
+        {
+            if (!Path.GetExtension(arg).Equals(".trail", StringComparison.OrdinalIgnoreCase)) continue;
+            try { paths.Add(Path.GetFullPath(arg)); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Invalid scenario path: {ex.GetType().Name}");
+            }
+        }
+        return paths.ToArray();
+    }
+
+    // Wait for the first inventory so validation can select a compatible device.
+    void OpenStartupScenarios()
+    {
+        if (startupScenarios.Length == 0) return;
+        var files = startupScenarios;
+        startupScenarios = [];
+        foreach (var file in files) OpenScenarioFile(file);
+    }
+
     void OpenScenario()
     {
         var picker = new OpenFileDialog

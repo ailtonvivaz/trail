@@ -5,6 +5,16 @@ includes the .NET 10 runtime, the Trail CLI, the daemon and the Android Runner.
 Keep the extracted folder together. Trail Desktop starts the daemon through the
 copy of `trail.exe` beside `TrailDesktop.exe`.
 
+## Open a scenario
+
+Press Ctrl+O in Trail Desktop to choose a `.trail` file. In File Explorer, use
+**Open with** and choose the extracted `TrailDesktop.exe`. Choose **Always** if
+you want double-clicking a scenario to open it in Trail Desktop. The portable
+ZIP leaves your default apps unchanged. Keep the folder in its chosen location.
+
+Opening a file validates the scenario in a separate window. It runs only when
+you choose to run it.
+
 ## Build a package
 
 Use a Windows x64 machine with Python 3.11 or later and the .NET 10 SDK with
