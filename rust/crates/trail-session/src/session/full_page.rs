@@ -22,6 +22,7 @@ use stroke::Stroke;
 #[derive(Debug)]
 pub struct FullPageScreenshot {
     pub png: Vec<u8>,
+    pub geometry: trail_runtime::ScreenGeometry,
     pub pages: u32,
     pub stop: &'static str,
 }
@@ -32,6 +33,15 @@ impl DeviceSessionAccess {
         &self,
         request: ScrollRequest,
         cancelled: &AtomicBool,
+    ) -> TrailResult<FullPageScreenshot> {
+        self.full_page_with_progress(request, cancelled, &|_| {}).await
+    }
+
+    pub async fn full_page_with_progress(
+        &self,
+        request: ScrollRequest,
+        cancelled: &AtomicBool,
+        progress: &(dyn Fn(u32) + Send + Sync),
     ) -> TrailResult<FullPageScreenshot> {
         let clock = self.runtime_clock();
         let deadline = runtime_deadline(request.timeout_nanoseconds(), clock.as_ref());
@@ -69,7 +79,8 @@ impl DeviceSessionAccess {
         let capture = self.capture_screenshot().await?;
         focus.confirm().await?;
         let Some(target) = target else {
-            return Ok(FullPageScreenshot { png: capture.png, pages: 1, stop: "end" });
+            progress(1);
+            return Ok(FullPageScreenshot { geometry: capture.geometry, png: capture.png, pages: 1, stop: "end" });
         };
         // Without directional flags we must probe both edges with a swipe and
         // distinguish elastic motion from a change to the visible rows.
@@ -89,9 +100,21 @@ impl DeviceSessionAccess {
             deadline,
             cancelled,
         };
-        let (pages, stop, output) = run.collect(maximum).await?;
+        let (pages, stop, output) = run.collect(maximum, progress).await?;
         run.limit()?;
+        let mut geometry = capture.geometry;
         let png = if let Some(output) = output {
+            // A page has its own pixel extent, independent of the device's native panel.
+            let mut viewport = geometry.viewport_in_screen_points;
+            viewport.height = f64::from(output.height()) / geometry.scale;
+            geometry = trail_runtime::ScreenGeometry::new(
+                viewport,
+                Some(trail_runtime::ScreenPixelSize::new(output.width().into(), output.height().into())?),
+                geometry.scale,
+                geometry.device_physical_orientation,
+                None,
+                None,
+            )?;
             tokio::task::spawn_blocking(move || {
                 let mut bytes = Vec::new();
                 PngEncoder::new(&mut bytes)
@@ -104,7 +127,7 @@ impl DeviceSessionAccess {
         } else {
             capture.png
         };
-        Ok(FullPageScreenshot { png, pages, stop })
+        Ok(FullPageScreenshot { geometry, png, pages, stop })
     }
 }
 
@@ -117,6 +140,7 @@ fn unreliable() -> TrailError {
         TrailErrorCode::ObservationStale,
         "Couldn’t match overlapping rows reliably. Wait for the content to stop changing or choose another scroll container.",
     )
+    .detail("reason", "full_page_overlap")
 }
 
 struct Run<'a> {
@@ -148,7 +172,11 @@ impl Run<'_> {
         Ok((self.access.runtime_clock().now() >= self.deadline).then_some("timeout"))
     }
 
-    async fn collect(&mut self, maximum: u32) -> TrailResult<(u32, &'static str, Option<RgbaImage>)> {
+    async fn collect(
+        &mut self,
+        maximum: u32,
+        progress: &(dyn Fn(u32) + Send + Sync),
+    ) -> TrailResult<(u32, &'static str, Option<RgbaImage>)> {
         // Never label a middle page as the top of a long feed.
         let reference = self.frame.clone();
         let mut climbed = false;
@@ -169,6 +197,7 @@ impl Run<'_> {
         }
         let mut output = self.frame.image.clone();
         let mut pages = 1;
+        progress(pages);
         let stop = 'capture: loop {
             if let Some(limit) = self.limit()? {
                 break limit;
@@ -200,6 +229,7 @@ impl Run<'_> {
                     break 'capture "size";
                 }
                 pages += 1;
+                progress(pages);
             }
         };
         Ok((pages, stop, (pages > 1 || climbed).then_some(output)))
@@ -299,13 +329,60 @@ impl Run<'_> {
     async fn advance(&mut self, continuous: bool) -> TrailResult<Stroke> {
         let before = ScrollEngine::content_signature(self.container()?, &self.snapshot);
         let rows = self.visible_rows()?;
+        let previous = self.snapshot.clone();
         let mut stroke = self.swipe(ScrollDirection::Down, continuous).await?;
         let next = self.read_after_swipe().await?;
         if self.stationary(&next, rows, &before)? {
             return Ok(Stroke::default());
         }
-        stroke.finish(&self.frame, next.clone())?;
+        // Repeated forms can match a different section more often than their actual
+        // overlap. Use stable, independently moving labels to disambiguate settled
+        // frames, and still require the pixels to prove the entire seam.
+        if !self.live
+            && let Some(distance) = anchored_distance(&previous, &self.snapshot)
+        {
+            let motion = self.frame.overlap_at(&next, Some(distance)).ok_or_else(unreliable)?;
+            stroke.frames.push((motion, next.clone()));
+        } else {
+            stroke.finish(&self.frame, next.clone())?;
+        }
         self.frame = next;
         Ok(stroke)
     }
+}
+
+fn anchored_distance(before: &PerceptionSnapshot, after: &PerceptionSnapshot) -> Option<usize> {
+    fn unique(snapshot: &PerceptionSnapshot) -> std::collections::HashMap<&str, Option<trail_runtime::ScreenRect>> {
+        let mut positions = std::collections::HashMap::new();
+        for element in &snapshot.elements {
+            if let Some(id) = element.accessibility_identifier.as_deref().filter(|id| !id.is_empty()) {
+                positions.entry(id).and_modify(|r| *r = None).or_insert(Some(element.frame_in_screen_points));
+            }
+        }
+        positions
+    }
+    let old = unique(before);
+    let mut shifts = Vec::new();
+    for (id, new) in unique(after) {
+        let (Some(Some(a)), Some(b)) = (old.get(id), new) else { continue };
+        if a.x != b.x || a.width != b.width || (a.height - b.height).abs() > 0.1 || a.is_empty() {
+            continue;
+        }
+        let distance = ((a.y - b.y) * before.geometry.scale).round();
+        if distance > 1.0 {
+            shifts.push((distance as usize, b.y));
+        }
+    }
+    shifts.sort_unstable_by_key(|(distance, _)| *distance);
+    let distance = shifts.get(shifts.len() / 2)?.0;
+    let mut top = f64::INFINITY;
+    let mut bottom = f64::NEG_INFINITY;
+    for (other, y) in shifts {
+        if other.abs_diff(distance) > 1 {
+            return None;
+        }
+        top = top.min(y);
+        bottom = bottom.max(y);
+    }
+    (bottom - top > 12.0).then_some(distance)
 }

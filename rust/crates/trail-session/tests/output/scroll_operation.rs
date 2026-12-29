@@ -278,10 +278,22 @@ async fn capture_with_boundaries(
     let capture = settled_through(&fixture, &wakes, |access| async move {
         let request =
             ScrollRequest::new(Some(APPLICATION_ID.to_owned()), None, ScrollDirection::Down, None, 10, 30_000, None)?;
-        access.full_page_screenshot(request, &std::sync::atomic::AtomicBool::new(false)).await
+        let updates = std::sync::Mutex::new(Vec::new());
+        let capture = access
+            .full_page_with_progress(request, &std::sync::atomic::AtomicBool::new(false), &|pages| {
+                updates.lock().unwrap().push(pages);
+            })
+            .await?;
+        assert_eq!(updates.into_inner().unwrap(), (1..=capture.pages).collect::<Vec<_>>());
+        Ok(capture)
     })
     .await;
     let height = image::load_from_memory(&capture.png).unwrap().height();
+    assert_eq!(capture.geometry.pixel_size.unwrap().height, i64::from(height));
+    if capture.pages > 1 {
+        assert!(capture.geometry.display.is_none());
+        assert!(capture.geometry.corner_radii.is_none());
+    }
     assert_eq!(inputs(&fixture).len(), offsets.len() - 1);
     fixture.runtime.shutdown().await;
     (capture.pages, capture.stop, height)
@@ -366,6 +378,40 @@ async fn full_page_does_not_pull_down_a_sheet_by_swiping_its_background() {
     .await;
     assert_eq!(inputs(&fixture), Vec::<String>::new());
     assert_eq!((capture.pages, capture.stop), (1, "end"));
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn full_page_uses_stable_controls_to_disambiguate_repeated_form_sections() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let fixture = fixture_sampling_pixels(false);
+    let screen = |offset| {
+        let mut screen = page(offset, 220, false);
+        for node in &mut screen.nodes[2..] {
+            node.accessibility_identifier = Some(format!("field.{}", node.index));
+        }
+        screen
+    };
+    let pixels = |offset: u32| {
+        // Each section repeats after 160 pixels. Both 60 and 220 look identical.
+        let image =
+            image::RgbaImage::from_fn(200, 400, |x, y| image::Rgba([x as u8, ((y + offset) % 160) as u8, 0, 255]));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        PlatformScreenshot::new(bytes.into_inner(), geometry(), format!("{offset:064x}")).unwrap()
+    };
+    let mut reads = vec![screen(0)];
+    reads.extend(std::iter::repeat_n(screen(220), 4));
+    fixture.adapter.set_perception_sequence(reads, APPLICATION_ID);
+    fixture.adapter.set_screenshot_sequence(vec![pixels(0), pixels(220)]);
+    let capture = settled_through(&fixture, &[100, 200, 300], |access| async move {
+        let request =
+            ScrollRequest::new(Some(APPLICATION_ID.into()), None, ScrollDirection::Down, None, 10, 30_000, None)?;
+        access.full_page_screenshot(request, &std::sync::atomic::AtomicBool::new(false)).await
+    })
+    .await;
+    assert_eq!((capture.pages, capture.stop), (2, "end"));
+    assert_eq!(image::load_from_memory(&capture.png).unwrap().height(), 620);
     fixture.runtime.shutdown().await;
 }
 

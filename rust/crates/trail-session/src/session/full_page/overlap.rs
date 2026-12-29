@@ -117,22 +117,43 @@ impl Frame {
 
     /// No candidate is kept unless its rows establish a unique forward shift.
     pub(super) fn overlap(&self, next: &Self) -> Option<Motion> {
+        self.overlap_at(next, None)
+    }
+
+    pub(super) fn overlap_at(&self, next: &Self, expected: Option<usize>) -> Option<Motion> {
         if self.image.dimensions() != next.image.dimensions() {
             return None;
         }
         let height = self.rows.len();
-        let mut positions = HashMap::with_capacity(height);
-        for (y, row) in self.rows.iter().enumerate() {
-            if row.textured && *row != next.rows[y] {
-                positions.entry(row).and_modify(|position| *position = None).or_insert(Some(y));
-            }
-        }
         let mut votes = vec![0usize; height];
-        for (y, row) in next.rows.iter().enumerate() {
-            if let Some(&Some(old)) = positions.get(row)
-                && old > y
-            {
-                votes[old - y] += 1;
+        if let Some(distance) = expected {
+            // The same field can be painted several times (one per section). Two
+            // independently identified controls establish its travel, so count
+            // repeated pixels only near that measured shift. Adjacent candidates
+            // still compete, and the unbroken seam below remains mandatory.
+            let tolerance = (height / 200).max(1);
+            let min = distance.saturating_sub(tolerance).max(1);
+            let max = distance.saturating_add(tolerance).min(height.saturating_sub(1));
+            for (shift, count) in votes.iter_mut().enumerate().take(max + 1).skip(min) {
+                *count = (0..height - shift)
+                    .filter(|&y| {
+                        next.rows[y].textured && self.rows[y] != next.rows[y] && self.rows[y + shift] == next.rows[y]
+                    })
+                    .count();
+            }
+        } else {
+            let mut positions = HashMap::with_capacity(height);
+            for (y, row) in self.rows.iter().enumerate() {
+                if row.textured && *row != next.rows[y] {
+                    positions.entry(row).and_modify(|position| *position = None).or_insert(Some(y));
+                }
+            }
+            for (y, row) in next.rows.iter().enumerate() {
+                if let Some(&Some(old)) = positions.get(row)
+                    && old > y
+                {
+                    votes[old - y] += 1;
+                }
             }
         }
         let (shift, &score) = votes.iter().enumerate().max_by_key(|(_, count)| **count)?;
@@ -258,6 +279,20 @@ mod tests {
             }))
         };
         assert!(card(98).motion(&card(26)).is_err());
+    }
+
+    #[test]
+    fn repeated_sections_need_a_stable_position_and_an_exact_seam() {
+        let first = Frame::new(RgbaImage::from_fn(48, 120, |x, y| Rgba([y as u8, x as u8, 0, 255])));
+        let last = Frame::new(RgbaImage::from_fn(48, 120, |x, y| Rgba([(65 + y % 55) as u8, x as u8, 0, 255])));
+        assert!(first.overlap(&last).is_none());
+        assert!(first.overlap_at(&last, Some(37)).is_none());
+        let duplicated = Frame::new(RgbaImage::from_fn(48, 120, |x, y| Rgba([(y % 55) as u8, x as u8, 0, 255])));
+        assert!(duplicated.overlap(&last).is_none());
+        let repeated = Frame::new(RgbaImage::from_fn(48, 120, |x, y| Rgba([((y + 65) % 55) as u8, x as u8, 0, 255])));
+        assert!(duplicated.overlap(&repeated).is_none());
+        assert_eq!(duplicated.overlap_at(&repeated, Some(65)).unwrap().distance, 65);
+        assert_eq!(first.overlap_at(&last, Some(65)).unwrap().distance, 65);
     }
 
     #[test]
