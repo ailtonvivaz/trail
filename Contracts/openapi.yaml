@@ -1341,7 +1341,7 @@ paths:
               $ref: "#/components/schemas/NotificationOperationRequest"
       responses:
         "200":
-          description: The app receiver accepted the message or Android opened the notification shade.
+          description: The iOS Simulator or the Android app receiver accepted the push, or Android opened the notification shade.
           headers:
             X-Trail-Protocol-Version:
               $ref: "#/components/headers/ProtocolVersionHeader"
