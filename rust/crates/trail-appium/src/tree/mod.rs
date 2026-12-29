@@ -6,7 +6,7 @@ mod ios;
 mod xml;
 
 pub(crate) use android::android_tree;
-pub(crate) use android::front_package;
+pub(crate) use android::{front_package, shows_keyboard};
 pub(crate) use ios::{SPRINGBOARD, has_alert, has_keyboard, ios_tree};
 pub(crate) use xml::XmlElement;
 

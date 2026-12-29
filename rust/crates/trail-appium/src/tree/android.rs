@@ -8,6 +8,9 @@ use trail_runtime::{PerceptionRole, PlatformPerceptionNode, ScreenRect};
 use super::{Nodes, XmlElement, platform_role, text};
 use crate::geometry::Surface;
 
+const SYSTEM_UI: &str = "com.android.systemui";
+const WINDOW_CLASS: &str = "android.view.accessibility.AccessibilityWindowInfo";
+
 /// The tree of `hierarchy` for `application_id`, the app the caller asked about.
 pub(crate) fn android_tree(hierarchy: &XmlElement, application_id: &str, surface: &Surface) -> TrailResult<Nodes> {
     let mut tree = Nodes::default();
@@ -22,27 +25,78 @@ pub(crate) fn android_tree(hierarchy: &XmlElement, application_id: &str, surface
     );
     root.accessibility_identifier = text(Some(application_id));
     tree.push(root);
-    let mut window = PlatformPerceptionNode::new(
-        1,
-        Some(0),
-        PerceptionRole::Window,
-        "android.view.accessibility.AccessibilityWindowInfo".to_owned(),
-        viewport,
-        true,
-    );
-    window.system_owner = front_package(hierarchy)
-        .filter(|package| *package != application_id && ANDROID_SYSTEM_UI_PACKAGES.contains(package))
-        .map(str::to_owned);
-    tree.push(window);
-    for child in &hierarchy.children {
-        walk(child, 1, surface, &mut tree);
+    // The driver lists the topmost window first; the tree goes in drawing order.
+    let front = front_window(hierarchy, surface);
+    let front_package = front.and_then(|window| window.attribute("package"));
+    let system_owner = front_package.filter(|package| ANDROID_SYSTEM_UI_PACKAGES.contains(package));
+    for child in hierarchy.children.iter().rev() {
+        if let Some(area) = input_area(child) {
+            push_keyboard(area, surface, &mut tree);
+            continue;
+        }
+        let is_front = front.is_some_and(|front| std::ptr::eq(front, child));
+        let package = child.attribute("package");
+        let shares_screen = system_owner.is_some() || front_package == Some(application_id);
+        if !is_front && !(shares_screen && package == Some(application_id)) {
+            continue;
+        }
+        let mut window = PlatformPerceptionNode::new(
+            tree.nodes.len(),
+            Some(0),
+            PerceptionRole::Window,
+            WINDOW_CLASS.to_owned(),
+            frame(child, surface),
+            true,
+        );
+        window.system_owner = system_owner.filter(|owner| is_front && *owner != application_id).map(str::to_owned);
+        let Some(index) = tree.push(window) else { break };
+        walk(child, index, surface, &mut tree);
     }
     Ok(tree)
 }
 
+/// The window the person acts on: the topmost one that is neither the keyboard nor a system bar.
+fn front_window<'a>(hierarchy: &'a XmlElement, surface: &Surface) -> Option<&'a XmlElement> {
+    let viewport = surface.geometry.viewport_in_screen_points;
+    let (x, y) = (viewport.x + viewport.width / 2.0, viewport.y + viewport.height / 2.0);
+    let is_bar = |window: &XmlElement| {
+        let area = frame(window, surface);
+        window.attribute("package") == Some(SYSTEM_UI)
+            && !(area.x <= x && x <= area.x + area.width && area.y <= y && y <= area.y + area.height)
+    };
+    hierarchy.children.iter().find(|window| input_area(window).is_none() && !is_bar(window))
+}
+
 /// The package of the window on screen.
-pub(crate) fn front_package(hierarchy: &XmlElement) -> Option<&str> {
-    hierarchy.children.iter().find_map(|child| child.attribute("package"))
+pub(crate) fn front_package<'a>(hierarchy: &'a XmlElement, surface: &Surface) -> Option<&'a str> {
+    front_window(hierarchy, surface)?.attribute("package")
+}
+
+/// Whether the on-screen keyboard is up.
+pub(crate) fn shows_keyboard(hierarchy: &XmlElement, surface: &Surface) -> bool {
+    hierarchy.children.iter().filter_map(input_area).any(|area| takes_space(&frame(area, surface)))
+}
+
+/// Where the keys are, when `element` holds the window of a keyboard. Android gives this area to every
+/// input method, and a dialog of the same package has none.
+fn input_area(element: &XmlElement) -> Option<&XmlElement> {
+    if element.attribute("resource-id") == Some("android:id/inputArea") {
+        return Some(element);
+    }
+    element.children.iter().find_map(input_area)
+}
+
+fn takes_space(area: &ScreenRect) -> bool {
+    area.width > 0.0 && area.height > 0.0
+}
+
+/// The keyboard covers what lies under it, so the tree says where it is: one leaf, never the keys.
+fn push_keyboard(area: &XmlElement, surface: &Surface, tree: &mut Nodes) {
+    let area = frame(area, surface);
+    if takes_space(&area) {
+        let role = PerceptionRole::Keyboard;
+        tree.push(PlatformPerceptionNode::new(tree.nodes.len(), Some(0), role, WINDOW_CLASS.to_owned(), area, true));
+    }
 }
 
 fn walk(element: &XmlElement, parent: usize, surface: &Surface, tree: &mut Nodes) {

@@ -564,6 +564,8 @@ fn capabilities(device: &AppiumDevice) -> Map<String, Value> {
         set("appium:settings[respectSystemAlerts]", json!(true));
     } else {
         set("appium:settings[waitForIdleTimeout]", json!(500));
+        // The keyboard is a window of its own, and it covers what a touch may be aimed at.
+        set("appium:settings[enableMultiWindows]", json!(true));
     }
     capabilities.extend(device.capabilities.clone());
     capabilities

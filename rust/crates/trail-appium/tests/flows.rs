@@ -428,3 +428,37 @@ async fn a_fill_that_may_have_submitted_is_written_once() {
         assert_eq!(writes, 1, "{text:?}");
     }
 }
+
+/// The windows of a phone with the keyboard up, topmost first, over the button of the app.
+fn with_keyboard(source: &str) -> String {
+    source.replace(
+        r#"width="1080" height="2400">"#,
+        r#"width="1080" height="2400">
+  <android.widget.FrameLayout class="android.widget.FrameLayout" package="com.android.systemui" enabled="true" bounds="[0,0][1080,137]"/>
+  <android.widget.FrameLayout class="android.widget.FrameLayout" package="com.example.keyboard" enabled="true" bounds="[0,500][1080,2400]">
+    <android.widget.FrameLayout class="android.widget.FrameLayout" package="com.example.keyboard" resource-id="android:id/inputArea" enabled="true" bounds="[0,500][1080,2400]">
+      <android.widget.TextView class="android.widget.TextView" package="com.example.keyboard" content-desc="q" enabled="true" bounds="[0,600][100,700]"/>
+    </android.widget.FrameLayout>
+  </android.widget.FrameLayout>"#,
+    )
+}
+
+#[tokio::test]
+async fn a_button_behind_the_android_keyboard_is_not_touched() {
+    let fake = FakeAppium::start(false).await;
+    {
+        let mut behavior = fake.behavior.lock().unwrap();
+        behavior.source = with_keyboard(&behavior.source);
+    }
+    let (_fixture, _runtime, session) = started(&fake, DevicePlatform::Android).await;
+    let access = session.access();
+
+    let snapshot = access.capture_perception_snapshot(None).await.unwrap();
+    let error = access.perform_input(input(1, tap("com.example.app:id/continue"))).await.unwrap_err();
+
+    assert_eq!(snapshot.keyboard_visible, Some(true));
+    assert!(identifiers(&snapshot).contains(&"com.example.app:id/continue"));
+    assert!(snapshot.elements.iter().all(|element| element.label.as_deref() != Some("q")));
+    assert_eq!(error.code, TrailErrorCode::TargetNotActionable);
+    assert_eq!(touched(&fake), []);
+}

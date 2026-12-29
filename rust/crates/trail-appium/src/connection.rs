@@ -140,11 +140,13 @@ impl AppiumConnection {
     async fn android_observation(&self, application_id: &str) -> TrailResult<PlatformPerceptionObservation> {
         let source = self.source().await?;
         let surface = self.surface_for(source.number("width"), source.number("height")).await?;
-        if let Some(package) = crate::tree::front_package(&source) {
+        if let Some(package) = crate::tree::front_package(&source, &surface) {
             self.observed_android_front(package, application_id);
         }
         let tree = android_tree(&source, application_id, &surface)?;
+        let keyboard = crate::tree::shows_keyboard(&source, &surface);
         let mut observation = PlatformPerceptionObservation::new(application_id, surface.geometry, tree.nodes);
+        observation.keyboard_visible = Some(keyboard);
         observation.truncated = tree.truncated;
         Ok(observation)
     }
