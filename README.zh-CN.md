@@ -43,7 +43,15 @@ brew install --cask ailtonvivaz/tap/trail
 
 ### Linux 和 Windows
 
-[0.5.1 版](https://github.com/ailtonvivaz/trail/releases/tag/v0.5.1)仅适用于 Mac。**只有当[最新版本](https://github.com/ailtonvivaz/trail/releases/latest)包含对应系统的安装脚本和软件包时，以下命令才有效。**
+`trail` 命令和 MCP 服务器可在 Linux x86_64 和 Windows x64 上运行，不含桌面应用。支持 Android 模拟器和手机，也支持真实的 iPhone 和 iPad。运行 `trail web start` 可在浏览器中查看设备。iOS 模拟器和 Trail Desktop 需要 Mac。这个版本较新，测试也较少；Windows 程序尚未签名，因此 Windows 可能会显示警告。
+
+```sh
+curl -fsSL https://gettrail.dev/install.sh | sh
+```
+
+```powershell
+irm https://gettrail.dev/install.ps1 | iex
+```
 
 <details>
 <summary>安装详情</summary>
@@ -52,15 +60,7 @@ brew install --cask ailtonvivaz/tap/trail
 
 **Linux x86_64** 需要 `curl`、`tar`、`sha256sum` 和 `flock`。[install.sh](scripts/install.sh) 会将 CLI 和 MCP 服务器安装到 `~/.local/lib/trail`，并在命令名未被占用时创建符号链接 `~/.local/bin/trail`。它不会修改 shell 配置文件。
 
-```sh
-curl -fsSL https://gettrail.dev/install.sh | sh
-```
-
 **Windows x64** 使用 PowerShell。[install.ps1](scripts/install.ps1) 会将 CLI 和 MCP 服务器安装到 `%LOCALAPPDATA%\Programs\Trail`。如果没有其他同名命令优先执行，安装脚本会将此目录追加到用户 PATH 的末尾。如需保留原有的用户 PATH，请在安装前设置 `$env:TRAIL_NO_MODIFY_PATH = '1'`。
-
-```powershell
-irm https://gettrail.dev/install.ps1 | iex
-```
 
 安装脚本从同一个版本标签下载软件包和 SHA-256 校验值，用于检测文件损坏。如果你从独立的可信来源取得了软件包的校验值，可将 `TRAIL_ARCHIVE_SHA256` 设为该值的 64 位十六进制字符串。此检查仅适用于软件包。请在运行脚本前先验证脚本。
 
@@ -182,6 +182,7 @@ trail screen image screen.png
 
 ## 系统要求
 
+- Linux x86_64 或 Windows x64：运行 `trail` 命令和 MCP 服务器。`trail doctor` 会告诉你缺少什么。
 - Trail Desktop 需要搭载 Apple 芯片、运行 macOS 26.3 或更高版本的 Mac。
 - 使用 iOS 模拟器需要 Xcode；使用 Android 模拟器和手机需要 Android SDK。
 - Trail Mobile：iOS 或 iPadOS 26 或更高版本。
