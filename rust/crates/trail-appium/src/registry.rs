@@ -345,12 +345,13 @@ fn checked_url(raw: &str, allow_plain_http: bool) -> TrailResult<Url> {
 
 pub(crate) fn is_this_computer(url: &Url) -> bool {
     let Some(host) = url.host_str() else { return false };
+    let host = host.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
     host == "localhost"
-        || host
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|address| address.is_loopback() || address.is_unspecified())
+        || host.ends_with(".localhost")
+        || host.parse::<std::net::IpAddr>().is_ok_and(|address| {
+            let address = address.to_canonical();
+            address.is_loopback() || address.is_unspecified()
+        })
 }
 
 /// This computer or an address of its own network, where `http` is accepted.
@@ -421,4 +422,20 @@ fn refuse_repeated_options(new: &NewAppiumDevice) -> TrailResult<()> {
         &format!("The same option is given twice. Remove it from the extra options: {}.", repeated.join(", ")),
         "capabilities",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn this_computer_is_recognized_however_it_is_written() {
+        let here = ["localhost", "LOCALHOST.", "a.localhost", "127.0.0.2", "[::1]", "[::ffff:127.0.0.1]", "0.0.0.0"];
+        for host in here {
+            assert!(is_this_computer(&Url::parse(&format!("http://{host}:4723")).unwrap()), "{host}");
+        }
+        for host in ["example.com", "192.0.2.10", "localhost.example.com"] {
+            assert!(!is_this_computer(&Url::parse(&format!("http://{host}:4723")).unwrap()), "{host}");
+        }
+    }
 }
