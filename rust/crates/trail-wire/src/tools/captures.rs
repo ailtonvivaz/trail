@@ -215,6 +215,11 @@ fn capture_image(manifest: &DaemonCaptureManifest, image: &DaemonCaptureImage) -
     let geometry = manifest.screen.as_ref()?;
     let size = geometry.pixel_size;
     Some(api::CaptureImage {
+        page_count: image.page_count.map(i64::from),
+        page_stop: image.page_stop.clone(),
+        viewport_height: image.viewport_height.map(i64::from),
+        fixed_top_height: image.fixed_top_height.map(i64::from),
+        fixed_bottom_height: image.fixed_bottom_height.map(i64::from),
         file: image.file.clone(),
         width: size.map_or(1, |size| size.width).max(1),
         height: size.map_or(1, |size| size.height).max(1),

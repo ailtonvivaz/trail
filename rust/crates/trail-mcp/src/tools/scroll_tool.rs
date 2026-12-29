@@ -41,7 +41,7 @@ pub(crate) fn take_full_page_screenshot() -> Tool {
     Tool {
         name: "take_full_page_screenshot".into(),
         title: "Take a Full-Page Screenshot".into(),
-        description: "Scrolls from top to bottom, joins pages into one PNG and tries to return to the starting position. Scrolling can load content, send analytics or mark items as seen. Use within as in scroll to choose a vertical container. Trail uses the largest by default. At maxPages (10) or timeoutMs (30000), returns the pages joined so far. Use take_screenshot for the visible screen.".into(),
+        description: "Scrolls from the top and joins pages into one PNG. The screen stays where capture stops. Scrolling can load content, send analytics or mark items as seen. Use within as in scroll to choose a vertical container. Trail uses the largest by default. At maxPages (10) or timeoutMs (30000), returns the pages joined so far. Use take_screenshot for the visible screen.".into(),
         input_schema: schema::root_object(&[
             ("deviceId",support::device_id_schema()),
             ("applicationId",schema::string()),
@@ -55,8 +55,10 @@ pub(crate) fn take_full_page_screenshot() -> Tool {
             ("pages",schema::integer_range(Some(1),Some(50))),
             ("stop",schema::enumeration(&["end","maxPages","timeout","size"])),
             ("reachedEnd",schema::boolean()),
-            ("positionRestored",schema::boolean()),
-        ],&["deviceId","pages","stop","reachedEnd","positionRestored"])),
+            ("viewportHeight",schema::integer_range(Some(1),None)),
+            ("fixedTopHeight",schema::integer_range(Some(1),None)),
+            ("fixedBottomHeight",schema::integer_range(Some(1),None)),
+        ],&["deviceId","pages","stop","reachedEnd","viewportHeight"])),
         meta: None,
     }
 }
@@ -86,8 +88,7 @@ async fn full_page(context: ToolContext, arguments: ToolArguments) -> ToolAnswer
         options.timeout_ms,
     )?;
     let image = context.client.full_page_screenshot(&device, request).await?;
-    let details = json!({"deviceId":device,"pages":image.pages,"stop":image.stop,
-        "reachedEnd":image.stop == "end","positionRestored":image.restored});
+    let details = image.details(&device);
     crate::result::image(&image.summary(), &image.png, "image/png", details, Vec::new())
 }
 

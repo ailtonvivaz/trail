@@ -151,8 +151,19 @@ pub struct DaemonCaptureApplication {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DaemonCaptureImage {
     pub file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_stop: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewport_height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_top_height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_bottom_height: Option<u32>,
 }
 
 impl DaemonCaptureImage {

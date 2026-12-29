@@ -507,7 +507,7 @@ impl TrailRun for CaptureListCommand {
             } else {
                 captures.iter().map(capture_description).collect::<Vec<_>>().join("\n\n")
             };
-            let payload = CaptureListResult { captures, metadata: result.metadata };
+            let payload = CaptureListResult { page_scans: result.page_scans, captures, metadata: result.metadata };
             printer.success(COMMAND, &payload, self.json, &human)
         }
         .await;

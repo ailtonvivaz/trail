@@ -84,6 +84,7 @@ fn full_page_screenshots_report_the_effects_of_scrolling() {
     assert!(!capture.annotations.idempotent_hint);
     assert!(!capture.annotations.destructive_hint);
     assert!(capture.description.contains("seen"));
+    assert!(capture.description.contains("screen stays where capture stops"));
 }
 
 #[test]

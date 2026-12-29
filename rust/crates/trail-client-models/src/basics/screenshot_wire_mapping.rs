@@ -30,6 +30,34 @@ fn png_pixel_size(data: &[u8]) -> Result<ScreenPixelSize, TrailClientError> {
     }
 }
 
+/// Read the verified region of a full page. A missing edge is not a zero-height claim.
+pub fn full_page_capture(
+    header: impl Fn(&str) -> Option<String>,
+    png: Vec<u8>,
+    max_pages: i64,
+) -> Result<FullPageScreenshot, TrailClientError> {
+    let size = png_pixel_size(&png)?;
+    let positive = |name: &str| {
+        header(name).map(|value| value.parse::<u32>().ok().filter(|&n| n > 0).ok_or_else(|| invalid(name))).transpose()
+    };
+    let pages = positive("X-Trail-Page-Count")?
+        .filter(|&n| i64::from(n) <= max_pages)
+        .ok_or_else(|| invalid("X-Trail-Page-Count"))?;
+    let stop = header("X-Trail-Page-Stop")
+        .filter(|stop| matches!(stop.as_str(), "end" | "maxPages" | "timeout" | "size"))
+        .ok_or_else(|| invalid("X-Trail-Page-Stop"))?;
+    let viewport_height = positive("X-Trail-Viewport-Height")?
+        .filter(|&n| (i64::from(n) == size.height && pages == 1) || (i64::from(n) < size.height && pages > 1))
+        .ok_or_else(|| invalid("X-Trail-Viewport-Height"))?;
+    let fixed_top_height = positive("X-Trail-Fixed-Top-Height")?;
+    let fixed_bottom_height = positive("X-Trail-Fixed-Bottom-Height")?;
+    let fixed = fixed_top_height.unwrap_or_default().saturating_add(fixed_bottom_height.unwrap_or_default());
+    if fixed >= viewport_height || (pages == 1 && fixed > 0) {
+        return Err(invalid("screenshot.fixedHeight"));
+    }
+    Ok(FullPageScreenshot { png, pages, stop, viewport_height, fixed_top_height, fixed_bottom_height })
+}
+
 /// Reads a screenshot response. `header` reads a response header by name; every provenance header
 /// must be there, and the PNG must match the declared size and digest.
 pub fn screen_capture(
@@ -105,4 +133,41 @@ pub fn screen_capture(
         captured_at_monotonic_nanoseconds: captured_at,
         metadata: ResponseMetadata { protocol_version, correlation_id },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_page_edges_must_leave_room_for_moving_content() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend(400u32.to_be_bytes());
+        png.extend(1200u32.to_be_bytes());
+        png.resize(33, 0);
+        let read = |bottom: &str| {
+            full_page_capture(
+                |key| {
+                    Some(
+                        match key {
+                            "X-Trail-Page-Count" => "2",
+                            "X-Trail-Page-Stop" => "maxPages",
+                            "X-Trail-Viewport-Height" => "800",
+                            "X-Trail-Fixed-Top-Height" => "100",
+                            "X-Trail-Fixed-Bottom-Height" => bottom,
+                            _ => return None,
+                        }
+                        .to_owned(),
+                    )
+                },
+                png.clone(),
+                2,
+            )
+        };
+        assert_eq!(read("80").unwrap().fixed_bottom_height, Some(80));
+        for invalid in ["0", "700", "-20", "4294967295"] {
+            assert!(read(invalid).is_err());
+        }
+    }
 }

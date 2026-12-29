@@ -33,6 +33,29 @@ impl DaemonApplication {
         self.captures.start(self, device_id, kind, application_id, sound, owner).await
     }
 
+    pub async fn capture_full_page(
+        &self,
+        device: &DeviceId,
+        application_id: Option<String>,
+        owner: &SessionOwnerRequest,
+        request: trail_runtime::ScrollRequest,
+    ) -> TrailResult<DaemonCaptureStatus> {
+        let _work = self.admit_work()?;
+        self.captures.full_page(self, device, application_id, owner, request).await
+    }
+
+    pub fn page_scans(&self, device: Option<&DeviceId>) -> Vec<(String, u32)> {
+        let mut active: Vec<_> = self
+            .captures
+            .scans()
+            .iter()
+            .filter(|(id, _)| device.is_none_or(|device| device == *id))
+            .map(|(id, count)| (id.as_str().to_owned(), *count))
+            .collect();
+        active.sort_unstable();
+        active
+    }
+
     pub async fn stop_capture(&self, capture_id: &str) -> TrailResult<DaemonCaptureStatus> {
         let _work = self.admit_work()?;
         self.captures.stop(capture_id, self.weak()).await

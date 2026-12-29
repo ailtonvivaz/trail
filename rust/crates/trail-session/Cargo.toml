@@ -30,6 +30,7 @@ trail-runtime.workspace = true
 trail-stream.workspace = true
 async-trait.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
+png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

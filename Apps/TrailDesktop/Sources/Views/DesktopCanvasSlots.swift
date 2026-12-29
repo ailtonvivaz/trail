@@ -6,7 +6,7 @@ import TrailMirror
 
 /// What only the Desktop puts in the shared canvas (`DeviceCanvasSlots`): the app pill, the status
 /// pill's content, its notices under the device's ladder (an install among them), the Simulator
-/// services switch on the device-off notice, the Wi-Fi line above Use, the capture pill, the
+/// services switch on the device-off notice, the Wi-Fi line above Use, the page scan, the
 /// inspectors' marks and the protected screen over the screen, and the pointer and keyboard as
 /// the screen's input. The paired client has none of these operations yet.
 struct DesktopCanvasSlots: DeviceCanvasSlots {
@@ -20,7 +20,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
     /// How the device's own window is dressed; nil in the main window.
     var detachedChrome: DetachedChromeModel?
 
-    var hasTrailingCapture: Bool { true }
+    var hasTrailingCapture: Bool { false }
 
     func shellDecoration(_ shell: CanvasShellContext) -> DetachedShellDecoration {
         DetachedShellDecoration(chrome: detached ? detachedChrome : nil, shell: shell)
@@ -93,7 +93,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
     }
 
     func trailingPills(glass: Namespace.ID) -> some View {
-        DeviceCaptureControls(workspace: workspace, glass: glass)
+        EmptyView()
     }
 
     func screenOverlay(_ screen: CanvasScreenContext) -> some View {
@@ -145,6 +145,9 @@ private struct DesktopScreenOverlay: View {
                 picture: screen.transform?.fittedRect
             ) {
                 ProtectedScreenContent(workspace: workspace, paintsScreen: screen.hasShell)
+                    .frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                PageScanOverlay(workspace: workspace)
                     .frame(width: rect.width, height: rect.height)
                     .position(x: rect.midX, y: rect.midY)
             }
@@ -300,5 +303,82 @@ private struct DesktopFoldInput: View {
             highlights.append(mark)
         }
         return highlights
+    }
+}
+
+/// Only the mirror draws this layer. The original pixels go straight to the gallery.
+private struct PageScanOverlay: View {
+    let workspace: DeviceWorkspaceController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var notice: CanvasToast? {
+        if workspace.scannedPages != nil {
+            guard reduceMotion else { return nil }
+            let title: LocalizedStringResource = "captures.page.start"
+            return CanvasToast(
+                id: workspace.device.id, leading: .scan, title: title,
+                lifetime: nil, closable: false, dismiss: {}
+            )
+        }
+        return workspace.captureLibrary?.canvasToast(deviceID: workspace.device.id, page: true)
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.clear.allowsHitTesting(false)
+            if workspace.scannedPages != nil {
+                scan
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("captures.page.start"))
+                    .onAppear {
+                        AccessibilityNotification.Announcement(String(localized: "captures.page.start")).post()
+                    }
+            }
+            if let notice {
+                CanvasToastView(toast: notice)
+                    .background(.thickMaterial, in: .capsule)
+                    .environment(\.colorScheme, .dark)
+                    .shadow(color: .black.opacity(0.17), radius: 4, y: 2)
+                    .padding(.bottom, 12)
+                    .allowsHitTesting(notice.action != nil)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94)))
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: workspace.scannedPages != nil)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: notice?.id)
+    }
+
+    private var scan: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            Color.black.opacity(0.115)
+            if !reduceMotion {
+                TimelineView(.animation) { timeline in
+                    let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.05) / 1.05
+                    let beam = min(size.width * 0.31, size.height * 0.25)
+                    LinearGradient(colors: [.clear, .blue.opacity(0.11), .cyan.opacity(0.6)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: beam)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(.white).frame(height: 2)
+                                .shadow(color: .cyan, radius: 2)
+                                .shadow(color: .blue, radius: 7)
+                                .overlay {
+                                    HStack {
+                                        Capsule().frame(width: 15, height: 5)
+                                        Spacer()
+                                        Capsule().frame(width: 15, height: 5)
+                                    }
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                }
+                        }
+                        .opacity(min(1, phase * 8, (1 - phase) * 9))
+                        .offset(y: size.height * (0.12 + 0.78 * phase) - beam)
+                }
+            }
+        }
+        .clipped()
     }
 }

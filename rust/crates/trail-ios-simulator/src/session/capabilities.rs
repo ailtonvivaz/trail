@@ -21,9 +21,9 @@ use trail_logging::LogValue;
 use trail_runtime::{
     ApplicationContextObservation, DeviceFrameOutputConnection, DevicePhysicalOrientation, DeviceSessionConnection,
     ElementCoverage, ElementGrounding, ElementObservationConnection, GroundedElement, HardwareButton,
-    HardwareButtonPhase, InputConnection, InteractivePointerEvent, PerceptionOutputConnection, PerceptionRequest,
-    PerceptionScope, PlatformActionResult, PlatformDeviceFrame, PlatformInputActionRequest,
-    PlatformPerceptionObservation, PlatformScreenVideoRecording, PlatformScreenshot,
+    HardwareButtonPhase, InputConnection, InteractivePointerEvent, LiveScreenFrame, LiveScreenFrameConnection,
+    PerceptionOutputConnection, PerceptionRequest, PerceptionScope, PlatformActionResult, PlatformDeviceFrame,
+    PlatformInputActionRequest, PlatformPerceptionObservation, PlatformScreenVideoRecording, PlatformScreenshot,
     PlatformVisualObservationSubscription, RuntimeShutdownPreparingConnection, ScreenGeometry, ScreenOutputConnection,
     ScreenReaderStateConnection, ScreenVideoConnection, ScreenVideoRequest, SessionTeardownReport,
     VisualOutputConnection,
@@ -35,6 +35,7 @@ use super::IosSimulatorSessionConnection;
 impl Capabilities for IosSimulatorSessionConnection {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
         request
+            .offer::<dyn LiveScreenFrameConnection>(|| self.clone())
             .offer::<dyn DeviceSessionConnection>(|| self.clone())
             .offer::<dyn ApplicationConnection>(|| self.clone())
             .offer::<dyn ApplicationContextConnection>(|| self.clone())
@@ -78,6 +79,16 @@ impl ScreenOutputConnection for IosSimulatorSessionConnection {
 
     async fn capture_screenshot(&self) -> TrailResult<PlatformScreenshot> {
         self.take_screenshot().await
+    }
+}
+
+#[async_trait]
+impl LiveScreenFrameConnection for IosSimulatorSessionConnection {
+    async fn live_screen_frame(&self, geometry: ScreenGeometry) -> TrailResult<LiveScreenFrame> {
+        self.require_available()?;
+        let frame = self.screenshot_provider.live_frame(geometry).await?;
+        self.require_available()?;
+        Ok(frame)
     }
 }
 

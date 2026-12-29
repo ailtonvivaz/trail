@@ -641,7 +641,7 @@ final class DeviceWorkspaceController {
     /// open. Unlike `acceptsInput` it ignores short holds (an operation, a geometry refresh), so the
     /// touch pointer doesn't blink on every key typed.
     var mirrorTakesTouches: Bool {
-        isReady
+        isReady && scannedPages == nil
             && !biometrics.isEnrollingOnDevice
             && cameraColdBootTask == nil
             && stream.state.acceptsInput
@@ -1132,6 +1132,14 @@ final class DeviceWorkspaceController {
         state = .idle
     }
 
+    @ObservationIgnored weak var captureLibrary: CaptureLibrary?
+    private var startingPageScan = false
+    var scannedPages: Int? {
+        captureLibrary?.scans.first { $0.deviceId == device.id }?.pages ?? (startingPageScan ? 0 : nil)
+    }
+
+    var canTakeScreenshot: Bool { acceptsInput && scannedPages == nil }
+
     /// Receives every screenshot taken without asking where (the Captures library saves and
     /// copies it).
     @ObservationIgnored var onScreenshotCaptured: ((DesktopScreenshot) -> Void)?
@@ -1149,16 +1157,17 @@ final class DeviceWorkspaceController {
 
     /// Saves straight to the Captures library and copies, as macOS does; `askingWhere` (Option)
     /// asks for a destination instead.
-    func captureScreenshot(askingWhere: Bool = false) {
+    func captureScreenshot(askingWhere: Bool = false, fullPage: Bool = false) {
+        guard canTakeScreenshot else { return }
         let started = ContinuousClock.now
-        let prepare = askingWhere ? nil : prepareImageCapture
+        let prepare = askingWhere || fullPage ? nil : prepareImageCapture
         let applicationID = applications.selectedApplicationID
         // With the mirror live, its picture is the preview while the device's lossless PNG is on its way
         // (0.2-1 s over Wi-Fi): the click answers at once. Without it, the toast waits for the capture as before.
         // Only the surface is taken here; its pixels are read off the main thread (the first conversion of a session
         // held the main thread 3.7 s), and the preview shows if the capture is still on its way.
         let picked = ContinuousClock.now
-        let source = askingWhere || canvasMirrorIsDown ? nil : canvasStream?.currentPicture()
+        let source = askingWhere || fullPage || canvasMirrorIsDown ? nil : canvasStream?.currentPicture()
         DesktopLog.runtime.debug(
             "Screenshot preview source picked=\(source != nil, privacy: .public) ms=\(Int(picked.duration(to: .now) / .milliseconds(1)), privacy: .public)"
         )
@@ -1168,18 +1177,26 @@ final class DeviceWorkspaceController {
         }
         let running = runInputOperation(
             presentation: askingWhere ? .screenshotExport : .screenshotCapture,
-            undo: abandon
+            undo: { [weak self] in
+                self?.startingPageScan = false
+                abandon?()
+            },
+            completed: { [weak self] _ in self?.startingPageScan = false }
         ) { [service, deviceID = device.id] in
             await prepare?()
             // Kept in the gallery unless asked where (a look saved to a file of one's choosing).
             let capture = askingWhere
                 ? try await service.screenshot(deviceID: deviceID)
-                : try await service.captureImage(deviceID: deviceID, applicationID: applicationID)
+                : try await service.captureImage(deviceID: deviceID, applicationID: applicationID, fullPage: fullPage)
             let elapsed = started.duration(to: .now)
             DesktopLog.runtime.info(
                 "Screenshot captured device=\(deviceID, privacy: .id) ms=\(Int(elapsed / .milliseconds(1)), privacy: .public)"
             )
             return .screenshot(capture)
+        }
+        if running && fullPage {
+            if captureLibrary?.toast?.deviceID == device.id { captureLibrary?.dismissToast() }
+            startingPageScan = true
         }
         if running, let source {
             let asked = ContinuousClock.now
@@ -2179,6 +2196,13 @@ final class DeviceWorkspaceController {
                 try Task.checkCancellation()
                 completed?(result)
                 if case let .screenshot(capture) = result {
+                    // A stitched image is taller than the display. It must never resize the live mirror.
+                    if capture.capture?.image?.isFullPage == true {
+                        self?.screenshotExportState = .idle
+                        self?.onScreenshotCaptured?(capture)
+                        self?.inputState = .succeeded
+                        return
+                    }
                     // The screenshot's geometry carries no fold reading; keeping the live one's
                     // keeps a foldable's poses from vanishing after a capture.
                     var captured = capture.geometry

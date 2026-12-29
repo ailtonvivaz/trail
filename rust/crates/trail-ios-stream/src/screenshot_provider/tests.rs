@@ -169,3 +169,17 @@ fn only_a_native_shaped_frame_of_a_quarter_turned_panel_is_turned_upright() {
     assert_eq!(IosSimulatorScreenshotPngEncoder::upright_quarter_turns(&shaped(2853, 2007), &geometry), 0);
     assert_eq!(IosSimulatorScreenshotPngEncoder::upright_quarter_turns(&shaped(2007, 2853), &geometry), 1);
 }
+
+#[tokio::test]
+async fn a_live_frame_preserves_the_native_pixels_without_row_padding() {
+    let source = Arc::new(FakeSource {
+        frame: frame(2, 1, 16, &[[35, 25, 0, 255], [0, 0, 64, 128]]),
+        state: Mutex::default(),
+        gate: None,
+    });
+    let provider = provider(source);
+    let live = provider.live_frame(seed_geometry(2.0, 1.0)).await.unwrap();
+    assert_eq!((live.width, live.height), (2, 1));
+    assert_eq!(live.rgba, [0, 25, 35, 255, 128, 0, 0, 128]);
+    provider.shutdown().await;
+}

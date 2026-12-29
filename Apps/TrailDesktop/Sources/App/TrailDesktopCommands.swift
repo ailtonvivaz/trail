@@ -94,13 +94,18 @@ struct TrailDesktopCommands: Commands {
                 Self.captureScreenshot(in: state)
             }
             .keyboardShortcut("s", modifiers: .command)
-            .disabled(state.commandWorkspace?.acceptsInput != true)
+            .disabled(state.commandWorkspace?.canTakeScreenshot != true)
 
             Button("command.screenshot_save_as") {
                 state.commandWorkspace?.captureScreenshot(askingWhere: true)
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
-            .disabled(state.commandWorkspace?.acceptsInput != true)
+            .disabled(state.commandWorkspace?.canTakeScreenshot != true)
+
+            Button("input.full_page") {
+                state.commandWorkspace?.captureScreenshot(fullPage: true)
+            }
+            .disabled(state.commandWorkspace?.canTakeScreenshot != true)
 
             Button(Self.isRecording(state) ? LocalizedStringResource("command.stop_recording") : "command.record_screen") {
                 guard let deviceID = state.commandWorkspace?.device.id else { return }

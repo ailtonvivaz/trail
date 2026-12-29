@@ -161,11 +161,13 @@ impl DaemonRuntimeService {
         owner: &SessionOwnerRequest,
         request: ScrollRequest,
         cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        progress: std::sync::Arc<dyn Fn(u32) + Send + Sync>,
     ) -> TrailResult<trail_session::FullPageScreenshot> {
         self.change(device_id, owner, |access| {
             let request = request.clone();
             let cancelled = cancelled.clone();
-            async move { access.full_page_screenshot(request, &cancelled).await }
+            let progress = progress.clone();
+            async move { access.full_page_with_progress(request, &cancelled, &*progress).await }
         })
         .await
     }

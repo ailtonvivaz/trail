@@ -15,7 +15,7 @@ struct DetachedCapsuleBar: View {
     @Environment(MirrorCanvasHover.self) private var canvasHover: MirrorCanvasHover?
 
     /// Narrower than this, back to the main window folds into `⋯`. The name never leaves: it only truncates.
-    static let compactWidth: CGFloat = 100
+    static let compactWidth: CGFloat = 260
     /// As wide as the shell up to this: a phone upright keeps it shell-wide, a wide device (held
     /// sideways, a tablet, a foldable open) gets it centered.
     static let maxWidth: CGFloat = 420
@@ -48,6 +48,7 @@ struct DetachedCapsuleBar: View {
                     // while the top edge's button icons are out.
                     .modifier(CapsuleWindowDrag(enabled: canvasHover?.revealedAbove.isEmpty ?? true))
                     .layoutPriority(-1)
+                    if width >= 336 { DeviceCaptureControls(workspace: workspace) }
                     if !compact {
                         Button("window.attach", symbol: "trail.attach-window", action: onReattach)
                             .labelStyle(.iconOnly)
@@ -55,6 +56,7 @@ struct DetachedCapsuleBar: View {
                     }
                     DeviceActionsMenu(
                         workspace: workspace,
+                        menuCaptures: width < 336,
                         onReattach: compact ? onReattach : nil,
                         windowPreferences: chrome.preferences
                     )
@@ -95,7 +97,16 @@ struct DetachedTitle: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(workspace.device.name)
                 .font(.system(size: compact ? 12 : 13, weight: .semibold))
-            if let runtime = workspace.device.runtimeDisplayName, !runtime.isEmpty {
+            if let start = workspace.captureLibrary?.recordingStartedAt(deviceID: workspace.device.id) {
+                HStack(spacing: 4) {
+                    Image(symbol: "trail.record")
+                    Text(timerInterval: start ... .distantFuture, countsDown: false)
+                        .monospacedDigit().fixedSize()
+                }
+                .font(.system(size: compact ? 10 : 11, weight: .medium))
+                .foregroundStyle(.red)
+                .accessibilityLabel(Text("captures.recording"))
+            } else if let runtime = workspace.device.runtimeDisplayName, !runtime.isEmpty {
                 Text(runtime)
                     .font(.system(size: compact ? 10 : 11))
                     .foregroundStyle(.secondary)

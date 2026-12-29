@@ -107,6 +107,7 @@ pub(crate) struct Captures {
     changes: ChangeSignal<i64>,
     exports: Mutex<DaemonCaptureExports>,
     export_tasks: Mutex<HashMap<PathBuf, ExportTask>>,
+    scans: Mutex<HashMap<DeviceId, u32>>,
     videos: Mutex<Videos>,
     /// A video can lose its Session before its last segment and manifest are written. Images and
     /// previews also finish writing after the request returns.
@@ -136,6 +137,7 @@ impl Captures {
             changes,
             exports: Mutex::new(exports),
             export_tasks: Mutex::default(),
+            scans: Mutex::default(),
             videos: Mutex::default(),
             writers: DaemonWork::default(),
             stills: Mutex::default(),
@@ -156,6 +158,31 @@ impl Captures {
 
     pub(crate) fn folder(&self) -> &Path {
         &self.store.directory
+    }
+
+    pub(crate) fn scans(&self) -> MutexGuard<'_, HashMap<DeviceId, u32>> {
+        self.scans.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn scan_started(&self, device: &DeviceId) -> TrailResult<()> {
+        {
+            let mut scans = self.scans();
+            if scans.contains_key(device) {
+                return Err(scan_busy());
+            }
+            scans.insert(device.clone(), 0);
+        }
+        self.changes.notify_all();
+        Ok(())
+    }
+
+    pub(crate) fn scan_progress(&self, device: &DeviceId, pages: Option<u32>) {
+        if let Some(pages) = pages {
+            self.scans().insert(device.clone(), pages);
+        } else {
+            self.scans().remove(device);
+        }
+        self.changes.notify_all();
     }
 
     fn videos(&self) -> MutexGuard<'_, Videos> {
@@ -253,6 +280,9 @@ impl Captures {
         requested: Option<String>,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<DaemonCaptureStatus> {
+        if self.scans().contains_key(device_id) {
+            return Err(scan_busy());
+        }
         // The focused app is read beside the capture (it is what was in front when the shot was
         // taken).
         let (screen, application_id) = tokio::join!(
@@ -268,9 +298,58 @@ impl Captures {
             },
         );
         let (screen, created_at) = (screen.0?, screen.1);
-        let foldable = screen.geometry.display.as_ref().is_some_and(|display| display.is_foldable());
+        self.keep_image(application, device_id, application_id, owner, created_at, screen.geometry, &screen.png, None)
+            .await
+    }
+
+    pub(crate) async fn full_page(
+        self: &Arc<Self>,
+        application: &DaemonApplication,
+        device_id: &DeviceId,
+        requested: Option<String>,
+        owner: &SessionOwnerRequest,
+        request: trail_runtime::ScrollRequest,
+    ) -> TrailResult<DaemonCaptureStatus> {
+        let application_id = match requested {
+            Some(id) => Some(id),
+            None => self.focused_application(device_id, owner).await,
+        };
+        let screen = application.full_page_screenshot(device_id.clone(), owner.clone(), request).await?;
+        let result = self
+            .keep_image(
+                application,
+                device_id,
+                application_id,
+                owner,
+                SystemTime::now(),
+                screen.geometry,
+                &screen.png,
+                Some(&screen),
+            )
+            .await;
+        self.changes.notify_all();
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn keep_image(
+        self: &Arc<Self>,
+        application: &DaemonApplication,
+        device_id: &DeviceId,
+        application_id: Option<String>,
+        owner: &SessionOwnerRequest,
+        created_at: SystemTime,
+        geometry: ScreenGeometry,
+        png: &[u8],
+        pages: Option<&trail_session::FullPageScreenshot>,
+    ) -> TrailResult<DaemonCaptureStatus> {
+        let foldable = pages.is_none() && geometry.display.as_ref().is_some_and(|display| display.is_foldable());
         let hinge = if foldable { self.hinge_angle(device_id, owner).await } else { None };
-        let frame = if foldable { None } else { self.frame(application.device_frames(), device_id, owner).await };
+        let frame = if foldable || pages.is_some() {
+            None
+        } else {
+            self.frame(application.device_frames(), device_id, owner).await
+        };
         let (capture_id, folder) = self.store.make_package(created_at)?;
         let mut manifest = self
             .new_manifest(
@@ -280,15 +359,22 @@ impl Captures {
                 device_id,
                 foldable,
                 application_id,
-                screen.geometry,
+                geometry,
             )
             .await;
-        manifest.image = Some(DaemonCaptureImage { file: DaemonCaptureImage::FILENAME.to_owned() });
+        manifest.image = Some(DaemonCaptureImage {
+            file: DaemonCaptureImage::FILENAME.to_owned(),
+            page_count: pages.map(|page| page.pages),
+            page_stop: pages.map(|page| page.stop.to_owned()),
+            viewport_height: pages.map(|page| page.viewport.height),
+            fixed_top_height: pages.and_then(|page| page.viewport.fixed_top_height),
+            fixed_bottom_height: pages.and_then(|page| page.viewport.fixed_bottom_height),
+        });
         if foldable {
             manifest.fold = Some(DaemonCaptureFold { hinge_angle_degrees: hinge });
             manifest.view = self.videos().drawn_views.get(device_id).cloned();
         }
-        if let Err(error) = self.write_image(&mut manifest, &folder, &screen.png, frame.as_ref()) {
+        if let Err(error) = self.write_image(&mut manifest, &folder, png, frame.as_ref()) {
             LOG.debug(
                 "Image not saved; removing its package",
                 &[("capture", LogValue::id(&capture_id)), ("error.type", LogValue::error_type(&error))],
@@ -856,6 +942,10 @@ impl Captures {
 
     /// The preview, its thumbnail and, for a video, the card Quick Look shows.
     async fn redraw_preview(&self, manifest: &DaemonCaptureManifest, _permit: DaemonWorkPermit) {
+        // A full page already is the unframed preview. It has no device shell to render.
+        if manifest.image.as_ref().is_some_and(|image| image.page_count.is_some()) {
+            return;
+        }
         let Some(codec) = &self.codec else { return };
         let folder = self.store.folder(&manifest.id);
         let media = DaemonCaptureMedia::new(codec.clone());
@@ -1206,6 +1296,10 @@ fn internal() -> TrailError {
 fn file_failure(error: &io::Error) -> TrailError {
     LOG.debug("Capture files could not be written", &[("cause", LogValue::error(error))]);
     internal()
+}
+
+fn scan_busy() -> TrailError {
+    TrailError::new(TrailErrorCode::ClaimConflict, "A full-page screenshot is in progress on this device.")
 }
 
 #[cfg(test)]

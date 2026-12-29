@@ -449,9 +449,12 @@ struct CaptureDetail: View {
     @Binding var withFrame: Bool
     let removed: (Set<String>) -> Void
 
-    /// The daemon drew the device's frame for it (it keeps the frame, or the device folds).
+    @State private var fitsPage = false
+    private var page: DesktopCapture? { captures.count == 1 && captures.first?.isFullPage == true ? captures.first : nil }
+
+    /// Only ordinary captures with a device preview can include a frame.
     private var canFrame: Bool {
-        captures.contains { $0.capture.preview != nil }
+        captures.contains { !$0.isFullPage && $0.capture.preview != nil }
     }
 
     var body: some View {
@@ -467,13 +470,32 @@ struct CaptureDetail: View {
                     // How it leaves first (frame), then what it looks like; facts last. Actions live
                     // in the toolbar above this column.
                     Section {
-                        Toggle("captures.device_frame", isOn: $withFrame)
-                            .disabled(!canFrame)
-                        preview
+                        if page != nil {
+                            VStack(spacing: 12) {
+                                Picker("captures.page.zoom", selection: $fitsPage) {
+                                    Text("captures.page.width").tag(false)
+                                    Text("captures.page.fit").tag(true)
+                                }
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                                .frame(maxWidth: .infinity)
+                                preview.frame(maxWidth: .infinity)
+                            }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
+                            .padding(.bottom, 8)
+                        } else {
+                            Toggle("captures.device_frame", isOn: $withFrame)
+                                .disabled(!canFrame)
+                            preview
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                        }
                     } footer: {
-                        Text(canFrame ? "captures.device_frame_footer" : "captures.device_frame_unavailable")
+                        if let page {
+                            if let reason = page.pageLimit { Text(reason) }
+                        } else {
+                            Text(canFrame ? "captures.device_frame_footer" : "captures.device_frame_unavailable")
+                        }
                     }
                     if let capture = captures.first, captures.count == 1 {
                         Section("captures.info") {
@@ -556,7 +578,13 @@ struct CaptureDetail: View {
     private var preview: some View {
         if captures.count == 1, let capture = captures.first {
             Group {
-                if withFrame, canFrame, let framed = library.framedImage(for: capture) {
+                if capture.isFullPage, !fitsPage, let image = library.image(for: capture) {
+                    ScrollView(.vertical) {
+                        Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity)
+                    }
+                    .id(capture.id)
+                    .frame(height: 440)
+                } else if withFrame, canFrame, let framed = library.framedImage(for: capture) {
                     Image(nsImage: framed).resizable().aspectRatio(contentMode: .fit)
                 } else if let image = library.image(for: capture) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)

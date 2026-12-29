@@ -11,6 +11,33 @@ async fn image(daemon: &Daemon) -> Value {
 }
 
 #[tokio::test]
+async fn a_full_page_keeps_its_viewport_in_the_gallery_without_guessing_edges_on_one_frame() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let daemon = Daemon::new();
+    let body = client(json!({ "deviceId": DEVICE, "kind": "image", "fullPage": true,
+        "applicationId": crate::support::APPLICATION }));
+    let taken = daemon.json("startCapture", &body).await;
+    let listed = daemon.json("listCaptures", &json!({ "deviceId": DEVICE, "kind": "image" })).await;
+    let page = &listed["captures"][0]["image"];
+    assert_eq!(page, &taken["capture"]["image"]);
+    assert_eq!(page["viewportHeight"], 400);
+    assert_eq!(page["pageCount"], 1);
+    assert!(page.get("fixedTopHeight").is_none() && page.get("fixedBottomHeight").is_none());
+    assert!(image(&daemon).await["image"].get("viewportHeight").is_none());
+}
+
+#[tokio::test]
+async fn a_full_page_refuses_to_scroll_a_different_application() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let daemon = Daemon::new();
+    let body = client(json!({ "deviceId": DEVICE, "kind": "image", "fullPage": true,
+        "applicationId": "com.example.background" }));
+    let error = daemon.refusal("startCapture", &body).await;
+    assert_eq!(error.code, TrailErrorCode::ApplicationNotForeground);
+    assert_eq!(daemon.json("listCaptures", &json!({})).await["captures"], json!([]));
+}
+
+#[tokio::test]
 async fn an_image_is_saved_listed_read_imported_and_deleted() {
     let daemon = Daemon::new();
     let taken = image(&daemon).await;

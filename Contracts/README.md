@@ -193,8 +193,8 @@ Protocol:
   text fields only, never an identifier) runs when the exact one finds nothing and is only accepted with one
   candidate (otherwise `target_ambiguous` with detail `matchedBy=tolerant`).
   Input with `completion.mode = element` = `invalid_argument`;
-- `POST /v0/full-page-screenshots` scrolls a vertical container, joins verified overlaps into a PNG and tries
-  to restore the starting position. The response reports pages, stop reason and restoration. Closing the request
+- `POST /v0/full-page-screenshots` scrolls a vertical container, joins verified overlaps into a PNG and leaves
+  the screen where capture stops. The response reports the page count and stop reason. Closing the request
   cancels capture. Scrolling can load content, send analytics or mark items as seen.
 - scrolling to an element. `POST /v0/scrolls` (`scrollUntil`): `until` =
   `ElementWaitCondition` (`appears|actionable|hasText`; `disappears` = `invalid_argument`); without `until`

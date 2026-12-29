@@ -1,48 +1,75 @@
 //! Vertical screenshots use the same focused application, settled swipes and target as scroll.
 
+mod indicator;
 mod overlap;
+mod stroke;
+mod viewport;
+
+pub use viewport::PageViewport;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
+use image::RgbaImage;
 use trail_base::{TrailError, TrailErrorCode, TrailResult, runtime_deadline};
-use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
-    PerceptionElement, PerceptionSnapshot, ScrollDirection, ScrollEngine, ScrollRequest, ScrollRunState, ScrollSurface,
+    InputDuration, LiveScreenFrameConnection, PagePanConnection, PerceptionElement, PerceptionSnapshot,
+    ScreenReaderTouch, ScrollDirection, ScrollEngine, ScrollGesture, ScrollRequest, ScrollRunState, ScrollSurface,
 };
 
 use super::session_handle::DeviceSessionAccess;
-use overlap::{Frame, Motion};
-
-static LOG: Logger = Logger::new(Area::Runtime, "full_page");
+use overlap::Frame;
+use stroke::Stroke;
 
 /// The combined image and its stopping condition.
 #[derive(Debug)]
 pub struct FullPageScreenshot {
     pub png: Vec<u8>,
+    pub geometry: trail_runtime::ScreenGeometry,
+    pub viewport: PageViewport,
     pub pages: u32,
     pub stop: &'static str,
-    pub restored: bool,
 }
 
 impl DeviceSessionAccess {
-    /// Capture one vertical list while holding this lease, including restoration.
+    /// Capture one vertical list while holding this lease. Leave the list where capture stops.
     pub async fn full_page_screenshot(
         &self,
         request: ScrollRequest,
         cancelled: &AtomicBool,
     ) -> TrailResult<FullPageScreenshot> {
+        self.full_page_with_progress(request, cancelled, &|_| {}).await
+    }
+
+    pub async fn full_page_with_progress(
+        &self,
+        request: ScrollRequest,
+        cancelled: &AtomicBool,
+        progress: &(dyn Fn(u32) + Send + Sync),
+    ) -> TrailResult<FullPageScreenshot> {
         let clock = self.runtime_clock();
         let deadline = runtime_deadline(request.timeout_nanoseconds(), clock.as_ref());
-        self.screen_reader_for_action(request.expect_screen_reader).await?;
+        let reader = self.screen_reader_for_action(request.expect_screen_reader).await?;
         let focus = self.operation_focus(request.application_id.as_deref(), false).await?;
-        let surface = self.scroll_surface(&request, &focus)?;
-        let snapshot = surface.read().await?;
+        let mut surface = self.scroll_surface(&request, &focus)?;
+        let mut snapshot = surface.read().await?;
         let named = request.within.is_some();
         let maximum = request.max_swipes;
+        let capture_timeout = request.timeout_milliseconds;
         let mut state = ScrollRunState::new(request);
-        let target = state.container(&snapshot, None)?;
+        let target = state.container(&snapshot, None)?.filter(|container| {
+            // A sheet's dismissal region extends past every edge of the viewport. Its
+            // parent is not a list. Pulling down on that backdrop dismisses the sheet.
+            ScrollEngine::is_scrollable(container)
+                || !snapshot.elements.iter().any(|child| {
+                    let frame = child.frame_in_screen_points;
+                    let viewport = snapshot.geometry.viewport_in_screen_points;
+                    child.parent_element_id.as_deref() == Some(&container.element_id)
+                        && child.accessibility_identifier.as_deref() == Some("PopoverDismissRegion")
+                        && frame.width > viewport.width
+                        && frame.height > viewport.height
+                })
+        });
         if named
             && target.is_none_or(|element| {
                 !ScrollEngine::is_scrollable(element) && !ScrollEngine::is_overflowing(element, &snapshot, true)
@@ -53,53 +80,113 @@ impl DeviceSessionAccess {
         if cancelled.load(Ordering::Acquire) {
             return Err(TrailError::new(TrailErrorCode::Cancelled, "Full-page screenshot cancelled."));
         }
-        let capture = self.capture_screenshot().await?;
-        focus.confirm().await?;
-        if target.is_none() {
-            return Ok(FullPageScreenshot { png: capture.png, pages: 1, stop: "end", restored: true });
+        let Some(target) = target else {
+            let capture = self.capture_screenshot().await?;
+            focus.confirm().await?;
+            progress(1);
+            let height = trail_runtime::png_pixel_size(&capture.png)?.height;
+            return Ok(FullPageScreenshot {
+                geometry: capture.geometry,
+                png: capture.png,
+                viewport: PageViewport::single(u32::try_from(height).map_err(|_| unreliable())?),
+                pages: 1,
+                stop: "end",
+            });
+        };
+        // Without directional flags we must probe both edges with a swipe and
+        // distinguish elastic motion from a change to the visible rows.
+        if target.can_scroll_forward.is_none() && target.can_scroll_backward.is_none() {
+            surface.settle_for_capture(capture_timeout);
         }
 
+        // When the list reports its top, a fling can cross any number of rows.
+        // No pixels from the trip up will be used in the output.
+        for attempt in 0..=ScrollRequest::MAXIMUM_SWIPES {
+            let container = state.container_for_direction(&snapshot, ScrollDirection::Up).ok_or_else(missing)?;
+            if container.can_scroll_backward != Some(true) {
+                break;
+            }
+            if attempt == ScrollRequest::MAXIMUM_SWIPES || clock.now() >= deadline {
+                return Err(top_timeout());
+            }
+            if cancelled.load(Ordering::Acquire) {
+                return Err(TrailError::new(TrailErrorCode::Cancelled, "Full-page screenshot cancelled."));
+            }
+            let gesture = page_gesture(container, &snapshot, ScrollDirection::Up, 0.78, 65)?;
+            snapshot = match surface.swipe(gesture, &snapshot).await? {
+                Some(settled) => settled,
+                None => surface.read().await?,
+            };
+        }
+        let capture = self.capture_screenshot().await?;
+        focus.confirm().await?;
+        let live = self.offers_platform_connection::<dyn LiveScreenFrameConnection>()?;
+        let pan = !live
+            && !ScreenReaderTouch::reaches_reader(reader.as_ref())
+            && self.offers_platform_connection::<dyn PagePanConnection>()?
+            && self
+                .with_platform_connection::<dyn PagePanConnection, _, _, _>(|connection| async move {
+                    Ok(connection.available())
+                })
+                .await?;
         let mut run = Run {
             access: self,
             surface: &surface,
             focus: &focus,
             state,
             snapshot,
-            frame: Frame::decode(&capture.png)?,
-            position: 0,
-            measured: true,
+            frame: Arc::new(Frame::decode(&capture.png)?),
+            live,
+            pan,
             deadline,
             cancelled,
         };
-        let original = run.frame.rows.clone();
-        let started_at_top = !run.can_move(ScrollDirection::Up)?;
-        let started = clock.now();
-        let result = run.collect(maximum).await;
-        let elapsed = clock.now().saturating_sub(started);
-        let restored = match run.restore(&original, started_at_top, elapsed).await {
-            Ok(restored) => restored,
-            Err(error) => {
-                LOG.debug("full_page_restore_failed", &[("error", LogValue::error(&error))]);
-                false
-            }
-        };
+        let Collected { pages, stop, output, viewport: page_viewport } = run.collect(maximum, progress).await?;
         run.limit()?;
-        let (pages, stop, output) = result.map_err(|error| error.detail("positionRestored", restored.to_string()))?;
+        let mut geometry = capture.geometry;
         let png = if let Some(output) = output {
-            tokio::task::spawn_blocking(move || {
-                let mut bytes = Vec::new();
-                PngEncoder::new(&mut bytes)
-                    .write_image(&output, output.width(), output.height(), image::ExtendedColorType::Rgba8)
-                    .map_err(|_| TrailError::new(TrailErrorCode::Internal, "Couldn’t encode the full-page PNG."))?;
-                Ok::<_, TrailError>(bytes)
-            })
-            .await
-            .map_err(|_| TrailError::new(TrailErrorCode::Internal, "PNG encoder stopped."))??
+            // A page has its own pixel extent, independent of the device's native panel.
+            let mut viewport = geometry.viewport_in_screen_points;
+            viewport.height = f64::from(output.height()) / geometry.scale;
+            geometry = trail_runtime::ScreenGeometry::new(
+                viewport,
+                Some(trail_runtime::ScreenPixelSize::new(output.width().into(), output.height().into())?),
+                geometry.scale,
+                geometry.device_physical_orientation,
+                None,
+                None,
+            )?;
+            tokio::task::spawn_blocking(move || page_viewport.encode(&output))
+                .await
+                .map_err(|_| TrailError::new(TrailErrorCode::Internal, "PNG encoder stopped."))??
         } else {
             capture.png
         };
-        Ok(FullPageScreenshot { png, pages, stop, restored })
+        Ok(FullPageScreenshot { geometry, png, pages, stop, viewport: page_viewport })
     }
+}
+
+fn top_timeout() -> TrailError {
+    TrailError::new(TrailErrorCode::Timeout, "Couldn’t reach the top. Start closer to the beginning of the list.")
+}
+
+fn page_gesture(
+    container: &PerceptionElement,
+    snapshot: &PerceptionSnapshot,
+    direction: ScrollDirection,
+    fraction: f64,
+    duration: u64,
+) -> TrailResult<ScrollGesture> {
+    let mut gesture = ScrollEngine::gesture(
+        &ScrollEngine::frame_above_keyboard(container, snapshot),
+        &snapshot.geometry.viewport_in_screen_points,
+        direction,
+        fraction,
+        false,
+    )
+    .ok_or_else(missing)?;
+    gesture.duration = InputDuration::new(duration)?;
+    Ok(gesture)
 }
 
 fn missing() -> TrailError {
@@ -111,6 +198,14 @@ fn unreliable() -> TrailError {
         TrailErrorCode::ObservationStale,
         "Couldn’t match overlapping rows reliably. Wait for the content to stop changing or choose another scroll container.",
     )
+    .detail("reason", "full_page_overlap")
+}
+
+struct Collected {
+    pages: u32,
+    stop: &'static str,
+    output: Option<RgbaImage>,
+    viewport: PageViewport,
 }
 
 struct Run<'a> {
@@ -119,10 +214,9 @@ struct Run<'a> {
     focus: &'a super::application_focus::ApplicationFocus,
     state: ScrollRunState,
     snapshot: Arc<PerceptionSnapshot>,
-    frame: Frame,
-    // Distance in native pixels from the initial viewport, including the climb to the top.
-    position: i64,
-    measured: bool,
+    frame: Arc<Frame>,
+    live: bool,
+    pan: bool,
     deadline: u64,
     cancelled: &'a AtomicBool,
 }
@@ -144,26 +238,28 @@ impl Run<'_> {
         Ok((self.access.runtime_clock().now() >= self.deadline).then_some("timeout"))
     }
 
-    async fn collect(&mut self, maximum: u32) -> TrailResult<(u32, &'static str, Option<RgbaImage>)> {
+    async fn collect(&mut self, maximum: u32, progress: &(dyn Fn(u32) + Send + Sync)) -> TrailResult<Collected> {
         // Never label a middle page as the top of a long feed.
+        let reference = self.frame.clone();
+        let mut climbed = false;
         for attempt in 0..=ScrollRequest::MAXIMUM_SWIPES {
             if !self.can_move(ScrollDirection::Up)? {
                 break;
             }
             if self.limit()?.is_some() || attempt == ScrollRequest::MAXIMUM_SWIPES {
-                return Err(TrailError::new(
-                    TrailErrorCode::Timeout,
-                    "Couldn’t reach the top. Start closer to the beginning of the list.",
-                ));
+                return Err(top_timeout());
             }
-            if self.step(ScrollDirection::Up, 0.4).await?.is_none() {
+            if !self.climb().await? {
                 break;
             }
+            climbed = true;
         }
-        let starting_at_top = self.position == 0;
+        let first = self.frame.clone();
+        let mut viewport = PageViewport::candidates(first.image.height(), self.visible_rows()?);
         let mut output = self.frame.image.clone();
         let mut pages = 1;
-        let stop = loop {
+        progress(pages);
+        let stop = 'capture: loop {
             if let Some(limit) = self.limit()? {
                 break limit;
             }
@@ -173,119 +269,224 @@ impl Run<'_> {
             if pages >= maximum {
                 break "maxPages";
             }
-            let Some(motion) = self.step(ScrollDirection::Down, 0.4).await? else { break "end" };
-            if !motion.append(&mut output, &self.frame.image) {
-                break "size";
+            let stroke = self.advance(self.live && maximum - pages > 1).await?;
+            if stroke.is_empty() {
+                break self.limit()?.unwrap_or("end");
             }
-            pages += 1;
+            if self.live && pages == 1 {
+                indicator::clear_indicator(&mut output, &self.frame.image);
+                indicator::clear_indicator(&mut output, &reference.image);
+            }
+            for (motion, mut frame) in stroke.frames {
+                if pages >= maximum {
+                    break 'capture "maxPages";
+                }
+                if self.live {
+                    let image = &mut Arc::make_mut(&mut frame).image;
+                    indicator::clear_indicator(image, &reference.image);
+                    indicator::clear_indicator(image, &self.frame.image);
+                }
+                if !motion.append(&mut output, &frame.image) {
+                    break 'capture "size";
+                }
+                viewport.verify(&first, &frame, self.visible_rows()?);
+                pages += 1;
+                progress(pages);
+            }
         };
-        Ok((pages, stop, (pages > 1 || !starting_at_top).then_some(output)))
+        if pages == 1 {
+            viewport = PageViewport::single(first.image.height());
+        }
+        Ok(Collected { pages, stop, output: (pages > 1 || climbed).then_some(output), viewport })
     }
 
-    async fn swipe(&mut self, direction: ScrollDirection, fraction: f64) -> TrailResult<()> {
+    async fn swipe(&mut self, direction: ScrollDirection, continuous: bool) -> TrailResult<Stroke> {
         let container = self.container()?;
-        let gesture = ScrollEngine::gesture(
-            &ScrollEngine::frame_above_keyboard(container, &self.snapshot),
-            &self.snapshot.geometry.viewport_in_screen_points,
-            direction,
-            fraction,
-            false,
-        )
-        .ok_or_else(missing)?;
-        self.snapshot = match self.surface.swipe(gesture, &self.snapshot).await? {
+        if self.pan
+            && direction == ScrollDirection::Down
+            && container.can_scroll_forward.is_some()
+            && container.can_scroll_backward.is_some()
+        {
+            let gesture = page_gesture(container, &self.snapshot, direction, 0.70, 96)?;
+            self.focus.confirm().await?;
+            let access = self.access;
+            access
+                .with_platform_connection::<dyn PagePanConnection, _, _, _>(|connection| async move {
+                    access
+                        .perform_ordered_mutation(
+                            "input.scroll",
+                            true,
+                            move || async move { connection.pan(gesture).await },
+                        )
+                        .await
+                })
+                .await?;
+            self.snapshot = self.surface.read().await?;
+            return Ok(Stroke::default());
+        }
+        let (fraction, duration) = if continuous {
+            (0.58, 165)
+        } else if self.live && direction == ScrollDirection::Up {
+            (0.34, 145)
+        } else if container.can_scroll_forward.is_some() && container.can_scroll_backward.is_some() {
+            // A bounded list reports both edges. Cover more of its visible area
+            // per gesture, leaving room for momentum and a verified overlap.
+            (0.57, 620)
+        } else {
+            (0.4, ScrollEngine::SWIPE_MILLISECONDS)
+        };
+        let gesture = page_gesture(container, &self.snapshot, direction, fraction, duration)?;
+        let mut stroke = Stroke::default();
+        let settled = {
+            let mut swipe = self.surface.swipe(gesture, &self.snapshot);
+            if continuous {
+                tokio::select! {
+                    biased;
+                    result = &mut swipe => result?,
+                    sampled = stroke.sample(self) => {
+                        // Even a failed sample must not abandon the in-flight gesture.
+                        let settled = swipe.await?;
+                        sampled?;
+                        settled
+                    }
+                }
+            } else {
+                swipe.await?
+            }
+        };
+        self.snapshot = match settled {
             Some(settled) => settled,
             None => self.surface.read().await?,
         };
-        Ok(())
+        Ok(stroke)
     }
 
-    async fn step(&mut self, direction: ScrollDirection, fraction: f64) -> TrailResult<Option<Motion>> {
-        let before = ScrollEngine::signature(self.container()?, &self.snapshot);
-        self.measured = false;
-        self.swipe(direction, fraction).await?;
-        let shot = self.access.capture_screenshot().await?;
-        self.focus.confirm().await?;
-        let next = Frame::decode(&shot.png)?;
-        let moved = match direction {
-            ScrollDirection::Up => next.motion(&self.frame),
-            _ => self.frame.motion(&next),
-        }?;
-        if let Some(motion) = moved {
-            let dy = i64::from(motion.distance);
-            self.position += if direction == ScrollDirection::Up { -dy } else { dy };
-        } else if before != ScrollEngine::signature(self.container()?, &self.snapshot) {
-            // Identical pixels with different elements can be two copies of a recycled row.
-            return Err(unreliable());
-        }
-        self.frame = next;
-        self.measured = true;
-        Ok(moved)
+    fn visible_rows(&self) -> TrailResult<std::ops::Range<usize>> {
+        let frame = self.container()?.frame_in_screen_points;
+        let viewport = self.snapshot.geometry.viewport_in_screen_points;
+        let height = f64::from(self.frame.image.height());
+        let row = |y: f64| ((y - viewport.y) / viewport.height * height).round().clamp(0.0, height) as usize;
+        Ok(row(frame.y)..row(frame.y + frame.height))
     }
 
-    async fn restore(&mut self, original: &[overlap::Row], started_at_top: bool, elapsed: u64) -> TrailResult<bool> {
-        // A failed gesture or match can leave the device beyond the last measured frame.
-        // Recheck it before sending any corrective input.
-        if !self.measured {
-            self.focus.confirm().await?;
-            let current = Frame::decode(&self.access.capture_screenshot().await?.png)?;
-            if current.matches(original) {
-                return Ok(true);
-            }
-            if !current.matches(&self.frame.rows) {
-                return Ok(false);
-            }
-        }
-        let clock = self.access.runtime_clock();
-        // Budget the return trip from the actual cost of traversing the list. Keep cleanup
-        // short if the client disconnects, even during a long restoration.
-        let cleanup_deadline = runtime_deadline(8_000_000_000, clock.as_ref());
-        let deadline = runtime_deadline(elapsed.min(30_000_000_000), clock.as_ref()).max(cleanup_deadline);
-        let cancelled = self.cancelled;
-        let expired = || {
-            let now = clock.now();
-            now >= deadline || (now >= cleanup_deadline && cancelled.load(Ordering::Acquire))
+    async fn read_after_swipe(&self) -> TrailResult<Arc<Frame>> {
+        let next = if self.live {
+            self.live_frame().await?
+        } else {
+            Frame::decode(&self.access.capture_screenshot().await?.png)?
         };
-        // At a known upper boundary the platform can confirm restoration directly.
-        // Return swipes need neither overlapping pixels nor a screenshot after every gesture.
-        if started_at_top {
-            for _ in 0..ScrollRequest::MAXIMUM_SWIPES {
-                if !self.can_move(ScrollDirection::Up)? {
-                    return Ok(true);
-                }
-                if expired() {
-                    return Ok(false);
-                }
-                let before = ScrollEngine::signature(self.container()?, &self.snapshot);
-                self.swipe(ScrollDirection::Up, 0.65).await?;
-                if before == ScrollEngine::signature(self.container()?, &self.snapshot)
-                    && !self.surface.swipe_moved_pixels().await
-                {
+        self.focus.confirm().await?;
+        Ok(Arc::new(next))
+    }
+
+    fn stationary(&self, next: &Frame, rows: std::ops::Range<usize>, before: &[String]) -> TrailResult<bool> {
+        // Only discount changes outside the list when its bounds are unchanged.
+        if (rows == self.visible_rows()? && self.frame.matches_in(next, rows)) || self.frame.matches(next) {
+            // Identical pixels with different elements can be two copies of a recycled row.
+            if before != ScrollEngine::content_signature(self.container()?, &self.snapshot) {
+                return Err(unreliable());
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    async fn climb(&mut self) -> TrailResult<bool> {
+        let before = ScrollEngine::content_signature(self.container()?, &self.snapshot);
+        let rows = self.visible_rows()?;
+        self.swipe(ScrollDirection::Up, false).await?;
+        let next = self.read_after_swipe().await?;
+        if self.stationary(&next, rows, &before)? {
+            return Ok(false);
+        }
+        // No image is kept on the way up. The return to rest at the top, rather
+        // than an overlap on a fast upward swipe, establishes the first frame.
+        self.frame = next;
+        Ok(true)
+    }
+
+    async fn advance(&mut self, continuous: bool) -> TrailResult<Stroke> {
+        let before = ScrollEngine::content_signature(self.container()?, &self.snapshot);
+        let rows = self.visible_rows()?;
+        let previous = self.snapshot.clone();
+        let mut stroke = self.swipe(ScrollDirection::Down, continuous).await?;
+        let mut next = self.read_after_swipe().await?;
+        if self.pan && self.container()?.can_scroll_forward == Some(false) {
+            // A short final page can stretch under the finger. At the edge only,
+            // wait for the rebound to finish before verifying the last seam.
+            let clock = self.access.runtime_clock();
+            let until = runtime_deadline(900_000_000, clock.as_ref());
+            loop {
+                clock.sleep_until(runtime_deadline(45_000_000, clock.as_ref())).await;
+                let later = self.read_after_swipe().await?;
+                if next.matches_in(&later, self.visible_rows()?) {
+                    next = later;
                     break;
                 }
-            }
-            return Ok(!self.can_move(ScrollDirection::Up)?);
-        }
-
-        let restored = |run: &Self| run.position.abs() <= 2 && run.frame.matches(original);
-        for _ in 0..10 {
-            if restored(self) {
-                return Ok(true);
-            }
-            if self.position == 0 || expired() {
-                break;
-            }
-            let direction = if self.position > 0 { ScrollDirection::Up } else { ScrollDirection::Down };
-            if !self.can_move(direction)? {
-                break;
-            }
-            let frame = ScrollEngine::frame_above_keyboard(self.container()?, &self.snapshot);
-            let viewport = self.snapshot.geometry.viewport_in_screen_points;
-            let pixels = frame.height.min(viewport.height) * f64::from(self.frame.image.height()) / viewport.height;
-            let fraction = (self.position.unsigned_abs() as f64 / pixels).clamp(0.03, 0.45);
-            if self.step(direction, fraction).await?.is_none() {
-                break;
+                if self.limit()?.is_some() {
+                    return Ok(Stroke::default());
+                }
+                if clock.now() >= until {
+                    return Err(unreliable());
+                }
+                next = later;
             }
         }
-        Ok(restored(self))
+        if self.stationary(&next, rows, &before)? {
+            // An ignored drag is not proof of an edge when the list reports more rows.
+            if self.container()?.can_scroll_forward == Some(true) {
+                return Err(unreliable());
+            }
+            return Ok(Stroke::default());
+        }
+        // Repeated forms can match a different section more often than their actual
+        // overlap. Use stable, independently moving labels to disambiguate settled
+        // frames, and still require the pixels to prove the entire seam.
+        if !self.live
+            && let Some(distance) = anchored_distance(&previous, &self.snapshot)
+        {
+            let motion = self.frame.overlap_at(&next, Some(distance)).ok_or_else(unreliable)?;
+            stroke.frames.push((motion, next.clone()));
+        } else {
+            stroke.finish(&self.frame, next.clone())?;
+        }
+        self.frame = next;
+        Ok(stroke)
     }
+}
+
+fn anchored_distance(before: &PerceptionSnapshot, after: &PerceptionSnapshot) -> Option<usize> {
+    fn unique(snapshot: &PerceptionSnapshot) -> std::collections::HashMap<&str, Option<trail_runtime::ScreenRect>> {
+        let mut positions = std::collections::HashMap::new();
+        for element in &snapshot.elements {
+            if let Some(id) = element.accessibility_identifier.as_deref().filter(|id| !id.is_empty()) {
+                positions.entry(id).and_modify(|r| *r = None).or_insert(Some(element.frame_in_screen_points));
+            }
+        }
+        positions
+    }
+    let old = unique(before);
+    let mut shifts = Vec::new();
+    for (id, new) in unique(after) {
+        let (Some(Some(a)), Some(b)) = (old.get(id), new) else { continue };
+        if a.x != b.x || a.width != b.width || (a.height - b.height).abs() > 0.1 || a.is_empty() {
+            continue;
+        }
+        let distance = ((a.y - b.y) * before.geometry.scale).round();
+        if distance > 1.0 {
+            shifts.push((distance as usize, b.y));
+        }
+    }
+    shifts.sort_unstable_by_key(|(distance, _)| *distance);
+    let distance = shifts.get(shifts.len() / 2)?.0;
+    let mut top = f64::INFINITY;
+    let mut bottom = f64::NEG_INFINITY;
+    for (other, y) in shifts {
+        if other.abs_diff(distance) > 1 {
+            return None;
+        }
+        top = top.min(y);
+        bottom = bottom.max(y);
+    }
+    (bottom - top > 12.0).then_some(distance)
 }

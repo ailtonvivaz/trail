@@ -554,6 +554,25 @@ impl ScrollEngine {
     /// unchanged moved nothing. A container the tree gives no children (some iOS AX lists) is read
     /// through what lies inside its frame instead.
     pub fn signature(container: &PerceptionElement, snapshot: &PerceptionSnapshot) -> Vec<String> {
+        Self::signature_where(container, snapshot, |_| true)
+    }
+
+    /// When pixels already agree, check that the same rows are on screen. Unlabelled
+    /// layout wrappers can resize as a bar outside the list expands or collapses.
+    pub fn content_signature(container: &PerceptionElement, snapshot: &PerceptionSnapshot) -> Vec<String> {
+        Self::signature_where(container, snapshot, |element| {
+            element.role != PerceptionRole::Other
+                || element.accessibility_identifier.is_some()
+                || element.label.is_some()
+                || element.value.is_some()
+        })
+    }
+
+    fn signature_where(
+        container: &PerceptionElement,
+        snapshot: &PerceptionSnapshot,
+        include: impl Fn(&PerceptionElement) -> bool,
+    ) -> Vec<String> {
         let mut inside: HashSet<&str> = HashSet::from([container.element_id.as_str()]);
         let mut lines = Vec::new();
         for element in &snapshot.elements {
@@ -565,7 +584,9 @@ impl ScrollEngine {
                 continue;
             }
             inside.insert(element.element_id.as_str());
-            lines.push(line(element));
+            if include(element) {
+                lines.push(line(element));
+            }
         }
         if lines.is_empty() {
             let frame = &container.frame_in_screen_points;
@@ -575,6 +596,7 @@ impl ScrollEngine {
                 .filter(|element| {
                     element.element_id != container.element_id
                         && contains_centre(frame, &element.frame_in_screen_points)
+                        && include(element)
                 })
                 .map(line)
                 .collect();

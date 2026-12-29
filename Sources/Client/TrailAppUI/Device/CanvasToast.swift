@@ -11,6 +11,7 @@ public struct CanvasToast: Identifiable {
         case symbol(String)
         /// A round picture (a capture's screen).
         case image(Image)
+        case scan
     }
 
     /// A new id is a new toast (it slides in); the same id updates the one showing in place.
@@ -125,6 +126,13 @@ public struct CanvasToastView: View {
     @ViewBuilder
     private var content: some View {
         switch toast.leading {
+        case .scan:
+            CanvasStatusPill {
+                Circle().fill(.cyan.opacity(0.2))
+                    .overlay { Circle().fill(.cyan).padding(6) }
+            } content: {
+                Text(toast.title)
+            }
         case .image(let image):
             CanvasStatusPill {
                 image

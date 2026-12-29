@@ -48,6 +48,16 @@ pub struct CaptureView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureImage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_stop: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub viewport_height: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed_top_height: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed_bottom_height: Option<i64>,
     /// The upright PNG inside the Capture's folder.
     pub file: String,
     pub width: i64,
@@ -422,6 +432,8 @@ impl CaptureSoundAdvice {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CaptureListResult {
+    #[serde(rename = "pageScans", default, skip_serializing_if = "Vec::is_empty")]
+    pub page_scans: Vec<api::PageScan>,
     pub captures: Vec<Capture>,
     pub metadata: ResponseMetadata,
 }
@@ -762,6 +774,11 @@ fn capture_frame(source: api::CaptureFrame) -> Result<CaptureFrame, TrailClientE
 
 fn capture_image(source: api::CaptureImage) -> Result<CaptureImage, TrailClientError> {
     Ok(CaptureImage {
+        page_stop: source.page_stop,
+        page_count: source.page_count,
+        viewport_height: source.viewport_height,
+        fixed_top_height: source.fixed_top_height,
+        fixed_bottom_height: source.fixed_bottom_height,
         file: source.file,
         width: source.width,
         height: source.height,
@@ -917,6 +934,7 @@ impl TryFrom<api::CaptureListResponse> for CaptureListResult {
 
     fn try_from(source: api::CaptureListResponse) -> Result<Self, Self::Error> {
         Ok(Self {
+            page_scans: source.page_scans.unwrap_or_default(),
             captures: source.captures.into_iter().map(Capture::try_from).collect::<Result<_, _>>()?,
             metadata: wire_metadata(source.metadata),
         })

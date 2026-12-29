@@ -246,7 +246,9 @@ impl DaemonEnvironment for Fake {
             png: self.screenshot.png.clone(),
             pages: 3,
             stop: "maxPages".into(),
-            restored: false,
+            viewport_height: 400,
+            fixed_top_height: Some(40),
+            fixed_bottom_height: None,
         })
     }
 
@@ -282,7 +284,7 @@ impl DaemonEnvironment for Fake {
         _kind: Option<api::CaptureKind>,
     ) -> TrailClientResult<CaptureListResult> {
         let capture = self.capture.clone().ok_or_else(unexpected)?;
-        Ok(CaptureListResult { captures: vec![capture], metadata: metadata() })
+        Ok(CaptureListResult { page_scans: vec![], captures: vec![capture], metadata: metadata() })
     }
 
     async fn read_capture(&self, _capture: &CaptureReference) -> TrailClientResult<CaptureResult> {
@@ -417,7 +419,7 @@ async fn screen_protected_reads_the_protected_screen_as_json_and_as_one_human_li
 }
 
 #[tokio::test]
-async fn full_page_writes_a_partial_png_and_reports_its_limit_and_position() {
+async fn full_page_writes_a_partial_png_and_reports_its_limit() {
     let fake = Fake::new();
     let args = [
         "screen",
@@ -443,7 +445,10 @@ async fn full_page_writes_a_partial_png_and_reports_its_limit_and_position() {
     assert_eq!(data["pages"], 3);
     assert_eq!(data["stop"], "maxPages");
     assert_eq!(data["reachedEnd"], false);
-    assert_eq!(data["positionRestored"], false);
+    assert_eq!(data["viewportHeight"], 400);
+    assert_eq!(data["fixedTopHeight"], 40);
+    assert_eq!(data.get("fixedBottomHeight"), None);
+    assert_eq!(data.get("positionRestored"), None);
     assert_eq!(data.get("png"), None);
 }
 

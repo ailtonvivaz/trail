@@ -1756,6 +1756,7 @@ impl Capabilities for AndroidEmulatorSessionConnection {
             .offer::<dyn DeviceFrameOutputConnection>(|| self.clone())
             .offer::<dyn PerceptionOutputConnection>(|| self.clone())
             .offer::<dyn InputConnection>(|| self.clone())
+            .offer::<dyn trail_runtime::PagePanConnection>(|| self.clone())
             .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
             .offer::<dyn ScreenVideoConnection>(|| self.clone())
             .offer::<dyn VisualOutputConnection>(|| self.clone())
@@ -1859,6 +1860,32 @@ impl ScreenOutputConnection for AndroidEmulatorSessionConnection {
 impl PerceptionOutputConnection for AndroidEmulatorSessionConnection {
     async fn capture_perception(&self, request: &PerceptionRequest) -> TrailResult<PlatformPerceptionObservation> {
         self.capture_perception_observation(request).await
+    }
+}
+
+#[async_trait]
+impl trail_runtime::PagePanConnection for AndroidEmulatorSessionConnection {
+    fn available(&self) -> bool {
+        let Some(input) = &self.emulator_input else { return false };
+        match input() {
+            Ok(_) => true,
+            Err(error) => {
+                LOG.debug("emulator_pan_unavailable", &[("cause", private(error))]);
+                false
+            }
+        }
+    }
+
+    async fn pan(&self, gesture: trail_runtime::ScrollGesture) -> TrailResult<()> {
+        let _admission = self.admit_operation()?;
+        self.require_unlocked("scroll")?;
+        if self.state().pointer_gesture.is_some() {
+            return Err(TrailError::new(
+                TrailErrorCode::ClaimConflict,
+                "An interactive pointer gesture is already active.",
+            ));
+        }
+        self.locked_input_driver()?.pan(gesture).await
     }
 }
 

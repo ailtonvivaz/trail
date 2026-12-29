@@ -124,13 +124,24 @@ struct RootView: View {
 }
 
 /// Over the mirror, as Device Hub: the device's own window (out and back, the picture-in-picture
-/// pair), the device menu (⋯) and the inspector's toggle. Screenshot, Record and Captures are a
-/// pill under the device. The first two wait for a workspace.
+/// pair), the device menu (⋯) and the inspector's toggle. Capture actions follow the live mirror.
 struct DeviceDetailToolbar: ToolbarContent {
     let state: DesktopAppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some ToolbarContent {
+        if let workspace = state.workspace, !state.isDetached(workspace.device.id), workspace.watchStream == nil {
+            ToolbarItemGroup {
+                DeviceImageButtons(workspace: workspace)
+            }
+            ToolbarItem {
+                DeviceRecordButton(workspace: workspace)
+                    .id(workspace.device.id)
+                    .padding(.leading, 4)
+                    .padding(.trailing, workspace.isRecordingClip ? 4 : 6)
+            }
+            ToolbarSpacer(.fixed)
+        }
         ToolbarItem {
             let detached = state.workspace.map { state.isDetached($0.device.id) } ?? false
             let title: LocalizedStringResource = detached ? "window.attach" : "window.detach"

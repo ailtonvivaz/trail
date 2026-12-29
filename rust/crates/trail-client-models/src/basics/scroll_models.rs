@@ -14,10 +14,26 @@ pub struct FullPageScreenshot {
     pub png: Vec<u8>,
     pub pages: u32,
     pub stop: String,
-    pub restored: bool,
+    pub viewport_height: u32,
+    pub fixed_top_height: Option<u32>,
+    pub fixed_bottom_height: Option<u32>,
 }
 
 impl FullPageScreenshot {
+    pub fn details(&self, device_id: &str) -> serde_json::Value {
+        let mut details = serde_json::json!({
+            "deviceId": device_id, "pages": self.pages, "stop": self.stop,
+            "reachedEnd": self.stop == "end", "viewportHeight": self.viewport_height
+        });
+        if let Some(height) = self.fixed_top_height {
+            details["fixedTopHeight"] = height.into();
+        }
+        if let Some(height) = self.fixed_bottom_height {
+            details["fixedBottomHeight"] = height.into();
+        }
+        details
+    }
+
     pub fn summary(&self) -> String {
         let stop = match self.stop.as_str() {
             "end" => "reached the end",
@@ -25,13 +41,8 @@ impl FullPageScreenshot {
             "timeout" => "stopped at the time limit",
             _ => "stopped at the image size limit",
         };
-        let position = if self.restored {
-            "Returned to the starting position."
-        } else {
-            "Couldn’t verify the starting position."
-        };
         let unit = if self.pages == 1 { "page" } else { "pages" };
-        format!("Captured {} {unit} and {stop}. {position}", self.pages)
+        format!("Captured {} {unit} and {stop}.", self.pages)
     }
 }
 

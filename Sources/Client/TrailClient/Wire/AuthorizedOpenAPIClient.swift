@@ -3884,6 +3884,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
         kind: CaptureKind,
         applicationID: String?,
         deviceSound: Bool?,
+        fullPage: Bool,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> CaptureResult {
@@ -3894,6 +3895,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
                     deviceId: deviceID,
                     kind: kind == .video ? .video : .image,
                     applicationId: applicationID,
+                    fullPage: fullPage ? true : nil,
                     deviceSound: deviceSound,
                     clientKind: Components.Schemas.ClientKind(rawValue: clientKind.rawValue) ?? .unknown,
                     clientInstanceId: clientInstanceID
@@ -3972,6 +3974,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
                 let body = try response.body.json
                 let result = CaptureListResult(
                     captures: try body.captures.map(GeneratedModelMapper.capture),
+                    pageScans: body.pageScans?.map { PageScan(deviceId: $0.deviceId, pages: $0.pages) },
                     metadata: try GeneratedModelMapper.metadata(body.metadata)
                 )
                 try validateMetadata(result.metadata)

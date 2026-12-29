@@ -40,6 +40,13 @@ pub(super) fn captures(application: &Arc<DaemonApplication>) -> ObservationTopic
 fn list(application: &DaemonApplication) -> TrailResult<api::CaptureListResponse> {
     let captures = application.list_captures(None, None)?;
     Ok(api::CaptureListResponse {
+        page_scans: Some(
+            application
+                .page_scans(None)
+                .into_iter()
+                .map(|(device_id, pages)| api::PageScan { device_id, pages: pages.into() })
+                .collect(),
+        ),
         captures: captures.iter().map(trail_wire::capture).collect::<TrailResult<_>>()?,
         metadata: trail_wire::metadata(CORRELATION, VERSION),
     })

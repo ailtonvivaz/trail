@@ -9,6 +9,14 @@ use super::{
 };
 use crate::session::DeviceSessionConnection;
 
+/// A provider that can stop a drag before lifting the finger, without a fling.
+/// The session still checks the resulting screen against the previous one.
+#[async_trait]
+pub trait PagePanConnection: DeviceSessionConnection {
+    fn available(&self) -> bool;
+    async fn pan(&self, gesture: crate::ScrollGesture) -> Result<(), TrailError>;
+}
+
 #[async_trait]
 pub trait InputConnection: DeviceSessionConnection {
     /// Who resolves an element-scoped action. `Runtime` asks the Runtime to ground the query

@@ -134,15 +134,22 @@ impl DaemonApplication {
         request: ScrollRequest,
     ) -> TrailResult<trail_session::FullPageScreenshot> {
         let work = self.admit_work()?;
-        // Keep the change lease through the last in-flight gesture and best-effort restoration
-        // even when a disconnect drops the handler.
+        // Keep the change lease through the last in-flight gesture even when a disconnect drops the handler.
         let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let cancellation = cancelled.clone();
         let guard = OnDrop::new(move || cancellation.store(true, std::sync::atomic::Ordering::Release));
         let runtime = self.runtime.clone();
+        let captures = self.captures.clone();
+        captures.scan_started(&device_id)?;
+        let finished = captures.clone();
+        let device = device_id.clone();
+        let done = OnDrop::new(move || finished.scan_progress(&device, None));
+        let device = device_id.clone();
+        let progress = std::sync::Arc::new(move |pages| captures.scan_progress(&device, Some(pages)));
         let result = trail_base::run_to_completion(async move {
+            let _done = done;
             let _work = work;
-            runtime.full_page_screenshot(&device_id, &owner, request, cancelled).await
+            runtime.full_page_screenshot(&device_id, &owner, request, cancelled, progress).await
         })
         .await;
         guard.disarm();

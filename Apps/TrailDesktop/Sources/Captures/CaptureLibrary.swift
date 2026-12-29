@@ -25,6 +25,15 @@ struct DesktopCapture: Identifiable, Hashable, Sendable {
     var deviceID: String { capture.deviceID ?? "" }
     var date: Date { capture.createdAt }
     var kind: CaptureKind { capture.kind }
+    var isFullPage: Bool { capture.image?.isFullPage == true }
+    var pageLimit: LocalizedStringResource? {
+        switch capture.image?.pageStop {
+        case "maxPages": "captures.page.limit"
+        case "timeout": "captures.page.timeout"
+        case "size": "captures.page.size"
+        default: nil
+        }
+    }
     var pixelWidth: Int { capture.image?.width ?? 0 }
     var pixelHeight: Int { capture.image?.height ?? 0 }
     /// The device as it was held (`DevicePhysicalOrientation` raw value), when known.
@@ -78,6 +87,7 @@ final class CaptureLibrary {
     private(set) var lastError: String?
     /// What the canvas toast announces; cleared when it leaves.
     private(set) var toast: CaptureToast?
+    private(set) var scans: [PageScan] = []
     /// The Capture the surface named by `focusSurface` should select when it opens or comes forward.
     var focusedID: String?
     /// Which gallery answers `focusedID`: with the main window's and the Captures window's both
@@ -178,8 +188,14 @@ final class CaptureLibrary {
         follow = Task { [weak self] in
             do {
                 for try await observed in await service.observeCaptures() {
-                    guard case let .value(captures) = observed else { continue }
                     guard let self else { return }
+                    guard case let .value(gallery) = observed else {
+                        self.scans = []
+                        continue
+                    }
+                    self.scans = gallery.scans
+                    let captures = gallery.captures
+                    guard self.all != captures else { continue }
                     self.all = captures
                     for capture in captures where self.exports[capture.id] != nil {
                         self.exports[capture.id]?.receive(capture)
@@ -191,6 +207,7 @@ final class CaptureLibrary {
             } catch {
                 DesktopLog.runtime.debug("Captures follow ended error=\(error: error)")
             }
+            self?.scans = []
             self?.follow = nil
         }
     }
@@ -325,7 +342,8 @@ final class CaptureLibrary {
 
     /// The saved capture of `deviceID` as the canvas's toast (`CanvasToast`): its thumbnail, or the mirror's
     /// picture while the capture is on its way; a click opens it in Captures.
-    func canvasToast(deviceID: String) -> CanvasToast? {
+    func canvasToast(deviceID: String, page: Bool = false) -> CanvasToast? {
+        guard (toast?.capture?.isFullPage == true) == page else { return nil }
         guard let toast, toast.deviceID == deviceID else { return nil }
         // A video's own picture is the framed poster: its raw first picture (`preview`) fills the circle instead.
         let picture = toast.capture?.kind == .video
@@ -334,13 +352,14 @@ final class CaptureLibrary {
         let symbol = toast.capture?.kind == .video ? "video" : "trail.image"
         let id = toast.id
         return CanvasToast(
-            id: id.uuidString,
+            id: page ? deviceID : id.uuidString,
             leading: picture.map { .image(Image(nsImage: $0)) } ?? .symbol(symbol),
-            title: toast.capture?.kind == .video ? "captures.saved.video" : "captures.saved.image",
+            title: toast.capture?.pageLimit != nil ? "captures.page.partial" :
+                (toast.capture?.kind == .video ? "captures.saved.video" : "captures.saved.image"),
             help: "captures.saved.help",
             // The preview waits for its capture (Wi-Fi can take seconds); the saved capture gets its own time.
-            lifetime: toast.capture == nil ? nil : .seconds(4),
-            closable: false,
+            lifetime: toast.capture == nil ? nil : .milliseconds(2500),
+            closable: toast.capture != nil,
             action: { [weak self] in self?.show(toast.capture) },
             dismiss: { [weak self] in
                 guard self?.toast?.id == id else { return }
@@ -384,16 +403,16 @@ final class CaptureLibrary {
 
     /// Keeps an image the daemon just captured: copies it, shows its thumbnail, and swaps the copy
     /// for the framed picture once the daemon drew it.
-    func added(_ capture: Capture, png: Data) {
+    func added(_ capture: Capture, png: Data, pasteboard: NSPasteboard = .general) {
         replace(capture)
         guard let shown = images.first(where: { $0.id == capture.captureID }) else {
             if let deviceID = capture.deviceID { imageAbandoned(deviceID: deviceID) }
             return
         }
         if let image = NSImage(data: png) { pictures.setObject(image, forKey: "screen-\(shown.capture.path)" as NSString) }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setData(png, forType: .png)
-        copied = (shown.id, NSPasteboard.general.changeCount)
+        pasteboard.clearContents()
+        pasteboard.setData(png, forType: .png)
+        copied = shown.isFullPage || pasteboard !== NSPasteboard.general ? nil : (shown.id, pasteboard.changeCount)
         // The toast the preview opened takes the capture (same identity: no second toast); else a new one.
         if var pending = toast, pending.deviceID == shown.deviceID, pending.capture == nil {
             pending.capture = shown
@@ -401,7 +420,7 @@ final class CaptureLibrary {
         } else {
             toast = CaptureToast(capture: shown)
         }
-        watchPreview(shown.id)
+        if !shown.isFullPage { watchPreview(shown.id) }
     }
 
     /// The preview is drawn after the capture returns: a few looks until it is there.
@@ -477,6 +496,7 @@ final class CaptureLibrary {
     /// margin, so a device fills its cell the same whatever canvas the daemon drew it on (an image's
     /// preview is tight, a video's poster is a small device on a big square).
     func gridImage(for capture: DesktopCapture) -> NSImage? {
+        if capture.isFullPage { return smallThumbnail(for: capture, maxPixels: 768) }
         // The framed picture arrives after the raw one: each has its own entry.
         let key = "grid-\(capture.capture.path)-\(capture.capture.preview ?? "raw")"
         if let cached = pictures.object(forKey: key as NSString) { return cached }
@@ -671,7 +691,7 @@ final class CaptureLibrary {
         // Reconnection markers keep the last listing; only a listing says where the receipt is.
         let listings = await service.observeCaptures().compactMap { observed -> Capture?? in
             guard case let .value(captures) = observed else { return nil }
-            return .some(captures.first { $0.id == capture.id })
+            return .some(captures.captures.first { $0.id == capture.id })
         }
         return try await attempt.settledReceipt(in: listings) {
             try await service.readCapture(path: capture.capture.path)
@@ -680,7 +700,7 @@ final class CaptureLibrary {
 
     /// An image exported in its device frame or raw, as PNG data, for the clipboard or a file.
     func exportedImage(_ capture: DesktopCapture, framed: Bool) async -> Data? {
-        guard framed else {
+        guard framed && !capture.isFullPage else {
             guard let file = capture.capture.image?.file else { return nil }
             do {
                 return try Data(contentsOf: capture.capture.url(file))

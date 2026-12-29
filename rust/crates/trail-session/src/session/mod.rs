@@ -7,7 +7,7 @@ mod device_usage_keeper;
 mod element_wait_operation;
 mod full_page;
 mod launch_readiness;
-pub use full_page::FullPageScreenshot;
+pub use full_page::{FullPageScreenshot, PageViewport};
 mod passive_session_access;
 mod runtime_coordinator;
 mod runtime_policy;

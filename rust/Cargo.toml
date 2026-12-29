@@ -126,6 +126,10 @@ debug = "line-tables-only"
 # proc-macro libraries Xcode 27's linker writes once they are stripped (E0463 on a clean build).
 debug = "line-directives-only"
 
+[profile.dev.package.trail-ios-stream]
+# Convert the live display to RGBA before the next overlapping frame arrives.
+opt-level = 3
+
 [profile.dev.package.trail-android-stream]
 # Turning and converting an Emulator frame takes longer than the frame lasts without optimization.
 opt-level = 3

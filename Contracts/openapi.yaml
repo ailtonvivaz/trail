@@ -3264,7 +3264,7 @@ paths:
     post:
       operationId: captureFullPageScreenshot
       description: >-
-        Scroll to the top, join overlapping screenshots and try to restore the original position.
+        Scroll from the top and join overlapping screenshots. The screen stays where capture stops.
         Scrolling can load content, send analytics or mark items as seen. Disconnect to cancel.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
@@ -3284,8 +3284,15 @@ paths:
               schema: { type: integer, minimum: 1 }
             X-Trail-Page-Stop:
               schema: { type: string, enum: [end, maxPages, timeout, size] }
-            X-Trail-Position-Restored:
-              schema: { type: boolean }
+            X-Trail-Viewport-Height:
+              description: Original screen height in PNG pixels. Joined PNGs also carry this as viewportHeight in tEXt.
+              schema: { type: integer, minimum: 1 }
+            X-Trail-Fixed-Top-Height:
+              description: Verified top band in pixels. Also stored as fixedTopHeight in the joined PNG when known.
+              schema: { type: integer, minimum: 1 }
+            X-Trail-Fixed-Bottom-Height:
+              description: Verified bottom band in pixels. Also stored as fixedBottomHeight in the joined PNG when known.
+              schema: { type: integer, minimum: 1 }
           content:
             image/png:
               schema:
@@ -10382,6 +10389,9 @@ components:
           description: >-
             The application the Capture is of, as the client knows it (the one it selected); else
             the daemon keeps the one focused on screen when the device can tell.
+        fullPage:
+          type: boolean
+          description: Image only. Scroll from the top and keep the verified pages without a device frame.
         deviceSound:
           type: boolean
           description: >-
@@ -10464,6 +10474,24 @@ components:
           type: string
           minLength: 1
           description: The upright PNG inside the package.
+        pageStop:
+          type: string
+          description: Present only for full-page images. One of end, maxPages, timeout or size.
+        pageCount:
+          type: integer
+          minimum: 1
+        viewportHeight:
+          type: integer
+          minimum: 1
+          description: Original screen height in PNG pixels before joining the full page.
+        fixedTopHeight:
+          type: integer
+          minimum: 1
+          description: Verified stationary rows at the top of a full page. Omitted when uncertain.
+        fixedBottomHeight:
+          type: integer
+          minimum: 1
+          description: Verified stationary rows at the bottom of a full page. Omitted when uncertain.
         width: { type: integer, minimum: 1 }
         height: { type: integer, minimum: 1 }
         geometry:
@@ -10904,11 +10932,22 @@ components:
           items: { type: string, minLength: 1 }
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
+    PageScan:
+      type: object
+      additionalProperties: false
+      required: [deviceId, pages]
+      properties:
+        deviceId: { type: string, minLength: 1 }
+        pages: { type: integer, minimum: 0, description: Verified pages so far. }
     CaptureListResponse:
       type: object
       additionalProperties: false
       required: [captures, metadata]
       properties:
+        pageScans:
+          type: array
+          items:
+            $ref: "#/components/schemas/PageScan"
         captures:
           type: array
           items:
@@ -11509,7 +11548,7 @@ components:
           minimum: 1
           maximum: 50
         timeoutMs:
-          description: Capture budget in milliseconds, excluding best-effort restoration. Defaults to 30000.
+          description: Capture budget in milliseconds. Defaults to 30000.
           type: integer
           minimum: 1
           maximum: 60000
