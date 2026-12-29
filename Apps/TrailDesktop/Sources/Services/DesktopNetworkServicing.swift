@@ -364,7 +364,8 @@ extension TrailDesktopService: DesktopNetworkServicing {
         return DesktopNetworkCapability(
             configure: networkOperation("configure", in: capability),
             probe: networkOperation("probe", in: capability),
-            clear: networkOperation("clear", in: capability)
+            clear: networkOperation("clear", in: capability),
+            supportsDebugInspection: networkOperation("inspect", in: capability).status == .ready
         )
     }
 
@@ -405,7 +406,7 @@ extension TrailDesktopService: DesktopNetworkServicing {
             verified: state.verified,
             openConnectionCount: state.openConnectionCount,
             reason: state.reason,
-            source: state.source == .javascript ? .javascript : .proxy,
+            source: state.source == .javascript ? .javascript : (state.source == .debug ? .debug : .proxy),
             inspectorEndpoint: state.inspector?.endpoint,
             reactNativeVersion: state.inspector?.reactNativeVersion
         )

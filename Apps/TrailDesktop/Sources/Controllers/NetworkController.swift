@@ -92,6 +92,11 @@ final class NetworkController {
         }
     }
 
+    var usesDebugSource: Bool {
+        if let trafficState, trafficState.isActive { return trafficState.source == .debug }
+        return capability?.supportsDebugInspection == true && !usesJavaScriptSource
+    }
+
     var canStart: Bool {
         guard !isBusy, let capability else { return false }
         return capability.canStart && trafficState?.isActive != true
@@ -331,9 +336,9 @@ final class NetworkController {
             var state = current
             try Task.checkCancellation()
             guard revision == lifecycleRevision else { return }
-            // Another app's traffic read from its JavaScript left nothing on the device: picking this
-            // app ends it instead of reporting a conflict (a proxy traffic still has to be stopped).
-            if state.isActive, state.source == .javascript, state.applicationID != applicationID {
+            // Switching apps ends the previous app's read-only inspection. A device proxy
+            // must be stopped explicitly.
+            if state.isActive, state.source != .proxy, state.applicationID != applicationID {
                 state = try await service.stopNetworkTraffic(deviceID: deviceID)
                 try Task.checkCancellation()
                 guard revision == lifecycleRevision else { return }

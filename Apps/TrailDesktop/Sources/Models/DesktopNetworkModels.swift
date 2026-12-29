@@ -10,11 +10,13 @@ struct DesktopNetworkCapability: Hashable, Sendable {
     let probe: DesktopToolOperationAvailability
     let clear: DesktopToolOperationAvailability
 
+    var supportsDebugInspection = false
+
     var canStart: Bool {
-        configure.status != .unavailable && probe.status != .unavailable
+        supportsDebugInspection || (configure.status != .unavailable && probe.status != .unavailable)
     }
 
-    var canStop: Bool { clear.status != .unavailable }
+    var canStop: Bool { supportsDebugInspection || clear.status != .unavailable }
 
     var isDegraded: Bool {
         configure.status == .degraded || probe.status == .degraded || clear.status == .degraded
@@ -33,6 +35,7 @@ enum DesktopNetworkTrafficLifecycle: String, Hashable, Sendable {
 /// Where the traffic's requests come from; chosen by the daemon, never by the user.
 enum DesktopNetworkTrafficSource: Hashable, Sendable {
     case proxy
+    case debug
     /// A React Native app in Debug read from its JavaScript through Metro (no proxy).
     case javascript
 }
