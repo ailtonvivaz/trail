@@ -52,7 +52,7 @@ fn invalid(message: &str) -> TrailError {
     TrailError::new(TrailErrorCode::InvalidArgument, message)
 }
 
-#[derive(Debug)]
+#[cfg_attr(test, derive(Debug))]
 struct Payload {
     bytes: Vec<u8>,
     background: bool,
@@ -87,8 +87,7 @@ fn payload(message: &PushMessage) -> TrailResult<Payload> {
             alert.insert(key.to_owned(), Value::String(text.clone()));
         }
     }
-    let background = alert.is_empty();
-    let aps = if !background {
+    let aps = if !alert.is_empty() {
         json!({"alert": alert})
     } else if !fields.is_empty() {
         json!({"content-available": 1})
@@ -96,6 +95,48 @@ fn payload(message: &PushMessage) -> TrailResult<Payload> {
         return Err(invalid("Provide a notification title, body or data."));
     };
     fields.insert("aps".into(), aps);
+    encode_apns(app, fields)
+}
+
+fn encode_apns(app: &str, mut fields: Map<String, Value>) -> TrailResult<Payload> {
+    // A simulator file can name a destination. Only the caller selects the app.
+    if let Some(target) = fields.remove("Simulator Target Bundle")
+        && target.as_str() != Some(app)
+    {
+        return Err(invalid("Set Simulator Target Bundle to the selected app's bundle ID or remove it.")
+            .detail("field", "Simulator Target Bundle"));
+    }
+    let aps = fields
+        .get("aps")
+        .and_then(Value::as_object)
+        .filter(|aps| !aps.is_empty())
+        .ok_or_else(|| invalid("Include a nonempty aps object in the APNs payload.").detail("field", "aps"))?;
+    if let Some(alert) = aps.get("alert") {
+        if !alert.is_string() && !alert.is_object() {
+            return Err(invalid("Use a string or an object for aps.alert.").detail("field", "aps.alert"));
+        }
+        for key in ["title", "subtitle", "body"] {
+            if alert.get(key).is_some_and(|value| !value.is_string()) {
+                return Err(
+                    invalid(&format!("Use a string for aps.alert.{key}.")).detail("field", format!("aps.alert.{key}"))
+                );
+            }
+        }
+    }
+    for flag in ["content-available", "mutable-content"] {
+        if aps.get(flag).is_some_and(|value| value.as_u64() != Some(1)) {
+            return Err(invalid(&format!("Set aps.{flag} to the number 1 or remove it."))
+                .detail("field", format!("aps.{flag}")));
+        }
+    }
+    if aps.get("badge").is_some_and(|value| !value.is_number()) {
+        return Err(invalid("Use a number for aps.badge.").detail("field", "aps.badge"));
+    }
+    if aps.get("sound").is_some_and(|value| !value.is_string() && !value.is_object()) {
+        return Err(invalid("Use a sound name or a sound object for aps.sound.").detail("field", "aps.sound"));
+    }
+    let background =
+        aps.contains_key("content-available") && !["alert", "badge", "sound"].iter().any(|key| aps.contains_key(*key));
     let bytes = Value::Object(fields).to_string().into_bytes();
     if bytes.len() > 4096 {
         return Err(invalid("Reduce the APNs payload to 4096 bytes or less, including the JSON structure."));
@@ -141,6 +182,68 @@ fn check_result(result: &SimulatorCommandResult, background: bool) -> TrailResul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn encode(value: Value) -> TrailResult<Payload> {
+        encode_apns("com.example.app", value.as_object().unwrap().clone())
+    }
+
+    #[test]
+    fn a_simulator_file_cannot_redirect_the_push_or_add_routing_metadata_to_the_app_data() {
+        let mut file = json!({
+            "Simulator Target Bundle": "com.example.app",
+            "aps": {"mutable-content": 1, "alert": {"title": "Ready", "subtitle": "Today", "body": "Pick up"}},
+            "order": {"items": [42, true, null]}
+        });
+        let payload = encode(file.clone()).unwrap();
+        assert!(!payload.background);
+        file.as_object_mut().unwrap().remove("Simulator Target Bundle");
+        assert_eq!(serde_json::from_slice::<Value>(&payload.bytes).unwrap(), file);
+
+        for target in [json!("com.example.other"), json!(true), Value::Null] {
+            file["Simulator Target Bundle"] = target;
+            let error = encode(file.clone()).unwrap_err();
+            assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+            assert_eq!(error.detail_value("field"), Some("Simulator Target Bundle"));
+            assert!(!format!("{error:?}").contains("com.example.other"));
+        }
+    }
+
+    #[test]
+    fn background_delivery_requires_content_available_without_an_alert_badge_or_sound() {
+        assert!(encode(json!({"aps":{"content-available": 1}})).unwrap().background);
+        for visible in [
+            json!({"alert": "Hello"}),
+            json!({"alert": {"loc-key": "READY"}}),
+            json!({"badge": 0}),
+            json!({"sound": "default"}),
+            json!({"sound": {"critical": 1, "name": "default", "volume": 0.5}}),
+        ] {
+            let mut aps = visible;
+            aps["content-available"] = json!(1);
+            assert!(!encode(json!({"aps": aps})).unwrap().background);
+        }
+    }
+
+    #[test]
+    fn invalid_apns_fields_report_the_key_without_echoing_the_payload() {
+        for (mut fields, key) in [
+            (json!({}), "aps"),
+            (json!({"aps":{}}), "aps"),
+            (json!({"aps":[]}), "aps"),
+            (json!({"aps":{"alert":false}}), "aps.alert"),
+            (json!({"aps":{"alert":{"body":123}}}), "aps.alert.body"),
+            (json!({"aps":{"content-available":"1"}}), "aps.content-available"),
+            (json!({"aps":{"mutable-content":true}}), "aps.mutable-content"),
+            (json!({"aps":{"badge":"1"}}), "aps.badge"),
+            (json!({"aps":{"sound":[]}}), "aps.sound"),
+        ] {
+            fields["order"] = json!("private text");
+            let error = encode(fields).unwrap_err();
+            assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+            assert_eq!(error.detail_value("field"), Some(key));
+            assert!(!format!("{error:?}").contains("private text"));
+        }
+    }
 
     #[test]
     fn the_size_limit_counts_utf8_and_the_entire_envelope() {
