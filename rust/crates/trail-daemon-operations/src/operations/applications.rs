@@ -123,7 +123,7 @@ async fn export(call: Call) -> OperationResult {
 async fn notification(call: Call) -> OperationResult {
     use trail_application::{NotificationOperation, PushMessage};
 
-    let request: api::NotificationOperationRequest = call.body()?;
+    let request: api::NotificationOperationRequest = call.body_without_null_fields()?;
     let operation = match request.operation {
         api::NotificationOperation::SendPush => NotificationOperation::SendPush(PushMessage::new(
             request.application_id.clone().ok_or_else(|| missing("Name the app to test.", "applicationId"))?,

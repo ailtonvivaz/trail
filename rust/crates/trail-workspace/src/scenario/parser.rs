@@ -601,6 +601,9 @@ fn plain_value(text: &str) -> ToolCallValue {
             if let Ok(integer) = text.parse() {
                 return ToolCallValue::Integer(integer);
             }
+            if let Ok(unsigned) = text.parse() {
+                return ToolCallValue::Unsigned(unsigned);
+            }
             match text.parse::<f64>().ok().and_then(serde_json::Number::from_f64) {
                 Some(number) => serde_json::Value::Number(number).into(),
                 None => text.into(),
@@ -612,6 +615,14 @@ fn plain_value(text: &str) -> ToolCallValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_identifiers_above_the_signed_range_round_trip_without_rounding() {
+        for text in ["9223372036854775809", "18446744073709551615"] {
+            let value = plain_value(text);
+            assert_eq!(serde_json::to_string(&value).unwrap(), text);
+        }
+    }
 
     fn leaf() -> Rc<Node> {
         let scalar = super::super::yaml_node::Scalar { value: "x".to_owned(), style: ScalarStyle::Any, tag: None };

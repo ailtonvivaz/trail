@@ -266,6 +266,12 @@ impl ToolSpec {
 }
 
 fn push(reader: &StepReader<'_>, arguments: &ToolCallObject) -> Built {
+    if arguments.contains_key("payload") && ["title", "body", "data"].iter().any(|key| arguments.contains_key(*key)) {
+        return Err(reader.error(Some("payload"), "Use a complete payload or provide title, body and data separately."));
+    }
+    if let Some((field, _)) = arguments.iter().find(|(_, value)| matches!(value, ToolCallValue::Null)) {
+        return Err(reader.error(Some(field), "Omit unused push fields instead of passing null."));
+    }
     let application_id = reader
         .text(arguments.get("applicationId"), "applicationId")?
         .ok_or_else(|| reader.error(Some("applicationId"), "Name the app to test."))?;
@@ -440,6 +446,7 @@ fn describe_point(value: Option<&ToolCallValue>) -> Option<String> {
     let Some(ToolCallValue::Object(point)) = value else { return None };
     let number = |key: &str| match point.get(key)? {
         ToolCallValue::Integer(number) => Some(number.to_string()),
+        ToolCallValue::Unsigned(number) => Some(number.to_string()),
         ToolCallValue::Number(number) => Some(shortest_decimal(*number)),
         _ => None,
     };

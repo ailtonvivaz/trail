@@ -343,6 +343,7 @@ async fn invalid_application_shapes_are_refused_before_dispatch() {
         ("open_url", json!({})),
         ("open_url", json!({ "url": "checkout" })),
         ("send_push", json!({"applicationId": APPLICATION, "payload": "@private.apns"})),
+        ("send_push", json!({"applicationId": APPLICATION, "title":"Ready", "data":null})),
         ("send_push", json!({"applicationId": APPLICATION, "payload": null, "body":"mixed"})),
         ("send_push", json!({"applicationId": APPLICATION, "payload": {"aps":{"alert":"Ready"}}, "body":null})),
         ("send_push", json!({"applicationId": APPLICATION, "payload": {"aps":{"alert":"Ready"}}, "data": []})),

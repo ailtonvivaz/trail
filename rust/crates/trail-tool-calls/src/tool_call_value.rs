@@ -16,6 +16,8 @@ pub enum ToolCallValue {
     Null,
     Bool(bool),
     Integer(i64),
+    /// Positive integers outside the signed range must not pass through a floating-point value.
+    Unsigned(u64),
     Number(f64),
     String(String),
     Array(Vec<ToolCallValue>),
@@ -28,7 +30,7 @@ impl ToolCallValue {
         match self {
             Self::Null => "null",
             Self::Bool(_) => "a boolean",
-            Self::Integer(_) | Self::Number(_) => "a number",
+            Self::Integer(_) | Self::Unsigned(_) | Self::Number(_) => "a number",
             Self::String(_) => "text",
             Self::Array(_) => "a list",
             Self::Object(_) => "an object",
@@ -42,7 +44,7 @@ impl ToolCallValue {
             Self::String(text) => visit(text),
             Self::Array(values) => values.iter().for_each(|value| value.visit_strings(visit)),
             Self::Object(values) => values.values().for_each(|value| value.visit_strings(visit)),
-            Self::Null | Self::Bool(_) | Self::Integer(_) | Self::Number(_) => {}
+            Self::Null | Self::Bool(_) | Self::Integer(_) | Self::Unsigned(_) | Self::Number(_) => {}
         }
     }
 
@@ -91,6 +93,9 @@ fn from_number(number: &serde_json::Number) -> ToolCallValue {
     if let Some(integer) = number.as_i64() {
         return ToolCallValue::Integer(integer);
     }
+    if let Some(unsigned) = number.as_u64() {
+        return ToolCallValue::Unsigned(unsigned);
+    }
     match number.as_f64() {
         Some(value) if value.fract() == 0.0 && (-LIMIT..LIMIT).contains(&value) => ToolCallValue::Integer(value as i64),
         Some(value) => ToolCallValue::Number(value),
@@ -104,6 +109,7 @@ impl Serialize for ToolCallValue {
             Self::Null => serializer.serialize_unit(),
             Self::Bool(flag) => serializer.serialize_bool(*flag),
             Self::Integer(integer) => serializer.serialize_i64(*integer),
+            Self::Unsigned(unsigned) => serializer.serialize_u64(*unsigned),
             Self::Number(number) => serializer.serialize_f64(*number),
             Self::String(text) => serializer.serialize_str(text),
             Self::Array(values) => values.serialize(serializer),

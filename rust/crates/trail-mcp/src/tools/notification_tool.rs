@@ -75,6 +75,9 @@ struct DataField {
 }
 
 async fn send(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    if arguments.values().any(serde_json::Value::is_null) {
+        return Err(TrailMcpArgumentError::new("Omit unused push fields instead of passing null.").into());
+    }
     if let Some(payload) = arguments.get("payload") {
         if !payload.is_object() {
             return Err(TrailMcpArgumentError::new("Provide the push payload as a JSON object.").into());

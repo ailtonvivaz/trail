@@ -501,7 +501,9 @@ impl TrailRun for SendPushCommand {
         let payload = if let Some(source) = self.payload {
             let text = match source.strip_prefix('@') {
                 Some("") => return Err(CommandFailure::Usage("Provide a file name after @.".into())),
-                Some(path) => read_text_file(path, environment)?,
+                Some(path) => {
+                    read_text_file(path, environment).map_err(|error| CommandFailure::Usage(error.message))?
+                }
                 None => source,
             };
             Some(serde_json::from_str(&text).map_err(|_| {

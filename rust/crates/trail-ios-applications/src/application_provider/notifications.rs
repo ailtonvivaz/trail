@@ -135,7 +135,7 @@ fn encode_apns(app: &str, mut fields: Map<String, Value>) -> TrailResult<Payload
         }
     }
     for flag in ["content-available", "mutable-content"] {
-        if aps.get(flag).is_some_and(|value| value.as_u64() != Some(1)) {
+        if aps.get(flag).is_some_and(|value| value.as_f64() != Some(1.0)) {
             return Err(invalid(&format!("Set aps.{flag} to the number 1 or remove it."))
                 .detail("field", format!("aps.{flag}")));
         }
@@ -228,6 +228,11 @@ mod tests {
     #[test]
     fn background_delivery_requires_content_available_without_an_alert_badge_or_sound() {
         assert!(encode(json!({"aps":{"content-available": 1}})).unwrap().background);
+        for spelling in ["1", "1.0", "1e0"] {
+            let one: Value = serde_json::from_str(spelling).unwrap();
+            assert!(encode(json!({"aps":{"content-available": one}})).unwrap().background);
+            assert!(!encode(json!({"aps":{"alert":"Ready","mutable-content": one}})).unwrap().background);
+        }
         for visible in [
             json!({"alert": "Hello"}),
             json!({"alert": {"loc-key": "READY"}}),

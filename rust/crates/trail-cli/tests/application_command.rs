@@ -225,19 +225,25 @@ async fn send_push_accepts_inline_json_and_a_relative_apns_file_without_echoing_
 
 #[tokio::test]
 async fn send_push_rejects_invalid_documents_and_mixed_inputs_before_dispatch() {
-    for extra in [
-        vec!["--payload", "@"],
-        vec!["--payload", "[1]"],
-        vec!["--payload", "{private"],
-        vec!["--payload", "@missing.apns"],
-        vec!["--payload", "{}", "--body", "private"],
-        vec!["--payload", "{}", "--data", "{}"],
+    let context = trail_args::Context { columns: 80, shell: None };
+    for (extra, expected) in [
+        (vec!["--payload", "@"], "Provide a file name"),
+        (vec!["--payload", "[1]"], "expects a JSON object"),
+        (vec!["--payload", "{private"], "expects a JSON object"),
+        (vec!["--payload", "@missing.apns"], "Cannot read missing.apns"),
+        (vec!["--payload", "{}", "--body", "private"], "Use --payload without"),
+        (vec!["--payload", "{}", "--data", "{}"], "Use --payload without"),
     ] {
         let fake = Fake::new();
         let mut args = vec!["app", "send-push", "com.example.Sample", "--device", DEVICE];
         args.extend(extra);
-        assert_ne!(run(&fake, &args).await, 0);
-        assert!(!fake.harness.errors().contains("private"));
+        let arguments: Vec<_> = args.into_iter().map(str::to_owned).collect();
+        let command = trail_args::parse(&trail_cli::TrailCommand::command(), &arguments, &context).unwrap();
+        let trail_cli::CommandFailure::Usage(message) = command.run(&fake).await.unwrap_err() else {
+            panic!("expected a usage error");
+        };
+        assert!(message.contains(expected), "unexpected usage diagnostic: {message}");
+        assert!(!message.contains("private"));
     }
 }
 

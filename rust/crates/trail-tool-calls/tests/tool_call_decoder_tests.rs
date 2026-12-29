@@ -435,7 +435,7 @@ fn push_steps_name_the_app_without_recording_the_payload_in_the_summary() {
 #[test]
 fn a_push_step_keeps_a_complete_document_private_and_rejects_mixed_inputs() {
     use trail_application::{NotificationOperation, PushContent};
-    let raw = json!({"aps":{"alert":"Ready"}, "order":{"id":42, "paid":true, "items":["one",null]}});
+    let raw = json!({"aps":{"alert":"Ready"}, "order":{"id":9_223_372_036_854_775_809_u64, "paid":true, "items":["one",null]}});
     let decoded = step(&json!({"send_push":{"applicationId":"com.example.app", "payload":raw}}).to_string());
     assert_eq!(decoded.summary, "send_push com.example.app");
     let ToolCall::Notification(NotificationOperation::SendPush(message)) = decoded.call else {
@@ -445,6 +445,8 @@ fn a_push_step_keeps_a_complete_document_private_and_rejects_mixed_inputs() {
     assert_eq!(json!(document), raw);
     for invalid in [
         r#"{"send_push":{"applicationId":"com.example.app","payload":[]}}"#,
+        r#"{"send_push":{"applicationId":"com.example.app","payload":{"aps":{"alert":"private"}},"body":null}}"#,
+        r#"{"send_push":{"applicationId":"com.example.app","payload":null,"title":"private"}}"#,
         r#"{"send_push":{"applicationId":"com.example.app","payload":{"aps":{"alert":"private"}},"title":"mixed"}}"#,
     ] {
         let error = refusal(invalid);

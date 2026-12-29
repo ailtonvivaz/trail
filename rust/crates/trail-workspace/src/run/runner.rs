@@ -449,9 +449,11 @@ fn masked(value: &ToolCallValue, mask: &SecretMask) -> ToolCallValue {
         ToolCallValue::String(text) => ToolCallValue::String(mask.apply(text)),
         ToolCallValue::Array(values) => ToolCallValue::Array(values.iter().map(|value| masked(value, mask)).collect()),
         ToolCallValue::Object(values) => ToolCallValue::Object(masked_object(values, mask)),
-        ToolCallValue::Null | ToolCallValue::Bool(_) | ToolCallValue::Integer(_) | ToolCallValue::Number(_) => {
-            value.clone()
-        }
+        ToolCallValue::Null
+        | ToolCallValue::Bool(_)
+        | ToolCallValue::Integer(_)
+        | ToolCallValue::Unsigned(_)
+        | ToolCallValue::Number(_) => value.clone(),
     }
 }
 

@@ -231,6 +231,28 @@ async fn a_client_names_a_device_as_a_person_does_and_never_as_the_daemon() {
 }
 
 #[tokio::test]
+async fn push_optionals_are_omitted_and_null_is_allowed_inside_the_document() {
+    let daemon = Daemon::new();
+    for extra in [
+        json!({"body":"Ready", "payload":null}),
+        json!({"body":null, "payload":{"aps":{"alert":"Ready"}}}),
+        json!({"data":null, "title":"Ready"}),
+    ] {
+        let mut input = client(extra);
+        input["operation"] = json!("send_push");
+        input["applicationId"] = json!(APPLICATION);
+        let result = daemon.serve_bytes("performNotificationOperation", serde_json::to_vec(&input).unwrap()).await;
+        assert_eq!(result, Err(OperationFailure::RequestMismatch));
+    }
+    let nested = client(json!({
+        "operation":"send_push", "applicationId":APPLICATION, "deviceId":"Missing device",
+        "payload":{"aps":{"alert":"Ready"},"order":[null]}
+    }));
+    assert_eq!(daemon.refusal("performNotificationOperation", &nested).await.code, TrailErrorCode::DeviceNotFound);
+    daemon.application.begin_shutdown().await;
+}
+
+#[tokio::test]
 async fn a_body_that_is_not_the_operations_input_is_a_mismatch() {
     let daemon = Daemon::new();
     for body in [&b""[..], b"{", b"[]", br#"{"deviceId":"iPhone"}"#, br#"{"deviceId":1,"clientKind":"test"}"#] {
