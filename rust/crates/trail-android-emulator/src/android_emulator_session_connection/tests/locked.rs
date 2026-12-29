@@ -72,6 +72,43 @@ impl AndroidEmulatorInputting for LockedFakeEmulatorInput {
     }
 }
 
+#[tokio::test]
+async fn page_pan_stops_on_the_target_before_lifting() {
+    use crate::android_emulator_input_driver::{AndroidEmulatorInputDriver, AndroidEmulatorInputLayout};
+    use crate::test_support::AutoAdvancingClock;
+    use trail_base::RuntimeClock;
+    use trail_runtime::{InputDuration, ScrollGesture};
+
+    let input = Arc::new(LockedFakeEmulatorInput { events: Mutex::new(Vec::new()), has_hardware_keyboard: false });
+    let panel = input.clone();
+    let clock = Arc::new(AutoAdvancingClock::default());
+    let driver = AndroidEmulatorInputDriver {
+        input: Arc::new(move || Ok(panel.clone())),
+        layout: Arc::new(|| async { Ok(AndroidEmulatorInputLayout::new(1000, 2000, 0, None)) }.boxed()),
+        clock: clock.clone(),
+    };
+    driver
+        .pan(ScrollGesture {
+            from: NormalizedPoint::new(0.5, 0.8).unwrap(),
+            to: NormalizedPoint::new(0.5, 0.2).unwrap(),
+            duration: InputDuration::new(96).unwrap(),
+        })
+        .await
+        .unwrap();
+    let touches: Vec<_> = input
+        .events()
+        .into_iter()
+        .map(|event| {
+            let Event::Touch(touch) = event else { panic!("expected a touch") };
+            (touch.y, touch.pressure)
+        })
+        .collect();
+    assert_eq!(touches[0], (1600, 1));
+    assert_eq!(touches[touches.len() - 2..], [(400, 1), (400, 0)]);
+    assert!(touches.windows(2).all(|pair| pair[0].0 >= pair[1].0));
+    assert!(clock.now() > 96_000_000);
+}
+
 #[derive(Default)]
 struct Counts {
     input: usize,

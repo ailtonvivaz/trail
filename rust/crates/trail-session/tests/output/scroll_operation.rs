@@ -271,7 +271,8 @@ async fn capture_with_boundaries(
         reads.extend(std::iter::repeat_n(reading(offset), polls as usize + 1));
     }
     fixture.adapter.set_perception_sequence(reads, APPLICATION_ID);
-    fixture.adapter.set_screenshot_sequence(offsets.iter().copied().map(screenshot).collect());
+    let first = if reports_boundaries { offsets.iter().position(|offset| *offset == 0).unwrap() } else { 0 };
+    fixture.adapter.set_screenshot_sequence(offsets[first..].iter().copied().map(screenshot).collect());
     let wakes: Vec<u64> = (1..offsets.len() as u64)
         .flat_map(|swipe| (1..=polls).map(move |poll| swipe * swipe_ms + ((swipe - 1) * polls + poll) * 100))
         .collect();
@@ -295,6 +296,11 @@ async fn capture_with_boundaries(
         assert!(capture.geometry.corner_radii.is_none());
     }
     assert_eq!(inputs(&fixture).len(), offsets.len() - 1);
+    let events = fixture.adapter.recorded_events();
+    assert_eq!(
+        events.iter().filter(|event| event.stage == FakeSessionStage::Screenshot).count(),
+        offsets.len() - first
+    );
     fixture.runtime.shutdown().await;
     (capture.pages, capture.stop, height)
 }
@@ -412,6 +418,24 @@ async fn full_page_uses_stable_controls_to_disambiguate_repeated_form_sections()
     .await;
     assert_eq!((capture.pages, capture.stop), (2, "end"));
     assert_eq!(image::load_from_memory(&capture.png).unwrap().height(), 620);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn full_page_rejects_a_missed_drag_while_the_list_can_still_scroll() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let fixture = fixture_sampling_pixels(false);
+    fixture.adapter.set_perception_sequence(vec![page(0, 220, false); 15], APPLICATION_ID);
+    fixture.adapter.set_screenshot_sequence(vec![screenshot(0); 2]);
+    // An unchanged list waits through the full no-change window.
+    let wakes = (1..=13).map(|n| n * 100).collect::<Vec<_>>();
+    let error = settled_through(&fixture, &wakes, |access| async move {
+        let request =
+            ScrollRequest::new(Some(APPLICATION_ID.into()), None, ScrollDirection::Down, None, 10, 30_000, None)?;
+        Ok(access.full_page_screenshot(request, &std::sync::atomic::AtomicBool::new(false)).await.unwrap_err())
+    })
+    .await;
+    assert_eq!(error.code, trail_base::TrailErrorCode::ObservationStale);
     fixture.runtime.shutdown().await;
 }
 

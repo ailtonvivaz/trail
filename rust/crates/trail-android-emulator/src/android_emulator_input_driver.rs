@@ -304,6 +304,28 @@ impl AndroidEmulatorInputDriver {
             .await
     }
 
+    /// The guest may discard stationary touches. Move the last few pixels slowly so
+    /// velocity tracking sees the stop before the lift, including in a nested list.
+    pub(crate) async fn pan(&self, gesture: trail_runtime::ScrollGesture) -> TrailResult<()> {
+        let layout = self.current_layout().await?;
+        let slow = interpolated(gesture.from, gesture.to, 996, 1000)?;
+        self.touch(gesture.from, true, &layout).await?;
+        let result = async {
+            self.move_finger(gesture.from, slow, gesture.duration.milliseconds * 1_000_000, &layout).await?;
+            self.sleep(64_000_000).await;
+            self.move_finger(slow, gesture.to, 80_000_000, &layout).await
+        }
+        .await;
+        let lift = self.touch(gesture.to, false, &layout).await;
+        if let Err(error) = result {
+            if let Err(lift) = lift {
+                LOG.debug("emulator_pan_lift_failed", &[("error", LogValue::error(&lift))]);
+            }
+            return Err(error);
+        }
+        lift
+    }
+
     async fn move_finger(
         &self,
         from: NormalizedPoint,

@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
 use trail_base::{TrailError, TrailErrorCode, TrailResult, runtime_deadline};
 use trail_runtime::{
-    InputDuration, LiveScreenFrameConnection, PerceptionElement, PerceptionSnapshot, ScrollDirection, ScrollEngine,
-    ScrollRequest, ScrollRunState, ScrollSurface,
+    InputDuration, LiveScreenFrameConnection, PagePanConnection, PerceptionElement, PerceptionSnapshot,
+    ScreenReaderTouch, ScrollDirection, ScrollEngine, ScrollGesture, ScrollRequest, ScrollRunState, ScrollSurface,
 };
 
 use super::session_handle::DeviceSessionAccess;
@@ -45,10 +45,10 @@ impl DeviceSessionAccess {
     ) -> TrailResult<FullPageScreenshot> {
         let clock = self.runtime_clock();
         let deadline = runtime_deadline(request.timeout_nanoseconds(), clock.as_ref());
-        self.screen_reader_for_action(request.expect_screen_reader).await?;
+        let reader = self.screen_reader_for_action(request.expect_screen_reader).await?;
         let focus = self.operation_focus(request.application_id.as_deref(), false).await?;
         let mut surface = self.scroll_surface(&request, &focus)?;
-        let snapshot = surface.read().await?;
+        let mut snapshot = surface.read().await?;
         let named = request.within.is_some();
         let maximum = request.max_swipes;
         let capture_timeout = request.timeout_milliseconds;
@@ -76,9 +76,9 @@ impl DeviceSessionAccess {
         if cancelled.load(Ordering::Acquire) {
             return Err(TrailError::new(TrailErrorCode::Cancelled, "Full-page screenshot cancelled."));
         }
-        let capture = self.capture_screenshot().await?;
-        focus.confirm().await?;
         let Some(target) = target else {
+            let capture = self.capture_screenshot().await?;
+            focus.confirm().await?;
             progress(1);
             return Ok(FullPageScreenshot { geometry: capture.geometry, png: capture.png, pages: 1, stop: "end" });
         };
@@ -88,7 +88,36 @@ impl DeviceSessionAccess {
             surface.settle_for_capture(capture_timeout);
         }
 
+        // When the list reports its top, a fling can cross any number of rows.
+        // No pixels from the trip up will be used in the output.
+        for attempt in 0..=ScrollRequest::MAXIMUM_SWIPES {
+            let container = state.container_for_direction(&snapshot, ScrollDirection::Up).ok_or_else(missing)?;
+            if container.can_scroll_backward != Some(true) {
+                break;
+            }
+            if attempt == ScrollRequest::MAXIMUM_SWIPES || clock.now() >= deadline {
+                return Err(top_timeout());
+            }
+            if cancelled.load(Ordering::Acquire) {
+                return Err(TrailError::new(TrailErrorCode::Cancelled, "Full-page screenshot cancelled."));
+            }
+            let gesture = page_gesture(container, &snapshot, ScrollDirection::Up, 0.78, 65)?;
+            snapshot = match surface.swipe(gesture, &snapshot).await? {
+                Some(settled) => settled,
+                None => surface.read().await?,
+            };
+        }
+        let capture = self.capture_screenshot().await?;
+        focus.confirm().await?;
         let live = self.offers_platform_connection::<dyn LiveScreenFrameConnection>()?;
+        let pan = !live
+            && !ScreenReaderTouch::reaches_reader(reader.as_ref())
+            && self.offers_platform_connection::<dyn PagePanConnection>()?
+            && self
+                .with_platform_connection::<dyn PagePanConnection, _, _, _>(|connection| async move {
+                    Ok(connection.available())
+                })
+                .await?;
         let mut run = Run {
             access: self,
             surface: &surface,
@@ -97,6 +126,7 @@ impl DeviceSessionAccess {
             snapshot,
             frame: Arc::new(Frame::decode(&capture.png)?),
             live,
+            pan,
             deadline,
             cancelled,
         };
@@ -131,6 +161,29 @@ impl DeviceSessionAccess {
     }
 }
 
+fn top_timeout() -> TrailError {
+    TrailError::new(TrailErrorCode::Timeout, "Couldn’t reach the top. Start closer to the beginning of the list.")
+}
+
+fn page_gesture(
+    container: &PerceptionElement,
+    snapshot: &PerceptionSnapshot,
+    direction: ScrollDirection,
+    fraction: f64,
+    duration: u64,
+) -> TrailResult<ScrollGesture> {
+    let mut gesture = ScrollEngine::gesture(
+        &ScrollEngine::frame_above_keyboard(container, snapshot),
+        &snapshot.geometry.viewport_in_screen_points,
+        direction,
+        fraction,
+        false,
+    )
+    .ok_or_else(missing)?;
+    gesture.duration = InputDuration::new(duration)?;
+    Ok(gesture)
+}
+
 fn missing() -> TrailError {
     TrailError::new(TrailErrorCode::ScrollContainerNotFound, "The scroll container is missing or off screen.")
 }
@@ -151,6 +204,7 @@ struct Run<'a> {
     snapshot: Arc<PerceptionSnapshot>,
     frame: Arc<Frame>,
     live: bool,
+    pan: bool,
     deadline: u64,
     cancelled: &'a AtomicBool,
 }
@@ -185,10 +239,7 @@ impl Run<'_> {
                 break;
             }
             if self.limit()?.is_some() || attempt == ScrollRequest::MAXIMUM_SWIPES {
-                return Err(TrailError::new(
-                    TrailErrorCode::Timeout,
-                    "Couldn’t reach the top. Start closer to the beginning of the list.",
-                ));
+                return Err(top_timeout());
             }
             if !self.climb().await? {
                 break;
@@ -210,7 +261,7 @@ impl Run<'_> {
             }
             let stroke = self.advance(self.live && maximum - pages > 1).await?;
             if stroke.is_empty() {
-                break "end";
+                break self.limit()?.unwrap_or("end");
             }
             if self.live && pages == 1 {
                 indicator::clear_indicator(&mut output, &self.frame.image);
@@ -237,6 +288,28 @@ impl Run<'_> {
 
     async fn swipe(&mut self, direction: ScrollDirection, continuous: bool) -> TrailResult<Stroke> {
         let container = self.container()?;
+        if self.pan
+            && direction == ScrollDirection::Down
+            && container.can_scroll_forward.is_some()
+            && container.can_scroll_backward.is_some()
+        {
+            let gesture = page_gesture(container, &self.snapshot, direction, 0.70, 96)?;
+            self.focus.confirm().await?;
+            let access = self.access;
+            access
+                .with_platform_connection::<dyn PagePanConnection, _, _, _>(|connection| async move {
+                    access
+                        .perform_ordered_mutation(
+                            "input.scroll",
+                            true,
+                            move || async move { connection.pan(gesture).await },
+                        )
+                        .await
+                })
+                .await?;
+            self.snapshot = self.surface.read().await?;
+            return Ok(Stroke::default());
+        }
         let (fraction, duration) = if continuous {
             (0.58, 165)
         } else if self.live && direction == ScrollDirection::Up {
@@ -248,15 +321,7 @@ impl Run<'_> {
         } else {
             (0.4, ScrollEngine::SWIPE_MILLISECONDS)
         };
-        let mut gesture = ScrollEngine::gesture(
-            &ScrollEngine::frame_above_keyboard(container, &self.snapshot),
-            &self.snapshot.geometry.viewport_in_screen_points,
-            direction,
-            fraction,
-            false,
-        )
-        .ok_or_else(missing)?;
-        gesture.duration = InputDuration::new(duration)?;
+        let gesture = page_gesture(container, &self.snapshot, direction, fraction, duration)?;
         let mut stroke = Stroke::default();
         let settled = {
             let mut swipe = self.surface.swipe(gesture, &self.snapshot);
@@ -331,8 +396,33 @@ impl Run<'_> {
         let rows = self.visible_rows()?;
         let previous = self.snapshot.clone();
         let mut stroke = self.swipe(ScrollDirection::Down, continuous).await?;
-        let next = self.read_after_swipe().await?;
+        let mut next = self.read_after_swipe().await?;
+        if self.pan && self.container()?.can_scroll_forward == Some(false) {
+            // A short final page can stretch under the finger. At the edge only,
+            // wait for the rebound to finish before verifying the last seam.
+            let clock = self.access.runtime_clock();
+            let until = runtime_deadline(900_000_000, clock.as_ref());
+            loop {
+                clock.sleep_until(runtime_deadline(45_000_000, clock.as_ref())).await;
+                let later = self.read_after_swipe().await?;
+                if next.matches_in(&later, self.visible_rows()?) {
+                    next = later;
+                    break;
+                }
+                if self.limit()?.is_some() {
+                    return Ok(Stroke::default());
+                }
+                if clock.now() >= until {
+                    return Err(unreliable());
+                }
+                next = later;
+            }
+        }
         if self.stationary(&next, rows, &before)? {
+            // An ignored drag is not proof of an edge when the list reports more rows.
+            if self.container()?.can_scroll_forward == Some(true) {
+                return Err(unreliable());
+            }
             return Ok(Stroke::default());
         }
         // Repeated forms can match a different section more often than their actual
