@@ -19,6 +19,8 @@ pub(super) struct Active {
     pub ended: CancellationToken,
     pub display: crate::status::Display,
     pub location: Mutex<simulation::DeviceLocation>,
+    pub camera: Mutex<simulation::CameraChoice>,
+    pub microphone: Mutex<trail_instance::microphone::Input>,
     path: PathBuf,
     options: LaunchOptions,
 }
@@ -85,6 +87,8 @@ impl Active {
         let run = Arc::new(Self {
             current: RwLock::new(current),
             location: Mutex::default(),
+            camera: Mutex::default(),
+            microphone: Mutex::default(),
             capabilities,
             inspect_data,
             ended,
@@ -116,7 +120,11 @@ impl Active {
                     *current = next;
                     // A failed restoration must leave a live, owned app, so the
                     // caller can inspect it without replaying the relaunch.
-                    let restored = environment.restore(&current).await;
+                    let restored = async {
+                        environment.restore(&current).await?;
+                        simulation::restore_media(&run, &current).await
+                    }
+                    .await;
                     run.display.request();
                     restored
                 }

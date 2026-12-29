@@ -3,6 +3,7 @@ mod active;
 mod audio;
 mod channel;
 mod gestures;
+mod handoff;
 mod input;
 mod inspection;
 mod lifecycle;
@@ -87,6 +88,7 @@ impl InstanceEngine for IosInstanceEngine {
     }
 
     async fn recover(&self) -> TrailResult<()> {
+        handoff::sweep(&self.directory);
         trail_instance::recover_owners(&self.directory, |file| async move {
             if let Some(journal) = Journal::read(file)? {
                 self.engine.verify().await?;

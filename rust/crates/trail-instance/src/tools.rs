@@ -49,6 +49,10 @@ pub trait Simulation: Send + Sync {
     async fn microphone(&self) -> TrailResult<microphone::Activity> {
         Err(unavailable("get_microphone"))
     }
+    /// What the app records from now on, kept when it relaunches.
+    async fn play_microphone(&self, _input: microphone::Input) -> TrailResult<()> {
+        Err(unavailable("set_microphone"))
+    }
     async fn read_clipboard(&self) -> TrailResult<String> {
         Err(unavailable("get_clipboard"))
     }
@@ -230,7 +234,11 @@ fn catalog(features: &[Feature]) -> Vec<ToolCapabilityAvailability> {
     }
     offer(Id::Accessibility, &accessibility);
     if features.contains(&Feature::Microphone) {
-        offer(Id::Microphone, &["get"]);
+        if features.contains(&Feature::MicrophoneSource) {
+            offer(Id::Microphone, &["get", "set"]);
+        } else {
+            offer(Id::Microphone, &["get"]);
+        }
     }
     if features.contains(&Feature::Camera) {
         let mut operations = vec!["describe", "health", "set"];

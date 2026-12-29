@@ -233,7 +233,7 @@ async fn a_fixed_microphone_reports_the_app_recorder_without_a_host_grant() {
     });
     assert_eq!(run(&backend, &["microphone", "get", "--device", "ios:one"]).await, 0);
     let text = backend.harness.output();
-    assert!(text.contains("simulated test signal (read-only)"));
+    assert!(text.contains("Source: simulated test signal"));
     assert!(text.contains("The app is recording."));
     assert!(text.contains("Completed recordings since launch: 2"));
     assert!(!text.contains("microphone access"));

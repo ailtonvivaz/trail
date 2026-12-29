@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use trail_api as api;
-use trail_base::{Buffering, TrailError, TrailErrorCode, event_stream};
+use trail_base::{Buffering, TrailError, TrailErrorCode, event_stream, merged_signals};
 use trail_daemon_application::DaemonApplication;
 use trail_logging::{Area, LogValue, Logger};
 use trail_tools::{HostMicrophoneRecording, MicrophoneSelection};
@@ -189,7 +189,9 @@ pub(super) fn microphone(application: &Arc<DaemonApplication>) -> ObservationTop
         {
             let owner =
                 super::device_topic::observer(trail_runtime::SessionClientKind::Daemon, "tools.microphone.observe")?;
-            return signaled_feed("microphone", None, Duration::ZERO, changes, move || {
+            let (choices, chosen) = (application.clone(), device_id.clone());
+            let signals = move || merged_signals(vec![changes(), choices.microphone_choices(&chosen)]);
+            return signaled_feed("microphone", None, Duration::ZERO, signals, move || {
                 let (app, id, owner) = (application.clone(), device_id.clone(), owner.clone());
                 async move { trail_wire::microphone_state(&app.microphone(&id, &owner).await?) }
             });

@@ -244,7 +244,10 @@ pub(crate) fn microphone_description(state: &MicrophoneState) -> String {
         None => {}
     }
     if state.source == "testSignal" {
-        let mut lines = vec![format!("Microphone for {device}"), "Source: simulated test signal (read-only)".into()];
+        let mut lines = vec![format!("Microphone for {device}"), "Source: simulated test signal".into()];
+        if !state.supported_sources.is_empty() {
+            lines.push(format!("Supported sources: {}", state.supported_sources.join(", ")));
+        }
         if let Some(app) = &state.application_id {
             lines.push(format!("App: {app}"));
         }

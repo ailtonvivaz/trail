@@ -162,6 +162,17 @@ impl Instances {
         Ok(entry.control.supports(super::Feature::Microphone).then_some(move || microphone.changes(None)))
     }
 
+    /// The app a source can be chosen for, with its control and signals.
+    pub(crate) fn microphone_target(&self, id: &DeviceId) -> Option<super::microphone::Target> {
+        let entry = self.ready(id).filter(|entry| entry.control.supports(super::Feature::MicrophoneSource))?;
+        Some(super::microphone::Target {
+            app: entry.info.application_id,
+            control: entry.control,
+            events: entry.events,
+            clock: self.clock.clone(),
+        })
+    }
+
     fn ready(&self, id: &DeviceId) -> Option<Entry> {
         self.state()
             .current

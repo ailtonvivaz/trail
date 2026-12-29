@@ -3,6 +3,7 @@ mod appearance;
 mod camera;
 mod environment;
 mod microphone;
+pub(super) use camera::Choice as CameraChoice;
 pub(super) use environment::{DeviceLocation, Environment};
 mod permissions;
 mod regional;
@@ -10,6 +11,7 @@ mod regional;
 use crate::{Control, Inner};
 use async_trait::async_trait;
 use serde_json::{Value, json};
+use std::sync::Arc;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_instance::{Feature, PermissionChange, Simulation, invalid_reply, unavailable, uncertain};
 use trail_location::LocationCoordinates;
@@ -29,9 +31,15 @@ pub(super) fn features(hello: &Value) -> Vec<Feature> {
     let mut result = Vec::new();
     if hello["synthetic_microphone"] == true && fidelity["microphone"] == "simulated" && has("microphone") {
         result.push(Feature::Microphone);
+        if hello["supports_microphone_wav"] == true && has("microphone_source") {
+            result.push(Feature::MicrophoneSource);
+        }
     }
     if hello["synthetic_camera"] == true && has("camera") && has("camera_source") {
         result.extend([Feature::Camera, Feature::CameraQr]);
+        if camera::takes_images(hello) {
+            result.extend([Feature::CameraClear, Feature::CameraPreview]);
+        }
     }
     if hello["diagnostics"] == true && fidelity["diagnostics"] == "process_sample" && has("diagnostics") {
         result.push(Feature::Performance);
@@ -95,6 +103,16 @@ pub(super) fn features(hello: &Value) -> Vec<Feature> {
     result
 }
 
+/// Gives a relaunched app the camera and microphone chosen for it: the engine starts over.
+pub(super) async fn restore_media(run: &crate::Active, inner: &Arc<Inner>) -> TrailResult<()> {
+    camera::restore(inner, &*run.camera.lock().await).await?;
+    let input = run.microphone.lock().await;
+    if *input != trail_instance::microphone::Input::TestSignal {
+        microphone::play(inner, &input).await?;
+    }
+    Ok(())
+}
+
 impl Inner {
     async fn read(&self, name: &'static str) -> TrailResult<Value> {
         if !self.supports(name) {
@@ -111,9 +129,17 @@ impl Simulation for Control {
         microphone::activity(&inner.read("microphone").await?)
     }
 
+    async fn play_microphone(&self, input: trail_instance::microphone::Input) -> TrailResult<()> {
+        let inner = self.run.current.read().await;
+        let mut chosen = self.run.microphone.lock().await;
+        microphone::play(&inner, &input).await?;
+        *chosen = input;
+        Ok(())
+    }
+
     fn camera_sources(&self) -> &'static [trail_tools::CameraSourceKind] {
-        use trail_tools::CameraSourceKind::{Blue, Red};
-        &[Blue, Red]
+        use trail_tools::CameraSourceKind::{Blue, Image, Red};
+        if camera::takes_images(&self.run.capabilities) { &[Image, Blue, Red] } else { &[Blue, Red] }
     }
 
     async fn camera(
@@ -121,7 +147,12 @@ impl Simulation for Control {
         action: trail_instance::camera::Action<'_>,
     ) -> TrailResult<trail_instance::camera::Observation> {
         let inner = self.run.current.read().await;
-        camera::apply(&inner, action).await
+        camera::apply(&inner, &mut *self.run.camera.lock().await, action).await
+    }
+
+    async fn camera_picture(&self) -> TrailResult<Option<Vec<u8>>> {
+        let inner = self.run.current.read().await;
+        camera::picture(&inner, &*self.run.camera.lock().await).await
     }
 
     async fn read_clipboard(&self) -> TrailResult<String> {

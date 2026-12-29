@@ -38,7 +38,7 @@ pub(crate) fn get_microphone() -> Tool {
     Tool {
         name: "get_microphone".into(),
         title: "Read microphone".into(),
-        description: "Shows microphone activity and selectable inputs. A testSignal is read-only. It reports recording activity and completedRecordings for the current app process. Only iOS Simulator needs Trail Microphone. If unsupportedReason is driverRequired, ask the user to run trail microphone driver install. For restartRequired, restore sound with stop_device (operation restart).".into(),
+        description: "Shows microphone activity and selectable inputs. testSignal is the default input of an app instance. It reports recording activity and completedRecordings for the current app process. Only iOS Simulator needs Trail Microphone. If unsupportedReason is driverRequired, ask the user to run trail microphone driver install. For restartRequired, restore sound with stop_device (operation restart).".into(),
         input_schema: schema::root_object(&[("deviceId", support::device_id_schema())], &[]),
         annotations: support::read_only_annotations("Read microphone"),
         output_schema: Some(microphone_schema()),

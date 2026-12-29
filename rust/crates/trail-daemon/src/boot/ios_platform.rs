@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use trail_android_tools::{MicrophoneRenderer, SoundPlaying, emulator_sound_output};
+use trail_android_tools::{SoundPlaying, emulator_sound_output};
 use trail_base::{DeviceNamespace, EventStream, SharedClock, TrailResult};
 use trail_daemon_application::{
     DaemonApplicationConfiguration, DaemonMicrophoneDriverControlling, DaemonSoundOutputs, HostCameraDeviceChanges,
@@ -32,7 +32,10 @@ use trail_ios_toolchain::{
     IosSimulatorConfiguration, IosSimulatorToolchainResolver, SharedCommandExecutor, SubprocessCommandExecutor,
 };
 use trail_logging::{Area, LogValue, Logger};
-use trail_tools::{HostCameraInventory, HostMicrophone, MicrophoneProvider, MicrophoneSelection, SoundOutputProvider};
+use trail_tools::{
+    HostCameraInventory, HostMicrophone, MicrophoneProvider, MicrophoneRenderer, MicrophoneSelection,
+    SoundOutputProvider,
+};
 
 use super::TrailDaemonConfiguration;
 use super::daemon_composition::recording_sounds;

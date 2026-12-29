@@ -1,10 +1,29 @@
-//! A fixed input belongs to the app process. Observing it never opens a host device.
+//! The input belongs to the app process. Choosing or observing it never opens a host device.
+mod provider;
+pub use provider::InstanceMicrophoneProvider;
+pub(crate) use provider::Target;
+
 use super::{Connection, Feature};
 use std::sync::{Arc, Mutex, PoisonError};
 use trail_base::{ChangeSignal, OwnedTask, SharedClock, TrailResult};
 use trail_session::DeviceSessionAccess;
 use trail_tools::MicrophoneState;
 
+/// What an app records.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Input {
+    /// The engine's own signal, which every app starts with.
+    #[default]
+    TestSignal,
+    Silence,
+    /// Headerless mono signed 16-bit PCM at 48 kHz, heard from its start by each recording.
+    Clip {
+        pcm: Arc<[u8]>,
+        repeat: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Activity {
     pub recording: bool,
     pub completed: u64,
@@ -61,6 +80,22 @@ impl Updates {
     }
 }
 
+/// `observed` of the app's recorder under the source chosen for it, if any.
+pub fn with_choice(observed: MicrophoneState, chosen: MicrophoneState) -> MicrophoneState {
+    if chosen.unsupported_reason.is_some() {
+        return observed;
+    }
+    if chosen.selection.is_none() {
+        return MicrophoneState {
+            supported_sources: chosen.supported_sources,
+            history: chosen.history,
+            pending: chosen.pending,
+            ..observed
+        };
+    }
+    MicrophoneState { injecting: observed.injecting, ..chosen }
+}
+
 pub async fn state(access: DeviceSessionAccess) -> TrailResult<MicrophoneState> {
     let device_id = access.device_id().as_str().to_owned();
     access
@@ -95,6 +130,40 @@ mod instance_tests {
     use super::*;
     use std::time::Duration;
     use trail_base::testing::FakeRuntimeClock;
+
+    #[test]
+    fn a_chosen_source_replaces_the_test_signal_but_never_the_apps_own_recorder() {
+        let state = |source: &str| MicrophoneState {
+            device_id: "ios-instance:one".into(),
+            supported_sources: Vec::new(),
+            unsupported_reason: None,
+            source: source.into(),
+            application_id: None,
+            injecting: false,
+            completed_recordings: None,
+            pending: false,
+            permission: "unavailable".into(),
+            history: Vec::new(),
+            level: None,
+            selection: None,
+            audio_duration: None,
+            inputs: Vec::new(),
+            default_input: None,
+        };
+        let observed = MicrophoneState { injecting: true, completed_recordings: Some(2), ..state("testSignal") };
+        let unsupported = MicrophoneState { unsupported_reason: Some("unavailable".into()), ..state("unsupported") };
+        assert_eq!(with_choice(observed.clone(), unsupported), observed);
+        let sources = vec!["file".to_owned(), "silence".to_owned()];
+        let off = MicrophoneState { supported_sources: sources.clone(), ..state("off") };
+        let untouched = MicrophoneState { supported_sources: sources.clone(), ..observed.clone() };
+        assert_eq!(with_choice(observed.clone(), off), untouched);
+        let chosen = MicrophoneState {
+            supported_sources: sources,
+            selection: Some(trail_tools::MicrophoneSelection::of("silence", Some("com.example.app"))),
+            ..state("silence")
+        };
+        assert_eq!(with_choice(observed, chosen.clone()), MicrophoneState { injecting: true, ..chosen });
+    }
 
     #[tokio::test]
     async fn a_direct_read_wakes_other_clients_only_when_the_recorder_changed() {

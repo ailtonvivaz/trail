@@ -6398,7 +6398,6 @@ dependencies = [
  "syom",
  "tempfile",
  "tokio",
- "trail-android-tools",
  "trail-base",
  "trail-logging",
  "trail-test-features",

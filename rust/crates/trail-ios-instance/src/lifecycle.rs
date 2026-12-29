@@ -66,6 +66,11 @@ impl Journal {
         Ok(Some(Self { path, record: Arc::new(Mutex::new(record)) }))
     }
 
+    /// The private folder of the owner records.
+    pub(crate) fn directory(&self) -> TrailResult<&Path> {
+        self.path.parent().ok_or_else(cleanup_required)
+    }
+
     fn update(&self, apply: impl FnOnce(&mut Record)) -> TrailResult<()> {
         let mut current = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut next = current.clone();
