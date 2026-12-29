@@ -4806,6 +4806,7 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-test-features",
+ "trail-tools",
  "uuid",
 ]
 
@@ -4988,6 +4989,7 @@ dependencies = [
  "trail-android-stream",
  "trail-android-tools",
  "trail-api",
+ "trail-appium",
  "trail-base",
  "trail-client",
  "trail-daemon-application",
@@ -5119,6 +5121,7 @@ dependencies = [
  "futures-util",
  "serde_json",
  "tokio",
+ "trail-appium",
  "trail-application",
  "trail-base",
  "trail-daemon-services",

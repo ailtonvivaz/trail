@@ -26,6 +26,7 @@ trail-host.workspace = true
 trail-logging.workspace = true
 trail-runtime.workspace = true
 trail-session.workspace = true
+trail-tools.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 futures-util.workspace = true

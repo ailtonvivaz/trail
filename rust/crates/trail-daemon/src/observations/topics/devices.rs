@@ -53,6 +53,7 @@ fn catalog(
     snapshot: &DeviceDiscoverySnapshot,
     application: &DaemonApplication,
 ) -> TrailResult<api::DeviceListResponse> {
+    let snapshot = &snapshot.clone().without_appium_devices();
     let context = DeviceListContext {
         screen_readers: None,
         holders: Some(&application.device_holders(snapshot)),

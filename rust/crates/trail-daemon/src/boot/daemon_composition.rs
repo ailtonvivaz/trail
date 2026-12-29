@@ -225,6 +225,10 @@ impl DaemonComposition {
         instances.recover().await;
         platforms.tool_providers.extend(instances.tool_providers());
         runtime.instances = Some(instances.clone());
+        runtime.appium = Some(trail_appium::AppiumHost::new(
+            Arc::new(trail_appium::AppiumRegistry::new(data_directory)),
+            clock.clone(),
+        ));
         runtime.tool_providers = platforms.tool_providers;
         runtime.clock = clock.clone();
         runtime.lifecycle_sink = Arc::new(RuntimeLifecycleLogSink);

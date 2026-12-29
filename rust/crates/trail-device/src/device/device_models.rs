@@ -562,6 +562,15 @@ pub struct DeviceDiscoverySnapshot {
 }
 
 impl DeviceDiscoverySnapshot {
+    /// Leaves out the devices an Appium server provides, for the clients that only show and drive
+    /// the devices of this computer.
+    pub fn without_appium_devices(mut self) -> Self {
+        self.devices.retain(|device| !device.device_id.namespace().is_appium());
+        self
+    }
+}
+
+impl DeviceDiscoverySnapshot {
     pub fn new(devices: Vec<DeviceDescriptor>, diagnostics: Vec<SafeDiagnostic>) -> Self {
         Self { devices, diagnostics, not_configured: Vec::new(), configuration_required: false }
     }

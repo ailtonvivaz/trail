@@ -18,11 +18,13 @@ mod input;
 mod ledger;
 mod registry;
 mod server_check;
+mod tools;
 mod tree;
 
 pub use adapter::{AppiumHost, AppiumSessionAdapter, AppiumSessionStatus};
 pub use registry::{AppiumDevice, AppiumRegistry, AppiumServer, NewAppiumDevice, NewAppiumServer, Secret};
 pub use server_check::{AppiumCredentialsCheck, AppiumServerCheck};
+pub use tools::tool_providers;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

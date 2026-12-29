@@ -111,6 +111,18 @@ impl AppiumHost {
         })
     }
 
+    /// Ends every open session, when the daemon stops.
+    pub async fn end_all_sessions(self: &Arc<Self>) -> Vec<CleanupFailure> {
+        let on: Vec<DeviceId> = locked(&self.states)
+            .devices
+            .iter()
+            .filter(|(_, state)| matches!(state, DeviceState::Opening(_) | DeviceState::Open(_)))
+            .map(|(device_id, _)| device_id.clone())
+            .collect();
+        let stopped = futures_util::future::join_all(on.iter().map(|device_id| self.stop(device_id))).await;
+        stopped.into_iter().filter_map(|stopped| stopped?.1).collect()
+    }
+
     /// Ends what a daemon that died left open. Called once, when a daemon starts.
     pub async fn end_leftover_sessions(self: &Arc<Self>) -> Vec<CleanupFailure> {
         let records = match self.ledger.records() {

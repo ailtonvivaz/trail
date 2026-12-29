@@ -20,7 +20,7 @@ use trail_wire::{DaemonDeviceRestartResult, DaemonDeviceStartResult, DaemonDevic
 
 use super::DaemonRuntimeService;
 
-static OWNERSHIP_LOG: Logger = Logger::new(Area::Daemon, "device-ownership");
+pub(super) static OWNERSHIP_LOG: Logger = Logger::new(Area::Daemon, "device-ownership");
 static FRAME_LOG: Logger = Logger::new(Area::Daemon, "device-frame");
 
 const USE_DEADLINE: Duration = Duration::from_secs(60);

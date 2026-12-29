@@ -38,7 +38,10 @@ async fn host_readiness(call: Call) -> OperationResult {
 
 async fn list(call: Call) -> OperationResult {
     let application = call.application();
-    let snapshot = application.discover_devices().await?;
+    let mut snapshot = application.discover_devices().await?;
+    if call.through_remote() {
+        snapshot = snapshot.without_appium_devices();
+    }
     let screen_readers = application.screen_reader_states().await?;
     let context = DeviceListContext {
         screen_readers: Some(&screen_readers),

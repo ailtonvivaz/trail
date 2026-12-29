@@ -1320,7 +1320,9 @@ async fn run_observation_connection<S>(
                     canonical.check_access(through_remote)?;
                     return Ok(canonical);
                 }
-                application.resolve_device_selector(&selector, DeviceSelectionScope::Started).await
+                let device_id = application.resolve_device_selector(&selector, DeviceSelectionScope::Started).await?;
+                device_id.check_access(through_remote)?;
+                Ok(device_id)
             })
         }),
         WEB_SOCKET_LOG,

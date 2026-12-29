@@ -54,6 +54,8 @@ pub struct DaemonRuntimeServiceConfiguration {
     pub daemon_boot_id: String,
     pub adapters: Vec<Arc<dyn SessionAdapter>>,
     pub instances: Option<Arc<trail_instance::Instances>>,
+    /// The devices Appium servers provide. Like app instances they are no part of host readiness.
+    pub appium: Option<Arc<trail_appium::AppiumHost>>,
     /// The tools of each platform, one provider per device namespace.
     pub tool_providers: Vec<Arc<dyn ToolProvider>>,
     pub adapter_descriptors: Option<Vec<DaemonAdapterDescriptor>>,
@@ -81,6 +83,7 @@ impl DaemonRuntimeServiceConfiguration {
             daemon_boot_id: daemon_boot_id.into(),
             adapters,
             instances: None,
+            appium: None,
             tool_providers: Vec::new(),
             adapter_descriptors: None,
             policy: RuntimePolicy::DEFAULT,
@@ -104,6 +107,7 @@ pub struct DaemonRuntimeService {
     adapter_descriptors: Vec<DaemonAdapterDescriptor>,
     adapters: Vec<Arc<dyn SessionAdapter>>,
     runtime: Arc<RuntimeCoordinator>,
+    appium: Option<Arc<trail_appium::AppiumHost>>,
     instances: Arc<trail_instance::Instances>,
     clock: SharedClock,
     /// The host's catalog signals (CoreSimulator device set, adb device tracking), opened once for
@@ -139,7 +143,8 @@ impl DaemonRuntimeService {
             daemon_boot_id,
             adapters,
             instances,
-            tool_providers,
+            appium,
+            mut tool_providers,
             adapter_descriptors,
             policy,
             clock,
@@ -186,6 +191,26 @@ impl DaemonRuntimeService {
         let instances = instances.unwrap_or_else(|| trail_instance::Instances::new(Vec::new(), clock.clone()));
         let mut session_adapters = adapters.clone();
         session_adapters.extend(instances.adapters());
+        let mut device_catalog_changes = device_catalog_changes;
+        if let Some(appium) = &appium {
+            session_adapters.extend(appium.adapters());
+            tool_providers.extend(trail_appium::tool_providers());
+            let host = appium.clone();
+            device_catalog_changes = DaemonDeviceCatalogChanges::merging(vec![
+                device_catalog_changes,
+                DaemonDeviceCatalogChanges::new(move || host.changes()),
+            ]);
+            // A server may be slow to answer, and nothing waits for this.
+            let host = appium.clone();
+            tokio::spawn(async move {
+                for failure in host.end_leftover_sessions().await {
+                    devices::OWNERSHIP_LOG.notice(
+                        "A leftover Appium session could not be ended yet",
+                        &[("code", trail_logging::LogValue::public(failure.code.as_str()))],
+                    );
+                }
+            });
+        }
         let runtime = RuntimeCoordinator::new(RuntimeCoordinatorConfiguration {
             policy,
             clock: clock.clone(),
@@ -271,6 +296,7 @@ impl DaemonRuntimeService {
         Ok(Arc::new(Self {
             daemon_boot_id,
             instances,
+            appium,
             adapter_descriptors: descriptors,
             adapters,
             runtime,
@@ -349,6 +375,10 @@ impl DaemonRuntimeService {
         DeviceDiscovery::new(simulators).discover().await.devices.into_iter().filter(is_open_simulator).collect()
     }
 
+    pub fn appium(&self) -> Option<&Arc<trail_appium::AppiumHost>> {
+        self.appium.as_ref()
+    }
+
     pub fn instances(&self) -> &Arc<trail_instance::Instances> {
         &self.instances
     }
@@ -364,6 +394,10 @@ impl DaemonRuntimeService {
     pub async fn shutdown(&self) -> RuntimeShutdownReport {
         let cleanup = self.instances.shutdown().await;
         let mut report = self.runtime.shutdown().await;
+        // A Session ending leaves the server's session open: that one is the device's power.
+        if let Some(appium) = &self.appium {
+            report.cleanup_failures.extend(appium.end_all_sessions().await);
+        }
         if let Err(error) = cleanup {
             report.cleanup_failures.push(trail_runtime::CleanupFailure::new("appInstance", error.code, error.message));
         }

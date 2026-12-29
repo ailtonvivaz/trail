@@ -829,6 +829,7 @@ impl DaemonScreenStreamWireSession {
         }
         let device_id =
             self.application.resolve_device_selector(&request.device_id, DeviceSelectionScope::Started).await?;
+        device_id.check_access(self.through_remote)?;
         let watch = request.watch == Some(true);
         let owner = SessionOwnerRequest::new(
             trail_wire::session_client_kind(request.client_kind, self.through_remote)?,

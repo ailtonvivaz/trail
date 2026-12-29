@@ -233,6 +233,13 @@ impl DeviceId {
             return Err(TrailError::new(TrailErrorCode::Forbidden, "App instances are local to this host.")
                 .detail("reason", "local_instance_required"));
         }
+        if through_remote && self.namespace.is_appium() {
+            return Err(TrailError::new(
+                TrailErrorCode::Forbidden,
+                "A device an Appium server provides is used only from the computer that saved it.",
+            )
+            .detail("reason", "local_device_required"));
+        }
         Ok(())
     }
 

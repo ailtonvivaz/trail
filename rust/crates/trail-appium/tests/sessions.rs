@@ -156,3 +156,17 @@ async fn a_start_with_no_answer_is_not_asked_again_before_the_idle_limit() {
     adapter.start_device(&fixture.device.device_id).await.unwrap_err();
     assert_eq!(fake.count("POST", "/session"), 2);
 }
+
+#[tokio::test]
+async fn a_daemon_that_stops_ends_every_open_session() {
+    let fake = FakeAppium::start(true).await;
+    let fixture = Fixture::new(&fake, DevicePlatform::Ios);
+    let host = fixture.host(Arc::new(FakeRuntimeClock::new(SECOND)));
+    adapter(&host, &fixture).start_device(&fixture.device.device_id).await.unwrap();
+
+    let failures = host.end_all_sessions().await;
+
+    assert_eq!(failures, []);
+    assert_eq!(fake.count("DELETE", "/session/session-1"), 1);
+    assert_eq!(host.status(&fixture.device.device_id), None);
+}

@@ -72,7 +72,10 @@ impl Call {
         {
             id.check_access(true)?;
         }
-        self.application().resolve_device_selector(selector, scope).await
+        let device_id = self.application().resolve_device_selector(selector, scope).await?;
+        // A name or a reference can name a device the ID check never saw.
+        device_id.check_access(self.through_remote())?;
+        Ok(device_id)
     }
 
     /// The device a Session operation names: it must be started.
