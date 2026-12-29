@@ -56,7 +56,11 @@ impl LocationPersistedStateStore {
             DeviceNamespace::AndroidEmulator
             | DeviceNamespace::AndroidDevice
             | DeviceNamespace::IosInstance
-            | DeviceNamespace::AndroidInstance => false,
+            | DeviceNamespace::AndroidInstance
+            | DeviceNamespace::IosAppiumDevice
+            | DeviceNamespace::IosAppiumSimulator
+            | DeviceNamespace::AndroidAppiumDevice
+            | DeviceNamespace::AndroidAppiumEmulator => false,
         }
     }
 

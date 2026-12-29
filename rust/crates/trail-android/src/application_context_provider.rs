@@ -17,6 +17,7 @@ use trail_base::{
     Buffering, ContinuousRuntimeClock, EventSender, SharedClock, ThrowingEventSender, ThrowingEventStream, TrailError,
     TrailErrorCode, TrailResult, Yielded, event_stream, throwing_event_stream,
 };
+use trail_device::ANDROID_SYSTEM_UI_PACKAGES;
 use trail_runtime::{ApplicationContextFields, ApplicationContextObservation, ApplicationRunState, ApplicationSurface};
 
 use crate::command::{
@@ -609,13 +610,6 @@ pub enum AndroidActivityManagerEvent {
     SystemUi(String),
 }
 
-const SYSTEM_UI_PACKAGES: [&str; 4] = [
-    "com.android.systemui",
-    "com.google.android.permissioncontroller",
-    "com.android.permissioncontroller",
-    "com.android.packageinstaller",
-];
-
 /// A pattern written in this file, so it always compiles.
 fn expression(pattern: &str) -> Regex {
     #[allow(clippy::expect_used, reason = "the patterns are constants of this file")]
@@ -707,7 +701,7 @@ impl AndroidActivityManagerLineParser {
             return ApplicationSurface::Home;
         };
         let application_id = application_id.as_str().to_owned();
-        if SYSTEM_UI_PACKAGES.contains(&application_id.as_str()) {
+        if ANDROID_SYSTEM_UI_PACKAGES.contains(&application_id.as_str()) {
             ApplicationSurface::SystemUi { owner: Some(application_id) }
         } else {
             ApplicationSurface::Application(application_id)
@@ -721,7 +715,7 @@ impl AndroidActivityManagerLineParser {
 }
 
 fn classify(application_id: String) -> AndroidActivityManagerEvent {
-    if SYSTEM_UI_PACKAGES.contains(&application_id.as_str()) {
+    if ANDROID_SYSTEM_UI_PACKAGES.contains(&application_id.as_str()) {
         AndroidActivityManagerEvent::SystemUi(application_id)
     } else {
         AndroidActivityManagerEvent::Foreground(application_id)

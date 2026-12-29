@@ -1,5 +1,6 @@
 //! The device model.
 
+mod android_system_surfaces;
 mod device_discovery;
 mod device_display_state;
 mod device_fold;
@@ -29,6 +30,7 @@ mod simulator_profile;
 mod system_audio_recording_intent;
 mod wireless_on_plug_policy;
 
+pub use android_system_surfaces::*;
 pub use device_discovery::*;
 pub use device_display_state::*;
 pub use device_fold::*;

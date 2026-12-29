@@ -1,0 +1,107 @@
+use crate::support::{FakeAppium, Fixture, Reply};
+use std::sync::Arc;
+use trail_appium::AppiumHost;
+use trail_base::testing::FakeRuntimeClock;
+use trail_base::{ContinuousRuntimeClock, DevicePlatform, TrailErrorCode, TrailResult};
+use trail_device::{DeviceDescriptor, DeviceObservedState};
+use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, SessionAdapter};
+
+const SECOND: u64 = 1_000_000_000;
+
+fn adapter(host: &Arc<AppiumHost>, fixture: &Fixture) -> Arc<dyn SessionAdapter> {
+    let namespace = fixture.device.device_id.namespace();
+    host.adapters().into_iter().find(|adapter| adapter.namespace() == namespace).unwrap()
+}
+
+async fn discovered(adapter: &Arc<dyn SessionAdapter>) -> TrailResult<Vec<DeviceDescriptor>> {
+    adapter.discover_devices().await
+}
+
+#[tokio::test]
+async fn listing_and_reading_a_stopped_device_open_no_session() {
+    let fake = FakeAppium::start(true).await;
+    let fixture = Fixture::new(&fake, DevicePlatform::Ios);
+    let host = fixture.host(Arc::new(ContinuousRuntimeClock));
+    let runtime = RuntimeCoordinator::new(RuntimeCoordinatorConfiguration::new("daemon", host.adapters())).unwrap();
+    assert!(host.end_leftover_sessions().await.is_empty());
+
+    let listed = runtime.discover_devices().await.devices;
+    let states: Vec<_> = listed.iter().map(|device| (device.device_id.clone(), device.observed_state)).collect();
+    assert_eq!(states, [(fixture.device.device_id.clone(), DeviceObservedState::Stopped)]);
+    let owner = crate::flows::owner("reader");
+    let opened = runtime.open_session(&fixture.device.device_id, &owner).await;
+    assert_eq!(opened.err().map(|error| error.code), Some(TrailErrorCode::DeviceNotReady));
+    fixture.registry.check_server("local").await.unwrap();
+
+    assert_eq!(fake.count("POST", "/session"), 0);
+}
+
+#[tokio::test]
+async fn a_daemon_that_died_leaves_no_session_after_the_next_one_starts() {
+    let fake = FakeAppium::start(true).await;
+    let fixture = Fixture::new(&fake, DevicePlatform::Ios);
+    let died = fixture.host(Arc::new(ContinuousRuntimeClock));
+    adapter(&died, &fixture).start_device(&fixture.device.device_id).await.unwrap();
+
+    let next = fixture.host(Arc::new(ContinuousRuntimeClock));
+    assert!(next.end_leftover_sessions().await.is_empty());
+    assert_eq!(fake.count("DELETE", "/session/session-1"), 1);
+    assert!(next.end_leftover_sessions().await.is_empty());
+    assert_eq!(fake.count("DELETE", "/session/session-1"), 1);
+}
+
+#[tokio::test]
+async fn a_device_nobody_uses_hears_nothing_until_the_idle_limit_ends_it() {
+    let fake = FakeAppium::start(true).await;
+    let fixture = Fixture::new(&fake, DevicePlatform::Ios);
+    let clock = Arc::new(FakeRuntimeClock::new(SECOND));
+    let host = fixture.host(clock.clone());
+    let adapter = adapter(&host, &fixture);
+    adapter.start_device(&fixture.device.device_id).await.unwrap();
+    let asked = fake.requests().len();
+
+    clock.advance_to_sleep_until(301 * SECOND).await;
+    fake.wait_for("DELETE", "/session/session-1", 1).await;
+
+    assert_eq!(fake.requests().len(), asked + 1);
+    let device = adapter.resolve_device(&fixture.device.device_id).await.unwrap();
+    assert_eq!(device.observed_state, DeviceObservedState::Stopped);
+    assert!(device.diagnostic.is_some_and(|diagnostic| diagnostic.message.contains("idle limit")));
+}
+
+#[tokio::test]
+async fn a_refused_start_leaves_the_device_off_and_nothing_recorded() {
+    let fake = FakeAppium::start(true).await;
+    let fixture = Fixture::new(&fake, DevicePlatform::Ios);
+    fake.answer("POST", "/session", |_| Some(Reply::Error(500, "session not created", "No device is free.".into())));
+    let host = fixture.host(Arc::new(ContinuousRuntimeClock));
+    let adapter = adapter(&host, &fixture);
+
+    let error = adapter.start_device(&fixture.device.device_id).await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::DeviceNotReady);
+    assert!(error.message.contains("No device is free."), "{}", error.message);
+    let devices = discovered(&adapter).await.unwrap();
+    assert_eq!(devices[0].observed_state, DeviceObservedState::Stopped);
+    assert!(fixture.host(Arc::new(ContinuousRuntimeClock)).end_leftover_sessions().await.is_empty());
+    assert_eq!(fake.count("POST", "/session"), 1);
+    assert_eq!(fake.count("DELETE", "/session/session-1"), 0);
+}
+
+#[tokio::test]
+async fn a_start_with_no_answer_is_not_asked_again_before_the_idle_limit() {
+    let fake = FakeAppium::start(true).await;
+    let fixture = Fixture::new(&fake, DevicePlatform::Ios);
+    fake.answer("POST", "/session", |_| Some(Reply::Hangup));
+    let clock = Arc::new(FakeRuntimeClock::new(SECOND));
+    let host = fixture.host(clock.clone());
+    let adapter = adapter(&host, &fixture);
+
+    adapter.start_device(&fixture.device.device_id).await.unwrap_err();
+    let again = adapter.start_device(&fixture.device.device_id).await.unwrap_err();
+    assert_eq!(again.code, TrailErrorCode::DeviceNotReady);
+    assert_eq!(fake.count("POST", "/session"), 1);
+
+    clock.advance_to(400 * SECOND);
+    adapter.start_device(&fixture.device.device_id).await.unwrap_err();
+    assert_eq!(fake.count("POST", "/session"), 2);
+}

@@ -320,7 +320,13 @@ async fn protected_screen_changes(
         DeviceNamespace::AndroidEmulator
         | DeviceNamespace::IosSimulator
         | DeviceNamespace::IosInstance
-        | DeviceNamespace::AndroidInstance => application.observe_screen_content_changes(&device_id, &owner).await,
+        | DeviceNamespace::AndroidInstance
+        | DeviceNamespace::IosAppiumDevice
+        | DeviceNamespace::IosAppiumSimulator
+        | DeviceNamespace::AndroidAppiumDevice
+        | DeviceNamespace::AndroidAppiumEmulator => {
+            application.observe_screen_content_changes(&device_id, &owner).await
+        }
     }
 }
 

@@ -27,6 +27,7 @@ trail-android-setup = { path = "crates/trail-android-setup" }
 trail-android-tools = { path = "crates/trail-android-tools" }
 trail-api = { path = "crates/trail-api" }
 trail-application = { path = "crates/trail-application" }
+trail-appium = { path = "crates/trail-appium" }
 trail-instance = { path = "crates/trail-instance" }
 trail-ios-instance = { path = "crates/trail-ios-instance" }
 trail-args = { path = "crates/trail-args" }

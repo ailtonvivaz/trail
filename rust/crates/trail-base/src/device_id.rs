@@ -68,16 +68,34 @@ pub enum DeviceNamespace {
     IosInstance,
     #[serde(rename = "android-instance")]
     AndroidInstance,
+    /// A real iPhone or iPad behind an Appium server. The native identifier of the four Appium
+    /// namespaces is made when the device is saved.
+    #[serde(rename = "ios-appium-device")]
+    IosAppiumDevice,
+    #[serde(rename = "ios-appium-simulator")]
+    IosAppiumSimulator,
+    #[serde(rename = "android-appium-device")]
+    AndroidAppiumDevice,
+    #[serde(rename = "android-appium-emulator")]
+    AndroidAppiumEmulator,
 }
 
 impl DeviceNamespace {
-    pub const ALL: [Self; 6] = [
+    /// The namespaces of devices an Appium server provides.
+    pub const APPIUM: [Self; 4] =
+        [Self::IosAppiumDevice, Self::IosAppiumSimulator, Self::AndroidAppiumDevice, Self::AndroidAppiumEmulator];
+
+    pub const ALL: [Self; 10] = [
         Self::IosSimulator,
         Self::AndroidEmulator,
         Self::IosDevice,
         Self::AndroidDevice,
         Self::IosInstance,
         Self::AndroidInstance,
+        Self::IosAppiumDevice,
+        Self::IosAppiumSimulator,
+        Self::AndroidAppiumDevice,
+        Self::AndroidAppiumEmulator,
     ];
 
     #[must_use]
@@ -89,25 +107,51 @@ impl DeviceNamespace {
             Self::AndroidDevice => "android-device",
             Self::IosInstance => "ios-instance",
             Self::AndroidInstance => "android-instance",
+            Self::IosAppiumDevice => "ios-appium-device",
+            Self::IosAppiumSimulator => "ios-appium-simulator",
+            Self::AndroidAppiumDevice => "android-appium-device",
+            Self::AndroidAppiumEmulator => "android-appium-emulator",
         }
     }
 
     #[must_use]
     pub fn platform(self) -> DevicePlatform {
         match self {
-            Self::IosSimulator | Self::IosDevice | Self::IosInstance => DevicePlatform::Ios,
-            Self::AndroidEmulator | Self::AndroidDevice | Self::AndroidInstance => DevicePlatform::Android,
+            Self::IosSimulator
+            | Self::IosDevice
+            | Self::IosInstance
+            | Self::IosAppiumDevice
+            | Self::IosAppiumSimulator => DevicePlatform::Ios,
+            Self::AndroidEmulator
+            | Self::AndroidDevice
+            | Self::AndroidInstance
+            | Self::AndroidAppiumDevice
+            | Self::AndroidAppiumEmulator => DevicePlatform::Android,
         }
     }
 
     #[must_use]
     pub fn environment(self) -> DeviceEnvironment {
         match self {
-            Self::IosSimulator => DeviceEnvironment::Simulator,
-            Self::AndroidEmulator => DeviceEnvironment::Emulator,
-            Self::IosDevice | Self::AndroidDevice => DeviceEnvironment::Physical,
+            Self::IosSimulator | Self::IosAppiumSimulator => DeviceEnvironment::Simulator,
+            Self::AndroidEmulator | Self::AndroidAppiumEmulator => DeviceEnvironment::Emulator,
+            Self::IosDevice | Self::AndroidDevice | Self::IosAppiumDevice | Self::AndroidAppiumDevice => {
+                DeviceEnvironment::Physical
+            }
             Self::IosInstance | Self::AndroidInstance => DeviceEnvironment::Instance,
         }
+    }
+
+    /// Real hardware attached to this computer: the only devices that have a connection of their
+    /// own to report, and that Trail can neither turn on nor off.
+    #[must_use]
+    pub fn is_local_hardware(self) -> bool {
+        matches!(self, Self::IosDevice | Self::AndroidDevice)
+    }
+
+    #[must_use]
+    pub fn is_appium(self) -> bool {
+        Self::APPIUM.contains(&self)
     }
 }
 

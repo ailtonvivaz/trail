@@ -4644,6 +4644,7 @@ dependencies = [
  "trail-location",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -4781,6 +4782,31 @@ dependencies = [
  "time",
  "trail-test-features",
  "yaml-rust2",
+]
+
+[[package]]
+name = "trail-appium"
+version = "0.6.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "futures-util",
+ "quick-xml 0.38.4",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "trail-application",
+ "trail-base",
+ "trail-device",
+ "trail-host",
+ "trail-logging",
+ "trail-runtime",
+ "trail-session",
+ "trail-test-features",
+ "uuid",
 ]
 
 [[package]]
@@ -5253,6 +5279,7 @@ dependencies = [
  "kurbo",
  "roxmltree",
  "tempfile",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -5289,6 +5316,7 @@ dependencies = [
  "trail-screen-recording",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -5791,6 +5819,7 @@ dependencies = [
  "trail-location",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -6518,12 +6547,10 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation",
  "objc2-image-io",
- "objc2-io-surface",
  "objc2-metal",
  "plist",
  "proc-macro2",
  "quote",
- "rand_core 0.6.4",
  "regex",
  "regex-automata",
  "reqwest",
@@ -6535,11 +6562,9 @@ dependencies = [
  "serde_core",
  "serde_json",
  "sha2",
- "signature",
  "simd-adler32",
  "slab",
  "smallvec",
- "spin",
  "spki",
  "stable_deref_trait",
  "subtle",
@@ -6564,6 +6589,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "x509-cert",
  "yoke",
+ "zeno",
  "zerofrom",
  "zeroize",
 ]

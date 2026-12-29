@@ -417,7 +417,7 @@ impl DeviceDescriptor {
             .detail("environment", init.environment.as_str()));
         }
         let presence = Self::validate_physical(&init)?;
-        let physical = init.environment == DeviceEnvironment::Physical;
+        let physical = namespace.is_local_hardware();
         let reported = |value: Option<String>| value.filter(|text| !text.is_empty());
         Ok(Self {
             device_id: init.device_id,
@@ -447,11 +447,11 @@ impl DeviceDescriptor {
     /// physical one that did not say.
     fn validate_physical(init: &DeviceDescriptorInit) -> TrailResult<Option<DevicePresence>> {
         let id = init.device_id.as_str();
-        if init.environment != DeviceEnvironment::Physical {
+        if !init.device_id.namespace().is_local_hardware() {
             if init.physical_connection.is_some() || init.presence.is_some() {
                 return Err(TrailError::new(
                     TrailErrorCode::InvalidArgument,
-                    "Only a physical device has a physical connection and a presence.",
+                    "Only a physical device attached to this computer has a physical connection and a presence.",
                 )
                 .detail("deviceId", id));
             }
