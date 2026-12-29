@@ -4,6 +4,7 @@ pub(crate) mod accessibility_tool;
 pub(crate) mod adb_server_restart_tool;
 pub(crate) mod app_data_tool;
 pub(crate) mod app_tool;
+pub(crate) mod appium_devices_tool;
 pub(crate) mod batch_tool;
 pub(crate) mod biometrics_tool;
 pub(crate) mod camera_tool;
@@ -110,6 +111,9 @@ pub(crate) fn definitions() -> Vec<Tool> {
         adb_server_restart_tool::restart_adb_server(),
         device_forget_tool::forget_device(),
         device_delete_tool::delete_device(),
+        appium_devices_tool::list_appium_devices(),
+        appium_devices_tool::save_appium_device(),
+        appium_devices_tool::remove_appium_device(),
         instance_tools::open_instance(),
         instance_tools::list_instances(),
         instance_tools::get_instance(),
@@ -222,7 +226,7 @@ pub(crate) fn definitions() -> Vec<Tool> {
 /// The body of every tool, by name.
 pub(crate) fn handlers(context: ToolContext) -> Handlers {
     let mut handlers = Handlers::new(context);
-    let bodies: [fn(&mut Handlers); 56] = [
+    let bodies: [fn(&mut Handlers); 57] = [
         accessibility_tool::bind,
         adb_server_restart_tool::bind,
         app_data_tool::bind,
@@ -239,6 +243,7 @@ pub(crate) fn handlers(context: ToolContext) -> Handlers {
         deep_links_tool::bind,
         device_control_tool::bind,
         device_delete_tool::bind,
+        appium_devices_tool::bind,
         instance_tools::bind,
         device_forget_tool::bind,
         device_frame_tool::bind,

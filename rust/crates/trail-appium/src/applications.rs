@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use trail_application::{
     ApplicationConnection, ApplicationDetails, ApplicationIcon, ApplicationLaunchOptions, InstalledApplication,
 };
-use trail_base::{DeviceEnvironment, TrailError, TrailErrorCode, TrailResult};
-use trail_runtime::{ConfirmableEffect, ConfirmationRequest, SessionComponentFailure};
+use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_runtime::SessionComponentFailure;
 
 use crate::commands::Call;
 use crate::connection::AppiumConnection;
@@ -37,21 +37,6 @@ impl AppiumConnection {
     async fn terminate(&self, application_id: &str) -> TrailResult<()> {
         let forms = self.app_command("terminateApp", "terminate_app", application_id);
         self.session.run("app termination", Effect::Change, forms).await.map(drop)
-    }
-
-    async fn confirm_data_erasure(&self, application_id: &str) -> TrailResult<()> {
-        if self.session.device_id.namespace().environment() != DeviceEnvironment::Physical {
-            return Ok(());
-        }
-        let request = ConfirmationRequest::new(
-            ConfirmableEffect::APPLICATION_RESET,
-            format!("Erases the data of {application_id} on this device."),
-        )
-        .about(application_id);
-        match self.session_context() {
-            Some(context) => (context.require_confirmation)(request).await,
-            None => Err(request.required_error()),
-        }
     }
 }
 
@@ -128,7 +113,6 @@ impl ApplicationConnection for AppiumConnection {
         if self.is_ios() {
             return Err(unavailable("clearing app data"));
         }
-        self.confirm_data_erasure(application_id).await?;
         let _command = self.session.command()?;
         let forms = vec![Call::mobile("clearApp", self.app(application_id))];
         self.session.run("clearing app data", Effect::Change, forms).await?;

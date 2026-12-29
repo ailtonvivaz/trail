@@ -6,6 +6,7 @@ mod support;
 
 mod accessibility_restart_command;
 mod app_data_command;
+mod appium_command;
 mod application_command;
 mod application_icon_command;
 mod application_links_command;

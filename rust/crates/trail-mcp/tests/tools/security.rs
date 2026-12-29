@@ -137,8 +137,12 @@ fn open_objects(schema: &Value, location: &str, open: &mut Vec<String>) {
 #[test]
 fn every_object_of_the_schemas_is_closed() {
     // A batch step's key is the tool's name and its answer is that tool's, so these stay open; the
-    // decoder rejects unknown keys in each step.
+    // decoder rejects unknown keys in each step. Extra capabilities are the server's own vocabulary.
     let allowed = [
+        "save_appium_device.input$.properties.capabilities",
+        "save_appium_device.output$.properties.devices.items.properties.capabilities",
+        "list_appium_devices.output$.properties.devices.items.properties.capabilities",
+        "remove_appium_device.output$.properties.devices.items.properties.capabilities",
         "run_batch.input$.properties.steps.items",
         "get_batch.output$.properties.result",
         "get_batch.output$.properties.steps.items",

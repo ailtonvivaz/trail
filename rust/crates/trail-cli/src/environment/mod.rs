@@ -86,6 +86,40 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No shutdown daemon and devices operation was configured."))
     }
 
+    async fn appium_servers(&self) -> TrailClientResult<api::AppiumServersResponse> {
+        Err(unconfigured("No Appium operation was configured."))
+    }
+
+    async fn add_appium_server(
+        &self,
+        _request: api::AddAppiumServerRequest,
+    ) -> TrailClientResult<api::AppiumServersResponse> {
+        Err(unconfigured("No Appium operation was configured."))
+    }
+
+    async fn remove_appium_server(&self, _name: &str) -> TrailClientResult<api::AppiumServersResponse> {
+        Err(unconfigured("No Appium operation was configured."))
+    }
+
+    async fn check_appium_server(&self, _name: &str) -> TrailClientResult<api::AppiumServerCheckResponse> {
+        Err(unconfigured("No Appium operation was configured."))
+    }
+
+    async fn appium_devices(&self) -> TrailClientResult<api::AppiumDevicesResponse> {
+        Err(unconfigured("No Appium operation was configured."))
+    }
+
+    async fn add_appium_device(
+        &self,
+        _request: api::AddAppiumDeviceRequest,
+    ) -> TrailClientResult<api::AppiumDevicesResponse> {
+        Err(unconfigured("No Appium operation was configured."))
+    }
+
+    async fn remove_appium_device(&self, _device: &str) -> TrailClientResult<api::AppiumDevicesResponse> {
+        Err(unconfigured("No Appium operation was configured."))
+    }
+
     async fn instances(&self) -> TrailClientResult<trail_client_models::TrailInstanceList> {
         Err(unconfigured("No app instance operation was configured."))
     }

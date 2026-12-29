@@ -5,6 +5,8 @@ Set `TRAIL_DEVICE` to the canonical ID. The daemon remembers the resolved device
 Without a default, Trail selects the only device in use. Running simulators and emulators count. To keep a physical device in use, run `trail devices use <device>` or call `use_device`. For one call to an idle phone, pass `--device` or `deviceId`.
 `start_device` changes device state. Check `get_device_control` on a conflict. Let the other controller finish unless the user explicitly approves interrupting it.
 
+Devices an Appium server provides (`list_appium_devices`, `trail appium device list`) start only when named, never by platform. `start_device` opens a session the server may charge for: stop it when done. It ends by itself after its idle limit. Save one with `save_appium_device`; a person adds the server and its key with `trail appium server add <name> --url <url>`. Saved apps, files and most device tools are not offered there (`list_capabilities`).
+
 ## Check the app before each transition
 
 `list_apps` identifies installed apps. `select_app` chooses without opening. Launch and activate select on success for this client and device. A selection does not prove focus. After a daemon restart, select the app again.

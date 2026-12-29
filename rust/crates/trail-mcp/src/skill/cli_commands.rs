@@ -51,6 +51,12 @@ pub const CLI_COMMANDS: &[(&str, &str)] = &[
     ("set_rotation_lock", "trail rotation"),
     ("forget_device", "trail devices forget <device>"),
     ("delete_device", "trail devices delete <device> [--confirm]"),
+    ("list_appium_devices", "trail appium device list"),
+    (
+        "save_appium_device",
+        "trail appium device add <name> --server <server> --platform <ios|android> --kind <physical|simulator|emulator>",
+    ),
+    ("remove_appium_device", "trail appium device remove <device>"),
     ("use_device", "trail devices use <device>"),
     ("release_device", "trail devices release <device> [--confirm]"),
     ("take_over_device", "trail devices take-over <device> [--confirm]"),

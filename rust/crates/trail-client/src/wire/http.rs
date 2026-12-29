@@ -198,6 +198,8 @@ impl DaemonWire {
         let budget = self.timeout.unwrap_or(match request.operation {
             // Leave room for the answer after the Windows emulator's ten-minute cold boot.
             "startDevice" if cfg!(windows) => Duration::from_secs(660),
+            // A server may take minutes to open a session on a device it provides.
+            "startDevice" | "restartDevice" => LONG_REQUEST_TIMEOUT,
             _ if request.long => LONG_REQUEST_TIMEOUT,
             _ => REQUEST_TIMEOUT,
         });

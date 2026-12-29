@@ -46,7 +46,8 @@ serve Android devices and physical iPhones, on Windows Android devices.
 - Use the user's adb server (`127.0.0.1:5037`); never start a private one, never kill it.
 - A physical iPhone installs through CoreDevice when Xcode is on the Mac, else through the device services; never try
   the other route after a failure.
-- A destructive effect on a physical device goes through `confirmation_required`, naming the app when it is about one:
+- A destructive effect on the person's own physical device (not one a server provides) goes through
+  `confirmation_required`, naming the app when it is about one:
   a yes about one app is not a yes about another. One exception: a reading someone asked for restarts a frozen
   `axauditd` by itself, once, and only with VoiceOver known to be off (`frozen_accessibility.rs`).
 

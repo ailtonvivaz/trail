@@ -38,6 +38,7 @@ impl TrailCommand {
             .subcommand(DoctorCommand::command())
             .subcommand(DevicesCommand::command())
             .subcommand(InstanceCommand::command())
+            .subcommand(AppiumCommand::command())
             .subcommand(ToolsCommand::command())
             .subcommand(ApplicationCommand::command())
             .subcommand(LogsCommand::command())

@@ -3,8 +3,11 @@
 
 #![forbid(unsafe_code)]
 
+mod appium;
 pub mod basics;
 pub mod tools;
+
+pub use appium::*;
 
 pub use basics::*;
 pub use tools::*;

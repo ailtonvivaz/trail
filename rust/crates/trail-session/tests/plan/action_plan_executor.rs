@@ -648,7 +648,7 @@ fn plan_device(namespace: DeviceNamespace) -> DeviceDescriptor {
 }
 
 #[tokio::test]
-async fn erasing_app_data_asks_only_on_a_physical_device_and_only_without_this_calls_confirmation() {
+async fn erasing_app_data_asks_only_on_the_persons_own_device_and_only_without_this_calls_confirmation() {
     let erase = ActionPlan::new(vec![
         ActionPlanStep::new(
             0,
@@ -666,7 +666,8 @@ async fn erasing_app_data_asks_only_on_a_physical_device_and_only_without_this_c
     let input = ActionPlan::new(vec![tap("Continue", 0, None, None)]);
     let physical = plan_device(DeviceNamespace::AndroidDevice);
 
-    for namespace in [DeviceNamespace::IosSimulator, DeviceNamespace::AndroidEmulator] {
+    for namespace in [DeviceNamespace::IosSimulator, DeviceNamespace::AndroidEmulator, DeviceNamespace::IosAppiumDevice]
+    {
         erase.require_erasure_confirmation(&plan_device(namespace), "batch", None).unwrap();
     }
     let error = erase

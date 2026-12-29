@@ -10,13 +10,14 @@ use crate::tools::daemon::{FakeDaemon, Handlers as Scripts, tool};
 
 /// Tools whose operations include deleting something saved. The input verbs (tap, fill, ...) are
 /// writes, not destructive.
-const DESTRUCTIVE: [&str; 13] = [
+const DESTRUCTIVE: [&str; 14] = [
     "erase_app",
     "run_scenario",
     "run_batch",
     "delete_capture",
     "forget_device",
     "delete_device",
+    "remove_appium_device",
     "discard_instance",
     "delete_deep_link",
     "delete_microphone_preset",

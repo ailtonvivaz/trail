@@ -3,6 +3,7 @@
 
 mod accessibility;
 mod action_batch;
+mod appium;
 mod camera;
 mod capture_settings;
 mod client;

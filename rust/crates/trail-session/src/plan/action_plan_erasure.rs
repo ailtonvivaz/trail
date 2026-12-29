@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use trail_base::{DeviceEnvironment, TrailResult};
+use trail_base::TrailResult;
 use trail_device::DeviceDescriptor;
 use trail_runtime::{ConfirmableEffect, ConfirmationRequest, ConfirmationScope, SessionCallConfirmation};
 
@@ -37,8 +37,8 @@ impl ActionPlan {
         applications.into_iter().collect()
     }
 
-    /// Erasing app data runs without a question on a simulator or an emulator, where nothing is the
-    /// person's own. On a physical device the person's data is real: the plan asks for this call's
+    /// Erasing app data runs without a question on a simulator, an emulator or a device a server
+    /// provides, where nothing is the person's own. On their own device the data is real: the plan asks for this call's
     /// confirmation before its first step, so a Run never stops halfway on its own erase step.
     pub fn require_erasure_confirmation(
         &self,
@@ -46,7 +46,7 @@ impl ActionPlan {
         subject: &str,
         selected_application: Option<&str>,
     ) -> TrailResult<()> {
-        if device.environment != DeviceEnvironment::Physical || SessionCallConfirmation::is_confirmed() {
+        if !device.device_id.namespace().is_local_hardware() || SessionCallConfirmation::is_confirmed() {
             return Ok(());
         }
         let applications = self.erased_applications(selected_application);

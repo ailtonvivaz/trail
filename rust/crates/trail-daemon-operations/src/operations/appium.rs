@@ -4,7 +4,7 @@ use trail_api as api;
 use trail_appium::{
     AppiumCredentialsCheck, AppiumDevice, AppiumHost, AppiumServer, NewAppiumDevice, NewAppiumServer, Secret,
 };
-use trail_base::{DeviceEnvironment, DeviceId, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{DeviceEnvironment, TrailError, TrailErrorCode, TrailResult};
 
 use super::operations;
 use crate::call::Call;
@@ -148,7 +148,9 @@ async fn add_device(call: Call) -> OperationResult {
 
 async fn remove_device(call: Call) -> OperationResult {
     let request: api::AppiumDeviceRequest = call.body()?;
-    host(&call)?.remove_device(&DeviceId::parse(&request.device_id)?)?;
+    let host = host(&call)?;
+    let device_id = call.device_in_any_state(&request.device_id).await?;
+    host.remove_device(&device_id)?;
     call.application().runtime().invalidate_device_catalog();
     devices_reply(&call)
 }

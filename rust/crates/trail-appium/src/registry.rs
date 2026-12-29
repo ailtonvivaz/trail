@@ -213,7 +213,13 @@ impl AppiumRegistry {
         let device_id = DeviceId::new(namespace, uuid::Uuid::new_v4().simple().to_string())?;
         self.change(|stored| {
             if !stored.servers.iter().any(|server| server.name == new.server) {
-                return Err(unknown_server(&new.server));
+                let saved: Vec<&str> = stored.servers.iter().map(|server| server.name.as_str()).collect();
+                let hint = if saved.is_empty() {
+                    "A person adds one with `trail appium server add`.".to_owned()
+                } else {
+                    format!("Saved servers: {}.", saved.join(", "))
+                };
+                return Err(invalid(&format!("No server named \"{}\" is saved. {hint}", new.server), "server"));
             }
             if stored.devices.iter().any(|device| same_name(&device.name, &name)) {
                 return Err(invalid(

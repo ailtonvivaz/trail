@@ -63,6 +63,9 @@ MCP lists the toolsets that are on in this session. Check `list_toolsets` and tu
 - `restart_adb_server` (changes) → `trail doctor --fix adb-server --confirm`
 - `forget_device` (erases) → `trail devices forget <device>`
 - `delete_device` (erases) → `trail devices delete <device> [--confirm]`
+- `list_appium_devices` (read) → `trail appium device list`
+- `save_appium_device` (changes) → `trail appium device add <name> --server <server> --platform <ios|android> --kind <physical|simulator|emulator>`
+- `remove_appium_device` (changes) → `trail appium device remove <device>`
 - `open_instance` (changes) → `trail instance open --build <path>`
 - `list_instances` (read) → `trail instance list`
 - `get_instance` (read) → `trail instance show --device <id>`

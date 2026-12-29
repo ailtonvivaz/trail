@@ -128,6 +128,40 @@ impl DaemonEnvironment for LiveEnvironment {
         self.client.shutdown_daemon_and_devices(None).await
     }
 
+    async fn appium_servers(&self) -> TrailClientResult<api::AppiumServersResponse> {
+        self.client.appium_servers().await
+    }
+
+    async fn add_appium_server(
+        &self,
+        request: api::AddAppiumServerRequest,
+    ) -> TrailClientResult<api::AppiumServersResponse> {
+        self.client.add_appium_server(request).await
+    }
+
+    async fn remove_appium_server(&self, name: &str) -> TrailClientResult<api::AppiumServersResponse> {
+        self.client.remove_appium_server(name).await
+    }
+
+    async fn check_appium_server(&self, name: &str) -> TrailClientResult<api::AppiumServerCheckResponse> {
+        self.client.check_appium_server(name).await
+    }
+
+    async fn appium_devices(&self) -> TrailClientResult<api::AppiumDevicesResponse> {
+        self.client.appium_devices().await
+    }
+
+    async fn add_appium_device(
+        &self,
+        request: api::AddAppiumDeviceRequest,
+    ) -> TrailClientResult<api::AppiumDevicesResponse> {
+        self.client.add_appium_device(request).await
+    }
+
+    async fn remove_appium_device(&self, device: &str) -> TrailClientResult<api::AppiumDevicesResponse> {
+        self.client.remove_appium_device(device).await
+    }
+
     async fn instances(&self) -> TrailClientResult<trail_client_models::TrailInstanceList> {
         self.client.instances().await
     }

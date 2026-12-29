@@ -522,6 +522,21 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
+    async fn appium_devices(&self) -> TrailClientResult<trail_api::AppiumDevicesResponse> {
+        Err(unavailable())
+    }
+
+    async fn add_appium_device(
+        &self,
+        _request: trail_api::AddAppiumDeviceRequest,
+    ) -> TrailClientResult<trail_api::AppiumDevicesResponse> {
+        Err(unavailable())
+    }
+
+    async fn remove_appium_device(&self, _device: &str) -> TrailClientResult<trail_api::AppiumDevicesResponse> {
+        Err(unavailable())
+    }
+
     async fn delete_device(&self, _device_id: &str) -> TrailClientResult<DeviceDeleteReceipt> {
         Err(unavailable())
     }
@@ -1916,6 +1931,21 @@ impl TrailMcpClient for TrailClient {
 
     async fn forget_device(&self, device_id: &str) -> TrailClientResult<DeviceForgetReceipt> {
         TrailClient::forget_device(self, device_id).await
+    }
+
+    async fn appium_devices(&self) -> TrailClientResult<trail_api::AppiumDevicesResponse> {
+        TrailClient::appium_devices(self).await
+    }
+
+    async fn add_appium_device(
+        &self,
+        request: trail_api::AddAppiumDeviceRequest,
+    ) -> TrailClientResult<trail_api::AppiumDevicesResponse> {
+        TrailClient::add_appium_device(self, request).await
+    }
+
+    async fn remove_appium_device(&self, device: &str) -> TrailClientResult<trail_api::AppiumDevicesResponse> {
+        TrailClient::remove_appium_device(self, device).await
     }
 
     async fn delete_device(&self, device_id: &str) -> TrailClientResult<DeviceDeleteReceipt> {
