@@ -445,6 +445,39 @@ async fn a_list_with_momentum_skips_no_row_between_two_pages() {
     }
 }
 
+#[test]
+fn a_collapsed_title_yields_to_the_list_only_when_it_can_move_in_the_requested_direction() {
+    for (offset, direction, expected) in [
+        (0.0, ScrollDirection::Down, "node-2"),
+        (0.0, ScrollDirection::Up, "node-1"),
+        (600.0, ScrollDirection::Up, "node-2"),
+        (600.0, ScrollDirection::Down, "node-1"),
+    ] {
+        let list = ScrollingList::new(40, Mode::Android).collapsed_title().offset(offset);
+        let snapshot = list.snapshot();
+        let mut state = ScrollRunState::new(default_request().unwrap());
+        assert_eq!(state.container(&snapshot, None).unwrap().unwrap().element_id, "node-1");
+        let chosen = state.container_for_direction(&snapshot, direction).unwrap();
+        assert_eq!(chosen.element_id, expected, "{direction:?} at {offset}");
+        assert_eq!(state.resolved_container(&list.snapshot()).unwrap().element_id, expected);
+    }
+}
+
+#[test]
+fn an_explicit_outer_scroller_keeps_the_collapsed_title_even_when_the_list_can_move() {
+    let snapshot = ScrollingList::new(40, Mode::Android).collapsed_title().offset(200.0).snapshot();
+    let mut request = default_request().unwrap();
+    request.within = Some(
+        ElementQuery::new(ElementQueryFields { role: Some(PerceptionRole::ScrollView), ..Default::default() }).unwrap(),
+    );
+    let mut state = ScrollRunState::new(request);
+    assert_eq!(state.container(&snapshot, None).unwrap().unwrap().element_id, "node-1");
+    for direction in [ScrollDirection::Down, ScrollDirection::Up] {
+        assert_eq!(state.container_for_direction(&snapshot, direction).unwrap().element_id, "node-1");
+    }
+    assert_eq!(state.resolved_container(&snapshot).unwrap().element_id, "node-1");
+}
+
 /// The screen's own scroller is at its end once its title collapsed; the list inside it is not.
 #[tokio::test]
 async fn a_list_inside_a_scroller_at_its_end_still_scrolls() {

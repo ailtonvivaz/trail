@@ -55,10 +55,7 @@ impl DeviceSessionAccess {
         }
         let capture = self.capture_screenshot().await?;
         focus.confirm().await?;
-        if target.is_none_or(|element| {
-            !ScrollEngine::can_move(element, ScrollDirection::Up)
-                && !ScrollEngine::can_move(element, ScrollDirection::Down)
-        }) {
+        if target.is_none() {
             return Ok(FullPageScreenshot { png: capture.png, pages: 1, stop: "end", restored: true });
         }
 
@@ -75,9 +72,11 @@ impl DeviceSessionAccess {
             cancelled,
         };
         let original = run.frame.rows.clone();
-        let started_at_top = !ScrollEngine::can_move(run.container()?, ScrollDirection::Up);
+        let started_at_top = !run.can_move(ScrollDirection::Up)?;
+        let started = clock.now();
         let result = run.collect(maximum).await;
-        let restored = match run.restore(&original, started_at_top).await {
+        let elapsed = clock.now().saturating_sub(started);
+        let restored = match run.restore(&original, started_at_top, elapsed).await {
             Ok(restored) => restored,
             Err(error) => {
                 LOG.debug("full_page_restore_failed", &[("error", LogValue::error(&error))]);
@@ -133,6 +132,11 @@ impl Run<'_> {
         self.state.resolved_container(&self.snapshot).ok_or_else(missing)
     }
 
+    fn can_move(&mut self, direction: ScrollDirection) -> TrailResult<bool> {
+        let container = self.state.container_for_direction(&self.snapshot, direction).ok_or_else(missing)?;
+        Ok(ScrollEngine::can_move(container, direction))
+    }
+
     fn limit(&self) -> TrailResult<Option<&'static str>> {
         if self.cancelled.load(Ordering::Acquire) {
             return Err(TrailError::new(TrailErrorCode::Cancelled, "Full-page screenshot cancelled."));
@@ -143,7 +147,7 @@ impl Run<'_> {
     async fn collect(&mut self, maximum: u32) -> TrailResult<(u32, &'static str, Option<RgbaImage>)> {
         // Never label a middle page as the top of a long feed.
         for attempt in 0..=ScrollRequest::MAXIMUM_SWIPES {
-            if !ScrollEngine::can_move(self.container()?, ScrollDirection::Up) {
+            if !self.can_move(ScrollDirection::Up)? {
                 break;
             }
             if self.limit()?.is_some() || attempt == ScrollRequest::MAXIMUM_SWIPES {
@@ -163,7 +167,7 @@ impl Run<'_> {
             if let Some(limit) = self.limit()? {
                 break limit;
             }
-            if !ScrollEngine::can_move(self.container()?, ScrollDirection::Down) {
+            if !self.can_move(ScrollDirection::Down)? {
                 break "end";
             }
             if pages >= maximum {
@@ -178,10 +182,9 @@ impl Run<'_> {
         Ok((pages, stop, (pages > 1 || !starting_at_top).then_some(output)))
     }
 
-    async fn step(&mut self, direction: ScrollDirection, fraction: f64) -> TrailResult<Option<Motion>> {
+    async fn swipe(&mut self, direction: ScrollDirection, fraction: f64) -> TrailResult<()> {
         let container = self.container()?;
-        let before = ScrollEngine::signature(container, &self.snapshot);
-        let mut gesture = ScrollEngine::gesture(
+        let gesture = ScrollEngine::gesture(
             &ScrollEngine::frame_above_keyboard(container, &self.snapshot),
             &self.snapshot.geometry.viewport_in_screen_points,
             direction,
@@ -189,13 +192,17 @@ impl Run<'_> {
             false,
         )
         .ok_or_else(missing)?;
-        // Keep finger velocity low even on a tall display. Inertia can otherwise skip the overlap.
-        gesture.duration = trail_runtime::InputDuration::new(ScrollEngine::CORRECTION_MILLISECONDS)?;
-        self.measured = false;
         self.snapshot = match self.surface.swipe(gesture, &self.snapshot).await? {
             Some(settled) => settled,
             None => self.surface.read().await?,
         };
+        Ok(())
+    }
+
+    async fn step(&mut self, direction: ScrollDirection, fraction: f64) -> TrailResult<Option<Motion>> {
+        let before = ScrollEngine::signature(self.container()?, &self.snapshot);
+        self.measured = false;
+        self.swipe(direction, fraction).await?;
         let shot = self.access.capture_screenshot().await?;
         self.focus.confirm().await?;
         let next = Frame::decode(&shot.png)?;
@@ -215,7 +222,7 @@ impl Run<'_> {
         Ok(moved)
     }
 
-    async fn restore(&mut self, original: &[overlap::Row], started_at_top: bool) -> TrailResult<bool> {
+    async fn restore(&mut self, original: &[overlap::Row], started_at_top: bool, elapsed: u64) -> TrailResult<bool> {
         // A failed gesture or match can leave the device beyond the last measured frame.
         // Recheck it before sending any corrective input.
         if !self.measured {
@@ -229,35 +236,56 @@ impl Run<'_> {
             }
         }
         let clock = self.access.runtime_clock();
-        let deadline = runtime_deadline(8_000_000_000, clock.as_ref());
-        // The provider can confirm the top even when the system clock or a toolbar changed.
-        let restored = |run: &Self| -> TrailResult<bool> {
-            if started_at_top {
-                return Ok(!ScrollEngine::can_move(run.container()?, ScrollDirection::Up));
-            }
-            Ok(run.position.abs() <= 2 && run.frame.matches(original))
+        // Budget the return trip from the actual cost of traversing the list. Keep cleanup
+        // short if the client disconnects, even during a long restoration.
+        let cleanup_deadline = runtime_deadline(8_000_000_000, clock.as_ref());
+        let deadline = runtime_deadline(elapsed.min(30_000_000_000), clock.as_ref()).max(cleanup_deadline);
+        let cancelled = self.cancelled;
+        let expired = || {
+            let now = clock.now();
+            now >= deadline || (now >= cleanup_deadline && cancelled.load(Ordering::Acquire))
         };
+        // At a known upper boundary the platform can confirm restoration directly.
+        // Return swipes need neither overlapping pixels nor a screenshot after every gesture.
+        if started_at_top {
+            for _ in 0..ScrollRequest::MAXIMUM_SWIPES {
+                if !self.can_move(ScrollDirection::Up)? {
+                    return Ok(true);
+                }
+                if expired() {
+                    return Ok(false);
+                }
+                let before = ScrollEngine::signature(self.container()?, &self.snapshot);
+                self.swipe(ScrollDirection::Up, 0.65).await?;
+                if before == ScrollEngine::signature(self.container()?, &self.snapshot)
+                    && !self.surface.swipe_moved_pixels().await
+                {
+                    break;
+                }
+            }
+            return Ok(!self.can_move(ScrollDirection::Up)?);
+        }
+
+        let restored = |run: &Self| run.position.abs() <= 2 && run.frame.matches(original);
         for _ in 0..10 {
-            if restored(self)? {
+            if restored(self) {
                 return Ok(true);
             }
-            if (self.position == 0 && !started_at_top) || clock.now() >= deadline {
+            if self.position == 0 || expired() {
                 break;
             }
-            let direction =
-                if started_at_top || self.position > 0 { ScrollDirection::Up } else { ScrollDirection::Down };
-            if !ScrollEngine::can_move(self.container()?, direction) {
+            let direction = if self.position > 0 { ScrollDirection::Up } else { ScrollDirection::Down };
+            if !self.can_move(direction)? {
                 break;
             }
             let frame = ScrollEngine::frame_above_keyboard(self.container()?, &self.snapshot);
             let viewport = self.snapshot.geometry.viewport_in_screen_points;
             let pixels = frame.height.min(viewport.height) * f64::from(self.frame.image.height()) / viewport.height;
-            let fraction =
-                if started_at_top { 0.45 } else { (self.position.unsigned_abs() as f64 / pixels).clamp(0.03, 0.45) };
+            let fraction = (self.position.unsigned_abs() as f64 / pixels).clamp(0.03, 0.45);
             if self.step(direction, fraction).await?.is_none() {
                 break;
             }
         }
-        restored(self)
+        Ok(restored(self))
     }
 }
