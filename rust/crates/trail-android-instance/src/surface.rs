@@ -256,7 +256,7 @@ pub(super) fn projected(
     let mut observation = PlatformPerceptionObservation::new(app, display.geometry, nodes);
     observation.truncated = truncated;
     observation.truncation_reason = truncated.then(|| "partial_tree".to_owned());
-    Ok((Surface { observation, revision }, selected.map(|(_, index)| index)))
+    Ok((Surface { observation, revision, obstructions: None }, selected.map(|(_, index)| index)))
 }
 
 /// A layout change during a read is transient. Let the Session wait for a fresh

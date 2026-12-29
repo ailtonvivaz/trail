@@ -18,6 +18,7 @@ mod video;
 pub use owners::{check_owner, owner_file, recover_owners};
 pub use video::{Frame, MAX_FRAME_BYTES, Pacer, Video};
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -173,6 +174,17 @@ impl InstanceApplication {
 pub struct Surface {
     pub observation: PlatformPerceptionObservation,
     pub revision: u64,
+    /// The nodes a touch would not reach now, by index. This is apart from `enabled`: scrolling or waiting can bring
+    /// them into reach. `None` when the engine cannot tell.
+    pub obstructions: Option<BTreeMap<usize, Obstruction>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Obstruction {
+    /// Something else would take the touch: a bar drawn over a row, or the edge of its list.
+    Covered,
+    /// The control, or the screen it is on, is still moving.
+    Moving,
 }
 
 #[async_trait]

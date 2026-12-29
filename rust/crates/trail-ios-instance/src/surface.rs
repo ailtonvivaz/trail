@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 use serde_json::Value;
 use trail_base::TrailResult;
-use trail_instance::{Surface, invalid_reply};
+use trail_instance::{Obstruction, Surface, invalid_reply};
 use trail_runtime::{
     DevicePhysicalOrientation, PerceptionRole, PlatformPerceptionNode, PlatformPerceptionObservation, ScreenGeometry,
     ScreenPixelSize, ScreenRect,
@@ -153,11 +155,16 @@ pub(super) fn project(app: &str, tree: Tree) -> TrailResult<Surface> {
         geometry.viewport_in_screen_points,
         true,
     )];
+    let mut obstructions = BTreeMap::new();
     for node in raw {
         let [x, y, w, h] = node.frame;
         let frame = ScreenRect::new(x, y, w, h)?;
-        let enabled =
-            !(node.disabled || node.offscreen || node.covered || node.scrolling || transitioning || frame.is_empty());
+        let enabled = !(node.disabled || frame.is_empty());
+        if transitioning || node.scrolling {
+            obstructions.insert(nodes.len(), Obstruction::Moving);
+        } else if node.covered || node.offscreen {
+            obstructions.insert(nodes.len(), Obstruction::Covered);
+        }
         let mut projected = PlatformPerceptionNode::new(
             nodes.len(),
             Some(0),
@@ -180,5 +187,5 @@ pub(super) fn project(app: &str, tree: Tree) -> TrailResult<Surface> {
     let mut observation = PlatformPerceptionObservation::new(app, geometry, nodes);
     observation.truncated = partial;
     observation.truncation_reason = partial.then(|| "partial_tree".to_owned());
-    Ok(Surface { observation, revision })
+    Ok(Surface { observation, revision, obstructions: Some(obstructions) })
 }

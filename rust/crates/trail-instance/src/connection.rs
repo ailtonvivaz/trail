@@ -180,6 +180,7 @@ impl Capabilities for Connection {
             .offer::<dyn VisualOutputConnection>(|| self.clone())
             .offer::<dyn PerceptionOutputConnection>(|| self.clone())
             .offer::<dyn InputConnection>(|| self.clone())
+            .offer::<dyn trail_runtime::ElementObservationConnection>(|| self.clone())
             .offer::<dyn ApplicationContextConnection>(|| self.clone())
             .offer::<dyn ApplicationConnection>(|| self.clone());
     }

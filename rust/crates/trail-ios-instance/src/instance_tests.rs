@@ -28,15 +28,24 @@ fn hello_requires_identity_offline_mode_and_all_advertised_commands() {
 }
 
 #[test]
-fn snapshot_keeps_points_and_does_not_expose_secure_values_or_covered_actions() {
+fn snapshot_keeps_points_hides_secure_values_and_tells_covered_or_moving_from_disabled() {
     let mut value = json!({"geometry":{"width":390,"height":844,"scale":3,"orientation":1,"revision":7},
         "partial":false,"revision":"a".repeat(64),"nodes":[
             {"role":"button","frame":[12,24,120,44],"id":"modal-dismiss.entry","covered":true},
-            {"role":"textField","frame":[12,75,120,44],"secure":true,"value":"hidden"}]});
+            {"role":"textField","frame":[12,75,120,44],"secure":true,"value":"hidden"},
+            {"role":"button","frame":[12,130,120,44],"covered":true,"scrolling":true},
+            {"role":"button","frame":[12,180,120,44],"offscreen":true},
+            {"role":"button","frame":[12,230,120,44],"disabled":true}]});
     let surface = surface::tree("com.example.app", value.clone()).unwrap();
     assert_eq!(surface.revision, 7);
     assert_eq!(surface.observation.geometry.viewport_in_screen_points.width, 390.);
-    assert!(!surface.observation.nodes[1].enabled);
+    let enabled: Vec<_> = surface.observation.nodes.iter().map(|node| node.enabled).collect();
+    assert_eq!(enabled, [true, true, true, true, true, false]);
+    use trail_instance::Obstruction::{Covered, Moving};
+    assert_eq!(
+        surface.obstructions.unwrap().into_iter().collect::<Vec<_>>(),
+        [(1, Covered), (3, Moving), (4, Covered)]
+    );
     assert!(surface.observation.nodes[2].value.is_none());
     value["geometry"]["orientation"] = json!(3);
     assert!(surface::tree("com.example.app", value).is_err());

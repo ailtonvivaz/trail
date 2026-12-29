@@ -6,13 +6,14 @@ use tokio_util::sync::CancellationToken;
 use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
-    ElementGrounding, GroundedElement, HardwareButton, HardwareButtonPhase, InputConnection, InputResolution,
-    InputResolutionMethod, InteractivePointerEvent, InteractivePointerPhase as Phase, NormalizedPoint, PerformedTouch,
-    PhysicalInputAction as Physical, PlatformActionResult, PlatformElementInputAction as Element,
-    PlatformInputAction as Action, PlatformInputActionRequest,
+    ElementCoverage, ElementGrounding, ElementObservationConnection, GroundedElement, HardwareButton,
+    HardwareButtonPhase, InputConnection, InputResolution, InputResolutionMethod, InteractivePointerEvent,
+    InteractivePointerPhase as Phase, NormalizedPoint, PerformedTouch, PhysicalInputAction as Physical,
+    PlatformActionResult, PlatformElementInputAction as Element, PlatformInputAction as Action,
+    PlatformInputActionRequest, PlatformPerceptionNode, TapHitTest,
 };
 
-use crate::{Feature, Gesture, InstanceControl, Surface, disconnected, unavailable, uncertain};
+use crate::{Feature, Gesture, InstanceControl, Obstruction, Surface, disconnected, unavailable, uncertain};
 
 static LOG: Logger = Logger::new(Area::Runtime, "instance-input");
 
@@ -23,23 +24,50 @@ fn not_actionable() -> TrailError {
     )
 }
 
-/// Do not apply an old grounding to a moved or covered control. Use the geometry of the fresh
-/// observation and let the engine fence the final dispatch with its own revision.
-fn checked_point(surface: &Surface, element: &GroundedElement) -> TrailResult<NormalizedPoint> {
-    let observation = &surface.observation;
+/// The grounded control in a fresh observation, only when exactly one still reads the same in the same place.
+fn current<'a>(surface: &'a Surface, element: &GroundedElement) -> Option<(usize, &'a PlatformPerceptionNode)> {
     let signature = &element.signature;
-    let frame = signature.frame_in_screen_points;
-    let mut matches = observation.nodes.iter().filter(|node| {
+    let mut matches = surface.observation.nodes.iter().enumerate().filter(|(_, node)| {
         node.role == signature.role
-            && node.frame_in_screen_points == frame
+            && node.frame_in_screen_points == signature.frame_in_screen_points
             && node.platform_role == signature.platform_role
             && node.accessibility_identifier == signature.accessibility_identifier
             && node.label == signature.label
             && node.value == signature.value
     });
-    let current = matches.next().ok_or_else(not_actionable)?;
-    if matches.next().is_some() || observation.truncated || !element.enabled || !current.enabled || frame.is_empty() {
+    let found = matches.next()?;
+    matches.next().is_none().then_some(found)
+}
+
+fn coverage(surface: &Surface, element: &GroundedElement) -> Option<ElementCoverage> {
+    let obstructions = surface.obstructions.as_ref()?;
+    // It moved or changed since it was read: the next read tells.
+    let Some((index, _)) = current(surface, element) else { return Some(ElementCoverage::Unconfirmed) };
+    Some(match obstructions.get(&index) {
+        None => ElementCoverage::Clear,
+        Some(Obstruction::Covered) => ElementCoverage::Covered { cause: COVER.to_owned() },
+        Some(Obstruction::Moving) => ElementCoverage::Unconfirmed,
+    })
+}
+
+/// The engine says that something else takes the touch, not what.
+const COVER: &str = "Another element";
+
+/// Do not apply an old grounding to a moved or covered control. Use the geometry of the fresh
+/// observation and let the engine fence the final dispatch with its own revision.
+fn checked_point(surface: &Surface, element: &GroundedElement) -> TrailResult<NormalizedPoint> {
+    let observation = &surface.observation;
+    let frame = element.signature.frame_in_screen_points;
+    let (index, current) = current(surface, element).ok_or_else(not_actionable)?;
+    if observation.truncated || !element.enabled || !current.enabled || frame.is_empty() {
         return Err(not_actionable());
+    }
+    match surface.obstructions.as_ref().and_then(|obstructions| obstructions.get(&index)) {
+        Some(Obstruction::Covered) => {
+            return Err(TapHitTest::covered_error(COVER, &element.element_id, None, Vec::new()));
+        }
+        Some(Obstruction::Moving) => return Err(not_actionable()),
+        None => {}
     }
     let (x, y) = current
         .activation_point_in_screen_points
@@ -52,6 +80,15 @@ fn checked_point(surface: &Surface, element: &GroundedElement) -> TrailResult<No
         return Err(not_actionable());
     }
     Ok(point)
+}
+
+#[async_trait]
+impl ElementObservationConnection for Connection {
+    async fn element_coverage(&self, grounding: &GroundedElement) -> TrailResult<Option<ElementCoverage>> {
+        let surface = self.control.tree().await?;
+        self.require_app(&surface.observation.application_id)?;
+        Ok(coverage(&surface, grounding))
+    }
 }
 
 #[async_trait]
@@ -345,5 +382,63 @@ impl Connection {
             }
         }
         self.events.input();
+    }
+}
+
+#[cfg(test)]
+mod instance_tests {
+    use super::*;
+    use trail_runtime::{ElementSignature, PerceptionRole, PlatformPerceptionObservation, ScreenGeometry, ScreenRect};
+
+    fn row(obstructions: Option<Vec<(usize, Obstruction)>>) -> (Surface, GroundedElement) {
+        let geometry =
+            ScreenGeometry::new(ScreenRect::new(0., 0., 400., 800.).unwrap(), None, 2., None, None, None).unwrap();
+        let frame = ScreenRect::new(0., 740., 400., 50.).unwrap();
+        let mut node = PlatformPerceptionNode::new(0, None, PerceptionRole::Button, "button", frame, true);
+        node.accessibility_identifier = Some("item.20".to_owned());
+        let element = GroundedElement {
+            element_id: "e1".to_owned(),
+            signature: ElementSignature {
+                role: node.role,
+                platform_role: node.platform_role.clone(),
+                accessibility_identifier: node.accessibility_identifier.clone(),
+                label: None,
+                value: None,
+                frame_in_screen_points: frame,
+            },
+            activation_point_in_screen_points: None,
+            enabled: true,
+            focused: None,
+            placeholder: None,
+            descendants: Vec::new(),
+            ancestors: Vec::new(),
+            keyboard_shown: None,
+            accessibility_hint: None,
+        };
+        let observation = PlatformPerceptionObservation::new("com.example.app", geometry, vec![node]);
+        let obstructions = obstructions.map(|nodes| nodes.into_iter().collect());
+        (Surface { observation, revision: 1, obstructions }, element)
+    }
+
+    /// A list scrolls a covered row into the clear, but gives up on a disabled one.
+    #[test]
+    fn a_control_out_of_reach_says_why_and_never_gets_the_touch() {
+        let judge = |obstructions| {
+            let (surface, element) = row(obstructions);
+            let refusal = checked_point(&surface, &element).err();
+            (coverage(&surface, &element), refusal.map(|e| e.detail_value("reason").map(str::to_owned)))
+        };
+        let covered = ElementCoverage::Covered { cause: COVER.to_owned() };
+        assert_eq!(
+            judge(Some(vec![(0, Obstruction::Covered)])),
+            (Some(covered), Some(Some("target_covered".to_owned())))
+        );
+        assert_eq!(judge(Some(vec![(0, Obstruction::Moving)])), (Some(ElementCoverage::Unconfirmed), Some(None)));
+        assert_eq!(judge(Some(vec![])), (Some(ElementCoverage::Clear), None));
+        assert_eq!(judge(None), (None, None));
+
+        let (surface, mut element) = row(Some(vec![]));
+        element.signature.frame_in_screen_points = ScreenRect::new(0., 600., 400., 50.).unwrap();
+        assert_eq!(coverage(&surface, &element), Some(ElementCoverage::Unconfirmed));
     }
 }
