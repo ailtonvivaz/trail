@@ -38,3 +38,18 @@ Use `fill` to set a field's whole value: it clears the field first. `type_text` 
 Verify the final entity, not just a navigation change. For negative tests, require the specific error and a positive landmark. `until: disappears` alone cannot prove deletion.
 
 A step that names no `applicationId` acts on the Scenario's `app`. The schema has no screen reader commands or speech assertions. For a spoken error, author the functional check here and run a separate reader journey. `assert_element` does not prove speech.
+
+## Android push notifications
+
+Use a debuggable test app with Firebase Cloud Messaging. Send a message with `send_push` while the app
+is in the background. The package defaults to the Scenario's app. A data-only message exercises the app's
+handler. For an alert, allow notifications in the app first and give the message a title or body.
+Use a unique title so a step can identify the alert without touching another app's notifications.
+
+```yaml
+  - go_home
+  - send_push: { title: "Order 42 ready", body: "Collect your order", data: { order: "42" } }
+  - open_notifications
+  - wait_for_element: { applicationId: com.android.systemui, query: "Order 42 ready", until: appears }
+  - tap: { application: { kind: identifier, identifier: com.android.systemui }, query: "Order 42 ready" }
+```

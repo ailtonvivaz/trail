@@ -352,7 +352,7 @@ fn a_tool_outside_the_plans_vocabulary_lists_the_ones_it_has() {
     assert!(said.starts_with("Step 3 (snapshot): snapshot cannot run in a batch. Tools: tap, double_tap,"), "{said}");
     assert_eq!(ToolCallDecoder::argument_keys("snapshot"), None);
     assert_eq!(ToolCallDecoder::argument_keys("open_url"), Some(BTreeSet::from(["url"])));
-    assert_eq!(ToolCallDecoder::tool_names().count(), 19);
+    assert_eq!(ToolCallDecoder::tool_names().count(), 21);
 }
 
 #[test]
@@ -405,5 +405,25 @@ fn a_whole_number_is_an_integer_however_it_is_written() {
             ToolCallValue::Null,
             ToolCallValue::Bool(true),
         ]
+    );
+}
+
+#[test]
+fn push_steps_name_the_app_without_recording_the_payload_in_the_summary() {
+    use trail_application::{NotificationOperation, PushMessage};
+    let push = step(r#"{"send_push":{"applicationId":"com.example.app","body":"Order ready","data":{"order":"42"}}}"#);
+    assert_eq!(push.summary, "send_push com.example.app");
+    assert_eq!(
+        push.call,
+        ToolCall::Notification(NotificationOperation::SendPush(PushMessage {
+            application_id: "com.example.app".into(),
+            title: None,
+            body: Some("Order ready".into()),
+            data: [("order".into(), "42".into())].into(),
+        }))
+    );
+    assert_eq!(
+        step(r#"{"open_notifications":{}}"#).call,
+        ToolCall::Notification(NotificationOperation::OpenNotifications)
     );
 }

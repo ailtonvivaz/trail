@@ -74,7 +74,7 @@ impl TrailToolset {
                 "the loop (snapshot, gestures, waits, batches, assertions, screenshot), devices and apps; always on"
             }
             Self::Device => {
-                "device sessions and ownership, wireless, fold, rotation, permissions, biometrics, region, accessibility settings, erase/export app"
+                "device sessions and ownership, wireless, fold, rotation, permissions, simulated pushes, notifications, biometrics, region, accessibility settings, erase/export app"
             }
             Self::Inspector => "accessibility tree, app data, deep links, clipboard",
             Self::ScreenReader => "screen reader: read and drive VoiceOver/TalkBack",
@@ -138,6 +138,8 @@ impl TrailToolset {
                 let mut names = vec![
                     "list_sessions",
                     "probe_session",
+                    "send_push",
+                    "open_notifications",
                     "release_device",
                     "take_over_device",
                     "get_device_control",

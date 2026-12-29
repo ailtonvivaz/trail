@@ -1381,6 +1381,14 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
+    async fn perform_notification(
+        &self,
+        _device_id: &str,
+        _action: trail_client::NotificationAction,
+    ) -> TrailClientResult<trail_client::NotificationReceipt> {
+        Err(unavailable())
+    }
+
     async fn open_url(&self, _device_id: &str, _url: &str) -> TrailClientResult<ApplicationOperationReceipt> {
         Err(unavailable())
     }
@@ -2778,6 +2786,14 @@ impl TrailMcpClient for TrailClient {
         destination: &Path,
     ) -> TrailClientResult<ApplicationExport> {
         TrailClient::export_application(self, device_id, application_id, destination).await
+    }
+
+    async fn perform_notification(
+        &self,
+        device_id: &str,
+        action: trail_client::NotificationAction,
+    ) -> TrailClientResult<trail_client::NotificationReceipt> {
+        TrailClient::perform_notification(self, device_id, action).await
     }
 
     async fn open_url(&self, device_id: &str, url: &str) -> TrailClientResult<ApplicationOperationReceipt> {

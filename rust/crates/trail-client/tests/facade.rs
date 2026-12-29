@@ -316,6 +316,43 @@ async fn starting_a_device_sends_cold_boot_only_when_asked() {
 }
 
 #[tokio::test]
+async fn simulated_push_reports_the_app_permission_without_echoing_the_message() {
+    let daemon = FakeDaemon::start(|_, _| {
+        (
+            200,
+            json!({
+                "operation": "send_push",
+                "applicationId": "com.example.app",
+                "deviceId": DEVICE,
+                "notificationsAllowed": false,
+                "metadata": metadata(),
+            }),
+        )
+    })
+    .await;
+    let (client, _) = daemon.client();
+    let action = trail_client::NotificationAction::SendPush {
+        application_id: "com.example.app".into(),
+        title: Some("Order".into()),
+        body: None,
+        data: Some([("order".into(), "42".into())].into()),
+    };
+    let receipt = client.perform_notification(DEVICE, action).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&receipt).unwrap(),
+        json!({
+            "operation": "send_push", "applicationId": "com.example.app", "deviceId": DEVICE, "notificationsAllowed": false
+        })
+    );
+    assert!(receipt.text().contains("Notifications are off"));
+    let sent = &daemon.bodies("/v0/notification-operations")[0];
+    assert_eq!(sent["operation"], "send_push");
+    assert_eq!(sent["applicationId"], "com.example.app");
+    assert_eq!(sent["data"], json!({"order":"42"}));
+    assert_eq!(sent["title"], "Order");
+}
+
+#[tokio::test]
 async fn an_install_forwards_the_standardized_path() {
     let daemon = FakeDaemon::start(|_, _| {
         (

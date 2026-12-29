@@ -879,6 +879,14 @@ pub trait ApplicationEnvironment: Send + Sync {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
+    async fn perform_notification(
+        &self,
+        _device_id: &str,
+        _action: trail_client::NotificationAction,
+    ) -> TrailClientResult<trail_client::NotificationReceipt> {
+        Err(unconfigured("No notification operation was configured."))
+    }
+
     async fn open_url(&self, _device_id: &str, _url: &str) -> TrailClientResult<ApplicationOperationReceipt> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }

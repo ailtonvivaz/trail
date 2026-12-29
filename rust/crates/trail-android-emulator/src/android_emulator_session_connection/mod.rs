@@ -2200,6 +2200,15 @@ impl ApplicationConnection for AndroidEmulatorSessionConnection {
         self.application_provider.export_application(application_id, directory).await
     }
 
+    async fn perform_notification(
+        &self,
+        operation: &trail_application::NotificationOperation,
+    ) -> TrailResult<Option<bool>> {
+        let _admission = self.admit_operation()?;
+        self.require_unlocked("notifications")?;
+        self.application_provider.perform_notification(operation).await
+    }
+
     async fn open_application_url(&self, url: &str) -> TrailResult<()> {
         let _admission = self.admit_operation()?;
         self.require_unlocked("openURL")?;

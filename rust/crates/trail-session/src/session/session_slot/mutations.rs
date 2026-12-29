@@ -57,6 +57,7 @@ pub(crate) enum SessionMutationValue {
     None,
     Input(Box<InputExecutionResult>),
     ApplicationSelection(ApplicationSelectionUpdate),
+    NotificationPermission(Option<bool>),
     InstalledApplication(Option<String>),
     FoldChange { before: DeviceFoldState, after: DeviceFoldState },
 }
@@ -66,9 +67,11 @@ impl SessionMutationValue {
     fn post_action_failure_code(&self) -> Option<TrailErrorCode> {
         match self {
             Self::Input(result) => result.post_action_failure_code,
-            Self::None | Self::ApplicationSelection(_) | Self::InstalledApplication(_) | Self::FoldChange { .. } => {
-                None
-            }
+            Self::NotificationPermission(_)
+            | Self::None
+            | Self::ApplicationSelection(_)
+            | Self::InstalledApplication(_)
+            | Self::FoldChange { .. } => None,
         }
     }
 }

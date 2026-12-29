@@ -1328,6 +1328,29 @@ paths:
               schema: { type: string, format: binary }
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/notification-operations:
+    post:
+      operationId: performNotificationOperation
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationOperationRequest"
+      responses:
+        "200":
+          description: The app receiver accepted the message or Android opened the notification shade.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationOperationResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/application-operations:
     post:
       operationId: performApplicationOperation
@@ -6958,6 +6981,36 @@ components:
         files:
           type: array
           items: { type: string, minLength: 1 }
+        metadata: { $ref: "#/components/schemas/ResponseMetadata" }
+    NotificationOperation:
+      type: string
+      enum: [send_push, open_notifications]
+    NotificationOperationRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId, clientKind, clientInstanceId, operation]
+      properties:
+        deviceId: { type: string, minLength: 1 }
+        clientKind: { $ref: "#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1 }
+        operation: { $ref: "#/components/schemas/NotificationOperation" }
+        applicationId: { type: string, minLength: 1, maxLength: 255 }
+        title: { type: string }
+        body: { type: string }
+        data:
+          type: object
+          additionalProperties: { type: string }
+    NotificationOperationResponse:
+      type: object
+      additionalProperties: false
+      required: [operation, deviceId, metadata]
+      properties:
+        operation: { $ref: "#/components/schemas/NotificationOperation" }
+        deviceId: { type: string, minLength: 1 }
+        applicationId: { type: string }
+        notificationsAllowed:
+          type: boolean
+          description: App notification permission when available. A channel or the app may still suppress display.
         metadata: { $ref: "#/components/schemas/ResponseMetadata" }
     ApplicationOperation:
       type: string

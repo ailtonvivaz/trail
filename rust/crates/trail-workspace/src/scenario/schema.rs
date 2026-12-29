@@ -122,6 +122,8 @@ fn argument(key: &str) -> Value {
     match key {
         "query" | "within" => json!({ "$ref": "#/$defs/query" }),
         "applicationId" | "url" | "text" | "key" | "button" => json!({ "type": "string" }),
+        "title" | "body" => json!({ "type": "string" }),
+        "data" => json!({ "type": "object", "additionalProperties": { "type": "string" } }),
         "relaunch" | "bestEffort" => json!({ "type": "boolean" }),
         "maxSwipes"
         | "fingers"

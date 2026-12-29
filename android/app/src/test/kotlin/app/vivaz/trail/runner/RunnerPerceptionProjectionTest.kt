@@ -504,6 +504,18 @@ class RunnerPerceptionProjectionTest {
   }
 
   @Test
+  fun `only the explicit system UI target sees the unlocked focused shade`() {
+    val shade = systemWindow(root = node(SYSTEM_UI_PACKAGE, label = "Order ready"))
+    val app = applicationWindow(root = node("com.example.app", label = "Cart"))
+    val focused = shade.copy(notificationShade = true)
+    assertThrows(RunnerCommandError::class.java) { project(SYSTEM_UI_PACKAGE, listOf(shade, app)) }
+    val snapshot = project(SYSTEM_UI_PACKAGE, listOf(focused, app))
+    assertTrue(snapshot.nodes.any { it.label == "Order ready" })
+    assertFalse(snapshot.nodes.any { it.label == "Cart" })
+    assertFalse(project("com.example.app", listOf(focused, app)).nodes.any { it.label == "Order ready" })
+  }
+
+  @Test
   fun `no application window and no system dialog is still application_not_foreground`() {
     val statusBar = node("com.android.systemui", "android.widget.FrameLayout", label = "Battery")
     val error = assertThrows(RunnerCommandError::class.java) {

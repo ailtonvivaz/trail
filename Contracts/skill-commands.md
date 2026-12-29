@@ -69,6 +69,8 @@ MCP lists the toolsets that are on in this session. Check `list_toolsets` and tu
 - `release_device_control` (changes) → `trail devices control release [--device <device>] [--confirm]`
 - `get_device_preferences` (read) → `trail devices wifi-on-plug`
 - `set_device_preferences` (changes) → `trail devices wifi-on-plug on|off`
+- `send_push` (changes) → `trail app send-push <application-id> [--title <title>] [--body <body>] [--data <json>]`
+- `open_notifications` (changes) → `trail devices open-notifications`
 - `erase_app` (erases) → `trail app uninstall|reset|clear-data [--confirm]`
 - `export_app` (changes) → `trail app export`
 - `get_accessibility_settings` (read) → `trail accessibility settings`

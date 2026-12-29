@@ -18,6 +18,9 @@ import kotlin.math.abs
 
 /** Commands that can be served by the authenticated Runner without host I/O. */
 internal interface RunnerOutputService {
+  /** Only a focused system window may represent the shade while the device is unlocked. */
+  fun canInspectNotifications(): Boolean = false
+
   @Throws(RunnerCommandError::class)
   fun screenGeometry(): RunnerScreenGeometryPayload
 
@@ -42,6 +45,9 @@ internal class AndroidRunnerOutputService(
     check(UI_AUTOMATION_IDLE_WAIT_MILLISECONDS == 0L)
     refreshRunnerAccessibilityCache(automation)
   }
+
+  override fun canInspectNotifications(): Boolean =
+    context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
 
   override fun screenGeometry(): RunnerScreenGeometryPayload =
     displayGeometry(context).copy(devicePhysicalOrientation = gravity?.heldOrientation())
@@ -124,6 +130,8 @@ internal class AndroidRunnerOutputService(
         observedOrder = observedOrder,
         boundsInScreen = bounds.payload(scale),
         root = root,
+        notificationShade = kind == RunnerObservedWindowKind.SYSTEM &&
+          window.isFocused && root?.packageName() == SYSTEM_UI_PACKAGE && canInspectNotifications(),
       )
     } catch (error: Throwable) {
       root?.release()

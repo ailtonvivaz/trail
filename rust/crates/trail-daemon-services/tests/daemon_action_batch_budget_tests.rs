@@ -41,6 +41,10 @@ impl ActionStepPerformer for Performer {
         Err(refused())
     }
 
+    async fn perform_notification(&self, _: &trail_application::NotificationOperation) -> TrailResult<Option<bool>> {
+        panic!("unexpected notification operation")
+    }
+
     async fn perform_application_operation(
         &self,
         _: &ActionPlanApplicationOperation,
@@ -146,6 +150,10 @@ impl ActionStepPerformer for Confirmation {
 
     async fn scroll(&self, _: ScrollRequest) -> TrailResult<ScrollResult> {
         Err(refused())
+    }
+
+    async fn perform_notification(&self, _: &trail_application::NotificationOperation) -> TrailResult<Option<bool>> {
+        panic!("unexpected notification operation")
     }
 
     async fn perform_application_operation(

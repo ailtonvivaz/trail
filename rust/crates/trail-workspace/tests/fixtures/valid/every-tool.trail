@@ -36,3 +36,5 @@ steps:
   - wait_for_element: { query: { accessibilityIdentifier: spinner }, until: disappears }
     timeout: 30s
   - assert_element: { query: { accessibilityIdentifier: total }, until: hasText, text: "R$ 10,00" }
+  - send_push: { title: "Order ready", data: { order: "42" } }
+  - open_notifications

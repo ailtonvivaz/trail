@@ -6,6 +6,8 @@
 mod application;
 mod application_context;
 mod dates;
+mod notifications;
+pub use notifications::{NotificationOperation, PushMessage};
 mod text;
 
 pub use application::application_connection::ApplicationConnection;

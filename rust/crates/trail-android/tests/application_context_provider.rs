@@ -422,3 +422,14 @@ async fn stop_cancels_and_drains_the_underlying_event_stream() {
     assert_eq!(ended, None);
     assert!(opener.terminated.load(Ordering::SeqCst));
 }
+
+#[test]
+fn only_the_focused_shade_owns_the_screen_over_a_resumed_activity() {
+    let surface = |focus: &str| {
+        AndroidActivityManagerLineParser::dumpsys_surface(&format!(
+            "  mCurrentFocus=Window{{42 u0 {focus}}}\n{SETTINGS_DUMP}"
+        ))
+    };
+    assert_eq!(surface("NotificationShade"), system_ui("com.android.systemui"));
+    assert_eq!(surface("StatusBar"), application(SETTINGS));
+}

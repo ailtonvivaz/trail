@@ -31,6 +31,7 @@ pub enum ToolCall {
     Wait(ToolCallWait),
     AssertElement(ToolCallAssertion),
     Scroll(ToolCallScroll),
+    Notification(trail_application::NotificationOperation),
     Application(ToolCallApplication),
 }
 

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use trail_application::url_string_with_scheme;
+use trail_application::{NotificationOperation, PushMessage, url_string_with_scheme};
 use trail_base::shortest_decimal;
 
 use crate::step_reader::StepReader;
@@ -45,6 +45,8 @@ enum ToolKind {
     WaitForElement,
     WaitForSettled,
     AssertElement,
+    SendPush,
+    OpenNotifications,
     /// The operations of the tool, the first being the default of a tool that has one.
     Application {
         operations: Keys,
@@ -108,6 +110,8 @@ impl ToolSpec {
         application("open_url", &["open_url"], &["url"]),
         application("terminate_app", &["terminate"], &["applicationId"]),
         application("erase_app", &["uninstall", "reset", "clear_data"], &["applicationId"]),
+        Self { name: "send_push", kind: ToolKind::SendPush },
+        Self { name: "open_notifications", kind: ToolKind::OpenNotifications },
     ];
 
     pub(crate) fn named(name: &str) -> Option<&'static Self> {
@@ -121,6 +125,8 @@ impl ToolSpec {
                 Target::Element | Target::FocusedOrElement => (keys, &[INPUT_KEYS, ELEMENT_KEYS]),
                 Target::Screen => (keys, &[INPUT_KEYS]),
             },
+            ToolKind::SendPush => (&["applicationId", "title", "body", "data"], &[]),
+            ToolKind::OpenNotifications => (&[], &[]),
             ToolKind::Scroll => (SCROLL_KEYS, &[]),
             ToolKind::WaitForElement | ToolKind::AssertElement => (ELEMENT_WAIT_KEYS, &[]),
             ToolKind::WaitForSettled => (WAIT_POLICY_KEYS, &[&["applicationId"]]),
@@ -143,6 +149,8 @@ impl ToolSpec {
                 vec![said("direction"), target.map(|target| format!("to {target}"))]
             }
             ToolKind::WaitForElement | ToolKind::AssertElement => vec![describe_target(arguments), said("until")],
+            ToolKind::SendPush => vec![said("applicationId")],
+            ToolKind::OpenNotifications => Vec::new(),
             ToolKind::WaitForSettled => Vec::new(),
             ToolKind::Application { .. } => vec![said("operation"), said("applicationId"), said("url")],
         };
@@ -153,6 +161,8 @@ impl ToolSpec {
     pub(crate) fn build(&self, reader: &StepReader<'_>, arguments: &ToolCallObject) -> Built {
         match self.kind {
             ToolKind::Input { kind, target, .. } => self.input(reader, arguments, kind, target),
+            ToolKind::SendPush => push(reader, arguments),
+            ToolKind::OpenNotifications => Ok(ToolCall::Notification(NotificationOperation::OpenNotifications)),
             ToolKind::Scroll => scroll(reader, arguments),
             ToolKind::WaitForElement => wait_for_element(reader, arguments),
             ToolKind::WaitForSettled => wait_for_settled(reader, arguments),
@@ -253,6 +263,22 @@ impl ToolSpec {
             arguments: list,
         }))
     }
+}
+
+fn push(reader: &StepReader<'_>, arguments: &ToolCallObject) -> Built {
+    let application_id = reader
+        .text(arguments.get("applicationId"), "applicationId")?
+        .ok_or_else(|| reader.error(Some("applicationId"), "Name the app to test."))?;
+    let message = PushMessage {
+        application_id,
+        title: reader.text(arguments.get("title"), "title")?,
+        body: reader.text(arguments.get("body"), "body")?,
+        data: optional_wire(reader, arguments, "data")?.unwrap_or_default(),
+    };
+    if message.title.is_none() && message.body.is_none() && message.data.is_empty() {
+        return Err(reader.error(None, "Provide a notification title, body or data."));
+    }
+    Ok(ToolCall::Notification(NotificationOperation::SendPush(message)))
 }
 
 /// Every item of a list of texts; `None` for anything else.

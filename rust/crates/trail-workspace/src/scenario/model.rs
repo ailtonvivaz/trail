@@ -132,7 +132,7 @@ pub struct ScenarioStep {
 
 impl ScenarioStep {
     /// The tools whose `applicationId` defaults to the Scenario's app when the step names none.
-    const APPLICATION_SCOPED_TOOLS: [&'static str; 7] = [
+    const APPLICATION_SCOPED_TOOLS: [&'static str; 8] = [
         "wait_for_element",
         "wait_for_settled",
         "assert_element",
@@ -140,6 +140,7 @@ impl ScenarioStep {
         "launch_app",
         "terminate_app",
         "erase_app",
+        "send_push",
     ];
 
     /// What the step passes to its tool and how long it waits, as written (`${NAME}` included).

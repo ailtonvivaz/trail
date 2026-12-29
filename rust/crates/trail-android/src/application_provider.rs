@@ -31,6 +31,8 @@ use crate::screenshot_command::{
 };
 use crate::shell_command::{AndroidShell, AndroidShellCommand, AndroidShellWord};
 
+mod notifications;
+
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
 const COMMAND_OUTPUT_LIMIT_BYTES: usize = 1_024 * 1_024;

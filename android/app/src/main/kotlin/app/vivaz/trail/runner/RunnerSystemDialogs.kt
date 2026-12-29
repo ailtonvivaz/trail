@@ -1,5 +1,7 @@
 package app.vivaz.trail.runner
 
+internal const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+
 /**
  * Windows Android draws over the application on the system's behalf: the runtime permission
  * dialog, the package installer and framework dialogs (package `android`, e.g. "keeps stopping").

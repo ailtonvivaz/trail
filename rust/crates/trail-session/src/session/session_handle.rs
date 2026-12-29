@@ -469,6 +469,13 @@ impl DeviceSessionAccess {
         self.slot.export_application(application_id, directory, &self.lease).await
     }
 
+    pub async fn perform_notification(
+        &self,
+        operation: trail_application::NotificationOperation,
+    ) -> TrailResult<Option<bool>> {
+        self.slot.perform_notification(operation, &self.lease).await
+    }
+
     pub async fn open_url(&self, url: &str) -> TrailResult<ApplicationOperationReceipt> {
         self.slot.open_application_url(url, &self.lease).await
     }

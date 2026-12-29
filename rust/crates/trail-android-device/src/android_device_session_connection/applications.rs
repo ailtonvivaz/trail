@@ -109,6 +109,13 @@ impl ApplicationConnection for AndroidDeviceSessionConnection {
         self.admitted(self.application_provider.export_application(application_id, directory)).await
     }
 
+    async fn perform_notification(
+        &self,
+        operation: &trail_application::NotificationOperation,
+    ) -> TrailResult<Option<bool>> {
+        self.admitted_unlocked("notifications", self.application_provider.perform_notification(operation)).await
+    }
+
     async fn open_application_url(&self, url: &str) -> TrailResult<()> {
         self.admitted_unlocked("openURL", self.application_provider.open_url(url)).await
     }

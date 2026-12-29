@@ -396,6 +396,12 @@ impl ActionPlanExecutor {
                     ..Outcome::default()
                 })
             }
+            ActionPlanStepCall::Notification(operation) => {
+                sent.store(true, Ordering::Release);
+                let allowed = self.performer.perform_notification(operation).await?;
+                let note = (allowed == Some(false)).then(|| "Notifications are off for the app.".to_owned());
+                Ok(Outcome { note, ..Outcome::default() })
+            }
             ActionPlanStepCall::Application(operation) => {
                 sent.store(true, Ordering::Release);
                 let receipt = self.performer.perform_application_operation(operation).await?;
@@ -575,9 +581,10 @@ impl ActionPlanExecutor {
 
     fn cancelled(sent: bool, step: &ActionPlanStep) -> Failure {
         let input = match step.call {
-            ActionPlanStepCall::Input { .. } | ActionPlanStepCall::Scroll(_) | ActionPlanStepCall::Application(_) => {
-                true
-            }
+            ActionPlanStepCall::Input { .. }
+            | ActionPlanStepCall::Scroll(_)
+            | ActionPlanStepCall::Notification(_)
+            | ActionPlanStepCall::Application(_) => true,
             ActionPlanStepCall::Wait(_) | ActionPlanStepCall::AssertElement(_) => false,
         };
         Failure {

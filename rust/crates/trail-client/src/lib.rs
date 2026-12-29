@@ -39,8 +39,8 @@ pub use error::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 pub use error_guidance::{Surface, TrailClientErrorGuidance};
 pub use error_report::{Line, TrailErrorReport};
 pub use facade::{
-    InputOptions, Refusal, ShutdownProgress, TrailDesktopLink, TrailRemoteAccessAction, TrailScenarioEnvironment,
-    device_use_failure, mapped, modeled_error,
+    InputOptions, NotificationAction, NotificationReceipt, Refusal, ShutdownProgress, TrailDesktopLink,
+    TrailRemoteAccessAction, TrailScenarioEnvironment, device_use_failure, mapped, modeled_error,
 };
 pub use identity::{ClientIdentityDetector, ClientParentProcess, KnownAgent, TrailClientIdentity};
 pub use lifecycle::{DaemonStatus, RunningDaemon};
