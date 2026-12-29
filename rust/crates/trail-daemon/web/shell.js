@@ -1,6 +1,6 @@
 // The device on the stage: its frame as the daemon drew it, the screen inside, its physical buttons and the light around it.
 import { client, post, postForBlob } from './daemon.js'
-import { isAndroid, isPhysical } from './devices.js'
+import { artwork, isAndroid, isPhysical } from './devices.js'
 import * as geometry from './geometry.js'
 import { ACCENT, BRANDS, glow } from './glow.js'
 import { icon } from './icons.js'
@@ -69,6 +69,20 @@ function outline(image, layer, frame) {
   const left = edge(height, width, (y, x) => solid(x, y)), right = edge(height, width, (y, x) => solid(width - 1 - x, y))
   const top = edge(width, height, (x, y) => solid(x, y)), bottom = edge(width, height, (x, y) => solid(x, height - 1 - y))
   return { x: left / scale, y: top / scale, width: (width - left - right) / scale, height: (height - top - bottom) / scale }
+}
+
+// Two mirrored cubics per corner. The first two controls lie on the straight edge,
+// so the curvature starts at zero and the two halves meet on the diagonal.
+function continuousOutline(w, h, radius) {
+  const reach = radius * 1.5, d = radius * .3
+  const path = [
+    `M ${reach} 0 H ${w - reach}`,
+    `C ${w - radius} 0 ${w - 2 * d} 0 ${w - d} ${d} S ${w} ${radius} ${w} ${reach}`,
+    `V ${h - reach} C ${w} ${h - radius} ${w} ${h - 2 * d} ${w - d} ${h - d} S ${w - radius} ${h} ${w - reach} ${h}`,
+    `H ${reach} C ${radius} ${h} ${2 * d} ${h} ${d} ${h - d} S 0 ${h - radius} 0 ${h - reach}`,
+    `V ${reach} C 0 ${radius} 0 ${2 * d} ${d} ${d} S ${radius} 0 ${reach} 0 Z`,
+  ]
+  return `path("${path.join(' ')}")`
 }
 
 export class DeviceView {
@@ -270,12 +284,14 @@ export class DeviceView {
     if (this.#frame) return { size: this.#frame.frameSize, display: this.#frame.displayRect, radii: this.#frame.cornerRadii }
     const pixels = this.picture ?? this.screen?.pixelSize ?? { width: 1080, height: 2340 }
     const turns = this.shell === null ? 0 : (this.picture?.turns ?? 0), size = turns % 2 ? { width: pixels.height, height: pixels.width } : { width: pixels.width, height: pixels.height }
-    const corner = Math.min(size.width, size.height) * .06, radii = this.screen?.cornerRadii ?? { topLeft: corner, topRight: corner, bottomRight: corner, bottomLeft: corner }
-    return { size, display: whole(size), radii }
+    const continuous = !this.screen?.cornerRadii && !this.foldable && artwork(this.device) === 'iphone'
+    const corner = Math.min(size.width, size.height) * (continuous ? .14 : .06)
+    const radii = this.screen?.cornerRadii ?? { topLeft: corner, topRight: corner, bottomRight: corner, bottomLeft: corner }
+    return { size, display: whole(size), radii, continuous }
   }
 
   layout(turning = false) {
-    const { size, display, radii } = this.#drawn(), { width: boxWidth, height: boxHeight } = this.#box
+    const { size, display, radii, continuous } = this.#drawn(), { width: boxWidth, height: boxHeight } = this.#box
     if (!boxWidth || !boxHeight) return
     const shell = this.shell ?? 0, turns = (this.held ?? shell) - shell, sideways = Math.abs(turns) % 2 === 1
     const room = 2 * (PADDING + (this.#frame?.buttons?.length ? BUTTON_ROOM - PADDING : 0)), across = sideways ? size.height : size.width, along = sideways ? size.width : size.height
@@ -290,6 +306,10 @@ export class DeviceView {
     place(this.screenNode, display, whole(size))
     const corner = name => `${radii[name] * scale}px`, style = this.screenNode.style
     style.borderRadius = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'].map(corner).join(' ')
+    const radius = radii.topLeft * scale
+    style.clipPath = continuous ? continuousOutline(width, height, radius) : ''
+    this.node.querySelector('.under').style.clipPath = continuous ? continuousOutline(width + 2, height + 2, radius + 1) : ''
+    this.node.classList.toggle('continuous', Boolean(continuous))
     if (this.#frame && this.mask && style.maskImage) {
       const { rect, occludes } = this.mask, both = value => occludes ? `auto,${value}` : value
       style.maskSize = both(`${rect.width * scale}px ${rect.height * scale}px`)
