@@ -25,7 +25,7 @@ impl TrailMcpClient for Client {
         request: ScrollRequest,
     ) -> TrailClientResult<FullPageScreenshot> {
         assert_eq!((device_id, request.max_swipes, request.timeout_milliseconds), ("device-a", 4, 2500));
-        Ok(FullPageScreenshot { png: self.png.clone(), pages: 2, stop: "end".into(), restored: true })
+        Ok(FullPageScreenshot { png: self.png.clone(), pages: 2, stop: "end".into() })
     }
 
     async fn capture_screen_image(&self, _device_id: &str) -> TrailClientResult<ScreenCapture> {
@@ -157,7 +157,7 @@ async fn a_full_page_screenshot_returns_the_native_png_and_scroll_result() {
     assert_eq!(
         result.output(),
         &json!({
-            "deviceId":"device-a","pages":2,"stop":"end","reachedEnd":true,"positionRestored":true
+            "deviceId":"device-a","pages":2,"stop":"end","reachedEnd":true
         })
     );
 }

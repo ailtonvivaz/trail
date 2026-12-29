@@ -9,6 +9,7 @@ use trail_base::{TrailError, TrailErrorCode, TrailResult};
 const MAX_PIXELS: u64 = 40_000_000;
 const MAX_HEIGHT: u32 = 32_768;
 
+#[derive(Clone)]
 pub(super) struct Frame {
     pub image: RgbaImage,
     rows: Vec<Row>,
@@ -33,18 +34,23 @@ impl Frame {
         Ok(Self::new(image.into_rgba8()))
     }
 
-    fn new(image: RgbaImage) -> Self {
+    pub(super) fn new(image: RgbaImage) -> Self {
         // Ignore the transient scroll indicator along either edge when locating content.
         let margin = image.width() as usize / 40;
+        let width = image.width() as usize;
+        // Rounded cards have identical top and bottom corners even when the rows
+        // inside them are unrelated. Keep the margins in the hash, but require
+        // detail in the interior for a row to vote or establish the seam.
         let rows = image
-            .rows()
+            .as_raw()
+            .chunks_exact((width * 4).max(1))
             .map(|row| {
                 let mut fingerprint = 0u64;
                 let mut textured = false;
                 let mut previous = None;
-                for pixel in row.skip(margin).take(image.width() as usize - 2 * margin).step_by(4) {
-                    let colour = u32::from_le_bytes(pixel.0);
-                    textured |= previous.is_some_and(|last| last != colour);
+                for x in (margin..width - margin).step_by(4) {
+                    let colour = u32::from_le_bytes(row[x * 4..x * 4 + 4].try_into().unwrap());
+                    textured |= x > width / 8 && x < width - width / 8 && previous.is_some_and(|last| last != colour);
                     fingerprint = fingerprint.wrapping_mul(16_777_619) ^ u64::from(colour);
                     previous = Some(colour);
                 }
@@ -106,6 +112,14 @@ impl Frame {
         if self.matches(next) {
             return Ok(None);
         }
+        self.overlap(next).map(Some).ok_or_else(unreliable)
+    }
+
+    /// No candidate is kept unless its rows establish a unique forward shift.
+    pub(super) fn overlap(&self, next: &Self) -> Option<Motion> {
+        if self.image.dimensions() != next.image.dimensions() {
+            return None;
+        }
         let height = self.rows.len();
         let mut positions = HashMap::with_capacity(height);
         for (y, row) in self.rows.iter().enumerate() {
@@ -121,11 +135,9 @@ impl Frame {
                 votes[old - y] += 1;
             }
         }
-        let Some((shift, &score)) = votes.iter().enumerate().max_by_key(|(_, count)| **count) else {
-            return Err(unreliable());
-        };
+        let (shift, &score) = votes.iter().enumerate().max_by_key(|(_, count)| **count)?;
         if score < 6 || votes.iter().enumerate().any(|(other, &count)| other != shift && count * 2 >= score) {
-            return Err(unreliable());
+            return None;
         }
         // The seam must be inside an unbroken band of matching pixels, with moving
         // detail on both sides. A static toolbar or a large empty area proves nothing.
@@ -141,13 +153,11 @@ impl Frame {
                 }
             }
         }
-        let Some((length, seam)) = best else {
-            return Err(unreliable());
-        };
+        let (length, seam) = best?;
         if length < (height / 32).max(8) {
-            return Err(unreliable());
+            return None;
         }
-        Ok(Some(Motion { distance: shift as u32, seam: seam as u32 }))
+        Some(Motion { distance: shift as u32, seam: seam as u32 })
     }
 }
 
@@ -236,6 +246,18 @@ mod tests {
         for frame in [page(110), RgbaImage::new(120, 48)] {
             assert_eq!(start.motion(&Frame::new(frame)).unwrap_err().code, TrailErrorCode::ObservationStale);
         }
+    }
+
+    #[test]
+    fn a_matching_card_border_alone_cannot_join_different_rows() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+        let card = |start: u32| {
+            Frame::new(RgbaImage::from_fn(240, 180, |x, y| {
+                let border = !(20..220).contains(&x) && (start..start + 48).contains(&y);
+                Rgba([if border { (y - start) as u8 } else { 255 }, 0, 0, 255])
+            }))
+        };
+        assert!(card(98).motion(&card(26)).is_err());
     }
 
     #[test]

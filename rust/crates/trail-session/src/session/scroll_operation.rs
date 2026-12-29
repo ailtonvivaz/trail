@@ -125,10 +125,17 @@ pub(super) struct SessionScrollSurface<'a> {
 }
 
 impl SessionScrollSurface<'_> {
-    /// A transient scroll indicator can outlive the movement of the rows it overlays.
-    pub(super) fn wait_for_indicator_fade(&mut self, capture_timeout: u64) {
-        self.settle.timeout_milliseconds = capture_timeout.min(4_500);
-        self.settle.quiet_window_milliseconds = capture_timeout.min(1_300);
+    /// Follow motion on the stream, then read the tree once for the next gesture.
+    /// Without visual samples the tree itself must settle through the indicator fade.
+    pub(super) fn settle_for_capture(&mut self, capture_timeout: u64) {
+        if self.settle.signal == SynchronizationSignal::SemanticAndVisual {
+            self.settle.signal = SynchronizationSignal::Visual;
+            self.settle.quiet_window_milliseconds = capture_timeout.min(180);
+            self.settle.visual_difference_threshold_permille = 6;
+        } else {
+            self.settle.timeout_milliseconds = capture_timeout.min(4_500);
+            self.settle.quiet_window_milliseconds = capture_timeout.min(1_300);
+        }
     }
 }
 

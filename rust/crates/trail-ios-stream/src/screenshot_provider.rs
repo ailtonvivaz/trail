@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_ios_toolchain::LOG;
 use trail_logging::LogValue;
-use trail_runtime::{PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect};
+use trail_runtime::{LiveScreenFrame, PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect};
 
 use crate::native::BGRA;
 use crate::stream::{
@@ -24,6 +24,10 @@ pub trait IosSimulatorScreenshotCapturing: Send + Sync {
     /// Establishes and retains the framebuffer connection for this Session generation.
     async fn prepare(&self) -> TrailResult<()>;
     async fn capture(&self, geometry_seed: ScreenGeometry) -> TrailResult<PlatformScreenshot>;
+    async fn live_frame(&self, geometry: ScreenGeometry) -> TrailResult<LiveScreenFrame> {
+        let _ = geometry;
+        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "No live display is available."))
+    }
     async fn shutdown(&self);
 }
 
@@ -60,36 +64,14 @@ impl IosSimulatorScreenshotProvider {
         Self { work_queue, inner: Arc::new(Inner { source, state: Mutex::default() }) }
     }
 
-    /// Runs `operation` on the work queue. A caller that stops waiting leaves at once, even while
-    /// the queue is blocked.
-    async fn perform<T: Send + 'static>(
-        &self,
-        operation: impl FnOnce(&Arc<Inner>) -> TrailResult<T> + Send + 'static,
-    ) -> TrailResult<T> {
-        let (sender, receiver) = oneshot::channel();
-        let inner = self.inner.clone();
-        self.work_queue.exec_async(move || {
-            if !sender.is_closed() {
-                // A caller that stopped waiting dropped the other end.
-                let _ = sender.send(operation(&inner));
-            }
-        });
-        receiver.await.unwrap_or_else(|_| {
-            Err(TrailError::new(TrailErrorCode::Cancelled, "The iOS Simulator screenshot operation was cancelled."))
-        })
-    }
-}
-
-#[async_trait]
-impl IosSimulatorScreenshotCapturing for IosSimulatorScreenshotProvider {
-    async fn prepare(&self) -> TrailResult<()> {
-        self.perform(Inner::start_if_needed).await
-    }
-
     /// A multi-panel seed names the lit panel by its native shape: the source binds to that panel
     /// first, in its own step, so the panel's current frame is delivered (on the same serial
     /// queue) before the capture reads it.
-    async fn capture(&self, geometry_seed: ScreenGeometry) -> TrailResult<PlatformScreenshot> {
+    async fn with_frame<T: Send + 'static>(
+        &self,
+        geometry_seed: ScreenGeometry,
+        read: impl FnOnce(&IosSimulatorFramebuffer, &ScreenGeometry) -> TrailResult<T> + Send + 'static,
+    ) -> TrailResult<T> {
         let panel =
             geometry_seed.display.filter(|display| display.is_foldable()).map(|display| display.native_pixel_size);
         if let Some(panel) = panel {
@@ -124,7 +106,47 @@ impl IosSimulatorScreenshotCapturing for IosSimulatorScreenshotProvider {
                 )
                 .retryable(true));
             }
-            IosSimulatorScreenshotPngEncoder.encode(&frame, &geometry_seed)
+            read(&frame, &geometry_seed)
+        })
+        .await
+    }
+
+    /// Runs `operation` on the work queue. A caller that stops waiting leaves at once, even while
+    /// the queue is blocked.
+    async fn perform<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&Arc<Inner>) -> TrailResult<T> + Send + 'static,
+    ) -> TrailResult<T> {
+        let (sender, receiver) = oneshot::channel();
+        let inner = self.inner.clone();
+        self.work_queue.exec_async(move || {
+            if !sender.is_closed() {
+                // A caller that stopped waiting dropped the other end.
+                let _ = sender.send(operation(&inner));
+            }
+        });
+        receiver.await.unwrap_or_else(|_| {
+            Err(TrailError::new(TrailErrorCode::Cancelled, "The iOS Simulator screenshot operation was cancelled."))
+        })
+    }
+}
+
+#[async_trait]
+impl IosSimulatorScreenshotCapturing for IosSimulatorScreenshotProvider {
+    async fn prepare(&self) -> TrailResult<()> {
+        self.perform(Inner::start_if_needed).await
+    }
+
+    async fn capture(&self, geometry_seed: ScreenGeometry) -> TrailResult<PlatformScreenshot> {
+        self.with_frame(geometry_seed, |frame, seed| IosSimulatorScreenshotPngEncoder.encode(frame, seed)).await
+    }
+
+    async fn live_frame(&self, geometry: ScreenGeometry) -> TrailResult<LiveScreenFrame> {
+        self.with_frame(geometry, |frame, seed| {
+            let turns = IosSimulatorScreenshotPngEncoder::upright_quarter_turns(frame, seed);
+            let pixels = copy_pixels(frame)?.rotated(turns);
+            let (width, height, rgba) = rgba_pixels(pixels)?;
+            Ok(LiveScreenFrame { width, height, rgba })
         })
         .await
     }
@@ -329,8 +351,8 @@ fn copy_pixels(frame: &IosSimulatorFramebuffer) -> TrailResult<Pixels> {
     Ok(Pixels { width: frame.width, height: frame.height, bytes })
 }
 
-/// An sRGB PNG of premultiplied BGRA pixels.
-fn encode_png(pixels: Pixels) -> TrailResult<Vec<u8>> {
+/// The same conversion from premultiplied BGRA for live frames and PNG screenshots.
+fn rgba_pixels(pixels: Pixels) -> TrailResult<(u32, u32, Vec<u8>)> {
     let Pixels { width, height, mut bytes } = pixels;
     for pixel in bytes.chunks_exact_mut(4) {
         pixel.swap(0, 2);
@@ -347,6 +369,11 @@ fn encode_png(pixels: Pixels) -> TrailResult<Vec<u8>> {
             "The iOS Simulator screenshot image could not be materialized.",
         ));
     };
+    Ok((width, height, bytes))
+}
+
+fn encode_png(pixels: Pixels) -> TrailResult<Vec<u8>> {
+    let (width, height, bytes) = rgba_pixels(pixels)?;
     let mut output = Vec::new();
     let mut encoder = png::Encoder::new(&mut output, width, height);
     encoder.set_color(png::ColorType::Rgba);

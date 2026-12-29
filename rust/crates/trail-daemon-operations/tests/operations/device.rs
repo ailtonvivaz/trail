@@ -58,14 +58,7 @@ async fn full_page_on_a_static_screen_returns_the_original_png_with_one_page() {
         .into_iter()
         .filter(|(key, _)| matches!(*key, "X-Trail-Page-Count" | "X-Trail-Page-Stop" | "X-Trail-Position-Restored"))
         .collect();
-    assert_eq!(
-        scroll_headers,
-        vec![
-            ("X-Trail-Page-Count", "1".to_owned()),
-            ("X-Trail-Page-Stop", "end".to_owned()),
-            ("X-Trail-Position-Restored", "true".to_owned())
-        ]
-    );
+    assert_eq!(scroll_headers, vec![("X-Trail-Page-Count", "1".to_owned()), ("X-Trail-Page-Stop", "end".to_owned()),]);
 }
 
 #[tokio::test]

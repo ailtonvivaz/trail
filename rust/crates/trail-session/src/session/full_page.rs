@@ -1,21 +1,22 @@
 //! Vertical screenshots use the same focused application, settled swipes and target as scroll.
 
+mod indicator;
 mod overlap;
+mod stroke;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
 use trail_base::{TrailError, TrailErrorCode, TrailResult, runtime_deadline};
-use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
-    PerceptionElement, PerceptionSnapshot, ScrollDirection, ScrollEngine, ScrollRequest, ScrollRunState, ScrollSurface,
+    InputDuration, LiveScreenFrameConnection, PerceptionElement, PerceptionSnapshot, ScrollDirection, ScrollEngine,
+    ScrollRequest, ScrollRunState, ScrollSurface,
 };
 
 use super::session_handle::DeviceSessionAccess;
-use overlap::{Frame, Motion};
-
-static LOG: Logger = Logger::new(Area::Runtime, "full_page");
+use overlap::Frame;
+use stroke::Stroke;
 
 /// The combined image and its stopping condition.
 #[derive(Debug)]
@@ -23,11 +24,10 @@ pub struct FullPageScreenshot {
     pub png: Vec<u8>,
     pub pages: u32,
     pub stop: &'static str,
-    pub restored: bool,
 }
 
 impl DeviceSessionAccess {
-    /// Capture one vertical list while holding this lease, including restoration.
+    /// Capture one vertical list while holding this lease. Leave the list where capture stops.
     pub async fn full_page_screenshot(
         &self,
         request: ScrollRequest,
@@ -69,41 +69,28 @@ impl DeviceSessionAccess {
         let capture = self.capture_screenshot().await?;
         focus.confirm().await?;
         let Some(target) = target else {
-            return Ok(FullPageScreenshot { png: capture.png, pages: 1, stop: "end", restored: true });
+            return Ok(FullPageScreenshot { png: capture.png, pages: 1, stop: "end" });
         };
-        // Without directional flags we must probe both edges with a swipe. Let the
-        // indicator fade before keeping those frames or comparing them for a bounce.
+        // Without directional flags we must probe both edges with a swipe and
+        // distinguish elastic motion from a change to the visible rows.
         if target.can_scroll_forward.is_none() && target.can_scroll_backward.is_none() {
-            surface.wait_for_indicator_fade(capture_timeout);
+            surface.settle_for_capture(capture_timeout);
         }
 
-        let original = Arc::new(Frame::decode(&capture.png)?);
-        let signature = ScrollEngine::content_signature(target, &snapshot);
+        let live = self.offers_platform_connection::<dyn LiveScreenFrameConnection>()?;
         let mut run = Run {
             access: self,
             surface: &surface,
             focus: &focus,
             state,
             snapshot,
-            frame: original.clone(),
-            started_at_top: false,
-            position: 0,
-            measured: true,
+            frame: Arc::new(Frame::decode(&capture.png)?),
+            live,
             deadline,
             cancelled,
         };
-        let started = clock.now();
-        let result = run.collect(maximum).await;
-        let elapsed = clock.now().saturating_sub(started);
-        let restored = match run.restore(&original, &signature, elapsed).await {
-            Ok(restored) => restored,
-            Err(error) => {
-                LOG.debug("full_page_restore_failed", &[("error", LogValue::error(&error))]);
-                false
-            }
-        };
+        let (pages, stop, output) = run.collect(maximum).await?;
         run.limit()?;
-        let (pages, stop, output) = result.map_err(|error| error.detail("positionRestored", restored.to_string()))?;
         let png = if let Some(output) = output {
             tokio::task::spawn_blocking(move || {
                 let mut bytes = Vec::new();
@@ -117,7 +104,7 @@ impl DeviceSessionAccess {
         } else {
             capture.png
         };
-        Ok(FullPageScreenshot { png, pages, stop, restored })
+        Ok(FullPageScreenshot { png, pages, stop })
     }
 }
 
@@ -139,10 +126,7 @@ struct Run<'a> {
     state: ScrollRunState,
     snapshot: Arc<PerceptionSnapshot>,
     frame: Arc<Frame>,
-    started_at_top: bool,
-    // Distance in native pixels from the initial viewport, including the climb to the top.
-    position: i64,
-    measured: bool,
+    live: bool,
     deadline: u64,
     cancelled: &'a AtomicBool,
 }
@@ -166,6 +150,8 @@ impl Run<'_> {
 
     async fn collect(&mut self, maximum: u32) -> TrailResult<(u32, &'static str, Option<RgbaImage>)> {
         // Never label a middle page as the top of a long feed.
+        let reference = self.frame.clone();
+        let mut climbed = false;
         for attempt in 0..=ScrollRequest::MAXIMUM_SWIPES {
             if !self.can_move(ScrollDirection::Up)? {
                 break;
@@ -176,14 +162,14 @@ impl Run<'_> {
                     "Couldn’t reach the top. Start closer to the beginning of the list.",
                 ));
             }
-            if self.step(ScrollDirection::Up, 0.4).await?.is_none() {
+            if !self.climb().await? {
                 break;
             }
+            climbed = true;
         }
-        self.started_at_top = self.position == 0;
         let mut output = self.frame.image.clone();
         let mut pages = 1;
-        let stop = loop {
+        let stop = 'capture: loop {
             if let Some(limit) = self.limit()? {
                 break limit;
             }
@@ -193,18 +179,46 @@ impl Run<'_> {
             if pages >= maximum {
                 break "maxPages";
             }
-            let Some(motion) = self.step(ScrollDirection::Down, 0.4).await? else { break "end" };
-            if !motion.append(&mut output, &self.frame.image) {
-                break "size";
+            let stroke = self.advance(self.live && maximum - pages > 1).await?;
+            if stroke.is_empty() {
+                break "end";
             }
-            pages += 1;
+            if self.live && pages == 1 {
+                indicator::clear_indicator(&mut output, &self.frame.image);
+                indicator::clear_indicator(&mut output, &reference.image);
+            }
+            for (motion, mut frame) in stroke.frames {
+                if pages >= maximum {
+                    break 'capture "maxPages";
+                }
+                if self.live {
+                    let image = &mut Arc::make_mut(&mut frame).image;
+                    indicator::clear_indicator(image, &reference.image);
+                    indicator::clear_indicator(image, &self.frame.image);
+                }
+                if !motion.append(&mut output, &frame.image) {
+                    break 'capture "size";
+                }
+                pages += 1;
+            }
         };
-        Ok((pages, stop, (pages > 1 || !self.started_at_top).then_some(output)))
+        Ok((pages, stop, (pages > 1 || climbed).then_some(output)))
     }
 
-    async fn swipe(&mut self, direction: ScrollDirection, fraction: f64) -> TrailResult<()> {
+    async fn swipe(&mut self, direction: ScrollDirection, continuous: bool) -> TrailResult<Stroke> {
         let container = self.container()?;
-        let gesture = ScrollEngine::gesture(
+        let (fraction, duration) = if continuous {
+            (0.58, 165)
+        } else if self.live && direction == ScrollDirection::Up {
+            (0.34, 145)
+        } else if container.can_scroll_forward.is_some() && container.can_scroll_backward.is_some() {
+            // A bounded list reports both edges. Cover more of its visible area
+            // per gesture, leaving room for momentum and a verified overlap.
+            (0.57, 620)
+        } else {
+            (0.4, ScrollEngine::SWIPE_MILLISECONDS)
+        };
+        let mut gesture = ScrollEngine::gesture(
             &ScrollEngine::frame_above_keyboard(container, &self.snapshot),
             &self.snapshot.geometry.viewport_in_screen_points,
             direction,
@@ -212,11 +226,30 @@ impl Run<'_> {
             false,
         )
         .ok_or_else(missing)?;
-        self.snapshot = match self.surface.swipe(gesture, &self.snapshot).await? {
+        gesture.duration = InputDuration::new(duration)?;
+        let mut stroke = Stroke::default();
+        let settled = {
+            let mut swipe = self.surface.swipe(gesture, &self.snapshot);
+            if continuous {
+                tokio::select! {
+                    biased;
+                    result = &mut swipe => result?,
+                    sampled = stroke.sample(self) => {
+                        // Even a failed sample must not abandon the in-flight gesture.
+                        let settled = swipe.await?;
+                        sampled?;
+                        settled
+                    }
+                }
+            } else {
+                swipe.await?
+            }
+        };
+        self.snapshot = match settled {
             Some(settled) => settled,
             None => self.surface.read().await?,
         };
-        Ok(())
+        Ok(stroke)
     }
 
     fn visible_rows(&self) -> TrailResult<std::ops::Range<usize>> {
@@ -227,111 +260,52 @@ impl Run<'_> {
         Ok(row(frame.y)..row(frame.y + frame.height))
     }
 
-    async fn step(&mut self, direction: ScrollDirection, fraction: f64) -> TrailResult<Option<Motion>> {
-        let before = ScrollEngine::content_signature(self.container()?, &self.snapshot);
-        let rows = self.visible_rows()?;
-        self.measured = false;
-        self.swipe(direction, fraction).await?;
-        let shot = self.access.capture_screenshot().await?;
-        self.focus.confirm().await?;
-        let next = Frame::decode(&shot.png)?;
-        // A tab bar can change outside a stationary list. Only discount those pixels
-        // when both reads agree on the extent of the container.
-        let moved = if rows == self.visible_rows()? && self.frame.matches_in(&next, rows) {
-            None
+    async fn read_after_swipe(&self) -> TrailResult<Arc<Frame>> {
+        let next = if self.live {
+            self.live_frame().await?
         } else {
-            match direction {
-                ScrollDirection::Up => next.motion(&self.frame),
-                _ => self.frame.motion(&next),
-            }?
+            Frame::decode(&self.access.capture_screenshot().await?.png)?
         };
-        if let Some(motion) = moved {
-            let dy = i64::from(motion.distance);
-            self.position += if direction == ScrollDirection::Up { -dy } else { dy };
-        } else if before != ScrollEngine::content_signature(self.container()?, &self.snapshot) {
-            // Identical pixels with different elements can be two copies of a recycled row.
-            return Err(unreliable());
-        }
-        self.frame = Arc::new(next);
-        self.measured = true;
-        Ok(moved)
+        self.focus.confirm().await?;
+        Ok(Arc::new(next))
     }
 
-    async fn restore(&mut self, original: &Frame, signature: &[String], elapsed: u64) -> TrailResult<bool> {
-        // A failed gesture or match can leave the device beyond the last measured frame.
-        // Recheck it before sending any corrective input.
-        if !self.measured {
-            self.focus.confirm().await?;
-            let current = Frame::decode(&self.access.capture_screenshot().await?.png)?;
-            if current.matches(original)
-                && ScrollEngine::content_signature(self.container()?, &self.snapshot) == signature
-            {
-                return Ok(true);
+    fn stationary(&self, next: &Frame, rows: std::ops::Range<usize>, before: &[String]) -> TrailResult<bool> {
+        // Only discount changes outside the list when its bounds are unchanged.
+        if (rows == self.visible_rows()? && self.frame.matches_in(next, rows)) || self.frame.matches(next) {
+            // Identical pixels with different elements can be two copies of a recycled row.
+            if before != ScrollEngine::content_signature(self.container()?, &self.snapshot) {
+                return Err(unreliable());
             }
-            if !current.matches(&self.frame) {
-                return Ok(false);
-            }
+            return Ok(true);
         }
-        let clock = self.access.runtime_clock();
-        // Budget the return trip from the actual cost of traversing the list. Keep cleanup
-        // short if the client disconnects, even during a long restoration.
-        let cleanup_deadline = runtime_deadline(8_000_000_000, clock.as_ref());
-        let deadline = runtime_deadline(elapsed.min(30_000_000_000), clock.as_ref()).max(cleanup_deadline);
-        let cancelled = self.cancelled;
-        let expired = || {
-            let now = clock.now();
-            now >= deadline || (now >= cleanup_deadline && cancelled.load(Ordering::Acquire))
-        };
-        // A return swipe can skip a whole screen. At the top we can check the boundary
-        // directly, or recognize the original rows and pixels if the platform has no flag.
-        if self.started_at_top {
-            if self.position == 0 {
-                return Ok(self.frame.matches(original));
-            }
-            for _ in 0..ScrollRequest::MAXIMUM_SWIPES {
-                if !self.can_move(ScrollDirection::Up)? {
-                    return Ok(true);
-                }
-                if expired() {
-                    return Ok(false);
-                }
-                let before = ScrollEngine::content_signature(self.container()?, &self.snapshot);
-                self.swipe(ScrollDirection::Up, 0.65).await?;
-                let after = ScrollEngine::content_signature(self.container()?, &self.snapshot);
-                if self.container()?.can_scroll_backward.is_none() && after == signature {
-                    let shot = self.access.capture_screenshot().await?;
-                    self.focus.confirm().await?;
-                    if Frame::decode(&shot.png)?.matches(original) {
-                        return Ok(true);
-                    }
-                }
-                if before == after && !self.surface.swipe_moved_pixels().await {
-                    break;
-                }
-            }
-            return Ok(!self.can_move(ScrollDirection::Up)?);
-        }
+        Ok(false)
+    }
 
-        let restored = |run: &Self| run.position.abs() <= 2 && run.frame.matches(original);
-        for _ in 0..10 {
-            if restored(self) {
-                return Ok(true);
-            }
-            if self.position == 0 || expired() {
-                break;
-            }
-            let direction = if self.position > 0 { ScrollDirection::Up } else { ScrollDirection::Down };
-            if !self.can_move(direction)? {
-                break;
-            }
-            let frame = ScrollEngine::frame_above_keyboard(self.container()?, &self.snapshot);
-            let viewport = self.snapshot.geometry.viewport_in_screen_points;
-            let pixels = frame.height.min(viewport.height) * f64::from(self.frame.image.height()) / viewport.height;
-            let fraction = (self.position.unsigned_abs() as f64 / pixels).clamp(0.03, 0.45);
-            if self.step(direction, fraction).await?.is_none() {
-                break;
-            }
+    async fn climb(&mut self) -> TrailResult<bool> {
+        let before = ScrollEngine::content_signature(self.container()?, &self.snapshot);
+        let rows = self.visible_rows()?;
+        self.swipe(ScrollDirection::Up, false).await?;
+        let next = self.read_after_swipe().await?;
+        if self.stationary(&next, rows, &before)? {
+            return Ok(false);
         }
-        Ok(restored(self))
+        // No image is kept on the way up. The return to rest at the top, rather
+        // than an overlap on a fast upward swipe, establishes the first frame.
+        self.frame = next;
+        Ok(true)
+    }
+
+    async fn advance(&mut self, continuous: bool) -> TrailResult<Stroke> {
+        let before = ScrollEngine::content_signature(self.container()?, &self.snapshot);
+        let rows = self.visible_rows()?;
+        let mut stroke = self.swipe(ScrollDirection::Down, continuous).await?;
+        let next = self.read_after_swipe().await?;
+        if self.stationary(&next, rows, &before)? {
+            return Ok(Stroke::default());
+        }
+        stroke.finish(&self.frame, next.clone())?;
+        self.frame = next;
+        Ok(stroke)
     }
 }

@@ -3264,7 +3264,7 @@ paths:
     post:
       operationId: captureFullPageScreenshot
       description: >-
-        Scroll to the top, join overlapping screenshots and try to restore the original position.
+        Scroll from the top and join overlapping screenshots. The screen stays where capture stops.
         Scrolling can load content, send analytics or mark items as seen. Disconnect to cancel.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
@@ -3284,8 +3284,6 @@ paths:
               schema: { type: integer, minimum: 1 }
             X-Trail-Page-Stop:
               schema: { type: string, enum: [end, maxPages, timeout, size] }
-            X-Trail-Position-Restored:
-              schema: { type: boolean }
           content:
             image/png:
               schema:
@@ -11509,7 +11507,7 @@ components:
           minimum: 1
           maximum: 50
         timeoutMs:
-          description: Capture budget in milliseconds, excluding best-effort restoration. Defaults to 30000.
+          description: Capture budget in milliseconds. Defaults to 30000.
           type: integer
           minimum: 1
           maximum: 60000

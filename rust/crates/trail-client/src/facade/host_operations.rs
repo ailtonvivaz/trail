@@ -586,12 +586,10 @@ impl TrailClient {
             .header("X-Trail-Page-Stop")
             .filter(|stop| matches!(stop.as_str(), "end" | "maxPages" | "timeout" | "size"))
             .ok_or_else(mismatch)?;
-        let restored =
-            response.header("X-Trail-Position-Restored").and_then(|value| value.parse().ok()).ok_or_else(mismatch)?;
         if response.content_type() != Some("image/png") || !response.body.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err(mismatch());
         }
-        Ok(trail_client_models::FullPageScreenshot { png: response.body, pages, stop, restored })
+        Ok(trail_client_models::FullPageScreenshot { png: response.body, pages, stop })
     }
 
     pub async fn capture_perception_snapshot(

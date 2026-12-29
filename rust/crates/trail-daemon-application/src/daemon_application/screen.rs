@@ -134,8 +134,7 @@ impl DaemonApplication {
         request: ScrollRequest,
     ) -> TrailResult<trail_session::FullPageScreenshot> {
         let work = self.admit_work()?;
-        // Keep the change lease through the last in-flight gesture and best-effort restoration
-        // even when a disconnect drops the handler.
+        // Keep the change lease through the last in-flight gesture even when a disconnect drops the handler.
         let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let cancellation = cancelled.clone();
         let guard = OnDrop::new(move || cancellation.store(true, std::sync::atomic::Ordering::Release));

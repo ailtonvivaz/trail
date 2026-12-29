@@ -25,7 +25,6 @@ async fn full_page(call: Call) -> OperationResult {
         ("X-Trail-Correlation-ID", trail_wire::header_text(call.correlation_id())),
         ("X-Trail-Page-Count", capture.pages.to_string()),
         ("X-Trail-Page-Stop", capture.stop.to_owned()),
-        ("X-Trail-Position-Restored", capture.restored.to_string()),
     ];
     Ok(OperationReply::bytes("image/png", headers, capture.png))
 }

@@ -14,7 +14,6 @@ pub struct FullPageScreenshot {
     pub png: Vec<u8>,
     pub pages: u32,
     pub stop: String,
-    pub restored: bool,
 }
 
 impl FullPageScreenshot {
@@ -25,13 +24,8 @@ impl FullPageScreenshot {
             "timeout" => "stopped at the time limit",
             _ => "stopped at the image size limit",
         };
-        let position = if self.restored {
-            "Returned to the starting position."
-        } else {
-            "Couldn’t verify the starting position."
-        };
         let unit = if self.pages == 1 { "page" } else { "pages" };
-        format!("Captured {} {unit} and {stop}. {position}", self.pages)
+        format!("Captured {} {unit} and {stop}.", self.pages)
     }
 }
 

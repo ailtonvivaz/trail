@@ -71,7 +71,7 @@ arguments! {
         within: ScrollContainerOptions,
         app: Option<String> = Arg::option().help("App to scroll with --full-page. Defaults to the selected or focused app."),
         max_pages: Option<i64> = Arg::option().help("With --full-page, join up to this many pages, including the first (1 through 50, default 10)."),
-        timeout_ms: Option<i64> = Arg::option().help("With --full-page, allow this many milliseconds for capture before restoring the scroll position (1 through 60000, default 30000)."),
+        timeout_ms: Option<i64> = Arg::option().help("With --full-page, allow this many milliseconds for capture (1 through 60000, default 30000)."),
         json: bool = Arg::flag().help(help::JSON),
     }
 }
@@ -80,7 +80,7 @@ impl ScreenImageCommand {
     pub fn command() -> Command {
         Command::new("image")
             .about("Save a screenshot to a file without adding it to the gallery. Use --full-page to include content offscreen.")
-            .discussion("With --full-page, Trail scrolls the largest vertical container unless you choose one with --within-id, --within-label, --within-role or --within-value. If a limit is reached, Trail saves the pages joined so far. It tries to return to the starting position. Cancel with Ctrl-C. Vision simulation and resizing are available only for the visible screen.")
+            .discussion("With --full-page, Trail scrolls the largest vertical container unless you choose one with --within-id, --within-label, --within-role or --within-value. If a limit is reached, Trail saves the pages joined so far. The screen stays where capture stops. Cancel with Ctrl-C. Vision simulation and resizing are available only for the visible screen.")
             .parses::<Self>()
     }
 
@@ -118,7 +118,7 @@ impl ScreenImageCommand {
         let path = destination.display().to_string();
         let result = serde_json::json!({
             "deviceId": selected, "outputPath":path, "pages":image.pages, "stop":image.stop,
-            "reachedEnd": image.stop == "end", "positionRestored":image.restored, "byteCount":image.png.len(),
+            "reachedEnd": image.stop == "end", "byteCount":image.png.len(),
         });
         output.success("screen.image", &result, self.json, &format!("{}\nSaved {path}", image.summary()))
     }
