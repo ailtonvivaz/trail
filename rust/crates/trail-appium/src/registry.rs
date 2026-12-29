@@ -237,7 +237,7 @@ impl AppiumRegistry {
         })
     }
 
-    pub fn remove_device(&self, device_id: &DeviceId) -> TrailResult<AppiumDevice> {
+    pub(crate) fn remove_device(&self, device_id: &DeviceId) -> TrailResult<AppiumDevice> {
         self.change(|stored| {
             let index = stored.devices.iter().position(|device| &device.device_id == device_id).ok_or_else(|| {
                 TrailError::new(TrailErrorCode::DeviceNotFound, "No saved Appium device has this ID.")

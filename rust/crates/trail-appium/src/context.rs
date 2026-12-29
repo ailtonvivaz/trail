@@ -146,7 +146,10 @@ impl AppiumConnection {
             && match self.session.send(&reqwest::Method::GET, "alert/text", None, Effect::Read).await {
                 Ok(_) => true,
                 Err(failure) if failure.is_no_such("alert") => false,
-                Err(failure @ WebDriverFailure::Refused { .. }) if failure.is_unsupported() => false,
+                Err(failure @ WebDriverFailure::Refused { .. }) if failure.is_unsupported() => {
+                    LOG.debug("The server cannot say whether an alert is shown", &[]);
+                    false
+                }
                 Err(failure) => return Err(self.session.error(&failure, "front app", Effect::Read)),
             };
         Ok(self.ios_surface(bundle, alert, None))

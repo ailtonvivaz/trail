@@ -117,6 +117,28 @@ async fn a_start_refusal_that_echoes_the_extra_options_shows_none_of_them() {
 }
 
 #[tokio::test]
+async fn a_server_that_refuses_to_end_a_session_does_not_hold_the_stop() {
+    let fake = FakeAppium::start(true).await;
+    let fixture = Fixture::new(&fake, DevicePlatform::Ios);
+    let host = fixture.host(Arc::new(FakeRuntimeClock::new(SECOND)));
+    let adapter = adapter(&host, &fixture);
+    let device_id = &fixture.device.device_id;
+    adapter.start_device(device_id).await.unwrap();
+    let removed_while_on = host.remove_device(device_id).map(drop).map_err(|error| error.code);
+    fake.answer("DELETE", "/session/session-1", |_| Some(Reply::Error(401, "unauthorized", "no".into())));
+
+    let stopped = adapter.stop_device(device_id).await.map(drop).map_err(|error| error.code);
+
+    assert_eq!(removed_while_on, Err(TrailErrorCode::InvalidArgument));
+    assert_eq!(stopped, Err(TrailErrorCode::Unauthenticated));
+    // Still recorded, so the next daemon tries again.
+    let next = fixture.host(Arc::new(FakeRuntimeClock::new(SECOND)));
+    assert_eq!(next.end_leftover_sessions().await.len(), 1);
+    assert_eq!(fake.count("DELETE", "/session/session-1"), 2);
+    host.remove_device(device_id).unwrap();
+}
+
+#[tokio::test]
 async fn a_start_with_no_answer_is_not_asked_again_before_the_idle_limit() {
     let fake = FakeAppium::start(true).await;
     let fixture = Fixture::new(&fake, DevicePlatform::Ios);

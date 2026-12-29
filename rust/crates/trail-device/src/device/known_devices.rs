@@ -220,7 +220,7 @@ impl KnownDeviceMerge {
         let present = input.present;
 
         for device in present.devices {
-            if device.environment != DeviceEnvironment::Physical {
+            if !device.device_id.namespace().is_local_hardware() {
                 devices.push(device);
                 continue;
             }

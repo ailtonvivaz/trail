@@ -7,10 +7,11 @@ use std::sync::Mutex;
 use reqwest::Method;
 use serde_json::{Value, json};
 use trail_base::TrailResult;
+use trail_logging::LogValue;
 
 use crate::failure::{Effect, unavailable};
 use crate::farm_session::FarmSession;
-use crate::locked;
+use crate::{LOG, locked};
 
 /// One way to ask for something, relative to the session.
 pub(crate) struct Call {
@@ -56,7 +57,12 @@ impl FarmSession {
                     locked(&self.commands.working).insert(operation, index);
                     return Ok(value);
                 }
-                Err(failure) if failure.is_unsupported() => {}
+                Err(failure) if failure.is_unsupported() => {
+                    LOG.debug(
+                        "The server has no such command",
+                        &[("operation", LogValue::public(operation)), ("form", LogValue::public(index))],
+                    );
+                }
                 Err(failure) => return Err(self.error(&failure, operation, effect)),
             }
         }

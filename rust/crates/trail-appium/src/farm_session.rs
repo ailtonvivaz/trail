@@ -193,13 +193,15 @@ async fn watch_idle(session: Weak<FarmSession>) {
             let Some(session) = session.upgrade() else { return };
             let clock = session.clock.clone();
             let limit = u64::try_from(session.idle_limit.as_nanos()).unwrap_or(u64::MAX);
-            let activity = locked(&session.activity);
+            let mut activity = locked(&session.activity);
             if activity.ended.is_some() {
                 return;
             }
             let from = if activity.running > 0 { clock.now() } else { activity.last_command_ended_at };
             let deadline = from.saturating_add(limit);
             if clock.now() >= deadline {
+                // Under the same lock as the check: no command starts on a session about to end.
+                activity.ended = Some(SessionEnd::Idle);
                 drop(activity);
                 if let Some(host) = session.host.upgrade() {
                     host.ended_idle(&session);

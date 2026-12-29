@@ -9,7 +9,6 @@ use async_trait::async_trait;
 use reqwest::{Method, Url};
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
 use trail_base::{
     Capabilities, ChangeSignal, DeviceId, DeviceNamespace, DevicePlatform, EventStream, SharedClock, TrailError,
     TrailErrorCode, TrailResult, monotonic_deadline,
@@ -194,31 +193,53 @@ impl AppiumHost {
         }
     }
 
-    /// Ends a session, trying again until the server's idle limit has passed anyway.
-    fn spawn_ending(self: &Arc<Self>, ending: Ending) -> JoinHandle<Option<CleanupFailure>> {
+    /// Ends a session. The answer is the first try's; after a failed one it keeps trying, with the
+    /// session still recorded, until the server's idle limit has passed anyway.
+    fn spawn_ending(self: &Arc<Self>, ending: Ending) -> oneshot::Receiver<Option<CleanupFailure>> {
         let host = self.clone();
+        let (first, answered) = oneshot::channel();
         tokio::spawn(async move {
             let give_up = monotonic_deadline(ending.idle_limit, host.clock.now());
             let path = format!("session/{}", ending.session_id);
+            let mut first = Some(first);
             loop {
-                match ending.client.request(Method::DELETE, &path, None, ENDING_REQUEST_LIMIT).await {
-                    Ok(_) => break,
-                    Err(failure) if failure.is_session_gone() => break,
-                    Err(failure) if host.clock.now() >= give_up => {
-                        let error = trail_error(&failure, "session end", Effect::Read);
-                        host.forget(&ending.attempt);
-                        return Some(CleanupFailure::new("appium session", error.code, error.message));
-                    }
-                    Err(failure) => {
-                        let error = trail_error(&failure, "session end", Effect::Read);
-                        LOG.debug("Ending a session again later", &[("error.type", LogValue::error(&error))]);
-                        host.clock.sleep_for(ENDING_RETRY).await;
-                    }
+                let failed = match ending.client.request(Method::DELETE, &path, None, ENDING_REQUEST_LIMIT).await {
+                    Ok(_) => None,
+                    Err(failure) if failure.is_session_gone() => None,
+                    Err(failure) => Some(trail_error(&failure, "session end", Effect::Read)),
+                };
+                if let Some(first) = first.take() {
+                    let failure = failed
+                        .as_ref()
+                        .map(|error| CleanupFailure::new("appium session", error.code, error.message.clone()));
+                    // Nobody has to be waiting.
+                    let _ = first.send(failure);
                 }
+                let Some(error) = failed else { break };
+                if host.clock.now() >= give_up {
+                    LOG.debug("Giving up on ending a session", &[("error.type", LogValue::error(&error))]);
+                    break;
+                }
+                LOG.debug("Ending a session again later", &[("error.type", LogValue::error(&error))]);
+                host.clock.sleep_for(ENDING_RETRY).await;
             }
             host.forget(&ending.attempt);
-            None
-        })
+        });
+        answered
+    }
+
+    /// Removes a saved device, which has to be off: a session with no saved device could not be
+    /// stopped.
+    pub fn remove_device(&self, device_id: &DeviceId) -> TrailResult<AppiumDevice> {
+        let states = locked(&self.states);
+        if matches!(states.devices.get(device_id), Some(DeviceState::Opening(_) | DeviceState::Open(_))) {
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Stop this device before removing it.")
+                .detail("deviceId", device_id.as_str()));
+        }
+        // Held while removing, so no start slips in between.
+        let removed = self.registry.remove_device(device_id);
+        drop(states);
+        removed
     }
 
     fn descriptor(&self, device: &AppiumDevice) -> TrailResult<DeviceDescriptor> {
@@ -338,7 +359,15 @@ impl AppiumHost {
             Err(failure) => {
                 if matches!(failure, WebDriverFailure::NoAnswer { .. }) {
                     let until = monotonic_deadline(idle_limit, self.clock.now());
-                    locked(&self.states).blocked.insert(device_id.clone(), until);
+                    let mut states = locked(&self.states);
+                    let replaced = match states.devices.get(device_id) {
+                        Some(DeviceState::Open(_)) => true,
+                        Some(DeviceState::Opening(current)) => current != attempt,
+                        _ => false,
+                    };
+                    if !replaced {
+                        states.blocked.insert(device_id.clone(), until);
+                    }
                 }
                 self.forget(attempt);
                 self.abandon(device_id, attempt);
@@ -369,7 +398,7 @@ impl AppiumHost {
         if !wanted {
             session.mark_ended(SessionEnd::Stopped);
             drop(self.spawn_ending(ending(&session)));
-            self.changes.notify_all();
+            self.abandon(device_id, attempt);
             return recorded.and_then(|()| Err(SessionEnd::Stopped.error()));
         }
         self.changes.notify_all();
@@ -409,7 +438,7 @@ impl AppiumHost {
     }
 }
 
-async fn finished(ending: JoinHandle<Option<CleanupFailure>>) -> Option<CleanupFailure> {
+async fn finished(ending: oneshot::Receiver<Option<CleanupFailure>>) -> Option<CleanupFailure> {
     ending.await.unwrap_or_else(|_| {
         Some(CleanupFailure::new("appium session", TrailErrorCode::Internal, "Ending the session stopped."))
     })

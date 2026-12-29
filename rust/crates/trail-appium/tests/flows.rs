@@ -95,6 +95,7 @@ async fn open_read_tap_fill_scroll_wait_and_end(platform: DevicePlatform, field:
     assert_eq!(snapshot.application_id, APP);
     assert!(identifiers(&snapshot).contains(&field), "{:?}", identifiers(&snapshot));
     assert!(!identifiers(&snapshot).contains(&"hidden"));
+    assert_eq!(identifiers(&snapshot).contains(&"unseen-button"), ios);
     let named = snapshot.elements.iter().find(|e| e.accessibility_identifier.as_deref() == Some(field)).unwrap();
     assert_eq!((named.value.as_deref(), named.placeholder.as_deref()), (None, Some("Your name")));
 
@@ -252,4 +253,32 @@ async fn a_session_the_server_ended_stops_the_device_and_says_why() {
     let device = devices.iter().find(|d| d.device_id == fixture.device.device_id).unwrap();
     assert!(device.diagnostic.as_ref().is_some_and(|d| d.message.contains("The server ended the session")));
     assert_eq!(fake.count("POST", "/session"), 1);
+}
+
+/// A server from before the `mobile:` commands, which only has the routes Appium 3 dropped.
+#[tokio::test]
+async fn an_old_server_is_driven_by_its_old_routes() {
+    let fake = FakeAppium::start(false).await;
+    fake.answer("POST", "/execute/sync", |_| Some(Reply::Error(404, "unknown command", "no mobile".into())));
+    fake.answer("GET", "/appium/device/current_package", |_| Some(Reply::Value(APP.into())));
+    fake.answer("GET", "/appium/device/display_density", |_| Some(Reply::Value(420.into())));
+    let (_fixture, _runtime, session) = started(&fake, DevicePlatform::Android).await;
+
+    let snapshot = session.access().capture_perception_snapshot(None).await.unwrap();
+    session.access().perform_input(input(1, InputAction::Physical(PhysicalInputAction::Home))).await.unwrap();
+
+    assert_eq!(snapshot.application_id, APP);
+    assert_eq!(fake.count("POST", "/appium/device/press_keycode"), 1);
+}
+
+#[tokio::test]
+async fn a_tap_a_gateway_lost_has_an_unknown_outcome() {
+    let fake = FakeAppium::start(true).await;
+    fake.answer("POST", "/actions", |_| Some(Reply::Gateway(504)));
+    let (_fixture, _runtime, session) = started(&fake, DevicePlatform::Ios).await;
+
+    let error = session.access().perform_input(input(1, tap("continue-button"))).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::ActionOutcomeUnknown);
+    assert_eq!(fake.count("POST", "/actions"), 1);
 }

@@ -13,6 +13,7 @@ use trail_runtime::{
     SessionComponentFailure, TapHitTest,
 };
 
+use crate::LOG;
 use crate::commands::Call;
 use crate::connection::AppiumConnection;
 use crate::failure::{Effect, unavailable};
@@ -261,7 +262,10 @@ impl AppiumConnection {
             }
             let active = match self.session.send(&reqwest::Method::GET, "element/active", None, Effect::Read).await {
                 Ok(active) => active,
-                Err(failure) if failure.is_no_such("element") => continue,
+                Err(failure) if failure.is_no_such("element") => {
+                    LOG.debug("No element has the keyboard yet", &[]);
+                    continue;
+                }
                 Err(failure) => return Err(self.session.error(&failure, "focused field", Effect::Read)),
             };
             let id = active.get(ELEMENT_KEY).or_else(|| active.get("ELEMENT")).and_then(Value::as_str);

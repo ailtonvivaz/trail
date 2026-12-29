@@ -105,6 +105,10 @@ impl WebDriverClient {
             ));
         }
         let text = |key: &str| value.get(key).and_then(Value::as_str);
+        // A gateway in front of the server answers this way after passing the request on.
+        if status.is_server_error() && text("error").is_none() {
+            return Err(WebDriverFailure::NoAnswer { timed_out: status.as_u16() == 504 });
+        }
         let error = text("error").unwrap_or("http error").to_owned();
         let message = text("message").map_or_else(|| format!("HTTP {}", status.as_u16()), |text| self.redacted(text));
         Err(WebDriverFailure::refused(status.as_u16(), error, message))

@@ -29,6 +29,8 @@ pub enum Reply {
     Silence,
     /// The connection closes without an answer.
     Hangup,
+    /// An answer from something in front of the server, with no WebDriver body.
+    Gateway(u16),
 }
 
 type Answer = Box<dyn Fn(&Request) -> Option<Reply> + Send>;
@@ -123,6 +125,7 @@ impl FakeAppium {
                 }
                 Reply::Silence => std::future::pending().await,
                 Reply::Hangup => return,
+                Reply::Gateway(status) => (status, Value::Null),
             };
             let body = body.to_string();
             let head = format!(
@@ -145,6 +148,10 @@ impl FakeAppium {
                 return reply;
             }
         }
+        // Appium 4 refuses a POST without a JSON object.
+        if request.method == "POST" && !request.body.is_object() {
+            return Reply::Error(400, "invalid argument", "no body".into());
+        }
         let ios = behavior.ios;
         let path = request.path.as_str();
         match request.method.as_str() {
@@ -158,7 +165,6 @@ impl FakeAppium {
             "GET" if path.ends_with("/window/rect") => {
                 Reply::Value(json!({ "x": 0, "y": 0, "width": 390, "height": 844 }))
             }
-            "GET" if path.ends_with("/display_density") => Reply::Value(420.into()),
             "GET" if path.ends_with("/source") => Reply::Value(behavior.source.clone().into()),
             "GET" if path.ends_with("/alert/text") => {
                 if behavior.alert {
@@ -178,6 +184,7 @@ impl FakeAppium {
                 Some("mobile: activeAppInfo") => Reply::Value(json!({ "bundleId": behavior.front })),
                 Some("mobile: getCurrentPackage") => Reply::Value(behavior.front.clone().into()),
                 Some("mobile: isAppInstalled") => Reply::Value(true.into()),
+                Some("mobile: getDisplayDensity") => Reply::Value(420.into()),
                 _ => Reply::Value(Value::Null),
             },
             "POST" => Reply::Value(Value::Null),
@@ -279,6 +286,7 @@ pub const IOS_SOURCE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
       <XCUIElementTypeTextField type="XCUIElementTypeTextField" name="name-field" label="Name" value="Your name" placeholderValue="Your name" enabled="true" visible="true" x="20" y="100" width="350" height="44"/>
       <XCUIElementTypeButton type="XCUIElementTypeButton" name="continue-button" label="Continue" enabled="true" visible="true" x="20" y="200" width="350" height="44"/>
       <XCUIElementTypeButton type="XCUIElementTypeButton" name="hidden" label="Hidden" enabled="true" visible="false" x="20" y="900" width="350" height="44"/>
+      <XCUIElementTypeButton type="XCUIElementTypeButton" name="unseen-button" label="Unseen" enabled="true" visible="false" x="20" y="300" width="350" height="44"/>
     </XCUIElementTypeWindow>
   </XCUIElementTypeApplication>
 </AppiumAUT>"#;

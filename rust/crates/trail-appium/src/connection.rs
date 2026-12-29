@@ -86,9 +86,9 @@ impl AppiumConnection {
             let side = |name: &str| rect.get(name).and_then(Value::as_f64).ok_or_else(unreadable);
             Surface::ios(pixels, side("width")?, side("height")?)?
         } else {
-            let forms = vec![Call::get("appium/device/display_density"), Call::mobile("deviceInfo", json!({}))];
+            let forms = vec![Call::mobile("getDisplayDensity", json!({})), Call::get("appium/device/display_density")];
             let answer = self.session.run("display density", Effect::Read, forms).await?;
-            let density = answer.as_f64().or_else(|| answer.get("displayDensity").and_then(Value::as_f64));
+            let density = answer.as_f64();
             Surface::android(pixels, density.ok_or_else(unreadable)?)?
         };
         *locked(&self.surface) = Some(surface.clone());
@@ -230,9 +230,9 @@ impl DeviceOrientationConnection for AppiumConnection {
         self.require_open()?;
         let value = match orientation.validated_held()? {
             DevicePhysicalOrientation::Portrait => "PORTRAIT",
-            DevicePhysicalOrientation::LandscapeLeft | DevicePhysicalOrientation::LandscapeRight => "LANDSCAPE",
+            DevicePhysicalOrientation::LandscapeLeft => "LANDSCAPE",
             // WebDriver knows only two ways to hold a device.
-            _ => return Err(unavailable("upside-down orientation")),
+            _ => return Err(unavailable("this orientation")),
         };
         let _command = self.session.command()?;
         let call =

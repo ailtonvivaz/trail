@@ -27,6 +27,17 @@ fn shows_anything(element: &XmlElement) -> bool {
     element.any(&|element| element.flag("visible") != Some(false))
 }
 
+fn on_screen(element: &XmlElement, surface: &Surface) -> bool {
+    let number = |name: &str| element.number(name).unwrap_or(0.0);
+    let (x, y, width, height) = (number("x"), number("y"), number("width"), number("height"));
+    width > 0.0
+        && height > 0.0
+        && x < surface.driver_width
+        && y < surface.driver_height
+        && x + width > 0.0
+        && y + height > 0.0
+}
+
 fn walk(
     element: &XmlElement,
     parent: Option<usize>,
@@ -42,8 +53,9 @@ fn walk(
         }
         return;
     }
-    // Nothing there can be seen, so nothing there is a target.
-    if parent.is_some() && !shows_anything(element) {
+    // The driver calls some elements invisible that take a touch, so only one that is also off the
+    // screen is left out.
+    if parent.is_some() && !shows_anything(element) && !on_screen(element, surface) {
         return;
     }
     let name = element.attribute("type").unwrap_or(&element.name);
