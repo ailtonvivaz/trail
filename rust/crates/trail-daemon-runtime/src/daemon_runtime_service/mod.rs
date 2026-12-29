@@ -375,6 +375,11 @@ impl DaemonRuntimeService {
         DeviceDiscovery::new(simulators).discover().await.devices.into_iter().filter(is_open_simulator).collect()
     }
 
+    /// The saved devices changed, with no host signal behind it.
+    pub fn invalidate_device_catalog(&self) {
+        self.device_catalog.invalidate();
+    }
+
     pub fn appium(&self) -> Option<&Arc<trail_appium::AppiumHost>> {
         self.appium.as_ref()
     }

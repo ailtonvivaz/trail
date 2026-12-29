@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use trail_api::ProtocolVersion;
+use trail_appium::{AppiumHost, AppiumRegistry};
+use trail_base::ContinuousRuntimeClock;
 use trail_base::{DeviceId, DeviceNamespace, TrailError};
 use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration};
 use trail_daemon_operations::{
@@ -130,15 +132,21 @@ impl Daemon {
 
     /// A daemon that sets platforms up through `provider`, on a disk with 100 GB free.
     pub fn with_platform_setup(provider: Arc<dyn PlatformSetupProvider>) -> Self {
-        Self::build(None, None, Vec::new(), Vec::new(), None, |configuration| {
+        Self::build(None, None, Vec::new(), Vec::new(), None, None, |configuration| {
             configuration.platform_setup_providers = vec![provider];
             configuration.platform_setup_disk_space =
                 Arc::new(|| Some(HostDiskSpace { free_bytes: 100_000_000_000, volume: "/".to_owned() }));
         })
     }
 
+    /// A daemon that keeps saved Appium servers and devices in `data_home`.
+    pub fn with_appium(data_home: &std::path::Path) -> Self {
+        let host = AppiumHost::new(Arc::new(AppiumRegistry::new(data_home)), Arc::new(ContinuousRuntimeClock));
+        Self::build(None, None, Vec::new(), Vec::new(), None, Some(host), |_| {})
+    }
+
     pub fn with_video() -> Self {
-        Self::build(None, None, Vec::new(), Vec::new(), Some(Arc::new(FakeScreenVideoDevice::new(false))), |_| {})
+        Self::build(None, None, Vec::new(), Vec::new(), Some(Arc::new(FakeScreenVideoDevice::new(false))), None, |_| {})
     }
 
     fn with(
@@ -147,7 +155,7 @@ impl Daemon {
         tools: Vec<Arc<dyn ToolProvider>>,
         crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
     ) -> Self {
-        Self::build(input, fold, tools, crash_evidence_providers, None, |_| {})
+        Self::build(input, fold, tools, crash_evidence_providers, None, None, |_| {})
     }
 
     fn build(
@@ -156,6 +164,7 @@ impl Daemon {
         tools: Vec<Arc<dyn ToolProvider>>,
         crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
         video: Option<Arc<FakeScreenVideoDevice>>,
+        appium: Option<Arc<AppiumHost>>,
         adjust: impl FnOnce(&mut DaemonApplicationConfiguration),
     ) -> Self {
         let device_id = DeviceId::parse(DEVICE).unwrap();
@@ -178,6 +187,7 @@ impl Daemon {
         let mut configuration = DaemonRuntimeServiceConfiguration::new("daemon-operations", vec![adapter.clone()]);
         configuration.id_generator = Arc::new(FakeIdGenerator::new());
         configuration.tool_providers = tools;
+        configuration.appium = appium;
         let runtime = DaemonRuntimeService::new(configuration).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let mut configuration =

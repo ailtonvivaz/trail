@@ -5092,6 +5092,7 @@ dependencies = [
  "time",
  "tokio",
  "trail-api",
+ "trail-appium",
  "trail-application",
  "trail-base",
  "trail-daemon-application",

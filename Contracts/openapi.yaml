@@ -3707,6 +3707,160 @@ paths:
                 $ref: "#/components/schemas/ElementAssertionResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/appium/servers:
+    get:
+      operationId: listAppiumServers
+      description: Lists the saved Appium servers, without their access keys. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      responses:
+        "200":
+          description: Done.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppiumServersResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+    post:
+      operationId: addAppiumServer
+      description: Saves an Appium server. The access key is stored on this computer and never read back. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddAppiumServerRequest"
+      responses:
+        "200":
+          description: Done.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppiumServersResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/appium/server-removals:
+    post:
+      operationId: removeAppiumServer
+      description: Removes a saved server that no saved device uses. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppiumServerRequest"
+      responses:
+        "200":
+          description: Done.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppiumServersResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/appium/server-checks:
+    post:
+      operationId: checkAppiumServer
+      description: Reads the status of a saved server, which opens no session. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppiumServerRequest"
+      responses:
+        "200":
+          description: Done.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppiumServerCheckResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/appium/devices:
+    get:
+      operationId: listAppiumDevices
+      description: Lists the saved Appium devices and their open sessions. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      responses:
+        "200":
+          description: Done.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppiumDevicesResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+    post:
+      operationId: addAppiumDevice
+      description: Saves a device of a saved server. Opens no session. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddAppiumDeviceRequest"
+      responses:
+        "200":
+          description: Done.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppiumDevicesResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/appium/device-removals:
+    post:
+      operationId: removeAppiumDevice
+      description: Removes a saved device that is off. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppiumDeviceRequest"
+      responses:
+        "200":
+          description: Done.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppiumDevicesResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/instances:
     get:
       operationId: listInstances
@@ -5580,7 +5734,7 @@ components:
       properties:
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance|ios-appium-device|ios-appium-simulator|android-appium-device|android-appium-emulator):.+$"
         reference:
           type: string
           pattern: "^[a-f0-9]{8,64}$"
@@ -11782,7 +11936,7 @@ components:
           $ref: "#/components/schemas/PerceptionProjection"
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance|ios-appium-device|ios-appium-simulator|android-appium-device|android-appium-emulator):.+$"
         applicationId:
           type: string
           minLength: 1
@@ -12364,7 +12518,7 @@ components:
         snapshotId: { type: string, minLength: 1 }
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance|ios-appium-device|ios-appium-simulator|android-appium-device|android-appium-emulator):.+$"
         applicationId: { type: string, minLength: 1, maxLength: 255 }
         sessionId: { type: string, minLength: 1 }
         generation: { type: integer, minimum: 1 }
@@ -12384,7 +12538,7 @@ components:
       properties:
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance|ios-appium-device|ios-appium-simulator|android-appium-device|android-appium-emulator):.+$"
         sessionId: { type: string, minLength: 1 }
         generation: { type: integer, minimum: 1 }
         mutationSequence: { type: integer, minimum: 0 }
@@ -14728,6 +14882,125 @@ components:
           $ref: "#/components/schemas/CameraRuntimeSnapshot"
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
+    AppiumServer:
+      type: object
+      additionalProperties: false
+      required: [name, url]
+      properties:
+        name: { type: string }
+        url: { type: string }
+        username: { type: string }
+    AppiumServersResponse:
+      type: object
+      additionalProperties: false
+      required: [servers, metadata]
+      properties:
+        servers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppiumServer"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    AddAppiumServerRequest:
+      type: object
+      additionalProperties: false
+      required: [name, url]
+      properties:
+        name: { type: string, minLength: 1 }
+        url: { type: string, minLength: 1 }
+        username: { type: string }
+        accessKey: { type: string, description: "Kept in the daemon's data folder. No response carries it." }
+        allowPlainHttp:
+          type: boolean
+          description: Accept `http` to an address outside this computer and its network.
+    AppiumServerRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1 }
+    AppiumCredentials:
+      type: string
+      enum: [accepted, provedOnlyByASession]
+    AppiumServerCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [credentials, metadata]
+      properties:
+        credentials:
+          $ref: "#/components/schemas/AppiumCredentials"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    AppiumSession:
+      type: object
+      additionalProperties: false
+      required: [openForSeconds]
+      properties:
+        openForSeconds: { type: integer, minimum: 0 }
+        closesInSeconds:
+          type: integer
+          minimum: 0
+          description: Until Trail ends the session for lack of use. Absent while a command runs.
+    AppiumDevice:
+      type: object
+      additionalProperties: false
+      required: [deviceId, name, server, platform, environment, idleLimitSeconds]
+      properties:
+        deviceId:
+          type: string
+          pattern: "^(ios-appium-device|ios-appium-simulator|android-appium-device|android-appium-emulator):[0-9a-f]{32}$"
+        name: { type: string }
+        server: { type: string }
+        platform:
+          $ref: "#/components/schemas/DevicePlatform"
+        environment:
+          $ref: "#/components/schemas/DeviceEnvironment"
+        model: { type: string }
+        osVersion: { type: string }
+        app: { type: string }
+        capabilities: { type: object, additionalProperties: true }
+        idleLimitSeconds: { type: integer }
+        session:
+          $ref: "#/components/schemas/AppiumSession"
+        endReason:
+          type: string
+          description: Why the last session ended, when not by a stop.
+    AppiumDevicesResponse:
+      type: object
+      additionalProperties: false
+      required: [devices, metadata]
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppiumDevice"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    AddAppiumDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [name, server, platform, environment]
+      properties:
+        name: { type: string, minLength: 1 }
+        server: { type: string, minLength: 1 }
+        platform:
+          $ref: "#/components/schemas/DevicePlatform"
+        environment:
+          $ref: "#/components/schemas/DeviceEnvironment"
+        model: { type: string }
+        osVersion: { type: string }
+        app: { type: string }
+        capabilities:
+          type: object
+          additionalProperties: true
+          description: Extra capabilities, sent as they are.
+        idleLimitSeconds: { type: integer, minimum: 30, maximum: 3600 }
+    AppiumDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId]
+      properties:
+        deviceId: { type: string, minLength: 1 }
     OpenInstanceRequest:
       type: object
       additionalProperties: false

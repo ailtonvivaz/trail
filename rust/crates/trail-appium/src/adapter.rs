@@ -111,6 +111,14 @@ impl AppiumHost {
         })
     }
 
+    /// Why the device's last session ended, when a stop did not end it.
+    pub fn end_reason(&self, device_id: &DeviceId) -> Option<&'static str> {
+        match locked(&self.states).devices.get(device_id) {
+            Some(DeviceState::Stopped(end)) if *end != SessionEnd::Stopped => Some(end.message()),
+            _ => None,
+        }
+    }
+
     /// Ends every open session, when the daemon stops.
     pub async fn end_all_sessions(self: &Arc<Self>) -> Vec<CleanupFailure> {
         let on: Vec<DeviceId> = locked(&self.states)

@@ -3,6 +3,7 @@
 mod accessibility;
 mod action_batch;
 mod app_data;
+mod appium;
 mod applications;
 mod camera;
 mod captures;
@@ -72,6 +73,7 @@ impl OperationTable {
             app_data::OPERATIONS,
             applications::OPERATIONS,
             camera::OPERATIONS,
+            appium::OPERATIONS,
             captures::OPERATIONS,
             crashes::OPERATIONS,
             deep_links::OPERATIONS,

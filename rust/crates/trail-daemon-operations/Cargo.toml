@@ -11,6 +11,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+trail-appium.workspace = true
 uuid.workspace = true
 trail-location.workspace = true
 trail-api.workspace = true

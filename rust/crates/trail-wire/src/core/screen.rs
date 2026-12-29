@@ -36,7 +36,7 @@ pub fn header_text(text: &str) -> String {
     utf8_percent_encode(text, UNRESERVED).to_string()
 }
 
-same_variants!(pub(crate) fn device_environment(DeviceEnvironment) -> api::DeviceEnvironment {
+same_variants!(pub fn device_environment(DeviceEnvironment) -> api::DeviceEnvironment {
     Simulator, Emulator, Physical, Instance,
 });
 
