@@ -225,7 +225,10 @@ export function followPointer(mirror) {
   })
   const interrupted = event => { if (event.pointerId === held?.pointerId) cancel() }
   mirror.node.addEventListener('pointercancel', interrupted)
-  mirror.node.addEventListener('lostpointercapture', interrupted)
+  // A child can lose implicit touch capture when the screen takes it.
+  mirror.node.addEventListener('lostpointercapture', event => {
+    if (event.target === held?.screen) interrupted(event)
+  })
   return cancel
 }
 

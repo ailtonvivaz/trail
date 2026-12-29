@@ -116,7 +116,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .lit.blocked:not(.dim) .screen { cursor: var(--touch-blocked, not-allowed); }
 .bare:not(.continuous) .screen { box-shadow: 0 0 0 1px var(--bare-edge); }
 .bare.continuous .under { inset: -1px; background: var(--bare-edge); }
-.video { position: absolute; left: 50%; top: 50%; opacity: 0; transition: opacity .35s ease-out, filter .35s ease-out; }
+.video { position: absolute; pointer-events: none; left: 50%; top: 50%; opacity: 0; transition: opacity .35s ease-out, filter .35s ease-out; }
 .lit .video { opacity: 1; }
 .dim .video { filter: saturate(.6) brightness(.45); }
 .trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
