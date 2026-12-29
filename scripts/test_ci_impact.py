@@ -38,6 +38,9 @@ class ImpactTests(unittest.TestCase):
     def test_paths(self):
         for path, expected in [
             ("README.md", ci.plan([])),
+            (".github/workflows/issue-claims.yml", ci.plan(["tools"])),
+            ("scripts/issue_claims.py", ci.plan(["tools"])),
+            ("scripts/test_issue_claims.py", ci.plan(["tools"])),
             (".github/workflows/outside-approval.yml", ci.plan(["tools"])),
             (".github/workflows/outside-review.yml", ci.plan(["tools"])),
             ("scripts/outside_approval.py", ci.plan(["tools"])),

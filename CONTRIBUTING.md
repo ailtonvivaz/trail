@@ -35,6 +35,31 @@ Open a [bug report](https://github.com/ailtonvivaz/trail/issues/new?template=bug
 what you expected, what happened, and your Trail, macOS and device versions. `trail diagnostics export` collects logs
 you can attach. Security problems never go in an issue: see [SECURITY.md](SECURITY.md).
 
+## Claim an issue
+
+You can send a fix without opening an issue or using the bot. If you'd like to reserve work, pick an open issue
+with the `bug`, `accepted` or `help wanted` label. The repository owner can also take an untriaged issue.
+Choose an unlocked issue with no assignee or `in progress` label and a blank, **Backlog** or **Todo** status.
+The bot ignores edits, pull request comments and issues marked `invalid`, `duplicate` or `wontfix`.
+
+1. Post a new comment containing only `/claim` on the issue. Wait for the bot to confirm your reservation.
+   It assigns you, adds `in progress` and sets the issue status to **In progress**. Only one person can claim
+   an issue at a time. Repeating the command won't give you a second reservation.
+2. Post a progress update on the issue at least once a week. After seven days without a comment from you,
+   the bot gives you 48 hours to respond before releasing the issue. An open pull request linked as described
+   below keeps your claim active. Maintainers manage manual assignments separately.
+3. To give up your claim, comment `/unclaim` on the issue. Only the person who claimed it can do this.
+   Maintainers can change assignees directly on GitHub. A release removes the assignment and the
+   `in progress` label and returns the issue to **Backlog** or **Todo**.
+
+Open your pull request against `main` and put `Fixes #123` in its description, replacing 123 with the issue
+number. GitHub links the work and closes the issue on merge. While your closing pull request is open, the issue
+shows **In review**. Closing it without merging or removing the link returns the issue to **In progress** once
+your last linked pull request is gone. Use `Refs #123` for partial work. A reference or another contributor's
+pull request leaves your claim alone. Closing your linked pull request starts a fresh week for updates.
+When GitHub closes an issue as completed, the bot removes `in progress` and marks the issue **Done**.
+Reopening it restores a confirmed claim if the assignment is unchanged.
+
 ## Fix a bug
 
 Bug fixes don't need an issue first, though linking one helps. A fix includes:
