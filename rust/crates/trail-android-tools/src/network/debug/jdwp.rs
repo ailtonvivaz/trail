@@ -75,6 +75,30 @@ pub(super) struct Event {
     pub prepared: Option<u64>,
 }
 
+// No traffic is normal. Once ART starts an event its thread can already be suspended.
+async fn read_packet(
+    socket: &mut (impl tokio::io::AsyncRead + Unpin),
+    deadline: std::time::Duration,
+) -> Result<(u32, u8, u16, Vec<u8>)> {
+    let first = socket.read_u8().await?;
+    tokio::time::timeout(deadline, async {
+        let mut length = [first, 0, 0, 0];
+        socket.read_exact(&mut length[1..]).await?;
+        let size = u32::from_be_bytes(length) as usize;
+        if !(11..=512 * 1024).contains(&size) {
+            return Err(invalid());
+        }
+        let id = socket.read_u32().await?;
+        let flags = socket.read_u8().await?;
+        let code = socket.read_u16().await?;
+        let mut data = vec![0; size - 11];
+        socket.read_exact(&mut data).await?;
+        Ok((id, flags, code, data))
+    })
+    .await
+    .map_err(|_| Error::from(ErrorKind::TimedOut))?
+}
+
 impl Debugger {
     pub async fn connect(serial: &str, pid: u32) -> Result<Self> {
         let port = AndroidAdbDeviceTracker::server_port(&std::env::vars().collect());
@@ -118,15 +142,7 @@ impl Debugger {
     }
 
     async fn packet(&mut self) -> Result<Option<(u32, Reply)>> {
-        let size = self.socket.read_u32().await? as usize;
-        if !(11..=512 * 1024).contains(&size) {
-            return Err(invalid());
-        }
-        let id = self.socket.read_u32().await?;
-        let flags = self.socket.read_u8().await?;
-        let code = self.socket.read_u16().await?;
-        let mut data = vec![0; size - 11];
-        self.socket.read_exact(&mut data).await?;
+        let (id, flags, code, data) = read_packet(&mut self.socket, std::time::Duration::from_secs(2)).await?;
         let reply = Reply { data, offset: 0 };
         match (flags, code) {
             (128, 0) => Ok(Some((id, reply))),
@@ -376,5 +392,17 @@ mod tests {
     fn a_claimed_string_length_cannot_read_past_the_packet() {
         let mut reply = Reply { data: vec![255; 4], offset: 0 };
         assert!(reply.string().is_err());
+    }
+
+    #[tokio::test]
+    async fn idle_is_unbounded_but_a_partial_packet_has_a_deadline() {
+        let (mut writer, mut reader) = tokio::io::duplex(64);
+        let short = std::time::Duration::from_millis(10);
+        assert!(tokio::time::timeout(short * 3, read_packet(&mut reader, short)).await.is_err());
+        for fragment in [&[0u8][..], &[0, 0, 0, 12, 0, 0, 0, 1, 128, 0, 0][..]] {
+            writer.write_all(fragment).await.unwrap();
+            let result = tokio::time::timeout(short * 10, read_packet(&mut reader, short)).await.unwrap();
+            assert_eq!(result.err().unwrap().kind(), ErrorKind::TimedOut);
+        }
     }
 }

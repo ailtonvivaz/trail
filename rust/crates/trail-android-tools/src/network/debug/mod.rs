@@ -20,11 +20,37 @@ fn unavailable(reason: &str, message: &str) -> TrailError {
         .detail("reason", reason)
 }
 
+fn lookup_failure() -> TrailError {
+    TrailError::new(
+        TrailErrorCode::HostTransportUnavailable,
+        "Could not read the Android app process list. Check the device connection and retry.",
+    )
+    .retryable(true)
+}
+
+fn resolve_target(success: bool, output: &str, stderr: &str, app: &str) -> TrailResult<u32> {
+    if !success {
+        if stderr.lines().any(|line| line.starts_with("run-as:") && line.contains("not debuggable")) {
+            return Err(unavailable(
+                "android_app_not_debuggable",
+                "Install a debuggable build of the selected app and open it.",
+            ));
+        }
+        return Err(lookup_failure());
+    }
+    target(output, app)
+}
+
 fn target(output: &str, app: &str) -> TrailResult<u32> {
     let mut lines = output.lines();
-    let uid = lines.next().and_then(|s| s.trim().parse::<u32>().ok()).filter(|uid| *uid >= 10000).ok_or_else(|| {
-        unavailable("android_app_not_debuggable", "Install a debuggable build of the selected app and open it.")
-    })?;
+    let uid = lines
+        .next()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .filter(|uid| *uid >= 10000)
+        .ok_or_else(lookup_failure)?;
+    if !lines.next().is_some_and(|line| line.split_whitespace().eq(["UID", "PID", "NAME"])) {
+        return Err(lookup_failure());
+    }
     let mut matches = lines.filter_map(|line| {
         let mut fields = line.split_whitespace();
         let owner = fields.next()?.parse::<u32>().ok()?;
@@ -63,7 +89,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
                     false,
                 )
                 .await?;
-            target(&result.standard_output, app)
+            resolve_target(result.termination.succeeded(), &result.standard_output, &result.standard_error, app)
         };
         let pid = resolve().await?;
         let failure = || {
@@ -80,13 +106,13 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
         if resolve().await? != pid {
             return Err(failure());
         }
-        let mut http = timeout(Duration::from_secs(3), http::Inspector::attach(&mut vm))
+        let mut http = timeout(Duration::from_secs(3), http::Inspector::attach(&mut vm, offer))
             .await
             .map_err(|_| failure())?
             .map_err(|_| failure())?;
         Ok(Box::pin(async move {
             loop {
-                let event = match vm.next().await {
+                let event = match http.next(&mut vm).await {
                     Ok(event) => event,
                     Err(error) => {
                         LOG.debug(
@@ -96,7 +122,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
                         break;
                     }
                 };
-                match timeout(Duration::from_secs(2), http.inspect(&mut vm, event, &offer)).await {
+                match timeout(Duration::from_secs(2), http.inspect(&mut vm, event)).await {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => {
                         LOG.debug(
@@ -122,14 +148,23 @@ mod tests {
     #[test]
     fn requires_a_debuggable_package_and_one_matching_main_process() {
         let app = "com.example.app";
-        assert_eq!(target("", app).unwrap_err().detail_value("reason"), Some("android_app_not_debuggable"));
+        assert_eq!(target("", app).unwrap_err().code, TrailErrorCode::HostTransportUnavailable);
+        assert_eq!(target("10123\n", app).unwrap_err().code, TrailErrorCode::HostTransportUnavailable);
+        let error = resolve_target(false, "", "adb: device offline (private)", app).unwrap_err();
+        assert_eq!(error.code, TrailErrorCode::HostTransportUnavailable);
+        assert!(!format!("{error:?}").contains("private"));
+        let refusal = resolve_target(false, "", "run-as: package not debuggable: com.example.app", app).unwrap_err();
+        assert_eq!(refusal.detail_value("reason"), Some("android_app_not_debuggable"));
         for other in [
             "10124 23 com.example.app",
             "10123 23 com.example.other",
             "10123 23 com.example.app:service",
             "10123 1 com.example.app\n10123 2 com.example.app",
         ] {
-            assert!(target(&format!("10123\n{other}"), app).is_err());
+            assert!(
+                target(&format!("10123\nUID PID NAME\n{other}"), app).unwrap_err().detail_value("reason")
+                    == Some("android_debug_process_unavailable")
+            );
         }
         assert_eq!(
             target("10123\nUID PID NAME\n10123 23 com.example.app\n10124 24 com.example.other", app).unwrap(),

@@ -3,6 +3,8 @@
 
 use super::jdwp::{Debugger, Event, invalid};
 use chrono::Utc;
+use tokio::time::{Duration, Instant};
+const BODY_IDLE: Duration = Duration::from_secs(3);
 use std::collections::HashMap;
 use std::io::Result;
 use trail_network::NetworkProxyEventOffer;
@@ -33,6 +35,7 @@ impl Hook {
 pub(super) struct Inspector {
     hooks: HashMap<usize, Hook>,
     pending: HashMap<u64, Response>,
+    tx: NetworkProxyEventOffer,
 }
 
 struct Response {
@@ -41,20 +44,40 @@ struct Response {
     headers: NetworkHeaders,
     buffer: u64,
     body: Vec<u8>,
+    count: i64,
+    updated: Instant,
     last: Option<(u64, usize, usize)>,
     observed_at: String,
 }
 
-fn body(data: &[u8], headers: &NetworkHeaders) -> Option<NetworkTrafficdBody> {
+fn body(data: &[u8], count: i64, headers: &NetworkHeaders) -> Option<NetworkTrafficdBody> {
     let first = |key: &str| headers.get(key).and_then(|values| values.first()).map(String::as_str);
     let mut capture = NetworkBodyCapture::new(BODY_LIMIT);
     capture.observe(data);
-    capture.captured_body(first("content-type"), first("content-encoding"), None, None)
+    let mut captured = capture.captured_body(first("content-type"), first("content-encoding"), None, None)?;
+    captured.byte_count = count.max(captured.byte_count);
+    Some(captured)
 }
 
 impl Response {
+    // Count each newly exposed slice, even when no more bytes need to cross the debugger.
+    fn segment(&mut self, id: u64, pos: usize, limit: usize) -> Result<(usize, usize)> {
+        if pos > limit || limit > 8192 {
+            return Err(invalid());
+        }
+        let start = match self.last {
+            Some((previous, offset, end)) if previous == id && pos > offset => pos.max(end),
+            _ => pos,
+        };
+        self.last = Some((id, pos, limit));
+        self.updated = Instant::now();
+        let new = limit.saturating_sub(start);
+        self.count = self.count.saturating_add(new as i64);
+        Ok((start, new.min(BODY_LIMIT - self.body.len())))
+    }
+
     fn finish(self, tx: &NetworkProxyEventOffer) -> Result<()> {
-        let body = body(&self.body, &self.headers);
+        let body = body(&self.body, self.count, &self.headers);
         let summary = body.as_ref().map(|b| b.summary(None)).transpose().map_err(|_| invalid())?;
         let event = NetworkEvent::response(self.flow, self.observed_at, None, self.status, None, self.headers, summary)
             .map_err(|_| invalid())?;
@@ -63,9 +86,59 @@ impl Response {
     }
 }
 
+// The daemon drops the reader before draining the event pump, including on cancellation.
+impl Drop for Inspector {
+    fn drop(&mut self) {
+        for (_, response) in self.pending.drain() {
+            if response.finish(&self.tx).is_err() {
+                super::LOG.debug("Could not finalize Android HTTP response on detach", &[]);
+            }
+        }
+    }
+}
+
 impl Inspector {
-    pub async fn attach(vm: &mut Debugger) -> Result<Self> {
-        let mut inspector = Self { hooks: HashMap::new(), pending: HashMap::new() };
+    fn track(&mut self, source: u64, response: Response) -> Result<()> {
+        if let Some(old) = self.pending.remove(&source) {
+            old.finish(&self.tx)?;
+        }
+        if response.buffer == 0
+            || matches!(response.status, 204 | 304)
+            || response.headers.get("content-length").is_some_and(|v| v.first().is_some_and(|s| s == "0"))
+        {
+            return response.finish(&self.tx);
+        }
+        if self.pending.len() >= 32 {
+            let oldest = *self.pending.iter().min_by_key(|(_, r)| r.updated).ok_or_else(invalid)?.0;
+            self.pending.remove(&oldest).ok_or_else(invalid)?.finish(&self.tx)?;
+        }
+        self.pending.insert(source, response);
+        Ok(())
+    }
+
+    fn expire(&mut self, now: Instant) -> Result<()> {
+        for (_, response) in self.pending.extract_if(|_, r| r.updated + BODY_IDLE <= now) {
+            response.finish(&self.tx)?;
+        }
+        Ok(())
+    }
+
+    pub async fn next(&mut self, vm: &mut Debugger) -> Result<Event> {
+        // Keep the same read alive across expirations, even midway through a packet.
+        let next = vm.next();
+        tokio::pin!(next);
+        loop {
+            self.expire(Instant::now())?;
+            let Some(deadline) = self.pending.values().map(|r| r.updated + BODY_IDLE).min() else { return next.await };
+            tokio::select! {
+                event = &mut next => return event,
+                () = tokio::time::sleep_until(deadline) => {}
+            }
+        }
+    }
+
+    pub async fn attach(vm: &mut Debugger, tx: NetworkProxyEventOffer) -> Result<Self> {
+        let mut inspector = Self { hooks: HashMap::new(), pending: HashMap::new(), tx };
         for hook in [Hook::Response, Hook::Read, Hook::Close] {
             let (class, method, signature) = hook.method();
             let request = match vm.class(class).await? {
@@ -77,7 +150,7 @@ impl Inspector {
         Ok(inspector)
     }
 
-    pub async fn inspect(&mut self, vm: &mut Debugger, event: Event, tx: &NetworkProxyEventOffer) -> Result<()> {
+    pub async fn inspect(&mut self, vm: &mut Debugger, event: Event) -> Result<()> {
         let hook = *self.hooks.get(&event.request).ok_or_else(invalid)?;
         if let Some(id) = event.prepared {
             let (_, method, signature) = hook.method();
@@ -86,31 +159,26 @@ impl Inspector {
             match hook {
                 Hook::Response => {
                     let engine = vm.receiver(event.thread).await?;
-                    self.response(vm, engine, tx).await?;
+                    self.response(vm, engine).await?;
                 }
                 Hook::Read if !self.pending.is_empty() => {
                     let buffer = vm.receiver(event.thread).await?;
                     if let Some(response) = self.pending.values_mut().find(|r| r.buffer == buffer) {
                         let [segment] = vm.fields(buffer, ["head"]).await?;
-                        if segment != 0 && response.body.len() <= BODY_LIMIT {
+                        if segment != 0 {
                             let [data, pos, limit] = vm.fields(segment, ["data", "pos", "limit"]).await?;
                             let (pos, limit) = (pos as usize, limit as usize);
-                            // A partial read can leave the same segment at the head.
-                            let start = match response.last {
-                                Some((id, previous, end)) if id == segment && pos > previous => pos.max(end),
-                                _ => pos,
-                            };
-                            if start < limit && limit <= 8192 {
-                                response.body.extend(vm.bytes(data, start, limit - start).await?);
+                            let (start, len) = response.segment(segment, pos, limit)?;
+                            if len > 0 {
+                                response.body.extend(vm.bytes(data, start, len).await?);
                             }
-                            response.last = Some((segment, pos, limit));
                         }
                     }
                 }
                 Hook::Close if !self.pending.is_empty() => {
                     let source = vm.receiver(event.thread).await?;
                     if let Some(response) = self.pending.remove(&source) {
-                        response.finish(tx)?
+                        response.finish(&self.tx)?
                     }
                 }
                 _ => {}
@@ -119,7 +187,7 @@ impl Inspector {
         vm.resume(event.thread).await
     }
 
-    async fn response(&mut self, vm: &mut Debugger, engine: u64, tx: &NetworkProxyEventOffer) -> Result<()> {
+    async fn response(&mut self, vm: &mut Debugger, engine: u64) -> Result<()> {
         let [request, response, sink] = vm.fields(engine, ["userRequest", "userResponse", "requestBodyOut"]).await?;
         let [url, method, headers] = vm.fields(request, ["url", "method", "headers"]).await?;
         let [url] = vm.fields(url, ["url"]).await?;
@@ -131,29 +199,33 @@ impl Inspector {
         let method = vm.string(method).await?;
         let headers = headers_of(vm, headers).await?;
         let [content] = vm.fields(sink, ["content"]).await?;
-        let bytes = request_bytes(vm, content).await?;
-        let request_body = body(&bytes, &headers);
+        let (bytes, count) = request_bytes(vm, content).await?;
+        let request_body = body(&bytes, count, &headers);
         let summary = request_body.as_ref().map(|b| b.summary(None)).transpose().map_err(|_| invalid())?;
         let flow = uuid::Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         let event = NetworkEvent::request(&flow, &now, None, method, url, headers, summary).map_err(|_| invalid())?;
-        tx(NetworkProxyObservation::new(event, request_body));
         let [source] = vm.fields(response_body, ["source"]).await?;
         let [buffer] = vm.fields(source, ["buffer"]).await?;
         let headers = headers_of(vm, response_headers).await?;
-        let response =
-            Response { flow, status: status as i64, headers, buffer, body: vec![], last: None, observed_at: now };
-        if buffer == 0 || self.pending.len() >= 32 || matches!(status, 204 | 304) {
-            response.finish(tx)?;
-        } else {
-            self.pending.insert(source, response);
-        }
-        Ok(())
+        let response = Response {
+            flow,
+            status: status as i64,
+            headers,
+            buffer,
+            body: vec![],
+            count: 0,
+            updated: Instant::now(),
+            last: None,
+            observed_at: now,
+        };
+        (self.tx)(NetworkProxyObservation::new(event, request_body));
+        self.track(source, response)
     }
 }
 
-async fn request_bytes(vm: &mut Debugger, buffer: u64) -> Result<Vec<u8>> {
-    let [head] = vm.fields(buffer, ["head"]).await?;
+async fn request_bytes(vm: &mut Debugger, buffer: u64) -> Result<(Vec<u8>, i64)> {
+    let [head, size] = vm.fields(buffer, ["head", "size"]).await?;
     let mut segment = head;
     let mut bytes = vec![];
     for _ in 0..=BODY_LIMIT / 8192 {
@@ -164,13 +236,14 @@ async fn request_bytes(vm: &mut Debugger, buffer: u64) -> Result<Vec<u8>> {
         if pos > limit || limit > 8192 {
             return Err(invalid());
         }
-        bytes.extend(vm.bytes(data, pos as usize, (limit - pos) as usize).await?);
-        if next == head {
+        let len = ((limit - pos) as usize).min(BODY_LIMIT - bytes.len());
+        bytes.extend(vm.bytes(data, pos as usize, len).await?);
+        if bytes.len() == BODY_LIMIT || next == head {
             break;
         }
         segment = next;
     }
-    Ok(bytes)
+    Ok((bytes, i64::try_from(size).map_err(|_| invalid())?))
 }
 
 // User information and query parameters can contain credentials, including signed URLs.
@@ -188,22 +261,27 @@ fn request_url(raw: &str) -> Result<String> {
 // Decide from the name alone, before requesting any value from the debugger.
 fn public_header(name: &str) -> Option<String> {
     let name = name.trim().to_ascii_lowercase();
-    if matches!(
+    // An allowlist also excludes nonstandard redirect and authentication headers.
+    matches!(
         name.as_str(),
-        "authorization"
-            | "proxy-authorization"
-            | "cookie"
-            | "set-cookie"
-            | "cookie2"
-            | "set-cookie2"
-            | "api-key"
-            | "x-api-key"
-    ) || name.ends_with("-token")
-        || name.ends_with("-secret")
-    {
-        return None;
-    }
-    Some(name)
+        "accept"
+            | "accept-encoding"
+            | "accept-language"
+            | "content-type"
+            | "content-length"
+            | "content-encoding"
+            | "transfer-encoding"
+            | "connection"
+            | "date"
+            | "last-modified"
+            | "expires"
+            | "vary"
+            | "cache-control"
+            | "server"
+            | "range"
+            | "content-range"
+    )
+    .then_some(name)
 }
 
 async fn headers_of(vm: &mut Debugger, headers: u64) -> Result<NetworkHeaders> {
@@ -246,11 +324,11 @@ mod tests {
     fn body_preserves_binary_bytes_and_reports_truncation() {
         let data = vec![0xab; BODY_LIMIT + 17];
         let headers = NetworkHeaders::from([("content-type".into(), vec!["application/octet-stream".into()])]);
-        let captured = body(&data, &headers).unwrap();
+        let captured = body(&data, data.len() as i64, &headers).unwrap();
         assert_eq!(captured.data, &data[..BODY_LIMIT]);
         assert_eq!(captured.byte_count, data.len() as i64);
         assert_eq!(captured.media_type.as_deref(), Some("application/octet-stream"));
-        assert!(body(&[], &headers).is_none());
+        assert!(body(&[], 0, &headers).is_none());
     }
 
     #[test]
@@ -263,6 +341,8 @@ mod tests {
             headers: NetworkHeaders::new(),
             buffer: 1,
             body: b"missing".to_vec(),
+            count: 7,
+            updated: Instant::now(),
             last: None,
             observed_at: Utc::now().to_rfc3339(),
         }
@@ -271,5 +351,68 @@ mod tests {
         let obs = rx.try_recv().unwrap();
         assert_eq!(obs.event.status, Some(404));
         assert_eq!(obs.captured_body.unwrap().data, b"missing");
+    }
+
+    #[test]
+    fn redirect_and_referrer_urls_never_reach_the_header_values_batch() {
+        let retained: Vec<_> =
+            ["Location", "Content-Location", "Referer", "Link", "Refresh", "X-Original-URL", "X-Redirect-To"]
+                .into_iter()
+                .filter_map(|name| public_header(name).map(|key| (key, "https://example.com/next?private=value")))
+                .collect();
+        assert!(retained.is_empty());
+    }
+
+    fn response(id: u64) -> Response {
+        Response {
+            flow: id.to_string(),
+            status: 200,
+            headers: NetworkHeaders::new(),
+            buffer: id,
+            body: vec![],
+            count: 0,
+            last: None,
+            observed_at: Utc::now().to_rfc3339(),
+            updated: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn pending_bodies_count_every_segment_keep_only_the_prefix_and_finish_once() {
+        let (sender, mut rx) = tokio::sync::mpsc::channel(40);
+        let mut inspector = Inspector {
+            hooks: HashMap::new(),
+            pending: HashMap::new(),
+            tx: std::sync::Arc::new(move |event| sender.try_send(event).unwrap()),
+        };
+        let mut large = response(1);
+        for id in 1..=25 {
+            let (start, len) = large.segment(id, 0, 8192).unwrap();
+            assert_eq!(start, 0);
+            large.body.extend(vec![0xab; len]);
+            assert_eq!(large.segment(id, 256, 8192).unwrap().1, 0);
+        }
+        inspector.track(1, large).unwrap();
+        inspector.track(1, response(2)).unwrap();
+        let captured = rx.try_recv().unwrap().captured_body.unwrap();
+        assert_eq!(captured.data.len(), BODY_LIMIT);
+        assert_eq!(captured.byte_count, 25 * 8192);
+        assert!(captured.summary(None).unwrap().truncated);
+        for id in 3..=34 {
+            inspector.track(id, response(id)).unwrap();
+        }
+        assert_eq!(inspector.pending.len(), 32);
+        assert_eq!(rx.try_recv().unwrap().event.flow_id, "2");
+        inspector.expire(Instant::now() + BODY_IDLE).unwrap();
+        assert!(inspector.pending.is_empty());
+        inspector.track(35, response(35)).unwrap();
+        drop(inspector);
+        let mut ids = std::collections::HashSet::new();
+        while let Ok(event) = rx.try_recv() {
+            assert_eq!(event.event.status, Some(200));
+            assert!(ids.insert(event.event.flow_id));
+        }
+        assert_eq!(ids.len(), 33);
+        assert!(ids.contains("35"));
     }
 }
