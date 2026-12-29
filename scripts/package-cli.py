@@ -8,11 +8,13 @@ Run it on the system the package is for. The archive holds one folder:
     runners/android/Artifacts     the Runner APK Gradle packaged (./gradlew :app:packageRunnerArtifact)
     LICENSE, NOTICE, licenses     Trail's license and those of what is inside
 
-The name is stable across tags. Packaging writes <archive>.sha256, unpacks the archive elsewhere
-and checks the MCP catalog. The command and its daemon must agree on product and protocol versions.
+The name is stable across tags. On Windows the details of the three programs (Properties > Details) must
+name the product and carry the version of VERSION. Packaging writes <archive>.sha256, unpacks the archive
+elsewhere and checks the MCP catalog. The command and its daemon must agree on product and protocol versions.
 """
 
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -29,6 +31,8 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNNER = ROOT / "android/app/build/trail-artifacts"
 WINDOWS = sys.platform == "win32"
 SUFFIX = ".exe" if WINDOWS else ""
+PRODUCT_NAME = "Trail"
+WINDOWS_PROGRAMS = ("trail.exe", "traild.exe", "trail-launcher.exe")
 RUNNER_FILES = ("trail-runner-android.apk", "trail-runner-android.manifest.json")
 LICENSES = {
     "LICENSE": "LICENSE",
@@ -62,7 +66,7 @@ def build():
 
 def assemble(folder, binaries, windows=WINDOWS):
     folder.mkdir(parents=True)
-    commands = ("trail.exe", "traild.exe", "trail-launcher.exe") if windows else ("trail", "traild")
+    commands = WINDOWS_PROGRAMS if windows else ("trail", "traild")
     for command in commands:
         target = folder / command
         shutil.copyfile(binaries / target.name, target)
@@ -95,6 +99,61 @@ def archive(folder, output, windows=WINDOWS):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     path.with_name(path.name + ".sha256").write_text(f"{digest}  {path.name}\n", encoding="ascii", newline="\n")
     return path
+
+
+def file_details(path):
+    """The name and version a Windows program shows under Properties > Details, as a dict (empty without any)."""
+    version = ctypes.WinDLL("version", use_last_error=True)
+    version.GetFileVersionInfoSizeW.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_uint32)]
+    version.GetFileVersionInfoSizeW.restype = ctypes.c_uint32
+    version.GetFileVersionInfoW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+    version.GetFileVersionInfoW.restype = ctypes.c_int
+    version.VerQueryValueW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p),
+                                       ctypes.POINTER(ctypes.c_uint32)]
+    version.VerQueryValueW.restype = ctypes.c_int
+    size = version.GetFileVersionInfoSizeW(str(path), None)
+    if not size:
+        return {}
+    block = ctypes.create_string_buffer(size)
+    if not version.GetFileVersionInfoW(str(path), 0, size, block):
+        return {}
+
+    def query(name):
+        value, length = ctypes.c_void_p(), ctypes.c_uint32()
+        if not version.VerQueryValueW(block, name, ctypes.byref(value), ctypes.byref(length)) or not length.value:
+            return None
+        return value, length.value
+
+    languages = query("\\VarFileInfo\\Translation")
+    if not languages:
+        return {}
+    pair = ctypes.cast(languages[0], ctypes.POINTER(ctypes.c_uint16))
+    table = f"{pair[0]:04x}{pair[1]:04x}"
+    details = {}
+    for field in ("FileDescription", "FileVersion", "OriginalFilename", "ProductName", "ProductVersion"):
+        found = query(f"\\StringFileInfo\\{table}\\{field}")
+        if found:
+            details[field] = ctypes.wstring_at(found[0], found[1] - 1)
+    return details
+
+
+def check_details(version, details):
+    """details maps each Windows program to its file details; every one must name Trail at `version`."""
+    problems = []
+    for program in WINDOWS_PROGRAMS:
+        found = details.get(program, {})
+        expected = {"ProductName": PRODUCT_NAME, "ProductVersion": version, "FileVersion": version,
+                    "OriginalFilename": program}
+        for field, value in expected.items():
+            if found.get(field) != value:
+                problems.append(f"{program}: {field} is {found.get(field)!r}, not {value!r}")
+        if not found.get("FileDescription"):
+            problems.append(f"{program}: FileDescription is missing")
+    descriptions = [details.get(program, {}).get("FileDescription") for program in WINDOWS_PROGRAMS]
+    if len(set(descriptions)) != len(descriptions):
+        problems.append("the three programs must each describe themselves")
+    if problems:
+        raise ValueError("the file details of the Windows programs are wrong: " + "; ".join(problems))
 
 
 def check_versions(version, command, daemon):
@@ -152,6 +211,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="trail-package-") as temporary:
         folder = Path(temporary) / name
         assemble(folder, ROOT / "rust/target/release")
+        if WINDOWS:
+            check_details(version, {program: file_details(folder / program) for program in WINDOWS_PROGRAMS})
         path = archive(folder, arguments.output)
     smoke(path, version)
     print(path)

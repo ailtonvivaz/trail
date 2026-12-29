@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import tarfile
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -88,6 +89,42 @@ class PackageTests(unittest.TestCase):
         ):
             with self.subTest(said=said, running=running), self.assertRaisesRegex(ValueError, "same protocol"):
                 package_cli.check_versions("1.2.3", said, running)
+
+    def details(self, **changes):
+        names = {"trail.exe": "Trail command line", "traild.exe": "Trail daemon", "trail-launcher.exe": "Trail launcher"}
+        return {program: {"ProductName": "Trail", "ProductVersion": "1.2.3", "FileVersion": "1.2.3",
+                          "OriginalFilename": program, "FileDescription": description} | changes.get(program, {})
+                for program, description in names.items()}
+
+    def test_the_windows_programs_must_name_the_product_and_carry_its_version(self):
+        package_cli.check_details("1.2.3", self.details())
+        wrong = (
+            ("trail.exe", {"ProductVersion": "1.2.2"}, "ProductVersion"),
+            ("traild.exe", {"FileVersion": "1.2"}, "FileVersion"),
+            ("trail-launcher.exe", {"ProductName": "Other"}, "ProductName"),
+            ("trail.exe", {"OriginalFilename": "trail-launcher.exe"}, "OriginalFilename"),
+            ("trail.exe", {"FileDescription": ""}, "FileDescription"),
+            ("trail-launcher.exe", {"FileDescription": "Trail command line"}, "describe themselves"),
+        )
+        for program, change, message in wrong:
+            with self.subTest(program=program, change=change), self.assertRaisesRegex(ValueError, message):
+                package_cli.check_details("1.2.3", self.details(**{program: change}))
+
+    def test_a_program_without_details_is_refused(self):
+        for program in package_cli.WINDOWS_PROGRAMS:
+            details = self.details()
+            details[program] = {}
+            with self.subTest(program=program), self.assertRaisesRegex(ValueError, f"{program}: ProductName is None"):
+                package_cli.check_details("1.2.3", details)
+
+    @unittest.skipUnless(sys.platform == "win32", "file details are a Windows feature")
+    def test_the_details_a_windows_program_carries_are_read(self):
+        python = package_cli.file_details(Path(sys.executable))
+        self.assertTrue(python["ProductName"] and python["ProductVersion"] and python["FileDescription"])
+        with tempfile.TemporaryDirectory() as folder:
+            plain = Path(folder) / "plain.exe"
+            plain.write_bytes(b"MZ")
+            self.assertEqual(package_cli.file_details(plain), {})
 
     def test_the_packaged_mcp_catalog_can_inspect_and_change_the_command(self):
         tools = [{"name": name} for name in ("get_command_link", "set_command_link", "list_toolsets")]
