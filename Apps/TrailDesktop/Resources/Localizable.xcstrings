@@ -23548,29 +23548,6 @@
         }
       }
     },
-    "instance.take_over %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Take control from %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Assumir o controle de %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从 %@ 接管控制"
-          }
-        }
-      }
-    },
     "instance.title" : {
       "extractionState" : "manual",
       "localizations" : {

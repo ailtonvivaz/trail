@@ -165,9 +165,6 @@ private struct InstancePanel: View {
             .onTapGesture(count: 2) { if item.canExpand { state.expandInstance(item) } }
             .onTapGesture { state.selectInstance(item, flags: NSEvent.modifierFlags) }
             HStack(spacing: 0) {
-                if let owner, let driver = owner.presence.controllingAgent {
-                    InstanceTakeOver(workspace: owner, agent: driver).transition(.opacity)
-                }
                 if item.canExpand {
                     Button { state.expandInstance(item) } label: {
                         Image(symbol: "trail.full-screen").frame(width: 26, height: 26).contentShape(.circle)

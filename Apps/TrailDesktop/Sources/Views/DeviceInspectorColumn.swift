@@ -11,17 +11,6 @@ struct DeviceInspectorColumn: View {
 
     private var workspace: DeviceWorkspaceController? { state.inspectorWorkspace }
 
-    private var groups: [InspectorGroup] {
-        guard state.showsInstances else { return InspectorGroup.allCases }
-        guard let workspace else { return [.device] }
-        return InspectorGroup.allCases.filter {
-            !$0.tools(
-                availability: workspace.toolAvailability,
-                javaScriptNetwork: workspace.reactNative.offersJavaScriptNetwork
-            ).isEmpty
-        }
-    }
-
     /// The tools this device offers in the current group.
     private var tools: [InspectorTool] {
         if state.showsInstances, workspace == nil { return [] }
@@ -61,7 +50,7 @@ struct DeviceInspectorColumn: View {
                     // click on its selected segment); any group opens it. They stay while it is closed.
                     ToolbarItem(placement: .principal) {
                         Picker(selection: groupSelection) {
-                            ForEach(groups) { group in
+                            ForEach(InspectorGroup.allCases) { group in
                                 Image(symbol: group.systemImage)
                                     .accessibilityLabel(Text(group.localizedTitle))
                                     .help(Text(group.localizedTitle))
@@ -83,10 +72,10 @@ struct DeviceInspectorColumn: View {
 
     private var groupSelection: Binding<InspectorGroup?> {
         Binding(
-            get: { state.isInspectorShown ? (groups.contains(navigation.group) ? navigation.group : groups.first) : nil },
+            get: { state.isInspectorShown ? navigation.group : nil },
             set: { group in
                 guard let group else { return }
-                if state.isInspectorShown, navigation.group == group || groups.count == 1 {
+                if state.isInspectorShown, navigation.group == group {
                     state.isInspectorShown = false
                 } else {
                     navigation.select(group)
@@ -107,9 +96,7 @@ struct DeviceInspectorColumn: View {
             navigation.switchDevice(to: workspace.device.id) { $0.isOffered(by: workspace) }
         }
         let tools = tools
-        if workspace?.device.isInstance == true, !groups.contains(navigation.group) {
-            navigation.select(InspectorTool.info)
-        } else if !tools.contains(navigation.tool), let first = tools.first {
+        if !tools.contains(navigation.tool), let first = tools.first {
             // A tool this device does not offer (reported physical_unsupported): show the group's first.
             navigation.select(first)
         }

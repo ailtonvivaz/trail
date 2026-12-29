@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import TrailAppUI
 import TrailClient
-import TrailLogging
 import TrailMirror
 
 struct InstanceControlStatus: View {
@@ -31,40 +30,6 @@ struct InstanceControlStatus: View {
         .lineLimit(1)
         .font(.caption)
         .foregroundStyle(.secondary)
-    }
-}
-
-struct InstanceTakeOver: View {
-    let workspace: DeviceWorkspaceController
-    let agent: DeviceDriver
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var highlighted = false
-
-    var body: some View {
-        let presence = workspace.presence
-        Button { presence.takeOver() } label: {
-            Image(symbol: "trail.take-over")
-                .frame(width: 26, height: 26)
-                .contentShape(.circle)
-        }
-        .buttonStyle(ControlPillButtonStyle(side: 26))
-        .disabled(presence.isTakingOver)
-        .foregroundStyle(.primary)
-        .background(.tint.opacity(highlighted ? 0.23 : 0), in: .capsule)
-        .modifier(ControlPillShake(progress: reduce ? 0 : CGFloat(presence.nudgeCount)))
-        .animation(reduce ? nil : .easeOut(duration: 0.36), value: presence.nudgeCount)
-        .help(Text("instance.take_over \(agent.client.displayName)"))
-        .accessibilityLabel(Text("instance.take_over \(agent.client.displayName)"))
-        .task(id: presence.nudgeCount) {
-            guard presence.nudgeCount > 0 else { return }
-            withAnimation(InstanceMotion.short) { highlighted = true }
-            do {
-                try await Task.sleep(for: .milliseconds(480))
-            } catch {
-                DesktopLog.runtime.debug("Instance control hint interrupted code=\(error: error)")
-            }
-            withAnimation(InstanceMotion.short) { highlighted = false }
-        }
     }
 }
 
@@ -168,7 +133,8 @@ struct InstanceMenu: View {
         } else if let id = item.deviceID {
             let workspace = state.liveWorkspace(for: id)
             let gridActions = context || state.instanceBoard.focused == nil
-            if let workspace, workspace.presence.isControlledByAgent {
+            // Only where the app is expanded: in the grid a stray click would take it from who is using it.
+            if !gridActions, let workspace, workspace.presence.isControlledByAgent {
                 Button("control.take_over", symbol: "trail.take-over") { workspace.presence.takeOver() }
                 Divider()
             }
