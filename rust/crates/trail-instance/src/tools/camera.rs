@@ -54,11 +54,15 @@ pub fn active(
     path: Option<String>,
     has_qr_code: Option<bool>,
 ) -> TrailResult<Snapshot> {
+    Ok(showing(app, CameraSource::new(kind, path, None, CameraSourceFit::Contain, None)?, has_qr_code))
+}
+
+pub fn showing(app: &str, source: CameraSource, has_qr_code: Option<bool>) -> Snapshot {
     let mut state = Snapshot::new(State::Active);
     state.application_id = Some(app.into());
-    state.active_source = Some(CameraSource::new(kind, path, None, CameraSourceFit::Contain, None)?);
+    state.active_source = Some(source);
     state.has_qr_code = has_qr_code;
-    Ok(state)
+    state
 }
 
 impl Connection {
@@ -66,9 +70,10 @@ impl Connection {
         let provider = self.service(Feature::Camera)?;
         let (operation, action) = if let Some(selection) = selection {
             self.require_app(&selection.application_id)?;
-            if !provider.camera_sources().contains(&selection.source.kind)
-                || selection.source.fit != CameraSourceFit::Contain
-                || selection.source.mirror
+            let source = &selection.source;
+            let shaped = source.fit != CameraSourceFit::Contain || source.mirror;
+            if !provider.camera_sources().contains(&source.kind)
+                || shaped && !provider.camera_shaped_sources().contains(&source.kind)
             {
                 return Err(unavailable("instance_camera_source"));
             }
@@ -93,8 +98,8 @@ impl CameraToolProvider for Provider {
             let provider = c.service(Feature::Camera)?;
             let state = provider.camera(Action::Read).await?.current;
             let mut description = CameraCapabilityDescription::new(provider.camera_sources().to_vec(), state);
-            description.fit_sources.clear();
-            description.mirror_sources.clear();
+            description.fit_sources = provider.camera_shaped_sources().to_vec();
+            description.mirror_sources = provider.camera_shaped_sources().to_vec();
             if c.control.supports(Feature::CameraPreview) {
                 description.preview_origin = Some(CameraPreviewOrigin::InjectedSource);
             }
@@ -206,6 +211,24 @@ pub fn preview_picture(picture: &[u8]) -> TrailResult<Vec<u8>> {
     Ok(small.into_inner())
 }
 
+/// A prepared picture as a camera with frames of `frame` pixels shows it. `Cover` fills the frame
+/// and cuts what is left over; `Contain` keeps the whole picture, and the engine places it.
+pub fn frame_picture(picture: &[u8], source: &CameraSource, frame: (u32, u32)) -> TrailResult<Vec<u8>> {
+    use image::{ImageFormat, imageops::FilterType};
+    let mut pixels = image::load_from_memory_with_format(picture, ImageFormat::Png).map_err(|_| invalid_image())?;
+    if source.fit == CameraSourceFit::Cover {
+        pixels = pixels.resize_to_fill(frame.0, frame.1, FilterType::Triangle);
+    } else if pixels.width().max(pixels.height()) > PREVIEW_SIDE {
+        pixels = pixels.resize(PREVIEW_SIDE, PREVIEW_SIDE, FilterType::Triangle);
+    }
+    if source.mirror {
+        pixels = pixels.fliph();
+    }
+    let mut shown = std::io::Cursor::new(Vec::new());
+    pixels.write_to(&mut shown, ImageFormat::Png).map_err(|_| invalid_image())?;
+    Ok(shown.into_inner())
+}
+
 /// Only decoded pixels may cross into a guest. Metadata, trailing bytes and the
 /// original host path stay outside its sandbox.
 pub fn prepare_image(bytes: &[u8]) -> TrailResult<Vec<u8>> {
@@ -258,6 +281,29 @@ mod instance_tests {
             assert_eq!((i64::from(decoded.width()), i64::from(decoded.height())), size);
             assert_eq!(frame.format, format);
         }
+    }
+
+    #[test]
+    fn a_picture_fills_the_frame_or_stays_whole_and_mirrors_only_when_asked() {
+        // Left to right: red, green, blue, white, each 100 pixels wide.
+        let colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
+        let picture = image::RgbImage::from_fn(400, 100, |x, _| image::Rgb(colors[(x / 100) as usize]));
+        let mut data = Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(picture).write_to(&mut data, ImageFormat::Png).unwrap();
+        let data = data.into_inner();
+        let shown = |fit, mirror| {
+            let source =
+                CameraSource::new(CameraSourceKind::Image, Some("/input/a.png".into()), None, fit, Some(mirror));
+            let bytes = frame_picture(&data, &source.unwrap(), (200, 100)).unwrap();
+            let pixels = image::load_from_memory(&bytes).unwrap().to_rgb8();
+            let (width, height) = pixels.dimensions();
+            (width, height, pixels.get_pixel(5, 50).0, pixels.get_pixel(width - 6, 50).0)
+        };
+        let [red, green, blue, white] = colors;
+        assert_eq!(shown(CameraSourceFit::Contain, false), (400, 100, red, white));
+        assert_eq!(shown(CameraSourceFit::Contain, true), (400, 100, white, red));
+        assert_eq!(shown(CameraSourceFit::Cover, false), (200, 100, green, blue));
+        assert_eq!(shown(CameraSourceFit::Cover, true), (200, 100, blue, green));
     }
 
     #[test]

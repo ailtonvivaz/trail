@@ -39,6 +39,10 @@ pub trait Simulation: Send + Sync {
     fn camera_sources(&self) -> &'static [trail_tools::CameraSourceKind] {
         &[]
     }
+    /// The sources this app's camera can show filling the frame, or mirrored.
+    fn camera_shaped_sources(&self) -> &'static [trail_tools::CameraSourceKind] {
+        &[]
+    }
     async fn camera(&self, _action: camera::Action<'_>) -> TrailResult<camera::Observation> {
         Err(unavailable("get_camera"))
     }

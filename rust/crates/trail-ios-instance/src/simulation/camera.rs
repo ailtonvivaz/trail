@@ -5,10 +5,12 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
 use trail_base::TrailResult;
-use trail_instance::camera::{Action, Observation, active, invalid_image, prepare_image, preview_picture};
+use trail_instance::camera::{Action, Observation, active, frame_picture, invalid_image, prepare_image, showing};
 use trail_logging::LogValue;
-use trail_tools::{CameraRuntimeSnapshot as Snapshot, CameraRuntimeState, CameraSourceKind as Kind};
+use trail_tools::{CameraRuntimeSnapshot as Snapshot, CameraRuntimeState, CameraSource, CameraSourceKind as Kind};
 
+/// The engine's camera frame, upright.
+const FRAME: (u32, u32) = (720, 1280);
 const LARGEST_IMAGE_FILE: u64 = 32 * 1024 * 1024;
 
 /// What the engine does not remember for the next app process.
@@ -22,8 +24,8 @@ pub(crate) enum Choice {
 }
 
 pub(crate) struct Picture {
-    original: String,
-    /// At most 1280 pixels per side: the engine's camera is 720 × 1280.
+    source: CameraSource,
+    /// Already fitted and mirrored as `source` says, at most 1280 pixels per side.
     pixels: Arc<[u8]>,
 }
 
@@ -41,7 +43,7 @@ fn snapshot(app: &str, value: &Value, choice: &Choice) -> TrailResult<Snapshot> 
         (Some(0), _) => Ok(Snapshot::new(CameraRuntimeState::Off)),
         (Some(1), _) => active(app, Kind::Blue, None, Some(qr)),
         (Some(2), _) => active(app, Kind::Red, None, Some(qr)),
-        (Some(3), Choice::Image(picture)) => active(app, Kind::Image, Some(picture.original.clone()), Some(qr)),
+        (Some(3), Choice::Image(picture)) => Ok(showing(app, picture.source.clone(), Some(qr))),
         _ => Err(invalid()),
     }
 }
@@ -50,9 +52,10 @@ async fn read(inner: &Inner, choice: &Choice) -> TrailResult<Snapshot> {
     snapshot(&inner.app, &inner.read("camera").await?, choice)
 }
 
-async fn prepare(path: String) -> TrailResult<Picture> {
+async fn prepare(source: CameraSource) -> TrailResult<Picture> {
     tokio::task::spawn_blocking(move || {
-        let file = Path::new(&path);
+        let path = source.path.as_deref().ok_or_else(invalid_image)?;
+        let file = Path::new(path);
         let readable =
             file.is_absolute() && file.metadata().is_ok_and(|meta| meta.is_file() && meta.len() <= LARGEST_IMAGE_FILE);
         if !readable {
@@ -62,8 +65,8 @@ async fn prepare(path: String) -> TrailResult<Picture> {
             LOG.debug("Camera image is not readable", &[("errno", LogValue::public(error.raw_os_error()))]);
             invalid_image()
         })?;
-        let pixels = preview_picture(&prepare_image(&bytes)?)?.into();
-        Ok(Picture { original: path, pixels })
+        let pixels = frame_picture(&prepare_image(&bytes)?, &source, FRAME)?.into();
+        Ok(Picture { source, pixels })
     })
     .await
     .map_err(|_| uncertain())?
@@ -102,7 +105,7 @@ pub(super) async fn apply(inner: &Arc<Inner>, choice: &mut Choice, action: Actio
             if selection.qr.is_some() {
                 return Err(unavailable("set_camera_source.qr"));
             }
-            let picture = prepare(selection.source.path.clone().ok_or_else(invalid_image)?).await?;
+            let picture = prepare(selection.source.clone()).await?;
             show(inner, &picture).await?;
             // The engine finds a code in the picture by itself.
             (Choice::Image(picture), Some(&selection.source), None)
@@ -134,6 +137,7 @@ pub(super) async fn apply(inner: &Arc<Inner>, choice: &mut Choice, action: Actio
 mod instance_tests {
     use super::*;
     use trail_instance::Feature;
+    use trail_tools::CameraSourceFit;
 
     #[test]
     fn a_test_card_requires_an_offline_driver_and_both_camera_commands() {
@@ -163,9 +167,12 @@ mod instance_tests {
         assert!(!serde_json::to_string(&state).unwrap().contains("do not return"));
         value["source"] = 3.into();
         assert!(snapshot("com.example.app", &value, &Choice::TestCard).is_err());
-        let chosen = Choice::Image(Picture { original: "/input/example.png".into(), pixels: Arc::new([]) });
+        let source =
+            CameraSource::new(Kind::Image, Some("/input/example.png".into()), None, CameraSourceFit::Cover, Some(true))
+                .unwrap();
+        let chosen = Choice::Image(Picture { source: source.clone(), pixels: Arc::new([]) });
         let state = snapshot("com.example.app", &value, &chosen).unwrap();
-        assert_eq!(state.active_source.unwrap().path.as_deref(), Some("/input/example.png"));
+        assert_eq!(state.active_source, Some(source));
         value["source"] = 0.into();
         assert_eq!(snapshot("com.example.app", &value, &chosen).unwrap().state, CameraRuntimeState::Off);
     }

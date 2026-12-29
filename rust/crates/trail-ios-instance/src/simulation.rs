@@ -142,6 +142,10 @@ impl Simulation for Control {
         if camera::takes_images(&self.run.capabilities) { &[Image, Blue, Red] } else { &[Blue, Red] }
     }
 
+    fn camera_shaped_sources(&self) -> &'static [trail_tools::CameraSourceKind] {
+        if camera::takes_images(&self.run.capabilities) { &[trail_tools::CameraSourceKind::Image] } else { &[] }
+    }
+
     async fn camera(
         &self,
         action: trail_instance::camera::Action<'_>,
