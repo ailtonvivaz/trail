@@ -123,7 +123,7 @@ impl InstanceEngine for AndroidInstanceEngine {
                     cpu: Mutex::default(),
                     #[cfg(unix)]
                     data,
-                    drawing: Arc::new(drawing::Drawing::new(port, running.journal.record.token.clone())),
+                    drawing: drawing::control(port, running.journal.record.token.clone()),
                     clock: self.clock.clone(),
                     running,
                     app,
@@ -142,7 +142,7 @@ impl InstanceEngine for AndroidInstanceEngine {
 }
 
 struct Control {
-    drawing: Arc<drawing::Drawing>,
+    drawing: Arc<trail_instance::Drawing>,
     clock: SharedClock,
     application: trail_instance::InstanceApplication,
     declarations: Vec<String>,

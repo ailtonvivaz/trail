@@ -2,6 +2,7 @@
 //! Only an explicit local ID can resolve it. System device discovery stays unchanged.
 
 mod connection;
+mod drawing;
 mod features;
 mod hub;
 pub use features::{Axis, Feature, Gesture};
@@ -15,6 +16,7 @@ pub use tools::{
 pub mod audio;
 mod video;
 
+pub use drawing::Drawing;
 pub use owners::{check_owner, owner_file, recover_owners};
 pub use video::{Frame, MAX_FRAME_BYTES, Pacer, Video};
 

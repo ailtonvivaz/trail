@@ -9,11 +9,10 @@ use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 use tokio::time::timeout;
 use trail_base::TrailResult;
-use trail_instance::{Frame, MAX_FRAME_BYTES, Pacer, Video, disconnected, invalid_reply};
+use trail_instance::{Drawing, Frame, MAX_FRAME_BYTES, Pacer, Video, disconnected, invalid_reply};
 use trail_runtime::{ScreenGeometry, ScreenPixelSize};
 
 use super::channel::Channel;
-use super::drawing::{Drawing, UNWATCHED, WATCHED};
 
 type Panels = tokio::sync::watch::Receiver<Option<ScreenGeometry>>;
 
@@ -26,7 +25,7 @@ struct Feed {
 
 impl Drop for Feed {
     fn drop(&mut self) {
-        self.pace.drawing.release();
+        self.pace.drawing.request(Drawing::UNWATCHED);
     }
 }
 
@@ -38,13 +37,8 @@ struct Pace {
 
 /// The shortest time between two pictures, in the engine's milliseconds.
 fn pace_line(maximum_per_second: Option<u8>) -> String {
-    let rate = maximum_per_second.unwrap_or(WATCHED).clamp(1, WATCHED);
+    let rate = maximum_per_second.unwrap_or(Drawing::WATCHED).clamp(1, Drawing::WATCHED);
     format!("pace {}\n", 1000 / u16::from(rate))
-}
-
-/// The app draws at least as often as its video needs.
-fn drawing_rate(maximum_per_second: Option<u8>) -> u8 {
-    if maximum_per_second.is_some_and(|rate| rate <= UNWATCHED) { UNWATCHED } else { WATCHED }
 }
 
 #[async_trait]
@@ -52,7 +46,7 @@ impl Pacer for Pace {
     async fn pace(&self, maximum_per_second: Option<u8>) -> TrailResult<()> {
         let line = pace_line(maximum_per_second);
         self.stream.lock().await.write_all(line.as_bytes()).await.map_err(|_| disconnected())?;
-        self.drawing.set(drawing_rate(maximum_per_second)).await
+        self.drawing.set(Drawing::for_video(maximum_per_second)).await
     }
 }
 
@@ -159,7 +153,6 @@ mod instance_tests {
         assert_eq!(pace_line(Some(1)), "pace 1000\n");
         assert_eq!(pace_line(Some(60)), "pace 16\n");
         assert_eq!(pace_line(None), "pace 16\n");
-        assert_eq!([Some(1), Some(30), Some(31), None].map(drawing_rate), [UNWATCHED, UNWATCHED, WATCHED, WATCHED]);
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use trail_base::TrailErrorCode;
+use trail_instance::Drawing;
 
 use super::*;
 
@@ -448,17 +449,17 @@ async fn a_redraw_allows_only_explicit_motion_on_the_same_complete_screen() {
 #[tokio::test]
 async fn an_app_nobody_watches_goes_back_to_drawing_less_even_after_a_lost_reply() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let drawing = Arc::new(drawing::Drawing::new(listener.local_addr().unwrap().port(), "test".into()));
+    let drawing = drawing::control(listener.local_addr().unwrap().port(), "test".into());
     // The engine already draws at this rate: nothing is sent.
-    drawing.set(drawing::UNWATCHED).await.unwrap();
+    drawing.set(Drawing::UNWATCHED).await.unwrap();
     let command = async |command: &str, reply: &str| {
         accept(&listener, &[("ping", REFUSAL)]).await;
         accept(&listener, &[("auth test", "ok\n"), ("checked ping", "ok pong\n"), (command, reply)]).await;
     };
-    let ((), lost) = tokio::join!(command("checked maxfps 60", "ok "), drawing.set(drawing::WATCHED));
+    let ((), lost) = tokio::join!(command("checked maxfps 60", "ok "), drawing.set(Drawing::WATCHED));
     assert!(lost.is_err());
-    drawing.release();
+    drawing.request(Drawing::UNWATCHED);
     command("checked maxfps 30", "ok maxfps 30\n").await;
     // Waits for the change in progress, and finds nothing left to send.
-    drawing.set(drawing::UNWATCHED).await.unwrap();
+    drawing.set(Drawing::UNWATCHED).await.unwrap();
 }

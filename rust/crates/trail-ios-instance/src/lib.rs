@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use trail_base::{DeviceId, DeviceNamespace, SharedClock, TrailErrorCode, TrailResult};
 use trail_host::DaemonSecureFile;
 use trail_instance::{
-    InstanceControl, InstanceEngine, OpenedInstance, Surface, cleanup_required, disconnected, invalid_reply,
+    Drawing, InstanceControl, InstanceEngine, OpenedInstance, Surface, cleanup_required, disconnected, invalid_reply,
     screenshot, unavailable, uncertain,
 };
 use trail_logging::{Area, LogValue, Logger};
@@ -171,6 +171,8 @@ struct Inner {
     watcher: Mutex<Option<JoinHandle<()>>>,
     hello: Value,
     display: status::Display,
+    /// `None`: this engine has no drawing rate.
+    drawing: Option<Arc<Drawing>>,
 }
 
 // Only observations can start over on a new control channel. Ticketed commands must

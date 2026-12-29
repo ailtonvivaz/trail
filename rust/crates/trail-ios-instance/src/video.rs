@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::time::timeout;
 use trail_base::TrailResult;
-use trail_instance::{Frame, MAX_FRAME_BYTES, Pacer, Video, disconnected, invalid_reply, unavailable};
+use trail_instance::{Drawing, Frame, MAX_FRAME_BYTES, Pacer, Video, disconnected, invalid_reply, unavailable};
 use trail_runtime::{ScreenGeometry, ScreenPixelSize};
 
 use super::{Inner, channel::Bridge, negotiate, surface};
@@ -98,7 +98,18 @@ async fn attach(inner: Arc<Inner>) -> TrailResult<Box<dyn Video>> {
     let (geometry, _) = surface::geometry(&reply.value, None)?;
     let info = bridge.control(&inner.driver, target, "stream", "", json!({"fps":RATE,"scale":scale})).await?;
     let geometry = header(info.value, geometry, scale)?;
+    if let Some(drawing) = &inner.drawing {
+        drawing.request(Drawing::WATCHED);
+    }
     Ok(Box::new(Feed { bridge, inner, scale, geometry }))
+}
+
+impl Drop for Feed {
+    fn drop(&mut self) {
+        if let Some(drawing) = &self.inner.drawing {
+            drawing.request(Drawing::UNWATCHED);
+        }
+    }
 }
 
 /// The rate belongs to the control channel: after its header, the video channel carries only pictures.
@@ -112,7 +123,10 @@ impl Pacer for Pace {
         if reply.value["fps"] != rate {
             return Err(invalid_reply("ios_stream_rate"));
         }
-        Ok(())
+        match &self.0.drawing {
+            Some(drawing) => drawing.set(Drawing::for_video(maximum_per_second)).await,
+            None => Ok(()),
+        }
     }
 }
 

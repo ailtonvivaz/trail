@@ -1,15 +1,15 @@
 //! The app home outlives an individual process. Swap its driver and video source
 //! under the same exclusive lock. A late operation still holds the retired generation.
 use crate::{Bridge, Inner, LOG, Lease, gestures, lifecycle, negotiate, simulation, video};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
 use trail_base::TrailResult;
-use trail_instance::{LaunchOptions, cleanup_required, disconnected, invalid_reply, uncertain};
+use trail_instance::{Drawing, LaunchOptions, cleanup_required, disconnected, invalid_reply, uncertain};
 use trail_logging::LogValue;
 
 pub(super) struct Active {
@@ -33,7 +33,8 @@ fn generation(
 ) -> Arc<Inner> {
     let ended = instance.child_token();
     let watcher = tokio::spawn(lease.clone().watch(ended.clone(), instance.clone()));
-    Arc::new(Inner {
+    let can_pace = hello["commands"].as_array().is_some_and(|all| all.iter().any(|name| name == "app_rate"));
+    let inner = Arc::new_cyclic(|inner: &Weak<Inner>| Inner {
         app: lease.journal.record().bundle,
         lease,
         driver,
@@ -45,6 +46,26 @@ fn generation(
         action: Mutex::new(()),
         pointer: Mutex::new(None),
         watcher: Mutex::new(Some(watcher)),
+        drawing: can_pace.then(|| drawing(inner.clone())),
+    });
+    // A relaunched app keeps the last rate. Its next viewer asks again.
+    if let Some(drawing) = &inner.drawing {
+        drawing.request(Drawing::UNWATCHED);
+    }
+    inner
+}
+
+fn drawing(inner: Weak<Inner>) -> Arc<Drawing> {
+    Drawing::new(None, move |rate| {
+        let inner = inner.upgrade();
+        Box::pin(async move {
+            let inner = inner.ok_or_else(disconnected)?;
+            let reply = inner.exchange("app_rate", "", json!({"fps":rate})).await?;
+            if reply.value["fps"] != rate {
+                return Err(invalid_reply("ios_drawing_rate"));
+            }
+            Ok(())
+        })
     })
 }
 
