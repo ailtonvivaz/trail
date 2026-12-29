@@ -123,10 +123,20 @@ impl IosSimulatorSessionConnection {
         }
         let writer = reader.field_writer().ok_or_else(IosFieldEditor::unsupported)?;
         let started = now();
-        let identity = writer.field_identity(self.udid(), field.geometry, field.point, &editor).await?;
+        let at_point = writer.field_at_point(self.udid(), field.geometry, field.point, &editor).await?;
+        let identified = now();
         let timing = IosDirectedTypingTiming::new(ContinuousRuntimeClock::shared());
-        let mut device = TypingDevice { session: self, writer, field: &field, editor: &editor, action_id };
-        let touches = IosDirectedTyping::perform(text, field.replacing, identity, &mut device, &timing).await?;
+        let mut device = TypingDevice {
+            session: self,
+            writer,
+            field: &field,
+            editor: &editor,
+            action_id,
+            spent: TypingPhases::default(),
+        };
+        let performed = IosDirectedTyping::perform(text, field.replacing, at_point, &mut device, &timing).await;
+        device.spent.log(identified - started, now() - identified, at_point.unfocused, action_id);
+        let touches = performed?;
         Ok(PlatformActionResult {
             resolution: None,
             resolution_nanoseconds: 0,
@@ -264,6 +274,35 @@ struct Field {
     replacing: bool,
 }
 
+/// Where directed typing spent its time, in nanoseconds: the focus reads, the tap and the keys.
+#[derive(Default)]
+struct TypingPhases {
+    focus_reads: u64,
+    focus_read_nanoseconds: u64,
+    tap_nanoseconds: u64,
+    key_nanoseconds: u64,
+}
+
+impl TypingPhases {
+    fn log(&self, identity_nanoseconds: u64, total_nanoseconds: u64, unfocused_at_point: bool, action_id: &str) {
+        let waited =
+            total_nanoseconds.saturating_sub(self.focus_read_nanoseconds + self.tap_nanoseconds + self.key_nanoseconds);
+        LOG.debug(
+            "directed typing",
+            &[
+                action_detail(action_id),
+                ("identityUs", LogValue::public(identity_nanoseconds / 1_000)),
+                ("unfocusedAtPoint", LogValue::public(unfocused_at_point)),
+                ("focusReads", LogValue::public(self.focus_reads)),
+                ("focusReadUs", LogValue::public(self.focus_read_nanoseconds / 1_000)),
+                ("tapUs", LogValue::public(self.tap_nanoseconds / 1_000)),
+                ("waitUs", LogValue::public(waited / 1_000)),
+                ("keysUs", LogValue::public(self.key_nanoseconds / 1_000)),
+            ],
+        );
+    }
+}
+
 /// This Session as directed typing drives it.
 struct TypingDevice<'a> {
     session: &'a IosSimulatorSessionConnection,
@@ -271,21 +310,33 @@ struct TypingDevice<'a> {
     field: &'a Field,
     editor: &'a IosFieldEditor,
     action_id: &'a str,
+    spent: TypingPhases,
 }
 
 #[async_trait]
 impl IosDirectedTypingDevice for TypingDevice<'_> {
     async fn focused(&mut self) -> TrailResult<Result<IosSimulatorFieldIdentity, IosFocusMiss>> {
         let (udid, field) = (self.session.udid(), self.field);
-        self.writer.focused_field_identity(udid, field.geometry, &field.application_id, self.editor).await
+        let started = now();
+        let focused =
+            self.writer.focused_field_identity(udid, field.geometry, &field.application_id, self.editor).await;
+        self.spent.focus_reads += 1;
+        self.spent.focus_read_nanoseconds += now() - started;
+        focused
     }
 
     async fn focus(&mut self) -> TrailResult<Vec<PerformedTouch>> {
-        Ok(self.session.focus_text_field(self.field.point, self.action_id).await?.touches)
+        let started = now();
+        let focused = self.session.focus_text_field(self.field.point, self.action_id).await;
+        self.spent.tap_nanoseconds += now() - started;
+        Ok(focused?.touches)
     }
 
     async fn send(&mut self, action: PhysicalInputAction) -> TrailResult<()> {
-        self.session.perform_physical_action(action, self.action_id).await.map(|_| ())
+        let started = now();
+        let sent = self.session.perform_physical_action(action, self.action_id).await.map(|_| ());
+        self.spent.key_nanoseconds += now() - started;
+        sent
     }
 }
 

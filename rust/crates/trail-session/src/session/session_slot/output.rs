@@ -25,7 +25,7 @@ use trail_runtime::{
     ScreenTouchHub, ScreenTouchOrigin, ScreenTouchPointer, ScreenVideoDriver, ScrollEngine, SessionClaimKind,
     SessionClientKind, SessionComponentFailure, SignalWait, SynchronizationEngine, SynchronizationMode,
     SynchronizationResult, SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming,
-    SynchronizationWaitRequest, TolerantElementRegrounding, TypedFieldReading, VisualObservation,
+    SynchronizationWaitRequest, TolerantElementRegrounding, TypedFieldReading, UndispatchedInput, VisualObservation,
     VisualObservationReference, VisualOutputConnection, includes_semantic, includes_visual,
 };
 
@@ -404,7 +404,9 @@ impl SessionSlot {
         known_screen: Option<Arc<PerceptionSnapshot>>,
         lease: &LeaseIdentity,
     ) -> TrailResult<ActionReceipt> {
-        self.record_video_action(&request.action, lease);
+        if !request.retried {
+            self.record_video_action(&request.action, lease);
+        }
         if request.completion.mode == SynchronizationMode::Dispatch
             && matches!(request.action, InputAction::Physical(_))
         {
@@ -847,7 +849,8 @@ impl SynchronizedInput {
             perception,
             visual,
         } = self;
-        // Only a scroll's own swipe comes with the reading it was decided on.
+        // Only a scroll's own swipe gets the scroll's patience; the reading a plan step decided on
+        // (`decided_on`) only spares the grounding read.
         let unchanged_patience = known_screen.is_some().then_some(ScrollEngine::UNCHANGED_PATIENCE_NANOSECONDS);
         if clock.now() >= deadline {
             return Err(TrailError::new(
@@ -886,7 +889,12 @@ impl SynchronizedInput {
             clock: clock.as_ref(),
             id_generator: id_generator.as_ref(),
         };
-        let known_screen = known_screen.filter(|screen| {
+        // A scroll's swipe, else the reading the caller decided the action on, when nothing changed
+        // the device since and it is the same application's.
+        let decided_on = request.decided_on.clone().filter(|screen| {
+            perception_request.as_ref().is_some_and(|request| request.application_id == screen.application_id)
+        });
+        let known_screen = known_screen.or(decided_on).filter(|screen| {
             screen.session_id == token.session_id
                 && screen.generation == token.ordinal
                 && screen.mutation_sequence == context.prior_sequence
@@ -918,12 +926,13 @@ impl SynchronizedInput {
                     // The platform resolves the query on its own surface.
                     ungrounded_platform_request(&request, action, application_id)?
                 } else {
-                    let Some(grounding_baseline) = &grounding_baseline else {
+                    let Some(baseline) = &grounding_baseline else {
                         return Err(capability_unavailable_without_detail(
                             "Element Input requires Perception output for grounding.",
                         ));
                     };
-                    grounded_platform_request(&request, action, application_id, grounding_baseline)?
+                    grounded_platform_request(&request, action, application_id, baseline)
+                        .map_err(UndispatchedInput::mark)?
                 }
             }
             InputAction::Physical(action) => physical_platform_request(&request, action),

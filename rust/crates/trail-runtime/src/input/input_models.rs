@@ -1,6 +1,7 @@
 //! Input actions, their requests and receipts.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use trail_base::{DeviceId, TrailError, TrailErrorCode};
 
@@ -10,7 +11,7 @@ pub use trail_api::{
 };
 
 use super::*;
-use crate::perception::PerceptionRole;
+use crate::perception::{PerceptionRole, PerceptionSnapshot};
 use crate::screen::{ScreenGeometry, ScreenRect};
 use crate::session::ScrollOutcome;
 use crate::stream::{ScreenTouchKind, gesture_path};
@@ -489,6 +490,13 @@ pub struct InputActionRequest {
     /// reader on (TalkBack: two fingers). Set by the scroll operation only, so a
     /// platform also tells a scroll's swipe from a person's by it; physical swipe only.
     pub scrolls_past_screen_reader: bool,
+    /// The reading the caller decided this action on (a plan step's wait for its target). The
+    /// action grounds on it instead of reading the screen again, but only when nothing changed the
+    /// device since it was read; otherwise it reads as usual.
+    pub decided_on: Option<Arc<PerceptionSnapshot>>,
+    /// Another attempt at an action whose first attempt sent nothing (see [`UndispatchedInput`]):
+    /// a video already keeps the action, from the first attempt, and keeps it once.
+    pub retried: bool,
 }
 
 fn is_canonical_uuid(id: &str) -> bool {
@@ -520,7 +528,48 @@ impl InputActionRequest {
         if scroll_into_view && matches!(action, InputAction::Physical(_)) {
             return Err(invalid("`scrollIntoView` only applies to an element action."));
         }
-        Ok(Self { action_id, action, completion, scroll_into_view, expect_screen_reader, scrolls_past_screen_reader })
+        Ok(Self {
+            action_id,
+            action,
+            completion,
+            scroll_into_view,
+            expect_screen_reader,
+            scrolls_past_screen_reader,
+            decided_on: None,
+            retried: false,
+        })
+    }
+
+    /// The same request, decided on `screen` (see [`Self::decided_on`]).
+    #[must_use]
+    pub fn deciding_on(mut self, screen: Option<Arc<PerceptionSnapshot>>) -> Self {
+        self.decided_on = screen;
+        self
+    }
+
+    /// The same request, as another attempt (see [`Self::retried`]).
+    #[must_use]
+    pub fn retrying(mut self, retried: bool) -> Self {
+        self.retried = retried;
+        self
+    }
+}
+
+/// An Element Input failure found on the screen the action grounded on, before anything was sent
+/// to the device: the target was missing, changed or not one text field there. A caller with time
+/// left may read the screen again and try once more; the device has nothing of this action.
+pub struct UndispatchedInput;
+
+impl UndispatchedInput {
+    const DETAIL: (&str, &str) = ("dispatched", "false");
+
+    #[must_use]
+    pub fn mark(error: TrailError) -> TrailError {
+        error.detail(Self::DETAIL.0, Self::DETAIL.1)
+    }
+
+    pub fn marks(error: &TrailError) -> bool {
+        error.details.iter().any(|detail| detail.key == Self::DETAIL.0 && detail.value == Self::DETAIL.1)
     }
 }
 

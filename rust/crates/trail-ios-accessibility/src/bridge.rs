@@ -168,10 +168,12 @@ fn resolve_root(
     translator: &Translator,
     device: &PlatformObject,
     view: IosAccessibilityTreeView,
+    cancelled: &Arc<AtomicBool>,
 ) -> TrailResult<Option<Root>> {
     pooled(|| {
         let token = new_token();
-        let registration = TranslationDelegate::register(&translator.delegate, &token, device, view.client_type());
+        let registration =
+            TranslationDelegate::register(&translator.delegate, &token, device, view.client_type(), cancelled);
         let Some(translation) = translator.frontmost_translation(&token)? else { return Ok(None) };
         let element = translator.element(&translation, &token)?;
         Ok(element.map(|element| Root { element, token, _registration: registration }))
@@ -255,8 +257,13 @@ impl IosSimulatorAccessibilityBridge {
                     let translator = host.translator(&resolver)?;
                     clear_translator_cache(&translator);
                     let token = new_token();
-                    let registration =
-                        TranslationDelegate::register(&translator.delegate, &token, &device, view.client_type());
+                    let registration = TranslationDelegate::register(
+                        &translator.delegate,
+                        &token,
+                        &device,
+                        view.client_type(),
+                        &cancelled,
+                    );
                     Ok((translator, token, registration))
                 },
                 |_| {},
@@ -312,7 +319,7 @@ fn read_tree<R>(
     let mut captures = Captures::new(view, geometry, app_own_role_description);
     captures.navigation_probe = *NAVIGATION_PROBE;
 
-    let mut root = resolve_root(&translator, &device, view)?.ok_or_else(|| {
+    let mut root = resolve_root(&translator, &device, view, cancelled)?.ok_or_else(|| {
         unavailable(
             "The iOS Simulator has no frontmost accessibility application.",
             "ios_accessibility_app_unavailable",
@@ -340,7 +347,7 @@ fn read_tree<R>(
         attempt += 1;
         check_cancelled(cancelled)?;
         clear_translator_cache(&translator);
-        if let Some(retry) = resolve_root(&translator, &device, view)? {
+        if let Some(retry) = resolve_root(&translator, &device, view, cancelled)? {
             root = retry;
             captures.elements.clear();
         }

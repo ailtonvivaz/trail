@@ -15,10 +15,10 @@ use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, DeviceTransport, PhysicalDeviceConnection,
 };
 use trail_runtime::{
-    ActionReceipt, ApplicationTarget, ElementInputAction, ElementMatchKind, ElementQuery, ElementQueryFields,
-    ElementWaitCondition, ElementWaitOutcome, ElementWaitState, ElementWaitUntil, InputAction, InputActionRequest,
-    InputCompletionPolicy, InputCompletionPolicyFields, InputResolution, InputResolutionMethod, PerceptionRole,
-    PlatformActionResult, PlatformInputAction, PlatformPerceptionNode, PlatformPerceptionObservation,
+    ActionReceipt, ApplicationTarget, ElementGrounding, ElementInputAction, ElementMatchKind, ElementQuery,
+    ElementQueryFields, ElementWaitCondition, ElementWaitOutcome, ElementWaitState, ElementWaitUntil, InputAction,
+    InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields, InputResolution, InputResolutionMethod,
+    PerceptionRole, PlatformActionResult, PlatformInputAction, PlatformPerceptionNode, PlatformPerceptionObservation,
     PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect, ScrollRequest, ScrollResult,
     SessionCallConfirmation, SessionClientKind, SessionOperationKind, SynchronizationMode, SynchronizationResult,
     SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming, SynchronizationWaitRequest,
@@ -114,10 +114,18 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    fixture_with_button(true)
+    fixture_with(true, ElementGrounding::Platform)
 }
 
 fn fixture_with_button(initially_visible: bool) -> Fixture {
+    fixture_with(initially_visible, ElementGrounding::Platform)
+}
+
+fn fixture_grounding(grounding: ElementGrounding) -> Fixture {
+    fixture_with(true, grounding)
+}
+
+fn fixture_with(initially_visible: bool, grounding: ElementGrounding) -> Fixture {
     let device =
         started_device(&trail_base::DeviceId::new(DeviceNamespace::IosSimulator, "plan-device").unwrap(), "boot-plan");
     let viewport = ScreenRect::new(0.0, 0.0, 100.0, 200.0).unwrap();
@@ -148,7 +156,7 @@ fn fixture_with_button(initially_visible: bool) -> Fixture {
     };
     let output =
         FakeOutputFixture::new(geometry, screenshot, HashMap::from([(APPLICATION_ID.to_owned(), observation)]));
-    let input = FakeInputFixture::with_operation(|action| {
+    let mut input = FakeInputFixture::with_operation(|action| {
         let mut resolution = InputResolution::new(InputResolutionMethod::ExplicitPoint);
         if let PlatformInputAction::Element(element) = action {
             resolution = InputResolution::new(InputResolutionMethod::NativeElement);
@@ -161,6 +169,7 @@ fn fixture_with_button(initially_visible: bool) -> Fixture {
             touches: Vec::new(),
         })
     });
+    input.element_grounding = grounding;
     let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
         "fake-ios-simulator",
         DeviceNamespace::IosSimulator,
@@ -177,6 +186,10 @@ fn fixture_with_button(initially_visible: bool) -> Fixture {
 }
 
 impl Fixture {
+    fn perception_reads(&self) -> usize {
+        self.adapter.recorded_events().iter().filter(|event| event.stage == FakeSessionStage::Perception).count()
+    }
+
     fn input_details(&self) -> Vec<String> {
         self.adapter
             .recorded_events()
@@ -498,6 +511,97 @@ async fn a_steps_own_completion_is_kept() {
 
     let Some(ActionPlanStepDetail::Input(receipt)) = &result.steps[0].detail else { panic!("No receipt") };
     assert!(receipt.synchronization.is_none());
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_element_step_grounds_on_the_reading_its_wait_proved_actionable() {
+    let fixture = fixture_grounding(ElementGrounding::Runtime);
+    let plan = ActionPlan::new(vec![tap("Continue", 0, None, Some(InputCompletionPolicy::dispatch()))]);
+    // The target read at 0 and 100 ms; nothing changed the device since, so the tap reads no more.
+    let (result, _) = fixture.run(&plan, &[100]).await;
+
+    assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Passed]);
+    assert_eq!(fixture.input_details(), ["element:tap"]);
+    assert_eq!(fixture.perception_reads(), 2);
+    fixture.runtime.shutdown().await;
+}
+
+/// The screen with one text field, `search`, and while `closing` a second one with the same
+/// identifier sliding off below the screen (the field of the list that is closing).
+fn search_screen(closing: bool) -> PlatformPerceptionObservation {
+    let viewport = ScreenRect::new(0.0, 0.0, 100.0, 200.0).unwrap();
+    let geometry =
+        ScreenGeometry::new(viewport, Some(ScreenPixelSize::new(200, 400).unwrap()), 2.0, None, None, None).unwrap();
+    let mut nodes =
+        vec![PlatformPerceptionNode::new(0, None, PerceptionRole::Application, "Application", viewport, true)];
+    let mut frames = vec![ScreenRect::new(10.0, 20.0, 80.0, 30.0).unwrap()];
+    if closing {
+        frames.push(ScreenRect::new(10.0, 520.0, 80.0, 30.0).unwrap());
+    }
+    for (index, frame) in frames.into_iter().enumerate() {
+        let mut field =
+            PlatformPerceptionNode::new(index + 1, Some(0), PerceptionRole::TextField, "TextField", frame, true);
+        field.accessibility_identifier = Some("search".to_owned());
+        nodes.push(field);
+    }
+    PlatformPerceptionObservation::new(APPLICATION_ID, geometry, nodes)
+}
+
+/// `type_text` into the `search` field, sent without waiting for the screen to settle.
+fn type_into_search() -> ActionPlanStep {
+    let action = element_action(ElementInputAction::Type {
+        application: ApplicationTarget::identifier(APPLICATION_ID).unwrap(),
+        query: query(ElementQueryFields {
+            accessibility_identifier: Some("search".to_owned()),
+            role: Some(PerceptionRole::TextField),
+            ..ElementQueryFields::default()
+        }),
+        text: "Ada".to_owned(),
+    });
+    ActionPlanStep::new(
+        0,
+        "type_text",
+        "type_text",
+        ActionPlanStepCall::Input {
+            action,
+            completion: Some(InputCompletionPolicy::dispatch()),
+            scroll_into_view: false,
+            expect_screen_reader: None,
+        },
+    )
+}
+
+#[tokio::test]
+async fn a_text_step_whose_waited_screen_has_no_single_editor_waits_and_grounds_again() {
+    let fixture = fixture_grounding(ElementGrounding::Runtime);
+    fixture
+        .adapter
+        .set_perception_sequence(vec![search_screen(true), search_screen(true), search_screen(false)], APPLICATION_ID);
+    let step = type_into_search();
+    // The target reads actionable at 0 and 100 ms with the closing field still in the tree, where two
+    // fields carry its identifier and neither can be told apart as the one that takes the text. Nothing
+    // is sent; the step waits again (reads at 100 and 200 ms, the field alone) and types.
+    let (result, _) = fixture.run(&ActionPlan::new(vec![step]), &[100, 200]).await;
+
+    assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Passed]);
+    assert_eq!(fixture.input_details(), ["element:type"]);
+    assert_eq!(fixture.perception_reads(), 4);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_text_step_whose_screen_stays_without_a_single_editor_fails_with_that_error() {
+    let fixture = fixture_grounding(ElementGrounding::Runtime);
+    fixture.adapter.set_perception_sequence(vec![search_screen(true)], APPLICATION_ID);
+    // Actionable at 0 and 100 ms, nothing sent; the wait again reads at 100 and 200 ms the very screen
+    // the action could not ground on, so the step stops there with the action's own error.
+    let (result, _) = fixture.run(&ActionPlan::new(vec![type_into_search()]), &[100, 200]).await;
+
+    assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Failed]);
+    assert_eq!(result.steps[0].code.as_deref(), Some(TrailErrorCode::TargetNotActionable.as_str()));
+    assert_eq!(fixture.input_details(), Vec::<String>::new());
+    assert_eq!(fixture.perception_reads(), 4);
     fixture.runtime.shutdown().await;
 }
 

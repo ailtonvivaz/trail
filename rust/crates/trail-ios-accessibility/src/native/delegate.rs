@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_void};
 use std::mem::transmute;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,13 @@ use crate::elements::TREE_LOG;
 
 /// How long one request waits for the guest's answer before it is answered empty.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How often a request waiting for the guest looks whether its caller gave up.
+const CANCEL_CHECK_INTERVAL: Duration = Duration::from_millis(20);
+
+/// A round trip at least this long is logged with its request type: a read that usually answers in
+/// a few milliseconds and stalls instead shows which request the guest held.
+const SLOW_REQUEST: Duration = Duration::from_millis(500);
 
 /// A hit-test request (`requestType` 6) keeps the translator's client type: another one changes
 /// how the guest answers a point.
@@ -61,6 +69,9 @@ impl RequestStatistics {
 struct Registration {
     device: PlatformObject,
     client_type: Option<i64>,
+    /// Set when the caller of the work this token serves gave up: a request waiting for the guest
+    /// stops waiting and is answered empty, so the translator lock it holds is released at once.
+    cancelled: Arc<AtomicBool>,
 }
 
 pub(crate) struct Ivars {
@@ -126,14 +137,17 @@ impl TranslationDelegate {
     }
 
     /// `client_type`: what every request of this token but a hit-test is sent as (`None`: the
-    /// translator's own). See [`crate::IosAccessibilityTreeView`].
+    /// translator's own). See [`crate::IosAccessibilityTreeView`]. `cancelled`: the caller's flag,
+    /// set when it gives up.
     pub fn register(
         this: &Retained<Self>,
         token: &str,
         device: &PlatformObject,
         client_type: Option<i64>,
+        cancelled: &Arc<AtomicBool>,
     ) -> TokenRegistration {
-        this.registrations().insert(token.to_owned(), Registration { device: device.clone(), client_type });
+        let registration = Registration { device: device.clone(), client_type, cancelled: cancelled.clone() };
+        this.registrations().insert(token.to_owned(), registration);
         TokenRegistration { delegate: this.clone(), token: token.to_owned() }
     }
 
@@ -181,8 +195,9 @@ fn send(
             // either way the answer is dropped.
             let _ = sender.try_send(answer);
         });
+    let request_type = request_type(request);
     if let Some(client_type) = registration.client_type {
-        apply_client_type(client_type, request);
+        apply_client_type(client_type, request_type, request);
     }
     let started = Instant::now();
     // SAFETY: the device answers the selector; it takes the request, a dispatch queue and a
@@ -197,22 +212,57 @@ fn send(
         ) = transmute(imp);
         function(device, selector, request, CALLBACK_QUEUE.0, &completion);
     }
-    let answer = receiver.recv_timeout(RESPONSE_TIMEOUT).ok().flatten();
+    let answer = wait_for_answer(&receiver, RESPONSE_TIMEOUT, &registration.cancelled);
     let waited = started.elapsed();
+    if waited >= SLOW_REQUEST {
+        TREE_LOG.debug(
+            "Slow accessibility request",
+            &[
+                ("requestType", LogValue::public(request_type.unwrap_or(-1))),
+                ("ms", LogValue::public(waited.as_millis() as u64)),
+                ("answered", LogValue::public(answer.is_some())),
+                ("cancelled", LogValue::public(registration.cancelled.load(Ordering::Relaxed))),
+            ],
+        );
+    }
     let mut statistics = statistics.lock().unwrap_or_else(PoisonError::into_inner);
     statistics.count += 1;
     statistics.waited += waited;
     answer.map(|answer| answer.0)
 }
 
-fn apply_client_type(client_type: i64, request: &NSObject) {
-    static SEEN_REQUEST_TYPES: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(Mutex::default);
+/// The guest's answer, or `None` once `timeout` passes or the caller gives up (`cancelled`).
+fn wait_for_answer<T>(receiver: &mpsc::Receiver<Option<T>>, timeout: Duration, cancelled: &AtomicBool) -> Option<T> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        match receiver.recv_timeout(left.min(CANCEL_CHECK_INTERVAL)) {
+            Ok(answer) => return answer,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+}
+
+/// The request's `requestType`, when it has one.
+fn request_type(request: &NSObject) -> Option<i64> {
     let object = PlatformObject::new(request.retain());
-    if !object.responds_to(sel!(setClientType:)) || !object.responds_to(sel!(requestType)) {
-        return;
+    if !object.responds_to(sel!(requestType)) {
+        return None;
     }
     // A request type is a small number; `unsigned` reads it as it is.
-    let request_type = object.unsigned("requestType").and_then(|value| i64::try_from(value).ok());
+    object.unsigned("requestType").and_then(|value| i64::try_from(value).ok())
+}
+
+fn apply_client_type(client_type: i64, request_type: Option<i64>, request: &NSObject) {
+    static SEEN_REQUEST_TYPES: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(Mutex::default);
+    let object = PlatformObject::new(request.retain());
+    if !object.responds_to(sel!(setClientType:)) || request_type.is_none() {
+        return;
+    }
     if let Some(request_type) = request_type
         && SEEN_REQUEST_TYPES.lock().unwrap_or_else(PoisonError::into_inner).insert(request_type)
     {
@@ -245,4 +295,28 @@ fn empty_response() -> Retained<AnyObject> {
         }
     });
     response.unwrap_or_else(|| Retained::into_super(NSObject::new()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_whose_caller_gave_up_stops_waiting_for_the_guest() {
+        let (_sender, receiver) = mpsc::sync_channel::<Option<u8>>(1);
+        let cancelled = AtomicBool::new(true);
+        let started = Instant::now();
+        assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &cancelled), None);
+        // One check interval at most, never the ten seconds of the timeout.
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn an_answer_that_arrives_is_returned_and_a_missing_one_ends_at_the_timeout() {
+        let (sender, receiver) = mpsc::sync_channel::<Option<u8>>(1);
+        let cancelled = AtomicBool::new(false);
+        sender.send(Some(7)).unwrap();
+        assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &cancelled), Some(7));
+        assert_eq!(wait_for_answer(&receiver, Duration::from_millis(30), &cancelled), None);
+    }
 }
