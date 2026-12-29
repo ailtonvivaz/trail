@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import unittest
 from unittest.mock import Mock
 
@@ -9,6 +10,8 @@ import issue_claims as claims
 
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
 DAY = timedelta(days=1)
+SIGNAL = dict(action="completed", workflow_run=dict(name="Outside review", event="pull_request",
+                                                    conclusion="success", pull_requests=[]))
 BOT = {"__typename": "Bot", "login": "github-actions[bot]"}
 ADA = {"databaseId": 1, "login": "ada"}
 GRACE = {"databaseId": 2, "login": "grace"}
@@ -193,6 +196,35 @@ class ClaimTests(unittest.TestCase):
         repo.sweep(9)
         self.assertEqual([1], repo.tracked())
 
+    def test_review_workflow(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/issue-claims.yml").read_text()
+        self.assertNotIn("pull_request_target", workflow)
+        self.assertIn("workflow_run:", workflow)
+        self.assertIn("workflows: [Outside review]", workflow)
+        self.assertIn("types: [completed]", workflow)
+        self.assertIn("github.event.workflow_run.event == 'pull_request'", workflow)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
+        self.assertIn("ref: refs/heads/main", workflow)
+        self.assertNotIn("download-artifact", workflow)
+
+    def test_review_signal_refreshes_current_links_without_expiry(self):
+        repo = self.repo
+        repo.send()
+        repo.prs = [pull()]
+        for change in [dict(event="pull_request_review"), dict(conclusion="failure"), dict(name="CI")]:
+            event = dict(SIGNAL, workflow_run=dict(SIGNAL["workflow_run"], **change))
+            claims.run(repo, "workflow_run", event, repo.now)
+        claims.run(repo, "workflow_run", dict(SIGNAL, action="requested"), repo.now)
+        self.assertEqual("In progress", claims.status(repo.row))
+
+        # Fork signals can omit PR metadata. An edit can remove the last closing link.
+        for links, expected in [([pull()], "In review"), ([], "In progress"),
+                                ([pull()], "In review"), ([pull("CLOSED")], "In progress")]:
+            repo.prs = links
+            claims.run(repo, "workflow_run", SIGNAL, START + 20 * DAY)
+            self.assertEqual(expected, claims.status(repo.row))
+        self.assertEqual(1, len(repo.posts))
+
     def test_only_responsible_closing_pr_for_main_protects_claim(self):
         repo = self.repo
         repo.send()
@@ -203,7 +235,7 @@ class ClaimTests(unittest.TestCase):
         repo.sweep(9)
         self.assertEqual("In review", claims.status(repo.row))
         repo.prs[-1] = pull("CLOSED")
-        claims.run(repo, "pull_request_target", {}, repo.now)
+        claims.run(repo, "workflow_run", SIGNAL, repo.now)
         self.assertEqual("In review", claims.status(repo.row))
         repo.prs.pop(-2)
         repo.sweep(10)

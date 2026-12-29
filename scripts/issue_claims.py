@@ -336,7 +336,12 @@ def run(github, event_name, event, now):
             reconcile(github, number, now, request=request)
     elif event_name == "issues":
         reconcile(github, event["issue"]["number"], now, reopen=event["action"] == "reopened")
-    elif event_name in ("pull_request_target", "schedule"):
+    elif event_name in ("workflow_run", "schedule"):
+        if event_name == "workflow_run":
+            signal = event.get("workflow_run", {})
+            if (event.get("action") != "completed" or signal.get("name") != "Outside review"
+                    or signal.get("event") != "pull_request" or signal.get("conclusion") != "success"):
+                return
         # Edited and closed PRs may have lost every link. Refresh both old and new targets.
         for number in github.tracked():
             reconcile(github, number, now, expire=event_name == "schedule")
