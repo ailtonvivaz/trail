@@ -1,7 +1,7 @@
 //! A Session adapter that lives in memory: devices a test lists, stages it can hold at a barrier or
 //! fail, and connections whose capabilities follow the fixtures it was given.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -289,6 +289,7 @@ struct FakeAdapterState {
     devices: Vec<DeviceDescriptor>,
     output_fixture: Option<FakeOutputFixture>,
     input_fixture: Option<FakeInputFixture>,
+    screenshots: VecDeque<PlatformScreenshot>,
     perception_sequences: HashMap<String, Vec<PlatformPerceptionObservation>>,
     perception_sequence_indices: HashMap<String, usize>,
     events: Vec<FakeRuntimeEvent>,
@@ -527,6 +528,7 @@ impl FakeSessionAdapter {
                 devices,
                 output_fixture,
                 input_fixture,
+                screenshots: VecDeque::new(),
                 perception_sequences: HashMap::new(),
                 perception_sequence_indices: HashMap::new(),
                 events: Vec::new(),
@@ -559,6 +561,10 @@ impl FakeSessionAdapter {
 
     pub fn set_input_fixture(&self, fixture: Option<FakeInputFixture>) {
         self.state.lock().input_fixture = fixture;
+    }
+
+    pub fn set_screenshot_sequence(&self, screenshots: Vec<PlatformScreenshot>) {
+        self.state.lock().screenshots = screenshots.into();
     }
 
     pub fn set_perception_sequence(&self, observations: Vec<PlatformPerceptionObservation>, application_id: &str) {
@@ -1046,7 +1052,8 @@ impl ScreenOutputConnection for FakeConnection {
 
     async fn capture_screenshot(&self) -> TrailResult<PlatformScreenshot> {
         self.pass(FakeSessionStage::Screenshot, String::new()).await?;
-        Ok(self.output()?.screenshot.clone())
+        let fallback = &self.output()?.screenshot;
+        Ok(self.state.lock().screenshots.pop_front().unwrap_or_else(|| fallback.clone()))
     }
 }
 
