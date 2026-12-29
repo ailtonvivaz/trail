@@ -47,6 +47,10 @@ handler. For an alert, allow notifications in the app first and give the message
 Use a unique title so a step can identify the alert without touching another app's notifications.
 
 ```yaml
+name: Open an order notification
+app: com.example.app
+platform: android
+steps:
   - go_home
   - send_push: { title: "Order 42 ready", body: "Collect your order", data: { order: "42" } }
   - open_notifications

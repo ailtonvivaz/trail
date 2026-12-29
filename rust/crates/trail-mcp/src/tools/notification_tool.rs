@@ -1,12 +1,11 @@
 //! Simulated pushes to Android test apps and opening the notification shade.
 
-use crate::arguments::decode;
+use crate::arguments::{TrailMcpArgumentError, decode};
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
 use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
 use serde::Deserialize;
-use serde_json::json;
 use trail_client::NotificationAction;
 
 fn receipt() -> serde_json::Value {
@@ -31,7 +30,7 @@ pub(crate) fn send_push() -> Tool {
             ("deviceId", support::device_id_schema()),
             ("title", schema::string()),
             ("body", schema::string()),
-            ("data", json!({"type":"object", "additionalProperties":{"type":"string"}})),
+            ("data", schema::bounded_array(schema::object(&[("key", schema::string()), ("value", schema::string())], &["key", "value"]), 100)),
         ], &["applicationId"]),
         annotations: support::mutating_annotations("Send a simulated push", false, false),
         output_schema: Some(receipt()),
@@ -63,17 +62,30 @@ struct Push {
     application_id: String,
     title: Option<String>,
     body: Option<String>,
-    data: Option<std::collections::BTreeMap<String, String>>,
+    data: Option<Vec<DataField>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DataField {
+    key: String,
+    value: String,
 }
 
 async fn send(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
     let push: Push = decode(arguments, &["deviceId", "applicationId", "title", "body", "data"])?;
     let device = context.device(push.device_id.as_deref())?;
+    let mut data = std::collections::BTreeMap::new();
+    for field in push.data.unwrap_or_default() {
+        if data.insert(field.key, field.value).is_some() {
+            return Err(TrailMcpArgumentError::new("Use each push data key only once.").into());
+        }
+    }
     let action = NotificationAction::SendPush {
         application_id: push.application_id,
         title: push.title,
         body: push.body,
-        data: push.data,
+        data: (!data.is_empty()).then_some(data),
     };
     let result = context.client.perform_notification(&device, action).await?;
     answer(&result.text(), &result)
