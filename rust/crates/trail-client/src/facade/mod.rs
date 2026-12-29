@@ -20,6 +20,7 @@ mod microphone_presets;
 mod network_body;
 mod network_relaunch;
 mod network_sharing;
+mod notifications;
 mod platform_setup;
 mod progress;
 mod quit_settings;
@@ -37,6 +38,7 @@ pub use desktop_link::TrailDesktopLink;
 pub use device_use::device_use_failure;
 pub use diagnostics::modeled_error;
 pub use host_operations::ShutdownProgress;
+pub use notifications::{NotificationAction, NotificationReceipt};
 pub use remote_access::TrailRemoteAccessAction;
 pub use scenario::TrailScenarioEnvironment;
 

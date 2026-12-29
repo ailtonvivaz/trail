@@ -365,6 +365,10 @@ impl ActionStepPerformer for KeyboardCoverPerformer {
         Err(TrailError::new(TrailErrorCode::Internal, "No scroll in this test."))
     }
 
+    async fn perform_notification(&self, _: &trail_application::NotificationOperation) -> TrailResult<Option<bool>> {
+        panic!("unexpected notification operation")
+    }
+
     async fn perform_application_operation(
         &self,
         _: &ActionPlanApplicationOperation,
@@ -412,6 +416,10 @@ impl ActionStepPerformer for StaleReferencePerformer {
 
     async fn scroll(&self, _: ScrollRequest) -> TrailResult<ScrollResult> {
         Err(TrailError::new(TrailErrorCode::Internal, "No scroll in this test."))
+    }
+
+    async fn perform_notification(&self, _: &trail_application::NotificationOperation) -> TrailResult<Option<bool>> {
+        panic!("unexpected notification operation")
     }
 
     async fn perform_application_operation(
@@ -641,6 +649,10 @@ impl ActionStepPerformer for InterferingPerformer {
 
     async fn scroll(&self, request: ScrollRequest) -> TrailResult<ScrollResult> {
         self.base.scroll(request).await
+    }
+
+    async fn perform_notification(&self, _: &trail_application::NotificationOperation) -> TrailResult<Option<bool>> {
+        panic!("unexpected notification operation")
     }
 
     async fn perform_application_operation(

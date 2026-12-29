@@ -198,6 +198,7 @@ fn action_plan_step(step: &ToolCallStep, client: ActionPlanClient) -> TrailResul
             perception_projection: None,
             expect_screen_reader: scroll.expect_screen_reader,
         })?),
+        ToolCall::Notification(operation) => ActionPlanStepCall::Notification(operation.clone()),
         ToolCall::Application(application) => ActionPlanStepCall::Application(plan_application_operation(application)?),
     };
     Ok(ActionPlanStep {

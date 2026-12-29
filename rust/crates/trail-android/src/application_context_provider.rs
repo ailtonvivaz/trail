@@ -209,9 +209,12 @@ struct Inner {
 pub struct AndroidApplicationContextProvider(Arc<Inner>);
 
 impl AndroidApplicationContextProvider {
-    /// One round trip: the activity stack, then every process name (`ps` without a header).
+    /// Window focus, resumed activities and running processes in one round trip.
     pub fn reconcile_script() -> String {
-        format!("dumpsys activity activities; echo '{PROCESS_LIST_MARKER}'; ps -A -o NAME=")
+        // The notification shade takes window focus without starting an Activity.
+        format!(
+            "dumpsys window displays | grep 'mCurrentFocus='; dumpsys activity activities; echo '{PROCESS_LIST_MARKER}'; ps -A -o NAME="
+        )
     }
 
     pub fn split_reconcile_output(output: &str) -> (&str, Option<&str>) {
@@ -702,6 +705,11 @@ impl AndroidActivityManagerLineParser {
     pub fn dumpsys_surface(output: &str) -> ApplicationSurface {
         if output.trim().is_empty() {
             return ApplicationSurface::Unknown;
+        }
+        if output.lines().any(|line| {
+            line.trim().starts_with("mCurrentFocus=Window{") && line.trim().ends_with(" NotificationShade}")
+        }) {
+            return ApplicationSurface::SystemUi { owner: Some("com.android.systemui".to_owned()) };
         }
         let Some(application_id) = RESUMED.captures(output).and_then(|captures| captures.get(2)) else {
             return ApplicationSurface::Home;

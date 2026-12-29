@@ -407,3 +407,17 @@ fn only_the_default_device_binds_to_the_clients_session() {
     assert_eq!(select(Some("B"), "first"), "B");
     assert_eq!(select(None, "first"), "@session:first:@started");
 }
+
+#[test]
+fn simulated_push_requires_a_named_app_and_keeps_notification_data_as_strings() {
+    let input = tool("send_push").input_schema;
+    let valid = json!({"applicationId":"com.example.app","title":"Order ready","data":[{"key":"order","value":"42"}]});
+    assert_eq!(crate::tools::schema::violations(&valid, &input), Vec::<String>::new());
+    for bad in [
+        json!({"applicationId":"com.example.app","data":[{"key":"order","value":42}]}),
+        json!({"body":"Order"}),
+        json!({"applicationId":"com.example.app","component":"Other"}),
+    ] {
+        assert!(!crate::tools::schema::violations(&bad, &input).is_empty());
+    }
+}

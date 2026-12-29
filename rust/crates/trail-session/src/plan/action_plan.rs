@@ -39,6 +39,7 @@ pub enum ActionPlanStepCall {
     /// timeout.
     AssertElement(SynchronizationWaitRequest),
     Scroll(ScrollRequest),
+    Notification(trail_application::NotificationOperation),
     Application(ActionPlanApplicationOperation),
 }
 
@@ -85,6 +86,10 @@ pub trait ActionStepPerformer: Send + Sync {
         request: &SynchronizationWaitRequest,
     ) -> TrailResult<SynchronizationResult>;
     async fn scroll(&self, request: ScrollRequest) -> TrailResult<ScrollResult>;
+    async fn perform_notification(
+        &self,
+        operation: &trail_application::NotificationOperation,
+    ) -> TrailResult<Option<bool>>;
     async fn perform_application_operation(
         &self,
         operation: &ActionPlanApplicationOperation,

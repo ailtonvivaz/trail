@@ -955,6 +955,14 @@ impl ApplicationEnvironment for LiveEnvironment {
         self.client.reset_application(device_id, application_id).await
     }
 
+    async fn perform_notification(
+        &self,
+        device_id: &str,
+        action: trail_client::NotificationAction,
+    ) -> TrailClientResult<trail_client::NotificationReceipt> {
+        self.client.perform_notification(device_id, action).await
+    }
+
     async fn open_url(&self, device_id: &str, url: &str) -> TrailClientResult<ApplicationOperationReceipt> {
         self.client.open_url(device_id, url).await
     }

@@ -35,6 +35,7 @@ pub(crate) mod network_flows_tool;
 pub(crate) mod network_proxy_tool;
 pub(crate) mod network_sharing_tool;
 pub(crate) mod network_traffic_tool;
+pub(crate) mod notification_tool;
 pub(crate) mod output_perception_tools;
 pub(crate) mod performance_tool;
 pub(crate) mod permissions_tool;
@@ -130,6 +131,8 @@ pub(crate) fn definitions() -> Vec<Tool> {
         app_tool::terminate_app(),
         app_tool::install_app(),
         app_tool::open_url(),
+        notification_tool::send_push(),
+        notification_tool::open_notifications(),
         app_tool::select_app(),
         app_tool::erase_app(),
         app_tool::export_app(),
@@ -220,11 +223,12 @@ pub(crate) fn definitions() -> Vec<Tool> {
 /// The body of every tool, by name.
 pub(crate) fn handlers(context: ToolContext) -> Handlers {
     let mut handlers = Handlers::new(context);
-    let bodies: [fn(&mut Handlers); 56] = [
+    let bodies: [fn(&mut Handlers); 57] = [
         accessibility_tool::bind,
         adb_server_restart_tool::bind,
         app_data_tool::bind,
         app_tool::bind,
+        notification_tool::bind,
         batch_tool::bind,
         biometrics_tool::bind,
         camera_tool::bind,

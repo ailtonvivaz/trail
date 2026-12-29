@@ -37,6 +37,7 @@ impl ApplicationCommand {
             .subcommand(ApplicationExportCommand::command())
             .subcommand(ApplicationOpenDataCommand::command())
             .subcommand(ApplicationOpenURLCommand::command())
+            .subcommand(SendPushCommand::command())
             .subcommand(ApplicationLinksCommand::command())
             .subcommand(ApplicationIconCommand::command())
     }
@@ -171,6 +172,38 @@ arguments! {
 impl ApplicationResetCommand {
     pub fn command() -> Command {
         Command::new("reset").parses::<Self>()
+    }
+}
+
+arguments! {
+    pub struct SendPushCommand {
+        application_id: String = Arg::argument().help("Package name of your debuggable Android test app."),
+        title: Option<String> = Arg::option().help("Notification title."),
+        body: Option<String> = Arg::option().help("Notification text."),
+        data: Option<String> = Arg::option().help("App data as a JSON object of string values."),
+        options: ApplicationDeviceOptions,
+    }
+}
+
+impl SendPushCommand {
+    pub fn command() -> Command {
+        Command::new("send-push")
+            .about("Send a simulated Firebase message to your Android test app. Provide a title, body, data or a combination.")
+            .parses::<Self>()
+    }
+}
+
+arguments! {
+    pub struct OpenNotificationsCommand {
+        options: ApplicationDeviceOptions,
+    }
+}
+
+impl OpenNotificationsCommand {
+    pub fn command() -> Command {
+        Command::new("open-notifications")
+            .about("Open the Android notification shade. Use snapshot and tap with --app com.android.systemui.")
+            .parses::<Self>()
     }
 }
 
@@ -456,6 +489,54 @@ impl TrailRun for ApplicationResetCommand {
         .await;
         output.finish("app.reset", self.options.json, outcome)
     }
+}
+
+#[async_trait]
+impl TrailRun for SendPushCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let data = self
+            .data
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| CommandFailure::Usage("--data expects a JSON object with string values.".to_owned()))?;
+        let action = trail_client::NotificationAction::SendPush {
+            application_id: self.application_id,
+            title: self.title,
+            body: self.body,
+            data,
+        };
+        notification_result(environment, self.options, "app.send-push", action).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for OpenNotificationsCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        notification_result(
+            environment,
+            self.options,
+            "devices.open-notifications",
+            trail_client::NotificationAction::OpenNotifications,
+        )
+        .await
+    }
+}
+
+async fn notification_result(
+    environment: &dyn CommandEnvironment,
+    options: ApplicationDeviceOptions,
+    command: &str,
+    action: trail_client::NotificationAction,
+) -> Result<(), CommandFailure> {
+    let output = TrailCommandOutput::new(environment);
+    let outcome: Operation = async {
+        let device = select_device(options.device.as_deref(), environment)?;
+        let receipt = environment.applications().perform_notification(&device, action).await?;
+        output.success(command, &receipt, options.json, &receipt.text())
+    }
+    .await;
+    output.finish(command, options.json, outcome)
 }
 
 #[async_trait]

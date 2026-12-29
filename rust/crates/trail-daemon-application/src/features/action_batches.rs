@@ -110,6 +110,14 @@ impl ActionStepPerformer for DaemonActionBatchPerformer {
         self.application()?.scroll(&self.device_id, &owner, request).await
     }
 
+    async fn perform_notification(
+        &self,
+        operation: &trail_application::NotificationOperation,
+    ) -> TrailResult<Option<bool>> {
+        let owner = self.owner("notifications")?;
+        self.application()?.perform_notification(&self.device_id, operation.clone(), &owner).await
+    }
+
     async fn perform_application_operation(
         &self,
         operation: &ActionPlanApplicationOperation,

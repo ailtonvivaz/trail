@@ -19,6 +19,7 @@ operations! {
     "readApplicationIconAsset" => icon_asset,
     "getApplicationDetails" => details,
     "exportApplication" => export,
+    "performNotificationOperation" => notification,
     "performApplicationOperation" => perform,
 }
 
@@ -115,6 +116,43 @@ async fn export(call: Call) -> OperationResult {
     OperationReply::json(&api::ApplicationExportResponse {
         application_id: export.application_id,
         files: export.files,
+        metadata: trail_wire::metadata(call.correlation_id(), call.version()),
+    })
+}
+
+async fn notification(call: Call) -> OperationResult {
+    use trail_application::{NotificationOperation, PushMessage};
+
+    let request: api::NotificationOperationRequest = call.body()?;
+    let operation = match request.operation {
+        api::NotificationOperation::SendPush => NotificationOperation::SendPush(PushMessage {
+            application_id: request
+                .application_id
+                .clone()
+                .ok_or_else(|| missing("Name the app to test.", "applicationId"))?,
+            title: request.title,
+            body: request.body,
+            data: request.data.unwrap_or_default(),
+        }),
+        api::NotificationOperation::OpenNotifications => {
+            if request.application_id.is_some()
+                || request.title.is_some()
+                || request.body.is_some()
+                || request.data.is_some()
+            {
+                return Err(missing("Opening the notification shade takes only a device.", "operation").into());
+            }
+            NotificationOperation::OpenNotifications
+        }
+    };
+    let device_id = call.device(&request.device_id).await?;
+    let owner = call.owner(request.client_kind, &request.client_instance_id, request.operation.as_str())?;
+    let notifications_allowed = call.application().perform_notification(&device_id, operation, &owner).await?;
+    OperationReply::json(&api::NotificationOperationResponse {
+        operation: request.operation,
+        device_id: device_id.as_str().to_owned(),
+        application_id: request.application_id,
+        notifications_allowed,
         metadata: trail_wire::metadata(call.correlation_id(), call.version()),
     })
 }

@@ -86,6 +86,16 @@ impl DaemonApplication {
         self.runtime.export_application(device_id, application_id, destination, owner).await
     }
 
+    pub async fn perform_notification(
+        &self,
+        device_id: &DeviceId,
+        operation: trail_application::NotificationOperation,
+        owner: &SessionOwnerRequest,
+    ) -> TrailResult<Option<bool>> {
+        self.require_admission()?;
+        self.runtime.perform_notification(device_id, operation, owner).await
+    }
+
     pub async fn perform_application_operation(
         &self,
         device_id: &DeviceId,

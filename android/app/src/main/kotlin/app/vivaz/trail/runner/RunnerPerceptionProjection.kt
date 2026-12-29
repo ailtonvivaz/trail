@@ -58,6 +58,7 @@ internal data class RunnerObservedWindow(
   val observedOrder: Int,
   val boundsInScreen: RunnerScreenRectPayload,
   val root: RunnerAccessibilityNodeSource?,
+  val notificationShade: Boolean = false,
 )
 
 internal data class RunnerPerceptionProjectionLimits(
@@ -115,6 +116,8 @@ internal class RunnerPerceptionProjection(
         .mapNotNull { window ->
           val packageName = window.root?.packageName()
           when {
+            window.notificationShade && normalizedApplicationID == SYSTEM_UI_PACKAGE &&
+              packageName == normalizedApplicationID -> SelectedWindow(window, packageName, null)
             window.kind == RunnerObservedWindowKind.APPLICATION &&
               packageName == normalizedApplicationID -> SelectedWindow(window, packageName, null)
             RunnerSystemDialogs.isSystemDialog(window.kind, packageName, normalizedApplicationID) ->

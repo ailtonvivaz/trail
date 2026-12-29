@@ -503,7 +503,14 @@ fn every_scenario_example_parses_with_the_reader_that_runs_it() {
         }
     }
     steps.sort();
-    assert_eq!(steps, [("scenarios-authoring".to_owned(), 7), ("scenarios-example".to_owned(), 5)]);
+    assert_eq!(
+        steps,
+        [
+            ("scenarios-authoring".to_owned(), 5),
+            ("scenarios-authoring".to_owned(), 7),
+            ("scenarios-example".to_owned(), 5)
+        ]
+    );
 }
 
 #[test]

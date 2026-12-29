@@ -132,6 +132,19 @@ impl DaemonRuntimeService {
         .await
     }
 
+    pub async fn perform_notification(
+        &self,
+        device_id: &DeviceId,
+        operation: trail_application::NotificationOperation,
+        owner: &SessionOwnerRequest,
+    ) -> TrailResult<Option<bool>> {
+        self.change(device_id, owner, |access| {
+            let operation = operation.clone();
+            async move { access.perform_notification(operation).await }
+        })
+        .await
+    }
+
     pub async fn perform_application_operation(
         &self,
         device_id: &DeviceId,

@@ -423,16 +423,17 @@ internal class AndroidRunnerInputService(
   }
 
   private fun applicationRootEntries(applicationID: String?): List<RootEntry> =
-    rootEntries { kind, packageName ->
-      kind == RunnerObservedWindowKind.APPLICATION &&
-        (applicationID == null || packageName == applicationID)
+    rootEntries { kind, packageName, focused ->
+      (kind == RunnerObservedWindowKind.APPLICATION && (applicationID == null || packageName == applicationID)) ||
+        (applicationID == SYSTEM_UI_PACKAGE && packageName == applicationID &&
+          kind == RunnerObservedWindowKind.SYSTEM && focused && outputService.canInspectNotifications())
     }
 
   /** Windows of system dialogs covering [applicationID] (C2). */
   private fun systemDialogRootEntries(applicationID: String): List<RootEntry> =
-    rootEntries { kind, packageName -> RunnerSystemDialogs.isSystemDialog(kind, packageName, applicationID) }
+    rootEntries { kind, packageName, _ -> RunnerSystemDialogs.isSystemDialog(kind, packageName, applicationID) }
 
-  private fun rootEntries(accepts: (RunnerObservedWindowKind, String?) -> Boolean): List<RootEntry> {
+  private fun rootEntries(accepts: (RunnerObservedWindowKind, String?, Boolean) -> Boolean): List<RootEntry> {
     val roots = ArrayList<RootEntry>()
     val windows = try {
       automation.windows
@@ -454,7 +455,7 @@ internal class AndroidRunnerInputService(
           val root = readNode { window.root } ?: return@forEachIndexed
           val wrapped = AndroidInputNode(root)
           try {
-            if (accepts(kind, wrapped.packageName)) {
+            if (accepts(kind, wrapped.packageName, readNode { window.isFocused })) {
               roots += RootEntry(
                 layer = readNode { window.layer },
                 order = order,

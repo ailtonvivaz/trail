@@ -171,6 +171,7 @@ impl DevicesCommand {
         Command::new("devices")
             .about("List, start, stop, restart, take over, use, release, forget and show devices; describe or download a device's 3D model; use and connect physical Android devices over Wi-Fi.")
             .subcommand(DevicesListCommand::command())
+            .subcommand(OpenNotificationsCommand::command())
             .subcommand(DeviceStartCommand::command())
             .subcommand(DeviceStopCommand::command())
             .subcommand(DeviceRestartCommand::command())

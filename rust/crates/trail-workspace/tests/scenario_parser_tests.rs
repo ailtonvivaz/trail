@@ -106,7 +106,7 @@ fn plain_scalars_are_true_false_null_numbers_or_text() {
 #[test]
 fn a_step_keeps_its_tool_modifiers_summary_and_position() {
     let scenario = parse("valid/every-tool.trail");
-    assert_eq!(scenario.steps.len(), 25);
+    assert_eq!(scenario.steps.len(), 27);
     let used: BTreeSet<&str> = scenario.steps.iter().map(|step| step.tool.as_str()).collect();
     assert_eq!(used, ToolCallDecoder::tool_names().collect());
     let save = &scenario.steps[5];

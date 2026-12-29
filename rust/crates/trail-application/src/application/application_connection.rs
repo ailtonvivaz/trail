@@ -32,6 +32,13 @@ pub trait ApplicationConnection: DeviceSessionConnection {
     /// Copies the installed app into `directory` on this computer and returns the files written.
     async fn export_application(&self, application_id: &str, directory: &Path) -> TrailResult<Vec<PathBuf>>;
     async fn open_application_url(&self, url: &str) -> TrailResult<()>;
+    /// Returns the app's notification permission when the platform can report it.
+    async fn perform_notification(&self, _operation: &crate::NotificationOperation) -> TrailResult<Option<bool>> {
+        Err(trail_base::TrailError::new(
+            trail_base::TrailErrorCode::CapabilityUnavailable,
+            "Simulated pushes and the notification shade require Android.",
+        ))
+    }
     /// Whether the app is installed, listed or not: iOS leaves system apps off the home screen
     /// out of the list, and they stay selectable.
     async fn is_application_installed(&self, application_id: &str) -> TrailResult<bool> {

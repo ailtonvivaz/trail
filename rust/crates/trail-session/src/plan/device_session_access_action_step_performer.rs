@@ -27,6 +27,13 @@ impl ActionStepPerformer for DeviceSessionAccess {
         DeviceSessionAccess::scroll(self, request).await
     }
 
+    async fn perform_notification(
+        &self,
+        operation: &trail_application::NotificationOperation,
+    ) -> TrailResult<Option<bool>> {
+        DeviceSessionAccess::perform_notification(self, operation.clone()).await
+    }
+
     async fn perform_application_operation(
         &self,
         operation: &ActionPlanApplicationOperation,

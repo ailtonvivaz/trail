@@ -425,6 +425,51 @@ impl SessionSlot {
         Ok(self.application_receipt(ApplicationOperation::Reset, Some(application_id), completion))
     }
 
+    pub(crate) async fn perform_notification(
+        &self,
+        operation: trail_application::NotificationOperation,
+        lease: &LeaseIdentity,
+    ) -> TrailResult<Option<bool>> {
+        let output = self.output_in::<dyn ApplicationConnection>(&self.lock(), lease, application_unavailable)?;
+        let (connection, application_context) = (output.output, output.application_context);
+        let selection = lease.selection.clone();
+        let label = match &operation {
+            trail_application::NotificationOperation::SendPush(message) => {
+                validate_application_id(&message.application_id)?;
+                "application.send_push"
+            }
+            trail_application::NotificationOperation::OpenNotifications => "device.open_notifications",
+        };
+        let completion = self
+            .enqueue_mutation(lease, label, false, false, move |_| async move {
+                let permission = connection.perform_notification(&operation).await?;
+                if matches!(operation, trail_application::NotificationOperation::OpenNotifications) {
+                    // Expanding the shade doesn't switch activities. Confirm window focus before
+                    // reporting success and publish the change to application-context observers.
+                    let context = application_context.ok_or_else(application_context_unavailable)?;
+                    let owner = "com.android.systemui";
+                    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+                    loop {
+                        let snapshot = context.operation_snapshot(&selection, Some(owner)).await?;
+                        if matches!(snapshot.surface, trail_runtime::ApplicationSurface::SystemUi { owner: Some(ref app) } if app == owner) {
+                            return Ok(SessionMutationValue::NotificationPermission(None));
+                        }
+                        if tokio::time::Instant::now() >= deadline {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    }
+                    return Err(TrailError::new(TrailErrorCode::ActionOutcomeUnknown, "Android did not confirm that the notification shade opened. Check the screen."));
+                }
+                Ok(SessionMutationValue::NotificationPermission(permission))
+            })
+            .await?;
+        let SessionMutationValue::NotificationPermission(permission) = completion.value else {
+            return Err(TrailError::new(TrailErrorCode::Internal, "The notification operation has no result."));
+        };
+        Ok(permission)
+    }
+
     pub(crate) async fn open_application_url(
         &self,
         url: &str,
