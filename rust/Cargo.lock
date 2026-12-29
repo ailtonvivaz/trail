@@ -4832,6 +4832,7 @@ dependencies = [
  "trail-mcp",
  "trail-support-export",
  "trail-test-features",
+ "trail-version-info",
  "uuid",
 ]
 
@@ -4972,6 +4973,7 @@ dependencies = [
  "trail-stream",
  "trail-test-features",
  "trail-tools",
+ "trail-version-info",
  "trail-videotoolbox",
  "trail-windows-sound",
  "trail-wire",
@@ -6518,6 +6520,10 @@ dependencies = [
  "trail-test-features",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "trail-version-info"
+version = "0.6.0"
 
 [[package]]
 name = "trail-videotoolbox"

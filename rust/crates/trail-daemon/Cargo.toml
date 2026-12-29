@@ -106,6 +106,7 @@ trail-videotoolbox.workspace = true
 
 [build-dependencies]
 trail-icons = { path = "../trail-icons" }
+trail-version-info = { path = "../trail-version-info" }
 yaml-rust2 = { version = "0.10", default-features = false }
 
 [dev-dependencies]

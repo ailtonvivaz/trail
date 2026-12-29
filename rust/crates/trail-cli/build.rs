@@ -1,0 +1,12 @@
+//! Gives `trail.exe` and `trail-launcher.exe` their own file details on Windows.
+
+use trail_version_info::{Program, link};
+
+fn main() {
+    link(&Program { target: "trail", description: "Trail command line", original_filename: "trail.exe" });
+    link(&Program {
+        target: "trail-launcher",
+        description: "Trail command launcher",
+        original_filename: "trail-launcher.exe",
+    });
+}
