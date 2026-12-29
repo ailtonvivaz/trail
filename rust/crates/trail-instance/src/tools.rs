@@ -42,6 +42,10 @@ pub trait Simulation: Send + Sync {
     async fn camera(&self, _action: camera::Action<'_>) -> TrailResult<camera::Observation> {
         Err(unavailable("get_camera"))
     }
+    /// The chosen image the app's camera shows now, already prepared; `None` for any other source.
+    async fn camera_picture(&self) -> TrailResult<Option<Vec<u8>>> {
+        Err(unavailable("get_camera_preview"))
+    }
     async fn microphone(&self) -> TrailResult<microphone::Activity> {
         Err(unavailable("get_microphone"))
     }
@@ -232,6 +236,9 @@ fn catalog(features: &[Feature]) -> Vec<ToolCapabilityAvailability> {
         let mut operations = vec!["describe", "health", "set"];
         if features.contains(&Feature::CameraClear) {
             operations.push("clear");
+        }
+        if features.contains(&Feature::CameraPreview) {
+            operations.push("preview");
         }
         if features.contains(&Feature::CameraQr) {
             operations.push("set.qr");

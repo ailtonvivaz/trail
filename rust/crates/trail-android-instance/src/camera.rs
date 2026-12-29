@@ -6,7 +6,7 @@ use tokio::sync::Mutex;
 use trail_base::TrailResult;
 use trail_host::DaemonSecureFile;
 use trail_instance::{
-    camera::{Action, Observation, active, invalid_image, prepare_image},
+    camera::{Action, Observation, active, invalid_image, prepare_image, preview_picture},
     cleanup_required, disconnected, invalid_reply, unavailable, uncertain,
 };
 use trail_logging::LogValue;
@@ -20,6 +20,7 @@ pub(super) struct State {
 struct Image {
     temporary: PathBuf,
     original: String,
+    preview: Vec<u8>,
 }
 
 struct Stage(PathBuf);
@@ -89,16 +90,26 @@ async fn prepare(path: String, directory: PathBuf) -> TrailResult<(Image, Stage)
             invalid_image()
         })?;
         let pixels = prepare_image(&bytes)?;
+        let preview = preview_picture(&pixels)?;
         if directory.canonicalize().map_err(|_| cleanup_required())? != directory {
             return Err(cleanup_required());
         }
         let temporary = directory.join(format!("{}.png", uuid::Uuid::new_v4().simple()));
         DaemonSecureFile::write_atomically(&pixels, &temporary).map_err(|_| cleanup_required())?;
         let guard = Stage(temporary.clone());
-        Ok((Image { original: path, temporary }, guard))
+        Ok((Image { original: path, temporary, preview }, guard))
     })
     .await
     .map_err(|_| disconnected())?
+}
+
+/// The image stays kept until another source replaces it, so ask the engine which one is in use.
+pub(super) async fn picture(control: &Control) -> TrailResult<Option<Vec<u8>>> {
+    let state = control.camera.as_ref().ok_or_else(|| unavailable("get_camera_preview"))?.lock().await;
+    let report = control.exchange(async |channel| channel.command("camera").await).await?;
+    let shown = snapshot(&control.app, &report, state.image.as_ref())?;
+    let image = state.image.as_ref().filter(|_| shown.active_source.is_some_and(|s| s.kind == Kind::Image));
+    Ok(image.map(|image| image.preview.clone()))
 }
 
 pub(super) async fn apply(control: &Control, action: Action<'_>) -> TrailResult<Observation> {
@@ -157,7 +168,8 @@ mod instance_tests {
         let report = |name: &str| {
             format!("camera source {name}, 30 fps | sizes 320x240 | devices 0 streaming 0 | frames 0 images 0")
         };
-        let image = Image { temporary: "/tmp/image.png".into(), original: "/input/example.png".into() };
+        let image =
+            Image { temporary: "/tmp/image.png".into(), original: "/input/example.png".into(), preview: Vec::new() };
         let read = |source: &str| snapshot("com.example.app", &report(source), Some(&image));
         let state = read("image /tmp/image.png").unwrap();
         assert_eq!(state.active_source.unwrap().path.as_deref(), Some("/input/example.png"));

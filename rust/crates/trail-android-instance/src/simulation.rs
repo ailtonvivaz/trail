@@ -86,6 +86,9 @@ impl Simulation for Control {
     ) -> TrailResult<trail_instance::camera::Observation> {
         crate::camera::apply(self, action).await
     }
+    async fn camera_picture(&self) -> TrailResult<Option<Vec<u8>>> {
+        crate::camera::picture(self).await
+    }
     async fn read_clipboard(&self) -> TrailResult<String> {
         self.exchange(async |channel| {
             let text = channel.command("clipboard").await?;

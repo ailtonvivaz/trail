@@ -214,7 +214,7 @@ impl InstanceControl for Control {
             features.push(Feature::Fold);
         }
         if self.camera.is_some() {
-            features.extend([Feature::Camera, Feature::CameraClear]);
+            features.extend([Feature::Camera, Feature::CameraClear, Feature::CameraPreview]);
         }
         if self.network.traffic {
             features.push(Feature::Network);

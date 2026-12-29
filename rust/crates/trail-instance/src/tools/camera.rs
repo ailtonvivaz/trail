@@ -4,11 +4,11 @@ use super::{Connection, Feature, Provider, unavailable};
 use async_trait::async_trait;
 use trail_base::TrailResult;
 use trail_tools::{
-    CameraActivationConfirmationPayload, CameraCapabilityDescription, CameraCodesPayload,
-    CameraMutationOperation as Op, CameraMutationPayload, CameraPreviewPayload, CameraPreviewRequest,
-    CameraRuntimeHealthPayload, CameraRuntimeSnapshot as Snapshot, CameraRuntimeState as State, CameraSource,
-    CameraSourceFit, CameraSourceKind, CameraSourceSelection, CameraToolProvider, CameraTransactionDisposition,
-    CameraTransactionReport, ToolSessionContext,
+    CameraActivationConfirmationPayload, CameraCapabilityDescription, CameraCodesPayload, CameraFrameRect,
+    CameraMutationOperation as Op, CameraMutationPayload, CameraPreviewFormat, CameraPreviewFrame, CameraPreviewOrigin,
+    CameraPreviewPayload, CameraPreviewRequest, CameraRuntimeHealthPayload, CameraRuntimeSnapshot as Snapshot,
+    CameraRuntimeState as State, CameraSource, CameraSourceFit, CameraSourceKind, CameraSourceSelection,
+    CameraToolProvider, CameraTransactionDisposition, CameraTransactionReport, ToolSessionContext,
 };
 
 #[derive(Clone, Copy)]
@@ -95,6 +95,9 @@ impl CameraToolProvider for Provider {
             let mut description = CameraCapabilityDescription::new(provider.camera_sources().to_vec(), state);
             description.fit_sources.clear();
             description.mirror_sources.clear();
+            if c.control.supports(Feature::CameraPreview) {
+                description.preview_origin = Some(CameraPreviewOrigin::InjectedSource);
+            }
             Ok(description)
         })
         .await
@@ -132,10 +135,19 @@ impl CameraToolProvider for Provider {
     }
     async fn camera_preview(
         &self,
-        _: &CameraPreviewRequest,
-        _: &ToolSessionContext,
+        request: &CameraPreviewRequest,
+        context: &ToolSessionContext,
     ) -> TrailResult<CameraPreviewPayload> {
-        Err(unavailable("get_camera_preview"))
+        let request = *request;
+        self.with(context, |c| async move {
+            let picture = c.service(Feature::CameraPreview)?.camera_picture().await?;
+            let Some(picture) = picture else { return Ok(CameraPreviewPayload { frame: None }) };
+            let frame = tokio::task::spawn_blocking(move || preview(&picture, request))
+                .await
+                .map_err(|_| crate::disconnected())??;
+            Ok(CameraPreviewPayload { frame: Some(frame) })
+        })
+        .await
     }
     async fn read_camera_codes(&self, _: &ToolSessionContext) -> TrailResult<CameraCodesPayload> {
         Err(unavailable("get_camera_codes"))
@@ -149,6 +161,49 @@ pub fn invalid_image() -> trail_base::TrailError {
     )
     .detail("field", "path")
     .detail("reason", "instance_camera_image")
+}
+
+/// The whole picture, before the app's own session crops it to the size it asked for.
+fn preview(picture: &[u8], request: CameraPreviewRequest) -> TrailResult<CameraPreviewFrame> {
+    use image::{ImageFormat, imageops::FilterType};
+    let invalid = |_| crate::invalid_reply("camera_preview");
+    let mut pixels = image::load_from_memory_with_format(picture, ImageFormat::Png).map_err(invalid)?;
+    let limit = request.max_width.and_then(|width| u32::try_from(width).ok()).unwrap_or(PREVIEW_SIDE);
+    if pixels.width() > limit {
+        pixels = pixels.resize(limit, u32::MAX, FilterType::Triangle);
+    }
+    let (width, height) = (i64::from(pixels.width()), i64::from(pixels.height()));
+    let mut data = std::io::Cursor::new(Vec::new());
+    match request.format {
+        CameraPreviewFormat::Png => pixels.write_to(&mut data, ImageFormat::Png),
+        CameraPreviewFormat::Jpeg => pixels.to_rgb8().write_to(&mut data, ImageFormat::Jpeg),
+    }
+    .map_err(invalid)?;
+    Ok(CameraPreviewFrame {
+        format: request.format,
+        data: data.into_inner(),
+        width,
+        height,
+        origin: CameraPreviewOrigin::InjectedSource,
+        safe_area: CameraFrameRect { x: 0, y: 0, width, height },
+    })
+}
+
+const PREVIEW_SIDE: u32 = 1280;
+
+/// A copy small enough to keep while the source is in use.
+pub fn preview_picture(picture: &[u8]) -> TrailResult<Vec<u8>> {
+    use image::{ImageFormat, imageops::FilterType};
+    let pixels = image::load_from_memory_with_format(picture, ImageFormat::Png).map_err(|_| invalid_image())?;
+    if pixels.width().max(pixels.height()) <= PREVIEW_SIDE {
+        return Ok(picture.to_vec());
+    }
+    let mut small = std::io::Cursor::new(Vec::new());
+    pixels
+        .resize(PREVIEW_SIDE, PREVIEW_SIDE, FilterType::Triangle)
+        .write_to(&mut small, ImageFormat::Png)
+        .map_err(|_| invalid_image())?;
+    Ok(small.into_inner())
 }
 
 /// Only decoded pixels may cross into a guest. Metadata, trailing bytes and the
@@ -186,6 +241,24 @@ mod instance_tests {
     use super::*;
     use image::{DynamicImage, ImageFormat};
     use std::io::Cursor;
+
+    #[test]
+    fn a_preview_keeps_the_whole_picture_within_the_asked_width() {
+        let mut image = Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(2560, 1440).write_to(&mut image, ImageFormat::Png).unwrap();
+        let kept = preview_picture(&image.into_inner()).unwrap();
+        for (max, format, size) in [
+            (Some(640), CameraPreviewFormat::Jpeg, (640, 360)),
+            (None, CameraPreviewFormat::Png, (1280, 720)),
+            (Some(4096), CameraPreviewFormat::Png, (1280, 720)),
+        ] {
+            let frame = preview(&kept, CameraPreviewRequest::new(max, format).unwrap()).unwrap();
+            let decoded = image::load_from_memory(&frame.data).unwrap();
+            assert_eq!((frame.width, frame.height), size);
+            assert_eq!((i64::from(decoded.width()), i64::from(decoded.height())), size);
+            assert_eq!(frame.format, format);
+        }
+    }
 
     #[test]
     fn camera_input_carries_pixels_only_and_rejects_unreadable_media() {
