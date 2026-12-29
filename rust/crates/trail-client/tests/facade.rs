@@ -323,7 +323,7 @@ async fn simulated_push_reports_the_app_permission_without_echoing_the_message()
             json!({
                 "operation": "send_push",
                 "applicationId": "com.example.app",
-                "deviceId": DEVICE,
+                "deviceId": PHYSICAL,
                 "notificationsAllowed": false,
                 "metadata": metadata(),
             }),
@@ -337,11 +337,11 @@ async fn simulated_push_reports_the_app_permission_without_echoing_the_message()
         body: None,
         data: Some([("order".into(), "42".into())].into()),
     };
-    let receipt = client.perform_notification(DEVICE, action).await.unwrap();
+    let receipt = client.perform_notification(PHYSICAL, action).await.unwrap();
     assert_eq!(
         serde_json::to_value(&receipt).unwrap(),
         json!({
-            "operation": "send_push", "applicationId": "com.example.app", "deviceId": DEVICE, "notificationsAllowed": false
+            "operation": "send_push", "applicationId": "com.example.app", "deviceId": PHYSICAL, "notificationsAllowed": false
         })
     );
     assert!(receipt.text().contains("Notifications are off"));
@@ -350,6 +350,35 @@ async fn simulated_push_reports_the_app_permission_without_echoing_the_message()
     assert_eq!(sent["applicationId"], "com.example.app");
     assert_eq!(sent["data"], json!({"order":"42"}));
     assert_eq!(sent["title"], "Order");
+}
+
+#[tokio::test]
+async fn simulator_acceptance_does_not_claim_app_delivery_or_permission() {
+    let daemon = FakeDaemon::start(|_, _| {
+        (
+            200,
+            json!({
+                "operation":"send_push", "applicationId":"com.example.app", "deviceId":DEVICE, "metadata":metadata()
+            }),
+        )
+    })
+    .await;
+    let (client, _) = daemon.client();
+    let action = trail_client::NotificationAction::SendPush {
+        application_id: "com.example.app".into(),
+        title: None,
+        body: Some("Order ready".into()),
+        data: None,
+    };
+    let receipt = client.perform_notification(DEVICE, action).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&receipt).unwrap(),
+        json!({"operation":"send_push", "applicationId":"com.example.app", "deviceId":DEVICE})
+    );
+    assert_eq!(
+        receipt.text(),
+        "The iOS Simulator accepted the push for com.example.app. Check the app or screen to confirm delivery."
+    );
 }
 
 #[tokio::test]

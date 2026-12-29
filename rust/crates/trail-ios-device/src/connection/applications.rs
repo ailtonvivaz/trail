@@ -159,6 +159,24 @@ impl ApplicationConnection for IosDeviceSessionConnection {
         self.admitted(None)?.export_application(application_id, directory).await
     }
 
+    async fn perform_notification(
+        &self,
+        operation: &trail_application::NotificationOperation,
+    ) -> TrailResult<Option<bool>> {
+        use trail_application::NotificationOperation;
+
+        self.require_open()?;
+        let (capability, message) = match operation {
+            NotificationOperation::SendPush(_) => {
+                ("sendPush", "Physical iPhones and iPads require APNs. Use an iOS Simulator to send a simulated push.")
+            }
+            NotificationOperation::OpenNotifications => {
+                ("openNotifications", "Open Notification Center on the iPhone or iPad to check notifications.")
+            }
+        };
+        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, message).detail("capability", capability))
+    }
+
     /// The protocol carries no application: http(s) opens in Safari, a custom scheme answers
     /// `invalid_argument`.
     async fn open_application_url(&self, url: &str) -> TrailResult<()> {

@@ -28,6 +28,11 @@ impl NotificationReceipt {
         let Some(app) = &self.application_id else {
             return "Opened notifications. Use snapshot and tap with com.android.systemui.".to_owned();
         };
+        if self.device_id.starts_with("ios-simulator:") {
+            return format!(
+                "The iOS Simulator accepted the push for {app}. Check the app or screen to confirm delivery."
+            );
+        }
         let permission = match self.notifications_allowed {
             Some(true) => "Notifications are allowed.",
             Some(false) => "Notifications are off. Allow them in the app's notification settings to see alerts.",

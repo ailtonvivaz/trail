@@ -21,6 +21,7 @@ trail-logging.workspace = true
 percent-encoding.workspace = true
 plist = "1"
 regex.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 uuid.workspace = true
