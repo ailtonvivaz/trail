@@ -291,7 +291,11 @@ fn application_details_carry_data_access_and_distribution() {
     let mut details = ApplicationDetails::new(application);
     details.data_access = Some(trail_application::ApplicationDataAccess::Documents);
     details.distribution = Some(trail_application::ApplicationDistribution::AdHoc);
+    details.push_unavailable_reason = Some("push_requires_simulator".into());
+    let older = to_json(&application_details(&details, "c", ProtocolVersion { major: 0, minor: 8 }));
+    assert!(older.get("pushUnavailableReason").is_none());
     let wire = to_json(&application_details(&details, "c", ProtocolVersion::CURRENT));
+    assert_eq!(wire["pushUnavailableReason"], "push_requires_simulator");
     assert_eq!(wire["dataAccess"], "documents");
     assert_eq!(wire["distribution"], "adHoc");
 }

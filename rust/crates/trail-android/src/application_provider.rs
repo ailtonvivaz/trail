@@ -573,6 +573,7 @@ impl AndroidApplicationProvider {
             None
         };
         let mut details = ApplicationDetails::new(application);
+        details.push_unavailable_reason = self.push_unavailable_reason(application_id, &package).await;
         details.installed_at = package.first_install_time;
         details.updated_at = package.last_update_time;
         details.minimum_os_version = package.min_sdk;

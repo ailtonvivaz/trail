@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import TrailAPITypes
 @testable import TrailClient
@@ -314,6 +315,83 @@ struct TrailClientApplicationWireTests {
         guard case let .json(body) = input.body else { return }
         #expect(body.deviceId == "@started")
     }
+
+    @Test("App details keep a known push restriction and allow an unknown status")
+    func pushAvailability() throws {
+        for reason: String? in ["push_requires_firebase", nil] {
+            let details = try GeneratedModelMapper.applicationDetails(.init(
+                application: .init(applicationId: "com.example.Sample", name: "Sample", system: false),
+                pushUnavailableReason: reason,
+                urlSchemes: [],
+                linkDomains: [],
+                metadata: .init(protocolVersion: currentToolWireProtocol, correlationId: "corr-details")
+            ))
+            #expect(details.pushUnavailableReason == reason)
+        }
+    }
+
+    @Test("A push preserves the JSON types and returns the resolved target and known permission")
+    func pushDocument() async throws {
+        let api = ToolCapabilityAPIStub(output: sampleToolOutput(), pushApplicationID: "com.example.app")
+        let client = OpenAPIWireClient(api: api, requestedProtocol: .current)
+        let payload = Data(#"{"aps":{"alert":"Ready","mutable-content":1},"order":[42,true,null,"42"]}"#.utf8)
+        let receipt = try await client.sendPush(
+            deviceID: "@started",
+            applicationID: "com.example.app",
+            payload: payload,
+            clientKind: .test,
+            clientInstanceID: "test-push"
+        )
+        #expect(receipt.deviceID == "ios-simulator:canonical")
+        #expect(receipt.applicationID == "com.example.app")
+        #expect(receipt.notificationsAllowed == false)
+        let input = try #require(await api.recordedPushInput())
+        guard case let .json(body) = input.body else {
+            Issue.record("Expected a push document")
+            return
+        }
+        #expect(body.deviceId == "@started")
+        #expect(body.applicationId == "com.example.app")
+        #expect(body.clientInstanceId == "test-push")
+        #expect(body.operation == .sendPush)
+        #expect(body.title == nil && body.body == nil && body.data == nil)
+        let forwarded = try JSONEncoder().encode(#require(body.payload))
+        let expected = try #require(JSONSerialization.jsonObject(with: payload) as? NSDictionary)
+        let actual = try #require(JSONSerialization.jsonObject(with: forwarded) as? NSDictionary)
+        #expect(actual == expected)
+    }
+
+    @Test("A push cannot be acknowledged on behalf of another app")
+    func wrongPushTarget() async throws {
+        let api = ToolCapabilityAPIStub(output: sampleToolOutput(), pushApplicationID: "com.example.other")
+        let client = OpenAPIWireClient(api: api, requestedProtocol: .current)
+        do {
+            _ = try await client.sendPush(
+                deviceID: "@started", applicationID: "com.example.app",
+                payload: Data(#"{"aps":{"alert":"Ready"}}"#.utf8), clientKind: .test, clientInstanceID: "test-push"
+            )
+            Issue.record("Expected the mismatched push receipt to fail")
+        } catch let error as TrailClientError {
+            #expect(error.code == .protocolMismatch)
+        }
+    }
+
+    @Test("A non-object document never reaches the daemon")
+    func malformedPushDocument() async throws {
+        let api = ToolCapabilityAPIStub(output: sampleToolOutput())
+        let client = OpenAPIWireClient(api: api, requestedProtocol: .current)
+        do {
+            _ = try await client.sendPush(
+                deviceID: "@started", applicationID: "com.example.app",
+                payload: Data("[]".utf8), clientKind: .test, clientInstanceID: "test-push"
+            )
+            Issue.record("Expected a push object")
+        } catch let error as TrailClientError {
+            #expect(error.code == .invalidArgument)
+        }
+        let recorded = await api.recordedPushInput()
+        #expect(recorded == nil)
+    }
 }
 
 private actor ToolCapabilityAPIStub: APIProtocol {
@@ -321,13 +399,17 @@ private actor ToolCapabilityAPIStub: APIProtocol {
     private let applicationOutput: Operations.PerformApplicationOperation.Output?
     private var input: Operations.ListToolCapabilities.Input?
     private var applicationInput: Operations.PerformApplicationOperation.Input?
+    private let pushApplicationID: String?
+    private var pushInput: Operations.PerformNotificationOperation.Input?
 
     init(
         output: Operations.ListToolCapabilities.Output,
-        applicationOutput: Operations.PerformApplicationOperation.Output? = nil
+        applicationOutput: Operations.PerformApplicationOperation.Output? = nil,
+        pushApplicationID: String? = nil
     ) {
         self.output = output
         self.applicationOutput = applicationOutput
+        self.pushApplicationID = pushApplicationID
     }
 
     func listToolCapabilities(
@@ -338,6 +420,25 @@ private actor ToolCapabilityAPIStub: APIProtocol {
     }
 
     func recordedInput() -> Operations.ListToolCapabilities.Input? { input }
+
+    func performNotificationOperation(
+        _ input: Operations.PerformNotificationOperation.Input
+    ) async throws -> Operations.PerformNotificationOperation.Output {
+        pushInput = input
+        guard let pushApplicationID else { throw UnexpectedToolAPICall() }
+        return .ok(.init(
+            headers: .init(xTrailProtocolVersion: currentToolProtocolText),
+            body: .json(.init(
+                operation: .sendPush,
+                deviceId: "ios-simulator:canonical",
+                applicationId: pushApplicationID,
+                notificationsAllowed: false,
+                metadata: .init(protocolVersion: currentToolWireProtocol, correlationId: "corr-push")
+            ))
+        ))
+    }
+
+    func recordedPushInput() -> Operations.PerformNotificationOperation.Input? { pushInput }
 
     func performApplicationOperation(
         _ input: Operations.PerformApplicationOperation.Input

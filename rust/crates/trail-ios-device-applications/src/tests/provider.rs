@@ -411,6 +411,7 @@ async fn details_map_the_entitlements_to_build_type_data_access_and_distribution
     };
     let harness = harness(Script { details: Some(details), ..script(&["com.example.app"], Vec::new()) });
     let with_size = harness.provider.application_details("com.example.app", true).await.unwrap();
+    assert_eq!(with_size.push_unavailable_reason.as_deref(), Some("push_requires_simulator"));
     assert_eq!(with_size.build_type, Some(ApplicationBuildType::Debug));
     assert_eq!(with_size.data_access, Some(ApplicationDataAccess::Full));
     assert_eq!(with_size.distribution, Some(ApplicationDistribution::Development));

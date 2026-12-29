@@ -26,6 +26,7 @@ impl IosDeviceApplicationMapper {
         include_data_size: bool,
     ) -> ApplicationDetails {
         let mut result = ApplicationDetails::new(installed);
+        result.push_unavailable_reason = Some("push_requires_simulator".into());
         result.minimum_os_version = details.minimum_os_version.clone();
         result.target_sdk_version = details.platform_version.clone();
         result.xcode_version = details.xcode_version.clone();

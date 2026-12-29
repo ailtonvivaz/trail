@@ -767,6 +767,15 @@ pub(crate) fn application_details_text(details: &ApplicationDetails) -> String {
         }
         lines.push(format!("Build type:\t{name}"));
     }
+    if let Some(reason) = details.push_unavailable_reason.as_deref() {
+        let remedy = match reason {
+            "push_requires_simulator" => "Use an iOS Simulator or send through APNs.",
+            "push_requires_debug" => "Install a debuggable build of the app.",
+            "push_requires_firebase" => "Install a build with Firebase Cloud Messaging enabled.",
+            _ => "This app cannot receive a simulated push.",
+        };
+        lines.push(format!("Simulated push unavailable. {remedy}"));
+    }
     if !details.url_schemes.is_empty() {
         lines.push(format!("URL schemes:\t{}", details.url_schemes.join(", ")));
     }

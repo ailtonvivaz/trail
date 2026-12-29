@@ -9,9 +9,9 @@ use trail_application::{NotificationOperation, PushContent, PushFields, PushMess
 use uuid::Uuid;
 
 use super::{
-    AndroidApplicationParser, AndroidApplicationProvider, AndroidDeviceUser, AndroidShellWord,
-    COMMAND_OUTPUT_LIMIT_BYTES, COMMAND_TIMEOUT, INVENTORY_OUTPUT_LIMIT_BYTES, TimeZone, TrailError, TrailErrorCode,
-    TrailResult, is_private_runner_application, literals, shell,
+    AndroidApplicationParser, AndroidApplicationProvider, AndroidDeviceUser, AndroidPackageDetails, AndroidShellWord,
+    COMMAND_OUTPUT_LIMIT_BYTES, COMMAND_TIMEOUT, INVENTORY_OUTPUT_LIMIT_BYTES, LOG, LogValue, TimeZone, TrailError,
+    TrailErrorCode, TrailResult, is_private_runner_application, literals, shell,
 };
 
 const RECEIVER: &str = "com.google.firebase.iid.FirebaseInstanceIdReceiver";
@@ -29,6 +29,33 @@ impl AndroidApplicationProvider {
         }
     }
 
+    /// An app details request can explain a known blocker without sending a message.
+    /// A failed receiver query leaves the status unknown and the rest of the details intact.
+    pub(super) async fn push_unavailable_reason(&self, app: &str, package: &AndroidPackageDetails) -> Option<String> {
+        package.debuggable?;
+        if let Err(error) = require_push_build(app, package) {
+            return error.detail_value("reason").map(str::to_owned);
+        }
+        let user = AndroidDeviceUser::query(&self.adb_path, &self.serial, &self.runner).await?;
+        match self.push_receiver(app, user).await {
+            Ok(Some(_)) => None,
+            Ok(None) => Some("push_requires_firebase".into()),
+            Err(error) => {
+                LOG.debug("android_push_receiver_query_failed", &[("error", LogValue::error(&error))]);
+                None
+            }
+        }
+    }
+
+    async fn push_receiver(&self, app: &str, user: AndroidDeviceUser) -> TrailResult<Option<String>> {
+        let mut query = literals(["cmd", "package", "query-receivers", "--components"]);
+        query.extend(user.words());
+        query.extend(literals(["-a", RECEIVE, "-p"]));
+        query.push(AndroidShellWord::value(app));
+        let receivers = self.successful(shell(query), "sendPush").await?;
+        Ok(enabled_receiver(app, &receivers.standard_output))
+    }
+
     async fn send_push(&self, message: &PushMessage) -> TrailResult<Option<bool>> {
         let app = &message.application_id;
         let message = fields(&message.content)?;
@@ -41,25 +68,13 @@ impl AndroidApplicationProvider {
         words.push(AndroidShellWord::value(app));
         let dump = self.successful_adb(shell(words), "sendPush", COMMAND_TIMEOUT, INVENTORY_OUTPUT_LIMIT_BYTES).await?;
         let package = AndroidApplicationParser::package_details(&dump.standard_output, &TimeZone::UTC);
-        if package.debuggable != Some(true) || package.is_system || is_private_runner_application(app) {
-            return Err(unavailable(
-                "push_requires_debug",
-                "Install a debuggable build of your Android test app to simulate a push.",
-            ));
-        }
-
-        let mut query = literals(["cmd", "package", "query-receivers", "--components"]);
-        query.extend(user.words());
-        query.extend(literals(["-a", RECEIVE, "-p"]));
-        query.push(AndroidShellWord::value(app));
-        let receivers = self.successful(shell(query), "sendPush").await?;
-        let target = format!("{app}/{RECEIVER}");
-        if !receivers.standard_output.lines().any(|line| line.trim() == target) {
-            return Err(unavailable(
+        require_push_build(app, &package)?;
+        let target = self.push_receiver(app, user).await?.ok_or_else(|| {
+            unavailable(
                 "push_requires_firebase",
                 "Install a test build with Firebase Cloud Messaging and its receiver enabled.",
-            ));
-        }
+            )
+        })?;
 
         let allowed = notification_permission(&dump.standard_output, user);
         if Some(user) != AndroidDeviceUser::query(&self.adb_path, &self.serial, &self.runner).await {
@@ -89,6 +104,18 @@ impl AndroidApplicationProvider {
         check_result(&result.standard_output)?;
         Ok(allowed)
     }
+}
+
+fn require_push_build(app: &str, package: &AndroidPackageDetails) -> TrailResult<()> {
+    if package.debuggable == Some(true) && !package.is_system && !is_private_runner_application(app) {
+        return Ok(());
+    }
+    Err(unavailable("push_requires_debug", "Install a debuggable build of your Android test app to simulate a push."))
+}
+
+fn enabled_receiver(app: &str, output: &str) -> Option<String> {
+    let target = format!("{app}/{RECEIVER}");
+    output.lines().any(|line| line.trim() == target).then_some(target)
 }
 
 fn unavailable(reason: &str, message: &str) -> TrailError {
@@ -296,6 +323,21 @@ mod tests {
         assert_eq!(validate(APP, &push), Ok(()));
         push.body = Some("é".repeat(2049));
         assert_eq!(validate(APP, &push).unwrap_err().code, TrailErrorCode::InvalidArgument);
+    }
+
+    #[test]
+    fn push_availability_checks_the_selected_build_and_its_exact_receiver() {
+        let mut package = AndroidPackageDetails { debuggable: Some(true), ..Default::default() };
+        assert_eq!(require_push_build(APP, &package), Ok(()));
+        package.debuggable = Some(false);
+        assert_eq!(require_push_build(APP, &package).unwrap_err().detail_value("reason"), Some("push_requires_debug"));
+        package.debuggable = Some(true);
+        package.is_system = true;
+        assert!(require_push_build(APP, &package).is_err());
+        assert_eq!(enabled_receiver(APP, &format!("  {APP}/{RECEIVER}\n")), Some(format!("{APP}/{RECEIVER}")));
+        for output in ["No receivers found".into(), format!("other.app/{RECEIVER}"), format!("{APP}/{RECEIVER}Extra")] {
+            assert_eq!(enabled_receiver(APP, &output), None);
+        }
     }
 
     #[test]

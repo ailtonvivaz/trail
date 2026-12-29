@@ -62,6 +62,23 @@ fn receipt(operation: ApplicationOperation, application_id: Option<&str>) -> App
 
 #[async_trait]
 impl ApplicationEnvironment for Fake {
+    async fn details(
+        &self,
+        device_id: &str,
+        application_id: Option<&str>,
+        _include_data_size: bool,
+    ) -> TrailClientResult<trail_client_models::ApplicationDetails> {
+        assert_eq!(device_id, DEVICE);
+        assert_eq!(application_id, Some("com.example.Sample"));
+        Ok(serde_json::from_value(json!({
+            "application": {"applicationID":"com.example.Sample", "name":"Sample", "isSystem":false},
+            "buildType":"debug",
+            "pushUnavailableReason":"push_requires_firebase",
+            "urlSchemes":[], "linkDomains":[], "metadata":metadata()
+        }))
+        .unwrap())
+    }
+
     async fn perform_notification(
         &self,
         device_id: &str,
@@ -222,6 +239,19 @@ async fn send_push_rejects_invalid_documents_and_mixed_inputs_before_dispatch() 
         assert_ne!(run(&fake, &args).await, 0);
         assert!(!fake.harness.errors().contains("private"));
     }
+}
+
+#[tokio::test]
+async fn app_info_explains_a_known_push_restriction_in_text_and_json() {
+    let text = Fake::new();
+    let args = ["app", "info", "com.example.Sample", "--device", DEVICE];
+    assert_eq!(run(&text, &args).await, 0, "{}", text.harness.errors());
+    assert!(text.harness.output().contains("Install a build with Firebase Cloud Messaging enabled."));
+    let json = Fake::new();
+    let mut args = args.to_vec();
+    args.push("--json");
+    assert_eq!(run(&json, &args).await, 0, "{}", json.harness.errors());
+    assert_eq!(json.harness.json()["data"]["pushUnavailableReason"], "push_requires_firebase");
 }
 
 #[tokio::test]

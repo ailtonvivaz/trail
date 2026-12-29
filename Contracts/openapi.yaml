@@ -6982,6 +6982,9 @@ components:
           minLength: 1
           description: iOS only. That Xcode's build, from DTXcodeBuild ("17C52").
         buildType: { $ref: "#/components/schemas/ApplicationBuildType" }
+        pushUnavailableReason:
+          type: string
+          description: Known reason this app cannot receive a simulated push. Omission does not guarantee delivery.
         urlSchemes:
           type: array
           description: Custom URL schemes the app declares it opens (never http/https).

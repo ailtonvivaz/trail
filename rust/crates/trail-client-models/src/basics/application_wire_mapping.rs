@@ -51,6 +51,7 @@ impl TryFrom<trail_api::ApplicationDetailsResponse> for ApplicationDetails {
             xcode_version: source.xcode_version,
             xcode_build: source.xcode_build,
             build_type: source.build_type.and_then(|value| ApplicationBuildType::from_raw(value.as_str())),
+            push_unavailable_reason: source.push_unavailable_reason,
             url_schemes: source.url_schemes,
             link_domains: source.link_domains,
             bundle_size_bytes: source.bundle_size_bytes,

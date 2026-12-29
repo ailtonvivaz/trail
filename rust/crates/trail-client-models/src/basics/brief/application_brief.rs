@@ -121,6 +121,8 @@ pub struct ApplicationInfoBrief {
     pub xcode_build: Option<String>,
     #[serde(rename = "buildType", skip_serializing_if = "Option::is_none")]
     pub build_type: Option<ApplicationBuildType>,
+    #[serde(rename = "pushUnavailableReason", skip_serializing_if = "Option::is_none")]
+    pub push_unavailable_reason: Option<String>,
     #[serde(rename = "urlSchemes", skip_serializing_if = "Option::is_none")]
     pub url_schemes: Option<Vec<String>>,
     #[serde(rename = "linkDomains", skip_serializing_if = "Option::is_none")]
@@ -150,6 +152,7 @@ impl From<&ApplicationDetails> for ApplicationInfoBrief {
             xcode_version: details.xcode_version.clone(),
             xcode_build: details.xcode_build.clone(),
             build_type: details.build_type,
+            push_unavailable_reason: details.push_unavailable_reason.clone(),
             url_schemes: non_empty(&details.url_schemes),
             link_domains: non_empty(&details.link_domains),
             bundle_size_bytes: details.bundle_size_bytes,

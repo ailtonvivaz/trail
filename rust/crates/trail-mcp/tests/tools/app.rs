@@ -397,10 +397,13 @@ fn the_brief_info_drops_metadata_and_empty_lists_and_conforms() {
 #[test]
 fn info_with_data_access_and_distribution_conforms() {
     let schema = tool("get_app").output_schema.unwrap();
-    let details = details(json!({ "dataAccess": "documents", "distribution": "adHoc" }));
+    let details = details(
+        json!({ "dataAccess": "documents", "distribution": "adHoc", "pushUnavailableReason":"push_requires_simulator" }),
+    );
     let output = wire(&ApplicationInfoBrief::from(&details));
     assert_eq!(output["dataAccess"], "documents");
     assert_eq!(output["distribution"], "adHoc");
+    assert_eq!(output["pushUnavailableReason"], "push_requires_simulator");
     assert_eq!(crate::tools::schema::violations(&output, &schema), Vec::<String>::new());
 }
 

@@ -253,7 +253,8 @@ Protocol:
   process is still alive), with the ANR's `crashId` in the `details`;
 - the app inventory: `POST /v0/applications/details` (`getApplicationDetails`:
   installed/updated at, minimum OS, build type (`buildType` debug|profile|release; profile on Android only), declared URL schemes and domains,
-  app size and, with `includeDataSize`, data size; on iOS also the data folder on the Mac),
+  app size and, with `includeDataSize`, data size, on iOS also the data folder on the Mac, and
+  `pushUnavailableReason` when local push simulation is known to be unavailable for that app),
   `POST /v0/applications/exports` (`exportApplication`: `.app` on iOS, base APK + splits on Android,
   into a folder on the Mac, without overwriting) and the `clear_data` operation in `performApplicationOperation`
   (terminates and erases the data; the app stays installed and closed).

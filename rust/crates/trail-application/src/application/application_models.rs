@@ -257,6 +257,9 @@ pub struct ApplicationDetails {
     /// How the build was made, when its files tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_type: Option<ApplicationBuildType>,
+    /// A known restriction on simulated pushes for this installation. A send always checks again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_unavailable_reason: Option<String>,
     /// Custom URL schemes the app declares it opens (`exampleapp`, not `https`).
     pub url_schemes: Vec<String>,
     /// Web domains the app declares as its links (iOS `applinks:`, Android `https` filters).
@@ -290,6 +293,7 @@ impl ApplicationDetails {
             xcode_version: None,
             xcode_build: None,
             build_type: None,
+            push_unavailable_reason: None,
             url_schemes: Vec::new(),
             link_domains: Vec::new(),
             bundle_size_bytes: None,
