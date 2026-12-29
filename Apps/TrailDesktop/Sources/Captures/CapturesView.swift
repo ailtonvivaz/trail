@@ -449,10 +449,10 @@ struct CaptureDetail: View {
     @Binding var withFrame: Bool
     let removed: (Set<String>) -> Void
 
-    /// The daemon drew the device's frame for it (it keeps the frame, or the device folds).
     @State private var fitsPage = false
     private var page: DesktopCapture? { captures.count == 1 && captures.first?.isFullPage == true ? captures.first : nil }
 
+    /// Only ordinary captures with a device preview can include a frame.
     private var canFrame: Bool {
         captures.contains { !$0.isFullPage && $0.capture.preview != nil }
     }
@@ -471,19 +471,25 @@ struct CaptureDetail: View {
                     // in the toolbar above this column.
                     Section {
                         if page != nil {
-                            Picker("captures.page.zoom", selection: $fitsPage) {
-                                Text("captures.page.width").tag(false)
-                                Text("captures.page.fit").tag(true)
+                            VStack(spacing: 12) {
+                                Picker("captures.page.zoom", selection: $fitsPage) {
+                                    Text("captures.page.width").tag(false)
+                                    Text("captures.page.fit").tag(true)
+                                }
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                                .frame(maxWidth: .infinity)
+                                preview.frame(maxWidth: .infinity)
                             }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, 8)
                         } else {
                             Toggle("captures.device_frame", isOn: $withFrame)
                                 .disabled(!canFrame)
+                            preview
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
                         }
-                        preview
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
                     } footer: {
                         if let page {
                             if let reason = page.pageLimit { Text(reason) }
