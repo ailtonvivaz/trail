@@ -217,7 +217,15 @@ pub fn frame_picture(picture: &[u8], source: &CameraSource, frame: (u32, u32)) -
     use image::{ImageFormat, imageops::FilterType};
     let mut pixels = image::load_from_memory_with_format(picture, ImageFormat::Png).map_err(|_| invalid_image())?;
     if source.fit == CameraSourceFit::Cover {
-        pixels = pixels.resize_to_fill(frame.0, frame.1, FilterType::Triangle);
+        // Cut first: scaling a very thin picture up before the cut would need gigabytes.
+        let (width, height) = (u64::from(pixels.width()), u64::from(pixels.height()));
+        let (across, down) = (u64::from(frame.0), u64::from(frame.1));
+        let side = |length: u64, limit: u64| u32::try_from(length.clamp(1, limit)).map_err(|_| invalid_image());
+        let (kept_width, kept_height) = (side(height * across / down, width)?, side(width * down / across, height)?);
+        let left = (pixels.width() - kept_width) / 2;
+        let top = (pixels.height() - kept_height) / 2;
+        pixels =
+            pixels.crop_imm(left, top, kept_width, kept_height).resize_exact(frame.0, frame.1, FilterType::Triangle);
     } else if pixels.width().max(pixels.height()) > PREVIEW_SIDE {
         pixels = pixels.resize(PREVIEW_SIDE, PREVIEW_SIDE, FilterType::Triangle);
     }
@@ -304,6 +312,20 @@ mod instance_tests {
         assert_eq!(shown(CameraSourceFit::Contain, true), (400, 100, white, red));
         assert_eq!(shown(CameraSourceFit::Cover, false), (200, 100, green, blue));
         assert_eq!(shown(CameraSourceFit::Cover, true), (200, 100, blue, green));
+    }
+
+    #[test]
+    fn a_very_thin_picture_fills_the_frame_without_growing_past_it() {
+        let source =
+            CameraSource::new(CameraSourceKind::Image, Some("/input/a.png".into()), None, CameraSourceFit::Cover, None)
+                .unwrap();
+        for (width, height) in [(8192, 1), (1, 8192), (1, 1)] {
+            let mut data = Cursor::new(Vec::new());
+            DynamicImage::new_rgb8(width, height).write_to(&mut data, ImageFormat::Png).unwrap();
+            let shown = frame_picture(&data.into_inner(), &source, (720, 1280)).unwrap();
+            let pixels = image::load_from_memory(&shown).unwrap();
+            assert_eq!((pixels.width(), pixels.height()), (720, 1280));
+        }
     }
 
     #[test]
