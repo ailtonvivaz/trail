@@ -1,6 +1,5 @@
 //! The state a surface shows for a device.
 
-use trail_base::DeviceEnvironment;
 use trail_runtime::{DeviceUsage, DeviceUsageState};
 
 use crate::{DeviceDescriptor, DeviceObservedState, DevicePresence, PhysicalDeviceDiagnostic};
@@ -52,7 +51,7 @@ impl DeviceDisplayState {
         is_stopping: bool,
         usage: Option<&DeviceUsage>,
     ) -> Self {
-        let physical = device.environment == DeviceEnvironment::Physical;
+        let physical = device.device_id.namespace().is_local_hardware();
         if !physical {
             match device.observed_state {
                 DeviceObservedState::Transitioning => {

@@ -6,16 +6,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::StreamExt as _;
 use trail_api as api;
-use trail_base::TrailErrorCode;
+use trail_base::{DeviceId, TrailErrorCode};
 use trail_client_models::{
     ApplicationDetails, ApplicationExport, ApplicationLaunchOptions, ApplicationList, ApplicationOperationReceipt,
-    CompletionOptions, DaemonShutdownResult, DeviceDeleteReceipt, DeviceDescriptor, DeviceEnvironment,
-    DeviceForgetReceipt, DeviceList, DeviceObservedState, DeviceOrientationChangeResult, DevicePresentationResult,
-    DeviceRotationLockResult, DeviceShellFrameDiagnosisReport, DeviceShellFrameRepairReport, ElementWaitCondition,
-    HostReadinessReport, InputCompletionPolicy, ObservationReference, PerceptionSnapshot, ProtectedScreen,
-    ProtectedScreenResult, ScreenCapture, ScrollDirection, ScrollRequest, ScrollResult, SessionList,
-    SessionProbeResult, SynchronizationLimits, SynchronizationMode, SynchronizationResult, SynchronizationWaitResult,
-    ToolCapabilityReport, TrailProtocolVersion, VisualObservationReference, screen_capture,
+    CompletionOptions, DaemonShutdownResult, DeviceDeleteReceipt, DeviceDescriptor, DeviceForgetReceipt, DeviceList,
+    DeviceObservedState, DeviceOrientationChangeResult, DevicePresentationResult, DeviceRotationLockResult,
+    DeviceShellFrameDiagnosisReport, DeviceShellFrameRepairReport, ElementWaitCondition, HostReadinessReport,
+    InputCompletionPolicy, ObservationReference, PerceptionSnapshot, ProtectedScreen, ProtectedScreenResult,
+    ScreenCapture, ScrollDirection, ScrollRequest, ScrollResult, SessionList, SessionProbeResult,
+    SynchronizationLimits, SynchronizationMode, SynchronizationResult, SynchronizationWaitResult, ToolCapabilityReport,
+    TrailProtocolVersion, VisualObservationReference, screen_capture,
 };
 use trail_logging::{Area, LogValue, Logger};
 
@@ -116,7 +116,7 @@ impl TrailClient {
             .into_iter()
             .filter(|device| {
                 device.observed_state == DeviceObservedState::Started
-                    && device.environment != DeviceEnvironment::Physical
+                    && !DeviceId::parse(&device.device_id).is_ok_and(|id| id.namespace().is_local_hardware())
             })
             .collect();
         let pending = Mutex::new(Vec::<String>::new());

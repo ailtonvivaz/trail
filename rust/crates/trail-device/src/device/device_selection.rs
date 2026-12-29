@@ -14,8 +14,7 @@ use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
 
 use crate::device::device_reference::sort_deterministically;
 use crate::{
-    DeviceDescriptor, DeviceEnvironment, DeviceObservedState, DeviceReferenceCatalog, DeviceReferenceDigest,
-    DeviceSelectionScope,
+    DeviceDescriptor, DeviceObservedState, DeviceReferenceCatalog, DeviceReferenceDigest, DeviceSelectionScope,
 };
 
 pub const AUTOMATIC_SELECTOR: &str = "@started";
@@ -87,7 +86,7 @@ fn only_device_running_or_in_use<'a>(
     if candidates.is_empty() {
         return Err(refusal(TrailErrorCode::DeviceNotFound, "No started device is available."));
     }
-    candidates.retain(|device| device.environment != DeviceEnvironment::Physical || in_use.contains(&device.device_id));
+    candidates.retain(|device| !device.device_id.namespace().is_local_hardware() || in_use.contains(&device.device_id));
     sort_deterministically(&mut candidates);
     match candidates.as_slice() {
         [] => Err(refusal(

@@ -1,8 +1,8 @@
 //! Device descriptors for tests.
 
 use crate::{
-    DeviceDescriptor, DeviceDescriptorInit, DeviceEnvironment, DeviceId, DeviceObservedState, DevicePresence,
-    DeviceTransport, PhysicalDeviceConnection, PhysicalDeviceDiagnostic,
+    DeviceDescriptor, DeviceDescriptorInit, DeviceId, DeviceObservedState, DevicePresence, DeviceTransport,
+    PhysicalDeviceConnection, PhysicalDeviceDiagnostic,
 };
 
 pub use crate::DeviceNamespace::{self, AndroidDevice, AndroidEmulator, IosDevice, IosSimulator};
@@ -23,7 +23,7 @@ pub fn id(namespace: DeviceNamespace, native: &str) -> DeviceId {
 pub fn device(namespace: DeviceNamespace, native: &str, name: &str, state: DeviceObservedState) -> DeviceDescriptor {
     let mut init = DeviceDescriptorInit::new(id(namespace, native), name, "test", state, 1);
     init.boot_identity = Some(format!("boot-{native}"));
-    if namespace.environment() == DeviceEnvironment::Physical {
+    if namespace.is_local_hardware() {
         if state == DeviceObservedState::Unavailable {
             init.presence = Some(DevicePresence::Disconnected);
             init.diagnostic = Some(PhysicalDeviceDiagnostic::DeviceDisconnected.diagnostic());

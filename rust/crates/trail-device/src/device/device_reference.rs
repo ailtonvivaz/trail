@@ -185,7 +185,15 @@ impl<D: DeviceReferenceDigest> DeviceReferenceCatalog<D> {
         if let Some(platform) =
             [DevicePlatform::Ios, DevicePlatform::Android].into_iter().find(|platform| platform.as_str() == selector)
         {
-            let matches = eligible.into_iter().filter(|device| device.platform == platform).collect();
+            // A platform never picks a device that would have to be turned on at a server: that opens
+            // a session someone may pay for.
+            let matches = eligible
+                .into_iter()
+                .filter(|device| device.platform == platform)
+                .filter(|device| {
+                    device.observed_state == DeviceObservedState::Started || !device.device_id.namespace().is_appium()
+                })
+                .collect();
             return require_unique(matches, selector, "platform");
         }
 
@@ -253,6 +261,7 @@ fn is_lowercase_hexadecimal(byte: u8) -> bool {
 mod tests {
     use DeviceObservedState::{Started, Stopped};
     use DeviceSelectionScope::Discovered;
+    use trail_base::DeviceNamespace::AndroidAppiumDevice;
 
     use super::*;
     use crate::testing::*;
@@ -339,6 +348,22 @@ mod tests {
                 Ok(&devices[0])
             );
         }
+    }
+
+    #[test]
+    fn a_platform_never_picks_a_farm_device_that_is_off() {
+        let off = device(AndroidAppiumDevice, "farm", "Galaxy", Stopped);
+        let on = device(AndroidAppiumDevice, "farm-on", "Galaxy On", Started);
+        let catalog = DeviceReferenceCatalog::default();
+
+        let none = catalog.resolve("android", std::slice::from_ref(&off), Discovered).map_err(|error| error.code);
+        let named = catalog.resolve("Galaxy", std::slice::from_ref(&off), Discovered);
+        let both = [off.clone(), on.clone()];
+        let running = catalog.resolve("android", &both, Discovered);
+
+        assert_eq!(none, Err(TrailErrorCode::DeviceNotFound));
+        assert_eq!(named, Ok(&off));
+        assert_eq!(running, Ok(&on));
     }
 
     #[test]

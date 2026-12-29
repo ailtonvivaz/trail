@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use trail_base::{
-    Buffering, DeviceEnvironment, DeviceId, EventSender, EventStream, OwnedTask, SharedClock, TrailError,
-    TrailErrorCode, TrailResult, event_stream, run_to_completion, this_host,
+    Buffering, DeviceId, EventSender, EventStream, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult,
+    event_stream, run_to_completion, this_host,
 };
 use trail_logging::{Area, LogValue, Logger};
 
@@ -543,7 +543,7 @@ impl Inner {
                 .collect();
             let come: Vec<DeviceId> = started
                 .iter()
-                .filter(|device_id| !device_id.is_instance() && !is_physical(device_id) && !is_started(device_id))
+                .filter(|device_id| !device_id.is_instance() && plays_here(device_id) && !is_started(device_id))
                 .cloned()
                 .collect();
             (gone, come)
@@ -683,8 +683,11 @@ impl Inner {
     }
 
     async fn refresh_support(&self, device_id: &DeviceId) -> SoundOutputSupport {
-        let support = if is_physical(device_id) {
+        let support = if device_id.namespace().is_local_hardware() {
             SoundOutputSupport::unsupported(SoundOutputUnsupported::PhysicalDevice)
+        } else if device_id.namespace().is_appium() {
+            // Its sound plays where the server is.
+            SoundOutputSupport::unsupported(SoundOutputUnsupported::Unavailable)
         } else {
             self.provider.support(device_id).await
         };
@@ -761,8 +764,9 @@ fn send(device: &Device, state: &SoundOutputState) {
     }
 }
 
-fn is_physical(device_id: &DeviceId) -> bool {
-    device_id.namespace().environment() == DeviceEnvironment::Physical
+/// Whether the device's sound comes out of this computer.
+fn plays_here(device_id: &DeviceId) -> bool {
+    !device_id.namespace().is_local_hardware() && !device_id.namespace().is_appium()
 }
 
 fn require_driver(support: SoundOutputSupport) -> TrailResult<()> {

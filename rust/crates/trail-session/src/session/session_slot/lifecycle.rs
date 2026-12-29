@@ -9,8 +9,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use trail_application::{ApplicationContextConnection, SessionApplicationContext};
 use trail_base::{
-    DeviceEnvironment, OnDrop, RuntimeDeadlineOutcome, SharedClock, TrailError, TrailErrorCode, TrailResult,
-    capability_of, runtime_deadline, with_runtime_deadline,
+    OnDrop, RuntimeDeadlineOutcome, SharedClock, TrailError, TrailErrorCode, TrailResult, capability_of,
+    runtime_deadline, with_runtime_deadline,
 };
 use trail_device::{
     DeviceDisconnection, DeviceObservedState, DeviceRestoreCoordinator, DeviceRestoreKey, DeviceRestoreLifetime,
@@ -411,9 +411,7 @@ impl SessionSlot {
     /// Whether an owner of `kind` may only read this device through a generation someone else
     /// opened: a physical device nobody asked to use. A use request lifts it for everyone.
     pub(super) fn is_passive(&self, state: &SlotState, kind: SessionClientKind) -> bool {
-        !state.usage_requested
-            && kind.opens_only_used_devices()
-            && self.device_id.namespace().environment() == DeviceEnvironment::Physical
+        !state.usage_requested && kind.opens_only_used_devices() && self.device_id.namespace().is_local_hardware()
     }
 
     /// Whether a lease keeps the ready generation from retiring for idleness.

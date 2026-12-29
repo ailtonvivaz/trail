@@ -5,9 +5,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use futures_util::future::{join, join_all};
-use trail_base::{
-    DeviceEnvironment, DeviceId, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult, merged_signals,
-};
+use trail_base::{DeviceId, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult, merged_signals};
 use trail_daemon_runtime::DaemonRuntimeService;
 use trail_daemon_services::SessionHoldReleaseReason;
 use trail_device::{DeviceDiscoverySnapshot, DeviceHolder, DevicePresentationReceipt, DeviceSelectionScope};
@@ -195,7 +193,7 @@ impl DaemonApplication {
         let previous = self.runtime.take_over_device(device_id).await?;
         // A physical device taken over is a device the user wants to use. The list shows it
         // opening. Pass the permit to the task so retirement cannot race its first poll.
-        if previous.is_some() && device_id.namespace().environment() == DeviceEnvironment::Physical {
+        if previous.is_some() && device_id.namespace().is_local_hardware() {
             let (runtime, device_id) = (self.runtime.clone(), device_id.clone());
             tokio::spawn(async move {
                 let _work = work;

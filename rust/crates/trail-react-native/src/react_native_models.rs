@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
-use trail_base::{DeviceEnvironment, DevicePlatform};
+use trail_base::DevicePlatform;
 use trail_device::DeviceDescriptor;
 
 /// A Metro dev server Trail can reach from the host, e.g. `127.0.0.1:8081`.
@@ -175,13 +175,13 @@ impl ReactNativeDeviceIdentity {
             .excluded_names
             .extend(other_devices.iter().map(|device| device.name.clone()).filter(|name| *name != self.name));
         for device in other_devices {
-            if device.platform == DevicePlatform::Ios && device.environment == DeviceEnvironment::Physical {
+            if device.platform == DevicePlatform::Ios && device.device_id.namespace().is_local_hardware() {
                 let generic = Self::apple_generic_names(device.hardware_model.as_deref());
                 identity.contested_names.extend(generic.iter().map(|name| (*name).to_owned()));
             }
         }
         identity.has_physical_peers =
-            other_devices.iter().any(|device| device.environment == DeviceEnvironment::Physical);
+            other_devices.iter().any(|device| device.device_id.namespace().is_local_hardware());
         identity
     }
 

@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use trail_api as api;
 use trail_base::{
-    Buffering, DeviceEnvironment, DeviceId, DeviceNamespace, EventStream, OwnedTask, TrailError, TrailErrorCode,
-    TrailResult, event_stream, merged_signals,
+    Buffering, DeviceId, DeviceNamespace, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult,
+    event_stream, merged_signals,
 };
 use trail_daemon_application::{DaemonApplication, OBSERVER_CLIENT_INSTANCE_ID};
 use trail_logging::{Area, LogValue, Logger};
@@ -364,13 +364,10 @@ fn device_lock(application: &Application) -> ObservationTopicDescriptor {
             move |device_id, owner| {
                 let application = opening.clone();
                 async move {
-                    match device_id.namespace().environment() {
-                        DeviceEnvironment::Physical => {
-                            application.observe_device_lock_changes(&device_id, &owner).await
-                        }
-                        DeviceEnvironment::Emulator | DeviceEnvironment::Simulator | DeviceEnvironment::Instance => {
-                            application.observe_screen_content_changes(&device_id, &owner).await
-                        }
+                    if device_id.namespace().is_local_hardware() {
+                        application.observe_device_lock_changes(&device_id, &owner).await
+                    } else {
+                        application.observe_screen_content_changes(&device_id, &owner).await
                     }
                 }
             },
@@ -393,7 +390,7 @@ fn device_lock_topic<Opening>(
 where
     Opening: Future<Output = TrailResult<EventStream<()>>> + Send + 'static,
 {
-    let physical = key.device_id.as_ref().is_some_and(|id| id.namespace().environment() == DeviceEnvironment::Physical);
+    let physical = key.device_id.as_ref().is_some_and(|id| id.namespace().is_local_hardware());
     // One memory per shared observation (per device): never shared between devices.
     let memory = Arc::new(DeviceLockMemory::default());
     ScreenTree {

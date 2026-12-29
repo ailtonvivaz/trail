@@ -566,9 +566,13 @@ impl RuntimeCoordinator {
     /// retired exactly like `stop_device`), then the adapter removes it from the host. Refused when
     /// another Trail holds the device. Serializes with start/stop/restart of the same device.
     pub async fn delete_device(&self, device_id: &DeviceId) -> TrailResult<DeviceDeleteResult> {
-        if device_id.namespace().environment() == DeviceEnvironment::Physical {
-            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Only a virtual device can be deleted.")
-                .detail("deviceId", device_id.as_str()));
+        let namespace = device_id.namespace();
+        if namespace.environment() == DeviceEnvironment::Physical || namespace.is_appium() {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Only a virtual device of this computer can be deleted.",
+            )
+            .detail("deviceId", device_id.as_str()));
         }
         if let Some(holder) = self.ownership.foreign_holder(device_id) {
             return Err(holder.in_use_error(
@@ -696,9 +700,7 @@ impl RuntimeCoordinator {
         error.causes = failures.iter().map(|failure| failure.code).collect();
         // Turning a virtual device off ends whatever its Session left in it, so a Session that could
         // not be proved gone is no reason to keep the device on.
-        if !matches!(transition, DeviceTransition::Restart)
-            && device_id.namespace().environment() != DeviceEnvironment::Physical
-        {
+        if !matches!(transition, DeviceTransition::Restart) && !device_id.namespace().is_local_hardware() {
             LOG.warning(
                 "The device turns off with its Session's cleanup unproven",
                 &[("device", LogValue::id(device_id.as_str())), ("error", LogValue::private(&error))],
@@ -809,7 +811,7 @@ impl RuntimeCoordinator {
     /// `device_in_use` when another Trail holds the device (the request is dropped),
     /// `device_not_ready` at the deadline (the request stays and keeps trying).
     pub async fn use_device(&self, device_id: &DeviceId, deadline: Duration) -> TrailResult<DeviceUsage> {
-        if device_id.namespace().environment() != DeviceEnvironment::Physical {
+        if !device_id.namespace().is_local_hardware() {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
                 "Only a physical device is used on demand; a virtual device is turned on and off.",
@@ -864,7 +866,7 @@ impl RuntimeCoordinator {
     pub async fn release_device(&self, device_id: &DeviceId) -> bool {
         // Only a use request is released: a device nobody asked to use (a virtual device, a phone
         // a client drives with directed commands) keeps its Session and its clients.
-        if device_id.namespace().environment() != DeviceEnvironment::Physical {
+        if !device_id.namespace().is_local_hardware() {
             return false;
         }
         let Some(keeper) = self.usage_keeper_if_created() else { return false };
@@ -937,7 +939,7 @@ impl RuntimeCoordinator {
         }
         // A virtual device is in use while a client holds a long lease; a physical one only on
         // request.
-        let in_use = device_id.namespace().environment() != DeviceEnvironment::Physical && facts.has_client_lease;
+        let in_use = !device_id.namespace().is_local_hardware() && facts.has_client_lease;
         let mut usage = DeviceUsage::new(if in_use { DeviceUsageState::InUse } else { DeviceUsageState::Free }, false);
         usage.active_operations = facts.finite_operations;
         usage
@@ -1065,7 +1067,7 @@ impl RuntimeCoordinator {
         let on_purpose = !owner.client_kind.opens_only_used_devices()
             || (owner.client_kind == SessionClientKind::Daemon && owner.operation == USE_OPERATION);
         let announces = on_purpose
-            && device_id.namespace().environment() == DeviceEnvironment::Physical
+            && device_id.namespace().is_local_hardware()
             && slot.usage_facts().phase != SessionUsagePhase::Ready;
         let grant = match slot.open(owner).await {
             Ok(grant) => {
@@ -1262,7 +1264,7 @@ impl RuntimeCoordinator {
             // the drop is not the device going away: the Session stays and its own streams end the
             // Session if the device is really gone; the long watch interval re-checks once the
             // window closes.
-            let physical = device_id.namespace().environment() == DeviceEnvironment::Physical;
+            let physical = device_id.namespace().is_local_hardware();
             if physical
                 && power == DeviceObservedState::Unavailable
                 && adapter.expects_transient_reconnect(&device_id).await
@@ -1338,7 +1340,7 @@ impl RuntimeCoordinator {
     /// The same for the devices in somebody's hands. A Simulator or an emulator is there for Trail,
     /// and keeping it ready costs its user nothing.
     fn retire_idle_sessions_of_physical_devices(&self) {
-        self.retire_idle_sessions_where(|device_id| device_id.namespace().environment() == DeviceEnvironment::Physical);
+        self.retire_idle_sessions_where(|device_id| device_id.namespace().is_local_hardware());
     }
 
     fn retire_idle_sessions_where(&self, includes: impl Fn(&DeviceId) -> bool) {

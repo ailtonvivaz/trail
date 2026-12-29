@@ -196,7 +196,7 @@ impl DaemonRuntimeService {
             .iter()
             .find(|device| device.device_id == *device_id)
             .ok_or_else(|| not_listed(device_id))?;
-        if device.environment != DeviceEnvironment::Physical {
+        if !device.device_id.namespace().is_local_hardware() {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
                 "Only a physical device can be forgotten; the platform keeps virtual devices.",
@@ -251,6 +251,13 @@ impl DaemonRuntimeService {
             .iter()
             .find(|device| device.device_id == *device_id)
             .ok_or_else(|| not_listed(device_id))?;
+        if device_id.namespace().is_appium() {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "A saved Appium device is removed, not deleted: it lives on its server.",
+            )
+            .detail("deviceId", device_id.as_str()));
+        }
         if device.environment == DeviceEnvironment::Physical {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,

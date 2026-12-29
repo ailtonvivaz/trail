@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use trail_application::SessionApplicationContext;
-use trail_base::{DeviceEnvironment, DeviceId, SharedClock, SharedIdGenerator, TrailError, TrailErrorCode};
+use trail_base::{DeviceId, SharedClock, SharedIdGenerator, TrailError, TrailErrorCode};
 use trail_device::{DeviceOwnership, DeviceOwnershipRegistry, DeviceRestoreCoordinator, DeviceRestoreLedger};
 use trail_logging::{Area, Logger};
 use trail_runtime::{
@@ -486,7 +486,7 @@ impl SessionSlot {
         if !requested
             && state.phase == Phase::Vacant
             && state.ownership.is_some()
-            && self.device_id.namespace().environment() == DeviceEnvironment::Physical
+            && self.device_id.namespace().is_local_hardware()
         {
             self.give_ownership_back(&mut state);
         }
@@ -554,7 +554,7 @@ impl SessionSlot {
         if state.phase != Phase::Vacant || state.ownership.is_none() {
             return;
         }
-        if self.device_id.namespace().environment() == DeviceEnvironment::Physical && state.usage_requested {
+        if self.device_id.namespace().is_local_hardware() && state.usage_requested {
             return;
         }
         self.give_ownership_back(&mut state);
@@ -780,7 +780,7 @@ impl SessionSlot {
         let lets_go = destination == Phase::Closed
             || (destination == Phase::Vacant
                 && (self.surrender_still_wanted(state)
-                    || if self.device_id.namespace().environment() == DeviceEnvironment::Physical {
+                    || if self.device_id.namespace().is_local_hardware() {
                         !state.usage_requested
                     } else {
                         !state.ownership_earned

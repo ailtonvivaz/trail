@@ -266,7 +266,7 @@ impl HostReadinessProbe {
         }
         let adapter_field = DiagnosticField::new("adapterId", adapter_id);
         init.status = HostReadinessStatus::Blocked;
-        init.diagnostic = Some(if namespace.environment() == DeviceEnvironment::Physical {
+        init.diagnostic = Some(if namespace.is_local_hardware() {
             if devices.is_empty() {
                 let (message, mut fields) = match namespace.platform() {
                     DevicePlatform::Ios => {
