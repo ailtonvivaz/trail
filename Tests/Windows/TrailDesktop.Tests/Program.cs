@@ -532,6 +532,123 @@ static void AgentCardsRequireAnExplicitlyUnregisteredAgent()
         Expect(0, Shell.AvailableAgents(Agent("codex", "true", state)).Length, "Respect existing or unreadable registration");
 }
 
+static void TripPathsFollowTheirMatchingRevision()
+{
+    static JsonElement J(object value) => JsonSerializer.SerializeToElement(value);
+    var trip = new TripReading();
+    var start = new GeoPoint(40, 179.99);
+    var end = new GeoPoint(40.01, -179.99);
+    var points = new[] { start.Payload, end.Payload };
+    trip.UpdatePath(J(new { pathRevision = 7, points }));
+    Expect(0, trip.Road.Length, "Do not show a path before its trip");
+    trip.Update(J(new { phase = "playing", pathRevision = 7, currentCoordinates = start.Payload }));
+    Expect(true, trip.Active, "Playing");
+    Expect(start, trip.Position, "Device position");
+    Expect(end, trip.Road[^1], "Path delivered before status");
+    trip.Update(J(new { phase = "paused", pathRevision = 8 }));
+    Expect(true, trip.Active, "Pause preserves controls");
+    Expect(0, trip.Road.Length, "Old route hidden during a replacement");
+    trip.UpdatePath(J(new { pathRevision = 8, points }));
+    Expect(2, trip.Road.Length, "Status delivered before path");
+    var (center, zoom) = LocationProjection.Fit(trip.Road, 370, 272);
+    Expect(true, Math.Abs(center.Lon) > 179.9 && zoom >= 12, "Short way across the date line");
+    trip.Update(J(new { phase = "completed", pathRevision = 8 }));
+    Expect(false, trip.Active, "Arrival");
+    trip.UpdatePath(J(new { pathRevision = 0, points = Array.Empty<object>() }));
+    Expect(0, trip.Road.Length, "Teleport removes the route");
+}
+
+static void LocationRequestsExcludeSavedOnlyFields()
+{
+    var point = new GeoPoint(0, 0);
+    var place = new MapPlace(point, "Example", "Street", "osm:N1");
+    var saved = JsonSerializer.SerializeToElement(place.Pin(DateTimeOffset.UnixEpoch));
+    var item = MapPlace.Read(saved)!;
+    Expect(true, Guid.TryParse(item.Id, out _) && item.Pinned, "New pin");
+    var destination = JsonSerializer.SerializeToElement(item.Payload());
+    Expect(false, destination.TryGetProperty("id", out _) || destination.TryGetProperty("pinned", out _), "Destination excludes local state");
+    Expect(place, MapPlace.Read(destination), "Resolver identity and coordinates survive");
+    Expect(null, GeoPoint.Read(JsonSerializer.SerializeToElement(new { latitude = 91, longitude = 2 })), "Reject invalid coordinate");
+}
+
+static void RideCameraFollowsTheRoadAndPreservesMapClicks()
+{
+    foreach (var direction in new[] { new System.Windows.Vector(0, -1), new System.Windows.Vector(4, 3) })
+    {
+        var camera = new RideCamera(360, 272, direction);
+        var center = new System.Windows.Point(180, 136);
+        Expect(center, camera.Screen(default), "Camera centered on device");
+        var front = camera.Screen(direction * 20);
+        var back = camera.Screen(-direction * 20);
+        Expect(true, Math.Abs(front.X - center.X) < 1e-6 && front.Y < center.Y, "Travel points up");
+        Expect(true, center.Y - front.Y < back.Y - center.Y, "Perspective foreshortens the distance ahead");
+        foreach (var click in new[] { new System.Windows.Point(1, 1), new System.Windows.Point(350, 268), center })
+        {
+            var ground = camera.Offset(click);
+            Expect(true, camera.Ground.Contains(ground), "Visible map contains the tap");
+            Expect(true, (camera.Screen((System.Windows.Vector)ground) - click).Length < 1e-6, "Match the tapped location");
+        }
+    }
+}
+
+RideCameraFollowsTheRoadAndPreservesMapClicks();
+static void LocationRestorationFollowsTheOperationCapability()
+{
+    static JsonElement Capabilities(string capabilityId, string status) =>
+        JsonSerializer.SerializeToElement(new { capabilities = new[] { new
+        {
+            capabilityId,
+            operations = new[] { new { operationId = "set", status = "ready" }, new { operationId = "clear", status } }
+        } } });
+    Expect(false, GeoPoint.CanRestore(Capabilities("location", "unavailable")), "A settable location need not be clearable");
+    Expect(false, GeoPoint.CanRestore(Capabilities("clipboard", "ready")), "Another clear operation does not qualify");
+    Expect(true, GeoPoint.CanRestore(Capabilities("location", "ready")), "A device that can restore its location");
+}
+
+LocationRestorationFollowsTheOperationCapability();
+TripPathsFollowTheirMatchingRevision();
+LocationRequestsExcludeSavedOnlyFields();
+if (args is ["--location"]) return;
+
+MonitorChecks.Run();
+if (args is ["--monitor"]) return;
+
+static async Task ButtonEdgesStayTogetherOnOneStream()
+{
+    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    var controls = new StreamControls();
+    var sent = new List<string>();
+    controls.PressButton("volumeUp");
+    controls.PressButton("volumeDown");
+    controls.PressButton("power");
+    Task Send(object frame, CancellationToken token)
+    {
+        var request = JsonSerializer.SerializeToElement(frame);
+        Expect("stream.command", request.Str("type"), "Hardware stream");
+        Expect("button", request.Str("command"), "Hardware command");
+        string edge = request.Str("button") + "/" + request.Str("buttonPhase");
+        sent.Add(edge);
+        var type = edge is "volumeDown/down" or "power/up" ? "stream.commandRejected" : "stream.commandAccepted";
+        controls.Acknowledge(JsonSerializer.SerializeToElement(new { type, correlationId = request.Str("requestId") }));
+        return Task.CompletedTask;
+    }
+    try
+    {
+        await controls.DrainAsync(Send, stop.Token);
+        throw new InvalidOperationException("A rejected release must end the stream.");
+    }
+    catch (TrailException error) when (error.Code == "stream_ended")
+    {
+        Expect("volumeUp/down volumeUp/up volumeDown/down power/down power/up", string.Join(" ", sent),
+            "A rejected press has no release and cannot interrupt another press");
+    }
+}
+
+Expect(TimeSpan.FromMinutes(2), StreamControls.ResponseTimeout("stream.open"), "Allow a cold Runner launch");
+Expect(TimeSpan.FromSeconds(10), StreamControls.ResponseTimeout("stream.command"), "A warm command remains bounded");
+await ButtonEdgesStayTogetherOnOneStream();
+if (args is ["--buttons"]) return;
+
 SidebarOnlyShowsActionableIssues();
 AgentCardsRequireAnExplicitlyUnregisteredAgent();
 if (args is ["--sidebar"]) return;

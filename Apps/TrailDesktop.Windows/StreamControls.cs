@@ -49,42 +49,73 @@ internal sealed class StreamControls
                 "stream.command" => type is "stream.commandAccepted" or "stream.commandRejected",
                 _ => false
             };
-            if (matches) response.TrySetResult(type != "stream.pointerRejected");
+            if (matches) response.TrySetResult(type is not ("stream.pointerRejected" or "stream.commandRejected"));
         }
     }
 
+    sealed record ButtonPress(string Button)
+    {
+        public object Edge(string phase) => new
+        {
+            type = "stream.command", requestId = MirrorStream.RequestId(), command = "button",
+            button = Button, buttonPhase = phase
+        };
+    }
+
+    public void PressButton(string button) => Enqueue(new ButtonPress(button));
+
+    // Opening can require installing and starting the Android Runner. A control
+    // on an established stream should still fail quickly if the device goes away.
+    internal static TimeSpan ResponseTimeout(string type) =>
+        type == "stream.open" ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(10);
+
     public async Task DrainAsync(Func<object, CancellationToken, Task> send, CancellationToken ct)
     {
-        long sequence = 0;
-        string? rejected = null;
-        await foreach (var control in queue.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+        async Task<bool> SendAsync(object body)
         {
-            ct.ThrowIfCancellationRequested();
+            var message = JsonSerializer.SerializeToElement(body);
             var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            JsonElement message;
             lock (sync)
             {
-                if (tail == control) tail = null;
-                if (control.Gesture != null && control.Gesture == rejected) continue;
-                var body = control.Body;
-                // Number on dequeue so coalesced moves never leave sequence gaps.
-                if (body is Pointer point)
-                {
-                    if (point.Phase == "began") sequence = 0;
-                    body = point.Frame(++sequence);
-                }
-                message = JsonSerializer.SerializeToElement(body);
                 waitingFor = message.Str("requestId");
                 requestType = message.Str("type");
                 response = completion;
             }
             await send(message, ct).ConfigureAwait(false);
-            try
-            {
-                if (!await completion.Task.WaitAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
-                    rejected = control.Gesture;
-            }
+            try { return await completion.Task.WaitAsync(ResponseTimeout(message.Str("type")), ct).ConfigureAwait(false); }
             catch (TimeoutException) { throw new TrailException("timeout"); }
+        }
+
+        long sequence = 0;
+        string? rejected = null;
+        await foreach (var control in queue.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+        {
+            ct.ThrowIfCancellationRequested();
+            object body;
+            lock (sync)
+            {
+                if (tail == control) tail = null;
+                if (control.Gesture != null && control.Gesture == rejected) continue;
+                body = control.Body;
+            }
+            if (body is ButtonPress press)
+            {
+                // One queue item keeps both edges on the same stream and prevents overlapping holds.
+                if (!await SendAsync(press.Edge("down")).ConfigureAwait(false)) continue;
+                await Task.Delay(TimeSpan.FromMilliseconds(100), ct).ConfigureAwait(false);
+                // Closing the stream also releases any held buttons on the daemon.
+                if (!await SendAsync(press.Edge("up")).ConfigureAwait(false))
+                    throw new TrailException("stream_ended");
+                continue;
+            }
+            // Number on dequeue so coalesced moves never leave sequence gaps.
+            if (body is Pointer point)
+            {
+                if (point.Phase == "began") sequence = 0;
+                body = point.Frame(++sequence);
+            }
+            if (!await SendAsync(body).ConfigureAwait(false) && control.Gesture != null)
+                rejected = control.Gesture;
         }
     }
 

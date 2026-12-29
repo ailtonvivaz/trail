@@ -183,6 +183,30 @@ sealed partial class Shell
         return line;
     }
 
+    MenuItem HardwareButtons(Device target)
+    {
+        var channel = stream;
+        var menu = new MenuItem
+        {
+            Header = T("device.buttons"),
+            Icon = Icon("hardware-buttons", 16),
+            IsEnabled = channel != null && CanUse && target == device
+        };
+        void Add(string title, string glyph, string button)
+        {
+            menu.Items.Add(Option(T(title), glyph, () =>
+            {
+                if (channel == null || stream != channel || device != target || !CanUse) return;
+                FinishScroll();
+                channel.PressButton(button);
+            }));
+        }
+        Add("device.button.volume_up", "volume-up", "volumeUp");
+        Add("device.button.volume_down", "volume-down", "volumeDown");
+        Add("device.button.power", "side-button", "power");
+        return menu;
+    }
+
     void Detach()
     {
         if (detached != null) { detached.Close(); return; }

@@ -12,6 +12,25 @@ import org.junit.Test
 
 class RunnerInputModelsTest {
   @Test
+  fun focusedTextCommitPreservesExistingTextAndSelection() {
+    val empty = RunnerEditingState("", -1, -1, empty = true)
+    val caret = RunnerEditingState("Ada", 3, 3)
+    val suffix = RunnerEditingState("Ada!", 3, 4)
+    assertTrue(empty.canCommitText("Trail 42"))
+    assertTrue(caret.canCommitText(" 42"))
+    assertEquals("Ada 42", caret.inserting(" 42", caret))
+    assertTrue(suffix.canCommitText(" 42"))
+    assertEquals("Ada 42", suffix.inserting(" 42", suffix))
+    assertFalse(caret.canCommitText("x"))
+    assertFalse(caret.canCommitText("go\n"))
+    assertFalse(caret.canCommitText("\tgo"))
+    assertFalse(RunnerEditingState("Ada", 1, 1).canCommitText(" 42"))
+    assertFalse(RunnerEditingState("Ada", -1, -1).canCommitText(" 42"))
+    assertFalse(RunnerEditingState("", -1, -1).canCommitText(" 42"))
+    assertThrows(RunnerCommandError::class.java) { caret.inserting(" 42", suffix) }
+  }
+
+  @Test
   fun `normalized bounds address valid edge pixels`() {
     assertEquals(0f, normalizedAxisInPixels(0.0, 1080))
     assertEquals(539.5f, normalizedAxisInPixels(0.5, 1080))

@@ -8,6 +8,7 @@ sealed class MirrorStream(Device device, Action<JsonElement> status, Action<Bitm
     readonly StreamControls controls = new();
     public static string RequestId() => Guid.NewGuid().ToString("N");
     public void Send(object body) => controls.Enqueue(body);
+    public void PressButton(string button) => controls.PressButton(button);
     public void Contact(string gesture, string phase, Point point) => controls.Contact(gesture, phase, point);
 
     public async Task RunAsync(CancellationToken ct)

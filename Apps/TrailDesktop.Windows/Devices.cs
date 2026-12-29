@@ -323,6 +323,11 @@ sealed partial class Shell
     ContextMenu DeviceMenu(Device target)
     {
         var items = new List<Control>();
+        if (target == device && target.Android)
+        {
+            items.Add(HardwareButtons(target));
+            items.Add(new Separator());
+        }
         if (!target.Physical && target.Available && !target.Agent && target.State is "on" or "off" && !(target == device && Running))
         {
             if (target.On)

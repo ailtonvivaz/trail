@@ -277,6 +277,12 @@ internal class RunnerEditingState(
   val end: Int,
   val empty: Boolean = false,
 ) {
+  // ACTION_SET_TEXT moves the caret to the end. Use it for a text commit only when
+  // that is where typing would leave the caret. Keep individual and control keys as events.
+  fun canCommitText(inserted: String): Boolean =
+    inserted.length > 1 && inserted.none { it.isISOControl() } &&
+      (empty || (text.isNotEmpty() && start in 0..text.length && end == text.length))
+
   fun inserting(inserted: String, current: RunnerEditingState): String {
     // An empty field has one place to insert at, whatever it reports as its selection.
     if (empty && current.empty) return inserted

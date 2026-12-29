@@ -1,11 +1,106 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Text.Json;
 
 namespace TrailDesktop;
 
 sealed partial class Shell
 {
+    internal sealed class CrashFeed(string deviceId, string applicationId)
+    {
+        readonly Dictionary<string, JsonElement> records = [];
+        HashSet<string>? changed;
+        int generation;
+
+        internal IEnumerable<JsonElement> Reports => records.Values
+            .OrderByDescending(c => c.Field("occurredAt").Timestamp()).Take(50);
+
+        internal int BeginSnapshot()
+        {
+            changed = [];
+            return ++generation;
+        }
+
+        internal bool ApplySnapshot(int request, JsonElement reply)
+        {
+            if (request != generation || changed == null) return false;
+            // Keep observations received while the authoritative query was in flight.
+            foreach (var id in records.Keys.Where(id => !changed.Contains(id)).ToArray()) records.Remove(id);
+            foreach (var crash in reply.Items("crashes"))
+                if (Matches(crash) && !changed.Contains(crash.Str("id"))) records[crash.Str("id")] = crash;
+            changed = null;
+            return true;
+        }
+
+        bool Matches(JsonElement crash) => crash.Str("deviceId") == deviceId &&
+            crash.Str("processRole") != "system" &&
+            (applicationId.Length == 0 || crash.Str("applicationId") == applicationId);
+
+        internal bool ApplyEvent(JsonElement crash)
+        {
+            var id = crash.Str("id");
+            if (id.Length == 0 || crash.Str("deviceId") != deviceId) return false;
+            if (!Matches(crash))
+            {
+                if (!records.Remove(id)) return false;
+                changed?.Add(id);
+                return true;
+            }
+            changed?.Add(id);
+            records[id] = crash;
+            if (records.Count > 100)
+            {
+                var oldest = records.Values.MinBy(c => c.Field("occurredAt").Timestamp()).Str("id");
+                records.Remove(oldest);
+                changed?.Remove(oldest);
+            }
+            return true;
+        }
+    }
+
+    // The starting transition already has an ID, but the broker may not be active yet.
+    internal static string ActiveTrafficId(JsonElement state) =>
+        state.Str("lifecycle") is "intercepting" or "reattach-required" ? state.Str("trafficId") : "";
+
+    internal static string? NetworkLine(JsonElement item)
+    {
+        var flow = item.Str("flowId");
+        if (flow.Length == 0) return null;
+        if (item.Str("kind") == "error")
+        {
+            // The raw error message may include the full URL, including its query.
+            var stage = item.Str("failureStage");
+            var kind = item.Str("failureKind");
+            return (flow + "  " + (stage.Length > 0 ? stage : T("tools.failed")) + "   " + kind).TrimEnd();
+        }
+        var method = item.Str("method");
+        if (method.Length == 0)
+            return item.Field("status") is { ValueKind: JsonValueKind.Number } status ? flow + "  " + status : null;
+        var url = item.Str("url");
+        string target = Uri.TryCreate(url, UriKind.Absolute, out var address)
+            ? address.Host + address.AbsolutePath : "";
+        return (flow + "  " + method + "   " + target).TrimEnd();
+    }
+
+    internal sealed class CpuHistory
+    {
+        readonly Queue<double> samples = new();
+        (string Device, string Application, long Generation, long Process)? current;
+        internal IReadOnlyCollection<double> Samples => samples;
+
+        internal bool Append(JsonElement data)
+        {
+            if (data.Field("selectedProcessId") is not { ValueKind: JsonValueKind.Number } process ||
+                data.Field("generation") is not { ValueKind: JsonValueKind.Number } generation) return false;
+            var next = (data.Str("deviceId"), data.Str("applicationId"), generation.GetInt64(), process.GetInt64());
+            if (current != next) samples.Clear();
+            current = next;
+            if (data.Field("metrics").Field("cpuPercent") is not { ValueKind: JsonValueKind.Number } cpu) return false;
+            if (samples.Count == 30) samples.Dequeue();
+            samples.Enqueue(cpu.GetDouble());
+            return true;
+        }
+    }
+
     sealed partial class ToolPage
     {
         void Follow(string path, object hello, Action<JsonElement> receive, CancellationToken ct, Action? ended = null)
@@ -256,19 +351,18 @@ sealed partial class Shell
         public void Crashes()
         {
             var reports = Slot();
-            var records = new Dictionary<string, JsonElement>();
-            bool Filter(JsonElement crash) => crash.Str("deviceId") == deviceId &&
-                (applicationId.Length == 0 || crash.Str("applicationId") == applicationId);
+            var feed = new CrashFeed(deviceId, applicationId);
             void Render()
             {
                 reports.Children.Clear();
-                if (records.Count == 0)
+                var reportsToShow = feed.Reports.ToArray();
+                if (reportsToShow.Length == 0)
                 {
                     var empty = Stack(Icon("success", 38, Success), Txt(T("crashes.empty.title"), 17, true).MarginOf(0, 12));
                     reports.Children.Add(empty.Place(H.Center).MarginOf(0, 65));
                     return;
                 }
-                foreach (var item in records.Values.OrderByDescending(c => c.Field("occurredAt").Timestamp()).Take(50))
+                foreach (var item in reportsToShow)
                 {
                     var frameRows = item.Items("frames").Select(frame => frame.Str("symbol"))
                         .Where(name => name.Length > 0).Select(x => ToolNote(x).MarginOf(8, 4, 8, 4));
@@ -285,18 +379,14 @@ sealed partial class Shell
                 if (message.Str("type") == "observe.subscribed" || message.Str("type") == "observe.dropped")
                 {
                     object query = applicationId == "" ? new { deviceId } : new { deviceId, applicationId };
+                    var request = feed.BeginSnapshot();
                     Read("crashes/query", query, reply =>
                     {
-                        foreach (var crash in reply.Items("crashes")) records.TryAdd(crash.Str("id"), crash);
-                        Render();
+                        if (feed.ApplySnapshot(request, reply)) Render();
                     });
                     return;
                 }
-                var update = message.Field("event").Field("crash");
-                if (!Filter(update)) return;
-                records[update.Str("id")] = update;
-                if (records.Count > 100) records.Remove(records.Values.MinBy(c => c.Field("occurredAt").Timestamp()).Str("id"));
-                Render();
+                if (feed.ApplyEvent(message.Field("event").Field("crash"))) Render();
             }
             _ = Run(() => target.Api.ObserveAsync([new { topic = "crashes" }], Receive, token), token);
         }
@@ -312,7 +402,7 @@ sealed partial class Shell
             Watch("networkTraffic", state =>
             {
                 var lifecycle = state.Str("lifecycle");
-                var trafficId = state.Str("trafficId");
+                var trafficId = ActiveTrafficId(state);
                 var label = lifecycle switch
                 {
                     "off" => "tools.off",
@@ -358,15 +448,7 @@ sealed partial class Shell
                 };
                 Follow("network-events", open, message =>
                 {
-                    var item = message.Field("event");
-                    if (item.ValueKind != JsonValueKind.Object) return;
-                    var method = item.Str("method");
-                    var statusCode = Display(item, "status");
-                    var url = item.Str("url");
-                    if (Uri.TryCreate(url, UriKind.Absolute, out var address))
-                        url = address.Host + address.AbsolutePath;
-                    if (method.Length == 0 && statusCode.Length == 0) return;
-                    Append(events, item.Str("flowId") + "  " + method + statusCode + "   " + url);
+                    if (NetworkLine(message.Field("event")) is { } line) Append(events, line);
                 }, ct);
             });
         }
@@ -385,7 +467,7 @@ sealed partial class Shell
         public void Performance()
         {
             var panel = Slot();
-            var history = new Queue<double>();
+            var history = new CpuHistory();
             Watch("performance", data =>
             {
                 var metrics = data.Field("metrics");
@@ -395,20 +477,17 @@ sealed partial class Shell
                     var metric = parent.Field(key);
                     if (metric.ValueKind != JsonValueKind.Number) return;
                     var amount = metric.GetDouble() / divisor;
-                    rows.Add(Value(T(label), amount.ToString(format, CultureInfo.CurrentCulture)));
+                    rows.Add(Value(T(label), amount.ToString(format, LanguageCulture)));
                 }
-                if (metrics.Field("cpuPercent") is { ValueKind: JsonValueKind.Number } cpu)
+                if (history.Append(data))
                 {
-                    var percent = cpu.GetDouble();
-                    if (history.Count == 30) history.Dequeue();
-                    history.Enqueue(percent);
-                    var peak = Math.Max(100, history.Max());
+                    var peak = Math.Max(100, history.Samples.Max());
                     var graph = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = 30, Height = 104 };
                     Name(graph, T("tools.cpu"));
-                    foreach (var sample in history)
+                    foreach (var sample in history.Samples)
                     {
                         var bar = Box(null, Accent, 2).Size(6, sample / peak * graph.Height).Place(H.Center, V.Bottom);
-                        bar.ToolTip = sample.ToString("N1") + "%";
+                        bar.ToolTip = sample.ToString("N1", LanguageCulture) + "%";
                         graph.Children.Add(bar);
                     }
                     rows.Add(graph.MarginOf(14, 12, 14, 12));

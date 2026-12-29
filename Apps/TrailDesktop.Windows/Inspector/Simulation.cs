@@ -6,6 +6,15 @@ namespace TrailDesktop;
 
 sealed partial class Shell
 {
+    internal static int SpeechLength(string text) => new StringInfo(text).LengthInTextElements;
+
+    internal static JsonElement CameraSource(JsonElement observed, JsonElement described)
+    {
+        var runtime = observed.ValueKind == JsonValueKind.Object ? observed : described;
+        return runtime.Field("activeSource") is { ValueKind: JsonValueKind.Object } active
+            ? active : runtime.Field("pendingSource");
+    }
+
     sealed partial class ToolPage
     {
         static TextBox Input(string key, int maxLength = 255)
@@ -146,17 +155,21 @@ sealed partial class Shell
             preview.Visibility = Visibility.Collapsed;
             bool hasPreview = false, active = false;
             string lastSource = "";
+            JsonElement observed = default;
+            Action<JsonElement>? updateSelection = null;
             void UpdatePreview() => preview.Visibility = active && hasPreview ? Visibility.Visible : Visibility.Collapsed;
             Watch("camera", data =>
             {
                 var runtime = data.Field("runtime");
                 var state = runtime.Str("state");
                 active = state == "active";
-                var current = runtime.Field("activeSource");
+                observed = runtime;
+                var current = CameraSource(observed, default);
                 string fingerprint = current.ToString() + state;
                 if (fingerprint != lastSource)
                 {
                     lastSource = fingerprint;
+                    updateSelection?.Invoke(current);
                     detailLife?.Cancel();
                     previewImage.Source = null;
                     previewImage.Visibility = Visibility.Collapsed;
@@ -174,7 +187,9 @@ sealed partial class Shell
                 var supported = Values(description, "supportedSources").Where(k => k is "image" or "video" or "webcam").ToArray();
                 var coldBoot = Values(description, "requiresColdBoot");
                 if (supported.Length == 0) { Hint("tools.unavailable"); return; }
-                var activeSource = description.Field("runtime").Field("activeSource");
+                var activeSource = CameraSource(observed, description.Field("runtime"));
+                bool editing = false;
+                var picker = Stack();
                 string selected = activeSource.Str("kind");
                 if (!supported.Contains(selected)) selected = supported.FirstOrDefault(k => !coldBoot.Contains(k)) ?? supported[0];
                 hasPreview = description.Str("previewOrigin") != "";
@@ -183,18 +198,23 @@ sealed partial class Shell
                 var webcams = Stack();
                 string? webcamId = null;
                 Button? apply = null;
+                JsonElement[] cameras = [];
+                void UpdateCameras()
+                {
+                    webcams.Children.Clear();
+                    int index = Array.FindIndex(cameras, c => c.Str("id") == (webcamId ?? activeSource.Str("webcamId")));
+                    webcamId = cameras.Length > 0 ? cameras[Math.Max(index, 0)].Str("id") : null;
+                    if (selected == "webcam" && apply != null) apply.IsEnabled = CanChange && webcamId != null;
+                    if (cameras.Length == 0) webcams.Children.Add(ToolNote(T("tools.no_webcam")).MarginOf(12, 9, 12, 9));
+                    else webcams.Children.Add(Row(T("inspector.camera"), Choose(T("inspector.camera"), cameras.Select(c => c.Str("name")),
+                        Math.Max(index, 0), i => { editing = true; webcamId = cameras[i].Str("id"); })));
+                }
                 if (supported.Contains("webcam") && !coldBoot.Contains("webcam"))
                 {
                     Watch("hostCameras", hosts =>
                     {
-                        var cameras = hosts.Field("catalog").Items("devices").Where(c => c.Flag("supported")).ToArray();
-                        webcams.Children.Clear();
-                        int index = Array.FindIndex(cameras, c => c.Str("id") == (webcamId ?? activeSource.Str("webcamId")));
-                        webcamId = cameras.Length > 0 ? cameras[Math.Max(index, 0)].Str("id") : null;
-                        if (selected == "webcam" && apply != null) apply.IsEnabled = CanChange && webcamId != null;
-                        if (cameras.Length == 0) webcams.Children.Add(ToolNote(T("tools.no_webcam")).MarginOf(12, 9, 12, 9));
-                        else webcams.Children.Add(Row(T("inspector.camera"), Choose(T("inspector.camera"), cameras.Select(c => c.Str("name")),
-                            Math.Max(index, 0), i => webcamId = cameras[i].Str("id"))));
+                        cameras = hosts.Field("catalog").Items("devices").Where(c => c.Flag("supported")).ToArray();
+                        UpdateCameras();
                     });
                 }
                 void Edit(string kind)
@@ -220,7 +240,13 @@ sealed partial class Shell
                         if (canMirror) source["mirror"] = mirror;
                         if (kind == "webcam") source["webcamId"] = webcamId!;
                         else source["path"] = path;
-                        _ = Post("camera-sources", new { deviceId, applicationId, source });
+                        _ = Post("camera-sources", new { deviceId, applicationId, source }, reply =>
+                        {
+                            var report = reply.Field("report");
+                            if (report.Str("disposition") is not ("committed" or "unchanged")) return;
+                            editing = false;
+                            updateSelection?.Invoke(CameraSource(report.Field("current"), default));
+                        });
                     }, true);
                     apply = submit;
                     submit.IsEnabled = CanChange && (kind == "webcam" ? webcamId != null : path.Length > 0);
@@ -231,6 +257,7 @@ sealed partial class Shell
                         {
                             path = file;
                             title.Text = System.IO.Path.GetFileName(file);
+                            editing = true;
                             submit.IsEnabled = CanChange;
                         }));
                         choose.IsEnabled = CanChange;
@@ -238,13 +265,31 @@ sealed partial class Shell
                     }
                     if (Values(description, "fitSources").Contains(kind))
                         editor.Children.Add(Row(T("simulation.fit"), Choose(T("simulation.fit"),
-                            [T("simulation.contain"), T("simulation.cover")], cover ? 1 : 0, i => cover = i == 1)));
+                            [T("simulation.contain"), T("simulation.cover")], cover ? 1 : 0, i => { editing = true; cover = i == 1; })));
                     if (canMirror)
-                        editor.Children.Add(Row(T("simulation.mirror"), Switch(T("simulation.mirror"), mirror, value => mirror = value)));
+                        editor.Children.Add(Row(T("simulation.mirror"), Switch(T("simulation.mirror"), mirror, value => { editing = true; mirror = value; })));
                     editor.Children.Add(submit.Place(H.Right).MarginOf(9, 6, 9, 9));
                 }
-                Section(options, appName, SourcePicker(supported, selected, Edit), webcams, editor);
-                Edit(selected);
+                void RenderSelection()
+                {
+                    picker.Children.Clear();
+                    picker.Children.Add(SourcePicker(supported, selected, kind => { editing = true; Edit(kind); }));
+                    Edit(selected);
+                }
+                updateSelection = next =>
+                {
+                    if (editing || !supported.Contains(next.Str("kind"))) return;
+                    activeSource = next;
+                    selected = next.Str("kind");
+                    if (selected == "webcam" && !coldBoot.Contains(selected))
+                    {
+                        webcamId = next.Str("webcamId");
+                        UpdateCameras();
+                    }
+                    RenderSelection();
+                };
+                Section(options, appName, picker, webcams, editor);
+                RenderSelection();
             });
         }
 
@@ -258,7 +303,7 @@ sealed partial class Shell
             var sourceCaption = Txt("");
             var off = Send("tools.restore", "microphone-sources", () => new { deviceId, source = "off" });
             Section(health, T("simulation.current"), Row(sourceCaption, off), meter.MarginOf(12, 12, 12, 12));
-            var text = Input("tools.speech", 256);
+            var text = Input("tools.speech", 0);
             text.TextWrapping = TextWrapping.Wrap;
             text.AcceptsReturn = true;
             text.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -267,8 +312,9 @@ sealed partial class Shell
             Button? speechApply = null;
             void ValidateSpeech()
             {
-                count.Text = $"{text.Text.Length}/256";
-                if (speechApply != null) speechApply.IsEnabled = CanChange && !string.IsNullOrWhiteSpace(text.Text);
+                int length = SpeechLength(text.Text);
+                count.Text = $"{length}/256";
+                if (speechApply != null) speechApply.IsEnabled = CanChange && length <= 256 && !string.IsNullOrWhiteSpace(text.Text);
             }
             text.TextChanged += (_, _) => ValidateSpeech();
             string lastOptions = "", lastHistory = "", selected = "", path = "", language = "", input = "";
@@ -375,7 +421,6 @@ sealed partial class Shell
                     apply.IsEnabled = CanChange;
                     if (kind == "speech")
                     {
-                        count.Text = $"{text.Text.Length}/256";
                         count.Place(H.Right);
                         body.Children.Add(text.MarginOf(12, 12, 12, 3));
                         body.Children.Add(count.MarginOf(12, 0, 12, 2));

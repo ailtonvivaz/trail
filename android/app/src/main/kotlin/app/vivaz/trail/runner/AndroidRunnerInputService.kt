@@ -155,8 +155,12 @@ internal class AndroidRunnerInputService(
         focused.requireFocusedEditable()
         ResolvedInput(resolution = null) {
           val dispatch = dispatcher()
-          if (keyEvents != null) dispatch.dispatchCharacterEvents(keyEvents)
-          else dispatch.dispatchSetText(focused, text)
+          when {
+            keyEvents == null -> dispatch.dispatchSetText(focused, text)
+            text.length > 1 && !focused.password && focused.supportsSetText ->
+              dispatch.dispatchFocusedText(focused, text, keyEvents)
+            else -> dispatch.dispatchCharacterEvents(keyEvents)
+          }
         }
       }
     }
@@ -742,6 +746,23 @@ private class AndroidInputDispatcher(
       } finally {
         if (focused !== node) focused.close()
       }
+    } catch (error: RunnerAccessibilityCaptureException) {
+      throw accessibilityFailure(error)
+    }
+  }
+
+  fun dispatchFocusedText(node: AndroidInputNode, text: String, events: Array<KeyEvent>) {
+    try {
+      val before = node.editingState()
+      if (!before.canCommitText(text)) {
+        dispatchCharacterEvents(events)
+        return
+      }
+      // Synchronous key dispatch can time out after a prefix. Commit the complete
+      // edit once, with the selection and existing value verified immediately beforehand.
+      node.requireFocusedEditable()
+      if (node.password) throw targetDivergence(mutationAttempted = false)
+      setWholeText(node, before.inserting(text, node.editingState()))
     } catch (error: RunnerAccessibilityCaptureException) {
       throw accessibilityFailure(error)
     }
