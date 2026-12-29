@@ -27,6 +27,17 @@ async fn a_full_page_keeps_its_viewport_in_the_gallery_without_guessing_edges_on
 }
 
 #[tokio::test]
+async fn a_full_page_refuses_to_scroll_a_different_application() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/122
+    let daemon = Daemon::new();
+    let body = client(json!({ "deviceId": DEVICE, "kind": "image", "fullPage": true,
+        "applicationId": "com.example.background" }));
+    let error = daemon.refusal("startCapture", &body).await;
+    assert_eq!(error.code, TrailErrorCode::ApplicationNotForeground);
+    assert_eq!(daemon.json("listCaptures", &json!({})).await["captures"], json!([]));
+}
+
+#[tokio::test]
 async fn an_image_is_saved_listed_read_imported_and_deleted() {
     let daemon = Daemon::new();
     let taken = image(&daemon).await;

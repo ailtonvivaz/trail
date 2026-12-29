@@ -38,7 +38,7 @@ async fn start(call: Call) -> OperationResult {
             device_id: request.device_id,
             client_kind: request.client_kind,
             client_instance_id: request.client_instance_id,
-            application_id: None,
+            application_id: request.application_id.clone(),
             within: None,
             max_pages: None,
             timeout_ms: None,
