@@ -387,6 +387,8 @@ pub struct NetworkConditionState {
     pub traffic_id: String,
     pub condition: NetworkCondition,
     pub generation: u64,
+    #[serde(rename = "appConnectivityOnly", skip_serializing_if = "Option::is_none")]
+    pub app_connectivity_only: Option<bool>,
     pub metadata: ResponseMetadata,
 }
 
@@ -399,7 +401,7 @@ impl NetworkConditionState {
     ) -> Result<Self, TrailClientError> {
         let traffic_id = traffic_id.into();
         validate_traffic_id(&traffic_id)?;
-        Ok(Self { traffic_id, condition, generation, metadata })
+        Ok(Self { traffic_id, condition, generation, metadata, app_connectivity_only: None })
     }
 }
 
@@ -411,10 +413,20 @@ impl<'de> Deserialize<'de> for NetworkConditionState {
             traffic_id: String,
             condition: NetworkCondition,
             generation: u64,
+            #[serde(rename = "appConnectivityOnly")]
+            app_connectivity_only: Option<bool>,
             metadata: ResponseMetadata,
         }
         let raw = Raw::deserialize(deserializer)?;
-        Self::new(raw.traffic_id, raw.condition, raw.generation, raw.metadata).map_err(D::Error::custom)
+        if raw.app_connectivity_only == Some(true)
+            && !matches!(raw.condition.profile, NetworkConditionProfile::Offline | NetworkConditionProfile::Unlimited)
+        {
+            return Err(serde::de::Error::custom("An app connectivity condition must be offline or unlimited."));
+        }
+        let mut state =
+            Self::new(raw.traffic_id, raw.condition, raw.generation, raw.metadata).map_err(D::Error::custom)?;
+        state.app_connectivity_only = raw.app_connectivity_only;
+        Ok(state)
     }
 }
 

@@ -10,7 +10,7 @@ use trail_diagnostics::{
 use crate::core::{exact_int, metadata};
 
 same_names!(fn source_kind(AppDataSourceKind) -> api::AppDataSourceKind {
-    UserDefaults, AsyncStorage, Sqlite, Room, CoreData, Mmkv,
+    UserDefaults, AsyncStorage, Sqlite, Room, CoreData, Mmkv, File,
 });
 
 pub fn app_data_sources(
@@ -77,6 +77,7 @@ pub fn app_data_table_page(
         columns: source.page.columns.clone(),
         rows: source.page.rows.clone(),
         total_rows: source.page.total_rows,
+        total_rows_is_lower_bound: source.page.total_rows_is_lower_bound.then_some(true),
         offset: source.page.offset,
         truncated: source.page.truncated,
         note: source.page.note.clone(),
@@ -110,5 +111,10 @@ fn app_data_group(source: &AppDataGroup) -> api::AppDataGroup {
 }
 
 fn app_data_table(source: &AppDataTable) -> api::AppDataTable {
-    api::AppDataTable { name: source.name.clone(), row_count: source.row_count, internal: source.is_internal }
+    api::AppDataTable {
+        name: source.name.clone(),
+        row_count: source.row_count,
+        row_count_is_lower_bound: source.row_count_is_lower_bound.then_some(true),
+        internal: source.is_internal,
+    }
 }

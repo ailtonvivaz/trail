@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Trail Local WebSocket API
-  version: 0.10.0
+  version: 0.11.0
   description: >-
     Public local WebSocket contracts for connection-scoped Session ownership, the
     low-latency screen stream with interactive mirror pointer control and its commands
@@ -61,6 +61,8 @@ channels:
         $ref: "#/components/messages/ScreenStreamOpen"
       requestKeyframe:
         $ref: "#/components/messages/ScreenStreamRequestKeyframe"
+      setRate:
+        $ref: "#/components/messages/ScreenStreamSetRate"
       ping:
         $ref: "#/components/messages/ScreenStreamPing"
       pointer:
@@ -208,6 +210,7 @@ operations:
       $ref: "#/channels/screenStreams"
     messages:
       - $ref: "#/channels/screenStreams/messages/requestKeyframe"
+      - $ref: "#/channels/screenStreams/messages/setRate"
       - $ref: "#/channels/screenStreams/messages/ping"
       - $ref: "#/channels/screenStreams/messages/pointer"
       - $ref: "#/channels/screenStreams/messages/command"
@@ -413,6 +416,12 @@ components:
       contentType: application/json
       payload:
         $ref: "./openapi.yaml#/components/schemas/ScreenStreamRequestKeyframe"
+    ScreenStreamSetRate:
+      name: ScreenStreamSetRate
+      title: Say how many pictures per second this viewer needs
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamSetRate"
     ScreenStreamPing:
       name: ScreenStreamPing
       title: Verify the owned Session remains functional
@@ -720,7 +729,7 @@ components:
           additionalProperties: false
           required: [maximumSubscriptions, maximumMessageBytes, maximumServerMessageBytes]
           properties:
-            maximumSubscriptions: { type: integer, const: 64 }
+            maximumSubscriptions: { type: integer, const: 1024 }
             maximumMessageBytes:
               type: integer
               const: 1048576
@@ -804,6 +813,9 @@ components:
       description: >-
         Topic `captureSettings`; the `GET /v0/capture-settings` shape.
       $ref: "./openapi.yaml#/components/schemas/CaptureSettings"
+    ObserveInstancesValue:
+      description: Temporary app instances on the local host.
+      $ref: "./openapi.yaml#/components/schemas/AppInstancesResponse"
     ObservePlatformSetupValue:
       description: >-
         Topic `platformSetup`; the `GET /v0/platform-setup` shape.
@@ -1061,7 +1073,7 @@ x-trail-upgrade-policy:
       value: requested major.minor
   responseHeaders:
     X-Trail-Protocol-Version: selected major.minor
-  protocolVersion: "0.10"
+  protocolVersion: "0.11"
   remoteMinimumProtocolVersion: "0.5"
   screenStreamUpgradeFailure: >-
     Authentication, Host, Origin, or version failure rejects the HTTP upgrade. Because no
@@ -1492,6 +1504,13 @@ x-trail-topics:
     source: >-
       pushed by the daemon's capture settings store at every change (Desktop, CLI or MCP) and when the
       System Audio Recording permission outcome changes; never read on a timer
+  - name: instances
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/AppInstancesResponse
+    source: >-
+      local clients only, snapshot on subscribe and updates on admission, loss and disposal
   - name: platformSetup
     class: state
     scope: global
@@ -1582,7 +1601,7 @@ x-trail-observations-lifecycle:
   requestErrors: observe.error with id (duplicate subscribe id, unknown unsubscribe id); the connection stays open
   oversizedClientMessage: the transport closes the socket without an observe.error
   limits:
-    maximumSubscriptions: 64
+    maximumSubscriptions: 1024
     maximumMessageBytes: 1048576
     maximumServerMessageBytes: 16777216
     subscriptionIdBytes: 1..64

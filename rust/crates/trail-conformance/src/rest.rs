@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 /// Operations that act on this computer instead of a named device. They only get bodies that do
 /// not decode.
-const ACTS_ON_THE_HOST: [&str; 15] = [
+const ACTS_ON_THE_HOST: [&str; 16] = [
     "/v0/adb-server-restarts",
     "/v0/daemon/shutdown",
     "/v0/daemon/retire",
@@ -20,6 +20,7 @@ const ACTS_ON_THE_HOST: [&str; 15] = [
     "/v0/physical-device-disconnections",
     "/v0/device-wifi-connections",
     "/v0/platform-setup-jobs",
+    "/v0/platform-setup-components/remove",
     "/v0/platform-setup-cancellations",
     "/v0/platform-setup-detections",
     "/v0/microphone-driver-changes",
@@ -120,7 +121,7 @@ fn cases(contract: &Contract) -> Vec<(String, Build)> {
         );
     }
     for version in
-        ["", "0", "0.", ".8", "0.8.0", "v0.8", "0.x", "0.9", "0.11", "1.0", "00.010", "0.65536", "-0.8", "٠.٨"]
+        ["", "0", "0.", ".8", "0.8.0", "v0.8", "0.x", "0.9", "0.12", "1.0", "00.011", "0.65536", "-0.8", "٠.٨"]
     {
         add(
             format!("version {version:?}"),

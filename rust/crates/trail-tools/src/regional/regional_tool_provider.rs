@@ -48,10 +48,12 @@ pub trait RegionalToolProvider: ToolProvider {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RegionalProviderOutcome {
     pub restarted_home_screen: bool,
+    /// The provider already reopened this app as part of applying the change.
+    pub relaunched_application: bool,
 }
 
 impl RegionalProviderOutcome {
-    pub const IMMEDIATE: Self = Self { restarted_home_screen: false };
+    pub const IMMEDIATE: Self = Self { restarted_home_screen: false, relaunched_application: false };
 }
 
 impl TrailToolbox {
@@ -135,6 +137,7 @@ impl TrailToolbox {
             TrailError::new(TrailErrorCode::ActionOutcomeUnknown, "The regional change ran but reported no outcome.")
         })?;
         let relaunched_application_id = match running {
+            Some(application_id) if outcome.relaunched_application => Some(application_id),
             Some(application_id) => relaunch(application_id, relaunch_arguments, access).await,
             None => None,
         };

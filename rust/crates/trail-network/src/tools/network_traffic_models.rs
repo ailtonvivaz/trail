@@ -76,24 +76,25 @@ impl<'de> Deserialize<'de> for NetworkTrafficStartRequest {
     }
 }
 
-/// Where a traffic's requests come from. Chosen automatically per app when traffic starts: a React
-/// Native app in Debug with a reachable Metro is read from its JavaScript; anything else goes
-/// through the MITM proxy. Never both at once.
+/// The daemon selects the app runtime, the React Native inspector, or the device proxy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum NetworkTrafficSource {
     #[serde(rename = "proxy")]
     Proxy,
     #[serde(rename = "javascript")]
     Javascript,
+    #[serde(rename = "instance")]
+    Instance,
 }
 
 impl NetworkTrafficSource {
-    pub const ALL: [Self; 2] = [Self::Proxy, Self::Javascript];
+    pub const ALL: [Self; 3] = [Self::Proxy, Self::Javascript, Self::Instance];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Proxy => "proxy",
             Self::Javascript => "javascript",
+            Self::Instance => "instance",
         }
     }
 

@@ -31,7 +31,7 @@ async fn health_and_the_device_list_answer_the_contract() {
     assert_eq!(health["daemonBootId"], "daemon-operations");
     assert_eq!(
         health["metadata"],
-        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 10 } })
+        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 11 } })
     );
 
     let list = daemon.json("listDevices", &Value::Null).await;
@@ -320,4 +320,51 @@ async fn the_daemons_own_settings_change_one_field_at_a_time_and_say_what_is_kep
     let refused = daemon.refusal("setToolsets", &json!({ "enabled": ["unknown"] })).await;
     assert_eq!(refused.message, "Unknown toolset 'unknown'.");
     assert_eq!(daemon.json("getToolsets", &json!({})).await["enabled"], json!(["basic", "device", "network"]));
+}
+
+#[tokio::test]
+async fn instance_discard_rejects_an_incomplete_reservation_or_a_remote_caller_before_lookup() {
+    let daemon = Daemon::new();
+    let id = format!("ios-instance:{}", "a".repeat(32));
+    for body in [json!({"deviceId": id, "clientKind": "mcp"}), json!({"deviceId": id, "clientInstanceId": "agent"})] {
+        let error = daemon.refusal("discardInstance", &body).await;
+        assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+        assert!(error.message.contains("together"));
+    }
+    let request = json!({"deviceId": id, "clientKind": "mcp", "clientInstanceId": "agent"});
+    match daemon.serve_remote("discardInstance", &request).await {
+        Err(OperationFailure::Trail(error)) => assert_eq!(error.code, TrailErrorCode::Forbidden),
+        other => panic!("a remote reservation must never authorize a discard: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_remote_caller_cannot_address_an_instance_even_for_cached_assets_or_a_run() {
+    let daemon = Daemon::new();
+    for namespace in ["ios-instance", "android-instance"] {
+        let id = format!("{namespace}:{}", "a".repeat(32));
+        let screen = client(json!({"deviceId": id, "clientKind": "remote"}));
+        let mut frame = screen.clone();
+        frame["revision"] = json!("a".repeat(64));
+        frame["sha256"] = json!("b".repeat(64));
+        let mut model = screen.clone();
+        model["sha256"] = json!("c".repeat(64));
+        model["offset"] = json!(0);
+        model["length"] = json!(16);
+        for (operation, body) in [
+            ("getScreenInfo", screen.clone()),
+            ("resolveDeviceFrame", screen),
+            ("readDeviceFrameAsset", frame),
+            ("readDeviceModelAsset", model),
+            ("cancelScenarioRun", json!({"deviceId": id})),
+        ] {
+            match daemon.serve_remote(operation, &body).await {
+                Err(OperationFailure::Trail(error)) => {
+                    assert_eq!(error.code, TrailErrorCode::Forbidden, "{operation}");
+                    assert_eq!(error.message, "App instances are local to this host.", "{operation}");
+                }
+                other => panic!("{operation} should refuse the instance before lookup: {other:?}"),
+            }
+        }
+    }
 }

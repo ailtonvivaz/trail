@@ -45,7 +45,8 @@ extension DesktopDevice {
     /// Whether the Desktop may open the stream, probe and observations: a virtual device that is
     /// on, or a physical one in use. A physical device never opens before the user's Use.
     var allowsWorkspaceSession: Bool {
-        opensOnDemand ? isInUse : true
+        if let appInstance { return appInstance.state == .ready }
+        return opensOnDemand ? isInUse : true
     }
 
     /// Use is offered on a connected physical device that is free (or failed: Try Again).
@@ -81,18 +82,19 @@ extension DesktopDevice {
 
     /// The sidebar's Start: a virtual device that is off. A physical device opens on Use instead.
     var canPowerOn: Bool {
-        !isPhysical && isAvailable && displayState == .off
+        !isInstance && !isPhysical && isAvailable && displayState == .off
     }
 
     /// The sidebar's Shut Down: a virtual device that is on.
     var canPowerOff: Bool {
-        !isPhysical && displayState == .on
+        !isInstance && !isPhysical && displayState == .on
     }
 
     /// Delete removes a virtual device from the Mac (simulator or AVD). A device that is on is shut
     /// down first (the confirmation says so); one another Trail holds, one in transition and one
     /// without its runtime or system image are not offered.
     var canDelete: Bool {
+        if let appInstance { return appInstance.state != .discarding }
         guard !isPhysical, holder == nil, state != .unavailable else { return false }
         switch displayState {
         case .starting, .stopping, .inUseByOtherTrail: return false

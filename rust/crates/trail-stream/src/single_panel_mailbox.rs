@@ -1,15 +1,15 @@
-//! Per-subscriber non-suspending mailbox for the Android encoded stream hot path.
+//! Per-subscriber non-suspending mailbox for an encoded single-panel stream.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use async_trait::async_trait;
-use tokio::sync::oneshot;
-use trail_base::{TrailError, TrailErrorCode};
-use trail_stream::{
+use crate::{
     EncodedScreenChunk, PlatformScreenStreamSubscription, ScreenStreamChunkKind, ScreenStreamEvent, ScreenStreamLimits,
     ScreenStreamSubscriberStatistics, ScreenStreamTerminal,
 };
+use async_trait::async_trait;
+use tokio::sync::oneshot;
+use trail_base::{TrailError, TrailErrorCode};
 
 type Delivery = Result<Option<ScreenStreamEvent>, ScreenStreamTerminal>;
 
@@ -41,12 +41,12 @@ struct Effects {
     request_keyframe: bool,
 }
 
-pub struct AndroidBoundedScreenStreamMailbox {
+pub struct SinglePanelStreamMailbox {
     state: Mutex<State>,
     on_keyframe_request: Arc<dyn Fn() + Send + Sync>,
 }
 
-impl AndroidBoundedScreenStreamMailbox {
+impl SinglePanelStreamMailbox {
     pub fn new(maximum_chunks: usize, maximum_bytes: usize, on_keyframe_request: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self::with_configuration(None, maximum_chunks, maximum_bytes, on_keyframe_request)
     }
@@ -113,7 +113,7 @@ impl AndroidBoundedScreenStreamMailbox {
                     }
                 },
                 statistics @ ScreenStreamEvent::Statistics(_) => state.offer_statistics(statistics),
-                // Android devices light one display; no producer offers a companion panel.
+                // A single-panel producer has no companion display.
                 ScreenStreamEvent::Companion(_) => Effects::default(),
             }
         };
@@ -174,7 +174,7 @@ impl AndroidBoundedScreenStreamMailbox {
 
 /// Takes back an event a dropped `next` never read, so nothing is lost to cancellation.
 struct PendingNext<'a> {
-    mailbox: &'a AndroidBoundedScreenStreamMailbox,
+    mailbox: &'a SinglePanelStreamMailbox,
     receiver: oneshot::Receiver<Delivery>,
     finished: bool,
 }
@@ -198,7 +198,7 @@ impl Drop for PendingNext<'_> {
 }
 
 #[async_trait]
-impl PlatformScreenStreamSubscription for AndroidBoundedScreenStreamMailbox {
+impl PlatformScreenStreamSubscription for SinglePanelStreamMailbox {
     async fn next(&self) -> Result<Option<ScreenStreamEvent>, ScreenStreamTerminal> {
         let receiver = {
             let mut state = self.lock();
@@ -213,7 +213,7 @@ impl PlatformScreenStreamSubscription for AndroidBoundedScreenStreamMailbox {
             if state.has_waiter() {
                 return Err(ScreenStreamTerminal::subscriber_failure(TrailError::new(
                     TrailErrorCode::ClaimConflict,
-                    "An Android screen stream subscription supports one pending next call.",
+                    "A screen stream subscription supports one pending next call.",
                 )));
             }
             let (sender, receiver) = oneshot::channel();
@@ -282,7 +282,7 @@ impl State {
             _ => {
                 return self.terminate(ScreenStreamTerminal::subscriber_failure(TrailError::new(
                     TrailErrorCode::HostTransportUnavailable,
-                    "An Android H.264 keyframe arrived without configuration for its epoch.",
+                    "An H.264 keyframe arrived without configuration for its epoch.",
                 )));
             }
         };
@@ -293,7 +293,7 @@ impl State {
             if !self.can_append(&events) {
                 return self.terminate(ScreenStreamTerminal::subscriber_failure(TrailError::new(
                     TrailErrorCode::HostTransportUnavailable,
-                    "The Android decoder synchronization point exceeds mailbox bounds.",
+                    "The decoder synchronization point exceeds mailbox bounds.",
                 )));
             }
             self.awaiting_keyframe = false;
@@ -458,7 +458,7 @@ fn overflow_error(events: &[ScreenStreamEvent]) -> TrailError {
     let bytes: usize = events.iter().map(payload_bytes).sum();
     TrailError::new(
         TrailErrorCode::HostTransportUnavailable,
-        "The Android decoder synchronization point exceeds mailbox bounds.",
+        "The decoder synchronization point exceeds mailbox bounds.",
     )
     .detail("bytes", bytes.to_string())
     .detail("maximumBytes", ScreenStreamLimits::MAXIMUM_MAILBOX_BYTES.to_string())

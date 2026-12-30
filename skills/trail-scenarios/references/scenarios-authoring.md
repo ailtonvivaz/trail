@@ -6,6 +6,12 @@ Set `timeout` beside the tool to allow more time for a slow response. A Scenario
 
 If the daemon reports a maximum of `60s` for a Scenario step, update the daemon. Check the active limit with `trail scenario schema`.
 
+## Run against a local app instance
+
+Open a trusted iOS Simulator build or Android APK with `trail instance open --build <path> --json` or `open_instance` (the `device` toolset). If the reply is lost, check `trail instance list` before trying again. Use the returned `deviceId` explicitly with `--device` or MCP. The app is already running. An Android app reaches the internet and real servers through the Mac: pass `--offline` or `offline: true` when the test must not. An iOS app is always offline. Check its operations with `trail instance show --device <id>`. Use a snapshot to choose an element, tap it and assert the next state. System actions such as restarting a device require a full device.
+
+Read the Run before cleanup. With the user's approval, call `trail instance discard --device <id> --confirm` or `discard_instance` with `confirm: true`. Discard stops the app and deletes its temporary data. Saved Runs remain readable by ID.
+
 ## Choose a query
 
 - Read the current automation snapshot. Always use the element’s `accessibilityIdentifier` when it has one, with a `role` when useful: text changes with the language and the copy. Only without an identifier use `label` or text (`query: Save`) for a unique target, and tell the user which elements lack one. Recheck the entity before relying on a zero-based `index`. Never write an `@eN` reference: it names an element of one screen read.

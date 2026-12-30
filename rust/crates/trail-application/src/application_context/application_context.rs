@@ -26,6 +26,12 @@ pub type ApplicationContextObservationStream = EventStream<TrailResult<Applicati
 
 #[async_trait]
 pub trait ApplicationContextConnection: DeviceSessionConnection {
+    /// A single-application target always has its application under test selected, even
+    /// before the first frame or when a different client acquires the next Session.
+    fn fixed_application_id(&self) -> Option<&str> {
+        None
+    }
+
     /// Hot platform events. Ending or failing marks the context degraded until reconciliation.
     async fn observe_application_context(&self) -> TrailResult<ApplicationContextObservationStream>;
 
@@ -194,6 +200,7 @@ impl Drain {
 
 struct State {
     observation: Option<ApplicationContextObservation>,
+    fixed_application_id: Option<String>,
     selections: HashMap<ApplicationSelectionKey, String>,
     application_presence: Option<ApplicationPresenceSnapshot>,
     health: ApplicationContextHealth,
@@ -217,7 +224,7 @@ struct State {
 
 impl State {
     fn selected_application_id(&self) -> Option<&String> {
-        self.selections.get(&ApplicationSelectionKey::Shared)
+        self.fixed_application_id.as_ref().or_else(|| self.selections.get(&ApplicationSelectionKey::Shared))
     }
 }
 
@@ -265,6 +272,7 @@ impl SessionApplicationContext {
         degraded_interval_nanoseconds: u64,
         degraded_ceiling_nanoseconds: u64,
     ) -> Self {
+        let fixed_application_id = connection.fixed_application_id().map(str::to_owned);
         Self(Arc::new(Inner {
             connection,
             clock,
@@ -274,6 +282,7 @@ impl SessionApplicationContext {
             degraded_ceiling_nanoseconds,
             state: Mutex::new(State {
                 observation: None,
+                fixed_application_id,
                 selections: HashMap::new(),
                 application_presence: None,
                 health: ApplicationContextHealth::Starting,
@@ -320,7 +329,10 @@ impl SessionApplicationContext {
     }
 
     pub fn restore_selections(&self, selections: HashMap<ApplicationSelectionKey, String>) {
-        self.lock().selections = selections;
+        let mut state = self.lock();
+        if state.fixed_application_id.is_none() {
+            state.selections = selections;
+        }
     }
 
     pub fn select(&self, target: &ApplicationTarget) -> TrailResult<String> {
@@ -331,6 +343,15 @@ impl SessionApplicationContext {
         let mut state = self.lock();
         match target {
             ApplicationTarget::Identifier(identifier) => {
+                if let Some(fixed) = &state.fixed_application_id {
+                    if fixed == identifier {
+                        return Ok(fixed.clone());
+                    }
+                    return Err(TrailError::new(
+                        TrailErrorCode::ApplicationNotInstalled,
+                        "This target runs a different application.",
+                    ));
+                }
                 state.selections.insert(key.clone(), identifier.clone());
                 if state.pending_foreground.as_ref().is_some_and(|(pending, _)| pending != identifier) {
                     state.pending_foreground = None;
@@ -624,7 +645,7 @@ impl SessionApplicationContext {
     }
 
     fn snapshot_of(&self, state: &State, key: &ApplicationSelectionKey) -> ApplicationContextSnapshot {
-        let selected = state.selections.get(key);
+        let selected = state.fixed_application_id.as_ref().or_else(|| state.selections.get(key));
         let presence = if *key == ApplicationSelectionKey::Shared {
             state.application_presence.clone()
         } else {
@@ -879,7 +900,7 @@ impl SessionApplicationContext {
                     && candidate.evidence == current.evidence
                     && candidate.visible_application_ids == current.visible_application_ids
                     && candidate.home_application_id == current.home_application_id
-                    && state.selections.values().all(|selected| {
+                    && state.fixed_application_id.iter().chain(state.selections.values()).all(|selected| {
                         let running = |o: &ApplicationContextObservation| {
                             o.run_state.as_ref().and_then(|r| r.is_running(selected))
                         };

@@ -497,8 +497,7 @@ private struct ApplicationDetailView: View {
     private var buildSection: some View {
         Section("apps.section.build") {
             LabeledContent("apps.version") {
-                let version = [application.version, application.build.map { "(\($0))" }].compactMap { $0 }
-                if version.isEmpty { placeholder } else { Text(verbatim: version.joined(separator: " ")) }
+                if let version = application.versionAndBuild { Text(verbatim: version) } else { placeholder }
             }
             LabeledContent("apps.build_type") {
                 switch details?.buildType {

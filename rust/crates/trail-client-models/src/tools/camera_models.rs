@@ -241,6 +241,9 @@ crate::wire_enum! {
         Image => "image",
         Video => "video",
         Webcam => "webcam",
+        Pattern => "pattern",
+        Blue => "blue",
+        Red => "red",
     }
 }
 
@@ -315,6 +318,11 @@ impl CameraSource {
                     return Err(invalid_source("path"));
                 }
             }
+            CameraSourceKind::Pattern | CameraSourceKind::Blue | CameraSourceKind::Red => {
+                if path.is_some() || webcam_id.is_some() || fit != CameraSourceFit::Contain || mirror == Some(true) {
+                    return Err(invalid_source("source"));
+                }
+            }
         }
         Ok(Self { kind, path, webcam_id, fit, mirror: mirror.unwrap_or_else(|| Self::default_mirror(kind)) })
     }
@@ -360,6 +368,9 @@ fn invalid_source(field: &str) -> TrailClientError {
 #[non_exhaustive]
 pub struct CameraSourceSelection {
     pub source: CameraSource,
+    /// Test content is only sent with the selection. Runtime snapshots report presence alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qr: Option<String>,
     #[serde(rename = "applicationId")]
     pub application_id: String,
 }
@@ -367,6 +378,7 @@ pub struct CameraSourceSelection {
 #[derive(Deserialize)]
 struct SelectionSource {
     source: CameraSource,
+    qr: Option<String>,
     #[serde(rename = "applicationId")]
     application_id: String,
 }
@@ -375,7 +387,7 @@ impl TryFrom<SelectionSource> for CameraSourceSelection {
     type Error = TrailClientError;
 
     fn try_from(source: SelectionSource) -> Result<Self, Self::Error> {
-        Self::new(source.source, source.application_id)
+        Self::new(source.source, source.application_id)?.with_qr(source.qr)
     }
 }
 
@@ -389,7 +401,21 @@ impl CameraSourceSelection {
             )
             .with_details(vec![TrailErrorDetail::new("field", "applicationId")]));
         }
-        Ok(Self { source, application_id })
+        Ok(Self { source, application_id, qr: None })
+    }
+
+    pub fn with_qr(mut self, payload: Option<String>) -> Result<Self, TrailClientError> {
+        if let Some(text) = &payload {
+            if !matches!(self.source.kind, CameraSourceKind::Blue | CameraSourceKind::Red)
+                || text.is_empty()
+                || text.len() > 256
+                || text.contains('\0')
+            {
+                return Err(invalid_source("qr"));
+            }
+        }
+        self.qr = payload;
+        Ok(self)
     }
 }
 
@@ -415,6 +441,8 @@ crate::wire_enum! {
 pub struct CameraRuntimeSnapshot {
     pub state: CameraRuntimeState,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_qr_code: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub capture_state: Option<CameraAppCaptureState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_source: Option<CameraSource>,
@@ -433,6 +461,7 @@ impl CameraRuntimeSnapshot {
     pub fn new(state: CameraRuntimeState) -> Self {
         Self {
             state,
+            has_qr_code: None,
             capture_state: None,
             active_source: None,
             pending_source: None,
@@ -652,6 +681,9 @@ impl From<CameraSourceKind> for api::CameraSourceKind {
             CameraSourceKind::Image => Self::Image,
             CameraSourceKind::Video => Self::Video,
             CameraSourceKind::Webcam => Self::Webcam,
+            CameraSourceKind::Pattern => Self::Pattern,
+            CameraSourceKind::Blue => Self::Blue,
+            CameraSourceKind::Red => Self::Red,
         }
     }
 }
@@ -712,6 +744,7 @@ impl CameraSourceSelection {
             client_instance_id: client_instance_id.to_owned(),
             application_id: self.application_id.clone(),
             source: (&self.source).into(),
+            qr: self.qr.clone(),
         }
     }
 }
@@ -887,6 +920,7 @@ impl TryFrom<api::CameraRuntimeSnapshot> for CameraRuntimeSnapshot {
             .transpose()?;
         Ok(Self {
             state,
+            has_qr_code: source.has_qr_code,
             capture_state,
             active_source: source.active_source.map(CameraSource::try_from).transpose()?,
             pending_source: source.pending_source.map(CameraSource::try_from).transpose()?,

@@ -1340,6 +1340,7 @@ async fn run_observation_connection<S>(
             let application = resolver_application.clone();
             Box::pin(async move {
                 if let Ok(canonical) = DeviceId::parse(&selector) {
+                    canonical.check_access(through_remote)?;
                     return Ok(canonical);
                 }
                 application.resolve_device_selector(&selector, DeviceSelectionScope::Started).await
@@ -1801,7 +1802,7 @@ mod tests {
 
     fn post(probed: &Probed, path: &str) -> String {
         format!(
-            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.10\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}",
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.11\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}",
             probed.port, probed.token
         )
     }
@@ -1845,7 +1846,7 @@ mod tests {
         ] {
             let extra = header.map(|value| format!("Trail-Confirm: {value}\r\n")).unwrap_or_default();
             let request = format!(
-                "GET /v0/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.10\r\n{extra}Connection: close\r\n\r\n",
+                "GET /v0/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nX-Trail-Protocol-Version: 0.11\r\n{extra}Connection: close\r\n\r\n",
                 probed.port, probed.token
             );
             let mut stream = TcpStream::connect(("127.0.0.1", probed.port)).await.unwrap();

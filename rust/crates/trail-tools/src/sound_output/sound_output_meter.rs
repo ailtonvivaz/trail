@@ -1,4 +1,4 @@
-use trail_tools::SoundOutputActivity;
+use super::SoundOutputActivity;
 
 /// Below this nobody hears it. The same threshold as the simulators' silent output.
 const AUDIBLE: f64 = 0.001;

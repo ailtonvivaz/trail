@@ -22,12 +22,24 @@ public struct CanvasDevice: Sendable, Hashable {
     }
 }
 
+/// The system's own buttons under the screen.
+public enum DeviceSystemButton: Sendable, Hashable, CaseIterable {
+    case home, back, appSwitcher
+
+    /// What a whole device of this platform has.
+    public static func all(isAndroid: Bool) -> Set<DeviceSystemButton> {
+        isAndroid ? [.home, .back, .appSwitcher] : [.home, .appSwitcher]
+    }
+}
+
 /// What the canvas controls read of the device, as one value so the model answers it from whatever
 /// it already observes. Reading it inside a view body tracks every property the model reads to
 /// build it.
 public struct DeviceControlsState: Sendable, Equatable {
     /// Whether the session takes input now; every pill but the Desktop's gallery waits for it.
     public var acceptsInput: Bool
+    /// The system's buttons this device answers to.
+    public var systemButtons: Set<DeviceSystemButton>
     /// Whether the device turns through Trail's rotate control.
     public var canRotate: Bool
     /// Whether the device folds; nil until anything tells (the live geometry or a cached shell).
@@ -45,6 +57,7 @@ public struct DeviceControlsState: Sendable, Equatable {
 
     public init(
         acceptsInput: Bool,
+        systemButtons: Set<DeviceSystemButton>,
         canRotate: Bool,
         foldability: Bool?,
         supportedPoses: [FoldPoseName],
@@ -54,6 +67,7 @@ public struct DeviceControlsState: Sendable, Equatable {
         inputBlockers: [String] = []
     ) {
         self.acceptsInput = acceptsInput
+        self.systemButtons = systemButtons
         self.canRotate = canRotate
         self.foldability = foldability
         self.supportedPoses = supportedPoses
@@ -135,6 +149,9 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
     /// Physical Android: the turns the shell-less mirror is shown at (`PhysicalAndroidHold`);
     /// nil on any other device.
     var physicalAndroidHeldTurns: Int? { get }
+    /// A device drawn without a shell that only stands upright (0) or on its side (1), and whose
+    /// stream always sends the picture upright: how it is held. nil on any other device.
+    var bareScreenTurns: Int? { get }
     /// The device's session is ready: its hardware buttons and the hinge grip take input.
     var isReady: Bool { get }
     /// Bumps on every shake, so the device wobbles on screen.
@@ -228,6 +245,7 @@ extension TrailScenarioRun {
 
 extension DeviceCanvasModel {
     public var followsPresenceItself: Bool { false }
+    public var bareScreenTurns: Int? { nil }
 
     /// The touches a screen reader restriction mutes: those of a live iOS simulator's screen.
     public var readerRestrictedTouches: MirrorRemoteTouches? {

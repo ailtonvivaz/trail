@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import TrailAppUI
 
-/// The sound of every simulator and emulator that is on: the sidebar marks the silent ones, and a
-/// device's workspace shows the same controller, so the two never disagree.
+/// One subscription per running target with a live output. The sidebar, instance
+/// menus and inspector share the same controller for that target.
 @MainActor
 @Observable
 final class SoundOutputDirectory {
@@ -19,7 +19,9 @@ final class SoundOutputDirectory {
     subscript(deviceID: String) -> SoundOutputController? { controllers[deviceID] }
 
     func update(_ devices: [DesktopDevice]) {
-        let running = Set(devices.filter { !$0.isPhysical && $0.isAvailable && $0.displayState != .off && !$0.displayState.isTransition }.map(\.id))
+        let running = Set(devices.filter {
+            $0.supportsSoundOutput && $0.isAvailable && $0.displayState != .off && !$0.displayState.isTransition
+        }.map(\.id))
         for (id, controller) in controllers where !running.contains(id) {
             controller.stop()
             controllers[id] = nil

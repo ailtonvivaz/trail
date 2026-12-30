@@ -11,6 +11,7 @@ use crate::{OperationFailure, OperationReply, OperationResult};
 operations! {
     "getPlatformSetup" => snapshot,
     "startPlatformSetup" => start,
+    "removePlatformComponent" => remove,
     "getPlatformSetupLicense" => license,
     "cancelPlatformSetup" => cancel,
     "detectPlatformSetup" => detect,
@@ -21,7 +22,15 @@ async fn snapshot(call: Call) -> OperationResult {
     OperationReply::json(&trail_wire::platform_setup_response(&snapshot, call.correlation_id(), call.version()))
 }
 
+fn require_local_change(call: &Call) -> trail_base::TrailResult<()> {
+    if call.through_remote() {
+        return Err(TrailError::new(TrailErrorCode::Forbidden, "Platform setup requires a local connection."));
+    }
+    call.application().require_admission()
+}
+
 async fn start(call: Call) -> OperationResult {
+    require_local_change(&call)?;
     let request: api::PlatformSetupStartRequest = call.body()?;
     let start = PlatformSetupStart {
         platform: trail_wire::device_platform(request.platform),
@@ -34,6 +43,15 @@ async fn start(call: Call) -> OperationResult {
         components: request.components.unwrap_or_default(),
     };
     let job = call.application().platform_setup().start(start).await?;
+    OperationReply::json(&trail_wire::platform_setup_job_response(&job, call.correlation_id(), call.version()))
+}
+
+async fn remove(call: Call) -> OperationResult {
+    require_local_change(&call)?;
+    let request: api::PlatformComponentRemovalRequest = call.body()?;
+    let platform = trail_wire::device_platform(request.platform);
+    let job =
+        call.application().platform_setup().remove_component(platform, request.component, request.confirm).await?;
     OperationReply::json(&trail_wire::platform_setup_job_response(&job, call.correlation_id(), call.version()))
 }
 

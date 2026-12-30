@@ -32,6 +32,11 @@ struct DeviceSidebarView: View {
             if filter.query.isEmpty {
                 Label("captures.title", symbol: "trail.captures")
                     .tag(SidebarDestination.gallery)
+                if state.supportsInstances {
+                    Label("instance.title", symbol: "trail.device-grid")
+                        .badge(state.instanceBoard.cards.count)
+                        .tag(SidebarDestination.instances)
+                }
             }
             // A row of the list, not an overlay of it: the Gallery row above stays visible and
             // clickable while the catalog loads, fails or is empty.
@@ -60,6 +65,9 @@ struct DeviceSidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .dropDestination(for: URL.self, action: { files, _ -> Bool in
+            state.openAppBuild(files)
+        })
         // Setup, doctor and offers live under the list, not in it: the rows are too wide for the sidebar.
         .safeAreaBar(edge: .bottom, spacing: 0) {
             SidebarFooterPending(
@@ -107,7 +115,7 @@ struct DeviceSidebarView: View {
         } else {
             Button("window.detach", symbol: "trail.detach-window") { state.detachDevice(id) }
         }
-        SoundMuteMenuItem(sound: state.soundOutputs[id])
+        if !device.isInstance { SoundMuteMenuItem(sound: state.soundOutputs[id]) }
         if device.canPowerOn {
             Button("device.start.action", symbol: "trail.power") { state.startDevice(id) }
         }
@@ -126,12 +134,12 @@ struct DeviceSidebarView: View {
             Button("surface.take_over", symbol: "trail.take-over") { state.takeOverDevice(id) }
         }
         Button(
-            device.platform == .android
-                ? LocalizedStringResource("device.copy_serial") : LocalizedStringResource("device.copy_udid"),
+            device.isInstance ? LocalizedStringResource("instance.copy_id") :
+                (device.platform == .android ? LocalizedStringResource("device.copy_serial") : "device.copy_udid"),
             systemImage: "number"
         ) {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(device.nativeIdentifier, forType: .string)
+            NSPasteboard.general.setString(device.isInstance ? id : device.nativeIdentifier, forType: .string)
         }
         if device.canForget || device.canDelete {
             Divider()
@@ -142,7 +150,7 @@ struct DeviceSidebarView: View {
             }
         }
         if device.canDelete, !state.deletingDeviceIDs.contains(id) {
-            Button("device.delete.action", systemImage: "trash", role: .destructive) {
+            Button(device.isInstance ? LocalizedStringResource("instance.discard.action") : "device.delete.action", systemImage: "trash", role: .destructive) {
                 state.requestDeleteDevice(id)
             }
         }
@@ -184,6 +192,10 @@ struct DeviceSidebarView: View {
         if showsFilter {
             ToolbarItem {
                 Menu {
+                    if state.supportsInstances {
+                        Button("instance.new.action") { state.instanceBoard.presentingCreator = true }
+                        Divider()
+                    }
                     Button("sidebar.add_device.ios") { state.newDevice = NewDeviceRequest(platform: .ios) }
                         .disabled(state.platformSetup.entry(for: .ios)?.catalog == nil)
                     Button("sidebar.add_device.android") { state.newDevice = NewDeviceRequest(platform: .android) }
@@ -256,7 +268,7 @@ struct DeviceSidebarView: View {
     private var showsPlaceholder: Bool {
         switch state.catalogState {
         case .idle, .loading, .failed: true
-        case .loaded: (state.devices.isEmpty || filteredDevices.isEmpty) && notConfigured.isEmpty
+        case .loaded: (state.catalogDevices.isEmpty || filteredDevices.isEmpty) && notConfigured.isEmpty
         }
     }
 
@@ -273,7 +285,7 @@ struct DeviceSidebarView: View {
                 Text(error.localizationKey)
             }
         case .loaded:
-            if state.devices.isEmpty, notConfigured.isEmpty {
+            if state.catalogDevices.isEmpty, notConfigured.isEmpty {
                 ContentUnavailableView("device.empty", symbol: "trail.no-device")
             } else if filteredDevices.isEmpty, notConfigured.isEmpty {
                 ContentUnavailableView.search(text: filter.query)
@@ -282,7 +294,7 @@ struct DeviceSidebarView: View {
     }
 
     private var filteredDevices: [DesktopDevice] {
-        DeviceListOrdering.sorted(filter.filter.apply(to: state.devices))
+        DeviceListOrdering.sorted(filter.filter.apply(to: state.catalogDevices))
     }
 
     private var availableDevices: [DesktopDevice] {

@@ -53,6 +53,7 @@ async fn the_network_condition_and_location_topics_are_registered_as_state_with_
         ("locationPlaces", "global"),
         ("locationTripPath", "device"),
         ("deepLinks", "global"),
+        ("instances", "global"),
         ("appDataSources", "device"),
         ("appDataContent", "device"),
         ("appDataTable", "device"),

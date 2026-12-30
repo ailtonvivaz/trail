@@ -77,6 +77,7 @@ struct DeviceDeleteRequest: Hashable, Sendable {
     let deviceID: String
     /// The device was on when asked: the dialog says Trail shuts it down first.
     let isOn: Bool
+    var isInstance = false
 }
 
 /// A Stop Using waiting for the person's confirmation: asked only when an agent or the CLI also

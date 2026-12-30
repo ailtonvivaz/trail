@@ -8,7 +8,7 @@ import TrailMirror
 /// follows the content and animates between states.
 struct ApplicationPill: View {
     @Bindable var controller: ApplicationController
-    let platform: DesktopDevicePlatform
+    let device: DesktopDevice
     /// Who else uses the device, and their touches: the presence button shows while someone does.
     let presence: DevicePresenceController
     let touches: MirrorRemoteTouches
@@ -19,6 +19,13 @@ struct ApplicationPill: View {
     @State private var installing = false
 
     private static let animation: Animation = .smooth(duration: 0.3)
+
+    private var platform: DesktopDevicePlatform { device.platform }
+    /// A device that only ever runs one app has none to choose or install.
+    private var choosesApplication: Bool { device.supports("select_app") }
+    private var hasMenu: Bool {
+        choosesApplication || device.installsApplications || !device.applicationActions.isEmpty
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -72,7 +79,9 @@ struct ApplicationPill: View {
 
     private var applicationMenu: some View {
         Menu {
-            if !controller.pickerApplications.isEmpty {
+            if !choosesApplication {
+                EmptyView()
+            } else if !controller.pickerApplications.isEmpty {
                 Picker("application.context.picker", selection: selection) {
                     ForEach(controller.pickerApplications) { application in
                         Label {
@@ -100,9 +109,11 @@ struct ApplicationPill: View {
                 Text("applications.loading")
                 Divider()
             }
-            Button("app_pill.install", systemImage: "square.and.arrow.down") { installing = true }
-            Divider()
-            ForEach(ApplicationPillAction.allCases) { action in
+            if device.installsApplications {
+                Button("app_pill.install", systemImage: "square.and.arrow.down") { installing = true }
+                Divider()
+            }
+            ForEach(device.applicationActions) { action in
                 Button(action.menuTitle, symbol: action.systemImage) { confirming = action }
                     .disabled(
                         controller.selectedApplicationID == nil
@@ -126,9 +137,11 @@ struct ApplicationPill: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                if hasMenu {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
             // Short names ("Maps") made a stub of a pill: name stays left, chevron right.
             .frame(minWidth: 132)
@@ -139,7 +152,7 @@ struct ApplicationPill: View {
         .buttonStyle(ControlPillButtonStyle(wide: true))
         .menuIndicator(.hidden)
         .fixedSize()
-        .disabled(controller.isBusy)
+        .disabled(controller.isBusy || !hasMenu)
         .accessibilityLabel(Text("application.context.picker"))
         .help(Text("application.context.picker_help"))
     }
@@ -369,7 +382,7 @@ struct ApplicationIcon: View {
                     .resizable()
                     .scaledToFit()
             } else {
-                Image(systemName: "app.fill")
+                Image(symbol: "trail.no-app")
                     .resizable()
                     .scaledToFit()
                     .foregroundStyle(.secondary)

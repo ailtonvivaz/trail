@@ -87,7 +87,7 @@ impl TrailToolset {
                 "full-page screenshots, videos with device sound, the capture library and its settings, scenarios"
             }
             Self::Advanced => {
-                "Trail itself: daemon, doctor, platform setup, diagnostics, quit settings, web mirror, stream, remote access, command link, Simulator services"
+                "Trail itself: daemon, doctor, platform setup and optional components, diagnostics, quit settings, web mirror, stream, remote access, command link, Simulator services"
             }
         }
     }
@@ -148,6 +148,10 @@ impl TrailToolset {
                     "release_device_control",
                     "forget_device",
                     "delete_device",
+                    "open_instance",
+                    "list_instances",
+                    "get_instance",
+                    "discard_instance",
                     "get_device_preferences",
                     "set_device_preferences",
                     "get_device_model",
@@ -254,6 +258,7 @@ impl TrailToolset {
                 "get_platform_setup",
                 "start_platform_setup",
                 "cancel_platform_setup",
+                "remove_platform_component",
                 "export_diagnostics",
                 "get_quit_settings",
                 "set_quit_settings",

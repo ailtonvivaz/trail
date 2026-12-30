@@ -7,14 +7,16 @@ struct PermissionsInspectorView: View {
     @Bindable var biometricsController: BiometricsController
     /// False when the device reports no biometrics channel (physical_unsupported).
     var showsBiometrics = true
+    var showsPermissions = true
+    var showsReset = true
     let applicationID: String?
     let platform: DesktopDevicePlatform
     var showApplications: (() -> Void)?
 
     var body: some View {
         content
-        .task(id: applicationID) {
-            controller.setTarget(applicationID: applicationID)
+        .task(id: showsPermissions ? applicationID : nil) {
+            controller.setTarget(applicationID: showsPermissions ? applicationID : nil)
         }
         .onDisappear {
             controller.deactivate()
@@ -42,56 +44,61 @@ struct PermissionsInspectorView: View {
         Form {
             if showsBiometrics { biometricsSection }
 
-            if let reconciliationError = controller.reconciliationError {
-                Section {
-                    LabeledContent {
-                        Button("action.dismiss") {
-                            controller.dismissReconciliationError()
-                        }
-                    } label: {
-                        Label {
-                            Text(reconciliationError.localizationKey)
-                        } icon: {
-                            Image(symbol: "trail.warning")
-                        }
-                        .foregroundStyle(.orange)
-                    }
-                }
-            }
-
-            Section {
-                permissionsContent
-            } header: {
-                // The app is already named by the app picker; the tab is "Permissions". The section is what
-                // Settings calls this same list.
-                HStack {
-                    Text("permissions.section_title")
-                        .lineLimit(1)
-                    Spacer()
-                    if controller.isRefreshing || controller.isMutating || biometricsController.isMutating {
-                        ProgressView().controlSize(.mini)
-                    } else if controller.lastReceipt != nil {
-                        Image(symbol: "trail.success-fill")
-                            .foregroundStyle(.green)
-                            .accessibilityLabel(Text("permissions.change_confirmed"))
-                    }
-                    if controller.presentationState == .ready {
-                        // No refresh: the list follows the device on its own (permissions topic).
-                        // As Apps › Install: a Form section header grays everything in it, the button too.
-                        Button("permissions.reset_all") {
-                            controller.requestReset()
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.tint)
-                        .controlSize(.small)
-                        .disabled(!controller.canReset || controller.isRefreshing)
-                    }
-                }
-            } footer: {
-                capabilityNotes
-            }
+            if showsPermissions { appPermissions }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var appPermissions: some View {
+        if let reconciliationError = controller.reconciliationError {
+            Section {
+                LabeledContent {
+                    Button("action.dismiss") {
+                        controller.dismissReconciliationError()
+                    }
+                } label: {
+                    Label {
+                        Text(reconciliationError.localizationKey)
+                    } icon: {
+                        Image(symbol: "trail.warning")
+                    }
+                    .foregroundStyle(.orange)
+                }
+            }
+        }
+
+        Section {
+            permissionsContent
+        } header: {
+            // The app is already named by the app picker; the tab is "Permissions". The section is what
+            // Settings calls this same list.
+            HStack {
+                Text("permissions.section_title")
+                    .lineLimit(1)
+                Spacer()
+                if controller.isRefreshing || controller.isMutating || biometricsController.isMutating {
+                    ProgressView().controlSize(.mini)
+                } else if controller.lastReceipt != nil {
+                    Image(symbol: "trail.success-fill")
+                        .foregroundStyle(.green)
+                        .accessibilityLabel(Text("permissions.change_confirmed"))
+                }
+                if showsReset && controller.presentationState == .ready {
+                    // No refresh: the list follows the device on its own (permissions topic).
+                    // As Apps › Install: a Form section header grays everything in it, the button too.
+                    Button("permissions.reset_all") {
+                        controller.requestReset()
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.tint)
+                    .controlSize(.small)
+                    .disabled(!controller.canReset || controller.isRefreshing)
+                }
+            }
+        } footer: {
+            capabilityNotes
+        }
     }
 
     @ViewBuilder

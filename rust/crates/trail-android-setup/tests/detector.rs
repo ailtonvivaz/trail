@@ -26,7 +26,13 @@ fn license_ids(entry: &PlatformSetupEntry) -> Vec<&str> {
 }
 
 fn component(id: &str, installed: bool, version: Option<&str>, path: Option<String>) -> PlatformComponentFact {
-    PlatformComponentFact { id: id.to_owned(), installed, version: version.map(str::to_owned), path }
+    PlatformComponentFact {
+        distribution: None,
+        id: id.to_owned(),
+        installed,
+        version: version.map(str::to_owned),
+        path,
+    }
 }
 
 fn device(name: &str, exists: bool) -> Option<PlatformDeviceFact> {

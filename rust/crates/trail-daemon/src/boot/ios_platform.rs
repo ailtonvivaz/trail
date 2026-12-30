@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use trail_android_tools::{AndroidEmulatorSoundOutputProvider, MicrophoneRenderer, SoundPlaying};
+use trail_android_tools::{SoundPlaying, emulator_sound_output};
 use trail_base::{DeviceNamespace, EventStream, SharedClock, TrailResult};
 use trail_daemon_application::{
     DaemonApplicationConfiguration, DaemonMicrophoneDriverControlling, DaemonSoundOutputs, HostCameraDeviceChanges,
@@ -32,7 +32,10 @@ use trail_ios_toolchain::{
     IosSimulatorConfiguration, IosSimulatorToolchainResolver, SharedCommandExecutor, SubprocessCommandExecutor,
 };
 use trail_logging::{Area, LogValue, Logger};
-use trail_tools::{HostCameraInventory, HostMicrophone, MicrophoneProvider, MicrophoneSelection, SoundOutputProvider};
+use trail_tools::{
+    HostCameraInventory, HostMicrophone, MicrophoneProvider, MicrophoneRenderer, MicrophoneSelection,
+    SoundOutputProvider,
+};
 
 use super::TrailDaemonConfiguration;
 use super::daemon_composition::recording_sounds;
@@ -186,14 +189,24 @@ impl SoundPlaying for MacSoundPlayer {
 }
 
 /// Where the simulators and the Emulators this daemon starts, as `owner`, play on the Mac.
-pub(super) fn sound_outputs(owner: &str, has_simulators: bool, clock: SharedClock) -> DaemonSoundOutputs {
-    let emulators: Arc<dyn SoundOutputProvider> = Arc::new(AndroidEmulatorSoundOutputProvider::new(
+pub(super) fn sound_outputs(
+    owner: &str,
+    has_simulators: bool,
+    clock: SharedClock,
+    instances: Arc<trail_instance::Instances>,
+) -> DaemonSoundOutputs {
+    let player = |output: Option<&str>| -> Arc<dyn SoundPlaying> {
+        Arc::new(MacSoundPlayer(HostSoundPlayer::new(output.map(str::to_owned))))
+    };
+    let apps: Arc<dyn SoundOutputProvider> =
+        Arc::new(trail_tools::PcmSoundOutputProvider::new(instances, Box::new(player), clock.clone()));
+    let emulators: Arc<dyn SoundOutputProvider> = Arc::new(emulator_sound_output(
         owner,
         Box::new(|process_id, entry| {
             i32::try_from(process_id)
                 .is_ok_and(|pid| trail_ios_toolchain::native::process_environment_contains(pid, entry))
         }),
-        Box::new(|output| Arc::new(MacSoundPlayer(HostSoundPlayer::new(output.map(str::to_owned))))),
+        Box::new(player),
         clock.clone(),
     ));
     let simulators = has_simulators.then(|| -> (DeviceNamespace, Arc<dyn SoundOutputProvider>) {
@@ -202,9 +215,11 @@ pub(super) fn sound_outputs(owner: &str, has_simulators: bool, clock: SharedCloc
     let excluded =
         [TrailMicrophoneDriver::DEVICE_UID, TrailMicrophoneDriver::FEED_UID, TrailMicrophoneDriver::SILENT_UID];
     DaemonSoundOutputs {
-        provider: Arc::new(SoundOutputProviders::new(
-            simulators.into_iter().chain([(DeviceNamespace::AndroidEmulator, emulators)]),
-        )),
+        provider: Arc::new(SoundOutputProviders::new(simulators.into_iter().chain([
+            (DeviceNamespace::AndroidEmulator, emulators),
+            (DeviceNamespace::IosInstance, apps.clone()),
+            (DeviceNamespace::AndroidInstance, apps),
+        ]))),
         host: Arc::new(MacHostSoundOutputs::excluding(excluded.map(str::to_owned))),
     }
 }

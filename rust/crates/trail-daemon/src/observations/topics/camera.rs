@@ -82,17 +82,36 @@ pub(super) fn camera(application: &Arc<DaemonApplication>) -> ObservationTopicDe
                     let states = application.camera_states();
                     let mut changes = states.changes(&device_id);
                     let held = states.latest(&device_id);
-                    let first = first_reading(&application, &device_id, owner).await;
+                    // A new app process may reset its simulated camera without a camera operation.
+                    let mut restarts = device_id
+                        .is_instance()
+                        .then(|| application.runtime().instances().app_relaunches(&device_id))
+                        .transpose()?;
+                    let first = health_reading(&application, &device_id, owner.clone()).await;
                     // A read that failed published nothing: the held state replayed next is the
                     // stale one it was meant to replace, so it is skipped once.
                     let mut skip_held = matches!(first, ObservationReading::Unavailable { .. }) && held.is_some();
                     let mut last = first.clone();
                     values.send(first);
-                    while let Some(state) = changes.next().await {
-                        if std::mem::take(&mut skip_held) && Some(&state) == held.as_ref() {
-                            continue;
-                        }
-                        let reading = ObservationReading::Available { data: value(&state)? };
+                    loop {
+                        let reading = tokio::select! {
+                            update = changes.next() => {
+                                let Some(state) = update else { break };
+                                if std::mem::take(&mut skip_held) && Some(&state) == held.as_ref() {
+                                    continue;
+                                }
+                                ObservationReading::Available { data: value(&state)? }
+                            }
+                            restart = async {
+                                match &mut restarts {
+                                    Some(stream) => stream.next().await,
+                                    None => std::future::pending().await,
+                                }
+                            } => {
+                                if restart.is_none() { break; }
+                                health_reading(&application, &device_id, owner.clone()).await
+                            }
+                        };
                         if reading != last {
                             last = reading.clone();
                             values.send(reading);
@@ -105,9 +124,9 @@ pub(super) fn camera(application: &Arc<DaemonApplication>) -> ObservationTopicDe
     })
 }
 
-/// The observer's one fresh health read, or why it could not read. That unavailable reading stays
+/// The observer's fresh health read, or why it could not read. That unavailable reading stays
 /// until the next lifecycle operation publishes a state.
-async fn first_reading(
+async fn health_reading(
     application: &DaemonApplication,
     device_id: &DeviceId,
     owner: SessionOwnerRequest,
@@ -117,7 +136,7 @@ async fn first_reading(
         Ok(data) => ObservationReading::Available { data },
         Err(error) => {
             LOG.debug(
-                "Camera topic first reading unavailable",
+                "Camera topic health reading unavailable",
                 &[("device.id", LogValue::id(device_id)), ("error.code", LogValue::public(error.code.as_str()))],
             );
             ObservationReading::unavailable(error.into())

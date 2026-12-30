@@ -30,7 +30,8 @@ use crate::observations::{
 pub struct DaemonObservationChannelProtocol;
 
 impl DaemonObservationChannelProtocol {
-    pub const MAXIMUM_SUBSCRIPTIONS: usize = 64;
+    /// One client follows several topics of every device and app instance it shows, all on one connection.
+    pub const MAXIMUM_SUBSCRIPTIONS: usize = 1_024;
     pub const MAXIMUM_SERVER_MESSAGE_BYTES: usize = 16 * 1_024 * 1_024;
     pub const MAXIMUM_IDENTIFIER_BYTES: usize = 64;
     pub const MAXIMUM_PARAMETERS: usize = 32;

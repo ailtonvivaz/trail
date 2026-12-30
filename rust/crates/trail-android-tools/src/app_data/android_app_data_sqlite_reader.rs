@@ -147,6 +147,7 @@ impl AndroidAppDataSqliteReader {
             .map(|name| {
                 Ok(AppDataTable {
                     name: (*name).clone(),
+                    row_count_is_lower_bound: false,
                     row_count: database.scalar_int64(&format!("SELECT COUNT(*) FROM {}", quote(name)))?,
                     is_internal: Self::is_internal(name),
                 })
@@ -244,7 +245,15 @@ impl AndroidAppDataSqliteReader {
                     .collect()
             })
             .collect();
-        Ok(AppDataTablePage { columns, rows, total_rows, offset, truncated, note: None })
+        Ok(AppDataTablePage {
+            columns,
+            rows,
+            total_rows,
+            total_rows_is_lower_bound: false,
+            offset,
+            truncated,
+            note: None,
+        })
     }
 
     fn is_internal(name: &str) -> bool {

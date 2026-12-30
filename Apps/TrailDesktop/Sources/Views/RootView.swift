@@ -9,6 +9,7 @@ import TrailMirror
 struct RootView: View {
     @Bindable var state: DesktopAppState
     let gallery: GalleryModel
+    let navigation: InspectorNavigation
     /// Platforms left for later: their setup is not in the sidebar footer, so it cannot stand in for the gate.
     var skippedPlatforms: Set<DevicePlatform> = []
 
@@ -16,7 +17,7 @@ struct RootView: View {
         detail
             // Floats over the canvas: a degraded runtime must never move or resize the mirror.
             .overlay(alignment: .top) {
-                if state.operability.showsDegradationBanner {
+                if !state.showsInstances, state.operability.showsDegradationBanner {
                     RuntimeOperabilityBannerView(
                         controller: state.operability,
                         perform: state.performOperabilityAction
@@ -51,6 +52,8 @@ struct RootView: View {
     private var detail: some View {
         if state.showsGallery {
             GalleryContent(model: gallery, inspectorShown: $state.isCapturesInspectorShown)
+        } else if state.showsInstances {
+            InstanceWorkspace(state: state, board: state.instanceBoard, navigation: navigation)
         } else {
             deviceDetail
                 .navigationTitle(deviceTitle)
@@ -111,7 +114,7 @@ struct RootView: View {
         } else if let workspace = state.workspace {
             WorkspaceDetailView(workspace: workspace, state: state)
                 .id(workspace.device.id)
-        } else if state.devices.isEmpty {
+        } else if state.catalogDevices.isEmpty {
             firstRunEmptyState
         } else {
             ContentUnavailableView(
@@ -134,11 +137,13 @@ struct DeviceDetailToolbar: ToolbarContent {
             ToolbarItemGroup {
                 DeviceImageButtons(workspace: workspace)
             }
-            ToolbarItem {
-                DeviceRecordButton(workspace: workspace)
-                    .id(workspace.device.id)
-                    .padding(.leading, 4)
-                    .padding(.trailing, workspace.isRecordingClip ? 4 : 6)
+            if workspace.device.supportsVideoCapture || workspace.isRecordingClip {
+                ToolbarItem {
+                    DeviceRecordButton(workspace: workspace)
+                        .id(workspace.device.id)
+                        .padding(.leading, 4)
+                        .padding(.trailing, workspace.isRecordingClip ? 4 : 6)
+                }
             }
             ToolbarSpacer(.fixed)
         }
@@ -160,16 +165,18 @@ struct DeviceDetailToolbar: ToolbarContent {
             .help(Text(help))
             .disabled(state.workspace == nil)
         }
-        ToolbarItem {
-            if let workspace = state.workspace {
-                DeviceActionsMenu(workspace: workspace) {
-                    state.requestStopUsing(workspace.device.id, from: .canvas)
+        if state.workspace?.device.isInstance != true {
+            ToolbarItem {
+                if let workspace = state.workspace {
+                    DeviceActionsMenu(workspace: workspace) {
+                        state.requestStopUsing(workspace.device.id, from: .canvas)
+                    }
+                } else {
+                    Menu("input.more", systemImage: "ellipsis") {}
+                        .menuIndicator(.hidden)
+                        .help(Text("input.more_help"))
+                        .disabled(true)
                 }
-            } else {
-                Menu("input.more", systemImage: "ellipsis") {}
-                    .menuIndicator(.hidden)
-                    .help(Text("input.more_help"))
-                    .disabled(true)
             }
         }
     }

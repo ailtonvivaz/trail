@@ -99,6 +99,7 @@ type Script = Arc<
 >;
 
 struct FakeProvider {
+    optional: bool,
     entry: Mutex<PlatformSetupEntry>,
     script: Mutex<Option<Script>>,
     runs: Mutex<Vec<PlatformSetupStepKind>>,
@@ -109,6 +110,7 @@ struct FakeProvider {
 impl FakeProvider {
     fn new(entry: PlatformSetupEntry) -> Arc<Self> {
         Arc::new(Self {
+            optional: false,
             entry: Mutex::new(entry),
             script: Mutex::default(),
             runs: Mutex::default(),
@@ -132,6 +134,14 @@ impl FakeProvider {
 
 #[async_trait]
 impl PlatformSetupProvider for FakeProvider {
+    fn optional_component(&self) -> Option<&'static str> {
+        self.optional.then_some("app-instance")
+    }
+
+    fn supported_components(&self) -> Vec<String> {
+        self.optional_component().into_iter().map(String::from).collect()
+    }
+
     fn platform(&self) -> DevicePlatform {
         IOS
     }
@@ -844,4 +854,48 @@ async fn a_model_the_planned_system_does_not_run_is_refused_with_the_ones_it_run
     assert_eq!(refused.code, TrailErrorCode::InvalidArgument);
     assert_eq!(refused.detail_value("supportedModels"), Some("old"));
     assert!(harness.service.start(start("old")).await.is_ok());
+}
+
+#[tokio::test]
+async fn optional_setup_has_its_own_license_and_never_runs_the_device_plan() {
+    let root = TempDir::new().unwrap();
+    let main = FakeProvider::new(missing_entry(None, None));
+    let mut entry = PlatformSetupEntry::new(IOS, PlatformSetupStatus::NeedsAction);
+    entry.components.push(trail_device::PlatformComponentFact {
+        id: "app-instance".into(),
+        installed: false,
+        version: None,
+        path: None,
+        distribution: None,
+    });
+    entry.licenses.push(PlatformSetupLicense { id: "package-license".into(), accepted: false });
+    let mut download = step(Download);
+    download.component = Some("app-instance".into());
+    entry.plan.push(download);
+    let mut extra = FakeProvider::new(entry);
+    Arc::get_mut(&mut extra).unwrap().optional = true;
+    let mut config = PlatformSetupServiceConfiguration::new(root.path());
+    config.providers = vec![main.clone(), extra.clone()];
+    let service = PlatformSetupService::new(config);
+    let snapshot = service.snapshot().await;
+    let platform = &snapshot.platforms[0];
+    assert!(platform.licenses.is_empty());
+    assert_eq!(platform.plan, missing_entry(None, None).plan);
+    assert_eq!(platform.components[0].id, "app-instance");
+    let mut request = PlatformSetupStart { components: vec!["app-instance".into()], ..confirmed() };
+    let refusal = service.start(request.clone()).await.unwrap_err();
+    assert_eq!(refusal.detail_value("licenses"), Some("package-license"));
+    request.accepted_licenses.push("package-license".into());
+    request.confirm = false;
+    assert_eq!(service.start(request.clone()).await.unwrap_err().code, TrailErrorCode::ConfirmationRequired);
+    assert!(extra.runs().is_empty());
+    request.confirm = true;
+    let mut mixed = request.clone();
+    mixed.components.push("platform-tools".into());
+    assert_eq!(service.start(mixed).await.unwrap_err().code, TrailErrorCode::InvalidArgument);
+    assert_eq!(service.start(request).await.unwrap().steps, [Download]);
+    wait_until!(job_of(&service).await.is_some_and(|job| job.outcome.is_some()));
+    assert_eq!(extra.runs(), [Download]);
+    assert!(main.runs().is_empty());
+    assert_eq!(service.snapshot().await.platforms[0].plan, platform.plan);
 }

@@ -17,9 +17,7 @@ use trail_android_emulator::{
 };
 use trail_android_setup::{AndroidPlatformSetupProvider, system_free_disk_bytes};
 use trail_android_stream::H264EncoderFactory;
-use trail_android_tools::{
-    AndroidDevicePlatform, AndroidEmulatorMicrophoneProvider, AndroidEmulatorPlatform, MicrophoneRenderer,
-};
+use trail_android_tools::{AndroidDevicePlatform, AndroidEmulatorMicrophoneProvider, AndroidEmulatorPlatform};
 use trail_base::{Buffering, DeviceNamespace, EventStream, OwnedTask, SharedClock, TrailResult, event_stream};
 use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration, PlatformSetupNetworkMonitoring};
 use trail_daemon_operations::{OperationServices, OperationTable};
@@ -49,7 +47,7 @@ use trail_session::SessionAdapter;
 use trail_stream::{SpawnLedger, SpawnLedgerReporter};
 #[cfg(not(target_os = "macos"))]
 use trail_tools::HostMicrophone;
-use trail_tools::{MicrophoneProvider, MicrophoneProviders, ToolProvider};
+use trail_tools::{MicrophoneProvider, MicrophoneProviders, MicrophoneRenderer, ToolProvider};
 
 use super::android_fold_model_source::AndroidFoldModelSource;
 #[cfg(any(target_os = "linux", windows))]
@@ -211,6 +209,29 @@ impl DaemonComposition {
             ]);
         }
         let mut runtime = DaemonRuntimeServiceConfiguration::new(resources.daemon_boot_id.clone(), platforms.adapters);
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        let android_engine = Arc::new(
+            trail_android_instance::AndroidInstanceEngine::new(
+                TrailPaths::new(data_directory).runtime().join("app-instances/android"),
+                clock.clone(),
+            )
+            .with_install_directory(data_directory.join("app-instance-engines")),
+        );
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        let ios_engine = Arc::new(trail_ios_instance::IosInstanceEngine::new(
+            TrailPaths::new(data_directory).runtime().join("app-instances/ios"),
+            clock.clone(),
+        ));
+        let engines: Vec<Arc<dyn trail_instance::InstanceEngine>> = vec![
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            android_engine.clone(),
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            ios_engine.clone(),
+        ];
+        let instances = trail_instance::Instances::with_sounds(engines, clock.clone(), recording_sounds());
+        instances.recover().await;
+        platforms.tool_providers.extend(instances.tool_providers());
+        runtime.instances = Some(instances.clone());
         runtime.tool_providers = platforms.tool_providers;
         runtime.clock = clock.clone();
         runtime.lifecycle_sink = Arc::new(RuntimeLifecycleLogSink);
@@ -265,8 +286,12 @@ impl DaemonComposition {
         #[cfg(target_os = "macos")]
         {
             application.system_audio = ios_platform::system_audio();
-            application.sound_outputs =
-                ios_platform::sound_outputs(&sound_owner(data_directory), ios.is_some(), clock.clone());
+            application.sound_outputs = ios_platform::sound_outputs(
+                &sound_owner(data_directory),
+                ios.is_some(),
+                clock.clone(),
+                instances.clone(),
+            );
             application.capture_media_codec = Some(ios_platform::capture_media_codec(data_directory));
         }
         #[cfg(not(target_os = "macos"))]
@@ -295,6 +320,8 @@ impl DaemonComposition {
         #[cfg(not(target_os = "macos"))]
         let (renderer, host_microphone, simulators): MicrophoneParts =
             (Some(Arc::new(trail_sound_files::MicrophoneFiles)), emulator_sound::host_microphone(), None);
+        let instance_microphone: Arc<dyn MicrophoneProvider> =
+            Arc::new(trail_instance::microphone::InstanceMicrophoneProvider::new(instances, renderer.clone()));
         let emulator_microphone: Arc<dyn MicrophoneProvider> =
             Arc::new(AndroidEmulatorMicrophoneProvider::new(renderer, host_microphone, clock.clone()));
         // Who can open the host's microphone answers for it.
@@ -302,7 +329,11 @@ impl DaemonComposition {
         let host = simulators.as_ref().map(|(_, provider)| provider.clone());
         #[cfg(not(target_os = "macos"))]
         let host = Some(emulator_microphone.clone());
-        let providers = simulators.into_iter().chain([(DeviceNamespace::AndroidEmulator, emulator_microphone)]);
+        let providers = simulators.into_iter().chain([
+            (DeviceNamespace::AndroidEmulator, emulator_microphone),
+            (DeviceNamespace::IosInstance, instance_microphone.clone()),
+            (DeviceNamespace::AndroidInstance, instance_microphone),
+        ]);
         application.microphone_provider = Some(Arc::new(MicrophoneProviders::new(providers, host)));
         #[cfg(target_os = "macos")]
         {
@@ -315,6 +346,12 @@ impl DaemonComposition {
             if let Ok(maps) = trail_location_maps::OpenStreetMapLocationGeoService::live(agent) {
                 application.location_geo = Arc::new(maps);
             }
+        }
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        {
+            use super::instance_setup::InstanceSetup;
+            application.platform_setup_providers.push(Arc::new(InstanceSetup::Android(android_engine, clock.clone())));
+            application.platform_setup_providers.push(Arc::new(InstanceSetup::Ios(ios_engine, clock.clone())));
         }
         application.platform_setup_network = Some(Arc::new(SystemNetworkMonitor));
         application.platform_setup_disk_space = Arc::new(|| {

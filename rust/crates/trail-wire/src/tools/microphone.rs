@@ -12,6 +12,7 @@ pub fn microphone_state(state: &MicrophoneState) -> TrailResult<api::MicrophoneS
         source: state.source.clone(),
         application_id: state.application_id.clone(),
         injecting: state.injecting,
+        completed_recordings: state.completed_recordings,
         pending: state.pending,
         permission: state.permission.clone(),
         history: state
@@ -137,6 +138,7 @@ mod tests {
             source: "speech".to_owned(),
             application_id: Some(APP.to_owned()),
             injecting: true,
+            completed_recordings: None,
             pending: false,
             permission: "authorized".to_owned(),
             history: vec![MicrophoneEvent {

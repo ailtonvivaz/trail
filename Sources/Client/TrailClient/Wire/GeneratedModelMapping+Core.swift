@@ -77,6 +77,18 @@ enum GeneratedModelMapper {
         return .init(_type: .stream_requestKeyframe, requestId: requestID)
     }
 
+    static func wireScreenStreamSetRate(
+        requestID: String,
+        maximumFramesPerSecond: Int?,
+    ) throws -> Components.Schemas.ScreenStreamSetRate {
+        try requireScreenStreamRequestID(requestID)
+        return .init(
+            _type: .stream_setRate,
+            requestId: requestID,
+            maximumFramesPerSecond: maximumFramesPerSecond.map { min(max($0, 1), 60) },
+        )
+    }
+
     static func wireScreenStreamPing(
         requestID: String,
         clientSentAtMonotonicNanoseconds: UInt64,

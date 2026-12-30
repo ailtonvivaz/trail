@@ -6,7 +6,7 @@ use trail_base::this_host;
 use trail_client_models::{
     DevicePlatform, TrailPlatformSetupBlock, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass,
     TrailPlatformSetupJob, TrailPlatformSetupOutcome, TrailPlatformSetupPhase, TrailPlatformSetupReason,
-    TrailPlatformSetupSnapshot, TrailPlatformSetupStatus, TrailPlatformSetupStep,
+    TrailPlatformSetupSnapshot, TrailPlatformSetupStatus, TrailPlatformSetupStep, TrailPlatformSetupStepKind,
 };
 
 pub(crate) const XCODE_FALLBACK: &str = "You can also get it in Xcode › Settings › Components.";
@@ -61,10 +61,10 @@ pub(crate) fn platform_name(platform: DevicePlatform) -> &'static str {
 pub(crate) fn failure_phrase(platform: DevicePlatform, failure: TrailPlatformSetupFailureClass) -> &'static str {
     match failure {
         TrailPlatformSetupFailureClass::Server if platform == DevicePlatform::Android => {
-            "Google's server returned an error."
+            "The download server returned an error."
         }
         TrailPlatformSetupFailureClass::Timeout if platform == DevicePlatform::Android => {
-            "Google's server didn't respond."
+            "The download server didn't respond."
         }
         TrailPlatformSetupFailureClass::Network => "The download stopped: the connection dropped.",
         TrailPlatformSetupFailureClass::Server => "Apple's server returned an error.",
@@ -78,10 +78,11 @@ pub(crate) fn failure_phrase(platform: DevicePlatform, failure: TrailPlatformSet
 
 /// The progress text of a running job: the `downloading` line is `3.2 of 8.3 GB · 6 min`.
 pub(crate) fn progress(job: &TrailPlatformSetupJob, entry: Option<&TrailPlatformSetupEntry>) -> String {
+    if job.steps == [TrailPlatformSetupStepKind::Remove] && job.phase != TrailPlatformSetupPhase::Cancelling {
+        return "Removing component…".to_owned();
+    }
     match job.phase {
-        TrailPlatformSetupPhase::Preparing if job.platform == DevicePlatform::Android => {
-            "Contacting Google…".to_owned()
-        }
+        TrailPlatformSetupPhase::Preparing if job.platform == DevicePlatform::Android => "Preparing…".to_owned(),
         TrailPlatformSetupPhase::Preparing => "Contacting Apple…".to_owned(),
         TrailPlatformSetupPhase::Downloading => {
             let Some(done) = job.bytes_done else { return "Downloading…".to_owned() };
@@ -299,12 +300,30 @@ pub(crate) fn component_lines(entry: &TrailPlatformSetupEntry) -> Vec<String> {
         .iter()
         .map(|component| {
             let label = format!("{name} {}", component.id);
-            if !component.installed {
-                return format!("{label}  not installed");
+            let installed = if component.installed {
+                let facts: Vec<&str> =
+                    [&component.version, &component.path].into_iter().filter_map(|fact| fact.as_deref()).collect();
+                if facts.is_empty() { "installed".to_owned() } else { facts.join(" · ") }
+            } else {
+                "not installed".to_owned()
+            };
+            let mut line = format!("{label}  {installed}");
+            if let Some(package) = &component.distribution {
+                if package.managed {
+                    line.push_str(" · managed by Trail");
+                }
+                if !component.installed || component.version.as_ref() != Some(&package.version) {
+                    line.push_str(&format!(
+                        " · {} ({} download) from {} · read with `trail setup license {} {}`",
+                        package.version,
+                        bytes(package.download_bytes),
+                        package.source,
+                        entry.platform.as_str(),
+                        package.license_id,
+                    ));
+                }
             }
-            let facts: Vec<&str> =
-                [&component.version, &component.path].into_iter().filter_map(|fact| fact.as_deref()).collect();
-            if facts.is_empty() { format!("{label}  installed") } else { format!("{label}  {}", facts.join(" · ")) }
+            line
         })
         .collect()
 }

@@ -21,10 +21,11 @@ pub enum ToolCapabilityId {
     Camera,
     ScreenReader,
     Regional,
+    Microphone,
 }
 
 impl ToolCapabilityId {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Logs,
         Self::Performance,
         Self::Accessibility,
@@ -37,6 +38,7 @@ impl ToolCapabilityId {
         Self::Camera,
         Self::ScreenReader,
         Self::Regional,
+        Self::Microphone,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -53,6 +55,7 @@ impl ToolCapabilityId {
             Self::Camera => "camera",
             Self::ScreenReader => "screenReader",
             Self::Regional => "regional",
+            Self::Microphone => "microphone",
         }
     }
 

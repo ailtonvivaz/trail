@@ -70,6 +70,8 @@ final class ToolAvailabilityController {
     /// On a physical device a capability the provider does not list at all (network, app data, the
     /// accessibility tree until it is supported) has no channel either, so its tool is hidden too.
     private let isPhysical: Bool
+    private let isInstance: Bool
+    var instanceOperations: Set<String>
     private let service: any DesktopRuntimeOperabilityServicing
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
 
@@ -77,10 +79,14 @@ final class ToolAvailabilityController {
         deviceID: String,
         isPhysical: Bool = false,
         kind: DeviceToolKind? = nil,
+        isInstance: Bool = false,
+        instanceOperations: Set<String> = [],
         service: any DesktopRuntimeOperabilityServicing
     ) {
         self.deviceID = deviceID
         self.isPhysical = isPhysical
+        self.isInstance = isInstance
+        self.instanceOperations = instanceOperations
         self.service = service
         kindUnsupported = kind?.unsupportedCapabilities ?? []
         let cached = Self.lastReports[deviceID]
@@ -102,15 +108,29 @@ final class ToolAvailabilityController {
     }
 
     func isUnsupported(_ capabilityID: String) -> Bool {
-        unsupportedCapabilities.contains(capabilityID)
+        unsupportedCapabilities.contains(capabilityID) || (isInstance && reportedOperations?[capabilityID] == nil)
     }
 
     /// Whether a tool is hidden: it needs capabilities and every one of them is unsupported.
     func hides(_ tool: InspectorTool) -> Bool {
-        let needed = tool.capabilityIDs
+        if isInstance {
+            // The app itself is the target. System-wide app management and crash
+            // reports need separate channels. All toolbox tabs use the normal report.
+            switch tool {
+            case .applications: return true
+            case .crashes: return !instanceOperations.contains("list_crashes")
+            case .deepLinks: return !instanceOperations.contains("open_url")
+            case .info: return false
+            // The usual panels, or none: their switch needs an engine that takes a source and gives it back.
+            case .camera: return reportedOperations?["camera"]?.contains("clear") != true
+            case .microphone: return reportedOperations?["microphone"]?.contains("set") != true
+            default: break
+            }
+        }
+        let needed = isInstance && tool == .permissions ? ["permissions", "biometrics"] : tool.capabilityIDs
         guard !needed.isEmpty else { return false }
-        if needed.allSatisfy(unsupportedCapabilities.contains) { return true }
-        guard isPhysical, let reported = reportedOperations else { return false }
+        if needed.allSatisfy({ isUnsupported($0) }) { return true }
+        guard isPhysical || isInstance, let reported = reportedOperations else { return false }
         if needed.allSatisfy({ reported[$0] == nil }) { return true }
         if let operation = tool.requiredOperation {
             return !needed.contains { reported[$0]?.contains(operation) == true }
@@ -152,7 +172,10 @@ final class ToolAvailabilityController {
                 reportedOperations = operations
                 readyOperations = ready
                 unsupportedCapabilities = kindUnsupported.union(unsupported)
-                Self.lastReports[deviceID] = Report(unsupported: unsupported, operations: operations, ready: ready)
+                // A discarded instance ID is never reused.
+                if !isInstance {
+                    Self.lastReports[deviceID] = Report(unsupported: unsupported, operations: operations, ready: ready)
+                }
                 reportObserver?(self)
             } catch is CancellationError {
                 return

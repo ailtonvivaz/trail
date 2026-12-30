@@ -147,6 +147,7 @@ struct State {
 }
 
 struct Inner {
+    optional: HashMap<DevicePlatform, Arc<dyn PlatformSetupProvider>>,
     providers: HashMap<DevicePlatform, Arc<dyn PlatformSetupProvider>>,
     store: PlatformSetupJobStore,
     clock: Arc<dyn PlatformSetupClock>,
@@ -177,10 +178,15 @@ fn no_setup(platform: DevicePlatform) -> TrailError {
 
 impl PlatformSetupService {
     pub fn new(configuration: PlatformSetupServiceConfiguration) -> Self {
-        let providers = configuration.providers.into_iter().map(|provider| (provider.platform(), provider)).collect();
+        let (optional, providers) = configuration
+            .providers
+            .into_iter()
+            .map(|provider| (provider.platform(), provider))
+            .partition(|(_, provider)| provider.optional_component().is_some());
         Self {
             inner: Arc::new(Inner {
                 providers,
+                optional,
                 store: configuration.store,
                 clock: configuration.clock,
                 network: configuration.network,
@@ -242,7 +248,7 @@ impl PlatformSetupService {
         if !state.observers.is_empty() {
             return;
         }
-        for (platform, provider) in &self.inner.providers {
+        for (platform, provider) in self.inner.providers.iter().chain(&self.inner.optional) {
             let (inner, platform, mut changes) = (Arc::downgrade(&self.inner), *platform, provider.changes());
             state.observers.push(OwnedTask::spawn(async move {
                 while changes.next().await.is_some() {
@@ -267,21 +273,53 @@ impl PlatformSetupService {
     /// intent): the provider plans that combination even when the platform is ready, and the
     /// platform's own entry stays as detected.
     pub async fn start(&self, start: PlatformSetupStart) -> TrailResult<PlatformSetupJobState> {
+        self.start_job(start, false).await
+    }
+
+    pub async fn remove_component(
+        &self,
+        platform: DevicePlatform,
+        component: String,
+        confirm: bool,
+    ) -> TrailResult<PlatformSetupJobState> {
+        let mut start = PlatformSetupStart::new(platform, confirm);
+        start.components.push(component);
+        self.start_job(start, true).await
+    }
+
+    async fn start_job(&self, start: PlatformSetupStart, remove: bool) -> TrailResult<PlatformSetupJobState> {
         let platform = start.platform;
-        let requested = start.identity();
+        let mut requested = start.identity();
+        requested.remove = remove;
         {
             let mut state = self.inner.lock();
             self.inner.ensure_loaded(&mut state);
             refuse_shutting_down(&state)?;
         }
         let provider = self.inner.providers.get(&platform).cloned().ok_or_else(|| no_setup(platform))?;
+        let optional = self
+            .inner
+            .optional
+            .get(&platform)
+            .filter(|p| start.components.iter().any(|id| Some(id.as_str()) == p.optional_component()));
+        if (remove && optional.is_none()) || (optional.is_some() && start.components.len() != 1) {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Choose one optional component for this platform.",
+            ));
+        }
+        let provider = optional.cloned().unwrap_or(provider);
         validate_components(&start, provider.as_ref())?;
         if let Some(job) = join(&self.inner.lock(), &requested, platform)? {
             return Ok(job);
         }
 
         let is_default = requested == PlatformSetupRunInput::default();
-        let entry = if is_default { provider.detect().await } else { provider.detect_requested(&requested).await? };
+        let entry = if is_default {
+            self.inner.detect_platform(provider.as_ref()).await
+        } else {
+            provider.detect_requested(&requested).await?
+        };
         {
             let mut state = self.inner.lock();
             // Only the default plan is what the platform shows; a requested build is this job's alone.
@@ -445,6 +483,9 @@ impl PlatformSetupService {
     /// id it does not know.
     pub async fn license_text(&self, platform: DevicePlatform, id: &str) -> TrailResult<String> {
         let provider = self.inner.providers.get(&platform).cloned().ok_or_else(|| no_setup(platform))?;
+        if let Some(optional) = self.inner.optional.get(&platform).filter(|p| p.provides_license(id)) {
+            return optional.license_text(id).await;
+        }
         provider.license_text(id).await
     }
 
@@ -503,6 +544,14 @@ impl PlatformSetupService {
             DevicePlatform::Android => "Android",
         };
         let download: i64 = plan.iter().filter_map(|step| step.download_bytes).sum();
+        if let [step] = plan
+            && step.kind == PlatformSetupStepKind::Remove
+        {
+            return format!(
+                "Remove {} for {name} from {THIS_HOST}.",
+                step.component.as_deref().unwrap_or("the component")
+            );
+        }
         if plan.iter().any(|step| step.component.as_deref() == Some("apple-usb-service")) {
             let effect = if download > 0 {
                 format!("downloads {} from Apple and installs Apple Mobile Device Support", size_text(download))
@@ -605,12 +654,20 @@ impl Inner {
         }));
     }
 
+    async fn detect_platform(&self, provider: &dyn PlatformSetupProvider) -> PlatformSetupEntry {
+        let mut entry = provider.detect().await;
+        if let Some(extra) = self.optional.get(&entry.platform) {
+            entry.components.extend(extra.detect().await.components);
+        }
+        entry
+    }
+
     async fn detect_all(&self) {
         let mut platforms: Vec<DevicePlatform> = self.providers.keys().copied().collect();
         platforms.sort_by_key(|platform| platform.as_str());
         for platform in platforms {
             let Some(provider) = self.providers.get(&platform) else { continue };
-            let entry = provider.detect().await;
+            let entry = self.detect_platform(provider.as_ref()).await;
             apply_detection(&mut self.lock(), entry);
         }
         let mut state = self.lock();
@@ -620,7 +677,7 @@ impl Inner {
 
     async fn provider_changed(&self, platform: DevicePlatform) {
         let Some(provider) = self.providers.get(&platform) else { return };
-        let entry = provider.detect().await;
+        let entry = self.detect_platform(provider.as_ref()).await;
         let mut state = self.lock();
         apply_detection(&mut state, entry);
         self.notify_now(&mut state, true);
@@ -688,7 +745,8 @@ impl Inner {
         }
         self.finish(platform, &job_id, outcome);
         if outcome != (PlatformSetupOutcome::Interrupted {}) {
-            let entry = provider.detect().await;
+            let Some(primary) = self.providers.get(&platform) else { return };
+            let entry = self.detect_platform(primary.as_ref()).await;
             let mut state = self.lock();
             apply_detection(&mut state, entry);
             self.notify_now(&mut state, true);
@@ -714,6 +772,7 @@ impl Inner {
         job.phase = match step {
             PlatformSetupStepKind::Download => PlatformSetupPhase::Preparing,
             PlatformSetupStepKind::Install => PlatformSetupPhase::Installing,
+            PlatformSetupStepKind::Remove => PlatformSetupPhase::Preparing,
             PlatformSetupStepKind::CreateDevice => PlatformSetupPhase::Creating,
         };
         job.step_index = i64::try_from(index).ok();

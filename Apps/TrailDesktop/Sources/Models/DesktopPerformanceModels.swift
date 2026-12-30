@@ -28,6 +28,11 @@ struct DesktopPerformanceSample: Hashable, Sendable {
     let diagnosticNote: DesktopPerformanceNote?
     let correlationID: String
 
+    /// The daemon can identify a running app without exposing its host process ID.
+    var hasTarget: Bool {
+        selectedProcessID != nil || (targetSource == .application && hasObservation)
+    }
+
     var hasObservation: Bool {
         cpuPercent != nil || residentMemoryBytes != nil || details.hasObservation
     }
@@ -230,7 +235,7 @@ struct DesktopPerformanceEpoch: Hashable, Sendable {
     let deviceID: String
     let applicationID: String
     let generation: UInt64
-    let processID: Int
+    let processID: Int?
 }
 
 struct DesktopPerformancePoint: Identifiable, Hashable, Sendable {
@@ -303,7 +308,7 @@ struct DesktopPerformanceHistory: Hashable, Sendable {
 
     @discardableResult
     mutating func append(_ sample: DesktopPerformanceSample) -> AppendResult {
-        guard let processID = sample.selectedProcessID else {
+        guard sample.hasTarget else {
             return .ignoredMissingProcess
         }
 
@@ -311,7 +316,7 @@ struct DesktopPerformanceHistory: Hashable, Sendable {
             deviceID: sample.deviceID,
             applicationID: sample.applicationID,
             generation: sample.generation,
-            processID: processID
+            processID: sample.selectedProcessID
         )
         let didChangeEpoch = epoch.map { $0 != nextEpoch } ?? false
         if didChangeEpoch {

@@ -149,6 +149,10 @@ impl SessionSlot {
             let subscription = subscription.clone();
             move || subscription.request_keyframe()
         };
+        let set_rate = {
+            let subscription = subscription.clone();
+            move |rate| subscription.set_rate(rate)
+        };
         // The touches end with the stream whatever state the Session is in: their reader (the
         // daemon's writer) waits on them until then.
         let close = {
@@ -174,6 +178,7 @@ impl SessionSlot {
             close,
         )
         .with_codec(subscription.codec())
+        .with_rate(set_rate)
         .with_touches(touches))
     }
 

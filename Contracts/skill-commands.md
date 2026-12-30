@@ -63,6 +63,10 @@ MCP lists the toolsets that are on in this session. Check `list_toolsets` and tu
 - `restart_adb_server` (changes) → `trail doctor --fix adb-server --confirm`
 - `forget_device` (erases) → `trail devices forget <device>`
 - `delete_device` (erases) → `trail devices delete <device> [--confirm]`
+- `open_instance` (changes) → `trail instance open --build <path>`
+- `list_instances` (read) → `trail instance list`
+- `get_instance` (read) → `trail instance show --device <id>`
+- `discard_instance` (erases) → `trail instance discard --device <id> --confirm`
 - `release_device` (changes) → `trail devices release <device> [--confirm]`
 - `take_over_device` (changes) → `trail devices take-over <device> [--confirm]`
 - `get_device_control` (read) → `trail devices control [--device <device>]`
@@ -178,8 +182,9 @@ MCP lists the toolsets that are on in this session. Check `list_toolsets` and tu
 - `get_quit_settings` (read) → `trail quit-settings`
 - `set_quit_settings` (changes) → `trail quit-settings`
 - `get_platform_setup` (read) → `trail setup status|catalog|license <platform> <id>|detect`
-- `start_platform_setup` (changes) → `trail setup start <platform> --confirm [--accept-license <id>…] [--component platform-tools]`
+- `start_platform_setup` (changes) → `trail setup start <platform> --confirm [--accept-license <id>…] [--component platform-tools|app-instance]`
 - `cancel_platform_setup` (changes) → `trail setup cancel <platform>`
+- `remove_platform_component` (changes) → `trail setup remove <platform> --component app-instance --confirm`
 - `get_simulator_services` (read) → `trail simulator`
 - `set_simulator_services` (changes) → `trail simulator`
 - `restore_simulator_services` (changes) → `trail simulator`

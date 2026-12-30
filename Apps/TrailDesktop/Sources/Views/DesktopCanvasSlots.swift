@@ -17,6 +17,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
     var isInstallDropTargeted = false
     /// Whether a video recording is active on this device (Capture never drops while recording).
     var isRecording = false
+    var allowsScreenInput = true
     /// How the device's own window is dressed; nil in the main window.
     var detachedChrome: DetachedChromeModel?
 
@@ -41,7 +42,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
         if !detached {
             ApplicationPill(
                 controller: workspace.applications,
-                platform: workspace.device.platform,
+                device: workspace.device,
                 presence: workspace.presence,
                 touches: workspace.stream.remoteTouches,
                 actionsEnabled: workspace.acceptsApplicationActions && !workspace.canvasMirrorIsDown
@@ -73,7 +74,7 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
 
     @ViewBuilder
     func offActions() -> some View {
-        if workspace.device.platform == .iOS {
+        if workspace.device.hasSimulatorServices {
             SystemServicesPowerSwitch(controller: workspace.services, deviceID: workspace.device.id)
         }
     }
@@ -100,13 +101,18 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
         DesktopScreenOverlay(workspace: workspace, screen: screen)
     }
 
+    @ViewBuilder
     func screenInput(_ screen: CanvasScreenContext) -> some View {
+        if allowsScreenInput { inputSurface(screen) }
+    }
+
+    private func inputSurface(_ screen: CanvasScreenContext) -> some View {
         Color.clear
             .mirrorInputSurface(
                 workspace: workspace,
                 touch: screen.touch,
                 touchPointerShape: screen.transform.map(TouchPointerPicture.flatShape(in:)),
-                viewPoint: screen.transform.map { transform in
+                viewPoint: !workspace.device.runsSystem ? nil : screen.transform.map { transform in
                     { (point: CGPoint) -> CGPoint? in transform.viewPoint(fromNormalizedDevicePoint: point) }
                 },
                 screenAspect: screen.transform.map { transform in
@@ -131,6 +137,9 @@ private struct DesktopScreenOverlay: View {
     var body: some View {
         ZStack {
             if let transform = screen.transform {
+                if let bar = workspace.device.appInstance?.statusBar, let ink = workspace.instanceClock.ink {
+                    InstanceClockOverlay(bar: bar, ink: ink, rect: transform.fittedRect, rotation: transform.rotation)
+                }
                 perceptionOverlays(transform: transform)
                 accessibilityOverlays(transform: transform)
             }

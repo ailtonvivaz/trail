@@ -61,7 +61,7 @@ fn not_watched(folder: &Path, error: &std::io::Error) {
 
 /// Signals when names change in any target, until the stream is dropped. Call inside a Tokio
 /// runtime.
-pub(crate) fn watch_names(targets: Vec<PathBuf>, clock: SharedClock) -> EventStream<()> {
+pub fn watch_names(targets: Vec<PathBuf>, clock: SharedClock) -> EventStream<()> {
     let (sender, stream) = event_stream(Buffering::Newest(1));
     let producer = sender.clone();
     let task = match watches(&targets) {

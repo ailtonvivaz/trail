@@ -8,6 +8,8 @@ pub const CONFIRMED_TOOLS: &[&str] = &[
     "delete_microphone_preset",
     "forget_device",
     "delete_device",
+    "discard_instance",
+    "remove_platform_component",
     "restart_adb_server",
     "set_command_link",
     "release_device",
@@ -20,6 +22,7 @@ pub const CONFIRMED_TOOLS: &[&str] = &[
 /// Tools in [`CONFIRMED_TOOLS`] whose effect is disruptive but not irreversible: the refusal says
 /// what happens instead of "cannot be undone".
 pub const REVERSIBLE_CONFIRMED_TOOLS: &[&str] = &[
+    "remove_platform_component",
     "restart_adb_server",
     "set_command_link",
     "release_device",

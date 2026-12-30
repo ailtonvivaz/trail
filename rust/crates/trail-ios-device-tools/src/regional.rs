@@ -289,7 +289,7 @@ impl IosDeviceToolsProvider {
             .detail("capability", ToolCapabilityId::Regional.as_str())
             .into());
         }
-        Ok(RegionalProviderOutcome { restarted_home_screen: true })
+        Ok(RegionalProviderOutcome { restarted_home_screen: true, ..RegionalProviderOutcome::IMMEDIATE })
     }
 }
 

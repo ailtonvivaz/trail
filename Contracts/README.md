@@ -3,10 +3,15 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.10** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
-apps' client; `info.version` 0.10.0 in both contracts). Rotating any device over REST
+The current protocol is **0.11** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
+apps' client; `info.version` 0.11.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
+
+Local clients can open a trusted build with `POST /v0/instances`, read the collection with
+`GET /v0/instances` or the `instances` topic, and close a copy with `POST /v0/instance-discards`
+and `Trail-Confirm: true`. Each instance has an explicit temporary ID for Session operations and
+Scenarios. Instances never enter device discovery, automatic selection or the remote listener.
 
 The authorized flow is **schema → Rust and Swift**. Domain types do not generate YAML.
 
@@ -41,7 +46,8 @@ Protocol:
   the connection asked for: response header, `metadata`, channel events and errors;
 - on one Mac, client and daemon only speak the same version: any other fails closed with `protocol_mismatch`.
   For automatic replacement, `POST /v0/daemon/retire` asks the local daemon to stop only when idle.
-  A busy daemon keeps serving and reports `daemon_unavailable` with reason `daemon_busy`.
+  A busy daemon keeps serving and reports `daemon_unavailable` with reason `daemon_busy`. An open app
+  instance counts as busy, because stopping the daemon deletes its data.
   A daemon older than 0.7 has no such route: the client reads its sessions and platform setup, and uses the
   explicit stop only when no client, claim, device in use or download holds it. A refusal, or activity that
   cannot be read, never authorizes a forced stop.
@@ -254,7 +260,7 @@ Protocol:
 - the app inventory: `POST /v0/applications/details` (`getApplicationDetails`:
   installed/updated at, minimum OS, build type (`buildType` debug|profile|release; profile on Android only), declared URL schemes and domains,
   app size and, with `includeDataSize`, data size, on iOS also the data folder on the Mac, and
-  `pushUnavailableReason` from protocol 0.10 when the app cannot receive a simulated push),
+  `pushUnavailableReason` from protocol 0.11 when the app cannot receive a simulated push),
   `POST /v0/applications/exports` (`exportApplication`: `.app` on iOS, base APK + splits on Android,
   into a folder on the Mac, without overwriting) and the `clear_data` operation in `performApplicationOperation`
   (terminates and erases the data; the app stays installed and closed).
@@ -375,6 +381,12 @@ Protocol:
   (`startPlatformSetup`, `{platform, confirm, build?, model?}`) creates the daemon job, or returns the one already running;
   without `confirm: true` it refuses with `confirmation_required` and the plan in the details, and low disk refuses with
   `capability_unavailable` (`reason=insufficient_disk_space`, `needBytes`, `freeBytes`).
+  Set `components: ["app-instance"]` to install only the optional engine. The component's
+  `distribution` lists the supported version, download source and size, license id and whether
+  Trail manages the installation. Read the license with `getPlatformSetupLicense` before passing
+  its id in `acceptedLicenses`. An installed, managed engine can be removed locally with
+  `POST /v0/platform-setup-components/remove` (`removePlatformComponent`, `{platform, component, confirm: true}`).
+  Its job has a `remove` step.
   `POST /v0/platform-setup-cancellations` (`cancelPlatformSetup`) cancels the job and
   `POST /v0/platform-setup-detections` (`detectPlatformSetup`) detects again now. Facts are always
   re-detected; only the job is remembered (`platform-setup/jobs.json`). Each change goes out on the global topic

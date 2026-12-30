@@ -4,6 +4,13 @@ import TrailMirror
 struct NetworkFlowRow: View {
     let flow: DesktopNetworkFlow
 
+    private var subtitle: String {
+        if flow.addressWithheld {
+            return flow.responseBody?.contentType ?? flow.requestBody?.contentType ?? "HTTP"
+        }
+        return flow.host ?? flow.url ?? flow.id
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             Text(verbatim: flow.method ?? "—")
@@ -12,10 +19,10 @@ struct NetworkFlowRow: View {
                 .frame(width: 48, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: flow.endpoint ?? flow.id)
+                (flow.addressWithheld ? Text("instance.network.hidden") : Text(verbatim: flow.endpoint ?? flow.id))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(verbatim: flow.host ?? flow.url ?? flow.id)
+                Text(verbatim: subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

@@ -80,8 +80,8 @@ final class RegionalSettingsController {
 
     var isAndroid: Bool {
         switch capabilities?.platform {
-        case .androidEmulator, .androidDevice: true
-        case .iOSSimulator, .iOSDevice, nil: false
+        case .androidEmulator, .androidDevice, .androidInstance: true
+        case .iOSSimulator, .iOSDevice, .iOSInstance, nil: false
         }
     }
 
@@ -135,7 +135,7 @@ final class RegionalSettingsController {
     }
 
     var regionChanged: Bool {
-        guard let draft, let appliedDraft, !isAndroid else { return false }
+        guard let draft, let appliedDraft, capabilities?.regionIsIndependent == true else { return false }
         return draft.region != appliedDraft.region
     }
 

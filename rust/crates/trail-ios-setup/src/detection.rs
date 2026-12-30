@@ -82,6 +82,7 @@ fn components(entry: &PlatformSetupEntry) -> Vec<PlatformComponentFact> {
     let mut components = Vec::new();
     if let Some(xcode) = &entry.toolchain {
         components.push(PlatformComponentFact {
+            distribution: None,
             id: "xcode".to_owned(),
             installed: !xcode.version.is_empty(),
             version: version(&xcode.version),
@@ -90,6 +91,7 @@ fn components(entry: &PlatformSetupEntry) -> Vec<PlatformComponentFact> {
     }
     if let Some(system) = &entry.system {
         components.push(PlatformComponentFact {
+            distribution: None,
             id: "runtime".to_owned(),
             installed: system.installed,
             version: version(&system.version),

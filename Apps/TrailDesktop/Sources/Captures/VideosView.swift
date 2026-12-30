@@ -180,8 +180,8 @@ struct VideoDetail: View {
         let frame = capture.capture.frame
         Section {
             Group {
-                if !foldable {
-                    Toggle("captures.device_frame", isOn: $framed).disabled(frame == nil)
+                if !foldable, frame != nil {
+                    Toggle("captures.device_frame", isOn: $framed)
                 }
                 // A foldable leaves in 3D, always in its device.
                 if foldable || canFrame(capture) {
@@ -231,8 +231,6 @@ struct VideoDetail: View {
                 }
             } else if foldable {
                 Text("captures.foldable_3d")
-            } else if frame == nil {
-                Text("captures.frame_not_loaded")
             }
         }
     }

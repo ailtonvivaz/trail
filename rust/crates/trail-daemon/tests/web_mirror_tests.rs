@@ -33,9 +33,16 @@ fn the_page_runs_what_the_mirror_uses_and_nothing_else() {
     for path in ["/v0/observations", "/v0/screen-streams"] {
         assert_eq!(refusal(HOST, Some(ORIGIN), None, path), None, "{path}");
     }
-    for operation in
-        ["shutdownDaemon", "changeWebMirror", "getWebMirror", "installApplication", "deleteDevice", "startScenarioRun"]
-    {
+    for operation in [
+        "shutdownDaemon",
+        "changeWebMirror",
+        "getWebMirror",
+        "installApplication",
+        "deleteDevice",
+        "startScenarioRun",
+        "startPlatformSetup",
+        "removePlatformComponent",
+    ] {
         let refused = refusal(HOST, Some(ORIGIN), Some(operation), "");
         assert_eq!(refused.as_deref(), Some("web_mirror_operation_forbidden"), "{operation}");
     }

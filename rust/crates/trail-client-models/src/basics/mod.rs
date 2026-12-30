@@ -1,6 +1,7 @@
 //! Devices, sessions, applications, the screen and acting on it.
 
 mod action_batch_wire;
+mod app_instance;
 mod application_context_models;
 mod application_icon_models;
 mod application_models;
@@ -39,6 +40,7 @@ mod trail_error_report;
 mod trail_scenario_models;
 mod wire_support;
 
+pub use app_instance::*;
 pub use application_context_models::*;
 pub use application_icon_models::*;
 pub use application_models::*;

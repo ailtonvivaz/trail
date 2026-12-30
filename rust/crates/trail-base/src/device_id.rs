@@ -33,10 +33,11 @@ pub enum DeviceEnvironment {
     Simulator,
     Emulator,
     Physical,
+    Instance,
 }
 
 impl DeviceEnvironment {
-    pub const ALL: [Self; 3] = [Self::Simulator, Self::Emulator, Self::Physical];
+    pub const ALL: [Self; 4] = [Self::Simulator, Self::Emulator, Self::Physical, Self::Instance];
 
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -44,6 +45,7 @@ impl DeviceEnvironment {
             Self::Simulator => "simulator",
             Self::Emulator => "emulator",
             Self::Physical => "physical",
+            Self::Instance => "instance",
         }
     }
 }
@@ -62,10 +64,21 @@ pub enum DeviceNamespace {
     /// A real Android device. The native identifier is `ro.serialno`, never a transport address.
     #[serde(rename = "android-device")]
     AndroidDevice,
+    #[serde(rename = "ios-instance")]
+    IosInstance,
+    #[serde(rename = "android-instance")]
+    AndroidInstance,
 }
 
 impl DeviceNamespace {
-    pub const ALL: [Self; 4] = [Self::IosSimulator, Self::AndroidEmulator, Self::IosDevice, Self::AndroidDevice];
+    pub const ALL: [Self; 6] = [
+        Self::IosSimulator,
+        Self::AndroidEmulator,
+        Self::IosDevice,
+        Self::AndroidDevice,
+        Self::IosInstance,
+        Self::AndroidInstance,
+    ];
 
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -74,14 +87,16 @@ impl DeviceNamespace {
             Self::AndroidEmulator => "android-emulator",
             Self::IosDevice => "ios-device",
             Self::AndroidDevice => "android-device",
+            Self::IosInstance => "ios-instance",
+            Self::AndroidInstance => "android-instance",
         }
     }
 
     #[must_use]
     pub fn platform(self) -> DevicePlatform {
         match self {
-            Self::IosSimulator | Self::IosDevice => DevicePlatform::Ios,
-            Self::AndroidEmulator | Self::AndroidDevice => DevicePlatform::Android,
+            Self::IosSimulator | Self::IosDevice | Self::IosInstance => DevicePlatform::Ios,
+            Self::AndroidEmulator | Self::AndroidDevice | Self::AndroidInstance => DevicePlatform::Android,
         }
     }
 
@@ -91,6 +106,7 @@ impl DeviceNamespace {
             Self::IosSimulator => DeviceEnvironment::Simulator,
             Self::AndroidEmulator => DeviceEnvironment::Emulator,
             Self::IosDevice | Self::AndroidDevice => DeviceEnvironment::Physical,
+            Self::IosInstance | Self::AndroidInstance => DeviceEnvironment::Instance,
         }
     }
 }
@@ -117,8 +133,63 @@ impl DeviceId {
             )
             .detail("field", "nativeIdentifier"));
         }
+        if namespace.environment() == DeviceEnvironment::Instance
+            && (native_identifier.len() != 32
+                || !native_identifier.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Use the device ID from the list of app instances.",
+            )
+            .detail("field", "deviceId"));
+        }
         let raw = format!("{}:{}", namespace.as_str(), percent_encode(&native_identifier));
         Ok(Self { namespace, native_identifier, raw })
+    }
+
+    /// Temporary app targets are local to one daemon and have no device catalog entry.
+    pub fn is_instance(&self) -> bool {
+        self.namespace.environment() == DeviceEnvironment::Instance
+    }
+
+    /// A device name may also be a human-readable catalog selector. An instance namespace
+    /// always names a temporary target, so a client can reject it before asking for consent.
+    pub fn check_system_selector(selector: &str) -> Result<(), TrailError> {
+        if let Some((prefix, _)) = selector.split_once(':')
+            && DeviceNamespace::ALL
+                .into_iter()
+                .any(|n| n.environment() == DeviceEnvironment::Instance && n.as_str() == prefix)
+        {
+            Self::parse(selector)?.require_system()?;
+        }
+        Ok(())
+    }
+
+    pub fn require_system(&self) -> Result<(), TrailError> {
+        if self.is_instance() {
+            return Err(TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "An app instance has no device system to manage. To delete its temporary data, discard the instance.",
+            )
+            .detail("reason", "instance_lifecycle"));
+        }
+        Ok(())
+    }
+
+    pub fn require_instance(&self) -> Result<(), TrailError> {
+        if !self.is_instance() {
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Name a local app instance to discard."));
+        }
+        Ok(())
+    }
+
+    /// Temporary app data never leaves the host through a paired device connection.
+    pub fn check_access(&self, through_remote: bool) -> Result<(), TrailError> {
+        if through_remote && self.is_instance() {
+            return Err(TrailError::new(TrailErrorCode::Forbidden, "App instances are local to this host.")
+                .detail("reason", "local_instance_required"));
+        }
+        Ok(())
     }
 
     /// Parses the canonical spelling, and only it.
@@ -317,6 +388,34 @@ mod tests {
             let error = DeviceId::parse(value).unwrap_err();
             assert_eq!(error.code, TrailErrorCode::InvalidArgument, "{value}");
             assert_eq!(details(&error), [("field", "deviceId"), ("value", value), ("reason", reason)]);
+        }
+    }
+
+    #[test]
+    fn instances_are_distinct_from_system_devices() {
+        for (raw, platform) in [
+            ("ios-instance:0123456789abcdef0123456789abcdef", DevicePlatform::Ios),
+            ("android-instance:0123456789abcdef0123456789abcdef", DevicePlatform::Android),
+        ] {
+            let id = DeviceId::parse(raw).unwrap();
+            assert_eq!(id.check_access(true).unwrap_err().code, TrailErrorCode::Forbidden);
+            assert_eq!(id.check_access(false), Ok(()));
+            assert_eq!(DeviceId::check_system_selector(raw).unwrap_err().code, TrailErrorCode::CapabilityUnavailable);
+            assert!(id.require_instance().is_ok());
+            assert_eq!((id.is_instance(), id.namespace().platform(), id.as_str()), (true, platform, raw));
+        }
+        assert!(DeviceId::check_system_selector("Example Phone").is_ok());
+        assert!(DeviceId::check_system_selector("ios-simulator:1").is_ok());
+        assert!(DeviceId::parse("ios-simulator:1").unwrap().require_instance().is_err());
+        for invalid in ["ios-instance:example", "android-instance:0123456789ABCDEF0123456789ABCDEF", "ios-instance:%2F"]
+        {
+            assert!(DeviceId::parse(invalid).is_err());
+        }
+        for namespace in DeviceNamespace::ALL {
+            assert_eq!(
+                DeviceId::new(namespace, "0".repeat(32)).unwrap().is_instance(),
+                namespace.as_str().ends_with("-instance")
+            );
         }
     }
 

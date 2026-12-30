@@ -65,6 +65,8 @@ public final class MirrorStreamSession {
     private let pipeline = ScreenStreamPipeline()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var draining: Task<Void, Never>?
+    @ObservationIgnored private var maximumFramesPerSecond: Int?
+    @ObservationIgnored private var rateChange: Task<Void, Never>?
     @ObservationIgnored private var shouldRun = false
     private let requiresVisibleSurface: Bool
     @ObservationIgnored private lazy var visibility = MirrorVisibility { [weak self] hidden in
@@ -102,8 +104,25 @@ public final class MirrorStreamSession {
         openIfWanted(measuringFrom: origin)
     }
 
-    public func updateVisibility(of surface: UUID, hidden: MirrorHiddenReason?) {
-        visibility.update(surface, hidden: hidden)
+    private func limitFrames(to maximum: Int?) {
+        guard maximumFramesPerSecond != maximum else { return }
+        maximumFramesPerSecond = maximum
+        let previous = rateChange
+        rateChange = Task { [weak self, pipeline] in
+            await previous?.value
+            guard let self else { return }
+            await pipeline.setMaximumFramesPerSecond(maximumFramesPerSecond)
+        }
+    }
+
+    /// `maximumFramesPerSecond`: what this surface needs at most, for a mirror nobody is working in;
+    /// nil is every picture. The stream serves the most demanding visible surface.
+    public func updateVisibility(
+        of surface: UUID, hidden: MirrorHiddenReason?, maximumFramesPerSecond: Int? = nil
+    ) {
+        visibility.update(surface, hidden: hidden, maximumFramesPerSecond: maximumFramesPerSecond)
+        // The last surface to leave does not raise the rate of a stream about to pause.
+        if visibility.hasVisibleSurface { limitFrames(to: visibility.maximumFramesPerSecond) }
     }
 
     /// Lets a backgrounding client give a pending close time to finish before OS suspension.

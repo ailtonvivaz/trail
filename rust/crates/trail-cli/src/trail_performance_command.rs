@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use trail_args::{Arg, arguments};
 use trail_base::TrailErrorDetail;
 use trail_client::{TrailClientError, TrailClientErrorCode};
-use trail_client_models::PerformanceSample;
+use trail_client_models::{PerformanceSample, PerformanceTargetSource};
 
 use crate::environment::CommandEnvironment;
 use crate::*;
@@ -39,7 +39,11 @@ fn performance_description(sample: &PerformanceSample) -> String {
         .metrics
         .resident_memory_bytes
         .map_or_else(unavailable, |bytes| format!("{:.1} MiB ({bytes} bytes)", bytes as f64 / 1_048_576.0));
-    let target = sample.selected_process_id.map_or_else(|| "unresolved".to_owned(), |pid| pid.to_string());
+    let target = match (sample.selected_process_id, sample.target_source, sample.application_id.as_ref()) {
+        (Some(pid), _, _) => pid.to_string(),
+        (None, PerformanceTargetSource::Application, Some(app)) => app.clone(),
+        _ => "unresolved".to_owned(),
+    };
     let mut lines = vec![
         format!("Target: {target} ({})", sample.target_source.as_str()),
         format!("Application: {}", sample.application_id.as_deref().unwrap_or("-")),

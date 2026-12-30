@@ -94,7 +94,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     /// The hand-off: the device that is ready opens in the main window.
     private func finishOnboarding() {
         let target = OnboardingPresentation.readyTarget(
-            snapshot: state.platformSetup.snapshot, devices: state.devices, skipped: onboarding.skipped,
+            snapshot: state.platformSetup.snapshot, devices: state.catalogDevices, skipped: onboarding.skipped,
             physicalReadyID: state.onboardingPhone.readyDeviceID
         )
         if let target { state.selectDevice(target) }

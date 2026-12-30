@@ -92,7 +92,7 @@ struct ScreenReaderWindowKeys: NSViewRepresentable {
         }
 
         private func takesShortcut(_ event: NSEvent) -> Bool {
-            guard event.type == .keyDown, workspace.isReady,
+            guard event.type == .keyDown, workspace.isReady, workspace.device.supports("get_screen_reader"),
                   let character = event.charactersIgnoringModifiers?.lowercased().first,
                   let shortcut = ScreenReaderShortcut(character: character, modifiers: Self.modifiers(event)),
                   shortcut == .toggle || reader.isEnabled || reader.pendingEnabled == true

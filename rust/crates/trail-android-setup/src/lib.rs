@@ -24,6 +24,7 @@ mod license_store;
 mod manifest;
 mod provider;
 mod watcher;
+pub use watcher::watch_names;
 
 pub use api_level::ImageVersion;
 pub use archive::{ArchiveExtractor, ExtractError, ZipExtractor};

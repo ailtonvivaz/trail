@@ -16,7 +16,7 @@ same_names!(fn lifecycle(NetworkTrafficLifecycle) -> api::NetworkTrafficStateRes
     Off, Starting, Intercepting, ReattachRequired, Stopping, Failed,
 });
 same_names!(pub fn network_traffic_source(NetworkTrafficSource) -> api::NetworkTrafficSource {
-    Proxy, Javascript,
+    Proxy, Javascript, Instance,
 });
 same_names!(pub(crate) fn event_kind(NetworkEventKind) -> api::NetworkEventKind {
     Request, Response, Timing, Error,
@@ -133,6 +133,7 @@ pub fn network_condition_state(
     Ok(api::NetworkConditionStateResponse {
         traffic_id: source.traffic_id.clone(),
         condition: network_condition(&source.condition),
+        app_connectivity_only: source.app_connectivity_only,
         generation: exact_int64(source.generation, "networkCondition.generation")?,
         metadata: metadata(correlation_id, version),
     })

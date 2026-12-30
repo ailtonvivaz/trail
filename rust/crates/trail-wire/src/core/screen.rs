@@ -37,7 +37,7 @@ pub fn header_text(text: &str) -> String {
 }
 
 same_variants!(pub(crate) fn device_environment(DeviceEnvironment) -> api::DeviceEnvironment {
-    Simulator, Emulator, Physical,
+    Simulator, Emulator, Physical, Instance,
 });
 
 same_variants!(pub(crate) fn screen_orientation(ScreenOrientation) -> api::ScreenOrientation {

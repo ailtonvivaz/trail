@@ -29,7 +29,7 @@ pub(crate) fn get_network_condition() -> Tool {
         description: "Reads the bandwidth, latency, loss, or offline condition of one Network traffic. Change it with set_network_condition.".into(),
         input_schema: schema::root_object(&[("operation", schema::constant_string("status")),("trafficId", schema::string())], &["trafficId"]),
         annotations: support::read_only_annotations("Get Network condition"),
-        output_schema: Some(schema::root_object(&[("condition", condition_schema()),("generation", schema::integer_range(Some(0), None)),("metadata", common::response_metadata()),("trafficId", schema::string())], &["trafficId","condition","generation","metadata"])),
+        output_schema: Some(schema::root_object(&[("appConnectivityOnly", schema::boolean()),("condition", condition_schema()),("generation", schema::integer_range(Some(0), None)),("metadata", common::response_metadata()),("trafficId", schema::string())], &["trafficId","condition","generation","metadata"])),
         meta: None,
     }
 }
@@ -38,10 +38,10 @@ pub(crate) fn set_network_condition() -> Tool {
     Tool {
         name: "set_network_condition".into(),
         title: "Set Network condition".into(),
-        description: "Applies, clears, or reconciles the bandwidth, latency, loss, or offline condition of one Network traffic. Presets: wifi, 4g, 3g, edge, offline, unlimited; custom takes explicit values.".into(),
+        description: "Applies, clears, or reconciles the bandwidth, latency, loss, or offline condition of one Network traffic. Use wifi, 4g, 3g, edge, offline, unlimited or custom. App connectivity supports offline and unlimited only. The allowed local port is unaffected.".into(),
         input_schema: schema::root_one_of(vec![schema::object(&[("downKbps", schema::integer_range(Some(0), Some(100000000))),("latencyMs", schema::integer_range(Some(0), Some(600000))),("loss", schema::number_range(Some(0.0), Some(1.0))),("operation", schema::constant_string("apply")),("profile", schema::enumeration(&values::<NetworkConditionProfile>())),("trafficId", schema::string()),("upKbps", schema::integer_range(Some(0), Some(100000000)))], &["operation","trafficId","profile"]),schema::object(&[("operation", schema::constant_string("clear")),("trafficId", schema::string())], &["operation","trafficId"]),schema::object(&[("operation", schema::constant_string("reconcile")),("trafficId", schema::string())], &["operation","trafficId"])]),
         annotations: support::mutating_annotations("Set Network condition", false, true),
-        output_schema: Some(schema::root_object(&[("condition", condition_schema()),("generation", schema::integer_range(Some(0), None)),("metadata", common::response_metadata()),("trafficId", schema::string())], &["trafficId","condition","generation","metadata"])),
+        output_schema: Some(schema::root_object(&[("appConnectivityOnly", schema::boolean()),("condition", condition_schema()),("generation", schema::integer_range(Some(0), None)),("metadata", common::response_metadata()),("trafficId", schema::string())], &["trafficId","condition","generation","metadata"])),
         meta: None,
     }
 }
@@ -121,7 +121,11 @@ async fn run_condition(context: ToolContext, arguments: ToolArguments) -> ToolAn
         ConditionOperation::Clear => context.client.clear_network_condition(traffic).await?,
         ConditionOperation::Reconcile => context.client.reconcile_network_condition(traffic).await?,
     };
-    answer(&format!("Network condition is {}.", state.condition.profile.as_str()), &state)
+    let profile = state.condition.profile.as_str();
+    if state.app_connectivity_only == Some(true) {
+        return answer(&format!("App connectivity is {profile}. The allowed local port is unaffected."), &state);
+    }
+    answer(&format!("Network condition is {profile}."), &state)
 }
 
 fn condition(arguments: &ConditionArguments) -> Result<NetworkCondition, ToolFailure> {

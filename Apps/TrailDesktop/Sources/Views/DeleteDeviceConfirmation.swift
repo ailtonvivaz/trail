@@ -5,7 +5,7 @@ extension View {
     /// menu and the Device menu ask. A device that is on says Trail shuts it down first.
     func deleteDeviceConfirmation(state: DesktopAppState) -> some View {
         confirmationDialog(
-            "device.delete.title",
+            state.deleteRequest?.isInstance == true ? LocalizedStringResource("instance.discard.title") : "device.delete.title",
             isPresented: Binding(
                 get: { state.deleteRequest != nil },
                 set: { if !$0 { state.cancelDeleteDevice() } }
@@ -15,10 +15,17 @@ extension View {
             // before the action runs.
             presenting: state.deleteRequest
         ) { request in
-            Button("device.delete.confirm", role: .destructive) { state.confirmDeleteDevice(request) }
+            Button(request.isInstance ? LocalizedStringResource("instance.discard.confirm") : "device.delete.confirm", role: .destructive) {
+                state.confirmDeleteDevice(request)
+            }
             Button("action.cancel", role: .cancel) { state.cancelDeleteDevice() }
         } message: { request in
-            if request.isOn {
+            if request.isInstance {
+                if let device = state.devices.first(where: { $0.id == request.deviceID }), let runtime = device.runtimeDisplayName {
+                    Text(verbatim: "\(device.name) · \(runtime)")
+                }
+                Text("instance.discard.message")
+            } else if request.isOn {
                 Text("device.delete.message_on")
             } else {
                 Text("device.delete.message")

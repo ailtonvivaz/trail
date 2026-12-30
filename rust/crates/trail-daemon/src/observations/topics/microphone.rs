@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use trail_api as api;
-use trail_base::{Buffering, TrailError, TrailErrorCode, event_stream};
+use trail_base::{Buffering, TrailError, TrailErrorCode, event_stream, merged_signals};
 use trail_daemon_application::DaemonApplication;
 use trail_logging::{Area, LogValue, Logger};
 use trail_tools::{HostMicrophoneRecording, MicrophoneSelection};
@@ -184,6 +184,18 @@ pub(super) fn microphone(application: &Arc<DaemonApplication>) -> ObservationTop
         let device_id = device_of("microphone", key)?;
         refuse_parameters(key)?;
         let application = application.clone();
+        if device_id.is_instance()
+            && let Some(changes) = application.runtime().instances().microphone_updates(&device_id)?
+        {
+            let owner =
+                super::device_topic::observer(trail_runtime::SessionClientKind::Daemon, "tools.microphone.observe")?;
+            let (choices, chosen) = (application.clone(), device_id.clone());
+            let signals = move || merged_signals(vec![changes(), choices.microphone_choices(&chosen)]);
+            return signaled_feed("microphone", None, Duration::ZERO, signals, move || {
+                let (app, id, owner) = (application.clone(), device_id.clone(), owner.clone());
+                async move { trail_wire::microphone_state(&app.microphone(&id, &owner).await?) }
+            });
+        }
         Ok(Arc::new(StateObservationFeed::new(move || {
             let (application, device_id) = (application.clone(), device_id.clone());
             Box::pin(async move {

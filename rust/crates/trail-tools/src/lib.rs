@@ -30,4 +30,7 @@ pub use screen_reader::*;
 pub use session_generation_companion::SessionGenerationCompanion;
 pub use sound_output::*;
 pub use tool_capability_models::*;
-pub use toolbox::{NetworkToolProvider, ToolProvider, ToolSessionContext, TrailToolbox};
+pub use toolbox::{
+    AppConnectivity, AppMetro, AppMetroProvider, AppTrafficProvider, AppTrafficReader, AppTrafficSink,
+    NetworkToolProvider, ToolProvider, ToolSessionContext, TrailToolbox,
+};

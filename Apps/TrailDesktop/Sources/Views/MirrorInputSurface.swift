@@ -2,6 +2,11 @@ import SwiftUI
 import TrailMedia
 import TrailMirror
 
+extension EnvironmentValues {
+    /// A grid gets first refusal of a modified click before it can become a pointer-down.
+    @Entry var instanceSelection: InstanceClickSelection?
+}
+
 /// Turns a view into the device's input surface: pointer gestures, inspector hover/selection and
 /// keyboard text, all routed by `MirrorInteractionPolicy`. The 2D mirror and the 3D fold mirror
 /// share it and differ only in how a view point maps to the device's upright normalized point.
@@ -29,6 +34,7 @@ struct MirrorInputSurface: ViewModifier {
     /// Whether this surface is the mirror that takes input (`mirrorTakesInput`): a hidden 2D one under
     /// the 3D mirror never answers the multi-finger layer's window-wide events.
     @Environment(\.mirrorTakesInput) private var takesInput
+    @Environment(\.instanceSelection) private var instanceSelection
     @State private var multiTouch = MirrorMultiTouchFingers()
     @State private var pointerActive = false
     /// The pointer hovers the device screen, where it shows as the touch ring.
@@ -128,6 +134,10 @@ struct MirrorInputSurface: ViewModifier {
                     return
                 }
                 guard !gestureSuppressed else { return }
+                if gestureRoute == nil, entryWait == nil, instanceSelection?.consumeModifiedClick() == true {
+                    gestureSuppressed = true
+                    return
+                }
                 if gestureRoute == nil, entryWait == nil, devicePoint(value.startLocation) == nil {
                     if approachesScreen(value.startLocation) {
                         // Off the screen but on its frame: a swipe in from the edge (app

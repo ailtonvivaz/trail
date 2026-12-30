@@ -124,6 +124,24 @@ async fn an_omitted_app_reaches_the_runtime_in_one_wait() {
 }
 
 #[tokio::test]
+async fn element_wait_accepts_the_same_label_filter_as_input() {
+    let daemon = daemon();
+    let mut server = Server::start(daemon.clone(), Some(DEVICE)).await;
+    let mut expected = Vec::new();
+    for query in [json!({ "label": "Done" }), json!({ "label": "Amount", "value": "25", "role": "textField" })] {
+        let arguments = json!({ "query": query, "until": "appears" });
+        server.call("wait_for_element", arguments.clone()).await.output();
+        expected.push(waited(
+            None,
+            condition(arguments),
+            SynchronizationLimits::DEFAULT_TIMEOUT_MILLISECONDS,
+            SynchronizationLimits::DEFAULT_POLL_INTERVAL_MILLISECONDS,
+        ));
+    }
+    assert_eq!(daemon.invocations(), expected);
+}
+
+#[tokio::test]
 async fn an_element_goes_only_with_the_element_wait() {
     let daemon = daemon();
     let mut server = Server::start(daemon.clone(), None).await;
@@ -132,7 +150,7 @@ async fn an_element_goes_only_with_the_element_wait() {
         ("wait_for_element", json!({ "applicationId": APPLICATION })),
         (
             "wait_for_element",
-            json!({ "applicationId": APPLICATION, "query": { "value": "Go", "label": "Go" }, "until": "appears" }),
+            json!({ "applicationId": APPLICATION, "query": { "value": "Go", "unknown": "Go" }, "until": "appears" }),
         ),
     ];
     for (name, arguments) in cases {

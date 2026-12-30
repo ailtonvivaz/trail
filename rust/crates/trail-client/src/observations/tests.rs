@@ -223,7 +223,7 @@ fn value(value: i64, revision: u64) -> TrailObserved<i64> {
 fn welcome() -> String {
     let version = trail_api::ProtocolVersion::CURRENT;
     format!(
-        r#"{{"type":"observe.welcome","version":{{"major":{},"minor":{}}},"daemonBootId":"boot","topics":[],"limits":{{"maximumSubscriptions":64,"maximumMessageBytes":1048576,"maximumServerMessageBytes":16777216}}}}"#,
+        r#"{{"type":"observe.welcome","version":{{"major":{},"minor":{}}},"daemonBootId":"boot","topics":[],"limits":{{"maximumSubscriptions":1024,"maximumMessageBytes":1048576,"maximumServerMessageBytes":16777216}}}}"#,
         version.major, version.minor
     )
 }
@@ -723,8 +723,8 @@ fn a_payload_that_is_not_a_command_link_state_is_a_protocol_mismatch() {
 }
 
 #[test]
-fn the_client_speaks_protocol_0_10() {
-    assert_eq!(trail_api::ProtocolVersion::CURRENT, trail_api::ProtocolVersion { major: 0, minor: 10 });
+fn the_client_speaks_protocol_0_11() {
+    assert_eq!(trail_api::ProtocolVersion::CURRENT, trail_api::ProtocolVersion { major: 0, minor: 11 });
 }
 
 #[test]

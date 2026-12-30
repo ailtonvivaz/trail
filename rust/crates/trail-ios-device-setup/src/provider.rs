@@ -278,8 +278,13 @@ impl PlatformSetupProvider for IosDevicePlatformSetupProvider {
         if steps.contains(&Download) {
             entry.licenses = vec![PlatformSetupLicense { id: LICENSE.to_owned(), accepted: false }];
         }
-        let component =
-            |id: &str, installed| PlatformComponentFact { id: id.to_owned(), installed, version: None, path: None };
+        let component = |id: &str, installed| PlatformComponentFact {
+            distribution: None,
+            id: id.to_owned(),
+            installed,
+            version: None,
+            path: None,
+        };
         if let Some(service) = support.service {
             entry.components.push(component(SERVICE, service != IosUsbService::Missing));
         }
@@ -301,6 +306,13 @@ impl PlatformSetupProvider for IosDevicePlatformSetupProvider {
         match step {
             PlatformSetupStepKind::Download => self.download(&input, &progress).await,
             PlatformSetupStepKind::Install => self.install(&progress).await,
+            PlatformSetupStepKind::Remove => {
+                return Err(trail_device::PlatformSetupRunError::failed(
+                    trail_device::PlatformSetupFailureClass::Tool,
+                    "This platform does not support removal.",
+                )
+                .into());
+            }
             PlatformSetupStepKind::CreateDevice => {
                 Err(failed(PlatformSetupFailureClass::Unknown, "a physical iPhone is not created"))
             }

@@ -124,7 +124,7 @@ pub(super) fn react_native(application: &Arc<DaemonApplication>) -> ObservationT
             "reactNative",
             exception.interval,
             |application, device_id, key| async move {
-                Ok(application.react_native_changes(&device_id, required_parameter(&key, "applicationId")?))
+                application.react_native_changes(&device_id, required_parameter(&key, "applicationId")?)
             },
             |application, device_id, key| async move {
                 let application_id = required_parameter(&key, "applicationId")?;
@@ -181,7 +181,7 @@ pub(super) fn network_condition(application: &Arc<DaemonApplication>) -> Observa
                     )
                     .detail("deviceId", device_id.as_str())
                 })?;
-                let condition = application.network_condition_state(&traffic_id)?;
+                let condition = application.network_condition_state(&traffic_id).await?;
                 trail_wire::network_condition_state(&condition, CORRELATION, VERSION)
             },
         ))
@@ -192,7 +192,7 @@ pub(super) fn network_condition(application: &Arc<DaemonApplication>) -> Observa
 /// Trail's own enrollment changes, the platform's enrollment signal and, on the Android Emulator
 /// (enrolled from Settings), the screen change signal.
 pub(super) fn biometric_enrollment(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
-    device_topic(
+    let topic = device_topic(
         application,
         "biometricEnrollment",
         SAFETY_INTERVAL,
@@ -205,8 +205,11 @@ pub(super) fn biometric_enrollment(application: &Arc<DaemonApplication>) -> Obse
             let enrollment = application.get_biometric_enrollment(&device_id, &owner).await?;
             trail_wire::biometric_enrollment(&enrollment, CORRELATION, VERSION)
         },
-    )
-    .descriptor()
+    );
+    keyed_topic("biometricEnrollment", move |key| {
+        let device = device_of("biometricEnrollment", key)?;
+        Ok(follow_decisions(&device, topic.clone()))
+    })
 }
 
 /// `permissions` (device, state): one application's permissions. Read again when the device's
@@ -216,9 +219,21 @@ pub(super) fn permissions(application: &Arc<DaemonApplication>) -> ObservationTo
     let application = application.clone();
     keyed_topic("permissions", move |key| {
         permissions_application(key)?;
-        let safety_interval = application.permissions_safety_interval(&device_of("permissions", key)?);
-        Ok(device_topic(&application, "permissions", safety_interval, permission_changes, permission_list))
+        let device = device_of("permissions", key)?;
+        let safety_interval = application.permissions_safety_interval(&device);
+        let topic = device_topic(&application, "permissions", safety_interval, permission_changes, permission_list);
+        Ok(follow_decisions(&device, topic))
     })
+}
+
+// The engines acknowledge a complete decision, not a burst of OS notifications. If a reset and
+// a grant share a debounce window, the grant can equal the last published value and leave a
+// second client showing the reset indefinitely. Read each acknowledgement without that delay.
+fn follow_decisions<Value>(device: &DeviceId, mut topic: SignaledDeviceTopic<Value>) -> SignaledDeviceTopic<Value> {
+    if device.is_instance() {
+        topic.debounce = Duration::ZERO;
+    }
+    topic
 }
 
 async fn permission_changes(
@@ -277,4 +292,60 @@ pub(super) fn regional(application: &Arc<DaemonApplication>) -> ObservationTopic
         },
     )
     .descriptor()
+}
+
+#[cfg(test)]
+mod instance_tests {
+    use super::*;
+    use crate::observations::ObservationEmitter;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use trail_base::{Buffering, ChangeSignal, OwnedTask, event_stream};
+
+    #[tokio::test(start_paused = true)]
+    async fn an_instance_reset_and_grant_are_observable_within_one_system_debounce_window() {
+        for namespace in [DeviceNamespace::IosInstance, DeviceNamespace::AndroidInstance] {
+            let device = DeviceId::new(namespace, "a".repeat(32)).unwrap();
+            let key = ObservationKey::new("permissions", Some(device.clone()), Default::default());
+            let changes = ChangeSignal::<()>::new();
+            let signals = changes.clone();
+            let granted = Arc::new(AtomicBool::new(true));
+            let state = granted.clone();
+            let topic = SignaledDeviceTopic::new(
+                "permissions",
+                Some(Duration::from_secs(30)),
+                Arc::new(move |_, _| {
+                    let stream = signals.changes(None);
+                    Box::pin(async move { Ok(stream) })
+                }),
+                Arc::new(|| merged_signals(Vec::new())),
+                Arc::new(move |_, _| {
+                    let value = state.load(Ordering::SeqCst);
+                    Box::pin(async move { Ok(value) })
+                }),
+            );
+            let emulator = DeviceId::new(DeviceNamespace::AndroidEmulator, "Example").unwrap();
+            let debounce = topic.debounce;
+            assert_eq!(follow_decisions(&emulator, topic.clone()).debounce, debounce);
+            let feed = follow_decisions(&device, topic).feed(&key).unwrap();
+            let (sender, mut bodies) = event_stream(Buffering::Unbounded);
+            let _running = OwnedTask::spawn(async move {
+                let emitter = ObservationEmitter::new(move |body| {
+                    sender.send(body);
+                    Box::pin(async {})
+                });
+                feed.run(emitter).await.unwrap();
+            });
+            let started = tokio::time::Instant::now();
+            for (step, expected) in [true, false, true].into_iter().enumerate() {
+                if step > 0 {
+                    granted.store(expected, Ordering::SeqCst);
+                    changes.notify_all();
+                }
+                let bytes = tokio::time::timeout(debounce, bodies.next()).await.unwrap().unwrap();
+                let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(value["data"], expected);
+            }
+            assert!(started.elapsed() < debounce);
+        }
+    }
 }

@@ -8,6 +8,36 @@ use trail_network::{
 };
 use trail_session::DeviceSessionAccess;
 
+/// A passive HTTP reader for an app process. It has no authority to install a
+/// certificate, touch proxy settings or open the computer's network.
+pub struct AppTrafficSink {
+    pub observation: trail_network::NetworkProxyEventOffer,
+    pub dropped: trail_network::NetworkProxyDroppedEventSink,
+}
+
+/// Dropping the reader ends just this subscription.
+pub struct AppTrafficReader {
+    pub events: std::pin::Pin<Box<dyn Future<Output = TrailResult<()>> + Send>>,
+    pub connectivity: Option<Box<dyn AppConnectivity>>,
+}
+
+/// A forced offline state reported to app APIs. Clearing it must never grant
+/// network access, change the host's radios or alter the loopback allowlist.
+#[async_trait]
+pub trait AppConnectivity: Send {
+    async fn offline(&mut self, set: Option<bool>) -> TrailResult<bool>;
+}
+
+#[async_trait]
+pub trait AppTrafficProvider: ToolProvider {
+    async fn read_app_traffic(
+        &self,
+        application_id: &str,
+        sink: AppTrafficSink,
+        context: &ToolSessionContext,
+    ) -> TrailResult<AppTrafficReader>;
+}
+
 #[async_trait]
 pub trait NetworkToolProvider: ToolProvider {
     /// Does first what makes the device drop its connections, so the caller opens its Session again
@@ -32,6 +62,21 @@ pub trait NetworkToolProvider: ToolProvider {
 }
 
 impl TrailToolbox {
+    pub async fn read_app_traffic(
+        &self,
+        application_id: &str,
+        sink: AppTrafficSink,
+        access: &DeviceSessionAccess,
+    ) -> TrailResult<AppTrafficReader> {
+        let context = ToolSessionContext::new(access);
+        let (_, provider) = self.tool::<dyn AppTrafficProvider>(&context, |base| {
+            TrailError::new(TrailErrorCode::CapabilityUnavailable, "This provider cannot read app traffic.")
+                .detail("providerId", base.provider_id())
+                .detail("capability", "network")
+        })?;
+        provider.read_app_traffic(application_id, sink, &context).await
+    }
+
     pub async fn prepare_network_proxy(&self, access: &DeviceSessionAccess) -> TrailResult<bool> {
         let context = ToolSessionContext::new(access);
         self.network_provider(&context)?.prepare_network_proxy(&context).await

@@ -95,11 +95,24 @@ pub struct PlatformDeviceFact {
     pub exists: bool,
 }
 
+/// A pinned package offered separately from the platform's default setup.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformComponentDistribution {
+    pub version: String,
+    pub source: String,
+    pub license_id: String,
+    pub download_bytes: i64,
+    pub managed: bool,
+}
+
 /// One piece the platform needs, with where it is on this host: `xcode` and `runtime` on iOS,
 /// `platform-tools` (the adb) and `emulator` on Android, `apple-usb-service` and `apple-usb-driver`
 /// for an iPhone on Windows. The id is a stable code, not text.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PlatformComponentFact {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distribution: Option<PlatformComponentDistribution>,
     pub id: String,
     pub installed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -114,6 +127,7 @@ string_enum! {
         Download = "download",
         Install = "install",
         CreateDevice = "create_device",
+        Remove = "remove",
     }
 }
 
@@ -374,6 +388,8 @@ impl PlatformSetupProgress {
 /// Inputs of `PlatformSetupProvider::run`, all optional: the provider derives the defaults.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct PlatformSetupRunInput {
+    /// Only the separate, confirmed removal operation can request this.
+    pub remove: bool,
     pub build: Option<String>,
     pub device_type_id: Option<String>,
     pub device_name: Option<String>,
@@ -404,6 +420,15 @@ pub type PlatformSetupProgressSink = Arc<dyn Fn(PlatformSetupProgress) + Send + 
 #[async_trait]
 pub trait PlatformSetupProvider: Send + Sync {
     fn platform(&self) -> DevicePlatform;
+
+    /// A component with its own installer and terms, independent of the default platform plan.
+    fn optional_component(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn provides_license(&self, _id: &str) -> bool {
+        false
+    }
 
     /// The entry without a job; the service attaches the job.
     async fn detect(&self) -> PlatformSetupEntry;

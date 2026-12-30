@@ -74,7 +74,7 @@ fn setup_reason(source: PlatformSetupReason) -> api::PlatformSetupReason {
 }
 
 same_variants!(fn step_kind(PlatformSetupStepKind) -> api::PlatformSetupStepKind {
-    Download, Install, CreateDevice,
+    Download, Install, CreateDevice, Remove,
 });
 
 same_variants!(fn setup_phase(PlatformSetupPhase) -> api::PlatformSetupPhase {
@@ -126,6 +126,13 @@ pub fn platform_setup_entry(source: &PlatformSetupEntry) -> api::PlatformSetupEn
                     installed: component.installed,
                     version: component.version.clone(),
                     path: component.path.clone(),
+                    distribution: component.distribution.as_ref().map(|package| api::PlatformComponentDistribution {
+                        version: package.version.clone(),
+                        source: package.source.clone(),
+                        license_id: package.license_id.clone(),
+                        download_bytes: package.download_bytes,
+                        managed: package.managed,
+                    }),
                 })
                 .collect(),
         ),

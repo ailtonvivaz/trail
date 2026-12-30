@@ -17,6 +17,6 @@ pub use android_app_data_change_watcher::{
 pub use android_app_data_command_client::AndroidAppDataCommandClient;
 pub use android_app_data_mmkv_reader::*;
 pub use android_app_data_parsers::*;
-pub use android_app_data_reader::AndroidAppDataReader;
+pub use android_app_data_reader::{AndroidAppDataReader, AndroidAppDataStorage};
 pub use android_app_data_source_registry::*;
 pub use android_app_data_sqlite_reader::*;

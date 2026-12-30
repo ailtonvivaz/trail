@@ -74,6 +74,7 @@ struct DesktopSurfaceNotice: View {
 
     private var holdsPromptMonitor: Bool {
         workspace.isReady
+            && !workspace.toolAvailability.isUnsupported("biometrics")
             && (workspace.applications.selectedApplicationID != nil || workspace.device.platform == .android)
     }
 
@@ -150,7 +151,7 @@ struct DesktopSurfaceNotice: View {
     /// Android's BiometricPrompt is a secure window: the mirror shows it black, so the notice is
     /// the only way to answer or leave it. The iOS sheet shows in the mirror with its own buttons.
     private var promptHiddenFromMirror: Bool {
-        workspace.device.platform == .android
+        workspace.device.platform == .android && !workspace.device.isInstance
     }
 
     private func synchronizeBiometrics() {

@@ -7,6 +7,7 @@ public enum AppDataSourceKind: String, Codable, Hashable, Sendable, CaseIterable
     case room
     case coreData
     case mmkv
+    case file
 }
 
 public struct AppDataSource: Codable, Hashable, Sendable {
@@ -47,13 +48,15 @@ public struct AppDataGroup: Codable, Hashable, Sendable {
 public struct AppDataTable: Codable, Hashable, Sendable {
     public let name: String
     public let rowCount: Int64
+    public let rowCountIsLowerBound: Bool?
     public let isInternal: Bool
 
-    public init(name: String, rowCount: Int64, isInternal: Bool = false) {
+    public init(name: String, rowCount: Int64, rowCountIsLowerBound: Bool? = nil, isInternal: Bool = false) {
+        self.rowCountIsLowerBound = rowCountIsLowerBound
         self.name = name; self.rowCount = rowCount; self.isInternal = isInternal
     }
 
-    private enum CodingKeys: String, CodingKey { case name, rowCount; case isInternal = "internal" }
+    private enum CodingKeys: String, CodingKey { case name, rowCount, rowCountIsLowerBound; case isInternal = "internal" }
 }
 
 public enum AppDataContentKind: String, Codable, Hashable, Sendable {
@@ -129,6 +132,7 @@ public struct AppDataTableResult: Codable, Hashable, Sendable {
     public let columns: [String]
     public let rows: [[String]]
     public let totalRows: Int64
+    public let totalRowsIsLowerBound: Bool?
     public let offset: Int
     public let truncated: Bool
     public let note: String?
@@ -137,11 +141,12 @@ public struct AppDataTableResult: Codable, Hashable, Sendable {
     public init(
         deviceID: String, sessionID: String, generation: UInt64, applicationID: String,
         sourceID: String, table: String, columns: [String], rows: [[String]],
-        totalRows: Int64, offset: Int, truncated: Bool = false, note: String? = nil,
+        totalRows: Int64, totalRowsIsLowerBound: Bool? = nil, offset: Int, truncated: Bool = false, note: String? = nil,
         metadata: ResponseMetadata
     ) {
         self.deviceID = deviceID; self.sessionID = sessionID; self.generation = generation
         self.applicationID = applicationID; self.sourceID = sourceID; self.table = table
+        self.totalRowsIsLowerBound = totalRowsIsLowerBound
         self.columns = columns; self.rows = rows; self.totalRows = totalRows
         self.offset = offset; self.truncated = truncated; self.note = note
         self.metadata = metadata
@@ -150,7 +155,7 @@ public struct AppDataTableResult: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case deviceID = "deviceId", sessionID = "sessionId", generation
         case applicationID = "applicationId", sourceID = "sourceId"
-        case table, columns, rows, totalRows, offset, truncated, note, metadata
+        case table, columns, rows, totalRows, totalRowsIsLowerBound, offset, truncated, note, metadata
     }
 }
 

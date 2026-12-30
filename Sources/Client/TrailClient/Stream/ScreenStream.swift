@@ -543,6 +543,12 @@ public final class ScreenStream: Sendable {
         try await state.requestKeyframe()
     }
 
+    /// The most pictures per second this viewer needs; nil is every picture. A device whose video
+    /// has one fixed rate ignores it.
+    public func setRate(maximumFramesPerSecond: Int?) async throws {
+        try await state.setRate(maximumFramesPerSecond: maximumFramesPerSecond)
+    }
+
     /// Verifies that the daemon still owns and serves this connection-scoped stream.
     public func ping() async throws {
         try await state.ping()

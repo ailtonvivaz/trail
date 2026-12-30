@@ -3,6 +3,8 @@
 mod android_fold_model_source;
 mod daemon_boot_resources;
 mod daemon_composition;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod instance_setup;
 #[cfg(target_os = "macos")]
 mod devicectl;
 #[cfg(any(target_os = "linux", windows))]

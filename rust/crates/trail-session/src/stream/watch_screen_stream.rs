@@ -104,6 +104,10 @@ impl WatchedScreenStream {
             let subscription = subscription.clone();
             move || subscription.request_keyframe()
         };
+        let set_rate = {
+            let subscription = subscription.clone();
+            move |rate| subscription.set_rate(rate)
+        };
         let close = move || {
             let ride = ride.clone();
             let task = lock(&task).take();
@@ -123,7 +127,8 @@ impl WatchedScreenStream {
             request_keyframe,
             close,
         )
-        .with_codec(subscription.codec()))
+        .with_codec(subscription.codec())
+        .with_rate(set_rate))
     }
 }
 

@@ -562,9 +562,7 @@ impl AndroidApplicationProvider {
         };
         let build_type = match package.debuggable {
             Some(true) => Some(ApplicationBuildType::Debug),
-            Some(false) => manifest.map(|facts| {
-                if facts.profileable_by_shell { ApplicationBuildType::Profile } else { ApplicationBuildType::Release }
-            }),
+            Some(false) => manifest.map(|facts| facts.non_debug_build_type()),
             None => None,
         };
         let data_size = if include_data_size && package.debuggable == Some(true) {
@@ -1184,6 +1182,33 @@ pub struct AndroidPackageDetails {
     pub link_domains: Vec<String>,
 }
 
+#[derive(Default)]
+pub(crate) struct BrowserIntentFilter {
+    pub(crate) browsable: bool,
+    pub(crate) schemes: Vec<String>,
+    pub(crate) hosts: Vec<String>,
+}
+
+impl BrowserIntentFilter {
+    pub(crate) fn finish(&mut self, schemes: &mut Vec<String>, domains: &mut Vec<String>) {
+        let closed = std::mem::take(self);
+        if !closed.browsable {
+            return;
+        }
+        for scheme in closed.schemes {
+            if ["http", "https"].contains(&scheme.to_lowercase().as_str()) {
+                for host in &closed.hosts {
+                    if !domains.contains(host) {
+                        domains.push(host.clone());
+                    }
+                }
+            } else if !schemes.contains(&scheme) {
+                schemes.push(scheme);
+            }
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct ApplicationLabelsPayload {
     applications: Vec<ApplicationLabelEntry>,
@@ -1322,39 +1347,15 @@ impl AndroidApplicationParser {
     /// The links the app's activities accept from a browser (`BROWSABLE`), from the Activity
     /// Resolver Table of `dumpsys package <id>`: custom schemes, and the hosts of web ones.
     pub fn declared_links(output: &str) -> (Vec<String>, Vec<String>) {
-        #[derive(Default)]
-        struct Filter {
-            browsable: bool,
-            schemes: Vec<String>,
-            hosts: Vec<String>,
-        }
-        fn close(filter: &mut Filter, schemes: &mut Vec<String>, domains: &mut Vec<String>) {
-            let closed = std::mem::take(filter);
-            if !closed.browsable {
-                return;
-            }
-            for scheme in closed.schemes {
-                if ["http", "https"].contains(&scheme.to_lowercase().as_str()) {
-                    for host in &closed.hosts {
-                        if !domains.contains(host) {
-                            domains.push(host.clone());
-                        }
-                    }
-                } else if !schemes.contains(&scheme) {
-                    schemes.push(scheme);
-                }
-            }
-        }
-
         let mut schemes = Vec::new();
         let mut domains = Vec::new();
         let mut in_activities = false;
-        let mut filter = Filter::default();
+        let mut filter = BrowserIntentFilter::default();
         for raw in split_lines(output) {
             let line = raw.trim();
             if !raw.starts_with(' ') && raw.ends_with(':') {
                 // A top-level table: only the activities' one is about links.
-                close(&mut filter, &mut schemes, &mut domains);
+                filter.finish(&mut schemes, &mut domains);
                 in_activities = raw == "Activity Resolver Table:";
                 continue;
             }
@@ -1362,7 +1363,7 @@ impl AndroidApplicationParser {
                 continue;
             }
             if line.contains(" filter ") {
-                close(&mut filter, &mut schemes, &mut domains);
+                filter.finish(&mut schemes, &mut domains);
             } else if line == "Category: \"android.intent.category.BROWSABLE\"" {
                 filter.browsable = true;
             } else if line.starts_with("Scheme: \"") {
@@ -1371,7 +1372,7 @@ impl AndroidApplicationParser {
                 filter.hosts.extend(quoted(line));
             }
         }
-        close(&mut filter, &mut schemes, &mut domains);
+        filter.finish(&mut schemes, &mut domains);
         (schemes, domains)
     }
 

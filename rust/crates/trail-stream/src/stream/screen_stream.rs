@@ -14,6 +14,7 @@ use super::screen_stream_models::{ScreenStreamCodec, ScreenStreamEvent, ScreenSt
 type NextOperation =
     Box<dyn Fn() -> BoxFuture<'static, Result<Option<ScreenStreamEvent>, ScreenStreamTerminal>> + Send + Sync>;
 type KeyframeOperation = Box<dyn Fn() + Send + Sync>;
+type RateOperation = Box<dyn Fn(Option<u8>) + Send + Sync>;
 type CloseOperation = Box<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 
 /// A screen stream held by one subscriber. It must be closed: `close` is what releases the
@@ -29,12 +30,13 @@ pub struct ScreenStream {
     closed: AtomicBool,
     next_operation: NextOperation,
     keyframe_operation: KeyframeOperation,
+    rate_operation: RateOperation,
     close_operation: CloseOperation,
 }
 
 impl ScreenStream {
-    /// `codec` starts as H.264 and `touches` as a stream that already ended; `with_codec` and
-    /// `with_touches` replace them.
+    /// `codec` starts as H.264, `touches` as a stream that already ended and the rate as fixed;
+    /// `with_codec`, `with_touches` and `with_rate` replace them.
     pub fn new<N, NF, K, C, CF>(
         stream_id: impl Into<String>,
         device_id: DeviceId,
@@ -62,6 +64,7 @@ impl ScreenStream {
             closed: AtomicBool::new(false),
             next_operation: Box::new(move || next().boxed()),
             keyframe_operation: Box::new(request_keyframe),
+            rate_operation: Box::new(|_| {}),
             close_operation: Box::new(move || close().boxed()),
         }
     }
@@ -73,6 +76,11 @@ impl ScreenStream {
 
     pub fn with_touches(mut self, touches: EventStream<ScreenTouchEvent>) -> Self {
         self.touches = Mutex::new(Some(touches));
+        self
+    }
+
+    pub fn with_rate(mut self, set_rate: impl Fn(Option<u8>) + Send + Sync + 'static) -> Self {
+        self.rate_operation = Box::new(set_rate);
         self
     }
 
@@ -95,6 +103,14 @@ impl ScreenStream {
             return;
         }
         (self.keyframe_operation)();
+    }
+
+    /// The most pictures per second this subscriber needs (`PlatformScreenStreamSubscription::set_rate`).
+    pub fn set_rate(&self, maximum_per_second: Option<u8>) {
+        if self.closed.load(Ordering::Acquire) {
+            return;
+        }
+        (self.rate_operation)(maximum_per_second);
     }
 
     /// Closes once; later calls return at once. The producer is released even if the caller is
