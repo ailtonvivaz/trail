@@ -71,6 +71,13 @@ impl Fixture {
     }
 
     pub async fn with(settings: Settings) -> Self {
+        Self::configured(settings, |_, _| {}).await
+    }
+
+    pub async fn configured(
+        settings: Settings,
+        configure: impl FnOnce(&mut RemoteHostTransportOptions, &mut DaemonRuntimeServiceConfiguration),
+    ) -> Self {
         let port = free_port();
         let home = tempfile::tempdir().unwrap();
         let addresses = Arc::new(Mutex::new(settings.addresses));
@@ -81,6 +88,8 @@ impl Fixture {
         options.limits = settings.limits;
         options.listen_addresses = Arc::new(move || chosen.lock().unwrap().clone());
         options.network_changes = Arc::new(|| Box::pin(stream::pending()));
+        let mut runtime = DaemonRuntimeServiceConfiguration::new("daemon-remote-boot", Vec::new());
+        configure(&mut options, &mut runtime);
         let listener = RemoteHostTransport::new(options);
 
         let controlling: Arc<dyn RemoteListenerControlling> = listener.clone();
@@ -91,9 +100,7 @@ impl Fixture {
         options.name_resolver = Arc::new(|_, _| Box::pin(async { None }));
         let service = Arc::new(RemoteAccessService::new(options));
 
-        let runtime =
-            DaemonRuntimeService::new(DaemonRuntimeServiceConfiguration::new("daemon-remote-boot", Vec::new()))
-                .unwrap();
+        let runtime = DaemonRuntimeService::new(runtime).unwrap();
         let configuration =
             DaemonApplicationConfiguration::new(runtime, home.path().to_path_buf(), home.path().join("device-frames"));
         let remote = RemoteAccess { service: service.clone(), listener: listener.clone() };

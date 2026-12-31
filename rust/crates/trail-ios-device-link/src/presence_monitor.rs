@@ -138,6 +138,21 @@ impl IosDevicePresenceMonitor {
         self.inner.discovery.as_ref()?.last_loss_reason(udid)
     }
 
+    /// The app's reply belongs to this phone only while the cable still has the same mux ID.
+    pub async fn mobile_usb_identity(&self, udid: &str) -> Option<[u8; 64]> {
+        let mux = self.inner.state().registry.usb_mux_id(udid)?;
+        let reply = self.inner.client.mobile_identity(mux).await.unwrap_or_else(|error| {
+            LOG.debug("USB identity unavailable", &[("error", LogValue::error(&error))]);
+            None
+        });
+        reply.filter(|_| self.inner.state().registry.usb_udid(mux) == Some(udid))
+    }
+
+    /// The address from a paired Bonjour advertisement, without opening a heartbeat.
+    pub async fn advertised_address(&self, udid: &str) -> Option<String> {
+        self.inner.discovery.as_ref()?.advertised_address(udid).await
+    }
+
     /// Bonjour candidates waiting for another Trail's heartbeat or the first answer after handoff.
     pub fn deferred_network_udids(&self) -> HashSet<String> {
         self.inner.discovery.as_ref().map(IosNetworkDiscovery::deferred_udids).unwrap_or_default()

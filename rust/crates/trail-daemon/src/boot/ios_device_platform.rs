@@ -13,10 +13,12 @@ use trail_ios_device_link::{IosDevicePresenceMonitor, IosLibraryAbi, UsbMuxdClie
 use trail_ios_device_tools::IosDeviceToolsProvider;
 
 use super::daemon_composition::recording_sounds;
+use crate::transport::{MobileDeviceEvidence, MobileDeviceLookup};
 
 pub(super) struct IosDevicePlatform {
     pub(super) adapter: Arc<IosDeviceAdapter>,
     pub(super) tools: Arc<IosDeviceToolsProvider>,
+    pub(super) mobile_device: MobileDeviceLookup,
 }
 
 pub(super) struct IosDevicePlatformParts<'a> {
@@ -56,7 +58,8 @@ impl IosDevicePlatform {
             expected: TrailIdeviceLibrary::EXPECTED_ABI_VERSION,
         }));
         adapter.wireless_on_plug = parts.wireless_on_plug;
-        adapter.presence = Arc::new(presence);
+        let presence = Arc::new(presence);
+        adapter.presence = presence.clone();
         adapter.clock = parts.clock;
         adapter.media_marker_directory = Some(data_directory.join("ios-device-media"));
         #[cfg(target_os = "macos")]
@@ -66,6 +69,15 @@ impl IosDevicePlatform {
         adapter.sounds = recording_sounds();
         Self {
             adapter: IosDeviceAdapter::new(adapter),
+            mobile_device: Arc::new(move |udid| {
+                let presence = presence.clone();
+                Box::pin(async move {
+                    if let Some(reply) = presence.mobile_usb_identity(&udid).await {
+                        return Some(MobileDeviceEvidence::Usb(reply));
+                    }
+                    presence.advertised_address(&udid).await.map(MobileDeviceEvidence::Bonjour)
+                })
+            }),
             tools: Arc::new(IosDeviceToolsProvider::new(data_directory.join("ios-device-crashes"))),
         }
     }

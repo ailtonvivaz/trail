@@ -19,6 +19,7 @@ use super::{
     DaemonObservationVersion, DaemonWireProtocol, ObservationFailure, observation_protocol_failure,
     observation_public_error, validate_observation_identity, wire_json,
 };
+use crate::infrastructure::MobileDeviceList;
 use crate::locking::locked;
 use crate::observations::{
     DaemonObservationChannelContext, ObservationClientIdentity, ObservationFlowEvent, ObservationKey,
@@ -359,6 +360,7 @@ struct SessionInner {
     resolve_device: DaemonObservationDeviceResolver,
     logger: Logger,
     forced_client_kind: Option<String>,
+    mobile_devices: Option<MobileDeviceList>,
     state: Mutex<SessionState>,
 }
 
@@ -386,6 +388,7 @@ pub struct DaemonObservationChannelWireSessionOptions {
     pub maximum_subscriptions: usize,
     pub connection_id: String,
     pub forced_client_kind: Option<String>,
+    pub(crate) mobile_devices: Option<MobileDeviceList>,
     pub resolve_device: DaemonObservationDeviceResolver,
     pub logger: Logger,
 }
@@ -408,6 +411,7 @@ impl DaemonObservationChannelWireSessionOptions {
             maximum_subscriptions: DaemonObservationChannelProtocol::MAXIMUM_SUBSCRIPTIONS,
             connection_id,
             forced_client_kind: None,
+            mobile_devices: None,
             resolve_device,
             logger,
         }
@@ -440,6 +444,7 @@ impl DaemonObservationChannelWireSession {
                 resolve_device: options.resolve_device,
                 logger: options.logger,
                 forced_client_kind: options.forced_client_kind,
+                mobile_devices: options.mobile_devices,
                 state: Mutex::new(SessionState {
                     client,
                     entries: HashMap::new(),
@@ -811,6 +816,8 @@ impl SessionInner {
                 Some(selector) => Some((inner.resolve_device)(selector).await?),
                 None => None,
             };
+            // A shared revision cannot validate the filtered list of a new connection.
+            let resume = if descriptor.name == "devices" && inner.mobile_devices.is_some() { None } else { resume };
             let key = ObservationKey::new(descriptor.name.clone(), device_id, parameters.into_iter().collect());
             let make_feed = descriptor.make_feed.clone();
             let feed_key = key.clone();
@@ -859,6 +866,14 @@ impl SessionInner {
         }
     }
 
+    async fn state_body(&self, topic: &str, body: Vec<u8>) -> Result<Vec<u8>, ObservationFailure> {
+        let Some(view) = self.mobile_devices.as_ref().filter(|_| topic == "devices") else { return Ok(body) };
+        let failure = |error: serde_json::Error| ObservationFailure::Other(error.to_string());
+        let mut list = serde_json::from_slice(&body).map_err(failure)?;
+        view.filter(&mut list).await;
+        wire_json(&list).map(String::into_bytes).map_err(failure)
+    }
+
     async fn forward(
         inner: &Arc<Self>,
         id: &str,
@@ -868,6 +883,7 @@ impl SessionInner {
     ) -> Result<Forwarded, ObservationFailure> {
         match subscription.opening.clone() {
             ObservationOpening::Value { epoch, revision, body } => {
+                let body = inner.state_body(topic, body).await?;
                 let text = compose_subscribed_value(id, topic, &epoch, revision, &body);
                 if !inner.deliver(text, id, lane).await? {
                     return Ok(Forwarded::Stopped);
@@ -910,6 +926,7 @@ impl SessionInner {
         while let Some(message) = subscription.messages.next().await {
             let text = match message {
                 ObservationMessage::State { revision, observed_at_monotonic_nanoseconds, body } => {
+                    let body = inner.state_body(topic, body).await?;
                     compose_state(id, revision, observed_at_monotonic_nanoseconds, &body)
                 }
                 ObservationMessage::Event(event) => compose_event(id, &event),

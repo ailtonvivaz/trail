@@ -45,6 +45,17 @@ pub struct RemoteClientRecord {
 }
 
 impl RemoteClientRecord {
+    /// Trail Mobile's greeting over the cable. A fresh nonce on every read keeps a stable
+    /// key fingerprint off the socket. Only a list hint, never a pairing or access credential.
+    pub fn usb_identity(key_hash: &[u8; 32], nonce: &[u8; 32]) -> [u8; 64] {
+        let digest =
+            Sha256::new().chain_update(b"trail.mobile.usb.v1").chain_update(nonce).chain_update(key_hash).finalize();
+        let mut reply = [0; 64];
+        reply[..32].copy_from_slice(nonce);
+        reply[32..].copy_from_slice(&digest);
+        reply
+    }
+
     /// When the current certificate stops working; `None` when it cannot be read.
     pub fn certificate_expires_at(&self) -> Option<SystemTime> {
         certificate::read_certificate(&self.certificate_der).map(|parts| parts.not_after)

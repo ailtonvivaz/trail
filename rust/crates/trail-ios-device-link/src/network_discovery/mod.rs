@@ -230,6 +230,20 @@ impl IosNetworkDiscovery {
         locked(&self.inner.losses).get(udid).cloned()
     }
 
+    /// Resolve an already matched phone for a requesting client. This never changes presence,
+    /// takes a lease or registers a transport. The advertisement can disappear during DNS.
+    pub(crate) async fn advertised_address(&self, udid: &str) -> Option<String> {
+        let current = || {
+            let state = self.inner.state();
+            let device = state.devices.get(udid)?;
+            let advertisement = state.advertisements.get(&device.advertisement)?;
+            (state.running && state.matching(advertisement).as_deref() == Some(udid)).then(|| advertisement.clone())
+        };
+        let advertisement = current()?;
+        let address = self.inner.dependencies.resolver.resolve_ipv4(&advertisement).await?;
+        (current().as_ref() == Some(&advertisement)).then_some(address)
+    }
+
     /// Bonjour candidates waiting for the heartbeat lease or its first live answer after handoff.
     pub fn deferred_udids(&self) -> HashSet<String> {
         locked(&self.inner.deferred).clone()

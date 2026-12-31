@@ -44,6 +44,15 @@ const NETWORK_SETTLE_DELAY: Duration = Duration::from_millis(500);
 type ListenAddressSource = Arc<dyn Fn() -> Vec<RemoteListenAddress> + Send + Sync>;
 type NetworkChangeSource = Arc<dyn Fn() -> RemoteNetworkChanges + Send + Sync>;
 
+/// Evidence outside the public device descriptor, read only for a paired client's list.
+pub enum MobileDeviceEvidence {
+    Usb([u8; 64]),
+    Bonjour(String),
+}
+
+pub type MobileDeviceLookup =
+    Arc<dyn Fn(String) -> futures_util::future::BoxFuture<'static, Option<MobileDeviceEvidence>> + Send + Sync>;
+
 /// What the listener is made of.
 pub struct RemoteHostTransportOptions {
     pub maximum_web_socket_message_bytes: i64,
@@ -54,6 +63,7 @@ pub struct RemoteHostTransportOptions {
     pub network_changes: NetworkChangeSource,
     /// Whether the listener is announced on the local network (Bonjour).
     pub announces: bool,
+    pub mobile_device: Option<MobileDeviceLookup>,
 }
 
 impl RemoteHostTransportOptions {
@@ -67,6 +77,7 @@ impl RemoteHostTransportOptions {
             listen_addresses: Arc::new(RemoteListenAddresses::current),
             network_changes: Arc::new(RemoteListenAddresses::network_changes),
             announces: true,
+            mobile_device: None,
         }
     }
 }
@@ -209,6 +220,7 @@ impl RemoteHostTransport {
                 service,
                 connections: self.connections.clone(),
                 limits: self.options.limits.clone(),
+                mobile_device: self.options.mobile_device.clone(),
             }),
         })
     }

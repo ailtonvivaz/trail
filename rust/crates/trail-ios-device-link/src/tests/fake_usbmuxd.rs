@@ -65,6 +65,7 @@ struct State {
     connections: Vec<(u64, Arc<Stream>)>,
     next_connection: u64,
     stopped: bool,
+    mobile: Option<(i64, [u8; 64])>,
 }
 
 pub(super) struct FakeUsbMuxdServer {
@@ -129,6 +130,10 @@ impl FakeUsbMuxdServer {
         Self { _directory: directory, path, state }
     }
 
+    pub fn mobile(&self, mux_id: i64, reply: [u8; 64]) {
+        locked(&self.state).mobile = Some((mux_id, reply));
+    }
+
     pub fn attach(&self, device: FakeMuxDevice) {
         let message = device.attached_message();
         let mut state = locked(&self.state);
@@ -178,6 +183,20 @@ fn serve(state: &Mutex<State>, id: u64, connection: &Arc<Stream>) {
                 let mut reply = plist::Dictionary::new();
                 reply.insert("DeviceList".to_owned(), plist::Value::Array(list));
                 send(reply, connection);
+            }
+            Some("Connect") => {
+                let port = request.get("PortNumber").and_then(plist::Value::as_signed_integer);
+                let device = request.get("DeviceID").and_then(plist::Value::as_signed_integer);
+                if let Some((mux_id, reply)) = locked(state).mobile
+                    && device == Some(mux_id)
+                    && port == Some(i64::from(47411_u16.to_be()))
+                {
+                    send(result(0), connection);
+                    connection.as_ref().write_all(&reply).unwrap();
+                } else {
+                    send(result(3), connection);
+                }
+                break;
             }
             Some("Listen") => {
                 // Under the lock, so no attach or detach slips between the replay and the listen.

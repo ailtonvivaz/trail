@@ -53,6 +53,7 @@ final class MobileStore {
     private(set) var isSample = false
     #endif
     private let keychain: KeychainHostStore
+    @ObservationIgnored private var usbIdentity: TrailMobileUSBIdentity?
     private let directory: HostDirectory
     private let catalog: HostedCatalog
     /// Each Mac's connection (its client, who controls its devices, the mirror's link), for its
@@ -320,8 +321,25 @@ final class MobileStore {
         for index in devices.indices { change(&devices[index]) }
     }
 
+    /// The Mac may ask over USB as soon as the catalog subscribes. Only a paired install
+    /// answers, with the same key for every host.
+    private func updateUSBIdentity(pairing: Bool = false) {
+        do {
+            if !pairing, try keychain.records().isEmpty {
+                usbIdentity = nil
+                return
+            }
+            guard usbIdentity == nil else { return }
+            let spki = try TrailRemotePairingRequestBuilder.subjectPublicKeyInfo(privateKey: DeviceKey.clientKey())
+            usbIdentity = try TrailMobileUSBIdentity(subjectPublicKeyInfo: spki)
+        } catch {
+            Self.log.debug("USB identity unavailable: \(error: error)")
+        }
+    }
+
     /// Follows the united catalog: the Macs, their connections and their devices, as they change.
     private func followCatalog() {
+        updateUSBIdentity()
         catalogTask?.cancel()
         catalogTask = Task { [weak self, catalog] in
             await catalog.start()
@@ -371,10 +389,7 @@ final class MobileStore {
         for entry in snapshot.hosts {
             let own = snapshot.devices
                 .filter { $0.id.hostID == entry.id }
-                // The device this app runs on is never listed (it would mirror itself). Its name and
-                // model are not reliable (generic name, several owned devices of one model) and an iOS app cannot
-                // read its UDID, so the Mac's network address for the device is matched against ours. Omitted, not
-                // shown disabled.
+                // Older Macs send the complete list. Keep the address check for those connections.
                 .filter { !Self.isThisDevice($0.descriptor, ownAddresses: ownAddresses) }
                 .sorted { DeviceListOrder.areInOrder(Self.orderKey($0.descriptor), Self.orderKey($1.descriptor)) }
                 .map(Self.device(from:))
@@ -597,6 +612,7 @@ final class MobileStore {
         Task { [weak self, directory] in
             do {
                 try await directory.forget(id: host.id)
+                self?.updateUSBIdentity()
             } catch {
                 Self.log.error("Forgetting a computer failed host=\(host.id, privacy: .hash): \(error: error)")
                 self?.lastError = String(localized: TrailErrorWording.message(for: error))
@@ -746,11 +762,13 @@ final class MobileStore {
                 // can be connected.
                 try await directory.checkPairing(daemonID: paired.record.daemonID, fingerprint: paired.record.fingerprint)
                 try keychain.storeCertificate(paired.certificate, daemonID: paired.record.daemonID)
+                updateUSBIdentity(pairing: true)
                 try await directory.add(paired.record)
                 pairing = .paired(macName: paired.record.name, hostID: paired.record.daemonID)
             } catch is CancellationError {
                 return
             } catch {
+                self?.updateUSBIdentity()
                 Self.log.error("Pairing failed: \(error: error)")
                 guard let self, !Task.isCancelled else { return }
                 pairing = .failed(Self.failure(of: error))

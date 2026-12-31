@@ -273,6 +273,30 @@ impl UsbMuxdClient {
         .await
     }
 
+    /// A fixed-size, read-only greeting from Trail Mobile on the phone's loopback. No
+    /// lockdown or device session. An older or absent app normally refuses the connection.
+    pub(crate) async fn mobile_identity(&self, mux_id: i64) -> TrailResult<Option<[u8; 64]>> {
+        let path = self.socket_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut message = request("Connect");
+            message.insert("DeviceID".to_owned(), mux_id.into());
+            message.insert("PortNumber".to_owned(), i64::from(47411_u16.to_be()).into());
+            let socket = UsbMuxdSocket::connect(&path, Some(Duration::from_millis(300)))?;
+            socket.send(&usbmuxd_wire::encode(message, 1)?)?;
+            let result = read_message(&socket)?;
+            if result.get("Number").and_then(plist::Value::as_signed_integer) != Some(0) {
+                return Ok(None);
+            }
+            let bytes = socket.receive(64)?;
+            bytes.try_into().map(Some).map_err(|_| unavailable("The USB identity reply is incomplete."))
+        })
+        .await
+        .map_err(|error| {
+            LOG_USBMUXD.debug("USB identity request ended early", &[("error", LogValue::error(&error))]);
+            unavailable("The usbmuxd request ended early.")
+        })?
+    }
+
     /// Attach, detach and pairing events, starting with an `Attached` per device already present.
     /// Ends with an error when usbmuxd goes away (or refuses to listen); dropping the stream closes
     /// the connection. When this returns, usbmuxd already counts the client as listening.

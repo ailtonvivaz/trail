@@ -97,6 +97,10 @@ impl IosDeviceRegistry {
         }
     }
 
+    pub(crate) fn usb_mux_id(&self, udid: &str) -> Option<i64> {
+        self.entries.values().find(|entry| entry.udid == udid).map(|entry| entry.mux_id)
+    }
+
     /// The UDID of the tracked USB entry with `mux_id`, if any.
     pub fn usb_udid(&self, mux_id: i64) -> Option<&str> {
         self.entries.get(&mux_id).map(|device| device.udid.as_str())
