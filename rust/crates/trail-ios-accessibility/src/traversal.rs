@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
 use trail_base::TrailResult;
+use trail_ios_shared::IosAccessibilityRoles;
 use trail_logging::LogValue;
-use trail_runtime::{ScreenGeometry, ScreenPoint, ScreenRect};
+use trail_runtime::{PerceptionRole, ScreenGeometry, ScreenPoint, ScreenRect};
 use trail_tools::{AccessibilityNode, accessibility_limits};
 
 use crate::elements::{AccessibilityElements, Captures, TREE_LOG};
@@ -124,6 +125,15 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
                 }
                 self.serialize(&element, Placement::found_by_probe(1, 0))?;
             }
+        }
+        if let Some((frame, own)) = self.empty_application()
+            && let Err(error) = self.probe_empty_application(frame, own)
+        {
+            self.source.check_cancelled()?;
+            TREE_LOG.debug(
+                "Could not check for an external control over the empty application",
+                &[("cause", LogValue::error(&error))],
+            );
         }
         Ok(())
     }
@@ -313,15 +323,29 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
         ))
     }
 
-    /// A remote sheet can answer hit-tests on its buttons while the application has no
-    /// children. Check both ends of the title bar and the centre and bottom of the screen.
+    /// A remote sheet may leave only full-screen layout groups under the application.
+    /// Decide once after recovery so content in any branch rules out the extra probes.
+    fn empty_application(&self) -> Option<(ScreenRect, i32)> {
+        if self.captures.view != IosAccessibilityTreeView::Automation || self.truncation.is_some() {
+            return None;
+        }
+        let (root, descendants) = self.nodes.split_first()?;
+        let own = self.process_ids.first().copied().flatten().filter(|pid| *pid > 0)?;
+        let frame = root.frame_in_screen_points?;
+        if root.role.as_deref() != Some("AXApplication") || !descendants.iter().all(|node| empty_group(node, frame)) {
+            return None;
+        }
+        Some((frame, own))
+    }
+
+    /// Check both ends of the title bar and the centre and bottom of the screen.
     /// A button may also belong to embedded web content. Only report what the hit proves.
     fn probe_empty_application(&mut self, frame: ScreenRect, own: i32) -> TrailResult<()> {
         let Some(budget) = self.source.request_budget() else { return Ok(()) };
         let _limit = budget.limit(EMPTY_APP_PROBE_TIMEOUT);
         let expired = || budget.remaining(EMPTY_APP_PROBE_TIMEOUT).is_zero();
         let viewport = self.geometry.viewport_in_screen_points;
-        for (u, v) in [(0.9, 0.1), (0.1, 0.1), (0.5, 0.5), (0.5, 0.9)] {
+        for (u, v) in [(0.88, 0.095), (0.09, 0.095), (0.5, 0.5), (0.5, 0.9)] {
             let point = (viewport.x + u * viewport.width, viewport.y + v * viewport.height);
             self.source.check_cancelled()?;
             if self.remaining_probes == 0 || expired() {
@@ -373,18 +397,6 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
                 return Ok(Vec::new());
             }
         } else {
-            if self.nodes.len() == 1 && role.as_deref() == Some("AXApplication") && child_count == 0 {
-                if let Some(own) = own_process.filter(|pid| *pid > 0)
-                    && let Err(error) = self.probe_empty_application(frame, own)
-                {
-                    self.source.check_cancelled()?;
-                    TREE_LOG.debug(
-                        "Could not check for an external control over the empty application",
-                        &[("cause", LogValue::error(&error))],
-                    );
-                }
-                return Ok(Vec::new());
-            }
             if !view.probes_empty_container(role.as_deref(), child_count, frame, viewport) {
                 return Ok(Vec::new());
             }
@@ -487,6 +499,24 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
         self.recovery.record(role.as_deref().unwrap_or("?"), budget_before - self.remaining_probes, recovered.len());
         Ok(recovered)
     }
+}
+
+fn empty_group(node: &AccessibilityNode, app: ScreenRect) -> bool {
+    node.role.as_deref() == Some("AXGroup")
+        && IosAccessibilityRoles::canonical(node.role.as_deref(), node.subrole.as_deref(), node.traits_raw)
+            == PerceptionRole::Other
+        && node.heading != Some(true)
+        && node.checkable != Some(true)
+        && node.selected != Some(true)
+        && [&node.label, &node.identifier, &node.value, &node.placeholder, &node.help]
+            .into_iter()
+            .all(|text| text.as_deref().is_none_or(str::is_empty))
+        && node.frame_in_screen_points.is_some_and(|frame| {
+            frame.x <= app.x
+                && frame.y <= app.y
+                && frame.x + frame.width >= app.x + app.width
+                && frame.y + frame.height >= app.y + app.height
+        })
 }
 
 fn contains(frame: &ScreenRect, (x, y): (f64, f64)) -> bool {
