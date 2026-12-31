@@ -304,7 +304,11 @@ impl AndroidEmulatorAdapter {
         Self::from_host(host, Arc::new(SubprocessRunner), AndroidAVDHome::directory())
     }
 
-    fn from_host(host: AndroidEmulatorAdapterHost, runner: SharedCommandRunner, avd_directory: PathBuf) -> Arc<Self> {
+    pub fn from_host(
+        host: AndroidEmulatorAdapterHost,
+        runner: SharedCommandRunner,
+        avd_directory: PathBuf,
+    ) -> Arc<Self> {
         let mut parts = AndroidEmulatorAdapterParts::new(host.configuration, None, runner, host.clock);
         parts.avd_directory = avd_directory;
         parts.session_connections = host.session_connections;
@@ -425,6 +429,23 @@ impl AndroidEmulatorAdapter {
                 Err(MissingTools { absent_sdk, diagnostic: Some(diagnostic) })
             }
         }
+    }
+
+    pub fn configuration(&self) -> &AndroidEmulatorConfiguration {
+        &self.configuration
+    }
+
+    pub fn command_runner(&self) -> SharedCommandRunner {
+        self.command_runner.clone()
+    }
+
+    /// Tools must address the same adb and running instance as discovery and the Session.
+    pub fn tool_resolver(&self) -> Result<&EmulatorInstanceResolver<SharedCommandRunner>, SafeDiagnostic> {
+        self.resolve_sdk().map(|sdk| sdk.instance_resolver.as_ref()).map_err(|missing| {
+            missing.diagnostic.unwrap_or_else(|| {
+                SafeDiagnostic::new("android_adb_unavailable", "Android host tooling is unavailable.", Vec::new())
+            })
+        })
     }
 
     fn require_sdk(&self) -> TrailResult<&EmulatorSdk> {

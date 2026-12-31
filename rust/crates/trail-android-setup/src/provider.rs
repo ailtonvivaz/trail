@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use trail_android::command::SubprocessRunner;
 use trail_android::tooling::HostEnvironment;
 use trail_base::{
-    ContinuousRuntimeClock, DevicePlatform, EventStream, OnDrop, SharedClock, TrailError, TrailErrorCode, TrailResult,
+    ChangeSignal, ContinuousRuntimeClock, DevicePlatform, EventStream, OnDrop, SharedClock, TrailError, TrailErrorCode,
+    TrailResult,
 };
 use trail_device::{
     PlatformSetupEntry, PlatformSetupFailureClass, PlatformSetupPhase, PlatformSetupProgress,
@@ -154,6 +155,7 @@ pub struct AndroidPlatformSetupProvider {
     downloader: AndroidPackageDownloader,
     installer: AndroidPackageInstaller,
     avd_writer: AndroidAVDWriter,
+    catalog_changes: ChangeSignal<()>,
     skin_fetcher: AndroidSkinFetcher,
     clock: SharedClock,
     aggregate: Mutex<Aggregate>,
@@ -223,10 +225,16 @@ impl AndroidPlatformSetupProvider {
             downloader: parts.downloader,
             installer: parts.installer,
             avd_writer: AndroidAVDWriter::new(parts.avd_home),
+            catalog_changes: ChangeSignal::new(),
             skin_fetcher: parts.skin_fetcher,
             clock: parts.clock,
             aggregate: Mutex::default(),
         }
+    }
+
+    /// A newly created AVD is stopped, so adb's connected-device list does not change.
+    pub fn catalog_changes(&self) -> EventStream<()> {
+        self.catalog_changes.changes(None)
     }
 
     fn aggregate(&self) -> std::sync::MutexGuard<'_, Aggregate> {
@@ -394,6 +402,7 @@ impl AndroidPlatformSetupProvider {
             skin_path: skin,
         };
         let created = self.avd_writer.write(&spec).map_err(|error| avd_failure(&error))?;
+        self.catalog_changes.notify_all();
         LOG.debug("AVD created", &[("name", LogValue::private(created)), ("api", LogValue::public(api_level))]);
         Ok(())
     }

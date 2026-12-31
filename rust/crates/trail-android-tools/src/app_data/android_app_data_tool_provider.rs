@@ -78,7 +78,7 @@ impl<P: AndroidToolsPlatform> AppDataChangeObserving<ToolSessionContext> for And
     ) -> TrailResult<EventStream<()>> {
         self.validate(context)?;
         let instance = self.require_instance(context).await?;
-        let adb_path = self.adb_executable_path.as_ref().ok_or_else(adb_unavailable)?;
+        let adb_path = self.adb_executable_path().ok_or_else(adb_unavailable)?;
         let key = AndroidAppDataWatchKey {
             serial: instance.serial,
             boot_identity: instance.boot_identity,
@@ -116,14 +116,7 @@ fn adb_unavailable() -> TrailError {
 
 impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
     pub fn app_data_capability(&self) -> ToolCapabilityAvailability {
-        let (status, diagnostic) = if self.adb_executable_path.is_none() {
-            let diagnostic = self.host_tool_diagnostic.clone().unwrap_or_else(|| {
-                SafeDiagnostic::new(
-                    "android_app_data_adb_unavailable",
-                    "ADB is unavailable for Android App Data.",
-                    Vec::new(),
-                )
-            });
+        let (status, diagnostic) = if let Some(diagnostic) = self.host_tool_diagnostic() {
             (ToolCapabilityStatus::Unavailable, diagnostic)
         } else {
             let diagnostic = SafeDiagnostic::new(
@@ -148,7 +141,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
         self.validate(context)?;
         let instance = self.require_instance(context).await?;
         let client = AndroidAppDataCommandClient {
-            adb_path: self.adb_executable_path.clone().ok_or_else(adb_unavailable)?,
+            adb_path: self.adb_executable_path().map(ToOwned::to_owned).ok_or_else(adb_unavailable)?,
             serial: instance.serial.clone(),
             expected_boot_identity: instance.boot_identity.clone(),
             command_runner: self.command_runner.clone(),

@@ -221,17 +221,9 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
     /// settings additionally need adb. The settings catalog lists only what Android has, so adb
     /// alone decides whether settings are ready.
     pub fn accessibility_capability(&self, ready: bool) -> ToolCapabilityAvailability {
-        let has_adb = self.adb_executable_path.is_some();
+        let settings_diagnostic = self.host_tool_diagnostic();
+        let has_adb = settings_diagnostic.is_none();
         let status = |ready| if ready { ToolCapabilityStatus::Ready } else { ToolCapabilityStatus::Unavailable };
-        let settings_diagnostic = (!has_adb).then(|| {
-            self.host_tool_diagnostic.clone().unwrap_or_else(|| {
-                SafeDiagnostic::new(
-                    "android_adb_unavailable",
-                    "ADB is unavailable for Android accessibility settings.",
-                    Vec::new(),
-                )
-            })
-        });
         let runner_diagnostic = (!ready).then(|| {
             SafeDiagnostic::new(
                 "android_accessibility_runner_unavailable",
@@ -276,7 +268,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
         &self,
         context: &ToolSessionContext,
     ) -> TrailResult<(AndroidAccessibilitySettingsController, AndroidRunningInstance)> {
-        let Some(adb_path) = &self.adb_executable_path else {
+        let Some(adb_path) = self.adb_executable_path() else {
             return Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "ADB is unavailable for Android accessibility settings.",

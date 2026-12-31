@@ -123,14 +123,8 @@ impl<P: AndroidToolsPlatform> RegionalToolProvider for AndroidToolsBacking<P> {
 
 impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
     pub fn regional_capability(&self, runner_ready: bool) -> ToolCapabilityAvailability {
-        let diagnostic = if self.adb_executable_path.is_none() {
-            Some(self.host_tool_diagnostic.clone().unwrap_or_else(|| {
-                SafeDiagnostic::new(
-                    "android_adb_unavailable",
-                    "ADB is unavailable for Android time zone and time.",
-                    vec![DiagnosticField::new("providerId", self.id())],
-                )
-            }))
+        let diagnostic = if let Some(host) = self.host_tool_diagnostic() {
+            Some(host)
         } else if !runner_ready {
             Some(SafeDiagnostic::new(
                 "android_regional_runner_unavailable",

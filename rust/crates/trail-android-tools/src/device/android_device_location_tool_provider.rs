@@ -95,12 +95,8 @@ impl LocationToolProvider for AndroidDeviceToolsProvider {
 
 impl AndroidDeviceToolsProvider {
     pub(super) fn mock_location_capability(&self) -> ToolCapabilityAvailability {
-        let status = if self.adb_executable_path.is_some() {
-            ToolCapabilityStatus::Ready
-        } else {
-            ToolCapabilityStatus::Unavailable
-        };
-        let diagnostic = self.host_tool_diagnostic.clone().filter(|_| self.adb_executable_path.is_none());
+        let diagnostic = self.host_tool_diagnostic();
+        let status = if diagnostic.is_none() { ToolCapabilityStatus::Ready } else { ToolCapabilityStatus::Unavailable };
         let operations =
             ["clear", "current", "set"].map(|id| ToolOperationAvailability::new(id, status, diagnostic.clone()));
         ToolCapabilityAvailability::new(ToolCapabilityId::Location, status, operations.to_vec(), diagnostic)

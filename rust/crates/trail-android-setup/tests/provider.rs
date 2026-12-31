@@ -205,6 +205,22 @@ fn class(result: Result<(), PlatformSetupRunFailure>) -> PlatformSetupFailureCla
 }
 
 #[tokio::test]
+async fn creating_a_stopped_avd_wakes_an_open_catalog_watch_only_on_success() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/155
+    let rig = rig(None, None);
+    let mut changes = rig.provider.catalog_changes();
+    let log = Log::default();
+    let create = || run(&rig, PlatformSetupStepKind::CreateDevice, input(None), &log);
+    assert_eq!(class(create().await), PlatformSetupFailureClass::Tool);
+    assert_eq!(changes.try_next(), None);
+
+    rig.fixture.install(IMAGE_FOLDER, "1", "AndroidVersion.ApiLevel=36\n");
+    create().await.unwrap();
+    assert_eq!(changes.try_next(), Some(()));
+    assert!(rig.fixture.avd_home.join("Trail_Pixel_9.avd/config.ini").is_file());
+}
+
+#[tokio::test]
 async fn the_whole_plan_on_an_empty_sdk_installs_everything_and_creates_the_avd() {
     let rig = rig(None, None);
     let before = rig.provider.detect().await;

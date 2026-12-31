@@ -62,7 +62,7 @@ fn network_owner(context: &ToolSessionContext) -> AndroidNetworkOwnerIdentity {
 
 impl AndroidEmulatorToolsProvider {
     fn require_network_coordinator(&self, context: &ToolSessionContext) -> TrailResult<&AndroidNetworkCoordinator> {
-        self.platform.network.as_deref().ok_or_else(|| {
+        self.platform.network().ok_or_else(|| {
             TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "Android Network is unavailable because Android host tooling could not be resolved.",
@@ -75,12 +75,12 @@ impl AndroidEmulatorToolsProvider {
     }
 
     pub(crate) fn network_capability(&self) -> ToolCapabilityAvailability {
-        let available = self.platform.network.is_some();
+        let host = self.host_tool_diagnostic();
         let operations = ["clear", "configure", "probe"]
             .into_iter()
             .map(|operation| {
-                let (status, diagnostic) = if !available {
-                    let diagnostic = self.network_unavailable_diagnostic(Some(operation));
+                let (status, diagnostic) = if let Some(host) = &host {
+                    let diagnostic = self.network_unavailable_diagnostic(host, Some(operation));
                     (ToolCapabilityStatus::Unavailable, Some(diagnostic))
                 } else if operation == "configure" {
                     let diagnostic = self.network_configure_conditional_diagnostic();
@@ -91,10 +91,10 @@ impl AndroidEmulatorToolsProvider {
                 ToolOperationAvailability::new(operation, status, diagnostic)
             })
             .collect();
-        let (status, diagnostic) = if available {
-            (ToolCapabilityStatus::Degraded, self.network_boot_scoped_ca_diagnostic())
+        let (status, diagnostic) = if let Some(host) = &host {
+            (ToolCapabilityStatus::Unavailable, self.network_unavailable_diagnostic(host, None))
         } else {
-            (ToolCapabilityStatus::Unavailable, self.network_unavailable_diagnostic(None))
+            (ToolCapabilityStatus::Degraded, self.network_boot_scoped_ca_diagnostic())
         };
         ToolCapabilityAvailability::new(ToolCapabilityId::Network, status, operations, Some(diagnostic))
     }
@@ -106,20 +106,13 @@ impl AndroidEmulatorToolsProvider {
         ]
     }
 
-    fn network_unavailable_diagnostic(&self, operation: Option<&str>) -> SafeDiagnostic {
-        let host = self.host_tool_diagnostic.as_ref();
-        let mut fields = host.map(|diagnostic| diagnostic.fields.clone()).unwrap_or_default();
-        fields.extend(self.network_fields());
+    fn network_unavailable_diagnostic(&self, host: &SafeDiagnostic, operation: Option<&str>) -> SafeDiagnostic {
+        let mut diagnostic = host.clone();
+        diagnostic.fields.extend(self.network_fields());
         if let Some(operation) = operation {
-            fields.push(DiagnosticField::new("operation", operation));
+            diagnostic.fields.push(DiagnosticField::new("operation", operation));
         }
-        SafeDiagnostic::new(
-            host.map_or("android_network_host_tools_unavailable", |diagnostic| diagnostic.code.as_str()),
-            host.map_or("Android host tooling is unavailable for Network operations.", |diagnostic| {
-                diagnostic.message.as_str()
-            }),
-            fields,
-        )
+        diagnostic
     }
 
     fn network_boot_scoped_ca_diagnostic(&self) -> SafeDiagnostic {

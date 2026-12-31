@@ -4,7 +4,7 @@
 //! proven, and a Session boot fence is checked against the kernel boot identity immediately before
 //! the instance is returned.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode};
@@ -74,6 +74,10 @@ impl<R: CommandRunner> EmulatorInstanceResolver<R> {
     pub fn with_silent(mut self, silent: SilentEmulators) -> Self {
         self.silent = silent;
         self
+    }
+
+    pub fn adb_path(&self) -> &Path {
+        &self.adb_path
     }
 
     pub fn runner(&self) -> &R {

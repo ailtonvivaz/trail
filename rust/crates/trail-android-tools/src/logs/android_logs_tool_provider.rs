@@ -107,7 +107,7 @@ impl<P: AndroidToolsPlatform> LogsToolProvider<ToolSessionContext> for AndroidTo
                 None => arguments.push(format!("--pid={process_id}")),
             }
         }
-        let Some(adb_path) = &self.adb_executable_path else {
+        let Some(adb_path) = self.adb_executable_path() else {
             return Err(Self::native_observability_failure("logs.follow", context.device_id()));
         };
         let mut command = AndroidCommand::new(adb_path, arguments);

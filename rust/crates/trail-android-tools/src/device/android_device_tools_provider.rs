@@ -27,7 +27,7 @@ pub type AndroidCrashInstances =
     Arc<dyn Fn(DeviceId) -> BoxFuture<'static, TrailResult<AndroidRunningInstance>> + Send + Sync>;
 
 pub struct AndroidDevicePlatform {
-    has_adb: bool,
+    adb: Result<PathBuf, SafeDiagnostic>,
     crash_instances: AndroidCrashInstances,
 }
 
@@ -61,15 +61,15 @@ impl AndroidDevicePlatform {
         device_changes: AndroidDeviceListChanges,
         crash_instances: AndroidCrashInstances,
     ) -> AndroidDeviceToolsProvider {
-        let diagnostic = adb_executable_path.is_none().then(|| {
+        let adb = adb_executable_path.ok_or_else(|| {
             SafeDiagnostic::new(
                 "android_adb_unavailable",
                 "ADB is unavailable for physical Android Tools.",
                 vec![DiagnosticField::new("providerId", PROVIDER_ID)],
             )
         });
-        let platform = Self { has_adb: adb_executable_path.is_some(), crash_instances };
-        let mut tools = AndroidToolsBacking::new(platform, adb_executable_path, diagnostic, command_runner);
+        let platform = Self { adb, crash_instances };
+        let mut tools = AndroidToolsBacking::new(platform, command_runner);
         tools.device_changes = device_changes;
         tools.screen_reader_restore_store =
             Arc::new(AndroidScreenReaderRestoreStore::in_data_directory(data_directory));
@@ -85,6 +85,10 @@ impl AndroidToolsPlatform for AndroidDevicePlatform {
 
     fn namespace(&self) -> DeviceNamespace {
         DeviceNamespace::AndroidDevice
+    }
+
+    fn adb(&self) -> Result<&Path, SafeDiagnostic> {
+        self.adb.as_deref().map_err(Clone::clone)
     }
 
     /// A physical phone is the person's own: clipboard and accessibility changes ask first and are
@@ -114,7 +118,7 @@ impl AndroidToolsPlatform for AndroidDevicePlatform {
     }
 
     async fn require_instance(&self, context: &ToolSessionContext) -> TrailResult<AndroidRunningInstance> {
-        if !self.has_adb {
+        if self.adb.is_err() {
             return Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "Android host tooling is unavailable for this Tool operation.",

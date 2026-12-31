@@ -158,8 +158,8 @@ impl AndroidEmulatorToolsProvider {
     }
 
     pub(crate) fn biometrics_capability(&self) -> ToolCapabilityAvailability {
-        let host_unavailable = self.platform.tools.is_none();
-        let host_diagnostic = host_unavailable.then(|| self.environment_host_unavailable_diagnostic());
+        let host_diagnostic = self.host_tool_diagnostic();
+        let host_unavailable = host_diagnostic.is_some();
         let drives_settings = SafeDiagnostic::new(
             "android_biometric_enrollment_drives_settings",
             format!(

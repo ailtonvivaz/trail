@@ -509,7 +509,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
         if words.len() > 1
             && words[0] == "pm"
             && ["grant", "revoke", "set-permission-flags", "clear-permission-flags"].contains(&words[1].as_str())
-            && let Some(adb) = &self.adb_executable_path
+            && let Some(adb) = self.adb_executable_path()
         {
             let user = AndroidDeviceUser::resolve(adb, &instance.serial, &self.command_runner).await;
             words.splice(2..2, user.arguments());
