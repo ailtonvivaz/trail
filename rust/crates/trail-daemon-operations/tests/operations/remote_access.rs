@@ -58,7 +58,7 @@ impl Remote {
         DaemonRemoteRequest::with_caller(Some(caller.clone()), self.daemon.serve_remote(operation_id, &body)).await
     }
 
-    async fn from_older_mobile(&self, operation_id: &str, body: Value) -> OperationResult {
+    async fn request_as_older_mobile(&self, operation_id: &str, body: Value) -> OperationResult {
         let request = OperationRequest {
             path: Default::default(),
             query: Default::default(),
@@ -261,11 +261,11 @@ async fn an_older_mobile_can_still_submit_and_read_qr_and_link_requests() {
     for (kind, state) in [(RemotePairingSecretKind::Qr, "allowed"), (RemotePairingSecretKind::Link, "pending")] {
         let (session, secret) = remote.window(kind).await;
         let body = submission(&session, &secret, "Tablet", &TestDeviceKey::generate());
-        let ticket = reply(remote.from_older_mobile("submitRemotePairing", body).await);
+        let ticket = reply(remote.request_as_older_mobile("submitRemotePairing", body).await);
         assert_eq!(ticket["kind"], kind.as_str());
         assert_eq!(ticket["metadata"]["protocolVersion"], json!({ "major": 0, "minor": 11 }));
         let read = json!({ "requestId": ticket["requestId"] });
-        let outcome = reply(remote.from_older_mobile("readRemotePairing", read).await);
+        let outcome = reply(remote.request_as_older_mobile("readRemotePairing", read).await);
         assert_eq!(outcome["state"], state);
         assert_eq!(outcome["metadata"]["protocolVersion"], json!({ "major": 0, "minor": 11 }));
         for field in ["codeVerified", "attemptsExhausted", "macNonce"] {
@@ -314,7 +314,7 @@ async fn nearby_pairing_agrees_with_the_devices_computation_end_to_end() {
         ("revealNearbyPairing", reveal.clone()),
         ("updateNearbyPairing", json!({ "requestId": ticket["requestId"], "operation": "cancel" })),
     ] {
-        let error = refused(remote.from_older_mobile(operation, body).await);
+        let error = refused(remote.request_as_older_mobile(operation, body).await);
         assert_eq!(error.detail_value("reason"), Some("pairing_nearby_unsupported"), "{operation}");
     }
     let revealed = reply(remote.from(&unpaired(), "revealNearbyPairing", reveal.clone()).await);
