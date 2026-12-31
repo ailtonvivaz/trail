@@ -80,6 +80,8 @@ impl Inner {
             }
             if let Some(picture) = sample.picture() {
                 self.process(picture);
+            } else if let Some(sound) = sample.sound() {
+                (self.events)(sound);
             }
         }
     }

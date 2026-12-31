@@ -14,7 +14,7 @@ pub(crate) fn get_sound_output() -> Tool {
     Tool {
         name: "get_sound_output".into(),
         title: "Read sound output".into(),
-        description: "Reads whether this simulator or emulator is heard on the Mac, where it plays (output) and the Mac's outputs. A device you use is silent there by default (muteForAgents); videos still record its sound. played says it made a sound since you started using it.".into(),
+        description: "Reads whether this device is heard on the Mac, where it plays (output) and the Mac's outputs. A device you use is silent there by default (muteForAgents); videos still record its sound. played says it made a sound since you started using it.".into(),
         input_schema: schema::root_object(&[("deviceId", support::device_id_schema())], &[]),
         annotations: support::read_only_annotations("Read sound output"),
         output_schema: Some(output_schema()),

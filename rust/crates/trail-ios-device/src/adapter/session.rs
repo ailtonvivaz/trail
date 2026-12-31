@@ -69,6 +69,19 @@ fn major_version(runtime: &str) -> Option<i64> {
     runtime.split_whitespace().last()?.split('.').next()?.parse().ok()
 }
 
+fn uses_cmio(major: Option<i64>) -> bool {
+    major.is_some_and(|major| major <= PhysicalDeviceMirroring::LAST_CORE_MEDIA_IO_MAJOR_VERSION)
+}
+
+impl IosDeviceAdapter {
+    /// Discovery only: listing the Mac's sound outputs must never start a USB stream.
+    pub fn routes_sound_to_host(device: &DeviceDescriptor) -> bool {
+        device.device_id.namespace() == trail_base::DeviceNamespace::IosDevice
+            && uses_cmio(major_version(&device.runtime))
+            && device.physical_connection.as_ref().is_some_and(|link| link.active_transport == DeviceTransport::Usb)
+    }
+}
+
 /// What [`IosDeviceAdapter::register`] makes a Session of.
 struct Opened {
     generation: Arc<dyn IosDeviceGeneration>,
@@ -222,8 +235,7 @@ impl IosDeviceAdapter {
         );
         self.session_changes.signal();
         let udid = device_id.native_identifier().to_owned();
-        let uses_cmio =
-            os_major_version.is_some_and(|major| major <= PhysicalDeviceMirroring::LAST_CORE_MEDIA_IO_MAJOR_VERSION);
+        let uses_cmio = uses_cmio(os_major_version);
         let marker = Arc::new(IosDeviceMediaMarker::new(self.parts.media_marker_directory.as_deref(), &udid));
         let screen_geometry: IosDeviceScreenGeometryReader = {
             let (generation, device_id) = (generation.clone(), device_id.clone());
@@ -239,6 +251,7 @@ impl IosDeviceAdapter {
             screen_geometry,
             IosDeviceScreenStreamHubOptions {
                 clock: self.parts.clock.clone(),
+                cmio_monitor: self.parts.cmio_monitor.clone(),
                 cmio_stream_opener: uses_cmio.then(|| self.cmio_opener(&udid, device_name, generation.clone())),
                 ..IosDeviceScreenStreamHubOptions::default()
             },

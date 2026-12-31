@@ -26,7 +26,7 @@ impl CaptureSettingsCommand {
     pub fn command() -> Command {
         Command::new("settings")
             .about("Read or change what Captures do.")
-            .discussion("With no option, prints the settings. --device-sound on makes a screen video record the device's sound next to the picture: on the iOS Simulator (turning it on asks macOS for System Audio Recording), the Android Emulator, Android 13+ devices and iPhone/iPad on iOS 27+. off records no sound. One video can differ: trail capture video start --device-sound on|off. --sound-reminder-suppressed on stops Trail Desktop's reminder that a video has no sound. Trail Desktop shows every change at once.")
+            .discussion("With no option, prints the settings. --device-sound on records sound from the iOS Simulator, Android Emulator, Android 13+ devices, iPhones and iPads. For iOS 26 or earlier, connect the device to a Mac over USB. Turning sound on asks macOS for System Audio Recording. Use --device-sound off to record without sound. To override this for one video, use trail capture video start --device-sound on|off. --sound-reminder-suppressed on stops Trail Desktop's reminder that a video has no sound.")
             .parses::<Self>()
     }
 }

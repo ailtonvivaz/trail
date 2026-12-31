@@ -15,7 +15,7 @@ struct InfoInspectorView: View {
     let toolAvailability: ToolAvailabilityController
     /// "Girar automaticamente" of a physical device; shown once read.
     let rotationLock: RotationLockController
-    /// The device's sound on this Mac; nil on a physical device and while it is off.
+    /// The device's sound on this Mac; shown when the daemon can route it.
     let sound: SoundOutputController?
     let installSoundDriver: () -> Void
     let pairing: DevicePairingController

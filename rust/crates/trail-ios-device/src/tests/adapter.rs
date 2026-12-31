@@ -329,3 +329,23 @@ async fn prepare_device_requires_pairing_and_developer_mode() {
     assert!(image.mounts.lock().unwrap().is_empty());
     adapter.shutdown_adapter().await;
 }
+
+#[test]
+fn cmio_sound_controls_apply_only_to_usb_screens_up_to_ios_26() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/109
+    use trail_device::{DeviceDescriptorInit, DeviceTransport, PhysicalDeviceConnection};
+    for (runtime, transport, routed) in [
+        ("iOS 26.5", DeviceTransport::Usb, true),
+        ("iOS 18.4", DeviceTransport::Usb, true),
+        ("iOS 26.5", DeviceTransport::Network, false),
+        ("iOS 27.0", DeviceTransport::Usb, false),
+        ("iOS", DeviceTransport::Usb, false),
+    ] {
+        let mut init = DeviceDescriptorInit::new(phone_id(), "Phone", runtime, DeviceObservedState::Started, 0);
+        init.physical_connection =
+            Some(PhysicalDeviceConnection::new([transport], transport, "iPhone18,1", None, None).unwrap());
+        init.boot_identity = Some("boot".into());
+        let device = DeviceDescriptor::new(init).unwrap();
+        assert_eq!(IosDeviceAdapter::routes_sound_to_host(&device), routed, "{runtime} {transport:?}");
+    }
+}

@@ -12,6 +12,8 @@ mod ios_device_network;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod ios_device_platform;
 #[cfg(target_os = "macos")]
+mod ios_device_sound;
+#[cfg(target_os = "macos")]
 mod ios_platform;
 mod trail_daemon_bootstrap;
 mod trail_daemon_configuration;

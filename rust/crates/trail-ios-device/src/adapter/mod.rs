@@ -78,6 +78,8 @@ pub struct IosDeviceAdapterParts {
     pub host_installer: Option<Arc<dyn IosDeviceHostInstalling>>,
     /// Makes the sound file of a video asked to have sound.
     pub sounds: Arc<dyn ScreenVideoSoundFiles>,
+    /// Plays the sound that arrives with a USB screen stream.
+    pub cmio_monitor: Option<trail_ios_device_stream::IosDeviceMonitorFactory>,
 }
 
 impl IosDeviceAdapterParts {
@@ -106,6 +108,7 @@ impl IosDeviceAdapterParts {
             slow_link_threshold: IosDeviceSlowLinkTracker::DEFAULT_THRESHOLD,
             host_installer: None,
             sounds: Arc::new(UnavailableScreenVideoSoundFiles),
+            cmio_monitor: None,
         }
     }
 }

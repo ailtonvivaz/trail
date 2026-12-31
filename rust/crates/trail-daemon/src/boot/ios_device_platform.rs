@@ -17,6 +17,8 @@ use crate::transport::{MobileDeviceEvidence, MobileDeviceLookup};
 
 pub(super) struct IosDevicePlatform {
     pub(super) adapter: Arc<IosDeviceAdapter>,
+    #[cfg(target_os = "macos")]
+    pub(super) sound: Arc<super::ios_device_sound::IosDeviceSound>,
     pub(super) tools: Arc<IosDeviceToolsProvider>,
     pub(super) mobile_device: MobileDeviceLookup,
 }
@@ -68,8 +70,20 @@ impl IosDevicePlatform {
             adapter.preparation = Some(host.clone());
             adapter.host_installer = Some(host);
         }
+        #[cfg(target_os = "macos")]
+        let sound = {
+            let sound = Arc::new(super::ios_device_sound::IosDeviceSound::new(
+                adapter.clock.clone(),
+                Box::new(super::ios_platform::mac_sound_player),
+            ));
+            let output = sound.clone();
+            adapter.cmio_monitor = Some(Arc::new(move |device| output.monitor(device)));
+            sound
+        };
         adapter.sounds = recording_sounds();
         Self {
+            #[cfg(target_os = "macos")]
+            sound,
             adapter: IosDeviceAdapter::new(adapter),
             mobile_device: Arc::new(move |udid| {
                 let presence = presence.clone();

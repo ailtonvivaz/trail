@@ -268,3 +268,35 @@ async fn without_the_driver_silence_is_refused_with_what_to_do() {
     assert_eq!(refused.code, TrailErrorCode::CapabilityUnavailable);
     assert!(fixture.controller.set_mute_for_agents(true, &fixture.device).await.is_err());
 }
+
+#[tokio::test]
+async fn a_physical_device_routed_to_the_host_follows_mute_and_output_changes() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/109
+    let fixture = Fixture::new(false, "system", Provider::default()).await;
+    let device = DeviceId::new(DeviceNamespace::IosDevice, "phone").unwrap();
+    let controller = &fixture.controller;
+    let mut changes = controller.changes(&device).await;
+    assert_eq!(
+        changes.next().await.unwrap().support.unsupported,
+        Some(trail_tools::SoundOutputUnsupported::PhysicalDevice)
+    );
+    controller.devices_observed(&HashSet::from([device.clone()])).await;
+    assert_eq!(controller.state(&device).await.support, SoundOutputSupport::default());
+    assert_eq!(changes.next().await.unwrap().support, SoundOutputSupport::default());
+    controller.set_muted(true, &device).await.unwrap();
+    controller.set_output("chosen", &device).await.unwrap();
+    assert_eq!(
+        fixture.applied(),
+        vec![
+            SoundOutputDestination::Original, // The fixture's simulator.
+            SoundOutputDestination::Original,
+            SoundOutputDestination::Silent,
+            to_chosen(),
+        ]
+    );
+    controller.devices_observed(&HashSet::new()).await;
+    assert_eq!(
+        changes.next().await.unwrap().support.unsupported,
+        Some(trail_tools::SoundOutputUnsupported::PhysicalDevice)
+    );
+}

@@ -8,10 +8,7 @@ use futures_util::FutureExt as _;
 use trail_base::{Buffering, EventStream, OwnedTask, TrailResult, event_stream};
 use trail_ios_device_stream::IosDeviceAudioSource;
 use trail_logging::LogValue;
-use trail_runtime::{
-    PlatformScreenVideoRecording, ScreenGeometry, ScreenVideoConnection, ScreenVideoRequest,
-    ScreenVideoSoundUnavailableReason,
-};
+use trail_runtime::{PlatformScreenVideoRecording, ScreenGeometry, ScreenVideoConnection, ScreenVideoRequest};
 use trail_screen_recording::{EncodedScreenVideoRecorder, EncodedScreenVideoStart, ScreenVideoDetach};
 
 use super::{IosDeviceSessionConnection, LOG};
@@ -61,14 +58,9 @@ impl ScreenVideoConnection for IosDeviceSessionConnection {
         let subscription =
             self.screen_stream.open_screen_stream_bounded(VIDEO_MAILBOX_CHUNKS, VIDEO_MAILBOX_BYTES).await?;
         let frames_are_upright = self.screen_stream.frames_are_upright();
-        // Sound comes only with the DisplayService stream (iOS 27 and later); it joins the device
-        // stream the subscription above opened or shares, so the video is not restarted. Opened
-        // now, so the sound's setup overlaps the video's wait for its first keyframe.
-        let source = (request.sound && self.screen_stream.carries_device_audio())
-            .then(|| IosDeviceAudioSource::new(self.screen_stream.clone(), self.udid.clone()));
-        if let Some(source) = &source {
-            source.begin();
-        }
+        // Subscribe to the USB stream's PCM or start DisplayService audio while the video
+        // waits for its first keyframe. Neither path restarts the mirror.
+        let source = IosDeviceAudioSource::for_recording(self.screen_stream.clone(), self.udid.clone(), request.sound);
         let detach: ScreenVideoDetach = {
             let source = source.clone();
             let screen_stream = self.screen_stream.clone();
@@ -85,7 +77,6 @@ impl ScreenVideoConnection for IosDeviceSessionConnection {
                 .boxed()
             })
         };
-        let sound_requested = request.sound;
         let mut start = EncodedScreenVideoStart::new(request, subscription, self.clock.clone());
         start.sounds = self.sounds.clone();
         start.initial_geometry = Some(initial_geometry);
@@ -101,12 +92,8 @@ impl ScreenVideoConnection for IosDeviceSessionConnection {
         start.pictures_are_changes = false;
         start.on_detach = Some(detach);
         let recorder = EncodedScreenVideoRecorder::start(start).await?;
-        if let Some(sound) = recorder.sound() {
-            match &source {
-                Some(source) => source.attach(sound),
-                None if sound_requested => sound.abandon(ScreenVideoSoundUnavailableReason::Ios26OrEarlier),
-                None => {}
-            }
+        if let (Some(source), Some(sound)) = (source, recorder.sound()) {
+            source.attach(sound);
         }
         Ok(recorder)
     }

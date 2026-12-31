@@ -27,6 +27,7 @@ pub(super) fn sound_outputs(owner: &str, clock: SharedClock) -> DaemonSoundOutpu
     DaemonSoundOutputs {
         provider: Arc::new(SoundOutputProviders::new([(DeviceNamespace::AndroidEmulator, emulators)])),
         host: Arc::new(system_sound::host_sound_outputs()),
+        routes_physical: |_| false,
     }
 }
 
