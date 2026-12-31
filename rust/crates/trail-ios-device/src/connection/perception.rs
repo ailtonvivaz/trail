@@ -351,12 +351,14 @@ impl IosDeviceSessionConnection {
         probing: bool,
     ) -> TrailResult<IosDeviceApplicationReading> {
         let (remote_ax, process_lookup) = self.require_readable_accessibility().await?;
-        let pid = i64::from(self.resolve_pid(application_id, &process_lookup).await?);
-        let last_root = locked(&self.tree_outline).root(application_id);
+        let lookup = process_lookup.as_ref();
         let read = async || {
-            let allowed = &(&process_lookup.web_content() | &HashSet::from([pid]));
-            let application = |reader| {
-                walk_application(reader, pid, application_id.to_owned(), last_root, limits, probing, allowed.clone())
+            let application = |reader| async move {
+                // A launch can replace the process while this read waits for the AX handshake.
+                let pid = i64::from(self.resolve_pid(application_id, lookup).await?);
+                let last_root = locked(&self.tree_outline).root(application_id);
+                let allowed = &lookup.web_content() | &HashSet::from([pid]);
+                walk_application(reader, pid, application_id.to_owned(), last_root, limits, probing, allowed).await
             };
             remote_ax.with_reader(application).await.map_err(|error| self.accessibility_error(error))
         };

@@ -112,8 +112,13 @@ pub trait IosDeviceGeneration: Capabilities {
     async fn capture_screenshot_png(&self) -> Result<Vec<u8>, IosDeviceMediaFailure>;
 
     /// One touch phase on the main touchscreen, returning after the HID send completed (no media
-    /// session starts, so the microphone stays free).
-    async fn touch(&self, phase: IosDeviceTouchPhase, point: IosDevicePanelPoint) -> Result<(), IosDeviceInputFailure>;
+    /// session starts, so the microphone stays free). Returns the time since the report
+    /// started writing, excluding queueing and connection setup.
+    async fn touch(
+        &self,
+        phase: IosDeviceTouchPhase,
+        point: IosDevicePanelPoint,
+    ) -> Result<Duration, IosDeviceInputFailure>;
 
     /// One multi-touch HID frame (1...5 contacts) on the main touchscreen, returning after the HID
     /// send completed (no media session starts, so the microphone stays free).
@@ -125,13 +130,13 @@ pub trait IosDeviceGeneration: Capabilities {
     /// One sample of a contact on Indigo's digitizer, marked with the screen edge it began on,
     /// returning after the send completed (no media session starts). This is the only way to make a
     /// system edge gesture (Home, App Switcher, Notification and Control Center): the touchscreen
-    /// report carries no edge.
+    /// report carries no edge. Returns the same timing as `touch`.
     async fn digitizer(
         &self,
         phase: IosDeviceDigitizerPhase,
         point: IosDevicePanelPoint,
         edge: IosDeviceScreenEdge,
-    ) -> Result<(), IosDeviceInputFailure>;
+    ) -> Result<Duration, IosDeviceInputFailure>;
 
     /// One button edge through Indigo (Home, Lock, volume, Action), returning after the send
     /// completed.

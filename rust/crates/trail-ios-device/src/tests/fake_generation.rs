@@ -17,7 +17,7 @@ use trail_runtime::DevicePhysicalOrientation;
 use uuid::Uuid;
 
 type OnKey = Box<dyn Fn(u16) + Send + Sync>;
-type OnTouch = Box<dyn Fn(IosDeviceTouchPhase, IosDevicePanelPoint) + Send + Sync>;
+type OnTouch = Box<dyn Fn(IosDeviceTouchPhase, IosDevicePanelPoint) -> Duration + Send + Sync>;
 
 /// An unlocked iPhone held upright; it streams nothing and counts the fingers put on it.
 pub(super) struct FakeGeneration {
@@ -120,17 +120,19 @@ impl IosDeviceGeneration for FakeGeneration {
         Err(unused_media())
     }
 
-    async fn touch(&self, phase: IosDeviceTouchPhase, point: IosDevicePanelPoint) -> Result<(), IosDeviceInputFailure> {
-        if let Some(receive) = self.on_touch.lock().unwrap().as_ref() {
-            receive(phase, point);
-        }
+    async fn touch(
+        &self,
+        phase: IosDeviceTouchPhase,
+        point: IosDevicePanelPoint,
+    ) -> Result<Duration, IosDeviceInputFailure> {
+        let elapsed = self.on_touch.lock().unwrap().as_ref().map_or(Duration::ZERO, |receive| receive(phase, point));
         let mut path = self.path.lock().unwrap();
         if phase == IosDeviceTouchPhase::Down {
             self.touches.fetch_add(1, Ordering::SeqCst);
             path.clear();
         }
         path.push(point);
-        Ok(())
+        Ok(elapsed)
     }
 
     async fn digitizer(
@@ -138,7 +140,7 @@ impl IosDeviceGeneration for FakeGeneration {
         _phase: IosDeviceDigitizerPhase,
         _point: IosDevicePanelPoint,
         _edge: IosDeviceScreenEdge,
-    ) -> Result<(), IosDeviceInputFailure> {
+    ) -> Result<Duration, IosDeviceInputFailure> {
         Err(unused_input())
     }
 

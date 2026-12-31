@@ -129,6 +129,8 @@ impl HidAction {
 #[derive(Debug)]
 pub(crate) enum HidReply {
     Sent,
+    /// When the successful contact report was submitted to the connected HID service.
+    Contact(Instant),
     Orientation(OrientationState),
 }
 
@@ -395,12 +397,13 @@ impl HidHost {
 
     /// One Indigo edge (button or key), connecting first when no link is up and reconnecting once when the
     /// send finds the link cut (a failed one-way write committed nothing, so the resend is not a duplicate).
-    async fn send_indigo(&mut self, action: &HidAction) -> Result<(), Failure> {
+    async fn send_indigo(&mut self, action: &HidAction) -> Result<Instant, Failure> {
         for attempt in 0..2 {
             let mut indigo = match self.indigo.take() {
                 Some(indigo) => indigo,
                 None => self.connect_indigo().await?,
             };
+            let started = Instant::now();
             let sent = match *action {
                 HidAction::Button { page, usage, state } => {
                     indigo.send_button(u64::from(page), u64::from(usage), state).await
@@ -414,7 +417,7 @@ impl HidHost {
             match sent {
                 Ok(()) => {
                     self.indigo = Some(indigo);
-                    return Ok(());
+                    return Ok(started);
                 }
                 Err(error @ HidError::Input(_)) => {
                     self.indigo = Some(indigo);
@@ -534,11 +537,11 @@ impl HidHost {
         }
         match action {
             HidAction::Touch(event) => {
-                self.touch_with_timeout(TouchscreenSend::Single(event), events).await.map(|()| HidReply::Sent)
+                self.touch_with_timeout(TouchscreenSend::Single(event), events).await.map(HidReply::Contact)
             }
             HidAction::MultiTouch(contacts) => {
                 let report = build_multitouch_report(&contacts, mt_timestamp_nanos());
-                self.touch_with_timeout(TouchscreenSend::Multi(&report), events).await.map(|()| HidReply::Sent)
+                self.touch_with_timeout(TouchscreenSend::Multi(&report), events).await.map(|_| HidReply::Sent)
             }
             HidAction::Orientation(ask) => {
                 match tokio::time::timeout(ORIENTATION_TIMEOUT, self.orientation(ask)).await {
@@ -575,7 +578,8 @@ impl HidHost {
             }
             indigo @ (HidAction::Button { .. } | HidAction::Key { .. } | HidAction::Edge { .. }) => {
                 match tokio::time::timeout(TOUCH_TIMEOUT, self.send_indigo(&indigo)).await {
-                    Ok(Ok(())) => Ok(HidReply::Sent),
+                    Ok(Ok(sent)) if matches!(indigo, HidAction::Edge { .. }) => Ok(HidReply::Contact(sent)),
+                    Ok(Ok(_)) => Ok(HidReply::Sent),
                     Ok(Err(failure)) => {
                         events.issue(format!("input edge not sent ({}): {}", failure.0, failure.1));
                         Err(failure)
@@ -592,12 +596,15 @@ impl HidHost {
 
     /// Sends one touchscreen payload, connecting first when no link is up and reconnecting once when the send
     /// finds the link cut (the failed write committed nothing, so the resend is not a duplicate).
-    async fn send_touchscreen(&mut self, send: TouchscreenSend<'_>) -> Result<(), Failure> {
+    async fn send_touchscreen(&mut self, send: TouchscreenSend<'_>) -> Result<Instant, Failure> {
         for attempt in 0..2 {
             let mut client = match self.client.take() {
                 Some(client) => client,
                 None => self.connect().await?,
             };
+            // send_touch timestamps the report before its first write. Waiting for the
+            // actor, connecting and any failed attempt all precede this instant.
+            let started = Instant::now();
             let outcome = match send {
                 TouchscreenSend::Single(event) => client.send_touch(event, None).await,
                 TouchscreenSend::Multi(report) => {
@@ -607,7 +614,7 @@ impl HidHost {
             match outcome {
                 Ok(()) => {
                     self.client = Some(client);
-                    return Ok(());
+                    return Ok(started);
                 }
                 Err(error @ HidError::Input(_)) => {
                     // Local state error: the link is fine.
@@ -621,7 +628,7 @@ impl HidHost {
         Err(("unavailable", "touch send failed".to_string()))
     }
 
-    async fn touch_with_timeout(&mut self, send: TouchscreenSend<'_>, events: &EventSink) -> Result<(), Failure> {
+    async fn touch_with_timeout(&mut self, send: TouchscreenSend<'_>, events: &EventSink) -> Result<Instant, Failure> {
         match tokio::time::timeout(TOUCH_TIMEOUT, self.send_touchscreen(send)).await {
             Ok(result) => {
                 if let Err(failure) = &result {
@@ -706,12 +713,20 @@ fn orientation_name(orientation: &Orientation) -> String {
 }
 
 fn reply_json(result: &Result<HidReply, Probed>) -> String {
+    reply_json_at(result, Instant::now())
+}
+
+fn reply_json_at(result: &Result<HidReply, Probed>, now: Instant) -> String {
     match result {
         Ok(HidReply::Orientation(state)) => format!(
             r#"{{"ok":true,"orientation":{},"nonFlatOrientation":{},"locked":{},"error":null}}"#,
             json_string(&orientation_name(&state.orientation)),
             json_string(&orientation_name(&state.non_flat_orientation)),
             state.locked
+        ),
+        Ok(HidReply::Contact(sent)) => format!(
+            r#"{{"ok":true,"elapsedSinceSendNs":{},"error":null}}"#,
+            now.saturating_duration_since(*sent).as_nanos()
         ),
         Ok(HidReply::Sent) => touch_json(&Ok(())),
         Err(probed) => touch_json(&Err(probed)),
@@ -730,6 +745,7 @@ fn touch_json(result: &Result<(), &Probed>) -> String {
 /// `y` are panel units 0..65535 in the portrait panel space. No media session is started. Writes a malloc'd
 /// JSON answer to `out_json` (free it with `trail_idevice_string_free`):
 /// `{"ok":true,"error":null}` or `{"ok":false,"error":{"kind":"unavailable|timeout|rejected|other","message":"..."}}`.
+/// Single contacts and digitizer edges also return `elapsedSinceSendNs` on success, excluding queue and setup time.
 /// `unavailable`: the tunnel or HID link is gone, nothing was delivered; `timeout`: the report may have been
 /// written (outcome unknown); `rejected`: refused locally before any write (e.g. a move without a finger down,
 /// or an unknown phase). `out_json` is left null for a null handle.
@@ -1055,6 +1071,17 @@ mod tests {
             r#"{"ok":true,"orientation":"faceUp","nonFlatOrientation":"landscapeLeft","locked":true,"error":null}"#
         );
         assert_eq!(reply_json(&Ok(HidReply::Sent)), r#"{"ok":true,"error":null}"#);
+    }
+
+    #[test]
+    fn a_contact_ack_measures_from_the_send_to_the_reply() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/138
+        let sent = Instant::now();
+        let reply = Ok(HidReply::Contact(sent));
+        assert_eq!(
+            reply_json_at(&reply, sent + Duration::from_millis(80)),
+            r#"{"ok":true,"elapsedSinceSendNs":80000000,"error":null}"#
+        );
     }
 
     #[test]

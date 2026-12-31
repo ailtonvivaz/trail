@@ -1,5 +1,7 @@
 //! The answer of one touch send.
 
+use std::time::Duration;
+
 use serde::Deserialize;
 
 use crate::{IosDeviceGenerationJson, IosDeviceInputFailure};
@@ -7,6 +9,8 @@ use crate::{IosDeviceGenerationJson, IosDeviceInputFailure};
 #[derive(Deserialize)]
 struct TouchReply {
     ok: bool,
+    #[serde(default, rename = "elapsedSinceSendNs")]
+    elapsed_since_send_ns: u64,
     error: Option<ErrorBody>,
 }
 
@@ -20,12 +24,13 @@ struct ErrorBody {
 }
 
 impl IosDeviceGenerationJson {
-    /// The answer of one touch send: succeeds when the HID send completed.
-    pub fn decode_touch_ack(data: &[u8]) -> Result<(), IosDeviceInputFailure> {
+    /// Time since the successful report started writing. A control with no contact timing
+    /// contributes no time to a gesture interval.
+    pub fn decode_touch_ack(data: &[u8]) -> Result<Duration, IosDeviceInputFailure> {
         let reply: TouchReply = serde_json::from_slice(data)
             .map_err(|_| IosDeviceInputFailure::Other("The touch reply could not be read.".into()))?;
         if reply.ok {
-            return Ok(());
+            return Ok(Duration::from_nanos(reply.elapsed_since_send_ns));
         }
         let Some(error) = reply.error else {
             return Err(IosDeviceInputFailure::Other("The touch was not confirmed.".into()));

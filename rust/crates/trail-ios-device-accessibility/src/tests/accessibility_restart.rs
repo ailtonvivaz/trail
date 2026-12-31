@@ -9,7 +9,7 @@ use trail_base::{DeviceId, DeviceNamespace, TrailErrorCode, TrailResult};
 use trail_ios_device_contracts::*;
 use trail_runtime::ConfirmableEffect;
 
-use crate::testing::{FakeByteTransport, FakeDeviceServices, handshake_script};
+use crate::testing::{FakeByteTransport, FakeDeviceServices, FakeRemoteAxService, handshake_script};
 use crate::*;
 
 /// Opens a channel that answers the handshake only once `answers` is true (the daemon was killed).
@@ -188,5 +188,30 @@ async fn an_expired_recovery_budget_opens_no_probe_connection() {
     );
     assert!(!session.service_responds(Some(Duration::ZERO)).await);
     assert_eq!(opener.opens.load(Ordering::SeqCst), 0);
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_missing_application_after_link_recovery_keeps_the_responding_channel() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/138
+    let service = Arc::new(FakeRemoteAxService::default());
+    let session = IosDeviceRemoteAxSession::new(
+        service.clone(),
+        device_id(),
+        Arc::new(|| true),
+        IosDeviceRemoteAxSession::DEFAULT_REQUEST_TIMEOUT,
+        IosDeviceRemoteAxSession::DEFAULT_PROBE_TIMEOUT,
+    );
+    let pid = service.pid;
+    let result = session
+        .with_reader(|reader| {
+            if let [first] = service.transports().as_slice() {
+                first.end_from_peer();
+            }
+            async move { reader.application_root(pid).await }
+        })
+        .await;
+    assert_eq!(result, Err(IosDeviceAxReadError::NoApplicationObject { pid: service.pid }.into()));
+    assert_eq!(service.transports().iter().map(|one| one.is_closed()).collect::<Vec<_>>(), [true, false]);
     session.shutdown().await;
 }

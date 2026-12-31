@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult, monotonic_deadline};
+use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
 use trail_device::PhysicalDeviceDiagnostic;
 use trail_ios_device_contracts::{
     IosDeviceButtonUsage, IosDeviceDigitizerPhase, IosDeviceFailureContainment, IosDeviceInputEdge,
@@ -174,7 +174,7 @@ impl IosDeviceSessionConnection {
             Action::LongPress { point, duration } => {
                 sender.send(Phase::Down, *point).await?;
                 self.sleep_input(Duration::from_millis(duration.milliseconds)).await;
-                sender.send(Phase::Up, *point).await
+                sender.send(Phase::Up, *point).await.map(|_| ())
             }
             Action::Swipe { from, to, duration } => {
                 sender.send(Phase::Down, *from).await?;
@@ -184,14 +184,14 @@ impl IosDeviceSessionConnection {
                     (Duration::from_millis(duration.milliseconds), Pace::Even)
                 };
                 self.move_finger(*from, *to, duration, pace, sender).await?;
-                sender.send(Phase::Up, *to).await
+                sender.send(Phase::Up, *to).await.map(|_| ())
             }
             Action::Drag { from, to, hold_duration, move_duration } => {
                 sender.send(Phase::Down, *from).await?;
                 self.sleep_input(Duration::from_millis(hold_duration.milliseconds)).await;
                 self.move_finger(*from, *to, Duration::from_millis(move_duration.milliseconds), Pace::Even, sender)
                     .await?;
-                sender.send(Phase::Up, *to).await
+                sender.send(Phase::Up, *to).await.map(|_| ())
             }
             Action::TypeFocused { .. }
             | Action::PressKey { .. }
@@ -216,13 +216,10 @@ impl IosDeviceSessionConnection {
     ) -> TrailResult<()> {
         sender.send(IosDeviceTouchPhase::Down, point).await?;
         self.sleep_input(TAP_HOLD).await;
-        // The HID report is timestamped on send. Time spent waiting for the lift to return
-        // already counts towards the interval the app sees between taps.
-        let next_down = monotonic_deadline(gap, self.clock.now());
-        sender.send(IosDeviceTouchPhase::Up, point).await?;
-        if !gap.is_zero() {
-            self.clock.sleep_until(next_down).await;
-        }
+        // Only time after the lift was sent counts. The HID queue can be busy
+        // before the report gets its timestamp.
+        let since_lift = sender.send(IosDeviceTouchPhase::Up, point).await?;
+        self.sleep_input(gap.saturating_sub(since_lift)).await;
         Ok(())
     }
 
@@ -594,7 +591,7 @@ impl InputConnection for IosDeviceSessionConnection {
             self.generation.digitizer(digitizer, point, edge).await
         };
         match sent {
-            Ok(()) => Ok(()),
+            Ok(_) => Ok(()),
             // No finger was down (the gesture never began, or an earlier phase already released
             // it).
             Err(IosDeviceInputFailure::Rejected(message))

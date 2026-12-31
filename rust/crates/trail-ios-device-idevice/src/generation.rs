@@ -1,7 +1,7 @@
 //! One generation over the library: idevice brings up CoreDeviceProxy, the userspace tunnel and RSD.
 
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use trail_base::{Capabilities, CapabilityRequest};
@@ -105,8 +105,18 @@ impl IdeviceGeneration {
         &self,
         body: impl FnOnce(&NativeGeneration) -> Option<Vec<u8>> + Send + 'static,
     ) -> Result<(), IosDeviceInputFailure> {
-        let json = self.on_queue(body).await.ok_or_else(input_closed)?;
-        IosDeviceGenerationJson::decode_touch_ack(&json)
+        self.contact(body).await.map(|_| ())
+    }
+
+    /// Include the time between the blocking call returning and the async caller resuming.
+    async fn contact(
+        &self,
+        body: impl FnOnce(&NativeGeneration) -> Option<Vec<u8>> + Send + 'static,
+    ) -> Result<Duration, IosDeviceInputFailure> {
+        let native = self.native.clone();
+        let (json, returned) = self.queue.run(move || (body(&native), Instant::now())).await;
+        let elapsed = IosDeviceGenerationJson::decode_touch_ack(&json.ok_or_else(input_closed)?)?;
+        Ok(elapsed.saturating_add(returned.elapsed()))
     }
 }
 
@@ -246,9 +256,13 @@ impl IosDeviceGeneration for IdeviceGeneration {
             .ok_or_else(|| IosDeviceMediaFailure::Other("The screenshot reply carried no image.".into()))
     }
 
-    async fn touch(&self, phase: IosDeviceTouchPhase, point: IosDevicePanelPoint) -> Result<(), IosDeviceInputFailure> {
+    async fn touch(
+        &self,
+        phase: IosDeviceTouchPhase,
+        point: IosDevicePanelPoint,
+    ) -> Result<Duration, IosDeviceInputFailure> {
         // The send is bounded to 2 s by the library.
-        self.input(move |native| native.touch(phase as i32, point.x, point.y)).await
+        self.contact(move |native| native.touch(phase as i32, point.x, point.y)).await
     }
 
     async fn send_touch_contacts(&self, contacts: &[IosDeviceTouchContact]) -> Result<(), IosDeviceInputFailure> {
@@ -270,8 +284,8 @@ impl IosDeviceGeneration for IdeviceGeneration {
         phase: IosDeviceDigitizerPhase,
         point: IosDevicePanelPoint,
         edge: IosDeviceScreenEdge,
-    ) -> Result<(), IosDeviceInputFailure> {
-        self.input(move |native| native.edge(phase as i32, point.x, point.y, edge as i32)).await
+    ) -> Result<Duration, IosDeviceInputFailure> {
+        self.contact(move |native| native.edge(phase as i32, point.x, point.y, edge as i32)).await
     }
 
     async fn button(

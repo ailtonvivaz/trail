@@ -36,25 +36,26 @@ impl<'a> IosDeviceTouchSender<'a> {
         }
     }
 
-    pub async fn send(&mut self, phase: IosDeviceTouchPhase, point: NormalizedPoint) -> TrailResult<()> {
+    pub async fn send(&mut self, phase: IosDeviceTouchPhase, point: NormalizedPoint) -> TrailResult<Duration> {
         let panel = IosDevicePanelPoint::normalized(point);
         if phase == IosDeviceTouchPhase::Down {
             self.edge = IosDeviceScreenEdge::new(ScreenEdges::starting_at(point));
         }
-        self.attempt(phase, panel)
+        let elapsed = self
+            .attempt(phase, panel)
             .await
             .map_err(|failure| self.connection.input_failure(failure, self.delivered, &self.context))?;
         self.delivered += 1;
         self.last_point = Some(panel);
         self.finger_down = matches!(phase, IosDeviceTouchPhase::Down | IosDeviceTouchPhase::Move);
-        Ok(())
+        Ok(elapsed)
     }
 
     async fn attempt(
         &self,
         phase: IosDeviceTouchPhase,
         panel: IosDevicePanelPoint,
-    ) -> Result<(), IosDeviceInputFailure> {
+    ) -> Result<Duration, IosDeviceInputFailure> {
         let generation = &self.connection.generation;
         if self.edge != IosDeviceScreenEdge::None {
             let phase = match phase {

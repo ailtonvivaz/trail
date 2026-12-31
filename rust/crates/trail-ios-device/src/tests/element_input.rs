@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use trail_base::testing::FakeRuntimeClock;
 use trail_base::{RuntimeClock as _, TrailErrorCode, TrailResult};
@@ -233,7 +234,9 @@ async fn a_double_tap_counts_the_first_lifts_delivery_time_in_the_gap() {
     // Regression test for https://github.com/ailtonvivaz/trail/issues/138
     use IosDeviceTouchPhase::{Down, Up};
 
-    for (delivery_ms, second_down) in [(0, 150), (80, 150), (100, 150), (120, 170)] {
+    for (queue_ms, delivery_ms, second_down) in
+        [(0, 0, 150), (0, 80, 150), (0, 100, 150), (0, 120, 170), (100, 0, 250), (120, 80, 270), (120, 110, 280)]
+    {
         let clock = Arc::new(FakeRuntimeClock::new(0));
         let phone = FakePhone::with_clock(vec![FIELD], clock.clone());
         phone.ax.add(FIELD, text_field("name", 300.0));
@@ -245,10 +248,14 @@ async fn a_double_tap_counts_the_first_lifts_delivery_time_in_the_gap() {
             let (reports, clock) = (reports.clone(), clock.clone());
             move |phase, point| {
                 let mut reports = reports.lock().unwrap();
-                reports.push((phase, clock.now() / 1_000_000, point));
-                if reports.len() == 2 {
-                    clock.advance_by(delivery_ms * 1_000_000);
+                let first_lift = reports.len() == 1;
+                if first_lift {
+                    clock.advance_by(queue_ms * 1_000_000);
                 }
+                reports.push((phase, clock.now() / 1_000_000, point));
+                let elapsed = if first_lift { delivery_ms } else { 0 };
+                clock.advance_by(elapsed * 1_000_000);
+                Duration::from_millis(elapsed)
             }
         }));
         let action =
@@ -268,8 +275,8 @@ async fn a_double_tap_counts_the_first_lifts_delivery_time_in_the_gap() {
         let point = events[0].2;
         assert_eq!(
             events,
-            [(Down, 0, point), (Up, 50, point), (Down, second_down, point), (Up, second_down + 50, point)],
-            "first lift took {delivery_ms} ms"
+            [(Down, 0, point), (Up, 50 + queue_ms, point), (Down, second_down, point), (Up, second_down + 50, point)],
+            "first lift queued for {queue_ms} ms and returned {delivery_ms} ms after sending"
         );
         rig.phone.connection.shutdown().await;
     }

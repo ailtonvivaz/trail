@@ -57,7 +57,7 @@ pub use tools_location::*;
 pub use tools_perf::*;
 
 /// Version of this library's interface; `trail-ios-device-idevice` refuses to run against a different one.
-pub const TRAIL_IDEVICE_ABI_VERSION: u32 = 21;
+pub const TRAIL_IDEVICE_ABI_VERSION: u32 = 22;
 
 /// The interface version this library implements.
 #[unsafe(no_mangle)]
