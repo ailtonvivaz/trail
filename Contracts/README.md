@@ -3,8 +3,8 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.11** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
-apps' client; `info.version` 0.11.0 in both contracts). Rotating any device over REST
+The current protocol is **0.12** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
+apps' client; `info.version` 0.12.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 
@@ -258,7 +258,7 @@ Protocol:
 - the app inventory: `POST /v0/applications/details` (`getApplicationDetails`:
   installed/updated at, minimum OS, build type (`buildType` debug|profile|release; profile on Android only), declared URL schemes and domains,
   app size and, with `includeDataSize`, data size, on iOS also the data folder on the Mac, and
-  `pushUnavailableReason` from protocol 0.11 when the app cannot receive a simulated push),
+  `pushUnavailableReason` from protocol 0.10 when the app cannot receive a simulated push),
   `POST /v0/applications/exports` (`exportApplication`: `.app` on iOS, base APK + splits on Android,
   into a folder on the Mac, without overwriting) and the `clear_data` operation in `performApplicationOperation`
   (terminates and erases the data; the app stays installed and closed).
@@ -442,8 +442,9 @@ Protocol:
   `certificateExpiresAt`. The remote listener listens only on private IPv4
   addresses (RFC 1918) of the `en*`/`bridge*` interfaces, one server per address, never on `0.0.0.0`, and
   follows the network; the status `addresses` becomes where it is listening now (empty without a local network);
-- nearby pairing requires protocol 0.11 and an explicit `codeEntry` agreement. Older versions can
-  still connect, pair by QR or use links. A client without a certificate uses the remote listener
+- nearby pairing requires protocol 0.12 or later and `codeEntry: true` in both the submission and the ticket.
+  Trail Mobile never retries nearby pairing at an older version. Older versions can still connect, pair by QR
+  or use links. A client without a certificate uses the remote listener
   to submit its signing request, reveal its nonce and follow that request through
   `/v0/remote-nearby-pairing-updates`. The Mac withholds its nonce until the device submits the
   six digits displayed by the local approver. The device checks the commitment and compares the

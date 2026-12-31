@@ -8,9 +8,13 @@ struct TrailNearbyPairingWireTests {
     typealias Outcome = Components.Schemas.RemotePairingOutcome
     private static let nonce = Data(repeating: 7, count: 32)
 
-    @Test("The computer must explicitly support code entry", arguments: [nil, false] as [Bool?])
-    func incompatibleTicket(support: Bool?) async {
-        let api = NearbyAPI(support: support)
+    @Test("The computer must agree to both the protocol and code entry", arguments: [
+        (TrailProtocolVersion.current, nil),
+        (.current, false),
+        (.init(major: 0, minor: 11), true),
+    ] as [(TrailProtocolVersion, Bool?)])
+    func incompatibleTicket(version: TrailProtocolVersion, support: Bool?) async {
+        let api = NearbyAPI(ticketVersion: version, support: support)
         let failure = await #expect(throws: TrailClientError.self) {
             _ = try await CoreOpenAPIWire(api: api).submitNearbyPairing(
                 deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1])
@@ -19,6 +23,17 @@ struct TrailNearbyPairingWireTests {
         #expect(failure?.details == [.init(key: "reason", value: "pairing_nearby_unsupported")])
         #expect(await api.submission == Components.Schemas.RemoteNearbyPairingSubmission(
             deviceName: "Tablet", deviceModel: "iPad", signingRequest: "AQ==", codeEntry: true
+        ))
+    }
+
+    @Test("A current ticket with explicit code entry starts nearby pairing")
+    func compatibleTicket() async throws {
+        let ticket = try await CoreOpenAPIWire(api: NearbyAPI()).submitNearbyPairing(
+            deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1])
+        )
+        #expect(ticket == TrailNearbyPairingTicket(
+            requestID: "r", daemonID: "d", macName: "Mac", commitment: Data(repeating: 1, count: 32),
+            expiresAt: Date(timeIntervalSinceReferenceDate: 1)
         ))
     }
 
@@ -32,10 +47,23 @@ struct TrailNearbyPairingWireTests {
         #expect(failure?.code == .protocolMismatch)
     }
 
-    @Test("A previous protocol never receives a verification")
-    func olderProtocol() async {
+    @Test("A client speaking 0.11 never sends a nearby submission")
+    func olderSubmission() async {
         let api = NearbyAPI()
-        let wire = CoreOpenAPIWire(api: api, requestedProtocol: .init(major: 0, minor: 10))
+        let wire = CoreOpenAPIWire(api: api, requestedProtocol: .init(major: 0, minor: 11))
+        let failure = await #expect(throws: TrailClientError.self) {
+            _ = try await wire.submitNearbyPairing(
+                deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1])
+            )
+        }
+        #expect(failure?.details == [.init(key: "reason", value: "pairing_nearby_unsupported")])
+        #expect(await api.submission == nil)
+    }
+
+    @Test("A previous protocol never receives a verification", arguments: [10, 11] as [UInt16])
+    func olderProtocol(minor: UInt16) async {
+        let api = NearbyAPI()
+        let wire = CoreOpenAPIWire(api: api, requestedProtocol: .init(major: 0, minor: minor))
         let failure = await #expect(throws: TrailClientError.self) {
             _ = try await wire.updateNearbyPairing(requestID: "r", operation: .verify("012345"))
         }
@@ -158,22 +186,29 @@ struct TrailNearbyPairingWireTests {
 }
 
 private actor NearbyAPI: TrailCoreAPI.APIProtocol {
+    private let ticketVersion: TrailProtocolVersion
     private let support: Bool?
     private let outcome: Components.Schemas.RemotePairingOutcome?
     private(set) var submission: Components.Schemas.RemoteNearbyPairingSubmission?
     private(set) var updates: [Components.Schemas.RemoteNearbyPairingUpdate] = []
 
-    init(support: Bool? = true, outcome: Components.Schemas.RemotePairingOutcome? = nil) {
+    init(
+        ticketVersion: TrailProtocolVersion = .current,
+        support: Bool? = true,
+        outcome: Components.Schemas.RemotePairingOutcome? = nil
+    ) {
+        self.ticketVersion = ticketVersion
         self.support = support
         self.outcome = outcome
     }
 
     static var metadata: Components.Schemas.ResponseMetadata {
+        metadata(for: .current)
+    }
+
+    private static func metadata(for version: TrailProtocolVersion) -> Components.Schemas.ResponseMetadata {
         .init(
-            protocolVersion: .init(
-                major: Int(TrailProtocolVersion.current.major),
-                minor: Int(TrailProtocolVersion.current.minor)
-            ),
+            protocolVersion: .init(major: Int(version.major), minor: Int(version.minor)),
             correlationId: "corr-nearby"
         )
     }
@@ -185,11 +220,12 @@ private actor NearbyAPI: TrailCoreAPI.APIProtocol {
         case let .json(body): submission = body
         }
         return .ok(.init(
-            headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
+            headers: .init(xTrailProtocolVersion: ticketVersion.description),
             body: .json(.init(
                 requestId: "r", daemonId: "d", macName: "Mac",
                 commitment: Data(repeating: 1, count: 32).base64EncodedString(),
-                expiresAt: Date(timeIntervalSinceReferenceDate: 1), codeEntry: support, metadata: Self.metadata
+                expiresAt: Date(timeIntervalSinceReferenceDate: 1), codeEntry: support,
+                metadata: Self.metadata(for: ticketVersion)
             ))
         ))
     }

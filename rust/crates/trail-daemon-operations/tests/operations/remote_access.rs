@@ -6,9 +6,11 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
+use trail_api::ProtocolVersion;
 use trail_base::{TrailError, TrailErrorCode};
 use trail_daemon_operations::{
-    OperationBody, OperationFailure, OperationReply, OperationResult, OperationServices, OperationTable,
+    OperationBody, OperationFailure, OperationReply, OperationRequest, OperationResult, OperationServices,
+    OperationTable,
 };
 use trail_remote::testing::TestDeviceKey;
 use trail_remote::{
@@ -54,6 +56,20 @@ impl Remote {
     /// The operation as the remote listener serves it to `caller`.
     async fn from(&self, caller: &DaemonRemoteRequestCaller, operation_id: &str, body: Value) -> OperationResult {
         DaemonRemoteRequest::with_caller(Some(caller.clone()), self.daemon.serve_remote(operation_id, &body)).await
+    }
+
+    async fn from_older_mobile(&self, operation_id: &str, body: Value) -> OperationResult {
+        let request = OperationRequest {
+            path: Default::default(),
+            query: Default::default(),
+            body: body.to_string().into_bytes(),
+            correlation_id: "pairing".to_owned(),
+            protocol_version: ProtocolVersion { major: 0, minor: 11 },
+            client_name: None,
+            through_remote: true,
+        };
+        let operation = self.daemon.table.serve(operation_id, request).unwrap();
+        DaemonRemoteRequest::with_caller(Some(unpaired()), operation).await
     }
 
     async fn status(&self, approver: bool) -> Value {
@@ -240,6 +256,26 @@ async fn opening_a_window_needs_remote_access_on() {
 }
 
 #[tokio::test]
+async fn an_older_mobile_can_still_submit_and_read_qr_and_link_requests() {
+    let remote = Remote::enabled().await;
+    for (kind, state) in [(RemotePairingSecretKind::Qr, "allowed"), (RemotePairingSecretKind::Link, "pending")] {
+        let (session, secret) = remote.window(kind).await;
+        let body = submission(&session, &secret, "Tablet", &TestDeviceKey::generate());
+        let ticket = reply(remote.from_older_mobile("submitRemotePairing", body).await);
+        assert_eq!(ticket["kind"], kind.as_str());
+        assert_eq!(ticket["metadata"]["protocolVersion"], json!({ "major": 0, "minor": 11 }));
+        let read = json!({ "requestId": ticket["requestId"] });
+        let outcome = reply(remote.from_older_mobile("readRemotePairing", read).await);
+        assert_eq!(outcome["state"], state);
+        assert_eq!(outcome["metadata"]["protocolVersion"], json!({ "major": 0, "minor": 11 }));
+        for field in ["codeVerified", "attemptsExhausted", "macNonce"] {
+            assert!(outcome.get(field).is_none(), "{field}");
+        }
+    }
+    remote.daemon.application.begin_shutdown().await;
+}
+
+#[tokio::test]
 async fn nearby_pairing_agrees_with_the_devices_computation_end_to_end() {
     let remote = Remote::enabled().await;
     // The Desktop reads the status as an approver.
@@ -257,6 +293,9 @@ async fn nearby_pairing_agrees_with_the_devices_computation_end_to_end() {
     let legacy = refused(remote.from(&unpaired(), "submitNearbyPairing", body.clone()).await);
     assert_eq!(legacy.detail_value("reason"), Some("pairing_nearby_unsupported"));
     let mut body = body;
+    body["codeEntry"] = json!(false);
+    let unsupported = refused(remote.from(&unpaired(), "submitNearbyPairing", body.clone()).await);
+    assert_eq!(unsupported.detail_value("reason"), Some("pairing_nearby_unsupported"));
     body["codeEntry"] = json!(true);
     let ticket = reply(remote.from(&unpaired(), "submitNearbyPairing", body).await);
     assert_eq!(ticket["codeEntry"], true);
@@ -270,6 +309,14 @@ async fn nearby_pairing_agrees_with_the_devices_computation_end_to_end() {
 
     let device_nonce = TrailRemotePairingSAS::make_nonce().unwrap();
     let reveal = json!({ "requestId": ticket["requestId"], "deviceNonce": STANDARD.encode(&device_nonce) });
+    for (operation, body) in [
+        ("readRemotePairing", read.clone()),
+        ("revealNearbyPairing", reveal.clone()),
+        ("updateNearbyPairing", json!({ "requestId": ticket["requestId"], "operation": "cancel" })),
+    ] {
+        let error = refused(remote.from_older_mobile(operation, body).await);
+        assert_eq!(error.detail_value("reason"), Some("pairing_nearby_unsupported"), "{operation}");
+    }
     let revealed = reply(remote.from(&unpaired(), "revealNearbyPairing", reveal.clone()).await);
     assert!(revealed.get("macNonce").is_none());
     let again = refused(remote.from(&unpaired(), "revealNearbyPairing", reveal).await);

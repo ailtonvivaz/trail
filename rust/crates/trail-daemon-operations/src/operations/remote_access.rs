@@ -182,7 +182,7 @@ async fn reveal_nearby(call: Call) -> OperationResult {
 }
 
 fn require_code_entry(call: &Call, supported: bool) -> TrailResult<()> {
-    if !supported || call.version() < (api::ProtocolVersion { major: 0, minor: 11 }) {
+    if !supported || call.version() < (api::ProtocolVersion { major: 0, minor: 12 }) {
         return Err(TrailError::new(TrailErrorCode::Forbidden, "Nearby pairing requires code entry on both devices.")
             .detail("reason", "pairing_nearby_unsupported"));
     }

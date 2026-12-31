@@ -115,9 +115,9 @@ async fn pair_nearby(fixture: &Fixture, key: TestDeviceKey) -> Device {
 
     fixture.service.note_approver(fixture.service.now()).await;
     // An older connection cannot opt into the new flow with a body field alone.
-    let old = fixture.send_speaking("0.10", None, "POST", NEARBY, None, Some(&body.to_string())).await.unwrap();
+    let old = fixture.send_speaking("0.11", None, "POST", NEARBY, None, Some(&body.to_string())).await.unwrap();
     assert_eq!(old.status, 403);
-    assert_eq!(old.version.as_deref(), Some("0.10"));
+    assert_eq!(old.version.as_deref(), Some("0.11"));
     assert!(fixture.service.pairing().pending_requests(fixture.service.now()).is_empty());
     let ticket = fixture.post(None, NEARBY, body).await;
     assert_eq!(ticket["macName"], "Test Mac");

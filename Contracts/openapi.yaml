@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.11.0
+  version: 0.12.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -4690,7 +4690,7 @@ paths:
     post:
       operationId: submitNearbyPairing
       description: >-
-        Remote listener only, without a client certificate. Requires protocol 0.11 or later and `codeEntry: true` on both sides. Incompatible requests fail before a prompt. Step 1 of nearby pairing (no QR): a device that found this Mac on the local network asks to pair with a certificate signing request. The Mac draws its nonce and answers with a commitment to it (`SHA-256("trail.pair.commit.v1" ‖ fp ‖ kh ‖ Nm)`, `fp` the authority fingerprint's 32 raw bytes, `kh` the SHA-256 of the request key's SubjectPublicKeyInfo). One nearby request at a time (`pairing_nearby_busy`), three per source address every ten minutes, paused after three refusals or expirations in a row (`pairing_nearby_paused`), and only while an approver is present (`pairing_no_approver`). Errors carry `reason` in the details.
+        Remote listener only, without a client certificate. Requires protocol 0.12 or later and `codeEntry: true` on both sides. Incompatible requests fail before a prompt. Step 1 of nearby pairing (no QR): a device that found this Mac on the local network asks to pair with a certificate signing request. The Mac draws its nonce and answers with a commitment to it (`SHA-256("trail.pair.commit.v1" ‖ fp ‖ kh ‖ Nm)`, `fp` the authority fingerprint's 32 raw bytes, `kh` the SHA-256 of the request key's SubjectPublicKeyInfo). One nearby request at a time (`pairing_nearby_busy`), three per source address every ten minutes, paused after three refusals or expirations in a row (`pairing_nearby_paused`), and only while an approver is present (`pairing_no_approver`). Errors carry `reason` in the details.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -4715,7 +4715,7 @@ paths:
     post:
       operationId: revealNearbyPairing
       description: >-
-        Remote listener only, without a client certificate. Step 2 of nearby pairing: the device sends its nonce. The Mac keeps its own nonce private until verification succeeds. One reveal per request, within 30 seconds of the request; a second one is `forbidden`. The request then waits for the person at the Mac (120 seconds), who shows the six-digit code for entry on the device and can refuse at any time. Verification does not extend this deadline.
+        Remote listener only, without a client certificate. Requires protocol 0.12 or later. Step 2 of nearby pairing: the device sends its nonce. The Mac keeps its own nonce private until verification succeeds. One reveal per request, within 30 seconds of the request; a second one is `forbidden`. The request then waits for the person at the Mac (120 seconds), who shows the six-digit code for entry on the device and can refuse at any time. Verification does not extend this deadline.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -4740,7 +4740,7 @@ paths:
     post:
       operationId: updateNearbyPairing
       description: >-
-        Remote listener only, protocol 0.11 or later. The device follows its own nearby request by ID.
+        Remote listener only, protocol 0.12 or later. The device follows its own nearby request by ID.
         status returns immediately. wait subscribes until shown, verification or the decision changes.
         verify accepts one explicit entry after the Mac shows the prompt. Three incorrect entries end the request.
         Only successful verification releases the Mac nonce for the device to check the commitment and entered digits.

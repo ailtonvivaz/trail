@@ -683,7 +683,7 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
     }
 
     private func requireNearbyCodeEntry() throws {
-        guard requestedProtocol.major == 0, requestedProtocol.minor >= 11 else { throw Self.nearbyUnsupported }
+        guard requestedProtocol.major == 0, requestedProtocol.minor >= 12 else { throw Self.nearbyUnsupported }
     }
 
     func updateNearbyPairing(

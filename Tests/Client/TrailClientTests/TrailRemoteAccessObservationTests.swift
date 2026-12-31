@@ -43,7 +43,7 @@ struct TrailRemoteAccessObservationTests {
                     "requestId":"req","deviceName":"iPhone","deviceModel":"iPhone18,1","requestedAt":15,
                     "kind":"nearby","shown":true,"codeVerified":true,"confirmationCode":"\(code)"
                 }],
-                "metadata":{"protocolVersion":{"major":0,"minor":11},"correlationId":"observation"}
+                "metadata":{"protocolVersion":{"major":0,"minor":12},"correlationId":"observation"}
             }}
             """
         return Data(json.utf8)
