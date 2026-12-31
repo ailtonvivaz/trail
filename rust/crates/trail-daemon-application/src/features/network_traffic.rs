@@ -358,12 +358,11 @@ impl DaemonNetworkTrafficController {
                             }
                             return Err(javascript_unavailable());
                         }
-                        if let TrafficSource::Debug(source) = &traffic.source {
-                            if source.failed()
-                                || traffic.state.application_id.as_deref() != Some(&request.application_id)
-                            {
-                                return Ok(Admission::Replace(traffic.clone()));
-                            }
+                        if let TrafficSource::Debug(source) = &traffic.source
+                            && (source.failed()
+                                || traffic.state.application_id.as_deref() != Some(&request.application_id))
+                        {
+                            return Ok(Admission::Replace(traffic.clone()));
                         }
                         if existing.debugger_disconnected() {
                             return Ok(Admission::Replace(traffic.clone()));
