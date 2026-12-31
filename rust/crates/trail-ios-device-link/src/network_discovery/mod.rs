@@ -16,7 +16,7 @@ mod connection;
 mod local_network;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -230,9 +230,24 @@ impl IosNetworkDiscovery {
         locked(&self.inner.losses).get(udid).cloned()
     }
 
-    /// UDIDs advertised on Bonjour whose heartbeat is deferred because another Trail holds them.
+    /// Bonjour candidates waiting for the heartbeat lease or its first live answer after handoff.
     pub fn deferred_udids(&self) -> HashSet<String> {
         locked(&self.inner.deferred).clone()
+    }
+
+    pub(crate) fn handoff_pending(&self, udid: &str) -> bool {
+        // A concurrent surrender must finish publishing the loss of the old route first.
+        let state = self.inner.state();
+        state.running && locked(&self.inner.deferred).contains(udid)
+    }
+
+    /// Only a still-deferred advertisement can take the lease. Once acquired, discovery owns
+    /// the connection attempt even if the Session waiting for it is cancelled.
+    pub(crate) fn probe_handoff(&self, udid: &str) {
+        if let Some(job) = self.inner.begin_reconnect(udid, Phase::Deferred) {
+            let inner = self.inner.clone();
+            tokio::spawn(async move { inner.finish_connect(Some(job)).await });
+        }
     }
 
     /// Starts browsing. `on_change(udid, ip)` reports a phone present on the network with its IP,
@@ -265,14 +280,10 @@ impl IosNetworkDiscovery {
             }
         }));
         let weak = Arc::downgrade(inner);
-        inner.dependencies.heartbeat_lease.watch_release_requests(Arc::new(move |udid| {
-            let weak: Weak<Inner> = weak.clone();
-            async move {
-                if let Some(inner) = weak.upgrade() {
-                    inner.surrender(&udid);
-                }
+        inner.dependencies.heartbeat_lease.watch_release_requests(Arc::new(move |udid, requested| {
+            if let Some(inner) = weak.upgrade() {
+                inner.surrender(udid, requested);
             }
-            .boxed()
         }));
         drop(state);
         let known = (inner.dependencies.known_udids)();

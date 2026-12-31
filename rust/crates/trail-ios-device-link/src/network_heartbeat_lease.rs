@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use futures_util::future::BoxFuture;
 use trail_base::{Buffering, EventStream, event_stream};
 
 /// One acquired hold on an iPhone's Wi-Fi heartbeat, released once the heartbeat ends or is
@@ -9,15 +8,16 @@ pub trait IosNetworkHeartbeatHold: Send + Sync {
     fn release(&self);
 }
 
-pub type IosHeartbeatReleaseHandler = Arc<dyn Fn(String) -> BoxFuture<'static, ()> + Send + Sync>;
+/// The second argument checks that the request still stands when discovery can act on it.
+pub type IosHeartbeatReleaseHandler = Arc<dyn Fn(&str, &dyn Fn() -> bool) + Send + Sync>;
 
 /// Cross-daemon lease for opening a Wi-Fi heartbeat with a physical iOS device.
 ///
 /// Bonjour browsing is passive and every Trail on this Mac can listen at once. Opening a lockdown
 /// heartbeat is exclusive: a second daemon opening one causes the iPhone to close the first daemon's
 /// socket, so the two daemons knock each other off every ~5 s. Only the daemon that holds this lease
-/// opens the heartbeat; every other daemon stays on Bonjour and reports the device as held by another
-/// Trail until the holder lets go or is asked to surrender (Take Over).
+/// opens the heartbeat. Other daemons listen on Bonjour until one opens a Session, which has
+/// priority over passive discovery.
 pub trait IosNetworkHeartbeatLease: Send + Sync {
     /// Acquires the heartbeat lease for `udid`, or `None` when another Trail holds the device
     /// (Session or Wi-Fi heartbeat) or has a standing release request for it.

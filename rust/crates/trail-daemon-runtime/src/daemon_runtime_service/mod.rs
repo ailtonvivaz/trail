@@ -229,8 +229,8 @@ impl DaemonRuntimeService {
                     })
                 })
                 .deferring_network_devices({
-                    let (adapters, runtime) = (adapters.clone(), runtime.clone());
-                    Arc::new(move || deferred_network_devices(&adapters, &runtime))
+                    let adapters = adapters.clone();
+                    Arc::new(move || deferred_network_devices(&adapters))
                 }),
         );
         // Forgetting a device changes the catalog with no host signal behind it.
@@ -409,12 +409,12 @@ fn discover_with(runtime: &Arc<RuntimeCoordinator>) -> DiscoverDevices {
     })
 }
 
-fn deferred_network_devices(adapters: &[Arc<dyn SessionAdapter>], runtime: &RuntimeCoordinator) -> HashSet<DeviceId> {
+// An exclusive heartbeat can defer discovery even when the phone is free for a Session.
+fn deferred_network_devices(adapters: &[Arc<dyn SessionAdapter>]) -> HashSet<DeviceId> {
     adapters
         .iter()
         .filter_map(capability_of::<dyn PhysicalDeviceDeferredPresenceReporting, _>)
         .flat_map(|reporter| reporter.deferred_network_device_ids())
-        .filter(|device_id| runtime.foreign_holder(device_id).is_some())
         .collect()
 }
 

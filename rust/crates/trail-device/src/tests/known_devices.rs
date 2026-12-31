@@ -416,6 +416,7 @@ fn a_known_device_round_trips_through_json() {
 
 #[test]
 fn a_remembered_wifi_device_deferred_to_another_trail_stays_connected() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
     let phone = id(IosDevice, "00008150-001A2B3C4D5E6F70");
     let mut known = record("00008150-001A2B3C4D5E6F70", "iPhone de Ada", "iOS 27.2");
     known.hardware_model = Some("iPhone18,2".into());
@@ -432,5 +433,6 @@ fn a_remembered_wifi_device_deferred_to_another_trail_stays_connected() {
     assert_eq!(connection.transports, [DeviceTransport::Network]);
     assert_eq!(connection.network_address, None);
     assert!(!merged.changed);
+    assert_eq!(state(descriptor, false, None), DeviceDisplayState::Connected);
     assert_eq!(state(descriptor, true, None), DeviceDisplayState::InUseByOtherTrail);
 }

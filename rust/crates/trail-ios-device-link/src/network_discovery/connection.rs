@@ -180,7 +180,8 @@ impl Inner {
             }
             return None;
         };
-        self.set_deferred(state, udid, false);
+        // Keep a deferred phone in the catalog while the new heartbeat connects. Only the
+        // first answer makes the direct route usable by the Session that asked for it.
         let mut device = Device::new(token, Phase::Connecting, advertisement, history);
         device.lease = Some(lease);
         state.devices.insert(udid.to_owned(), device);
@@ -257,6 +258,7 @@ impl Inner {
                 if let Some(on_change) = &state.on_change {
                     on_change(udid, Some(address.to_owned()));
                 }
+                self.set_deferred(&state, udid, false);
             }
             IosPresenceEvent::Lost { reason, message } => {
                 let why = LossReason::from_library(&reason);
@@ -286,6 +288,7 @@ impl Inner {
                 device.phase = Phase::Waiting;
                 self.dependencies.transport.clear_endpoint(udid);
                 locked(&self.losses).insert(udid.to_owned(), reason);
+                self.set_deferred(&state, udid, false);
                 if was_alive && let Some(on_change) = &state.on_change {
                     on_change(udid, None);
                 }
@@ -314,6 +317,7 @@ impl Inner {
         device.phase = Phase::Waiting;
         self.dependencies.transport.clear_endpoint(udid);
         locked(&self.losses).insert(udid.to_owned(), reason.as_str().to_owned());
+        self.set_deferred(state, udid, false);
         // A denied Local Network fails the Bonjour resolve too (`unresolved`).
         self.start_path_watch(state);
         self.schedule_retry(state, udid);
@@ -359,35 +363,36 @@ impl Inner {
         self.finish_connect(job).await;
     }
 
+    pub(super) fn begin_reconnect(self: &Arc<Self>, udid: &str, phase: Phase) -> Option<ConnectJob> {
+        let mut state = self.state();
+        if !state.running {
+            return None;
+        }
+        let device = state.devices.get_mut(udid).filter(|device| device.phase == phase)?;
+        device.retry = None;
+        let preferred = device.advertisement.clone();
+        let Some(name) = state.service_of(udid, &preferred) else {
+            state.devices.remove(udid);
+            if phase == Phase::Deferred {
+                self.set_deferred(&state, udid, false);
+            }
+            return None;
+        };
+        self.begin_connect(&mut state, udid, &name, ConnectionHistory::default())
+    }
+
     /// Re-tries, in UDID order and with the failures reset, every phone in `phase` that is still
     /// advertised.
     async fn reconnect(self: &Arc<Self>, phase: Phase) {
-        let pending: Vec<(String, String)> = self
+        let pending: Vec<String> = self
             .state()
             .devices
             .iter()
             .filter(|(_, device)| device.phase == phase)
-            .map(|(udid, device)| (udid.clone(), device.advertisement.clone()))
+            .map(|(udid, _)| udid.clone())
             .collect();
-        for (udid, preferred) in pending {
-            let job = {
-                let mut state = self.state();
-                if !state.running {
-                    return;
-                }
-                let Some(device) = state.devices.get_mut(&udid).filter(|device| device.phase == phase) else {
-                    continue;
-                };
-                device.retry = None;
-                let Some(name) = state.service_of(&udid, &preferred) else {
-                    state.devices.remove(&udid);
-                    if phase == Phase::Deferred {
-                        self.set_deferred(&state, &udid, false);
-                    }
-                    continue;
-                };
-                self.begin_connect(&mut state, &udid, &name, ConnectionHistory::default())
-            };
+        for udid in pending {
+            let job = self.begin_reconnect(&udid, phase);
             self.finish_connect(job).await;
         }
     }
@@ -402,14 +407,14 @@ impl Inner {
         self.reconnect(Phase::Deferred).await;
     }
 
-    /// Gives up the heartbeat of `udid` when another Trail asks for the device (Take Over).
-    pub(super) fn surrender(&self, udid: &str) {
+    /// Revalidate after taking the connection lock: an automatic request can end before delivery.
+    pub(super) fn surrender(&self, udid: &str, requested: &dyn Fn() -> bool) {
         let mut state = self.state();
         if !state.running {
             return;
         }
         let Some(device) = state.devices.get_mut(udid) else { return };
-        if !matches!(device.phase, Phase::Connecting | Phase::Alive) {
+        if !matches!(device.phase, Phase::Connecting | Phase::Alive) || !requested() {
             return;
         }
         let was_alive = device.phase == Phase::Alive;

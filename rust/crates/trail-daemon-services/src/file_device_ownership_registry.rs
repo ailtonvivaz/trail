@@ -14,10 +14,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, TryLockError};
-use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use trail_base::this_host;
@@ -60,14 +58,17 @@ const SETTLE: Duration = Duration::from_millis(20);
 /// How long a holder has to answer a request before the asking Trail says it did not.
 const ACKNOWLEDGEMENT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// What runs when another Trail asks for a device whose Wi-Fi heartbeat this daemon holds.
-pub type HeartbeatReleaseHandler = Arc<dyn Fn(DeviceId) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+/// Discovery checks the request under its connection lock, immediately before giving up the socket.
+pub type HeartbeatReleaseHandler = Arc<dyn Fn(DeviceId, &dyn Fn() -> bool) + Send + Sync>;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReleaseRequest {
     requester: DeviceHolder,
     requested_at_milliseconds: i64,
+    /// A Session already holds the lock and needs only the Wi-Fi connection.
+    #[serde(default)]
+    heartbeat_only: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -271,17 +272,19 @@ impl Inner {
         }
     }
 
-    fn acquire(&self, device_id: &DeviceId) -> TrailResult<Box<dyn DeviceOwnership>> {
-        let me = self.me();
-        if let Some(request) = self.foreign_request(device_id, me.process_id) {
+    fn check_reservation(&self, device_id: &DeviceId) -> TrailResult<()> {
+        if let Some(request) = self.foreign_request(device_id, self.configuration.process_id) {
             return Err(request.requester.in_use_error(
                 device_id,
                 Some(concat!("Another Trail on ", this_host!(), " is taking this device over.")),
             ));
         }
-        if let Some(holder) = self.foreign_heartbeat_holder(device_id, me.process_id) {
-            return Err(holder.in_use_error(device_id, None));
-        }
+        Ok(())
+    }
+
+    fn acquire(&self, device_id: &DeviceId) -> TrailResult<Box<dyn DeviceOwnership>> {
+        let me = self.me();
+        self.check_reservation(device_id)?;
         self.ensure_directory()?;
         self.start_watching_directory();
         let lock = open_user_lock_file(&self.path(device_id, "lock")).map_err(|error| {
@@ -297,9 +300,15 @@ impl Inner {
         if !try_lock(&lock, "Device is held by another Trail", device_id) {
             return Err(self.read_holder(device_id).unwrap_or_else(unknown_holder).in_use_error(device_id, None));
         }
+        // A takeover may have reserved the next Session while the previous one was ending.
+        self.check_reservation(device_id)?;
         write(&me, &self.path(device_id, "holder.json"));
-        // The device this Trail asked for is now its own: the reservation is spent.
-        if self.pending_request(device_id).is_some_and(|request| request.requester.process_id == me.process_id) {
+        // Ask for the exclusive Wi-Fi connection only after winning the Session lock. No other
+        // Trail can have a Session to surrender, or open one while the heartbeat changes hands.
+        let handoff = self.foreign_heartbeat_holder(device_id, me.process_id).is_some();
+        if handoff {
+            self.ask_for_release(device_id, me.clone(), true);
+        } else if self.pending_request(device_id).is_some_and(|request| request.requester.process_id == me.process_id) {
             remove(&self.path(device_id, "release.json"));
         }
         self.state().owned.insert(device_id.clone());
@@ -313,6 +322,14 @@ impl Inner {
                 state.owned.remove(&device_id);
                 !state.heartbeats.contains(&device_id) && state.answering.remove(&device_id).is_some()
             };
+            // A short USB operation may finish before discovery takes the heartbeat.
+            if handoff
+                && registry
+                    .pending_request(&device_id)
+                    .is_some_and(|request| request.heartbeat_only && request.requester == me)
+            {
+                remove(&registry.path(&device_id, "release.json"));
+            }
             if registry.read_holder(&device_id).is_some_and(|holder| holder.process_id == me.process_id) {
                 remove(&registry.path(&device_id, "holder.json"));
             }
@@ -326,11 +343,6 @@ impl Inner {
 
     fn acquire_heartbeat(&self, device_id: &DeviceId) -> Option<Box<dyn DeviceOwnership>> {
         let me = self.me();
-        if self.foreign_request(device_id, me.process_id).is_some()
-            || self.foreign_session_holder(device_id, me.process_id).is_some()
-        {
-            return None;
-        }
         // Logged where it fails; without the folder there is no lease to take.
         self.ensure_directory().ok()?;
         self.start_watching_directory();
@@ -350,8 +362,19 @@ impl Inner {
         if !try_lock(&lock, "Heartbeat is held by another Trail", device_id) {
             return None;
         }
+        // Check after locking: a Session racing this lease either sees the heartbeat and asks
+        // for it, or already holds its lock and prevents this connection from opening.
+        if self.foreign_request(device_id, me.process_id).is_some()
+            || self.foreign_session_holder(device_id, me.process_id).is_some()
+        {
+            return None;
+        }
         write(&me, &self.path(device_id, "heartbeat.holder.json"));
-        if self.pending_request(device_id).is_some_and(|request| request.requester.process_id == me.process_id) {
+        // Discovery cannot spend the reservation for the user's next Session.
+        if self
+            .pending_request(device_id)
+            .is_some_and(|request| request.heartbeat_only && request.requester.process_id == me.process_id)
+        {
             remove(&self.path(device_id, "release.json"));
         }
         self.state().heartbeats.insert(device_id.clone());
@@ -400,7 +423,6 @@ impl Inner {
         self.foreign_request(device_id, my_process_id)
             .map(|request| request.requester)
             .or_else(|| self.foreign_session_holder(device_id, my_process_id))
-            .or_else(|| self.foreign_heartbeat_holder(device_id, my_process_id))
     }
 
     fn foreign_request(&self, device_id: &DeviceId, my_process_id: i32) -> Option<ReleaseRequest> {
@@ -437,7 +459,8 @@ impl Inner {
         let prefixes: Vec<_> = namespaces.iter().map(|namespace| format!("{}_", namespace.as_str())).collect();
         for name in names {
             let Some(stem) = name.strip_suffix(".lock") else { continue };
-            if !prefixes.iter().any(|prefix| name.starts_with(prefix))
+            if stem.ends_with(".heartbeat")
+                || !prefixes.iter().any(|prefix| name.starts_with(prefix))
                 || !is_locked(&self.configuration.directory.join(&name))
             {
                 continue;
@@ -460,18 +483,29 @@ impl Inner {
         false
     }
 
+    fn ask_for_release(&self, device_id: &DeviceId, requester: DeviceHolder, heartbeat_only: bool) -> ReleaseRequest {
+        let request =
+            ReleaseRequest { requester, requested_at_milliseconds: (self.configuration.now)(), heartbeat_only };
+        remove(&self.path(device_id, "release-ack.json"));
+        write(&request, &self.path(device_id, "release.json"));
+        request
+    }
+
     async fn request_release(&self, device_id: &DeviceId, timeout: Duration) -> TrailResult<Option<DeviceHolder>> {
         let me = self.me();
-        let Some(previous) = self.foreign_holder(device_id) else { return Ok(None) };
+        // An explicit takeover may still reserve the heartbeat before opening its Session.
+        let Some(previous) =
+            self.foreign_holder(device_id).or_else(|| self.foreign_heartbeat_holder(device_id, me.process_id))
+        else {
+            return Ok(None);
+        };
         self.ensure_directory()?;
         self.start_watching_directory();
         let mut changes = self.changes.subscribe();
         // A holder of another build may predate the answer file and still let go: only a holder of
         // this build is called unresponsive early; any other gets the whole wait.
         let answers_requests = previous.build_identity.is_some() && previous.build_identity == me.build_identity;
-        let request = ReleaseRequest { requester: me, requested_at_milliseconds: (self.configuration.now)() };
-        remove(&self.path(device_id, "release-ack.json"));
-        write(&request, &self.path(device_id, "release.json"));
+        let request = self.ask_for_release(device_id, me, false);
         LOG.notice(
             "Asked another Trail to release a device",
             &[
@@ -485,7 +519,11 @@ impl Inner {
         let deadline = start + timeout;
         let mut phase: Option<DeviceReleasePhase> = None;
         loop {
-            if !self.is_session_locked(device_id) && !self.is_heartbeat_locked(device_id) {
+            // Our discovery may have taken the heartbeat before this task woke up.
+            let requester = request.requester.process_id;
+            if self.foreign_session_holder(device_id, requester).is_none()
+                && self.foreign_heartbeat_holder(device_id, requester).is_none()
+            {
                 LOG.notice(
                     "Another Trail released a device",
                     &[
@@ -544,10 +582,7 @@ impl Inner {
 
     /// Takes this Trail's request back after it failed, so it stops reserving the device.
     fn withdraw(&self, request: &ReleaseRequest, device_id: &DeviceId, failure: TrailError) -> TrailError {
-        if self
-            .pending_request(device_id)
-            .is_some_and(|pending| pending.requested_at_milliseconds == request.requested_at_milliseconds)
-        {
+        if self.pending_request(device_id).as_ref() == Some(request) {
             remove(&self.path(device_id, "release.json"));
         }
         LOG.notice(
@@ -584,19 +619,32 @@ impl Inner {
                 registry.start_watching_directory();
                 let standing = registry.standing_requests();
                 interval = Some(if standing.is_empty() { SAFETY_INTERVAL } else { RETRY_INTERVAL });
-                for (device_id, requester) in standing {
+                for (device_id, request) in standing {
                     let (session, heartbeat) = {
                         let state = registry.state();
                         (
-                            state.session_release.clone().filter(|_| state.owned.contains(&device_id)),
+                            state
+                                .session_release
+                                .clone()
+                                .filter(|_| !request.heartbeat_only && state.owned.contains(&device_id)),
                             state.heartbeat_release.clone().filter(|_| state.heartbeats.contains(&device_id)),
                         )
                     };
                     if let Some(heartbeat) = heartbeat {
-                        heartbeat(device_id.clone()).await;
+                        heartbeat(device_id.clone(), &|| {
+                            // A short Session can withdraw its request while discovery is busy.
+                            if registry.pending_request(&device_id).as_ref() != Some(&request) {
+                                return false;
+                            }
+                            let state = registry.state();
+                            state.heartbeats.contains(&device_id)
+                                && !(request.heartbeat_only && state.owned.contains(&device_id))
+                        });
                     }
-                    if let Some(session) = session {
-                        session(device_id, requester).await;
+                    if let Some(session) = session
+                        && registry.pending_request(&device_id).as_ref() == Some(&request)
+                    {
+                        session(device_id, request.requester).await;
                     }
                 }
             }
@@ -679,7 +727,7 @@ impl Inner {
     /// Requests standing against devices this daemon still owns. A new one is acknowledged at once;
     /// every one is handed back on each tick until the device is let go, so a holder whose first
     /// answer could not let go (a Session starting, ending or in quarantine) tries again.
-    fn standing_requests(&self) -> Vec<(DeviceId, DeviceHolder)> {
+    fn standing_requests(&self) -> Vec<(DeviceId, ReleaseRequest)> {
         let held: HashSet<DeviceId> = {
             let state = self.state();
             state.owned.union(&state.heartbeats).cloned().collect()
@@ -702,7 +750,7 @@ impl Inner {
                 );
                 self.report_release_phase(&device_id, DeviceReleasePhase::Acknowledged);
             }
-            standing.push((device_id, request.requester));
+            standing.push((device_id, request));
         }
         standing
     }
@@ -722,6 +770,12 @@ impl Inner {
             }
         };
         let age = (self.configuration.now)().saturating_sub(request.requested_at_milliseconds);
+        // A handoff cannot reserve a device beyond the Session that asked, even after a crash.
+        if request.heartbeat_only
+            && (!self.is_session_locked(device_id) || self.read_holder(device_id).as_ref() != Some(&request.requester))
+        {
+            return None;
+        }
         if age >= REQUEST_LIFETIME_MILLISECONDS || !(self.configuration.process_is_alive)(request.requester.process_id)
         {
             remove(&file);

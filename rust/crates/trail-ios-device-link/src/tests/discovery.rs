@@ -7,8 +7,9 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::future::FutureExt;
+use tokio::sync::Notify;
 use trail_base::testing::FakeRuntimeClock;
-use trail_base::{Buffering, EventSender, EventStream, RuntimeClock, TrailResult, event_stream};
+use trail_base::{Buffering, EventSender, EventStream, RuntimeClock, TrailErrorCode, TrailResult, event_stream};
 use trail_device::{DeviceTransport, LocalNetworkIntent};
 
 use super::fake_usbmuxd::{FakeMuxDevice, FakeUsbMuxdServer};
@@ -37,6 +38,7 @@ const ADDRESS: &str = "192.168.0.7";
 struct FakeBrowser {
     events: Mutex<Option<EventSender<IosBonjourBrowserEvent>>>,
     starts: AtomicUsize,
+    started: Notify,
 }
 
 impl FakeBrowser {
@@ -64,6 +66,7 @@ impl IosBonjourBrowsing for FakeBrowser {
         let (sender, stream) = event_stream(Buffering::Unbounded);
         *locked(&self.events) = Some(sender);
         self.starts.fetch_add(1, Ordering::SeqCst);
+        self.started.notify_one();
         stream
     }
 
@@ -119,6 +122,7 @@ struct FakeTransport {
     cleared: Mutex<Vec<String>>,
     handles: Mutex<Vec<Arc<FakeHandle>>>,
     fail_open: AtomicBool,
+    presence_opened: Notify,
 }
 
 impl FakeTransport {
@@ -151,6 +155,7 @@ impl IosDirectNetworkTransport for FakeTransport {
         }
         let handle = Arc::new(FakeHandle { on_event, closed: AtomicBool::new(false) });
         locked(&self.handles).push(handle.clone());
+        self.presence_opened.notify_one();
         Ok(handle)
     }
 }
@@ -191,6 +196,7 @@ struct LeaseState {
 #[derive(Default)]
 struct FakeHeartbeatLease {
     state: Arc<Mutex<LeaseState>>,
+    blocked: Notify,
 }
 
 impl FakeHeartbeatLease {
@@ -206,10 +212,10 @@ impl FakeHeartbeatLease {
         }
     }
 
-    async fn request_surrender(&self) {
+    fn request_surrender(&self, current: bool) {
         let handler = locked(&self.state).release_handler.clone();
         if let Some(handler) = handler {
-            handler(PHONE.to_owned()).await;
+            handler(PHONE, &|| current);
         }
     }
 
@@ -235,6 +241,7 @@ impl IosNetworkHeartbeatLease for FakeHeartbeatLease {
     fn acquire(&self, udid: &str) -> Option<Arc<dyn IosNetworkHeartbeatHold>> {
         let mut state = locked(&self.state);
         if state.held_externally.contains(udid) {
+            self.blocked.notify_waiters();
             return None;
         }
         state.active_holds += 1;
@@ -801,8 +808,81 @@ async fn the_monitor_publishes_the_direct_presence_and_offers_usbmuxd_network_en
     assert!(eventually(|| rig.transport.handle(1).is_closed()).await);
 }
 
+async fn deferred_phone(server: &FakeUsbMuxdServer, rig: &Rig) -> IosDevicePresenceMonitor {
+    rig.lease.set_held_externally(true);
+    let monitor = monitor(server, rig, Arc::new(LocalNetworkIntent::new(true)));
+    monitor.current_devices().await.unwrap();
+    let mut changes = monitor.changes();
+    tokio::time::timeout(Duration::from_secs(5), rig.browser.started.notified()).await.unwrap();
+    rig.added(advertisement(IDENTIFIER));
+    tokio::time::timeout(Duration::from_secs(5), changes.next()).await.unwrap().unwrap();
+    assert_eq!(monitor.deferred_network_udids(), HashSet::from([PHONE.to_owned()]));
+    monitor
+}
+
+#[tokio::test]
+async fn a_held_lease_handoff_waits_for_the_first_live_heartbeat() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
+    let server = FakeUsbMuxdServer::new(vec![FakeMuxDevice::network(2, PHONE)]);
+    let rig = Rig::new();
+    let monitor = deferred_phone(&server, &rig).await;
+    assert!(monitor.current_devices().await.unwrap().is_empty());
+    let waiting = monitor.wait_for_network_handoff(PHONE);
+    tokio::pin!(waiting);
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+
+    // The last directory event precedes the unlock, which emits no event of its own.
+    let blocked = rig.lease.blocked.notified();
+    rig.lease.set_held_externally(true);
+    tokio::time::timeout(Duration::from_secs(5), blocked).await.unwrap();
+    locked(&rig.lease.state).held_externally.remove(PHONE);
+    tokio::time::pause();
+    tokio::select! {
+        opened = tokio::time::timeout(Duration::from_secs(5), rig.transport.presence_opened.notified()) => {
+            opened.expect("the free lease to be acquired");
+        }
+        result = &mut waiting => panic!("handoff ended before the phone answered: {result:?}"),
+    }
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    rig.transport.handle(0).alive();
+    tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap().unwrap();
+    let devices = monitor.current_devices().await.unwrap();
+    assert_eq!(devices[0].network_address.as_deref(), Some(ADDRESS));
+    monitor.stop();
+}
+
+#[tokio::test]
+async fn a_held_lease_does_not_delay_an_attached_usb_device() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
+    let server = FakeUsbMuxdServer::new(vec![FakeMuxDevice::usb(2, PHONE)]);
+    let rig = Rig::new();
+    let monitor = deferred_phone(&server, &rig).await;
+    assert_eq!(monitor.wait_for_network_handoff(PHONE).now_or_never(), Some(Ok(())));
+    assert_eq!(rig.transport.opened(), 0);
+    monitor.stop();
+}
+
+#[tokio::test]
+async fn a_held_lease_that_does_not_move_reports_a_retryable_timeout() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
+    let server = FakeUsbMuxdServer::new(vec![FakeMuxDevice::network(2, PHONE)]);
+    let rig = Rig::new();
+    let monitor = deferred_phone(&server, &rig).await;
+    tokio::time::pause();
+    let waiting = monitor.wait_for_network_handoff(PHONE);
+    tokio::pin!(waiting);
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    tokio::time::advance(Duration::from_secs(10)).await;
+    let error = waiting.await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::Timeout);
+    assert!(error.retryable);
+    assert_eq!(rig.transport.opened(), 0);
+    monitor.stop();
+}
+
 #[tokio::test]
 async fn a_held_lease_keeps_bonjour_passive_until_it_frees() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
     let rig = Rig::new();
     rig.lease.set_held_externally(true);
     rig.start().await;
@@ -815,10 +895,12 @@ async fn a_held_lease_keeps_bonjour_passive_until_it_frees() {
 
     rig.lease.set_held_externally(false);
     assert!(eventually(|| rig.transport.opened() == 1).await);
-    assert!(rig.discovery.deferred_udids().is_empty());
+    // A Session can ask for the phone before the new heartbeat has answered.
+    assert_eq!(rig.discovery.deferred_udids(), HashSet::from([PHONE.to_owned()]));
     assert_eq!(rig.lease.active_count(), 1);
     rig.transport.handle(0).alive();
     assert!(eventually(|| rig.events() == [present()]).await);
+    assert!(rig.discovery.deferred_udids().is_empty());
 
     rig.discovery.stop().await;
     assert!(eventually(|| rig.lease.active_count() == 0).await);
@@ -826,6 +908,7 @@ async fn a_held_lease_keeps_bonjour_passive_until_it_frees() {
 
 #[tokio::test]
 async fn surrendering_a_heartbeat_releases_the_lease_and_stays_deferred_while_advertised() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
     let rig = Rig::new();
     rig.start_and_open().await;
     rig.transport.handle(0).alive();
@@ -833,7 +916,10 @@ async fn surrendering_a_heartbeat_releases_the_lease_and_stays_deferred_while_ad
     assert_eq!(rig.lease.active_count(), 1);
 
     rig.lease.set_held_externally(true);
-    rig.lease.request_surrender().await;
+    rig.lease.request_surrender(false);
+    assert_eq!(rig.events(), [present()]);
+    assert_eq!(rig.lease.active_count(), 1);
+    rig.lease.request_surrender(true);
     assert!(eventually(|| rig.transport.handle(0).is_closed() && rig.lease.active_count() == 0).await);
     assert_eq!(rig.events(), [present(), gone()]);
     assert_eq!(rig.discovery.deferred_udids(), HashSet::from([PHONE.to_owned()]));
