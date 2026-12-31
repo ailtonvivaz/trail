@@ -62913,6 +62913,98 @@
           }
         }
       }
+    },
+    "error.android_app_not_debuggable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install a debuggable build of the selected app and open it."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instale uma versão depurável do app selecionado e abra o app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请安装所选 App 的可调试版本并打开它。"
+          }
+        }
+      }
+    },
+    "error.android_debug_process_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the selected app and start network inspection again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o app selecionado e inicie a inspeção de rede novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请打开所选 App，然后重新开始网络检查。"
+          }
+        }
+      }
+    },
+    "error.android_debugger_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect any other debugger and try again with a debug build that uses HttpURLConnection."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconecte os outros depuradores e tente novamente com uma versão de Debug que use HttpURLConnection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请断开其他调试器，然后使用基于 HttpURLConnection 的 Debug 版本重试。"
+          }
+        }
+      }
+    },
+    "network.traffic.debug" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the selected app open. The Android debugger shows only requests made with Android’s HttpURLConnection after a response arrives. Trail saves up to 128 KiB per body."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantenha o app selecionado aberto. O depurador só mostra requisições feitas com HttpURLConnection do Android depois que a resposta chega. O Trail salva até 128 KiB de cada corpo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请保持所选 App 打开。Android 调试器仅在收到响应后显示通过 Android 的 HttpURLConnection 发出的请求。Trail 为每个请求体和响应体最多保存 128 KiB。"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

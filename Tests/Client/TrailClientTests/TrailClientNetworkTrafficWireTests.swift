@@ -13,6 +13,7 @@ struct TrailClientNetworkTrafficWireTests {
             deviceID: trafficDeviceID,
             applicationID: trafficApplicationID,
             trafficID: trafficID,
+            javascriptOnly: true,
             clientKind: .cli,
             clientInstanceID: "cli-network-traffic"
         )
@@ -35,6 +36,7 @@ struct TrailClientNetworkTrafficWireTests {
         #expect(startBody.deviceId == trafficDeviceID)
         #expect(startBody.applicationId == trafficApplicationID)
         #expect(startBody.trafficId == trafficID)
+        #expect(startBody.javascriptOnly == true)
         #expect(startBody.clientKind == .cli)
         #expect(startBody.clientInstanceId == "cli-network-traffic")
 
@@ -63,6 +65,28 @@ struct TrailClientNetworkTrafficWireTests {
         #expect(status.openConnectionCount == 2)
         #expect(stopped.lifecycle == .off)
         #expect(stopped.metadata.protocolVersion == .current)
+    }
+
+    @Test("A manual start accepts debug traffic and omits the JavaScript restriction")
+    func manualDebugInspection() async throws {
+        let api = NetworkTrafficAPIStub(
+            startOutput: networkTrafficStartOutput(lifecycle: .intercepting, source: .debug)
+        )
+        let wire = OpenAPIWireClient(api: api, requestedProtocol: .current)
+
+        let started = try await wire.startNetworkTraffic(
+            deviceID: trafficDeviceID,
+            applicationID: trafficApplicationID,
+            trafficID: trafficID,
+            javascriptOnly: false,
+            clientKind: .desktop,
+            clientInstanceID: "desktop-network-traffic"
+        )
+
+        #expect(started.source == .debug)
+        let input = try #require(await api.startInput())
+        guard case let .json(body) = input.body else { return }
+        #expect(body.javascriptOnly == nil)
     }
 
     @Test("traffic selector resolves to the canonical response device")
@@ -216,7 +240,8 @@ private func networkTrafficStartOutput(
     verified: Bool? = nil,
     openConnectionCount: Int = 0,
     reason: String? = nil,
-    includeIdentity: Bool = true
+    includeIdentity: Bool = true,
+    source: Components.Schemas.NetworkTrafficSource? = nil
 ) -> Operations.StartNetworkTraffic.Output {
     .ok(.init(
         headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
@@ -226,7 +251,8 @@ private func networkTrafficStartOutput(
             verified: verified,
             openConnectionCount: openConnectionCount,
             reason: reason,
-            includeIdentity: includeIdentity
+            includeIdentity: includeIdentity,
+            source: source
         ))
     ))
 }
@@ -279,7 +305,8 @@ private func networkTrafficResponse(
     verified: Bool?,
     openConnectionCount: Int,
     reason: String?,
-    includeIdentity: Bool
+    includeIdentity: Bool,
+    source: Components.Schemas.NetworkTrafficSource? = nil
 ) -> Components.Schemas.NetworkTrafficStateResponse {
     .init(
         deviceId: deviceID,
@@ -295,6 +322,7 @@ private func networkTrafficResponse(
         verified: verified,
         openConnectionCount: openConnectionCount,
         reason: reason,
+        source: source,
         metadata: .init(
             protocolVersion: currentNetworkTrafficWireProtocol,
             correlationId: "corr-network-traffic"

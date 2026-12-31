@@ -241,6 +241,34 @@ struct DesktopRuntimeOperabilityControllerTests {
     }
 
     @MainActor
+    @Test("A physical Android app offers Network with debugger inspection alone")
+    func androidDebugNetwork() async {
+        // Regression test for #110.
+        let service = DesktopRuntimeOperabilityServiceSpy()
+        await service.setToolCapabilities([DesktopRuntimeToolCapability(
+            capabilityID: "network",
+            status: .ready,
+            operations: [
+                DesktopRuntimeToolOperation(operationID: "inspect", status: .ready, diagnosticCode: nil),
+                DesktopRuntimeToolOperation(
+                    operationID: "configure", status: .unavailable, diagnosticCode: "physical_unsupported"
+                ),
+            ],
+            diagnosticCode: nil
+        )])
+        let availability = ToolAvailabilityController(
+            deviceID: "android-device:TESTSERIAL03",
+            isPhysical: true,
+            kind: DeviceToolKind(platform: .android, isPhysical: true),
+            service: service
+        )
+        availability.refresh()
+        defer { availability.stop() }
+        #expect(await operabilityEventually { availability.isReady("network", operation: "inspect") == true })
+        #expect(InspectorGroup.observe.tools(availability: availability, javaScriptNetwork: false).contains(.network))
+    }
+
+    @MainActor
     @Test("A workspace whose phone left use keeps its last tool report and asks for no other")
     func toolReportWaitsForUse() async {
         let service = DesktopRuntimeOperabilityServiceSpy()

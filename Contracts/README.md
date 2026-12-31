@@ -3,8 +3,8 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.10** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
-apps' client; `info.version` 0.10.0 in both contracts). Rotating any device over REST
+The current protocol is **0.11** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
+apps' client; `info.version` 0.11.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 
@@ -71,7 +71,10 @@ Protocol:
   routes `/v0/network-traffic`, `/v0/network-traffic-states`, `/v0/network-traffic-stops`, field
   `trafficId`, state `intercepting`, header `X-Trail-Traffic-ID` and reason `trafficStopped` on the
   events WebSocket. The `captureId` key
-  remains only in the handshake with the dylib injected into iOS (internal guest protocol);
+  remains only in the handshake with the dylib injected into iOS (internal guest protocol).
+  From protocol 0.11, an explicit start can inspect HTTP traffic from a running debuggable Android
+  app (source `debug`). An automatic start sends `javascriptOnly: true` to require Metro and avoid
+  attaching a debugger or configuring a proxy;
 - a Capture is a `.trailcapture` package (format v1):
   ULID id, `name` without a date, readable device/app, `thumbnail`/`previewLook`; video without `sessionId`/
   `generation` and `stoppedAt` → `endedAt`; error `unsupported_capture_format` for a package of a newer format;

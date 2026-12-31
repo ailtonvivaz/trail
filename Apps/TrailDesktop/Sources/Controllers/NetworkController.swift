@@ -92,6 +92,11 @@ final class NetworkController {
         }
     }
 
+    var usesDebugSource: Bool {
+        if let trafficState, trafficState.isActive { return trafficState.source == .debug }
+        return capability?.supportsDebugInspection == true && !usesJavaScriptSource
+    }
+
     var canStart: Bool {
         guard !isBusy, let capability else { return false }
         return capability.canStart && trafficState?.isActive != true
@@ -180,6 +185,16 @@ final class NetworkController {
     }
 
     func retry() async {
+        if case let .failed(error) = presentationState,
+           error.reason == "android_debug_process_unavailable" || error.reason == "android_debugger_unavailable" {
+            await startTraffic()
+            return
+        }
+        if let state = trafficState, state.source == .debug, state.lifecycle == .failed,
+           state.applicationID == applicationID {
+            await startTraffic()
+            return
+        }
         guard let applicationID else {
             presentationState = .requiresApplication
             return
@@ -214,7 +229,8 @@ final class NetworkController {
             let state = try await service.startNetworkTraffic(
                 deviceID: deviceID,
                 applicationID: applicationID,
-                trafficID: nil
+                trafficID: nil,
+                javascriptOnly: false
             )
             try Task.checkCancellation()
             guard revision == lifecycleRevision else { return }
@@ -331,9 +347,10 @@ final class NetworkController {
             var state = current
             try Task.checkCancellation()
             guard revision == lifecycleRevision else { return }
-            // Another app's traffic read from its JavaScript left nothing on the device: picking this
-            // app ends it instead of reporting a conflict (a proxy traffic still has to be stopped).
-            if state.isActive, state.source == .javascript, state.applicationID != applicationID {
+            // Switching apps ends the previous app's read-only inspection. A device proxy
+            // must be stopped explicitly.
+            if state.isActive || (state.source == .debug && state.lifecycle == .failed),
+               state.source != .proxy, state.applicationID != applicationID {
                 state = try await service.stopNetworkTraffic(deviceID: deviceID)
                 try Task.checkCancellation()
                 guard revision == lifecycleRevision else { return }
@@ -346,7 +363,7 @@ final class NetworkController {
                 return
             }
             // A React Native app with Metro starts on its own: there is nothing for the user to choose.
-            if !state.isActive, reactNative?.isConnected == true, openObserver {
+            if state.lifecycle == .off, reactNative?.isConnected == true, openObserver {
                 await startJavaScriptTraffic(applicationID: applicationID, revision: revision)
                 return
             }
@@ -401,7 +418,8 @@ final class NetworkController {
             let state = try await service.startNetworkTraffic(
                 deviceID: deviceID,
                 applicationID: applicationID,
-                trafficID: nil
+                trafficID: nil,
+                javascriptOnly: true
             )
             try Task.checkCancellation()
             guard revision == lifecycleRevision else { return }
@@ -413,7 +431,10 @@ final class NetworkController {
             DesktopLog.tools.debug("React Native network start cancelled")
         } catch {
             guard revision == lifecycleRevision else { return }
-            presentationState = .failed(Self.presentationError(error))
+            DesktopLog.tools.debug("Automatic JavaScript inspection unavailable: \(error: error)")
+            reactNative = nil
+            presentationState = .ready
+            followTrafficChanges(applicationID: applicationID, revision: revision)
         }
     }
 
@@ -426,7 +447,7 @@ final class NetworkController {
         switch state.lifecycle {
         case .off:
             presentationState = openObserver ? .ready : .inactive(intercepting: false)
-            if openObserver { followUntilTrafficStarts(applicationID: applicationID, revision: revision) }
+            if openObserver { followTrafficChanges(applicationID: applicationID, revision: revision) }
         case .starting, .stopping:
             do {
                 let terminal = try await pollForTerminalLifecycle(
@@ -482,6 +503,9 @@ final class NetworkController {
             }
         case .failed:
             presentationState = .failed(Self.trafficFailedError(state))
+            if openObserver, state.source == .debug {
+                followTrafficChanges(applicationID: applicationID, revision: revision)
+            }
         }
     }
 
@@ -546,14 +570,22 @@ final class NetworkController {
         await idleFollow?.value
     }
 
-    private func followUntilTrafficStarts(applicationID: String, revision: UInt64) {
+    private func followTrafficChanges(applicationID: String, revision: UInt64) {
         idleFollowTask?.cancel()
+        let failedID = trafficState?.lifecycle == .failed ? trafficState?.trafficID : nil
         let service = self.service
         let deviceID = self.deviceID
         idleFollowTask = Task { [weak self] in
             do {
                 for try await reading in await service.observeNetworkTraffic(deviceID: deviceID) {
-                    guard case let .value(.success(state)) = reading, state.lifecycle != .off else { continue }
+                    guard case let .value(.success(state)) = reading else { continue }
+                    // The topic replays the current reading. Keep a disconnected debugger's
+                    // error visible until a stop or a different capture replaces it.
+                    if let failedID {
+                        if state.lifecycle == .failed, state.trafficID == failedID { continue }
+                    } else if state.lifecycle == .off {
+                        continue
+                    }
                     guard let self, revision == self.lifecycleRevision else { return }
                     self.idleFollowTask = nil
                     self.lifecycleRevision &+= 1
@@ -591,6 +623,7 @@ final class NetworkController {
             // The stream opening does not mean the app is attached: only the topic's verified
             // reading leaves the relaunch banner.
             if case .requiresRelaunch = presentationState { break }
+            if trafficState?.lifecycle == .failed { break }
             presentationState = .intercepting
         case let .snapshot(snapshot):
             apply(snapshot)
@@ -603,20 +636,29 @@ final class NetworkController {
                 presentationState = .requiresRelaunch
             case .intercepting:
                 if case .requiresRelaunch = presentationState { presentationState = .intercepting }
+            case .failed where state.source == .debug:
+                presentationState = .failed(Self.trafficFailedError(state))
             default:
                 break
             }
         case let .reconnecting(attempt):
             presentationState = .reconnecting(attempt: attempt)
         case .trafficEnded:
+            if let state = trafficState, state.source == .debug, state.lifecycle == .failed {
+                presentationState = .failed(Self.trafficFailedError(state))
+                return
+            }
             presentationState = isVisible ? .ready : .inactive(intercepting: false)
-            if isVisible, let applicationID { followUntilTrafficStarts(applicationID: applicationID, revision: revision) }
+            if isVisible, let applicationID { followTrafficChanges(applicationID: applicationID, revision: revision) }
         case let .failed(error):
             presentationState = .failed(error)
         case .finished:
             observerTask = nil
             verificationTask?.cancel()
             verificationTask = nil
+            if isVisible, let applicationID, trafficState?.source == .debug, trafficState?.lifecycle == .failed {
+                followTrafficChanges(applicationID: applicationID, revision: revision)
+            }
         }
     }
 

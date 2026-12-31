@@ -178,6 +178,13 @@ pub(crate) fn network_traffic_source_description(state: &NetworkTrafficState) ->
                 .unwrap_or_default();
             format!("JavaScript via Metro ({endpoint}{version}); no proxy.")
         }
+        Some(NetworkTrafficSource::Debug) => {
+            let status = match (state.lifecycle, state.verified) {
+                (NetworkTrafficLifecycle::Intercepting, Some(false)) => " Waiting for the first HTTP response.",
+                _ => "",
+            };
+            format!("Android debugger (platform HttpURLConnection only, up to 128 KiB per body).{status}")
+        }
         Some(NetworkTrafficSource::Proxy) | None => {
             let proxy = state.proxy.as_ref().map(|proxy| format!(" ({proxy})")).unwrap_or_default();
             format!("proxy{proxy}.")

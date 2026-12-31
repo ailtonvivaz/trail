@@ -5,6 +5,7 @@ mod android_network_coordinator;
 mod android_network_device;
 mod android_network_rollback;
 mod android_network_tool_provider;
+mod debug;
 
 use trail_logging::{Area, Logger};
 

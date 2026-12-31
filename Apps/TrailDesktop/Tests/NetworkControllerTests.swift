@@ -6,6 +6,127 @@ import TrailClient
 @Suite("Desktop Network controller")
 struct NetworkControllerTests {
     @MainActor
+    @Test("A refused automatic Metro start leaves manual inspection available")
+    func refusedMetroStart() async {
+        var capability = readyNetworkCapability
+        capability.supportsDebugInspection = true
+        let service = NetworkServiceSpy(
+            capability: capability,
+            startState: debugState(),
+            reactNative: connectedReactNative,
+            openPlans: [.source(NetworkTestSource())]
+        )
+        await service.refuseMetro()
+        let controller = makeController(service: service)
+        await controller.activate(applicationID: "app.one")
+        #expect(await service.startModes == [true])
+        #expect(!controller.usesJavaScriptSource)
+        #expect(controller.canStart)
+        #expect(controller.usesDebugSource)
+        await controller.startTraffic()
+        #expect(await service.startModes == [true, false])
+        await controller.deactivate()
+    }
+
+    @MainActor
+    @Test("Retry starts a new debug capture and switching apps clears the failed one")
+    func failedDebugCapture() async {
+        let failed = debugState(lifecycle: .failed)
+        let first = NetworkTestSource()
+        let service = NetworkServiceSpy(
+            state: debugState(),
+            startState: debugState(),
+            openPlans: [.source(first), .source(NetworkTestSource())]
+        )
+        let controller = makeController(service: service)
+        await controller.activate(applicationID: "app.one")
+        #expect(await eventually { controller.presentationState == .intercepting })
+        await service.setState(failed)
+        #expect(await eventually {
+            if case .failed = controller.presentationState { return true }
+            return false
+        })
+        #expect(await service.startModes.isEmpty)
+        await controller.retry()
+        #expect(await service.startModes == [false])
+        #expect(controller.trafficState?.lifecycle == .intercepting)
+        await controller.deactivate()
+
+        let other = NetworkServiceSpy(state: failed)
+        let switched = makeController(service: other)
+        await switched.activate(applicationID: "app.two")
+        #expect(await other.snapshot().stopCalls == 1)
+        #expect(switched.canStart)
+        #expect(switched.trafficState?.lifecycle == .off)
+        await switched.deactivate()
+    }
+
+    @MainActor
+    @Test("After a debugger disconnect the tab follows a stop and a new capture from another client")
+    func followsExternalDebugRestart() async {
+        // Regression test for #110.
+        let first = NetworkTestSource()
+        let service = NetworkServiceSpy(
+            state: debugState(),
+            openPlans: [.source(first), .source(NetworkTestSource())]
+        )
+        let controller = makeController(service: service)
+        await controller.activate(applicationID: "app.one")
+        #expect(await eventually { controller.presentationState == .intercepting })
+        await service.setState(debugState(lifecycle: .failed))
+        await first.yield(.closed(sequence: 1, reason: .trafficStopped))
+        #expect(await eventually { await first.closeCallCount() == 1 })
+        #expect(await eventually {
+            if case .failed = controller.presentationState { return true }
+            return false
+        })
+
+        await service.setState(offState())
+        #expect(await eventually { controller.presentationState == .ready })
+        await service.setState(debugState(trafficID: "traffic-2"))
+        #expect(await eventually { controller.presentationState == .intercepting })
+        #expect(await service.snapshot().openTrafficIDs == ["traffic-1", "traffic-2"])
+        #expect(await service.startModes.isEmpty)
+        await controller.deactivate()
+    }
+
+    @MainActor
+    @Test("A tab opened after a debugger disconnect adopts an external restart")
+    func opensOnFailedInspection() async {
+        // Regression test for #110.
+        let service = NetworkServiceSpy(
+            state: debugState(lifecycle: .failed),
+            openPlans: [.source(NetworkTestSource())]
+        )
+        let controller = makeController(service: service)
+        await controller.activate(applicationID: "app.one")
+        await service.setState(debugState(trafficID: "traffic-2"))
+        #expect(await eventually { controller.presentationState == .intercepting })
+        #expect(await service.snapshot().openTrafficIDs == ["traffic-2"])
+        await controller.deactivate()
+    }
+
+    @MainActor
+    @Test("Retry after a busy Android debugger repeats the explicit start")
+    func retriesRefusedInspection() async {
+        // Regression test for #110.
+        let service = NetworkServiceSpy(startState: debugState(), openPlans: [.source(NetworkTestSource())])
+        let controller = makeController(service: service)
+        await controller.activate(applicationID: "app.one")
+        await service.refuseNextInspection()
+        await controller.startTraffic()
+        guard case let .failed(error) = controller.presentationState else {
+            Issue.record("Expected the debugger refusal")
+            return
+        }
+        #expect(error.retryable)
+        await controller.retry()
+        #expect(await service.startModes == [false, false])
+        #expect(await eventually { controller.presentationState == .intercepting })
+        await controller.deactivate()
+    }
+
+    @MainActor
     @Test("A missing application stays local")
     func requiresApplication() async {
         let service = NetworkServiceSpy()
@@ -629,11 +750,30 @@ private actor NetworkServiceSpy: DesktopNetworkServicing {
         return currentState
     }
 
+    private(set) var startModes: [Bool] = []
+    private var refusesInspection = false
+    func refuseNextInspection() { refusesInspection = true }
+
+    private var refusesMetro = false
+    func refuseMetro() { refusesMetro = true }
+
     func startNetworkTraffic(
         deviceID _: String,
         applicationID: String,
-        trafficID _: String?
+        trafficID _: String?,
+        javascriptOnly: Bool
     ) async throws -> DesktopNetworkTrafficState {
+        startModes.append(javascriptOnly)
+        if refusesInspection {
+            refusesInspection = false
+            throw TrailClientError(
+                code: .capabilityUnavailable,
+                message: "Debugger in use",
+                retryable: true,
+                details: [.init(key: "reason", value: "android_debugger_unavailable")]
+            )
+        }
+        if javascriptOnly && refusesMetro { throw NetworkTestError.retryable }
         startApplications.append(applicationID)
         currentState = configuredStartState
         return currentState
@@ -853,6 +993,28 @@ private func offState() -> DesktopNetworkTrafficState {
         verified: nil,
         openConnectionCount: 0,
         reason: nil
+    )
+}
+
+private func debugState(
+    lifecycle: DesktopNetworkTrafficLifecycle = .intercepting,
+    trafficID: String = "traffic-1"
+) -> DesktopNetworkTrafficState {
+    DesktopNetworkTrafficState(
+        deviceID: "ios:one",
+        lifecycle: lifecycle,
+        trafficID: trafficID,
+        applicationID: "app.one",
+        sessionID: "session",
+        generation: 1,
+        proxy: nil,
+        mechanism: "android-jdwp-http-url-connection",
+        caInstalled: nil,
+        requiresRelaunch: false,
+        verified: false,
+        openConnectionCount: 0,
+        reason: lifecycle == .failed ? "android-debugger-disconnected" : nil,
+        source: .debug
     )
 }
 
