@@ -20,7 +20,9 @@ use trail_runtime::{
     PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect, ScreenStreamEpoch, SessionClientKind,
     SessionOwnerRequest, SessionSnapshot,
 };
-use trail_session::testing::{FakeIdGenerator, FakeInputFixture, FakeOutputFixture, FakeSessionAdapter};
+use trail_session::testing::{
+    FakeIdGenerator, FakeInputFixture, FakeOutputFixture, FakeScreenVideoDevice, FakeSessionAdapter,
+};
 use trail_stream::{
     EncodedScreenChunk, PlatformScreenStreamSubscription, ScreenStreamChunkKind, ScreenStreamCodec, ScreenStreamEvent,
     ScreenStreamFormat, ScreenStreamTerminal,
@@ -111,6 +113,7 @@ pub struct Fixture {
     /// The daemon's own clock, which only the test moves.
     pub clock: Arc<FakeRuntimeClock>,
     pub subscription: Arc<Subscription>,
+    pub video: Arc<FakeScreenVideoDevice>,
     /// Every frame the device's screen was touched with.
     pub touches: Arc<Mutex<Vec<InteractivePointerEvent>>>,
     _directory: tempfile::TempDir,
@@ -134,6 +137,8 @@ impl Fixture {
         let screenshot = PlatformScreenshot::new(png_header(), geometry(), "a".repeat(64)).unwrap();
         let mut output = FakeOutputFixture::new(geometry(), screenshot, HashMap::new());
         output.screen_stream_subscription = Some(subscription.clone());
+        let video = Arc::new(FakeScreenVideoDevice::new(false));
+        output.screen_video = Some(video.clone());
         let touches = Arc::new(Mutex::new(Vec::new()));
         let touched = touches.clone();
         let input = FakeInputFixture::with_result(PlatformActionResult {
@@ -165,7 +170,12 @@ impl Fixture {
         let clock = Arc::new(FakeRuntimeClock::new(0));
         configuration.stream_clock = clock.clone();
         let application = DaemonApplication::new(configuration);
-        Self { device_id, adapter, application, clock, subscription, touches, _directory: directory }
+        Self { device_id, adapter, application, clock, subscription, video, touches, _directory: directory }
+    }
+
+    pub fn capture_count(&self) -> usize {
+        let folder = trail_host::paths::TrailPaths::new(self.application.product_data_directory()).captures();
+        std::fs::read_dir(folder).unwrap().count()
     }
 
     pub async fn open(&self, connection_id: &str, watch: bool) -> TrailResult<Arc<ScreenStreamController>> {

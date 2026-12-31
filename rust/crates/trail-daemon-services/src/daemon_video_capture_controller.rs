@@ -14,7 +14,7 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
 use tokio_util::sync::CancellationToken;
 use trail_base::{
-    ContinuousRuntimeClock, DeviceId, EventStream, RuntimeClock, SharedClock, TrailErrorCode, TrailResult,
+    ContinuousRuntimeClock, DeviceId, EventStream, OnDrop, RuntimeClock, SharedClock, TrailErrorCode, TrailResult,
     monotonic_deadline,
 };
 use trail_logging::{Area, LogValue, Logger};
@@ -34,6 +34,7 @@ use crate::daemon_capture_store::{DaemonCaptureStore, failed};
 use crate::daemon_still_stretches::DaemonStillStretches;
 use crate::daemon_video_captions::DaemonVideoCaptions;
 use crate::daemon_video_speech_recorder::{DaemonVideoSpeechRecorder, ReadScreenReaderSpeech};
+use crate::screen_open::{ScreenOpenFailure, open_screen_with_usb_recovery};
 
 static LOG: Logger = Logger::new(Area::Daemon, "captures");
 
@@ -122,8 +123,20 @@ impl DaemonVideoCaptureController {
         // The recorder owns `video/`: its timeline and one folder of segments per panel, named
         // from there (the manifest names them from the package).
         let video_folder = video_folder(&directory);
-        std::fs::create_dir_all(&video_folder).map_err(|error| failed(&video_folder, &error))?;
-        let recording = open_recording(sessions.as_ref(), &device_id, &owner, &video_folder, sound, None).await?;
+        let recording = open_screen_with_usb_recovery(&device_id, clock.as_ref(), || async {
+            // Only a new recording owns an empty directory. Never clear a continuation's files.
+            std::fs::create_dir(&video_folder)
+                .map_err(|error| ScreenOpenFailure::VideoStart(failed(&video_folder, &error)))?;
+            let unfinished = OnDrop::new(|| {
+                if let Err(error) = std::fs::remove_dir_all(&video_folder) {
+                    LOG.debug("Unfinished video directory left", &[("error", LogValue::error(&error))]);
+                }
+            });
+            let recording = open_recording(sessions.as_ref(), &device_id, &owner, &video_folder, sound, None).await?;
+            unfinished.disarm();
+            Ok(recording)
+        })
+        .await?;
         let mut manifest = base;
         manifest.video = Some(DaemonCaptureVideo::new(format!(
             "{}/{}",
@@ -382,9 +395,9 @@ impl Inner {
             .await
             {
                 Ok(recording) => return Some(recording),
-                Err(error) => LOG.debug(
+                Err(failure) => LOG.debug(
                     "The video's device did not give its screen back yet",
-                    &[("capture", LogValue::id(&self.capture_id)), ("error", LogValue::error(&error))],
+                    &[("capture", LogValue::id(&self.capture_id)), ("error", LogValue::error(failure.error()))],
                 ),
             }
             let next = monotonic_deadline(DaemonVideoCaptureController::RESUME_PAUSE, self.clock.now());
@@ -517,15 +530,15 @@ async fn open_recording(
     directory: &Path,
     sound: bool,
     continuing: Option<Arc<dyn ScreenVideoContinuation>>,
-) -> TrailResult<Recording> {
-    let session = sessions.open_session(device_id, owner).await?;
+) -> Result<Recording, ScreenOpenFailure> {
+    let session = sessions.open_session(device_id, owner).await.map_err(ScreenOpenFailure::VideoSession)?;
     let mut request = ScreenVideoRequest::new(directory, sound);
     request.continuing = continuing;
     match session.start_screen_video(request).await {
         Ok(video) => Ok(Recording { session, video }),
         Err(error) => {
             session.close().await;
-            Err(error)
+            Err(ScreenOpenFailure::VideoStart(error))
         }
     }
 }

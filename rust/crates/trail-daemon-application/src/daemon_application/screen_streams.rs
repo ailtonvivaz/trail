@@ -2,28 +2,21 @@
 //! a Session that somebody else holds.
 
 use std::sync::Arc;
-use std::time::Duration;
-use trail_base::this_host;
 
 use async_trait::async_trait;
 use futures_util::FutureExt;
-use trail_base::{DeviceId, DeviceNamespace, EventStream, TrailError, TrailErrorCode, TrailResult, monotonic_deadline};
+use trail_base::{DeviceId, EventStream, TrailError, TrailErrorCode, TrailResult, this_host};
 use trail_daemon_runtime::DaemonRuntimeService;
-use trail_daemon_services::{FollowingWatchStream, OpenedSession, ScreenStreamController, SessionHoldReleaseReason};
+use trail_daemon_services::{
+    FollowingWatchStream, OpenedSession, ScreenOpenFailure, ScreenStreamController, SessionHoldReleaseReason,
+    open_screen_with_usb_recovery,
+};
 use trail_device::DeviceHolder;
-use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::SessionOwnerRequest;
 use trail_stream::ScreenStream;
 
 use super::DaemonApplication;
 use super::connections::{require_connection_id, stopped_admission, vacate};
-
-static LOG: Logger = Logger::new(Area::Daemon, "screen-stream");
-
-/// How long a physical iPhone may take to come back from the USB configuration switch that a cold
-/// screen capture starts, and how often it is tried meanwhile.
-const USB_RECONFIGURATION_LIMIT: Duration = Duration::from_secs(8);
-const USB_RECONFIGURATION_RETRY: Duration = Duration::from_millis(250);
 
 /// Why the screen of a device could not be watched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,29 +151,10 @@ impl DaemonApplication {
         device_id: &DeviceId,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<(OpenedSession, ScreenStream)> {
-        let mut last_error = match self.try_mirrored_session(device_id, owner).await {
-            Ok(opened) => return Ok(opened),
-            Err(error) if is_usb_reconfiguration(&error, device_id) => error,
-            Err(error) => return Err(error),
-        };
-        LOG.debug(
-            "Screen stream open interrupted by expected USB reconfiguration; reopening transparently",
-            &[("device", LogValue::public(device_id.clone())), ("error", LogValue::error(&last_error))],
-        );
-        let deadline = monotonic_deadline(USB_RECONFIGURATION_LIMIT, self.stream_clock.now());
-        while self.stream_clock.now() < deadline {
-            self.stream_clock.sleep_for(USB_RECONFIGURATION_RETRY).await;
-            match self.try_mirrored_session(device_id, owner).await {
-                Ok(opened) => return Ok(opened),
-                Err(error) if !error.retryable => return Err(error),
-                Err(error) => last_error = error,
-            }
-            LOG.debug(
-                "Screen stream reopen after USB reconfiguration still settling",
-                &[("device", LogValue::public(device_id.clone())), ("error", LogValue::error(&last_error))],
-            );
-        }
-        Err(last_error)
+        open_screen_with_usb_recovery(device_id, self.stream_clock.as_ref(), || async {
+            self.try_mirrored_session(device_id, owner).await.map_err(ScreenOpenFailure::Mirror)
+        })
+        .await
     }
 
     async fn try_mirrored_session(
@@ -201,12 +175,6 @@ impl DaemonApplication {
 
 fn cancelled(operation: &str) -> TrailError {
     TrailError::new(TrailErrorCode::Cancelled, "The daemon operation was cancelled.").detail("operation", operation)
-}
-
-fn is_usb_reconfiguration(error: &TrailError, device_id: &DeviceId) -> bool {
-    device_id.namespace() == DeviceNamespace::IosDevice
-        && (error.detail_value("reason") == Some("cmio_usb_reconfiguration")
-            || error.code == TrailErrorCode::SessionStale)
 }
 
 /// Opens the stretches of one watch, each from whoever has the device by then.
