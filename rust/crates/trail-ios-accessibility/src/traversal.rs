@@ -1,17 +1,23 @@
 //! The walk that turns one root element into the node list, in platform pre-order.
 
 use std::collections::{BTreeMap, HashSet};
+use std::time::Duration;
 
 use trail_base::TrailResult;
+use trail_ios_shared::IosAccessibilityRoles;
 use trail_logging::LogValue;
-use trail_runtime::{ScreenGeometry, ScreenPoint, ScreenRect};
+use trail_runtime::{PerceptionRole, ScreenGeometry, ScreenPoint, ScreenRect};
 use trail_tools::{AccessibilityNode, accessibility_limits};
 
 use crate::elements::{AccessibilityElements, Captures, TREE_LOG};
 use crate::hit_geometry::{hit_test_display_id, hit_test_point};
+use crate::inspecting::IosSimulatorAccessibilityTreeReport;
 use crate::tree_view::{IosAccessibilitySliderPlace, IosAccessibilityTreeView, IosAccessibilityWholeContext};
 
 const PROBE_STEP: f64 = 44.0;
+
+/// One allowance for the whole optional check while the translator is locked.
+const EMPTY_APP_PROBE_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// Where one read spent its recovery probes and what they found, per container role. Debug
 /// diagnostics for the cost of a read; never part of the tree.
@@ -66,6 +72,7 @@ pub(crate) struct Traversal<'a, S: AccessibilityElements> {
     pub geometry: ScreenGeometry,
     pub remaining_probes: usize,
     pub truncation: Option<&'static str>,
+    pub external_control: bool,
     pub recovery: RecoveryLedger,
     pub nodes: Vec<AccessibilityNode>,
     pub process_ids: Vec<Option<i32>>,
@@ -87,12 +94,23 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
             geometry,
             remaining_probes: probe_budget,
             truncation: None,
+            external_control: false,
             recovery: RecoveryLedger::default(),
             nodes: Vec::new(),
             process_ids: Vec::new(),
             path: HashSet::new(),
             emitted: HashSet::new(),
             foreign: Vec::new(),
+        }
+    }
+
+    pub fn into_report(self) -> IosSimulatorAccessibilityTreeReport {
+        IosSimulatorAccessibilityTreeReport {
+            root_process_id: self.process_ids.first().copied().flatten(),
+            nodes: self.nodes,
+            process_ids: self.process_ids,
+            truncation_reason: self.truncation.map(str::to_owned),
+            external_control: self.external_control,
         }
     }
 
@@ -107,6 +125,15 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
                 }
                 self.serialize(&element, Placement::found_by_probe(1, 0))?;
             }
+        }
+        if let Some((frame, own)) = self.empty_application()
+            && let Err(error) = self.probe_empty_application(frame, own)
+        {
+            self.source.check_cancelled()?;
+            TREE_LOG.debug(
+                "Could not check for an external control over the empty application",
+                &[("cause", LogValue::error(&error))],
+            );
         }
         Ok(())
     }
@@ -296,6 +323,61 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
         ))
     }
 
+    /// A remote sheet may leave only full-screen layout groups under the application.
+    /// Decide once after recovery so content in any branch rules out the extra probes.
+    fn empty_application(&self) -> Option<(ScreenRect, i32)> {
+        if self.captures.view != IosAccessibilityTreeView::Automation || self.truncation.is_some() {
+            return None;
+        }
+        let (root, descendants) = self.nodes.split_first()?;
+        let own = self.process_ids.first().copied().flatten().filter(|pid| *pid > 0)?;
+        let frame = root.frame_in_screen_points?;
+        if root.role.as_deref() != Some("AXApplication") || !descendants.iter().all(|node| empty_group(node, frame)) {
+            return None;
+        }
+        Some((frame, own))
+    }
+
+    /// Check both ends of the title bar and the centre and bottom of the screen.
+    /// A button may also belong to embedded web content. Only report what the hit proves.
+    fn probe_empty_application(&mut self, frame: ScreenRect, own: i32) -> TrailResult<()> {
+        let Some(budget) = self.source.request_budget() else { return Ok(()) };
+        let _limit = budget.limit(EMPTY_APP_PROBE_TIMEOUT);
+        let expired = || budget.remaining(EMPTY_APP_PROBE_TIMEOUT).is_zero();
+        let viewport = self.geometry.viewport_in_screen_points;
+        for (u, v) in [(0.88, 0.095), (0.09, 0.095), (0.5, 0.5), (0.5, 0.9)] {
+            let point = (viewport.x + u * viewport.width, viewport.y + v * viewport.height);
+            self.source.check_cancelled()?;
+            if self.remaining_probes == 0 || expired() {
+                break;
+            }
+            if !contains(&frame, point) {
+                continue;
+            }
+            self.remaining_probes -= 1;
+            let candidate = self.probe(point.0, point.1)?;
+            self.source.check_cancelled()?;
+            let Some(candidate) = candidate else { continue };
+            if expired() || !self.source.process_id(&candidate).is_some_and(|pid| pid > 0 && pid != own) {
+                continue;
+            }
+            let bounds = crate::elements::button_frame(self.source, &candidate)?;
+            self.source.check_cancelled()?;
+            if let Some(bounds) = bounds
+                && contains(&bounds, point)
+                && bounds.width * bounds.height < frame.width * frame.height
+                && !expired()
+            {
+                // The app may have changed between reading the root and hitting the button.
+                let frontmost = self.source.frontmost_process_id()?;
+                self.source.check_cancelled()?;
+                self.external_control = !expired() && frontmost == Some(own);
+                break;
+            }
+        }
+        Ok(())
+    }
+
     fn recovered_children(
         &mut self,
         identity: usize,
@@ -419,6 +501,24 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
     }
 }
 
+fn empty_group(node: &AccessibilityNode, app: ScreenRect) -> bool {
+    node.role.as_deref() == Some("AXGroup")
+        && IosAccessibilityRoles::canonical(node.role.as_deref(), node.subrole.as_deref(), node.traits_raw)
+            == PerceptionRole::Other
+        && node.heading != Some(true)
+        && node.checkable != Some(true)
+        && node.selected != Some(true)
+        && [&node.label, &node.identifier, &node.value, &node.placeholder, &node.help]
+            .into_iter()
+            .all(|text| text.as_deref().is_none_or(str::is_empty))
+        && node.frame_in_screen_points.is_some_and(|frame| {
+            frame.x <= app.x
+                && frame.y <= app.y
+                && frame.x + frame.width >= app.x + app.width
+                && frame.y + frame.height >= app.y + app.height
+        })
+}
+
 fn contains(frame: &ScreenRect, (x, y): (f64, f64)) -> bool {
     x >= frame.x && x < frame.x + frame.width && y >= frame.y && y < frame.y + frame.height
 }
@@ -431,3 +531,7 @@ fn should_probe(role: Option<&str>, child_count: usize) -> bool {
         Some("AXApplication" | "AXGroup" | "AXToolbar" | "AXTabGroup" | "AXList" | "AXScrollArea" | "AXTable")
     ) || (child_count == 0 && matches!(role, Some("AXImage" | "AXUnknown")))
 }
+
+#[cfg(test)]
+#[path = "traversal_tests.rs"]
+mod tests;

@@ -226,6 +226,7 @@ impl AgentPerceptionProjector {
             geometry: source.geometry,
             quality: if truncated { PerceptionQuality::Truncated } else { PerceptionQuality::Complete },
             truncated,
+            external_control: source.external_control,
             truncation_reason: truncated.then(|| reasons.join(";")),
             omitted_element_count,
             keyboard_visible,

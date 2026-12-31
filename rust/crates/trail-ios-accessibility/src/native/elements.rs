@@ -13,7 +13,7 @@ use trail_ios_toolchain::native::{PlatformObject, pooled};
 
 use super::runtime::{get_object, get_object_with, implementation};
 use super::translator::{Translator, bind_translation, translation_of};
-use crate::elements::{AccessibilityElements, Attributes, AxValue};
+use crate::elements::{AccessibilityElements, Attributes, AxValue, RequestBudget};
 use crate::errors::unavailable;
 
 pub(crate) type Element = Retained<NSObject>;
@@ -98,6 +98,14 @@ impl AccessibilityElements for BridgedElements<'_> {
         })
     }
 
+    fn frontmost_process_id(&self) -> TrailResult<Option<i32>> {
+        pooled(|| Ok(self.translator.frontmost_translation(self.token)?.as_deref().and_then(translation_pid)))
+    }
+
+    fn request_budget(&self) -> Option<RequestBudget> {
+        self.translator.delegate.request_budget(self.token)
+    }
+
     fn is_equal(&self, left: &Element, right: &Element) -> bool {
         left.isEqual(Some(right))
     }
@@ -121,13 +129,16 @@ impl AccessibilityElements for BridgedElements<'_> {
 /// The process behind an element's translation (`AXPTranslationObject.pid`), or `None` when the
 /// active Xcode does not expose it.
 fn process_id(element: &NSObject) -> Option<i32> {
-    let translation = translation_of(element)?;
+    translation_of(element).as_deref().and_then(translation_pid)
+}
+
+fn translation_pid(translation: &NSObject) -> Option<i32> {
     let selector = sel!(pid);
-    let imp = implementation(&translation, selector)?;
+    let imp = implementation(translation, selector)?;
     // SAFETY: the method takes no argument and returns a `pid_t`.
     Some(unsafe {
         let function: unsafe extern "C" fn(*const NSObject, Sel) -> i32 = transmute(imp);
-        function(&*translation, selector)
+        function(translation, selector)
     })
 }
 

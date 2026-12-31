@@ -33,7 +33,7 @@ pub use inputs::*;
 pub use mapping::{device_platform, device_platform_wire, diagnostic, exact_int, exact_int64, wire_date};
 pub use metadata::*;
 pub use pairing::*;
-pub use perception::{perception_snapshot, screen_reader_state};
+pub use perception::{explicit_perception_snapshot, perception_snapshot, screen_reader_state};
 pub use platform_setup::*;
 pub use protocol::*;
 pub use readiness::*;

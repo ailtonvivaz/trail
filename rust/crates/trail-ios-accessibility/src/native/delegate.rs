@@ -17,7 +17,7 @@ use trail_ios_toolchain::native::{ObjectBlock, ObjectToObjectBlock, PlatformObje
 use trail_logging::LogValue;
 
 use super::runtime::{class_implementation, implementation, keep};
-use crate::elements::TREE_LOG;
+use crate::elements::{RequestBudget, TREE_LOG};
 
 /// How long one request waits for the guest's answer before it is answered empty.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -69,6 +69,7 @@ impl RequestStatistics {
 struct Registration {
     device: PlatformObject,
     client_type: Option<i64>,
+    budget: RequestBudget,
     /// Set when the caller of the work this token serves gave up: a request waiting for the guest
     /// stops waiting and is answered empty, so the translator lock it holds is released at once.
     cancelled: Arc<AtomicBool>,
@@ -146,9 +147,18 @@ impl TranslationDelegate {
         client_type: Option<i64>,
         cancelled: &Arc<AtomicBool>,
     ) -> TokenRegistration {
-        let registration = Registration { device: device.clone(), client_type, cancelled: cancelled.clone() };
+        let registration = Registration {
+            device: device.clone(),
+            client_type,
+            cancelled: cancelled.clone(),
+            budget: RequestBudget::new(trail_base::ContinuousRuntimeClock::shared()),
+        };
         this.registrations().insert(token.to_owned(), registration);
         TokenRegistration { delegate: this.clone(), token: token.to_owned() }
+    }
+
+    pub fn request_budget(&self, token: &str) -> Option<RequestBudget> {
+        self.registrations().get(token).map(|registration| registration.budget.clone())
     }
 
     pub fn statistics(&self) -> RequestStatistics {
@@ -183,6 +193,9 @@ fn send(
     request: &NSObject,
     statistics: &Mutex<RequestStatistics>,
 ) -> Option<Retained<AnyObject>> {
+    if registration.cancelled.load(Ordering::Relaxed) || registration.budget.remaining(RESPONSE_TIMEOUT).is_zero() {
+        return None;
+    }
     let device = registration.device.as_object();
     let selector = sel!(sendAccessibilityRequestAsync:completionQueue:completionHandler:);
     let imp = implementation(device, selector)?;
@@ -212,7 +225,7 @@ fn send(
         ) = transmute(imp);
         function(device, selector, request, CALLBACK_QUEUE.0, &completion);
     }
-    let answer = wait_for_answer(&receiver, RESPONSE_TIMEOUT, &registration.cancelled);
+    let answer = wait_for_answer(&receiver, RESPONSE_TIMEOUT, &registration.budget, &registration.cancelled);
     let waited = started.elapsed();
     if waited >= SLOW_REQUEST {
         TREE_LOG.debug(
@@ -231,11 +244,16 @@ fn send(
     answer.map(|answer| answer.0)
 }
 
-/// The guest's answer, or `None` once `timeout` passes or the caller gives up (`cancelled`).
-fn wait_for_answer<T>(receiver: &mpsc::Receiver<Option<T>>, timeout: Duration, cancelled: &AtomicBool) -> Option<T> {
+/// The guest's answer, bounded by both the single request timeout and the token's deadline.
+fn wait_for_answer<T>(
+    receiver: &mpsc::Receiver<Option<T>>,
+    timeout: Duration,
+    budget: &RequestBudget,
+    cancelled: &AtomicBool,
+) -> Option<T> {
     let deadline = Instant::now() + timeout;
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = budget.remaining(deadline.saturating_duration_since(Instant::now()));
         if left.is_zero() || cancelled.load(Ordering::Relaxed) {
             return None;
         }
@@ -302,11 +320,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn system_sheet_requests_use_the_time_left_on_the_token() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/86
+        let clock = Arc::new(trail_base::testing::FakeRuntimeClock::new(9));
+        let budget = RequestBudget::new(clock.clone());
+        let callback = budget.clone();
+        let guard = budget.limit(Duration::from_millis(100));
+        clock.advance_by(80_000_000);
+        assert_eq!(callback.remaining(RESPONSE_TIMEOUT), Duration::from_millis(20));
+        clock.advance_by(20_000_000);
+        assert_eq!(callback.remaining(RESPONSE_TIMEOUT), Duration::ZERO);
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let cancelled = AtomicBool::new(false);
+        sender.send(Some(7)).unwrap();
+        assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &callback, &cancelled), None);
+        drop(guard);
+        assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &callback, &cancelled), Some(7));
+    }
+
+    #[test]
     fn a_request_whose_caller_gave_up_stops_waiting_for_the_guest() {
         let (_sender, receiver) = mpsc::sync_channel::<Option<u8>>(1);
+        let budget = RequestBudget::new(trail_base::ContinuousRuntimeClock::shared());
         let cancelled = AtomicBool::new(true);
         let started = Instant::now();
-        assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &cancelled), None);
+        assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &budget, &cancelled), None);
         // One check interval at most, never the ten seconds of the timeout.
         assert!(started.elapsed() < Duration::from_secs(1));
     }
@@ -314,9 +352,10 @@ mod tests {
     #[test]
     fn an_answer_that_arrives_is_returned_and_a_missing_one_ends_at_the_timeout() {
         let (sender, receiver) = mpsc::sync_channel::<Option<u8>>(1);
+        let budget = RequestBudget::new(trail_base::ContinuousRuntimeClock::shared());
         let cancelled = AtomicBool::new(false);
         sender.send(Some(7)).unwrap();
-        assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &cancelled), Some(7));
-        assert_eq!(wait_for_answer(&receiver, Duration::from_millis(30), &cancelled), None);
+        assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &budget, &cancelled), Some(7));
+        assert_eq!(wait_for_answer(&receiver, Duration::from_millis(30), &budget, &cancelled), None);
     }
 }

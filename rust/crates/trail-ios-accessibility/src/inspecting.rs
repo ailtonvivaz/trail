@@ -15,8 +15,9 @@ pub struct IosSimulatorAccessibilityTreeReport {
     pub process_ids: Vec<Option<i32>>,
     /// The frontmost application's process: the root's.
     pub root_process_id: Option<i32>,
-    /// `node_limit`, `depth_limit` or `probe_limit` when a bound cut the tree; `None` when
-    /// complete.
+    /// A hit-test found a button of another process missing from the empty app tree.
+    pub external_control: bool,
+    /// Why a traversal limit cut the read, if any.
     pub truncation_reason: Option<String>,
 }
 
@@ -37,7 +38,13 @@ pub trait IosSimulatorAccessibilityInspecting: Send + Sync {
     ) -> TrailResult<IosSimulatorAccessibilityTreeReport> {
         let nodes = self.capture_tree(device_udid, geometry).await?;
         let process_ids = vec![None; nodes.len()];
-        Ok(IosSimulatorAccessibilityTreeReport { nodes, process_ids, root_process_id: None, truncation_reason: None })
+        Ok(IosSimulatorAccessibilityTreeReport {
+            nodes,
+            process_ids,
+            root_process_id: None,
+            truncation_reason: None,
+            external_control: false,
+        })
     }
 
     /// The tree the Perception reads: the automation view

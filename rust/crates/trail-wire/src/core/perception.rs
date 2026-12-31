@@ -72,6 +72,24 @@ pub fn screen_reader_state(source: &ScreenReaderState) -> api::ScreenReaderState
     }
 }
 
+/// Only directed snapshot replies negotiate this diagnostic. Observations share one
+/// payload across clients, including versions that reject unknown fields.
+pub fn explicit_perception_snapshot(
+    source: &PerceptionSnapshot,
+    correlation_id: &str,
+    version: api::ProtocolVersion,
+) -> TrailResult<api::PerceptionSnapshotResponse> {
+    let mut response = perception_snapshot(source, correlation_id, version)?;
+    if source.external_control && version >= (api::ProtocolVersion { major: 0, minor: 11 }) {
+        response.external_control_hint = Some(
+            "Trail detected a button from another process in the app area. This snapshot cannot show it. \
+             Use take_screenshot or trail screen image screen.png, then tap by point."
+                .to_owned(),
+        );
+    }
+    Ok(response)
+}
+
 pub fn perception_snapshot(
     source: &PerceptionSnapshot,
     correlation_id: &str,
@@ -85,6 +103,7 @@ pub fn perception_snapshot(
         application_id: source.application_id.clone(),
         geometry: screen_geometry(&source.geometry),
         quality: perception_quality(source.quality),
+        external_control_hint: None,
         truncated: source.truncated,
         truncation_reason: source.truncation_reason.clone(),
         omitted_element_count: Some(clamped(source.omitted_element_count)),

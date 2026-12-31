@@ -58,7 +58,7 @@ async fn snapshot(call: Call) -> OperationResult {
     if projection == api::PerceptionProjection::Agent {
         AgentScreenReferences::shared().record(&result, &reader);
     }
-    let body = trail_wire::perception_snapshot(&result, call.correlation_id(), call.version())?;
+    let body = trail_wire::explicit_perception_snapshot(&result, call.correlation_id(), call.version())?;
     // The daemon's side of a snapshot: the Runtime capture, the agent projection and the wire
     // mapping. JSON encoding and transport come after this line.
     LOG.debug(

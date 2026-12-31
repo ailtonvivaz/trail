@@ -66,6 +66,7 @@ fn snapshot() -> PerceptionSnapshot {
         quality: PerceptionQuality::Complete,
         truncated: false,
         truncation_reason: None,
+        external_control_hint: None,
         omitted_element_count: 0,
         keyboard_visible: None,
         readiness: Some(PerceptionReadiness::Ready),
@@ -215,6 +216,16 @@ fn encodes(value: &impl Serialize, expected: Value) {
 fn round_trips<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) {
     let decoded: T = serde_json::from_str(&serde_json::to_string(value).unwrap()).unwrap();
     assert_eq!(&decoded, value);
+}
+
+#[test]
+fn system_sheet_hint_reaches_the_snapshot_header_without_a_cut() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/86
+    let mut source = snapshot();
+    source.elements.clear();
+    source.readiness = Some(PerceptionReadiness::Blank);
+    source.external_control_hint = Some("External button.".into());
+    assert_eq!(PerceptionCompactRenderer::header(&source), "com.apple.Preferences · blank · External button.");
 }
 
 #[test]

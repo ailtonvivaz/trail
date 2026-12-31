@@ -188,6 +188,8 @@ pub struct PerceptionSnapshot {
     pub truncated: bool,
     #[serde(rename = "truncationReason", skip_serializing_if = "Option::is_none")]
     pub truncation_reason: Option<String>,
+    #[serde(rename = "externalControlHint", skip_serializing_if = "Option::is_none")]
+    pub external_control_hint: Option<String>,
     #[serde(rename = "omittedElementCount")]
     pub omitted_element_count: i64,
     /// Whether the software keyboard is on screen; absent when the platform cannot tell.

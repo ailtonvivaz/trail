@@ -54,11 +54,11 @@ fn pairs(details: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn only_the_current_protocol_is_accepted() {
-    assert!(negotiate_protocol_version(Some("0.10")).is_ok());
-    for requested in ["1.105", "0.1", "0.2", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.0", "2.0"] {
+    assert!(negotiate_protocol_version(Some("0.11")).is_ok());
+    for requested in ["1.105", "0.1", "0.2", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.0", "2.0"] {
         let error = negotiate_protocol_version(Some(requested)).expect_err(requested);
         assert_eq!(error.code, TrailErrorCode::ProtocolMismatch);
-        assert_eq!(error.detail_value("supported"), Some("0.10"));
+        assert_eq!(error.detail_value("supported"), Some("0.11"));
     }
     for requested in [None, Some(""), Some("1"), Some("a.b"), Some("1.2.3")] {
         let error = negotiate_protocol_version(requested).expect_err("malformed");
@@ -137,6 +137,23 @@ fn a_recorded_screen_answers_per_reader() {
     let changed = registry.resolve("e1", &second).expect("recorded");
     assert_ne!(changed.stable_id, element.stable_id);
     assert!(registry.resolve("e999", &first).is_none());
+}
+
+#[test]
+fn system_sheet_hint_is_only_on_explicit_snapshots_that_support_it() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/86
+    let mut screen = snapshot(None, None);
+    screen.elements.truncate(1);
+    let current = ProtocolVersion::CURRENT;
+    assert_eq!(explicit_perception_snapshot(&screen, "c", current).unwrap().external_control_hint, None);
+    screen.external_control = true;
+    let older = ProtocolVersion { major: 0, minor: 10 };
+    for body in [
+        explicit_perception_snapshot(&screen, "c", older).unwrap(),
+        perception_snapshot(&screen, "c", current).unwrap(),
+    ] {
+        assert!(to_json(&body).get("externalControlHint").is_none());
+    }
 }
 
 #[test]

@@ -139,6 +139,7 @@ impl IosAccessibilityPerceptionMapper {
             (None, false) => None,
         };
         let mut observation = PlatformPerceptionObservation::new(application_id, tree.geometry, nodes);
+        observation.external_control = tree.external_control;
         observation.truncated = truncation_reason.is_some();
         observation.truncation_reason = truncation_reason;
         observation.keyboard_visible = Some(keyboard_visible);

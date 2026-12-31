@@ -230,6 +230,7 @@ public struct PerceptionSnapshot: Codable, Hashable, Sendable {
     public let quality: PerceptionQuality
     public let truncated: Bool
     public let truncationReason: String?
+    public let externalControlHint: String?
     public let omittedElementCount: Int
     /// Whether the software keyboard is on screen; nil when the platform cannot tell.
     public let keyboardVisible: Bool?
@@ -258,6 +259,7 @@ public struct PerceptionSnapshot: Codable, Hashable, Sendable {
         quality: PerceptionQuality,
         truncated: Bool,
         truncationReason: String? = nil,
+        externalControlHint: String? = nil,
         omittedElementCount: Int = 0,
         keyboardVisible: Bool? = nil,
         readiness: PerceptionReadiness? = nil,
@@ -280,6 +282,7 @@ public struct PerceptionSnapshot: Codable, Hashable, Sendable {
         self.quality = quality
         self.truncated = truncated
         self.truncationReason = truncationReason
+        self.externalControlHint = externalControlHint
         self.omittedElementCount = omittedElementCount
         self.keyboardVisible = keyboardVisible
         self.readiness = readiness
@@ -304,6 +307,7 @@ public struct PerceptionSnapshot: Codable, Hashable, Sendable {
         case quality
         case truncated
         case truncationReason
+        case externalControlHint
         case omittedElementCount
         case keyboardVisible
         case readiness

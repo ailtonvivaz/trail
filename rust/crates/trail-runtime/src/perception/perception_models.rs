@@ -163,6 +163,8 @@ pub struct PlatformPerceptionObservation {
     pub application_id: String,
     pub geometry: ScreenGeometry,
     pub nodes: Vec<PlatformPerceptionNode>,
+    /// A hit-test found a control from another process outside the app tree.
+    pub external_control: bool,
     pub truncated: bool,
     pub truncation_reason: Option<String>,
     /// Whether the software keyboard is on screen; `None` when the platform cannot tell.
@@ -180,6 +182,7 @@ impl PlatformPerceptionObservation {
             application_id: application_id.into(),
             geometry,
             nodes,
+            external_control: false,
             truncated: false,
             truncation_reason: None,
             keyboard_visible: None,
@@ -314,6 +317,9 @@ pub struct PerceptionSnapshot {
     pub application_id: String,
     pub geometry: ScreenGeometry,
     pub quality: PerceptionQuality,
+    /// Advisory only. The explicit snapshot response can explain a missing external control.
+    #[serde(skip)]
+    pub external_control: bool,
     pub truncated: bool,
     #[serde(rename = "truncationReason", skip_serializing_if = "Option::is_none")]
     pub truncation_reason: Option<String>,

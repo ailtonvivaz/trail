@@ -909,6 +909,7 @@ enum GeneratedModelMapper {
             quality: quality,
             truncated: source.truncated,
             truncationReason: source.truncationReason,
+            externalControlHint: source.externalControlHint,
             omittedElementCount: source.omittedElementCount ?? 0,
             keyboardVisible: source.keyboardVisible,
             readiness: try source.readiness.map(perceptionReadiness),
