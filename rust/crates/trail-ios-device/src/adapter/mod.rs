@@ -412,7 +412,11 @@ impl SessionAdapter for IosDeviceAdapter {
         if device_id.namespace() != self.namespace() {
             return Err(Self::not_found(device_id));
         }
-        self.parts.presence.wait_for_network_handoff(device_id.native_identifier()).await;
+        self.parts
+            .presence
+            .wait_for_network_handoff(device_id.native_identifier())
+            .await
+            .map_err(|error| error.detail("deviceId", device_id.as_str()))?;
         self.discover_devices()
             .await?
             .into_iter()

@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
-use trail_base::{Buffering, EventSender, EventStream, OwnedTask, TrailResult, event_stream};
+use trail_base::{
+    Buffering, EventSender, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult, event_stream,
+};
 use trail_device::{DeviceTransport, LocalNetworkIntent};
 use trail_logging::{Area, LogValue, Logger};
 
@@ -143,25 +145,41 @@ impl IosDevicePresenceMonitor {
 
     /// A Session has claimed the phone. A cable is usable at once. For a Wi-Fi-only phone,
     /// discovery must first take the lease and hear the phone answer on this Trail's connection.
-    pub async fn wait_for_network_handoff(&self, udid: &str) {
-        if !self.deferred_network_udids().contains(udid) {
-            return;
+    pub async fn wait_for_network_handoff(&self, udid: &str) -> TrailResult<()> {
+        let Some(discovery) = &self.inner.discovery else { return Ok(()) };
+        if !discovery.handoff_pending(udid) {
+            return Ok(());
         }
         let mut changes = self.changes();
-        let ready = async {
-            while self.deferred_network_udids().contains(udid)
-                && !self.inner.state().registry.devices().iter().any(|device| device.udid == udid)
-            {
-                if changes.next().await.is_none() {
-                    break;
+        // Closing the old socket can take five seconds. Keep one deadline across all signals.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        // An unlock emits no directory event. Probe just this Session's lease, even if the last
+        // event reached discovery before the previous holder unlocked it.
+        let mut probe = tokio::time::interval(Duration::from_secs(1));
+        probe.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        while discovery.handoff_pending(udid)
+            && !self.inner.state().registry.devices().iter().any(|device| device.udid == udid)
+        {
+            if Instant::now() >= deadline {
+                LOG.debug("Wi-Fi heartbeat handoff timed out", &[("device", LogValue::id(udid))]);
+                return Err(TrailError::new(
+                    TrailErrorCode::Timeout,
+                    "Timed out waiting for the device to connect over Wi-Fi. Try again.",
+                )
+                .retryable(true));
+            }
+            tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(deadline) => {}
+                _ = probe.tick() => discovery.probe_handoff(udid),
+                changed = changes.next() => {
+                    if changed.is_none() {
+                        break;
+                    }
                 }
             }
-        };
-        // Closing the old socket can take five seconds. Bound the rest of the handoff too,
-        // so an unresponsive daemon cannot stall Session creation indefinitely.
-        if tokio::time::timeout(Duration::from_secs(10), ready).await.is_err() {
-            LOG.debug("Wi-Fi heartbeat handoff timed out", &[("device", LogValue::id(udid))]);
         }
+        Ok(())
     }
 
     /// The devices reachable now. The first call reads a snapshot (and fails if usbmuxd cannot be

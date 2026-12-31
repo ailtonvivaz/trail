@@ -420,6 +420,7 @@ async fn a_session_blocks_another_trails_heartbeat() {
 
 #[tokio::test]
 async fn taking_over_a_device_held_only_by_a_heartbeat_surrenders_the_heartbeat() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
     let folder = tempfile::tempdir().unwrap();
     let (holder, asker) =
         (trail(folder.path(), 101, home("holder").as_str()), trail(folder.path(), 202, home("asker").as_str()));
@@ -427,10 +428,10 @@ async fn taking_over_a_device_held_only_by_a_heartbeat_surrenders_the_heartbeat(
     let heartbeat = held(holder.acquire_heartbeat(&phone).unwrap());
     let surrendered = Arc::new(Mutex::new(Vec::new()));
     let (seen, going) = (surrendered.clone(), heartbeat.clone());
-    holder.watch_heartbeat_release_requests(Arc::new(move |device_id| {
+    holder.watch_heartbeat_release_requests(Arc::new(move |device_id, requested| {
+        assert!(requested());
         seen.lock().unwrap().push(device_id);
         let_go(&going);
-        Box::pin(async {})
     }));
 
     let previous = asker.request_release(&phone, 10 * SECOND).await.unwrap();
@@ -440,9 +441,41 @@ async fn taking_over_a_device_held_only_by_a_heartbeat_surrenders_the_heartbeat(
     // While the reservation stands, the previous holder cannot grab the heartbeat back; the asker can.
     assert!(holder.acquire_heartbeat(&phone).is_none());
     let taken = asker.acquire_heartbeat(&phone).unwrap();
+    assert_eq!(refusal(&holder, &phone).code, TrailErrorCode::DeviceInUse);
+    let session = asker.acquire(&phone).unwrap();
+    assert_eq!(refusal(&holder, &phone).code, TrailErrorCode::DeviceInUse);
+    session.release();
     assert_eq!(holder.foreign_holder(&phone), None);
+    holder.acquire(&phone).unwrap().release();
     taken.release();
     holder.stop_watching();
+}
+
+#[tokio::test]
+async fn a_takeover_finishes_when_discovery_already_holds_the_requesters_heartbeat() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
+    let folder = tempfile::tempdir().unwrap();
+    let holder = trail(folder.path(), 101, &home("holder"));
+    let asker = trail(folder.path(), 202, &home("asker"));
+    let phone = device(PHONE);
+    let previous = holder.acquire_heartbeat(&phone).unwrap();
+    let previous_session = holder.acquire(&phone).unwrap();
+    let takeover = asker.request_release(&phone, 5 * SECOND);
+    tokio::pin!(takeover);
+    assert!(futures_util::poll!(&mut takeover).is_pending());
+
+    // Discovery wins the lease before the takeover checks the locks again.
+    previous.release();
+    previous_session.release();
+    let heartbeat = asker.acquire_heartbeat(&phone).unwrap();
+    assert_eq!(takeover.await.unwrap().unwrap().process_id, 101);
+    assert_eq!(refusal(&holder, &phone).code, TrailErrorCode::DeviceInUse);
+    let session = asker.acquire(&phone).unwrap();
+    assert_eq!(refusal(&holder, &phone).code, TrailErrorCode::DeviceInUse);
+    session.release();
+    assert_eq!(holder.foreign_holder(&phone), None);
+    holder.acquire(&phone).unwrap().release();
+    heartbeat.release();
 }
 
 #[tokio::test]
@@ -455,10 +488,10 @@ async fn opening_a_session_surrenders_only_the_other_trails_heartbeat() {
     let heartbeat = held(holder.acquire_heartbeat(&phone).unwrap());
     let surrendered = Arc::new(Mutex::new(Vec::new()));
     let (seen, going) = (surrendered.clone(), heartbeat.clone());
-    holder.watch_heartbeat_release_requests(Arc::new(move |device_id| {
+    holder.watch_heartbeat_release_requests(Arc::new(move |device_id, requested| {
+        assert!(requested());
         seen.lock().unwrap().push(device_id);
         let_go(&going);
-        Box::pin(async {})
     }));
 
     let session = asker.acquire(&phone).unwrap();
@@ -480,6 +513,32 @@ async fn opening_a_session_surrenders_only_the_other_trails_heartbeat() {
     session.release();
     holder.acquire_heartbeat(&phone).unwrap().release();
     holder.stop_watching();
+}
+
+#[tokio::test]
+async fn a_withdrawn_heartbeat_request_cannot_disconnect_a_new_local_session() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
+    let folder = tempfile::tempdir().unwrap();
+    let holder = trail(folder.path(), 101, &home("holder"));
+    let asker = trail(folder.path(), 202, &home("asker"));
+    let phone = device(PHONE);
+    let heartbeat = holder.acquire_heartbeat(&phone).unwrap();
+    let short_session = asker.acquire(&phone).unwrap();
+    let local = Arc::downgrade(&holder);
+    let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+    holder.watch_heartbeat_release_requests(Arc::new(move |device_id, requested| {
+        // The watcher has read the request, but discovery has not acted on it yet.
+        short_session.release();
+        let after_withdrawal = requested();
+        let session = local.upgrade().unwrap().acquire(&device_id).unwrap();
+        sent.send(([after_withdrawal, requested()], session)).unwrap();
+    }));
+    let (surrender, session) = tokio::time::timeout(Duration::from_secs(5), received.recv()).await.unwrap().unwrap();
+    assert_eq!(surrender, [false, false]);
+    assert_eq!(refusal(&asker, &phone).code, TrailErrorCode::DeviceInUse);
+    holder.stop_watching();
+    session.release();
+    heartbeat.release();
 }
 
 #[tokio::test]

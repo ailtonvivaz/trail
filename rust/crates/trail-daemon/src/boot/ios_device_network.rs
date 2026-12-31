@@ -98,13 +98,10 @@ impl IosNetworkHeartbeatLease for FileIosNetworkHeartbeatLease {
     }
 
     fn watch_release_requests(&self, release: IosHeartbeatReleaseHandler) {
-        self.0.watch_heartbeat_release_requests(Arc::new(move |device_id: DeviceId| {
-            let release = release.clone();
-            Box::pin(async move {
-                if device_id.namespace() == DeviceNamespace::IosDevice {
-                    release(device_id.native_identifier().to_owned()).await;
-                }
-            })
+        self.0.watch_heartbeat_release_requests(Arc::new(move |device_id: DeviceId, requested| {
+            if device_id.namespace() == DeviceNamespace::IosDevice {
+                release(device_id.native_identifier(), requested);
+            }
         }));
     }
 }

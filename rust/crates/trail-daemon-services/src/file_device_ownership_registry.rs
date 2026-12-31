@@ -14,10 +14,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, TryLockError};
-use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use trail_base::this_host;
@@ -60,10 +58,10 @@ const SETTLE: Duration = Duration::from_millis(20);
 /// How long a holder has to answer a request before the asking Trail says it did not.
 const ACKNOWLEDGEMENT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// What runs when another Trail asks for a device whose Wi-Fi heartbeat this daemon holds.
-pub type HeartbeatReleaseHandler = Arc<dyn Fn(DeviceId) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+/// Discovery checks the request under its connection lock, immediately before giving up the socket.
+pub type HeartbeatReleaseHandler = Arc<dyn Fn(DeviceId, &dyn Fn() -> bool) + Send + Sync>;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReleaseRequest {
     requester: DeviceHolder,
@@ -274,14 +272,19 @@ impl Inner {
         }
     }
 
-    fn acquire(&self, device_id: &DeviceId) -> TrailResult<Box<dyn DeviceOwnership>> {
-        let me = self.me();
-        if let Some(request) = self.foreign_request(device_id, me.process_id) {
+    fn check_reservation(&self, device_id: &DeviceId) -> TrailResult<()> {
+        if let Some(request) = self.foreign_request(device_id, self.configuration.process_id) {
             return Err(request.requester.in_use_error(
                 device_id,
                 Some(concat!("Another Trail on ", this_host!(), " is taking this device over.")),
             ));
         }
+        Ok(())
+    }
+
+    fn acquire(&self, device_id: &DeviceId) -> TrailResult<Box<dyn DeviceOwnership>> {
+        let me = self.me();
+        self.check_reservation(device_id)?;
         self.ensure_directory()?;
         self.start_watching_directory();
         let lock = open_user_lock_file(&self.path(device_id, "lock")).map_err(|error| {
@@ -297,6 +300,8 @@ impl Inner {
         if !try_lock(&lock, "Device is held by another Trail", device_id) {
             return Err(self.read_holder(device_id).unwrap_or_else(unknown_holder).in_use_error(device_id, None));
         }
+        // A takeover may have reserved the next Session while the previous one was ending.
+        self.check_reservation(device_id)?;
         write(&me, &self.path(device_id, "holder.json"));
         // Ask for the exclusive Wi-Fi connection only after winning the Session lock. No other
         // Trail can have a Session to surrender, or open one while the heartbeat changes hands.
@@ -365,7 +370,11 @@ impl Inner {
             return None;
         }
         write(&me, &self.path(device_id, "heartbeat.holder.json"));
-        if self.pending_request(device_id).is_some_and(|request| request.requester.process_id == me.process_id) {
+        // Discovery cannot spend the reservation for the user's next Session.
+        if self
+            .pending_request(device_id)
+            .is_some_and(|request| request.heartbeat_only && request.requester.process_id == me.process_id)
+        {
             remove(&self.path(device_id, "release.json"));
         }
         self.state().heartbeats.insert(device_id.clone());
@@ -510,7 +519,11 @@ impl Inner {
         let deadline = start + timeout;
         let mut phase: Option<DeviceReleasePhase> = None;
         loop {
-            if !self.is_session_locked(device_id) && !self.is_heartbeat_locked(device_id) {
+            // Our discovery may have taken the heartbeat before this task woke up.
+            let requester = request.requester.process_id;
+            if self.foreign_session_holder(device_id, requester).is_none()
+                && self.foreign_heartbeat_holder(device_id, requester).is_none()
+            {
                 LOG.notice(
                     "Another Trail released a device",
                     &[
@@ -569,10 +582,7 @@ impl Inner {
 
     /// Takes this Trail's request back after it failed, so it stops reserving the device.
     fn withdraw(&self, request: &ReleaseRequest, device_id: &DeviceId, failure: TrailError) -> TrailError {
-        if self
-            .pending_request(device_id)
-            .is_some_and(|pending| pending.requested_at_milliseconds == request.requested_at_milliseconds)
-        {
+        if self.pending_request(device_id).as_ref() == Some(request) {
             remove(&self.path(device_id, "release.json"));
         }
         LOG.notice(
@@ -621,9 +631,19 @@ impl Inner {
                         )
                     };
                     if let Some(heartbeat) = heartbeat {
-                        heartbeat(device_id.clone()).await;
+                        heartbeat(device_id.clone(), &|| {
+                            // A short Session can withdraw its request while discovery is busy.
+                            if registry.pending_request(&device_id).as_ref() != Some(&request) {
+                                return false;
+                            }
+                            let state = registry.state();
+                            state.heartbeats.contains(&device_id)
+                                && !(request.heartbeat_only && state.owned.contains(&device_id))
+                        });
                     }
-                    if let Some(session) = session {
+                    if let Some(session) = session
+                        && registry.pending_request(&device_id).as_ref() == Some(&request)
+                    {
                         session(device_id, request.requester).await;
                     }
                 }
