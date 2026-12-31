@@ -17960,19 +17960,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To mount the Developer Disk Image, choose Prepare iPhone in Settings › Platforms."
+            "value" : "In Trail Desktop on your Mac, open Settings › Platforms and choose Prepare iPhone to mount the Developer Disk Image."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para montar a Developer Disk Image, escolha Preparar iPhone em Ajustes › Plataformas."
+            "value" : "No Trail Desktop no Mac, abra Ajustes › Plataformas e escolha Preparar iPhone para montar a Developer Disk Image."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "若要挂载Developer Disk Image，请在“设置” › “平台”中选取“准备iPhone”。"
+            "value" : "在 Mac 上的 Trail Desktop 中，打开“设置” › “平台”，然后选取“准备 iPhone”来挂载 Developer Disk Image。"
           }
         }
       }
