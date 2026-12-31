@@ -51,6 +51,7 @@ use operations;
 
 pub use accessibility::screen_reader_read_response;
 pub use microphone::{microphone_driver_report, microphone_preset_collection};
+pub use remote_access::access_status;
 
 /// Finds the function that serves an operation of the contract.
 pub struct OperationTable {

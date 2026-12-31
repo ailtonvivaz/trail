@@ -72,6 +72,17 @@ struct RemoteDaemonLifecycleTests {
         }
         #expect(mac.asked == [Self.current, Self.old, Self.old])
     }
+
+    @Test("Nearby verification cannot downgrade or replay after a protocol mismatch")
+    func nearbyDoesNotRetry() async {
+        let mac = FakeMac(speaks: Self.old ... Self.old)
+        let lifecycle = mac.lifecycle()
+        let failure = await #expect(throws: TrailClientError.self) {
+            try await lifecycle.pairing(nearby: true) { try mac.answer($0) }
+        }
+        #expect(failure?.code == .protocolMismatch)
+        #expect(mac.asked == [Self.current])
+    }
 }
 
 /// Another Mac's daemon as the client sees it: it refuses a version it does not speak in its own,

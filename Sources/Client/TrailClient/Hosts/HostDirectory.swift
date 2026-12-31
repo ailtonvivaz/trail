@@ -113,6 +113,15 @@ public actor HostDirectory {
         changed()
     }
 
+    /// The authority check and both writes share the directory's isolation. A different
+    /// pairing cannot change the saved pin between checking it and installing the certificate.
+    public func add(_ record: PairedHostRecord, certificate: Data) throws {
+        try checkPairing(daemonID: record.daemonID, fingerprint: record.fingerprint)
+        try store.storeCertificate(certificate, daemonID: record.daemonID)
+        try store.save(record)
+        changed()
+    }
+
     /// Changes one paired Mac's record (a rename, a renewed certificate's dates). No-op if unknown.
     public func update(id: String, _ change: (inout PairedHostRecord) -> Void) throws {
         guard var record = try store.records().first(where: { $0.daemonID == id }) else {

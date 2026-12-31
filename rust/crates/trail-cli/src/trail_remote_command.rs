@@ -3,7 +3,10 @@ use time::OffsetDateTime;
 use trail_args::{Arg, arguments};
 use trail_base::this_host;
 use trail_client::PhysicalDevicePairingQRCode;
-use trail_client_models::{TrailRemoteAccessStatus, TrailRemoteNearbyPairingState, is_control_scalar};
+use trail_client_models::{
+    TrailRemoteAccessStatus, TrailRemoteNearbyPairingState, TrailRemotePairingKind, TrailRemotePairingSecretKind,
+    is_control_scalar,
+};
 
 use crate::environment::{CommandEnvironment, RemoteAccessAction};
 use crate::*;
@@ -213,7 +216,7 @@ fn origin_text(origin: Option<&str>) -> String {
     origin.map(|origin| format!(", from {}", printable_remote_text(origin))).unwrap_or_default()
 }
 
-fn remote_access_description(status: &TrailRemoteAccessStatus, showing_qr: bool, now: OffsetDateTime) -> String {
+fn remote_access_description(status: &TrailRemoteAccessStatus, now: OffsetDateTime) -> String {
     let mut lines = Vec::new();
     if status.enabled {
         let state = if status.listening { "on" } else { "on, but the listener is not running" };
@@ -238,36 +241,37 @@ fn remote_access_description(status: &TrailRemoteAccessStatus, showing_qr: bool,
 
     if let Some(session) = &status.pairing_session {
         let seconds = (session.expires_at.0 - now).as_seconds_f64().round().max(0.0) as i64;
-        if showing_qr {
-            lines.push(String::new());
-            lines.extend(qr_lines(&session.pairing_url));
-            lines.push(format!("Pairing link: {}", session.pairing_url));
-            lines.push(format!(
-                "Scan the QR or open the link in Trail on the iPhone or iPad. It holds a secret: use it only on that device, never share or log it. Works once, for {seconds} s."
-            ));
-            lines.push("Then allow the device with `trail remote allow <request> --code <code>`.".to_owned());
-        } else {
-            lines.push(format!("Pairing open for {seconds} s (`trail remote pair` shows the QR)."));
-        }
+        lines.push(String::new());
+        lines.extend(qr_lines(&session.pairing_url));
+        lines.push(format!("Pairing link: {}", session.pairing_url));
+        lines.push(format!(
+            "Scan the QR or open the link in Trail on the iPhone or iPad. It holds a secret: use it only on that device, never share or log it. Works once, for {seconds} s."
+        ));
+        lines.push("Then allow the device with `trail remote allow <request> --code <code>`.".to_owned());
     }
 
     if !status.pending_requests.is_empty() {
         lines.push(String::new());
         lines.push("Waiting to pair:".to_owned());
         for request in &status.pending_requests {
+            let progress = match request.nearby_progress() {
+                Some(stage) => stage.to_owned(),
+                None => format!("code {}", printable_remote_text(&request.confirmation_code)),
+            };
             lines.push(format!(
-                "  {}  {} ({})  {}{}  code {}",
+                "  {}  {} ({})  {}{}  {progress}",
                 printable_remote_text(&request.request_id),
                 printable_remote_text(&request.device_name),
                 printable_remote_text(&request.device_model),
                 request.kind.as_str(),
                 origin_text(request.origin.as_deref()),
-                printable_remote_text(&request.confirmation_code)
             ));
         }
-        lines.push(
-            "Allow with `trail remote allow <request> --code <code>`, typing the code the device shows.".to_owned(),
-        );
+        if status.pending_requests.iter().any(|request| request.kind == TrailRemotePairingKind::Link) {
+            lines.push(
+                "Allow a link request with `trail remote allow <request> --code <code>`, typing the code the device shows.".to_owned(),
+            );
+        }
     }
 
     if !status.recent_direct_pairings.is_empty() {
@@ -328,10 +332,17 @@ async fn run_remote_access(
     environment: &dyn CommandEnvironment,
 ) -> Result<(), CommandFailure> {
     let output = TrailCommandOutput::new(environment);
-    let showing_qr = matches!(action, RemoteAccessAction::Pair);
+    let opening_link = matches!(action, RemoteAccessAction::Pair);
     let outcome: Operation = async {
-        let status = environment.remote_access(action).await?;
-        let human = remote_access_description(&status, showing_qr, OffsetDateTime::now_utc());
+        let mut status = environment.remote_access(action).await?;
+        status.pairing_session =
+            status.pairing_session.filter(|session| opening_link && session.kind == TrailRemotePairingSecretKind::Link);
+        for request in &mut status.pending_requests {
+            if request.kind != TrailRemotePairingKind::Link {
+                request.confirmation_code.clear();
+            }
+        }
+        let human = remote_access_description(&status, OffsetDateTime::now_utc());
         output.success(command, &status, json, &human)
     }
     .await;
@@ -341,8 +352,7 @@ async fn run_remote_access(
 #[async_trait]
 impl TrailRun for RemoteAllowCommand {
     async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
-        // A request that waits is a link or a nearby one (a QR pairs without waiting), and both
-        // need the code the device shows: the person types what is on the device in hand.
+        // The daemon accepts this code only for a link request.
         let code = self
             .code
             .clone()

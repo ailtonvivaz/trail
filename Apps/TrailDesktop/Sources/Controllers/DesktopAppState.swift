@@ -87,7 +87,7 @@ final class DesktopAppState {
     @ObservationIgnored var showDetachedWindow: (String) -> Void = { _ in }
     @ObservationIgnored var closeDetachedWindow: (String) -> Void = { _ in }
     /// Set by the app delegate: brings the pairing approval window forward.
-    @ObservationIgnored var showRemoteApproval: () -> Void = {}
+    @ObservationIgnored var showRemoteApproval: (String) -> Void = { _ in }
     /// Set by the app delegate: a Scenario file's window (with the device it was dropped on) and a Run's.
     @ObservationIgnored var openScenarioFile: (URL, String?) -> Void = { _, _ in }
     @ObservationIgnored var openScenarioRun: (TrailScenarioRun) -> Void = { _ in }
@@ -99,6 +99,7 @@ final class DesktopAppState {
     private var bootstrapTask: Task<Void, Never>?
     /// Keeps the Desktop the pairing approver while the app runs (`RemoteAccessController.approve`).
     private var approverTask: Task<Void, Never>?
+    private var remoteAccessObservationTask: Task<Void, Never>?
     /// The adb Local Network and server-restart topics, and the return from System Settings: app
     /// lifetime, not the main window's (a closed window must not stop them).
     private var pairingObservationTasks: [Task<Void, Never>] = []
@@ -232,9 +233,7 @@ final class DesktopAppState {
         }
     }
 
-    /// The pairing approver runs for the whole app, not only while Settings is open: the daemon takes
-    /// a nearby request only while the Desktop reads the remote access status, and
-    /// there is no stream for it, so this reads it every few seconds, while the daemon is up.
+    /// Renew the pairing approver's presence for as long as the app and daemon are running.
     private func startApproving() {
         guard approverTask == nil, let remoteAccess else { return }
         approverTask = Task { [weak self] in
@@ -717,12 +716,14 @@ final class DesktopAppState {
         if finishingObservations {
             pending = [
                 pairing.detachForExit(), bootstrapTask, refreshTask, selectionTask, catalogObservationTask,
-                crashObservationTask, approverTask, newerTrailWatchTask,
+                crashObservationTask, approverTask, remoteAccessObservationTask, newerTrailWatchTask,
             ].compactMap { $0 } + pairingObservationTasks
         }
         bootstrapTask?.cancel()
         approverTask?.cancel()
         approverTask = nil
+        remoteAccessObservationTask?.cancel()
+        remoteAccessObservationTask = nil
         pairingObservationTasks.forEach { $0.cancel() }
         pairingObservationTasks = []
         if let becomeActiveObserver { NotificationCenter.default.removeObserver(becomeActiveObserver) }
@@ -808,6 +809,12 @@ final class DesktopAppState {
             // recording here, and every later change from any client too.
             captures.startFollowing()
             captures.startFollowingDeviceArt()
+            if let remoteAccess, remoteAccessObservationTask == nil {
+                remoteAccessObservationTask = Task { [weak self] in
+                    await remoteAccess.observe()
+                    if !Task.isCancelled { self?.remoteAccessObservationTask = nil }
+                }
+            }
             // ⌘Q reads what quitting does without asking the daemon: followed for the app's life.
             settings.startFollowingQuitSettings()
             settings.startFollowingCaptureSettings()

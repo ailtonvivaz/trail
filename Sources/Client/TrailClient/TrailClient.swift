@@ -461,13 +461,14 @@ public struct TrailClient: Sendable {
 
     /// The pairing operations of a remote daemon, which answer before this device is paired.
     func withRemotePairingWire<Result: Sendable>(
+        nearby: Bool = false,
         operation: @Sendable (any TrailClientCoreWire) async throws -> Result,
     ) async throws -> Result {
         #if canImport(Security)
         guard let remote = lifecycle as? RemoteDaemonLifecycle else {
             throw TrailClientError(code: .invalidArgument, message: "Pairing requires a connection to a remote computer.")
         }
-        return try await remote.pairing { endpoint in
+        return try await remote.pairing(nearby: nearby) { endpoint in
             try await operation(coreWireFactory.makeCoreClient(for: endpoint))
         }
         #else

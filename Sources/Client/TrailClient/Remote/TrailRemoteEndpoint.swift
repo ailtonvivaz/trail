@@ -156,6 +156,17 @@ final class RemoteTLSDelegate: NSObject, URLSessionTaskDelegate, @unchecked Send
         self.identity = identity
     }
 
+    /// A nearby request belongs to this endpoint only. A redirect must never
+    /// replay a verification or send the entered digits elsewhere.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        observation == nil ? request : nil
+    }
+
     func urlSession(
         _ session: URLSession,
         didReceive challenge: URLAuthenticationChallenge

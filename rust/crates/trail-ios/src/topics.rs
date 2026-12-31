@@ -42,6 +42,7 @@ pub const TOPICS: &[ContractTopic] = &[
     device("applications"),
     device("regional"),
     device("rotationLock"),
+    global("remoteAccess"),
     global("devicePairings"),
     global("adbLocalNetworkBlocked"),
     global("physicalDevicePreferences"),

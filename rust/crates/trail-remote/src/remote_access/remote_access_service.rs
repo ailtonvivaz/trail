@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_base::{EventStream, TrailError, TrailErrorCode, TrailResult};
 use trail_host::{DaemonInfrastructureError, DaemonSecureFile};
 use trail_logging::{Area, LogValue, Logger};
 
@@ -218,6 +218,16 @@ impl RemoteAccessService {
         &self.pairing
     }
 
+    /// A wake-up only. Each subscriber reads the state its own listener may expose.
+    pub fn changes(&self) -> EventStream<()> {
+        self.pairing.signal.changes(None)
+    }
+
+    /// Listener addresses or local network permission changed.
+    pub fn listener_changed(&self) {
+        self.pairing.signal.notify_all();
+    }
+
     /// The date now, on the service's wall clock.
     pub fn now(&self) -> SystemTime {
         (self.wall_clock)()
@@ -293,14 +303,16 @@ impl RemoteAccessService {
             settings.enabled = enabled;
             self.save_settings(&settings)?;
             if enabled {
+                self.pairing.signal.notify_all();
                 self.start_listener().await?;
             } else {
+                // Invalidate outstanding approvals before waiting for connections to close.
+                self.pairing.reset();
                 if let Some(listener) = &self.listener {
                     listener.stop().await;
                 }
-                // Off ends the open window too: turning back on never revives its secret.
-                self.pairing.reset();
             }
+            self.pairing.signal.notify_all();
             self.snapshot_at(self.now()).await
         };
         changed.await.map_err(RemoteAccessFailure::into_trail_error)
@@ -417,13 +429,17 @@ impl RemoteAccessService {
             }
             let identity = self.load_identity()?;
             let device_name = self.announced_name(device_name, origin).await;
+            // Resolving a name may outlive the listener or the approver's presence.
+            if !self.load_settings()?.enabled {
+                return Err(Self::remote_access_off().into());
+            }
             let request = self.pairing.submit_nearby(
                 &device_name,
                 device_model,
                 signing_request_der,
                 &Self::fingerprint_bytes(&identity)?,
                 origin,
-                now,
+                self.now().max(now),
             )?;
             LOG.info(
                 "Nearby pairing requested",
@@ -438,20 +454,20 @@ impl RemoteAccessService {
         submitted.await.map_err(RemoteAccessFailure::into_trail_error)
     }
 
-    /// Step 2 of nearby pairing: the device's nonce in, the Mac's out.
+    /// The device sends its nonce. The Mac keeps its own private until code verification.
     pub async fn reveal_nearby_pairing(
         &self,
         request_id: &str,
         device_nonce: &[u8],
         now: SystemTime,
-    ) -> TrailResult<Vec<u8>> {
+    ) -> TrailResult<()> {
         let revealed = async {
             if !self.load_settings()?.enabled {
                 return Err(Self::remote_access_off().into());
             }
             let fingerprint = Self::fingerprint_bytes(&self.load_identity()?)?;
-            let request = self.pairing.reveal(request_id, device_nonce, &fingerprint, now)?;
-            FailureResult::Ok(request.mac_nonce)
+            self.pairing.reveal(request_id, device_nonce, &fingerprint, now)?;
+            FailureResult::Ok(())
         };
         revealed.await.map_err(RemoteAccessFailure::into_trail_error)
     }
@@ -473,8 +489,8 @@ impl RemoteAccessService {
         self.snapshot(now).await
     }
 
-    /// `code`, when sent, must be the one the device shows (a link or nearby request); a wrong one
-    /// leaves the request waiting.
+    /// A code supplied by a local caller is for link comparison only. Nearby verification is
+    /// performed by the device separately, before the Mac can allow access.
     pub async fn decide(
         &self,
         request_id: &str,
@@ -500,22 +516,35 @@ impl RemoteAccessService {
             let client_id = format!("client-{}", random_hex(8)?);
             let certificate =
                 self.load_identity()?.issue_client_certificate(&request.signing_request_der, &client_id, now)?;
-            let superseded = self.clients.add(RemoteClientRecord {
+            let record = RemoteClientRecord {
                 client_id: client_id.clone(),
-                device_name: request.device_name.clone(),
-                device_model: request.device_model.clone(),
-                key_fingerprint: request.key_fingerprint.clone(),
+                device_name: request.device_name,
+                device_model: request.device_model,
+                key_fingerprint: request.key_fingerprint,
                 certificate_der: certificate.der.clone(),
                 paired_at: now,
                 last_seen_at: None,
-            })?;
+            };
+            let (decided, superseded) = self.pairing.decide_saving(
+                request_id,
+                true,
+                Some(client_id),
+                Some(certificate.der),
+                self.now().max(now),
+                || {
+                    if !self.load_settings()?.enabled {
+                        return Err(RemoteAccessFailure::Trail(Self::remote_access_off()));
+                    }
+                    FailureResult::Ok(self.clients.add(record)?)
+                },
+            )?;
             // The key's older pairing is gone: its open streams go with it.
             if let Some(listener) = &self.listener {
                 for old_client_id in &superseded {
                     listener.disconnect(old_client_id).await;
                 }
             }
-            FailureResult::Ok(self.pairing.decide(request_id, true, Some(client_id), Some(certificate.der), now)?)
+            FailureResult::Ok(decided)
         };
         match allowed.await {
             Ok(request) => Ok(request),
@@ -534,6 +563,7 @@ impl RemoteAccessService {
                 .detail("reason", "not_listed")
                 .detail("clientId", client_id));
         }
+        self.pairing.signal.notify_all();
         if let Some(listener) = &self.listener {
             listener.disconnect(client_id).await;
         }
@@ -557,6 +587,7 @@ impl RemoteAccessService {
             if self.clients.replace_certificate(client_id, certificate.der.clone())?.is_none() {
                 return Err(Self::not_paired().into());
             }
+            self.pairing.signal.notify_all();
             LOG.info("Remote client certificate renewed", &[("client", LogValue::id(client_id))]);
             Ok(RenewedRemoteClientCertificate { der: certificate.der, expires_at: certificate.not_valid_after })
         };
@@ -574,7 +605,9 @@ impl RemoteAccessService {
         let fingerprint = RemoteClientStore::key_fingerprint(subject_public_key_info_der);
         match self.clients.client(&fingerprint) {
             Ok(Some(record)) => {
-                self.clients.touch(&record.client_id, self.now());
+                if self.clients.touch(&record.client_id, self.now()) {
+                    self.pairing.signal.notify_all();
+                }
                 Some(record)
             }
             Ok(None) => None,

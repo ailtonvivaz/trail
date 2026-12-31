@@ -12,5 +12,5 @@ mod operations;
 
 pub use operation::*;
 pub use operations::{
-    OperationTable, microphone_driver_report, microphone_preset_collection, screen_reader_read_response,
+    OperationTable, access_status, microphone_driver_report, microphone_preset_collection, screen_reader_read_response,
 };

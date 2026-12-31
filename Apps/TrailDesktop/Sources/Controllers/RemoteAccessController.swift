@@ -1,18 +1,14 @@
 import AppKit
 import Foundation
 import Observation
-import TrailLogging
 import TrailClient
+import TrailLogging
 
 /// Remote access to this Mac, app-wide: turning it on and off, pairing an iPhone or iPad,
 /// allowing the device that asks, and forgetting paired ones.
 ///
-/// It is also the pairing approver. The daemon takes a nearby request only while an
-/// approver read the status in the last ten seconds, and has no push channel for remote access, so
-/// `approve` reads it every few seconds for as long as the app runs, whether or not Settings is
-/// open. Each new waiting request is posted as a notice (Allow / Refuse), withdrawn once it is
-/// decided anywhere; each device that paired straight from the QR gets its "paired" notice once.
-/// While Settings shows the state it also reads every second (`watch`).
+/// Changes arrive on the local remoteAccess topic. Only a directed approver read supplies
+/// the digits. The heartbeat keeps nearby pairing available while the Mac is attended.
 @MainActor
 @Observable
 final class RemoteAccessController {
@@ -31,11 +27,17 @@ final class RemoteAccessController {
     private static let log = TrailLogger(.desktop, "remote-access")
     /// Waiting requests whose notice was posted, so a request is announced once and withdrawn when it ends.
     @ObservationIgnored private var announcedRequestIDs: Set<String> = []
-    /// Waiting requests the person was shown (notice posted, approval window or Settings row up), so
-    /// the daemon is told once and the device may then show its code.
+    /// A nearby request counts as shown only when its code is in the approval window.
     @ObservationIgnored private var shownRequestIDs: Set<String> = []
     /// Direct pairings whose "paired" notice was posted.
     @ObservationIgnored private var announcedPairingIDs: Set<String> = []
+
+    /// The local prompts for requests that still wait. A verified request replaces its code
+    /// immediately, even when the window is closed.
+    private var prompts: [String: TrailRemotePairingRequest] = [:]
+    private var selectedRequestID: String?
+    @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var suspended = false
 
     init(service: any DesktopRemoteAccessServicing, notifier: (any RemotePairingNotifying)? = nil) {
         self.service = service
@@ -45,46 +47,122 @@ final class RemoteAccessController {
     /// Shorter than the daemon's ten-second approver presence, so one lost read does not drop it.
     static let approverInterval: Duration = .seconds(5)
 
-    /// Keeps the Desktop present as the approver and announces what it reads, until cancelled.
-    /// `isActive` says whether the daemon is up: a read would otherwise start one (Quit Trail).
-    /// `isAttended` says whether a person can be at the Mac (unlocked, on the console): without it
-    /// the read is a plain status read, so the daemon does not count an approver and refuses nearby
-    /// requests that nobody could answer.
+    /// A presence lease, independent of the observation. Never start the daemon during Quit.
     func approve(
         every interval: Duration = RemoteAccessController.approverInterval,
         isActive: @MainActor () -> Bool,
         isAttended: @MainActor () -> Bool = { MacSessionPresence.isAtTheMac() }
     ) async {
         while !Task.isCancelled {
-            if isActive() {
-                if isAttended() { await refreshAsApprover() } else { await refresh() }
-            }
+            if isActive() { await renewPresence(attended: isAttended()) }
             do {
                 try await Task.sleep(for: interval)
             } catch {
+                Self.log.debug("Pairing approver stopped")
                 return
             }
         }
     }
 
+    func renewPresence(attended: Bool) async {
+        guard attended else {
+            suspend()
+            return
+        }
+        if suspended || needsPrompt {
+            await refreshAsApprover()
+            return
+        }
+        do {
+            _ = try await service.remoteAccessAsApprover()
+        } catch {
+            Self.log.debug("Pairing approver presence failed: \(error: error)")
+        }
+    }
+
+    /// The observation never carries pairing codes. Read them only for new prompts.
+    func observe(isAttended: @MainActor () -> Bool = { MacSessionPresence.isAtTheMac() }) async {
+        do {
+            for try await reading in await service.observeRemoteAccess() {
+                try Task.checkCancellation()
+                guard isAttended() else {
+                    suspend()
+                    continue
+                }
+                switch reading {
+                case .value(let snapshot):
+                    apply(snapshot)
+                case .current, .gap:
+                    await refresh()
+                case .stale:
+                    clearPrompts()
+                    continue
+                }
+                if needsPrompt { await refreshAsApprover() }
+            }
+        } catch is CancellationError {
+            Self.log.debug("Remote access observation cancelled")
+        } catch {
+            Self.log.debug("Remote access observation failed: \(error: error)")
+        }
+        clearPrompts()
+    }
+
+    private var needsPrompt: Bool {
+        status?.pendingRequests.contains { prompts[$0.requestID] == nil } ?? false
+    }
+
+    private func suspend() {
+        guard !suspended else { return }
+        suspended = true
+        clearPrompts()
+    }
+
+    private func clearPrompts() {
+        revision += 1
+        status = nil
+        prompts.removeAll()
+        selectedRequestID = nil
+        for id in announcedRequestIDs { notifier?.withdrawApproval(requestID: id) }
+        announcedRequestIDs.removeAll()
+        shownRequestIDs.removeAll()
+    }
+
     func refreshAsApprover() async {
         do {
-            apply(try await service.remoteAccessAsApprover())
+            try await update { try await service.remoteAccessAsApprover() }
         } catch {
             Self.log.debug("Remote access approver read failed: \(error: error)")
         }
     }
 
+    /// An observation can retire a request while an earlier read or action is returning.
+    private func update(_ read: () async throws -> TrailRemoteAccessStatus) async throws {
+        let started = revision
+        let result = try await read()
+        guard started == revision, !Task.isCancelled else { return }
+        apply(result)
+    }
+
     /// Takes a status as the current one and announces what is new in it.
     private func apply(_ new: TrailRemoteAccessStatus) {
+        suspended = false
+        revision += 1
         status = new
         if !new.enabled || (qrSession.map { $0.expiresAt <= Date() } ?? false) { qrSession = nil }
         let waiting = Set(new.pendingRequests.map(\.requestID))
-        // What the daemon already counts as shown needs no second call.
-        for request in new.pendingRequests where request.shown { shownRequestIDs.insert(request.requestID) }
-        for request in new.pendingRequests where announcedRequestIDs.insert(request.requestID).inserted {
-            notifier?.requestApproval(request) { [weak self] in
-                await self?.markShown(requestID: request.requestID)
+        prompts = prompts.filter { waiting.contains($0.key) }
+        for request in new.pendingRequests {
+            let id = request.requestID
+            if request.shown { shownRequestIDs.insert(id) }
+            if request.isVerifiedNearby || (!request.codeVerified && request.hasDisplayCode) {
+                prompts[id] = request
+            } else if request.codeVerified || prompts[id]?.kind != request.kind || prompts[id]?.codeVerified == true {
+                prompts.removeValue(forKey: id)
+            }
+            guard let prompt = prompts[id], announcedRequestIDs.insert(id).inserted else { continue }
+            notifier?.requestApproval(RemotePairingApprovalNotice(prompt)) { [weak self] in
+                await self?.markShown(requestID: id)
             }
         }
         for gone in announcedRequestIDs.subtracting(waiting) {
@@ -99,39 +177,39 @@ final class RemoteAccessController {
         }
     }
 
-    /// Tells the daemon the approval for `requestID` is in front of the person at the Mac (the notice
-    /// was posted, or the approval window or the Settings row is up), once per request: the device
-    /// shows its six-digit code only after this. A failure is logged and not retried (the request
-    /// may have ended).
-    func markShown(requestID: String) async {
-        guard shownRequestIDs.insert(requestID).inserted else { return }
+    /// Only the visible window may acknowledge a nearby request. A code-free notice or
+    /// Settings row cannot tell the device to start entry.
+    func markShown(requestID: String, inApprovalWindow: Bool = false) async {
+        guard let request = prompts[requestID],
+              request.kind == .link || (inApprovalWindow && request.hasDisplayCode),
+              shownRequestIDs.insert(requestID).inserted else { return }
         do {
-            apply(try await service.markRemotePairingShown(requestID: requestID))
+            try await update { try await service.markRemotePairingShown(requestID: requestID) }
         } catch {
+            shownRequestIDs.remove(requestID)
             Self.log.debug("Marking a pairing request shown failed: \(error: error)")
         }
     }
 
-    /// The first device waiting for the person to allow it.
-    var pendingRequest: TrailRemotePairingRequest? { status?.pendingRequests.first }
-
-    /// Reads the state every `interval` until the task is cancelled (Settings closed).
-    func watch(interval: Duration = .seconds(1)) async {
-        while !Task.isCancelled {
-            await refresh()
-            do {
-                try await Task.sleep(for: interval)
-            } catch {
-                return
-            }
+    var pendingRequest: TrailRemotePairingRequest? {
+        if let selectedRequestID, let request = prompts[selectedRequestID] { return request }
+        for request in status?.pendingRequests ?? [] {
+            if let prompt = prompts[request.requestID] { return prompt }
         }
+        return nil
+    }
+
+    /// A stale notification must not open a different request.
+    func selectPrompt(requestID: String) -> Bool {
+        guard prompts[requestID] != nil else { return false }
+        selectedRequestID = requestID
+        return true
     }
 
     func refresh() async {
         do {
-            apply(try await service.remoteAccess(.status))
+            try await update { try await service.remoteAccess(.status) }
         } catch {
-            // A failed read keeps the last state on screen; the next tick tries again.
             Self.log.debug("Remote access read failed: \(error: error)")
         }
     }
@@ -180,14 +258,22 @@ final class RemoteAccessController {
     }
 
     func decide(_ request: TrailRemotePairingRequest, allow: Bool) async {
+        if allow, request.kind == .nearby {
+            guard request.isVerifiedNearby, prompts[request.requestID]?.isVerifiedNearby == true else { return }
+        }
         await perform(allow ? .allow(requestID: request.requestID) : .refuse(requestID: request.requestID))
     }
 
     /// Allows or refuses by request id, from a notice. `code` is what the notice showed: the daemon
     /// refuses the decision if it no longer matches the request.
     func decide(requestID: String, allow: Bool, code: String?) async {
+        if allow {
+            guard code != nil else { return }
+            if prompts[requestID] == nil { await refreshAsApprover() }
+            guard prompts[requestID]?.kind == .link else { return }
+        }
         do {
-            apply(try await service.decideRemotePairing(requestID: requestID, allow: allow, code: code))
+            try await update { try await service.decideRemotePairing(requestID: requestID, allow: allow, code: code) }
         } catch {
             Self.log.error("Remote pairing decision failed: \(error: error)")
             presentedError = PresentationError.map(error)
@@ -208,7 +294,7 @@ final class RemoteAccessController {
     /// Lifts the pause that three refused nearby requests started.
     func resumeNearbyPairing() async {
         do {
-            apply(try await service.resumeNearbyPairing())
+            try await update { try await service.resumeNearbyPairing() }
         } catch {
             Self.log.error("Resuming nearby pairing failed: \(error: error)")
             presentedError = PresentationError.map(error)
@@ -232,7 +318,7 @@ final class RemoteAccessController {
         isChanging = true
         defer { isChanging = false }
         do {
-            apply(try await service.remoteAccess(action))
+            try await update { try await service.remoteAccess(action) }
         } catch {
             Self.log.error("Remote access action failed: \(error: error)")
             presentedError = PresentationError.map(error)
@@ -242,4 +328,10 @@ final class RemoteAccessController {
 
 extension TrailRemotePairingRequest: @retroactive Identifiable {
     public var id: String { requestID }
+
+    var hasDisplayCode: Bool {
+        confirmationCode.utf8.count == 6 && confirmationCode.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    var isVerifiedNearby: Bool { kind == .nearby && codeVerified && shown && confirmationCode.isEmpty }
 }

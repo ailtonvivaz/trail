@@ -158,6 +158,10 @@ extension OpenAPIWireClient {
 
     private func remoteAccessStatus(_ source: Components.Schemas.RemoteAccessStatus) throws -> TrailRemoteAccessStatus {
         try validateMetadata(GeneratedModelMapper.metadata(source.metadata))
+        return Self.mapRemoteAccessStatus(source)
+    }
+
+    static func mapRemoteAccessStatus(_ source: Components.Schemas.RemoteAccessStatus) -> TrailRemoteAccessStatus {
         return TrailRemoteAccessStatus(
             enabled: source.enabled,
             listening: source.listening ?? false,
@@ -176,8 +180,8 @@ extension OpenAPIWireClient {
                     requestedAt: $0.requestedAt,
                     kind: $0.kind.flatMap { TrailRemotePairingKind(rawValue: $0.rawValue) } ?? .link,
                     origin: $0.origin,
-                    // Absent counts as shown.
-                    shown: $0.shown ?? true
+                    shown: $0.shown ?? ($0.kind != .nearby),
+                    codeVerified: $0.codeVerified ?? false
                 )
             },
             clients: source.clients.map {

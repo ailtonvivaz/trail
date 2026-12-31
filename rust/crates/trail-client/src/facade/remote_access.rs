@@ -1,10 +1,9 @@
 //! Remote access to this Mac's daemon: whether it listens, pairing and the clients it trusts.
 
-use std::collections::BTreeSet;
-
 use trail_api as api;
 use trail_client_models::{
-    TrailRemoteAccessStatus, TrailRemotePairingRequest, TrailRemotePairingSecretKind, TrailRemotePairingSession,
+    TrailRemoteAccessStatus, TrailRemotePairingKind, TrailRemotePairingRequest, TrailRemotePairingSecretKind,
+    TrailRemotePairingSession,
 };
 use trail_logging::{Area, LogValue, Logger};
 
@@ -117,24 +116,21 @@ impl TrailClient {
         mapped(send!(self, revoke_remote_client, request))
     }
 
-    /// For a surface that reports the pending requests as text (the CLI, the MCP server): marks every
-    /// request the status still shows as hidden, so the device may reveal its code, and answers the
-    /// status with the ones that were marked. A request that cannot be marked stays as it was.
+    /// Reporting a link request lets the device show its comparison code. A nearby request
+    /// stays hidden until the Desktop shows its code to the person at the Mac.
     pub async fn marking_pending_requests_shown(&self, mut status: TrailRemoteAccessStatus) -> TrailRemoteAccessStatus {
-        let mut shown = BTreeSet::new();
-        for request in status.pending_requests.iter().filter(|request| !request.shown) {
+        for request in status
+            .pending_requests
+            .iter_mut()
+            .filter(|request| request.kind == TrailRemotePairingKind::Link && !request.shown)
+        {
             match self.mark_remote_pairing_shown(&request.request_id).await {
-                Ok(_) => {
-                    shown.insert(request.request_id.clone());
-                }
+                Ok(_) => request.shown = true,
                 Err(error) => LOG.debug(
                     "Could not mark a pairing request shown.",
                     &[("context", LogValue::public("status_report")), ("cause", LogValue::error(&error))],
                 ),
             }
-        }
-        for request in &mut status.pending_requests {
-            request.shown |= shown.contains(&request.request_id);
         }
         status
     }

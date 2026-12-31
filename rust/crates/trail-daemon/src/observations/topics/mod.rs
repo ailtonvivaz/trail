@@ -21,6 +21,8 @@ mod settings;
 mod sound_output;
 mod tools;
 
+pub(super) use settings::remote_access;
+
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;

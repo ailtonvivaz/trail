@@ -196,6 +196,15 @@ enum NearbySearch: Hashable, Sendable {
     case denied
 }
 
+/// What the nearby sheet can offer. The typed digits belong to the field alone.
+enum NearbyPairingStep: Hashable, Sendable {
+    case contacting
+    case entering(incorrect: Bool)
+    case verifying
+    case waiting
+    case reconciling
+}
+
 /// Where pairing with a Mac stands.
 enum PairingPhase: Hashable, Sendable {
     case searching
@@ -203,9 +212,8 @@ enum PairingPhase: Hashable, Sendable {
     /// Mac, shown with its whole authority fingerprint, before anything is sent to it.
     case confirmLink(macName: String, fingerprint: String)
     case found
-    /// The Mac shows "Allow <this device>?" and waits for its owner; `code` is the six digits
-    /// both screens show, once the Mac has the request. The person compares them on this device
-    /// too (`codeConfirmed` once they said they match); the Mac is joined only after both say yes.
+    case nearby(macName: String, step: NearbyPairingStep)
+    /// A QR or link. Only a link asks the person to compare the codes on the two screens.
     case awaitingConfirmation(macName: String, code: String?, codeConfirmed: Bool)
     /// The Mac allowed this device: shown until the person closes it, with what the Mac (`hostID`)
     /// brought to the list.
@@ -218,7 +226,7 @@ extension PairingPhase {
     var isInFlight: Bool {
         switch self {
         case .searching, .found: false
-        case .confirmLink, .awaitingConfirmation, .paired, .failed: true
+        case .confirmLink, .nearby, .awaitingConfirmation, .paired, .failed: true
         }
     }
 }
@@ -240,6 +248,10 @@ enum PairingFailure: Hashable, Sendable {
     case remoteAccessOff
     case refused
     case expired
+    case nearbyExpired(macName: String)
+    case nearbyUnsupported
+    case nearbyUnavailable
+    case nearbyUncertain
     /// The Mac answered with another identity than it announced, or its answer did not match its
     /// commitment: someone else on the network may be posing as it. One text for both: the person
     /// does the same about either.
@@ -254,6 +266,7 @@ enum PairingFailure: Hashable, Sendable {
         case "pairing_nearby_busy": self = .busy
         case "pairing_rate_limited": self = .rateLimited
         case "pairing_nearby_paused": self = .paused
+        case "pairing_nearby_unsupported": self = .nearbyUnsupported
         case "remote_access_off": self = .remoteAccessOff
         // The exchange expired before the codes: to the person, the same as nobody answering.
         case "pairing_reveal_expired": self = .expired
@@ -271,6 +284,10 @@ enum PairingFailure: Hashable, Sendable {
         case .remoteAccessOff: "pairing.failure.remoteOff.title"
         case .refused: "pairing.failure.refused.title"
         case .expired: "pairing.failure.expired.title"
+        case .nearbyExpired: "pairing.nearby.expired.title"
+        case .nearbyUnsupported: "pairing.nearby.unsupported.title"
+        case .nearbyUnavailable: "pairing.nearby.unavailable.title"
+        case .nearbyUncertain: "pairing.nearby.uncertain.title"
         case .identityChanged: "pairing.failure.identity.title"
         case .codesDeclined: "pairing.failure.declined.title"
         }
@@ -287,6 +304,10 @@ enum PairingFailure: Hashable, Sendable {
         case .remoteAccessOff: "pairing.failure.remoteOff.message"
         case .refused: "pairing.failure.refused.message \(ThisDevice.model)"
         case .expired: "pairing.failure.expired.message"
+        case let .nearbyExpired(macName): "pairing.nearby.expired.message \(macName)"
+        case .nearbyUnsupported: "pairing.nearby.unsupported.message"
+        case .nearbyUnavailable: "pairing.nearby.unavailable.message"
+        case .nearbyUncertain: "pairing.nearby.uncertain.message"
         case .identityChanged: "pairing.failure.identity.message"
         case .codesDeclined: "pairing.failure.declined.message"
         }

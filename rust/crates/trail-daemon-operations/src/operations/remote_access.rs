@@ -12,7 +12,7 @@ use trail_api as api;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_remote::{
     DaemonRemoteRequest, RemoteAccessService, RemoteAccessSnapshot, RemotePairingCoordinator, RemotePairingKind,
-    RemotePairingSecretKind, RemotePairingState,
+    RemotePairingRequest, RemotePairingSecretKind, RemotePairingState,
 };
 
 use super::operations;
@@ -30,6 +30,7 @@ operations! {
     "readRemotePairing" => read_pairing,
     "submitNearbyPairing" => submit_nearby,
     "revealNearbyPairing" => reveal_nearby,
+    "updateNearbyPairing" => update_nearby,
     "resumeNearbyPairing" => resume_nearby,
     "renewRemoteClientCertificate" => renew_certificate,
 }
@@ -45,7 +46,8 @@ async fn read(call: Call) -> OperationResult {
     if approver {
         service.note_approver(service.now()).await;
     }
-    status(&call, &service.snapshot(service.now()).await?)
+    let snapshot = service.snapshot(service.now()).await?;
+    OperationReply::json(&access_status_for(&snapshot, metadata(&call), approver))
 }
 
 async fn change(call: Call) -> OperationResult {
@@ -124,19 +126,30 @@ async fn read_pairing(call: Call) -> OperationResult {
             .detail("reason", "not_listed")
             .detail("requestId", &read.request_id)
     })?;
+    if request.kind == RemotePairingKind::Nearby {
+        require_code_entry(&call, true)?;
+    }
+    pairing_outcome(&call, request, false)
+}
+
+fn pairing_outcome(call: &Call, request: RemotePairingRequest, nearby: bool) -> OperationResult {
     OperationReply::json(&api::RemotePairingOutcome {
+        mac_nonce: if nearby { request.verified_mac_nonce().map(|nonce| STANDARD.encode(nonce)) } else { None },
+        code_verified: nearby.then_some(request.code_verified),
+        attempts_exhausted: nearby.then_some(request.attempts_exhausted),
         state: outcome_state(request.state),
         shown: Some(request.is_shown()),
         request_id: request.request_id,
         client_id: request.client_id,
         certificate: request.certificate_der.map(|der| STANDARD.encode(der)),
-        metadata: metadata(&call),
+        metadata: metadata(call),
     })
 }
 
 async fn submit_nearby(call: Call) -> OperationResult {
     let submission: api::RemoteNearbyPairingSubmission = call.body()?;
     let service = pairing_access(&call)?;
+    require_code_entry(&call, submission.code_entry == Some(true))?;
     let signing_request = decoded(&submission.signing_request)?;
     let submitted = service
         .submit_nearby_pairing(
@@ -153,6 +166,7 @@ async fn submit_nearby(call: Call) -> OperationResult {
         daemon_id: submitted.daemon_id,
         mac_name: submitted.mac_name,
         commitment: STANDARD.encode(submitted.request.commitment),
+        code_entry: Some(true),
         expires_at: date(submitted.request.requested_at + reveal_lifetime),
         metadata: metadata(&call),
     })
@@ -161,12 +175,65 @@ async fn submit_nearby(call: Call) -> OperationResult {
 async fn reveal_nearby(call: Call) -> OperationResult {
     let reveal: api::RemoteNearbyPairingReveal = call.body()?;
     let service = pairing_access(&call)?;
+    require_code_entry(&call, true)?;
     let nonce = decoded(&reveal.device_nonce)?;
-    let mac_nonce = service.reveal_nearby_pairing(&reveal.request_id, &nonce, service.now()).await?;
-    OperationReply::json(&api::RemoteNearbyPairingRevealed {
-        mac_nonce: STANDARD.encode(mac_nonce),
-        metadata: metadata(&call),
-    })
+    service.reveal_nearby_pairing(&reveal.request_id, &nonce, service.now()).await?;
+    OperationReply::json(&api::RemoteNearbyPairingRevealed { mac_nonce: None, metadata: metadata(&call) })
+}
+
+fn require_code_entry(call: &Call, supported: bool) -> TrailResult<()> {
+    if !supported || call.version() < (api::ProtocolVersion { major: 0, minor: 11 }) {
+        return Err(TrailError::new(TrailErrorCode::Forbidden, "Nearby pairing requires code entry on both devices.")
+            .detail("reason", "pairing_nearby_unsupported"));
+    }
+    Ok(())
+}
+
+async fn update_nearby(call: Call) -> OperationResult {
+    use api::RemoteNearbyPairingUpdateOperation as Action;
+
+    let service = pairing_access(&call)?;
+    require_code_entry(&call, true)?;
+    let update: api::RemoteNearbyPairingUpdate = call.body_without_null_fields()?;
+    let id = &update.request_id;
+    let pairing = service.pairing();
+    let request = match (update.operation, update.code, update.after_shown, update.after_verified) {
+        (Action::Verify, Some(code), None, None) if code.len() == 6 && code.bytes().all(|c| c.is_ascii_digit()) => {
+            pairing.verify_nearby(id, &code, service.now())?
+        }
+        (Action::Cancel, None, None, None) => pairing.cancel_nearby(id, service.now())?,
+        (Action::Status, None, None, None) => nearby_request(&service, id)?,
+        (Action::Wait, None, Some(shown), Some(verified)) => {
+            // A device without a certificate cannot subscribe to the daemon's observation socket.
+            // Subscribe first so a decision racing the initial snapshot cannot be lost.
+            let mut changes = service.changes();
+            loop {
+                let current = nearby_request(&service, id)?;
+                if current.state != RemotePairingState::Pending
+                    || current.is_shown() != shown
+                    || current.code_verified != verified
+                {
+                    break current;
+                }
+                if changes.next().await.is_none() {
+                    return Err(
+                        TrailError::new(TrailErrorCode::DaemonUnavailable, "The pairing service stopped.").into()
+                    );
+                }
+            }
+        }
+        _ => return Err(OperationFailure::RequestMismatch),
+    };
+    pairing_outcome(&call, request, true)
+}
+
+fn nearby_request(service: &RemoteAccessService, id: &str) -> TrailResult<RemotePairingRequest> {
+    service.pairing().request(id, service.now()).filter(|request| request.kind == RemotePairingKind::Nearby).ok_or_else(
+        || {
+            TrailError::new(TrailErrorCode::TargetNotFound, "No nearby pairing request has that ID.")
+                .detail("reason", "not_listed")
+        },
+    )
 }
 
 async fn resume_nearby(call: Call) -> OperationResult {
@@ -254,7 +321,16 @@ fn status(call: &Call, snapshot: &RemoteAccessSnapshot) -> OperationResult {
     OperationReply::json(&access_status(snapshot, metadata(call)))
 }
 
-fn access_status(snapshot: &RemoteAccessSnapshot, metadata: api::ResponseMetadata) -> api::RemoteAccessStatus {
+/// A status safe to share with a local observer. Only a directed approver read carries nearby digits.
+pub fn access_status(snapshot: &RemoteAccessSnapshot, metadata: api::ResponseMetadata) -> api::RemoteAccessStatus {
+    access_status_for(snapshot, metadata, false)
+}
+
+fn access_status_for(
+    snapshot: &RemoteAccessSnapshot,
+    metadata: api::ResponseMetadata,
+    approver: bool,
+) -> api::RemoteAccessStatus {
     api::RemoteAccessStatus {
         enabled: snapshot.enabled,
         port: snapshot.port,
@@ -274,7 +350,13 @@ fn access_status(snapshot: &RemoteAccessSnapshot, metadata: api::ResponseMetadat
                 request_id: request.request_id.clone(),
                 device_name: request.device_name.clone(),
                 device_model: request.device_model.clone(),
-                confirmation_code: request.confirmation_code.clone(),
+                code_verified: (request.kind == RemotePairingKind::Nearby).then_some(request.code_verified),
+                confirmation_code: if request.kind != RemotePairingKind::Nearby || (approver && !request.code_verified)
+                {
+                    request.confirmation_code.clone()
+                } else {
+                    String::new()
+                },
                 requested_at: date(request.requested_at),
                 kind: Some(request_kind(request.kind)),
                 origin: request.origin.clone(),

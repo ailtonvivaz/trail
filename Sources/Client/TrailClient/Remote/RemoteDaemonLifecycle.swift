@@ -80,8 +80,14 @@ actor RemoteDaemonLifecycle: TrailClientDaemonLifecycle {
     /// Runs one pairing request. An unpaired device may not read the daemon's health, so the
     /// request itself finds the version; the boot is learned later.
     func pairing<Result: Sendable>(
+        nearby: Bool = false,
         _ operation: @Sendable (DaemonEndpoint) async throws -> Result
     ) async throws -> Result {
+        // A nearby code is a single attempt. Never replay it or fall back to a
+        // comparison-only exchange, even if the computer changes version mid-request.
+        if nearby {
+            return try await operation(endpoint(daemonBootID: "", protocolVersion: .current))
+        }
         let (result, version) = try await negotiated(from: pairingVersion) { version in
             try await operation(self.endpoint(daemonBootID: "", protocolVersion: version))
         }
@@ -173,14 +179,13 @@ public extension TrailClient {
     }
 
     /// Step 1 of nearby pairing: asks the Mac to pair this device with no secret.
-    /// The answer carries the Mac's commitment to its nonce; the caller keeps it, then reveals its
-    /// own nonce (`revealNearbyPairing`) and checks the Mac's against the commitment.
+    /// The caller keeps the commitment to check the Mac's nonce after verification.
     func submitNearbyPairing(
         deviceName: String,
         deviceModel: String,
         signingRequestDER: Data
     ) async throws -> TrailNearbyPairingTicket {
-        try await withRemotePairingWire { wire in
+        try await withRemotePairingWire(nearby: true) { wire in
             try await wire.submitNearbyPairing(
                 deviceName: deviceName,
                 deviceModel: deviceModel,
@@ -189,11 +194,20 @@ public extension TrailClient {
         }
     }
 
-    /// Step 2 of nearby pairing: sends this device's nonce (32 bytes) and gets the Mac's back.
-    /// One reveal per request.
-    func revealNearbyPairing(requestID: String, deviceNonce: Data) async throws -> Data {
-        try await withRemotePairingWire { wire in
+    /// Sends the device's nonce once. The Mac keeps its own nonce until verification.
+    func revealNearbyPairing(requestID: String, deviceNonce: Data) async throws {
+        try await withRemotePairingWire(nearby: true) { wire in
             try await wire.revealNearbyPairing(requestID: requestID, deviceNonce: deviceNonce)
+        }
+    }
+
+    /// Submit once, then use status to reconcile an uncertain result.
+    func updateNearbyPairing(
+        requestID: String,
+        operation: TrailNearbyPairingOperation
+    ) async throws -> TrailRemotePairingOutcome {
+        try await withRemotePairingWire(nearby: true) { wire in
+            try await wire.updateNearbyPairing(requestID: requestID, operation: operation)
         }
     }
 

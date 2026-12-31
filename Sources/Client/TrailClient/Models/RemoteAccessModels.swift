@@ -164,11 +164,12 @@ public struct TrailRemoteNearbyPairingState: Codable, Hashable, Sendable {
 }
 
 /// An iPhone or iPad waiting for the person on the Mac to allow it.
-public struct TrailRemotePairingRequest: Codable, Hashable, Sendable {
+public struct TrailRemotePairingRequest: Codable, Hashable, Sendable, CustomDebugStringConvertible {
     public let requestID: String
     public let deviceName: String
     public let deviceModel: String
-    /// Six digits the device shows too, so the person allows the device they hold.
+    /// For nearby pairing only the local approver receives the digits, until verified.
+    /// A link shows the same digits on both devices.
     public let confirmationCode: String
     public let requestedAt: Date
     /// `link` or `nearby` (a QR request never waits); absent reads as `link`.
@@ -176,24 +177,47 @@ public struct TrailRemotePairingRequest: Codable, Hashable, Sendable {
     /// Source address of the device's request, to judge one the person did not start.
     public let origin: String?
     /// An approver already put this request in front of the person at the Mac.
-    /// The device keeps its code hidden until then. Absent counts as
-    /// shown.
     public let shown: Bool
+    /// Only the service can confirm the code entered by the nearby device.
+    public let codeVerified: Bool
+
+    public var debugDescription: String {
+        "TrailRemotePairingRequest(kind: \(kind), shown: \(shown), codeVerified: \(codeVerified))"
+    }
 
     private enum CodingKeys: String, CodingKey {
         case requestID = "requestId"
-        case deviceName, deviceModel, confirmationCode, requestedAt, kind, origin, shown
+        case deviceName, deviceModel, confirmationCode, requestedAt, kind, origin, shown, codeVerified
     }
+
+    /// The nearby code belongs only in the approval window. A serialized status
+    /// must never restore it, even if it came from an approver read.
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(requestID, forKey: .requestID)
+        try values.encode(deviceName, forKey: .deviceName)
+        try values.encode(deviceModel, forKey: .deviceModel)
+        try values.encode(kind == .nearby ? "" : confirmationCode, forKey: .confirmationCode)
+        try values.encode(requestedAt, forKey: .requestedAt)
+        try values.encode(kind, forKey: .kind)
+        try values.encodeIfPresent(origin, forKey: .origin)
+        try values.encode(shown, forKey: .shown)
+        try values.encode(codeVerified, forKey: .codeVerified)
+    }
+
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         requestID = try values.decode(String.self, forKey: .requestID)
         deviceName = try values.decode(String.self, forKey: .deviceName)
         deviceModel = try values.decode(String.self, forKey: .deviceModel)
-        confirmationCode = try values.decode(String.self, forKey: .confirmationCode)
         requestedAt = try values.decode(Date.self, forKey: .requestedAt)
-        kind = try values.decodeIfPresent(TrailRemotePairingKind.self, forKey: .kind) ?? .link
+        let kind = try values.decodeIfPresent(TrailRemotePairingKind.self, forKey: .kind) ?? .link
+        self.kind = kind
+        let code = try values.decode(String.self, forKey: .confirmationCode)
+        confirmationCode = kind == .nearby ? "" : code
         origin = try values.decodeIfPresent(String.self, forKey: .origin)
-        shown = try values.decodeIfPresent(Bool.self, forKey: .shown) ?? true
+        shown = try values.decodeIfPresent(Bool.self, forKey: .shown) ?? (kind != .nearby)
+        codeVerified = try values.decodeIfPresent(Bool.self, forKey: .codeVerified) ?? false
     }
     public init(
         requestID: String,
@@ -203,7 +227,8 @@ public struct TrailRemotePairingRequest: Codable, Hashable, Sendable {
         requestedAt: Date,
         kind: TrailRemotePairingKind = .link,
         origin: String? = nil,
-        shown: Bool = false
+        shown: Bool = false,
+        codeVerified: Bool = false
     ) {
         self.requestID = requestID
         self.deviceName = deviceName
@@ -213,6 +238,7 @@ public struct TrailRemotePairingRequest: Codable, Hashable, Sendable {
         self.kind = kind
         self.origin = origin
         self.shown = shown
+        self.codeVerified = codeVerified
     }
 }
 
@@ -275,7 +301,7 @@ public struct TrailRemotePairingTicket: Codable, Hashable, Sendable {
 }
 
 /// The Mac's answer to a nearby pairing request: the request to follow and its
-/// commitment to the Mac's nonce, which the reveal opens.
+/// commitment to the Mac's nonce, which opens only after verification.
 public struct TrailNearbyPairingTicket: Hashable, Sendable {
     public let requestID: String
     public let daemonID: String
@@ -291,6 +317,26 @@ public struct TrailNearbyPairingTicket: Hashable, Sendable {
         self.macName = macName
         self.commitment = commitment
         self.expiresAt = expiresAt
+    }
+}
+
+/// A single directed operation on the nearby request. The input is transient and
+/// never accompanies a read, a wait for a change, or a cancellation.
+public enum TrailNearbyPairingOperation: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    case verify(String)
+    case cancel
+    case wait(shown: Bool, verified: Bool)
+    case status
+
+    public var debugDescription: String { description }
+
+    public var description: String {
+        switch self {
+        case .verify: "verify"
+        case .cancel: "cancel"
+        case .wait: "wait"
+        case .status: "status"
+        }
     }
 }
 
@@ -310,16 +356,42 @@ public struct TrailRemotePairingOutcome: Codable, Hashable, Sendable {
     public let clientID: String?
     /// The issued client certificate, DER.
     public let certificateDER: Data?
-    /// The Mac put the request in front of its person. The device shows its
-    /// code only once this is true; absent counts as shown.
+    /// Whether the Mac presented the request. Nearby entry waits for this signal.
     public let shown: Bool
+    public let codeVerified: Bool?
+    public let attemptsExhausted: Bool
+    public let macNonce: Data?
 
-    public init(requestID: String, state: State, clientID: String?, certificateDER: Data?, shown: Bool = true) {
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        requestID = try values.decode(String.self, forKey: .requestID)
+        state = try values.decode(State.self, forKey: .state)
+        clientID = try values.decodeIfPresent(String.self, forKey: .clientID)
+        certificateDER = try values.decodeIfPresent(Data.self, forKey: .certificateDER)
+        shown = try values.decode(Bool.self, forKey: .shown)
+        codeVerified = try values.decodeIfPresent(Bool.self, forKey: .codeVerified)
+        attemptsExhausted = try values.decodeIfPresent(Bool.self, forKey: .attemptsExhausted) ?? false
+        macNonce = try values.decodeIfPresent(Data.self, forKey: .macNonce)
+    }
+
+    public init(
+        requestID: String,
+        state: State,
+        clientID: String?,
+        certificateDER: Data?,
+        shown: Bool = true,
+        codeVerified: Bool? = nil,
+        attemptsExhausted: Bool = false,
+        macNonce: Data? = nil
+    ) {
         self.requestID = requestID
         self.state = state
         self.clientID = clientID
         self.certificateDER = certificateDER
         self.shown = shown
+        self.codeVerified = codeVerified
+        self.attemptsExhausted = attemptsExhausted
+        self.macNonce = macNonce
     }
 }
 

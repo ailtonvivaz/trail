@@ -550,8 +550,7 @@ impl DaemonEnvironment for LiveEnvironment {
     async fn remote_access(&self, action: RemoteAccessAction) -> TrailClientResult<TrailRemoteAccessStatus> {
         let client = &self.client;
         let status = client.perform_remote_access(action).await?;
-        // The command line prints the pending requests and their codes to a person: that is the
-        // approval being shown, so the device may reveal its code.
+        // Only link requests show a comparison code here.
         Ok(client.marking_pending_requests_shown(status).await)
     }
 

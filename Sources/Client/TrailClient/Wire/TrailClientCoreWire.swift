@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the shared client code needs from a daemon over REST: the 23 operations of the `TrailCoreAPI`
+/// What the shared client code needs from a daemon over REST: the operations of the `TrailCoreAPI`
 /// slice (health, the device lifecycle and use, screen info, fold, rotation lock, input, the device
 /// frame and model, the Wi-Fi and ADB helpers) and the pairing of a remote client. `CoreOpenAPIWire`
 /// is the one implementation; the Mac's `TrailClientWire` adds the rest.
@@ -31,7 +31,10 @@ protocol TrailClientCoreWire: Sendable {
         deviceModel: String,
         signingRequestDER: Data
     ) async throws -> TrailNearbyPairingTicket
-    func revealNearbyPairing(requestID: String, deviceNonce: Data) async throws -> Data
+    func revealNearbyPairing(requestID: String, deviceNonce: Data) async throws
+    func updateNearbyPairing(
+        requestID: String, operation: TrailNearbyPairingOperation
+    ) async throws -> TrailRemotePairingOutcome
     func readRemotePairing(requestID: String) async throws -> TrailRemotePairingOutcome
     func renewRemoteClientCertificate() async throws -> TrailRemoteClientCertificate
     func startDevice(deviceID: String, coldBoot: Bool) async throws -> DeviceStartReceipt
@@ -171,7 +174,13 @@ extension TrailClientCoreWire {
         signingRequestDER _: Data
     ) async throws -> TrailNearbyPairingTicket { throw remoteAccessUnavailable() }
 
-    func revealNearbyPairing(requestID _: String, deviceNonce _: Data) async throws -> Data {
+    func revealNearbyPairing(requestID _: String, deviceNonce _: Data) async throws {
+        throw remoteAccessUnavailable()
+    }
+
+    func updateNearbyPairing(
+        requestID _: String, operation _: TrailNearbyPairingOperation
+    ) async throws -> TrailRemotePairingOutcome {
         throw remoteAccessUnavailable()
     }
 

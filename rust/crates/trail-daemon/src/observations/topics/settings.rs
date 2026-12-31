@@ -6,9 +6,39 @@ use std::time::Duration;
 
 use trail_base::{TrailError, TrailErrorCode};
 use trail_daemon_application::DaemonApplication;
+use trail_remote::RemoteAccessService;
 
 use super::{CORRELATION, VERSION, global_state, refuse_parameters, signaled_feed};
 use crate::observations::{ObservationTopicDescriptor, ObservationTopicRegistry, StateObservationFeed};
+
+/// The listener holds the registry, so the registry must not keep its service alive.
+pub(in crate::observations) fn remote_access(service: &Arc<RemoteAccessService>) -> ObservationTopicDescriptor {
+    let service = Arc::downgrade(service);
+    global_state("remoteAccess", move |key| {
+        refuse_parameters(key)?;
+        let reads = service.upgrade().ok_or_else(|| crate::transport::not_served_error("remoteAccess"))?;
+        let signals = reads.clone();
+        signaled_feed(
+            "remoteAccess",
+            None,
+            Duration::ZERO,
+            move || signals.changes(),
+            move || {
+                let service = reads.clone();
+                async move {
+                    let mut snapshot = service.snapshot(service.now()).await?;
+                    // Changes are shared and replayable. Even comparison codes for links stay out.
+                    snapshot.pairing_session = None;
+                    snapshot.pairing_url = None;
+                    for request in &mut snapshot.pending_requests {
+                        request.confirmation_code.clear();
+                    }
+                    Ok(trail_daemon_operations::access_status(&snapshot, trail_wire::metadata(CORRELATION, VERSION)))
+                }
+            },
+        )
+    })
+}
 
 /// `quitSettings` (global, state): what quitting does (`QuitSettingsResponse` shape). Pushed by the
 /// store at each change from any surface; never read on a timer.

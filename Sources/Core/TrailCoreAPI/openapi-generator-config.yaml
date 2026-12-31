@@ -34,6 +34,7 @@ filter:
     - submitRemotePairing
     - submitNearbyPairing
     - revealNearbyPairing
+    - updateNearbyPairing
     - readRemotePairing
     - renewRemoteClientCertificate
   schemas:

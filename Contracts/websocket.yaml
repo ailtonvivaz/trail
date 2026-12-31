@@ -1217,6 +1217,15 @@ x-trail-topics:
       Settings.System.ACCELEROMETER_ROTATION and USER_ROTATION, so the Settings app, a quick
       setting or another tool is seen at once), plus a 30000 ms safety read; while the device is locked
       and the Runner is down there is no push, so it reads every 1000 ms (the android_locked_runner poll exception)
+  - name: remoteAccess
+    class: state
+    scope: global
+    params: none
+    payload: "openapi.yaml#/components/schemas/RemoteAccessStatus (no pairingSession, confirmationCode is always empty)"
+    source: >-
+      Local listener only. A snapshot when the client subscribes, then changes from the remote access service,
+      including pending requests, verification, decisions and expiration. Observing never marks an approver
+      present or a request shown. Pairing codes and URLs stay out of the observation channel.
   - name: devicePairings
     class: state
     scope: global

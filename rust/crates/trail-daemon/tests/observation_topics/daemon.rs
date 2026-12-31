@@ -5,7 +5,10 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use trail_base::TrailErrorCode;
+use trail_daemon::infrastructure::{RemoteRequestSecurityPolicy, WebMirrorRequestSecurityPolicy};
 use trail_daemon::observations::ObservationKey;
+use trail_remote::testing::TestDeviceKey;
+use trail_remote::{RemotePairingSecretKind, TrailRemotePairingSAS};
 
 use crate::observation_topics::support::{Daemon, owner};
 
@@ -72,6 +75,87 @@ async fn device_drivers_sends_who_uses_the_device_and_takes_no_parameters() {
 }
 
 // MARK: Settings
+
+#[tokio::test]
+async fn remote_access_is_local_only_and_cannot_request_approver_privileges() {
+    let (daemon, _service) = Daemon::with_remote_access();
+    for topics in
+        [RemoteRequestSecurityPolicy::PAIRED_OBSERVATION_TOPICS, WebMirrorRequestSecurityPolicy::OBSERVATION_TOPICS]
+    {
+        let allowed = topics.iter().map(|name| (*name).to_owned()).collect();
+        assert!(daemon.registry.restricted(&allowed).descriptor("remoteAccess").is_none());
+    }
+    let key = daemon.global_with("remoteAccess", &[("approver", "true")]);
+    assert_eq!(
+        daemon.refusal(key).await,
+        (
+            TrailErrorCode::InvalidArgument,
+            "The remoteAccess topic does not take parameters.".to_owned(),
+            Some("params.approver".to_owned())
+        )
+    );
+}
+
+#[tokio::test]
+async fn remote_access_pushes_nearby_progress_without_marking_shown_or_sending_codes() {
+    let (daemon, service) = Daemon::with_remote_access();
+    let mut subscription = daemon.subscribe(daemon.global("remoteAccess")).await.unwrap();
+    let first = subscription.next().await;
+    assert_eq!(first["enabled"], false);
+    assert_eq!(first["nearbyPairing"]["approverPresent"], false);
+    assert_eq!(first["pendingRequests"], json!([]));
+
+    service.set_enabled(true).await.unwrap();
+    assert_eq!(subscription.next().await["enabled"], true);
+    service.note_approver(service.now()).await;
+    let key = TestDeviceKey::generate();
+    let ticket = service
+        .submit_nearby_pairing("iPhone", "iPhone18,1", &key.signing_request("iPhone"), None, service.now())
+        .await
+        .unwrap();
+    let id = &ticket.request.request_id;
+    service.reveal_nearby_pairing(id, &TrailRemotePairingSAS::make_nonce().unwrap(), service.now()).await.unwrap();
+    let pending = subscription.next_where(|value| value["pendingRequests"][0]["requestId"] == id.as_str()).await;
+    assert_eq!(pending["pendingRequests"][0]["shown"], false);
+    assert_eq!(pending["pendingRequests"][0]["confirmationCode"], "");
+    assert_eq!(pending["pendingRequests"][0]["codeVerified"], false);
+
+    let shown = service.mark_pairing_shown(id, service.now()).await.unwrap();
+    assert_eq!(subscription.next().await["pendingRequests"][0]["shown"], true);
+    service.pairing().verify_nearby(id, &shown.pending_requests[0].confirmation_code, service.now()).unwrap();
+    let verified = subscription.next().await;
+    assert_eq!(verified["pendingRequests"][0]["codeVerified"], true);
+    assert_eq!(verified["pendingRequests"][0]["confirmationCode"], "");
+    assert_eq!(verified["clients"], json!([]));
+    service.decide(id, false, None, service.now()).await.unwrap();
+    assert_eq!(subscription.next().await["pendingRequests"], json!([]));
+}
+
+#[tokio::test]
+async fn remote_access_hides_link_codes_and_open_qr_windows() {
+    let (daemon, service) = Daemon::with_remote_access();
+    service.set_enabled(true).await.unwrap();
+    service.open_pairing_session(RemotePairingSecretKind::Qr, service.now()).await.unwrap();
+    let link = service.open_pairing_session(RemotePairingSecretKind::Link, service.now()).await.unwrap();
+    let key = TestDeviceKey::generate();
+    service
+        .submit_pairing(
+            &link.session.session_id,
+            &link.session.secret,
+            "iPhone",
+            "iPhone18,1",
+            &key.signing_request("iPhone"),
+            None,
+            service.now(),
+        )
+        .await
+        .unwrap();
+    let mut subscription = daemon.subscribe(daemon.global("remoteAccess")).await.unwrap();
+    let snapshot = subscription.next().await;
+    assert!(snapshot.get("pairingSession").is_none());
+    assert_eq!(snapshot["pendingRequests"][0]["kind"], "link");
+    assert_eq!(snapshot["pendingRequests"][0]["confirmationCode"], "");
+}
 
 #[tokio::test]
 async fn the_daemons_settings_are_sent_and_again_only_when_they_change() {

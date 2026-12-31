@@ -145,6 +145,8 @@ fn without_a_paired_certificate_only_pairing_is_open() {
     let pairing = pairing();
     operation("submitRemotePairing", &pairing).unwrap();
     operation("readRemotePairing", &pairing).unwrap();
+    operation("updateNearbyPairing", &pairing).unwrap();
+    assert_eq!(code(operation("decideRemotePairing", &pairing)), Some(TrailErrorCode::Unauthenticated));
     assert_eq!(code(operation("listDevices", &pairing)), Some(TrailErrorCode::Unauthenticated));
     assert_eq!(code(path("/v0/screen-streams", &pairing)), Some(TrailErrorCode::Unauthenticated));
 }

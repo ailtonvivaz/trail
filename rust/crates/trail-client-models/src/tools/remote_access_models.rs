@@ -110,8 +110,8 @@ pub struct TrailRemotePairingRequest {
     pub device_name: String,
     #[serde(rename = "deviceModel")]
     pub device_model: String,
-    /// Six digits the device shows too, so the person allows the device they hold.
-    #[serde(rename = "confirmationCode")]
+    /// Only link requests have a comparison code on this surface.
+    #[serde(rename = "confirmationCode", default, skip_serializing_if = "String::is_empty")]
     pub confirmation_code: String,
     #[serde(rename = "requestedAt")]
     pub requested_at: Timestamp,
@@ -122,9 +122,12 @@ pub struct TrailRemotePairingRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
     /// An approver already put this request in front of the person at the Mac.
-    /// The device keeps its code hidden until then. Absent counts as shown.
+    /// Only the Desktop can show the nearby code.
     #[serde(default = "shown_when_absent")]
     pub shown: bool,
+    /// The Mac accepted the nearby code. This does not grant access.
+    #[serde(rename = "codeVerified", default, skip_serializing_if = "Option::is_none")]
+    pub code_verified: Option<bool>,
 }
 
 fn link_kind() -> TrailRemotePairingKind {
@@ -271,6 +274,18 @@ impl From<TrailRemotePairingSecretKind> for trail_api::RemotePairingSessionReque
 }
 
 impl TrailRemotePairingRequest {
+    /// The stage a person or agent can report without disclosing the nearby code.
+    pub fn nearby_progress(&self) -> Option<&'static str> {
+        if self.kind != TrailRemotePairingKind::Nearby {
+            return None;
+        }
+        Some(match (self.shown, self.code_verified) {
+            (true, Some(true)) => "code verified, awaiting approval in Trail Desktop",
+            (true, Some(false)) => "waiting for code entry in Trail Mobile",
+            _ => "review in Trail Desktop",
+        })
+    }
+
     /// The body that allows or refuses the request; `code` is checked when present.
     pub fn decision_request(
         request_id: impl Into<String>,
@@ -314,19 +329,24 @@ impl TryFrom<trail_api::RemoteAccessStatus> for TrailRemoteAccessStatus {
             .into_iter()
             .map(|request| {
                 use trail_api::RemotePairingRequestKind as Wire;
+                let kind = match request.kind {
+                    Some(Wire::Qr) => TrailRemotePairingKind::Qr,
+                    Some(Wire::Nearby) => TrailRemotePairingKind::Nearby,
+                    Some(Wire::Link) | None => TrailRemotePairingKind::Link,
+                };
                 Ok(TrailRemotePairingRequest {
                     requested_at: wire_timestamp(&request.requested_at, "requestedAt")?,
-                    kind: match request.kind {
-                        Some(Wire::Qr) => TrailRemotePairingKind::Qr,
-                        Some(Wire::Nearby) => TrailRemotePairingKind::Nearby,
-                        Some(Wire::Link) | None => TrailRemotePairingKind::Link,
-                    },
-                    // Absent counts as shown.
-                    shown: request.shown.unwrap_or(true),
+                    kind,
+                    shown: request.shown.unwrap_or(kind == TrailRemotePairingKind::Link),
+                    code_verified: request.code_verified,
                     request_id: request.request_id,
                     device_name: request.device_name,
                     device_model: request.device_model,
-                    confirmation_code: request.confirmation_code,
+                    confirmation_code: if kind == TrailRemotePairingKind::Link {
+                        request.confirmation_code
+                    } else {
+                        String::new()
+                    },
                     origin: request.origin,
                 })
             })

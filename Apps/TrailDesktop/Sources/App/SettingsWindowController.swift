@@ -51,7 +51,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             ) {
                 RemoteAccessSettingsView(
                     controller: remoteAccess,
-                    reviewRequest: { state.showRemoteApproval() }
+                    reviewRequest: { state.showRemoteApproval($0) }
                 )
             }
         }

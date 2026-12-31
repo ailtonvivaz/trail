@@ -169,14 +169,14 @@ impl RemoteClientStore {
         Ok(Some(record))
     }
 
-    /// Records a connection from the client, writing at most once per `LAST_SEEN_WRITE_INTERVAL`.
-    pub fn touch(&self, client_id: &str, now: SystemTime) {
+    /// Returns whether the last-seen date changed, at most once per `LAST_SEEN_WRITE_INTERVAL`.
+    pub fn touch(&self, client_id: &str, now: SystemTime) -> bool {
         let mut state = self.state();
-        let Some(mut record) = state.records.get(client_id).cloned() else { return };
+        let Some(mut record) = state.records.get(client_id).cloned() else { return false };
         if let Some(last) = record.last_seen_at
             && dates::interval(now, last) < Self::LAST_SEEN_WRITE_INTERVAL
         {
-            return;
+            return false;
         }
         record.last_seen_at = Some(now);
         state.records.insert(client_id.to_owned(), record.clone());
@@ -186,6 +186,7 @@ impl RemoteClientStore {
                 &[("client", LogValue::id(client_id)), ("error.type", LogValue::error(&error))],
             );
         }
+        true
     }
 
     pub fn key_fingerprint(subject_public_key_info_der: &[u8]) -> String {
