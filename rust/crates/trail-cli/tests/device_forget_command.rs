@@ -1,4 +1,4 @@
-//! `trail devices forget`, `delete` and how a known physical device lists.
+//! `trail devices prepare`, `forget`, `delete` and how a known physical device lists.
 
 use crate::support;
 
@@ -9,8 +9,8 @@ use trail_cli::environment::DaemonEnvironment;
 use trail_client::TrailClientResult;
 use trail_client_models::{
     DeviceDeleteReceipt, DeviceDescriptor, DeviceDisplayState, DeviceEnvironment, DeviceForgetReceipt, DeviceList,
-    DeviceObservedState, DevicePlatform, DevicePresence, DeviceTransport, PhysicalDeviceConnection, ResponseMetadata,
-    SessionList, SessionReadiness, TrailProtocolVersion,
+    DeviceObservedState, DevicePlatform, DevicePrepareReceipt, DevicePresence, DeviceTransport,
+    PhysicalDeviceConnection, ResponseMetadata, SessionList, SessionReadiness, TrailProtocolVersion,
 };
 
 #[derive(Default)]
@@ -46,6 +46,11 @@ impl DaemonEnvironment for Fake {
 
     async fn sessions(&self) -> TrailClientResult<SessionList> {
         Ok(SessionList { sessions: Vec::new(), metadata: metadata() })
+    }
+
+    async fn prepare_device(&self, device: &str) -> TrailClientResult<DevicePrepareReceipt> {
+        self.harness.record(format!("prepare:{device}"));
+        Ok(DevicePrepareReceipt { device_id: device.to_owned(), metadata: metadata() })
     }
 
     async fn forget_device(&self, device: &str) -> TrailClientResult<DeviceForgetReceipt> {
@@ -92,6 +97,20 @@ fn physical(presence: DevicePresence, last_seen_milliseconds: Option<i64>) -> De
         display_state: Some(if connected { DeviceDisplayState::Connected } else { DeviceDisplayState::Disconnected }),
         usage: None,
     }
+}
+
+#[tokio::test]
+async fn devices_prepare_needs_confirmation_before_calling_the_daemon() {
+    let fake = Fake::new();
+    assert_ne!(run(&fake, &["devices", "prepare", "ios-1", "--json"]).await, 0);
+    assert_eq!(fake.harness.calls(), Vec::<String>::new());
+    assert_eq!(fake.harness.json()["error"]["code"], "confirmation_required");
+    let fake = Fake::new();
+    assert_eq!(run(&fake, &["devices", "prepare", "ios-1", "--confirm", "--json"]).await, 0);
+    assert_eq!(fake.harness.calls(), ["prepare:ios-1"]);
+    let envelope = fake.harness.json();
+    assert_eq!(envelope["command"], "devices.prepare");
+    assert_eq!(envelope["data"]["deviceID"], "ios-1");
 }
 
 #[tokio::test]

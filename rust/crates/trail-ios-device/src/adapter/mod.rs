@@ -3,6 +3,8 @@
 //! signals. A Session is one tunnel generation, opened over USB when the cable is there and over
 //! the network otherwise. Physical devices are never started or stopped by Trail.
 
+mod prepare;
+pub use prepare::IosDevicePreparing;
 mod restart;
 mod session;
 mod wireless;
@@ -61,6 +63,7 @@ pub struct IosDeviceAdapterParts {
     pub generations: Arc<dyn IosDeviceGenerationOpening>,
     pub restarter: Option<Arc<dyn IosDeviceRestarting>>,
     pub wireless: Option<Arc<dyn IosWirelessEnabling>>,
+    pub preparation: Option<Arc<dyn IosDevicePreparing>>,
     pub ddi_status: Option<Arc<dyn IosDdiStatusReading>>,
     pub wireless_state: Option<Arc<dyn IosWirelessStateReading>>,
     pub library_abi: Option<IosLibraryAbiReader>,
@@ -85,6 +88,7 @@ impl IosDeviceAdapterParts {
             generations,
             restarter: None,
             wireless: None,
+            preparation: None,
             ddi_status: None,
             wireless_state: None,
             library_abi: None,
@@ -368,6 +372,14 @@ impl DeviceDiscoveryProvider for IosDeviceAdapter {
 impl SessionAdapter for IosDeviceAdapter {
     fn namespace(&self) -> DeviceNamespace {
         DeviceNamespace::IosDevice
+    }
+
+    async fn check_preparation(&self, device_id: &DeviceId) -> TrailResult<()> {
+        self.check_image_preparation(device_id).await
+    }
+
+    async fn prepare_device(&self, device_id: &DeviceId) -> TrailResult<()> {
+        self.prepare_image(device_id).await
     }
 
     fn check_restart(&self, device_id: &DeviceId) -> TrailResult<()> {

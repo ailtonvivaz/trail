@@ -220,6 +220,14 @@ pub fn device_holder_wire(source: &DeviceHolder) -> api::DeviceHolder {
     }
 }
 
+pub fn device_prepare(
+    device_id: &DeviceId,
+    correlation_id: &str,
+    version: api::ProtocolVersion,
+) -> api::DevicePrepareResponse {
+    api::DevicePrepareResponse { device_id: device_id.as_str().to_owned(), metadata: metadata(correlation_id, version) }
+}
+
 pub fn device_forget(
     device_id: &DeviceId,
     correlation_id: &str,

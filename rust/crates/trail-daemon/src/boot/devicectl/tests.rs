@@ -215,3 +215,48 @@ async fn one_run_a_minute_whatever_the_outcome() {
         *now.lock().unwrap() += Duration::from_secs(2);
     }
 }
+
+#[tokio::test]
+async fn prepare_device_uses_the_selected_udid_and_only_the_official_image_service() {
+    use trail_ios_device::IosDevicePreparing;
+    let executor = ScriptedExecutor::new(DONE, DONE);
+    let host = XcrunDevicectlInstaller::new(executor.clone());
+    host.check_available().await.unwrap();
+    host.mount(UDID).await.unwrap();
+    let runs = executor.runs();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].0.arguments, ["--find", "devicectl"]);
+    let (command, bound) = &runs[1];
+    assert_eq!(command.executable, "/usr/bin/xcrun");
+    let path = output_path(command).unwrap();
+    assert_eq!(
+        command.arguments,
+        ["devicectl", "device", "info", "ddiServices", "--device", UDID, "--json-output", path]
+    );
+    assert_eq!(*bound, Duration::from_secs(120));
+}
+
+#[tokio::test]
+async fn prepare_device_reports_missing_xcode_failure_and_timeout_without_exposing_output() {
+    use trail_ios_device::IosDevicePreparing;
+    let failed = Step::Ends { status: 1, stderr: "private device name", json: None };
+    let executor = ScriptedExecutor::new(failed.clone(), DONE);
+    let host = XcrunDevicectlInstaller::new(executor.clone());
+    assert_eq!(host.check_available().await.unwrap_err().detail_value("reason"), Some("xcode_required"));
+    assert_eq!(executor.runs().len(), 1);
+    for (code, reason) in
+        [(TrailErrorCode::Internal, "xcode_required"), (TrailErrorCode::Timeout, "ddi_prepare_timeout")]
+    {
+        let executor = ScriptedExecutor::new(Step::Fails(code), DONE);
+        let host = XcrunDevicectlInstaller::new(executor.clone());
+        assert_eq!(host.check_available().await.unwrap_err().detail_value("reason"), Some(reason));
+        assert_eq!(executor.runs().len(), 1);
+    }
+    for (step, reason) in [(failed, "ddi_mount_failed"), (Step::Fails(TrailErrorCode::Timeout), "ddi_prepare_timeout")]
+    {
+        let host = XcrunDevicectlInstaller::new(ScriptedExecutor::new(DONE, step));
+        let error = host.mount(UDID).await.unwrap_err();
+        assert_eq!(error.detail_value("reason"), Some(reason));
+        assert!(!error.message.contains("private device name"));
+    }
+}

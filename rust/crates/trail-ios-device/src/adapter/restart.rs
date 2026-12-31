@@ -21,7 +21,7 @@ impl IosDeviceAdapter {
         })
     }
 
-    async fn present_phone(&self, id: &DeviceId) -> TrailResult<Option<IosPresentDevice>> {
+    pub(super) async fn present_phone(&self, id: &DeviceId) -> TrailResult<Option<IosPresentDevice>> {
         Ok(self.parts.presence.current_devices().await?.into_iter().find(|p| p.udid == id.native_identifier()))
     }
 

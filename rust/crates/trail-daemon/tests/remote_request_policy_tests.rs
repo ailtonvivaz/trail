@@ -94,7 +94,7 @@ fn a_physical_device_is_used_and_rotation_locked_from_a_paired_client_and_forgot
         operation(name, &paired).unwrap();
         assert_eq!(code(operation(name, &pairing)), Some(TrailErrorCode::Unauthenticated), "{name}");
     }
-    for name in ["forgetDevice", "deleteDevice"] {
+    for name in ["forgetDevice", "deleteDevice", "prepareDevice"] {
         assert_eq!(code(operation(name, &paired)), Some(TrailErrorCode::Forbidden), "{name}");
     }
 }

@@ -64,7 +64,9 @@ impl IosDevicePlatform {
         adapter.media_marker_directory = Some(data_directory.join("ios-device-media"));
         #[cfg(target_os = "macos")]
         {
-            adapter.host_installer = Some(super::ios_device_network::installer());
+            let host = super::ios_device_network::installer();
+            adapter.preparation = Some(host.clone());
+            adapter.host_installer = Some(host);
         }
         adapter.sounds = recording_sounds();
         Self {

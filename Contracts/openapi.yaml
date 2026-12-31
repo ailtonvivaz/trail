@@ -229,6 +229,34 @@ paths:
                 $ref: "#/components/schemas/DeviceDeleteResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/device-preparations:
+    post:
+      operationId: prepareDevice
+      description: >-
+        Explicitly prepare a connected, trusted iPhone on this Mac. Requires confirmation,
+        Developer Mode and Xcode. Mount the developer disk image if missing and reopen the
+        Session so its services are available. May interrupt other clients of this device.
+        Never runs on discovery or connection.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DevicePrepareRequest"
+      responses:
+        "200":
+          description: The developer disk image is mounted and the Session is ready.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevicePrepareResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/device-uses:
     post:
       operationId: useDevice
@@ -5866,6 +5894,27 @@ components:
         previousHolder:
           description: The Trail that had the device; absent when nobody else did.
           $ref: "#/components/schemas/DeviceHolder"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    DevicePrepareRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId]
+      properties:
+        deviceId:
+          type: string
+          minLength: 1
+          description: Canonical ID, short reference, exact name, or unique platform of a connected iPhone.
+        confirm:
+          type: boolean
+          description: Only true after the user agreed to prepare this device.
+    DevicePrepareResponse:
+      type: object
+      additionalProperties: false
+      required: [deviceId, metadata]
+      properties:
+        deviceId:
+          type: string
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     DeviceForgetRequest:

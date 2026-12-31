@@ -102,9 +102,9 @@ impl IosDeviceReadinessChecks {
     const USBMUXD_UNAVAILABLE: &'static str =
         "usbmuxd did not answer; without it this computer sees no iPhone. Install the usbmuxd package.";
     #[cfg(target_os = "macos")]
-    const DISK_IMAGE_MISSING: &'static str = "The developer disk image is not mounted. Open Xcode with the iPhone connected so it mounts it; Trail does not mount it.";
+    const DISK_IMAGE_MISSING: &'static str = "The developer disk image is not mounted. With Xcode installed, run `trail devices prepare <device> --confirm` or choose Prepare iPhone in Trail Desktop. In MCP, ask before calling prepare_device.";
     #[cfg(not(target_os = "macos"))]
-    const DISK_IMAGE_MISSING: &'static str = "The developer disk image is not mounted, and Trail does not mount it. Xcode on a Mac does, and it stays until the iPhone restarts.";
+    const DISK_IMAGE_MISSING: &'static str = "Connect the iPhone to a Mac with Xcode and run `trail devices prepare <device> --confirm` there. The developer disk image stays mounted until the iPhone restarts.";
     pub const USB_DRIVER_CODE: &'static str = "usb_driver";
     pub const LIBRARY_CODE: &'static str = "idevice_library";
     pub const PAIRING_CODE: &'static str = "pairing";
@@ -258,7 +258,7 @@ impl IosDeviceReadinessChecks {
         Ok(results.into_iter().flatten().collect())
     }
 
-    async fn readiness(&self, device: &IosPresentDevice) -> TrailResult<PhysicalDeviceReadiness> {
+    pub async fn readiness(&self, device: &IosPresentDevice) -> TrailResult<PhysicalDeviceReadiness> {
         let transport = device.active_transport();
         let lockdown_read = {
             let (reader, udid) = (self.lockdown.clone(), device.udid.clone());

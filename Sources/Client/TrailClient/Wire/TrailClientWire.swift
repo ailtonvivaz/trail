@@ -35,6 +35,7 @@ protocol TrailClientWire: TrailClientCoreWire {
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> TrailSimulatorMeasurement
+    func prepareDevice(deviceID: String, confirm: Bool) async throws -> DevicePrepareReceipt
     func forgetDevice(deviceID: String) async throws -> DeviceForgetReceipt
     func deleteDevice(deviceID: String) async throws -> DeviceDeleteReceipt
     func physicalDevicePreferences() async throws -> PhysicalDevicePreferences
@@ -737,6 +738,13 @@ extension TrailClientWire {
             policy: policy,
             baseline: baseline,
             visualBaseline: visualBaseline
+        )
+    }
+
+    func prepareDevice(deviceID _: String, confirm _: Bool) async throws -> DevicePrepareReceipt {
+        throw TrailClientError(
+            code: .internal,
+            message: "No device prepare operation was configured."
         )
     }
 

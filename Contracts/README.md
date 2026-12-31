@@ -82,6 +82,7 @@ Protocol:
   or `path` (exactly one), `/v0/capture-imports` copies a package into the gallery keeping the id;
 - `Capture.frame` (2D frame stored in the package: geometry + one PNG per layer), so the client
   can draw the frame without the device;
+- `/v0/device-preparations` (`prepareDevice`, local only) uses Xcode on request to mount the developer disk image on a connected iPhone, renews its Session and signals `hostReadiness`.
 - `/v0/device-restarts` (`restartDevice`): retires the Session like stop and
   restarts the device (Android: guest `adb reboot` in the same emulator process; iOS: shutdown +
   boot). A device that is off is only turned on (`wasStopped`). Never unlocks the screen;

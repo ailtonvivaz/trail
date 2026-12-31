@@ -29,8 +29,9 @@ const DESTRUCTIVE: [&str; 12] = [
 /// Tools that are destructive for their effect on other clients or on the device, not for deleting
 /// something saved: an operation interrupts every other client of the device or leaves a change on it
 /// that Trail does not restore.
-const INTERRUPTING: [&str; 15] = [
+const INTERRUPTING: [&str; 16] = [
     "reset_camera_runtime",
+    "prepare_device",
     "release_device",
     "release_device_control",
     "take_over_device",

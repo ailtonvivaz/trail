@@ -150,12 +150,14 @@ fn developer_mode_off_names_the_setting_and_does_not_point_at_xcode() {
 }
 
 #[test]
-fn an_unmounted_image_points_at_xcode_and_a_failed_read_is_unknown() {
+fn an_unmounted_image_offers_explicit_preparation_and_a_failed_read_is_unknown() {
     let unmounted = IosDdiStatus { mounted: false, developer_mode_enabled: Some(true) };
     let missing = checks_on(Ok(values()), Some(Ok(unmounted)), None, &[DeviceTransport::Usb]);
     assert_eq!(status(&missing, "developer_disk_image"), Some(ReadinessCheckStatus::Blocked));
     assert_eq!(diagnostic_code(&missing, "developer_disk_image"), Some("ddi_missing"));
-    assert!(missing["developer_disk_image"].diagnostic.as_ref().unwrap().message.contains("Xcode"));
+    let hint = &missing["developer_disk_image"].diagnostic.as_ref().unwrap().message;
+    assert!(hint.contains("Xcode"));
+    assert!(hint.contains("trail devices prepare <device> --confirm"));
     let failed = checks_on(Ok(values()), Some(Err(failure("x"))), None, &[DeviceTransport::Usb]);
     assert_eq!(status(&failed, "developer_disk_image"), Some(ReadinessCheckStatus::Unknown));
 }

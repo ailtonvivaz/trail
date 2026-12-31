@@ -251,8 +251,8 @@ impl IosDeviceRemoteAxSession {
         match error {
             IosDeviceAxError::Transport(IosDeviceByteTransportFailure::ServiceUnavailable(_)) => TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
-                "The iPhone does not offer its accessibility service. Mount the developer disk image (Developer \
-                 Mode on, device trusted), then retry.",
+                "The iPhone does not offer its accessibility service. Run `trail doctor` to check Developer Mode, \
+                 trust and the developer disk image. If the image is missing, use `trail devices prepare <device> --confirm` on a Mac with Xcode.",
             )
             .detail("reason", PhysicalDeviceDiagnostic::DeveloperDiskImageMissing.as_str())
             .detail("deviceId", self.device_id.as_str())

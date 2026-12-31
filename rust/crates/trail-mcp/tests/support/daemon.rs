@@ -125,6 +125,9 @@ pub enum Invocation {
         device_id: String,
         application_id: String,
     },
+    PrepareDevice {
+        device_id: String,
+    },
     ForgetDevice {
         device_id: String,
     },
@@ -186,6 +189,7 @@ pub struct Handlers {
     pub application_operation: Script<ApplicationOperation, ApplicationOperationReceipt>,
     pub delete_captures: Script<Vec<String>, CaptureDeleteResult>,
     pub restart_adb_server: Script<(), ()>,
+    pub prepare_device: Script<String, DevicePrepareReceipt>,
     pub forget_device: Script<String, DeviceForgetReceipt>,
     pub delete_device: Script<String, DeviceDeleteReceipt>,
     pub use_device: Script<String, DeviceUseReceipt>,
@@ -629,6 +633,11 @@ impl TrailMcpClient for FakeDaemon {
             device_lock: gate_reading(&value["deviceLock"]),
             biometric_prompt: gate_reading(&value["biometricPrompt"]),
         })
+    }
+
+    async fn prepare_device(&self, device_id: &str) -> TrailClientResult<DevicePrepareReceipt> {
+        self.record(Invocation::PrepareDevice { device_id: device_id.to_owned() });
+        scripted(&self.handlers.prepare_device, device_id.to_owned())
     }
 
     async fn forget_device(&self, device_id: &str) -> TrailClientResult<DeviceForgetReceipt> {

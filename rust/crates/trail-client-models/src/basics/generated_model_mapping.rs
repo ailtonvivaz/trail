@@ -252,6 +252,12 @@ impl TryFrom<trail_api::HostReadinessResponse> for HostReadinessReport {
     }
 }
 
+impl From<trail_api::DevicePrepareResponse> for DevicePrepareReceipt {
+    fn from(source: trail_api::DevicePrepareResponse) -> Self {
+        Self { device_id: source.device_id, metadata: wire_metadata(source.metadata) }
+    }
+}
+
 impl From<trail_api::DeviceForgetResponse> for DeviceForgetReceipt {
     fn from(source: trail_api::DeviceForgetResponse) -> Self {
         Self { device_id: source.device_id, metadata: wire_metadata(source.metadata) }

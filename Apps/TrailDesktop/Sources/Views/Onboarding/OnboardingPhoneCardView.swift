@@ -5,6 +5,7 @@ import TrailMirror
 /// (when the person must act on the device) a button that shows how. Everything comes from the pushed
 /// state through `OnboardingPhoneCard`; nothing here polls, and nothing turns a setting on.
 struct OnboardingPhoneCardView: View {
+    let pairing: DevicePairingController
     let card: OnboardingPhoneCard
     /// Where the "Get adb" button starts the job (and reads the license first when one is pending).
     let setup: PlatformSetupController
@@ -46,6 +47,7 @@ struct OnboardingPhoneCardView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: card.identity)
+        .devicePreparationAlert(pairing)
         .sheet(item: $help) { OnboardingDeviceHelpSheet(help: $0) }
         .sheet(isPresented: Binding(get: { licenseIDs != nil }, set: { if !$0 { licenseIDs = nil } })) {
             let ids = licenseIDs ?? []
@@ -68,6 +70,9 @@ struct OnboardingPhoneCardView: View {
     private var trailing: some View {
         if card.waiting {
             ProgressView().progressViewStyle(.linear).controlSize(.small).frame(width: progressBarWidth)
+        } else if case let .prepare(deviceID) = card.button?.action,
+                  pairing.preparingDevices.contains(deviceID) {
+            ProgressView().controlSize(.small)
         } else if let button = card.button {
             Button(button.title) { perform(button.action) }
                 .controlSize(.small)
@@ -76,6 +81,7 @@ struct OnboardingPhoneCardView: View {
 
     private func perform(_ action: OnboardingPhoneCard.Action) {
         switch action {
+        case let .prepare(deviceID): pairing.prepareDevice(deviceID)
         case let .help(help): self.help = help
         case let .getADB(licenses):
             // The click is the consent; a license still to accept is shown first, as for the emulator.

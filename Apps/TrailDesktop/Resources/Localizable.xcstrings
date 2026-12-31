@@ -16183,6 +16183,144 @@
         }
       }
     },
+    "device.prepare.action" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepare iPhone"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparar iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "准备iPhone"
+          }
+        }
+      }
+    },
+    "device.prepare.check" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock the iPhone, trust this Mac and check Developer Mode in Settings › Privacy & Security."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloqueie o iPhone, confie neste Mac e confira o Modo de Desenvolvimento em Ajustes › Privacidade e Segurança."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁iPhone，信任这台Mac，然后在“设置” › “隐私与安全”中检查“开发者模式”。"
+          }
+        }
+      }
+    },
+    "device.prepare.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xcode will mount the Developer Disk Image. Trail will reconnect and interrupt other clients."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Xcode vai montar a Developer Disk Image. O Trail vai se reconectar e interromper os outros clientes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xcode将挂载Developer Disk Image。Trail将重新连接并中断其他客户端的连接。"
+          }
+        }
+      }
+    },
+    "device.prepare.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock the iPhone, check that Xcode supports this version of iOS and try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloqueie o iPhone, confira se o Xcode é compatível com esta versão do iOS e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁iPhone，确认Xcode支持此版本的iOS，然后重试。"
+          }
+        }
+      }
+    },
+    "device.prepare.not_mounted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Mounted"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não Montada"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未挂载"
+          }
+        }
+      }
+    },
+    "device.prepare.xcode_required" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install Xcode and select its command line tools in Xcode Settings › Locations."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instale o Xcode e selecione as ferramentas de linha de comando em Xcode › Settings › Locations."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装Xcode，然后在Xcode › Settings › Locations中选择命令行工具。"
+          }
+        }
+      }
+    },
     "device.route.reconnecting_usb" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17822,19 +17960,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This device is missing the developer disk image. Prepare it in Xcode, then try again."
+            "value" : "To mount the Developer Disk Image, choose Prepare iPhone in Settings › Platforms."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este dispositivo não tem a imagem de disco do desenvolvedor. Prepare-o no Xcode e tente novamente."
+            "value" : "Para montar a Developer Disk Image, escolha Preparar iPhone em Ajustes › Plataformas."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此设备缺少开发者磁盘映像。请在Xcode中准备好它，然后重试。"
+            "value" : "若要挂载Developer Disk Image，请在“设置” › “平台”中选取“准备iPhone”。"
           }
         }
       }
@@ -35830,29 +35968,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要Xcode：Developer Disk Image随Xcode提供。"
-          }
-        }
-      }
-    },
-    "onboarding.phone.detail.open_xcode" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Xcode with the device connected. It sets up the Developer Disk Image."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abra o Xcode com o dispositivo conectado. Ele prepara a Developer Disk Image."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接设备后打开Xcode。Xcode会设置Developer Disk Image。"
           }
         }
       }

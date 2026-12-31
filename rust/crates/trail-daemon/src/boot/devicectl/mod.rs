@@ -1,4 +1,4 @@
-//! Xcode's `devicectl`: the iPhones CoreDevice is paired with, and the install of an app on one.
+//! Xcode's `devicectl`: the iPhones CoreDevice is paired with, device preparation and app installation.
 
 mod device_source;
 mod installer;
@@ -27,8 +27,7 @@ struct DevicectlOutput {
 }
 
 /// Finds and runs `devicectl` (`xcrun --find devicectl`, then `xcrun devicectl <arguments>
-/// --json-output <temp file>`). The one place that knows how; the device list and the app install
-/// both use it.
+/// --json-output <temp file>`). The one place that knows how; device discovery, preparation and installation share it.
 struct XcrunDevicectl {
     executor: SharedCommandExecutor,
 }

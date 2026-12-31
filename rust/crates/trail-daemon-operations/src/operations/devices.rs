@@ -17,6 +17,7 @@ operations! {
     "takeOverDevice" => take_over,
     "forgetDevice" => forget,
     "deleteDevice" => delete,
+    "prepareDevice" => prepare,
     "useDevice" => use_device,
     "releaseDevice" => release,
     "getPhysicalDevicePreferences" => physical_device_preferences,
@@ -82,6 +83,13 @@ async fn take_over(call: Call) -> OperationResult {
         call.correlation_id(),
         call.version(),
     ))
+}
+
+async fn prepare(call: Call) -> OperationResult {
+    let request: api::DevicePrepareRequest = call.body()?;
+    let device_id = call.device_in_any_state(&request.device_id).await?;
+    call.application().prepare_device(&device_id, request.confirm.unwrap_or(false)).await?;
+    OperationReply::json(&trail_wire::device_prepare(&device_id, call.correlation_id(), call.version()))
 }
 
 async fn forget(call: Call) -> OperationResult {

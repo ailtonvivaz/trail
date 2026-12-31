@@ -1504,6 +1504,28 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
         }
     }
 
+    func prepareDevice(deviceID: String, confirm: Bool) async throws -> DevicePrepareReceipt {
+        do {
+            switch try await deviceLifecycleAPI.prepareDevice(
+                headers: .init(xTrailProtocolVersion: requestedProtocol.description),
+                body: .json(.init(deviceId: deviceID, confirm: confirm))
+            ) {
+            case let .ok(response):
+                try validateProtocolHeader(
+                    response.headers.xTrailProtocolVersion
+                )
+                let receipt = try GeneratedModelMapper.devicePrepare(response.body.json)
+                try validateMetadata(receipt.metadata)
+                return receipt
+            case let .default(_, response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                throw GeneratedModelMapper.clientError(try response.body.json.error)
+            }
+        } catch {
+            throw normalize(error)
+        }
+    }
+
     func forgetDevice(deviceID: String) async throws -> DeviceForgetReceipt {
         do {
             switch try await deviceLifecycleAPI.forgetDevice(

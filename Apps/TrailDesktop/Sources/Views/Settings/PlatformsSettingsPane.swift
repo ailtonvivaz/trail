@@ -64,6 +64,7 @@ struct PlatformsSettingsPane: View {
                 }
             }
         }
+        .devicePreparationAlert(state.pairing)
     }
 
     /// The setup entry says Xcode itself is the problem (missing, too old, first launch).
@@ -279,6 +280,7 @@ struct PlatformsSettingsPane: View {
             ForEach(attentionDevices(on: probe.platform), id: \.deviceID) { device in
                 PhysicalDeviceAttentionRow(
                     device: device,
+                    pairing: state.pairing,
                     isAndroid: !isIOS,
                     transports: state.devices.first { $0.id == device.deviceID }?.transports ?? []
                 )

@@ -123,6 +123,13 @@ struct DesktopPhysicalDeviceReadiness: Identifiable, Hashable, Sendable {
     /// Code of the first check that did not pass (Settings' attention row); nil when every check passed.
     var attentionCode: String? { checks.first { $0.status != .passed }?.code }
 
+    var needsDeveloperImage: Bool {
+        status(of: "developer_disk_image") == .blocked
+            && status(of: "pairing") == .passed
+            && status(of: "developer_mode") == .passed
+            && status(of: "os_version") != .blocked
+    }
+
     var ok: Bool { attentionCode == nil }
     var id: String { deviceID }
 

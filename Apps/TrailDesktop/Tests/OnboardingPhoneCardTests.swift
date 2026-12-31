@@ -189,14 +189,24 @@ struct OnboardingPhoneCardTests {
         #expect(Self.facts(card).last == "attention:onboarding.phone.fact.developer_disk_image=onboarding.phone.value.comes_with_xcode")
     }
 
-    @Test("iPhone with the image not mounted and Xcode present: open Xcode with it connected")
-    func iphoneOpenXcode() {
+    @Test("A missing image offers preparation for the connected iPhone")
+    func iphonePrepare() {
         let card = Self.ios([
             Self.check("pairing", .passed), Self.check("os_version", .passed),
             Self.check("developer_mode", .passed), Self.check("developer_disk_image", .blocked),
         ])
-        #expect(card.identity == "open_xcode" && !card.isReady)
-        #expect(Self.facts(card).last == "attention:onboarding.phone.fact.developer_disk_image=onboarding.fact.value.open_once")
+        #expect(card.identity == "prepare" && !card.isReady)
+        #expect(card.button?.action == .prepare(deviceID: "device-1"))
+        #expect(Self.facts(card).last == "attention:onboarding.phone.fact.developer_disk_image=device.prepare.not_mounted")
+    }
+
+    @Test("An unreadable prerequisite never offers to prepare the iPhone")
+    func iphonePrepareNeedsKnownDeveloperMode() {
+        let card = Self.ios([
+            Self.check("pairing", .passed), Self.check("os_version", .passed),
+            Self.check("developer_mode", .unknown), Self.check("developer_disk_image", .blocked),
+        ])
+        #expect(card.button == nil && !card.isReady)
     }
 
     @Test("iPhone with an old iOS: the minimum comes from the daemon by interpolation, the system row shows the version")

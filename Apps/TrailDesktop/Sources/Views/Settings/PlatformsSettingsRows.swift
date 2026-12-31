@@ -66,6 +66,7 @@ struct AdvisoryPathButton: View {
 /// the routes it is reachable over as icons.
 struct PhysicalDeviceAttentionRow: View {
     let device: DesktopPhysicalDeviceReadiness
+    let pairing: DevicePairingController
     let isAndroid: Bool
     let transports: [DesktopDeviceTransport]
 
@@ -74,11 +75,21 @@ struct PhysicalDeviceAttentionRow: View {
     }
 
     var body: some View {
-        SettingsRow(verbatimTitle: device.name, subtitle: guidance?.title) {
+        let offersPreparation = !isAndroid && device.needsDeveloperImage
+        SettingsRow(
+            verbatimTitle: device.name,
+            subtitle: offersPreparation ? "device.prepare.detail" : guidance?.title
+        ) {
             Image(symbol: "trail.warning-fill").foregroundStyle(.orange)
         } trailing: {
             HStack(spacing: 8) {
-                if let guidance {
+                if offersPreparation {
+                    if pairing.preparingDevices.contains(device.deviceID) {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("device.prepare.action") { pairing.prepareDevice(device.deviceID) }
+                    }
+                } else if let guidance {
                     AdvisoryPathButton(path: guidance.detail)
                 }
                 if transports.contains(.usb) {
@@ -141,6 +152,21 @@ struct RemoteLocalNetworkAdvisoryRow: View {
             if actionInline {
                 Button("remote.local_network_denied.action") { controller.openLocalNetworkSettings() }
             }
+        }
+    }
+}
+
+extension View {
+    /// Keep errors visible even when a new Doctor result removes the device row.
+    @MainActor
+    func devicePreparationAlert(_ pairing: DevicePairingController) -> some View {
+        alert("error.title", isPresented: Binding(
+            get: { pairing.preparationError != nil },
+            set: { if !$0 { pairing.preparationError = nil } }
+        )) {
+            Button("action.ok", role: .cancel) {}
+        } message: {
+            if let error = pairing.preparationError { Text(error) }
         }
     }
 }

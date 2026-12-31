@@ -161,6 +161,10 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>, shared_domains: &str
         "release_device_control" => {
             format!("Release the active agent's exclusive control on {}", text("deviceId").unwrap_or("the device"))
         }
+        "prepare_device" => format!(
+            "Prepare {} with Xcode and reconnect it, interrupting other clients",
+            text("deviceId").unwrap_or("the iPhone")
+        ),
         "release_device" => format!(
             "Stop using {}: every other client of it (agents, CLI) is interrupted",
             text("deviceId").unwrap_or("the device")

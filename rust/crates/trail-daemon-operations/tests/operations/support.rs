@@ -175,6 +175,40 @@ impl Daemon {
             input,
             fold,
         ));
+        Self::with_adapter(adapter, tools, crash_evidence_providers, adjust)
+    }
+
+    pub fn with_iphone(id: &str) -> Self {
+        use trail_device::{DeviceTransport, PhysicalDeviceConnection};
+        let mut device = DeviceDescriptorInit::new(
+            DeviceId::parse(id).unwrap(),
+            "Test iPhone",
+            "iOS 27",
+            DeviceObservedState::Started,
+            100,
+        );
+        device.boot_identity = Some("boot-phone".into());
+        device.physical_connection = Some(
+            PhysicalDeviceConnection::new([DeviceTransport::Usb], DeviceTransport::Usb, "iPhone18,1", None, None)
+                .unwrap(),
+        );
+        let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
+            "fake-ios-device",
+            DeviceNamespace::IosDevice,
+            vec![DeviceDescriptor::new(device).unwrap()],
+            None,
+            None,
+            None,
+        ));
+        Self::with_adapter(adapter, Vec::new(), Vec::new(), |_| {})
+    }
+
+    fn with_adapter(
+        adapter: Arc<FakeSessionAdapter>,
+        tools: Vec<Arc<dyn ToolProvider>>,
+        crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
+        adjust: impl FnOnce(&mut DaemonApplicationConfiguration),
+    ) -> Self {
         let mut configuration = DaemonRuntimeServiceConfiguration::new("daemon-operations", vec![adapter.clone()]);
         configuration.id_generator = Arc::new(FakeIdGenerator::new());
         configuration.tool_providers = tools;

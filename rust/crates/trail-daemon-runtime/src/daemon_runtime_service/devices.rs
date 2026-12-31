@@ -100,6 +100,14 @@ impl DaemonRuntimeService {
         Ok(DaemonDeviceStopResult { device, reference, already_stopped: result.already_stopped })
     }
 
+    pub async fn check_preparation(&self, device_id: &DeviceId) -> TrailResult<()> {
+        self.runtime.check_preparation(device_id).await
+    }
+
+    pub async fn prepare_device(&self, device_id: &DeviceId) -> TrailResult<()> {
+        self.runtime.prepare_device(device_id).await
+    }
+
     pub fn check_restart(&self, device_id: &DeviceId) -> TrailResult<()> {
         self.runtime.check_restart(device_id)
     }

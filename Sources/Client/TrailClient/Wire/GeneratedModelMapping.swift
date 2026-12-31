@@ -223,6 +223,15 @@ extension GeneratedModelMapper {
         )
     }
 
+    static func devicePrepare(
+        _ source: Components.Schemas.DevicePrepareResponse
+    ) throws -> DevicePrepareReceipt {
+        DevicePrepareReceipt(
+            deviceID: source.deviceId,
+            metadata: try metadata(source.metadata)
+        )
+    }
+
     static func deviceForget(
         _ source: Components.Schemas.DeviceForgetResponse
     ) throws -> DeviceForgetReceipt {

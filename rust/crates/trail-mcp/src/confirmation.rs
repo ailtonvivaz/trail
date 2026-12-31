@@ -10,6 +10,7 @@ pub const CONFIRMED_TOOLS: &[&str] = &[
     "delete_device",
     "restart_adb_server",
     "set_command_link",
+    "prepare_device",
     "release_device",
     "take_over_device",
     "release_device_control",
@@ -22,6 +23,7 @@ pub const CONFIRMED_TOOLS: &[&str] = &[
 pub const REVERSIBLE_CONFIRMED_TOOLS: &[&str] = &[
     "restart_adb_server",
     "set_command_link",
+    "prepare_device",
     "release_device",
     "take_over_device",
     "release_device_control",

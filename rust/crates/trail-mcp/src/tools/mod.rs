@@ -112,6 +112,7 @@ pub(crate) fn definitions() -> Vec<Tool> {
         device_forget_tool::forget_device(),
         device_delete_tool::delete_device(),
         device_use_tool::use_device(),
+        device_use_tool::prepare_device(),
         device_use_tool::release_device(),
         device_use_tool::take_over_device(),
         device_control_tool::get_device_control(),

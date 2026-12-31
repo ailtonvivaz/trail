@@ -42,6 +42,7 @@ pub struct DeviceRestartResult {
 enum OperationKind {
     Start,
     Stop,
+    Prepare,
     Restart,
     Delete,
 }
@@ -50,6 +51,7 @@ enum OperationKind {
 enum OperationResult {
     Started(DeviceStartResult),
     Stopped(DeviceStopResult),
+    Prepared(()),
     Restarted(DeviceRestartResult),
     Deleted(DeviceDeleteResult),
 }
@@ -95,6 +97,7 @@ impl DeviceLifecycleCoordinator {
 
     operation!(start, Start, Started, DeviceStartResult);
     operation!(stop, Stop, Stopped, DeviceStopResult);
+    operation!(prepare, Prepare, Prepared, ());
     operation!(restart, Restart, Restarted, DeviceRestartResult);
     operation!(delete, Delete, Deleted, DeviceDeleteResult);
 

@@ -5,6 +5,8 @@ Set `TRAIL_DEVICE` to the canonical ID. The daemon remembers the resolved device
 Without a default, Trail selects the only device in use. Running simulators and emulators count. To keep a physical device in use, run `trail devices use <device>` or call `use_device`. For one call to an idle phone, pass `--device` or `deviceId`.
 `start_device` changes device state. Check `get_device_control` on a conflict. Let the other controller finish unless the user explicitly approves interrupting it.
 
+When `trail doctor` reports a missing developer disk image on a connected iPhone, ask the user before running `trail devices prepare <device> --confirm` or calling `prepare_device` with `confirm: true`. Xcode mounts the image and Trail reconnects, interrupting other clients.
+
 ## Check the app before each transition
 
 `list_apps` identifies installed apps. `select_app` chooses without opening. Launch and activate select on success for this client and device. A selection does not prove focus. After a daemon restart, select the app again.

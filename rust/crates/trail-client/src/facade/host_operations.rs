@@ -10,10 +10,10 @@ use trail_base::TrailErrorCode;
 use trail_client_models::{
     ApplicationDetails, ApplicationExport, ApplicationLaunchOptions, ApplicationList, ApplicationOperationReceipt,
     CompletionOptions, DaemonShutdownResult, DeviceDeleteReceipt, DeviceDescriptor, DeviceEnvironment,
-    DeviceForgetReceipt, DeviceList, DeviceObservedState, DeviceOrientationChangeResult, DevicePresentationResult,
-    DeviceRotationLockResult, DeviceShellFrameDiagnosisReport, DeviceShellFrameRepairReport, ElementWaitCondition,
-    HostReadinessReport, InputCompletionPolicy, ObservationReference, PerceptionSnapshot, ProtectedScreen,
-    ProtectedScreenResult, ScreenCapture, ScrollDirection, ScrollRequest, ScrollResult, SessionList,
+    DeviceForgetReceipt, DeviceList, DeviceObservedState, DeviceOrientationChangeResult, DevicePrepareReceipt,
+    DevicePresentationResult, DeviceRotationLockResult, DeviceShellFrameDiagnosisReport, DeviceShellFrameRepairReport,
+    ElementWaitCondition, HostReadinessReport, InputCompletionPolicy, ObservationReference, PerceptionSnapshot,
+    ProtectedScreen, ProtectedScreenResult, ScreenCapture, ScrollDirection, ScrollRequest, ScrollResult, SessionList,
     SessionProbeResult, SynchronizationLimits, SynchronizationMode, SynchronizationResult, SynchronizationWaitResult,
     ToolCapabilityReport, TrailProtocolVersion, VisualObservationReference, screen_capture,
 };
@@ -197,6 +197,16 @@ impl TrailClient {
     /// Runs bounded, read-only provider Doctor probes through the daemon.
     pub async fn host_readiness(&self) -> TrailClientResult<HostReadinessReport> {
         mapped(send!(self, get_host_readiness))
+    }
+
+    /// Explicit user consent to prepare a connected iPhone and renew its Session.
+    pub async fn prepare_device(&self, device_id: &str, confirm: bool) -> TrailClientResult<DevicePrepareReceipt> {
+        self.validate_operation_identity(device_id)?;
+        mapped(send!(
+            self,
+            prepare_device,
+            api::DevicePrepareRequest { device_id: device_id.to_owned(), confirm: Some(confirm) }
+        ))
     }
 
     /// Removes a physical device from what Trail remembers; it is remembered again the next time it

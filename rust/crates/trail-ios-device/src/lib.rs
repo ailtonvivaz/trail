@@ -8,7 +8,7 @@ mod orientation_watch;
 #[cfg(test)]
 mod tests;
 
-pub use adapter::{IosDeviceAdapter, IosDeviceAdapterParts, PhysicalDeviceVoiceOver};
+pub use adapter::{IosDeviceAdapter, IosDeviceAdapterParts, IosDevicePreparing, PhysicalDeviceVoiceOver};
 pub use connection::{
     IosDeviceAccessibilityTreeMapper, IosDeviceApplicationInventorySignals, IosDeviceChannelSignal,
     IosDeviceInterfaceTurn, IosDeviceSessionConnection, IosDeviceSessionParts, IosDeviceSettingsSignals,

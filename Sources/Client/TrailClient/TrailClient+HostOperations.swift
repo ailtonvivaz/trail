@@ -163,6 +163,14 @@ extension TrailClient {
         }
     }
 
+    /// Prepare a connected iPhone on explicit request and reconnect its Session.
+    public func prepareDevice(deviceID: String, confirm: Bool) async throws -> DevicePrepareReceipt {
+        try validateOperationIdentity(deviceID: deviceID)
+        return try await withEnsuredHostWire { wire in
+            try await wire.prepareDevice(deviceID: deviceID, confirm: confirm)
+        }
+    }
+
     /// Removes a physical device from what Trail remembers. Irreversible: the
     /// device is remembered again the next time it is connected. Refused for a virtual device
     /// (`invalid_argument`) and while this Trail uses the device (`device_in_use_by_this_trail`).
