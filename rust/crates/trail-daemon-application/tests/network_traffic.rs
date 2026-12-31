@@ -120,6 +120,7 @@ struct FakeNetworkProvider {
     generations: Mutex<Vec<u64>>,
     configurations: Mutex<Vec<NetworkProxyConfiguration>>,
     clears: Mutex<usize>,
+    debugger: Mutex<Option<tokio::sync::mpsc::Sender<trail_network::NetworkProxyObservation>>>,
 }
 
 impl Capabilities for FakeNetworkProvider {
@@ -145,6 +146,25 @@ impl ToolProvider for FakeNetworkProvider {
 
 #[async_trait]
 impl NetworkToolProvider for FakeNetworkProvider {
+    async fn debug_traffic(
+        &self,
+        app: &str,
+        offer: trail_network::NetworkProxyEventOffer,
+        _context: &ToolSessionContext,
+    ) -> TrailResult<trail_tools::DebugTrafficReader> {
+        assert_eq!(app, APPLICATION);
+        if let Some(error) = &self.configure_failure {
+            return Err(error.clone());
+        }
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        *lock(&self.debugger) = Some(tx);
+        Ok(Box::pin(async move {
+            while let Some(event) = rx.recv().await {
+                offer(event);
+            }
+        }))
+    }
+
     async fn prepare_network_proxy(&self, _context: &ToolSessionContext) -> TrailResult<bool> {
         let Some(adapter) = lock(&self.restarts).take() else { return Ok(false) };
         let gone = TrailError::new(TrailErrorCode::RunnerUnavailable, "The Runner is gone.").retryable(true);
@@ -232,6 +252,19 @@ impl Fixture {
         let mut init =
             DeviceDescriptorInit::new(device_id.clone(), "Traffic Device", "Test", DeviceObservedState::Started, 1);
         init.boot_identity = Some(format!("traffic-boot-{suffix}"));
+        if namespace == DeviceNamespace::AndroidDevice {
+            use trail_device::{DeviceTransport, PhysicalDeviceConnection};
+            init.physical_connection = Some(
+                PhysicalDeviceConnection::new(
+                    [DeviceTransport::Network],
+                    DeviceTransport::Network,
+                    "Example Phone",
+                    None,
+                    None,
+                )
+                .unwrap(),
+            );
+        }
         let device = DeviceDescriptor::new(init).unwrap();
         let adapter =
             Arc::new(FakeSessionAdapter::with_fixtures("fake-traffic", namespace, vec![device], None, None, None));
@@ -241,6 +274,7 @@ impl Fixture {
             restarts: Mutex::default(),
             generations: Mutex::default(),
             configurations: Mutex::default(),
+            debugger: Mutex::new(None),
             clears: Mutex::default(),
         });
         let mut configuration =
@@ -272,7 +306,12 @@ impl Fixture {
     }
 
     async fn start(&self, traffic_id: &str) -> TrailResult<NetworkTrafficState> {
-        let request = NetworkTrafficStartRequest::new(APPLICATION, Some(traffic_id.to_owned())).unwrap();
+        self.start_with_mode(traffic_id, false).await
+    }
+
+    async fn start_with_mode(&self, traffic_id: &str, javascript_only: bool) -> TrailResult<NetworkTrafficState> {
+        let mut request = NetworkTrafficStartRequest::new(APPLICATION, Some(traffic_id.to_owned())).unwrap();
+        request.javascript_only = javascript_only;
         let owner = SessionOwnerRequest::new(
             SessionClientKind::Test,
             "traffic-controller-tests",
@@ -667,6 +706,10 @@ async fn an_app_another_debugger_took_is_refused_and_never_moved_to_the_proxy() 
 #[tokio::test]
 async fn a_react_native_target_that_refuses_the_network_domain_falls_back_to_the_proxy() {
     let fixture = Fixture::react_native("react-native-refused", None, connected_target(), target_sockets(true));
+    let refusal = fixture.start_with_mode("auto-refused", true).await.unwrap_err();
+    assert!(refusal.detail_value("reactNativeRefusal").is_some());
+    assert_eq!(lock(&fixture.proxy.0).starts, 0);
+    fixture.expect_no_lease();
 
     let started =
         start_application(&fixture, "com.example.network", Some("traffic-rn-refused"), "react-native-refused")
@@ -692,4 +735,70 @@ async fn when_the_proxy_also_fails_the_error_still_says_react_native_was_refused
     assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
     assert!(error.message.contains("Unsupported method 'Network.enable'"), "{}", error.message);
     assert!(error.detail_value("reactNativeRefusal").is_some());
+}
+
+#[tokio::test]
+async fn android_debug_traffic_detaches_and_can_start_again_without_touching_the_proxy() {
+    let fixture = Fixture::with("debug", DeviceNamespace::AndroidDevice, None);
+    let state = fixture.start("debug-first").await.unwrap();
+    assert!(fixture.controller.blocks_retirement());
+    assert_eq!(state.source, Some(NetworkTrafficSource::Debug));
+    assert_eq!(state.verified, Some(false));
+    assert_eq!(state.requires_relaunch, Some(false));
+    assert!(state.proxy.is_none() && state.ca_installed.is_none());
+    assert!(fixture.controller.condition_state("debug-first").is_err());
+    let mut changes = fixture.controller.changes(&fixture.device_id);
+    let request = trail_network::NetworkEvent::request(
+        "example",
+        "2026-01-01T00:00:00Z",
+        None,
+        "GET",
+        "https://example.com/",
+        Default::default(),
+        None,
+    )
+    .unwrap();
+    lock(&fixture.provider.debugger).as_ref().unwrap().try_send(request.into()).unwrap();
+    assert!(changes.next().await.is_some());
+    assert_eq!(fixture.controller.state(&fixture.device_id).await.unwrap().verified, Some(true));
+    let mut changes = fixture.controller.changes(&fixture.device_id);
+    drop(lock(&fixture.provider.debugger).take().unwrap());
+    assert!(changes.next().await.is_some());
+    let disconnected = fixture.controller.state(&fixture.device_id).await.unwrap();
+    assert_eq!(disconnected.verified, Some(false));
+    assert_eq!(disconnected.lifecycle, NetworkTrafficLifecycle::Failed);
+    assert!(!fixture.controller.blocks_retirement());
+    fixture.expect_no_lease();
+    fixture.start("debug-second").await.unwrap();
+    assert!(fixture.controller.blocks_retirement());
+    let tx = lock(&fixture.provider.debugger).take().unwrap();
+    fixture.stop().await;
+    assert!(tx.is_closed());
+    assert_eq!(lock(&fixture.proxy.0).starts, 0);
+    assert_eq!(*lock(&fixture.provider.clears), 0);
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn android_debug_refusal_releases_the_session_without_a_proxy_fallback() {
+    let error = TrailError::new(TrailErrorCode::CapabilityUnavailable, "Open a debug build.");
+    let fixture = Fixture::with("debug-refusal", DeviceNamespace::AndroidDevice, Some(error));
+    assert_eq!(fixture.start("debug-refused").await.unwrap_err().code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(lock(&fixture.proxy.0).starts, 0);
+    assert_eq!(fixture.controller.state(&fixture.device_id).await.unwrap().lifecycle, NetworkTrafficLifecycle::Off);
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn android_debug_automatic_start_never_falls_back_when_metro_disappears() {
+    for namespace in [DeviceNamespace::AndroidDevice, DeviceNamespace::AndroidEmulator] {
+        let fixture = Fixture::with("metro-only", namespace, None);
+        let error = fixture.start_with_mode("auto", true).await.unwrap_err();
+        assert_eq!(error.detail_value("reason"), Some("javascript_unavailable"));
+        assert!(lock(&fixture.provider.debugger).is_none());
+        assert_eq!(lock(&fixture.proxy.0).starts, 0);
+        fixture.expect_no_lease();
+        fixture.start("manual").await.unwrap();
+        fixture.stop().await;
+    }
 }

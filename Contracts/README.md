@@ -71,7 +71,10 @@ Protocol:
   routes `/v0/network-traffic`, `/v0/network-traffic-states`, `/v0/network-traffic-stops`, field
   `trafficId`, state `intercepting`, header `X-Trail-Traffic-ID` and reason `trafficStopped` on the
   events WebSocket. The `captureId` key
-  remains only in the handshake with the dylib injected into iOS (internal guest protocol);
+  remains only in the handshake with the dylib injected into iOS (internal guest protocol).
+  From protocol 0.11, an explicit start can inspect HTTP traffic from a running debuggable Android
+  app (source `debug`). An automatic start sends `javascriptOnly: true` to require Metro and avoid
+  attaching a debugger or configuring a proxy;
 - a Capture is a `.trailcapture` package (format v1):
   ULID id, `name` without a date, readable device/app, `thumbnail`/`previewLook`; video without `sessionId`/
   `generation` and `stoppedAt` → `endedAt`; error `unsupported_capture_format` for a package of a newer format;

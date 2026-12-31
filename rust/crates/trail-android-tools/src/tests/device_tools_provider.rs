@@ -67,19 +67,24 @@ async fn the_crash_watch_follows_the_session_the_phone_has_and_reads_the_apps_th
 }
 
 #[tokio::test]
-async fn network_is_unavailable_as_physical_unsupported() {
+async fn network_offers_app_inspection_but_no_device_wide_proxy() {
     let fixture = DeviceFixture::open().await;
 
     let catalog = catalog(&fixture).await;
 
     let network = capability(&catalog, ToolCapabilityId::Network);
-    assert_eq!(network.status, ToolCapabilityStatus::Unavailable);
+    assert_eq!(network.status, ToolCapabilityStatus::Ready);
+    assert!(network.diagnostic.is_none());
     let operations: Vec<&str> = network.operations.iter().map(|operation| operation.id.as_str()).collect();
-    assert_eq!(operations, ["clear", "configure", "probe"]);
-    assert!(network.operations.iter().all(|operation| operation.status == ToolCapabilityStatus::Unavailable));
-    let diagnostic = network.diagnostic.as_ref().unwrap();
-    assert_eq!(diagnostic.code, "physical_unsupported");
-    assert_eq!(diagnostic.message, NETWORK_UNSUPPORTED_MESSAGE);
+    assert_eq!(operations, ["clear", "configure", "inspect", "probe"]);
+    for operation in &network.operations {
+        if operation.id == "inspect" {
+            assert_eq!(operation.status, ToolCapabilityStatus::Ready);
+        } else {
+            assert_eq!(operation.status, ToolCapabilityStatus::Unavailable);
+            assert_eq!(operation.diagnostic.as_ref().unwrap().message, NETWORK_UNSUPPORTED_MESSAGE);
+        }
+    }
 }
 
 #[tokio::test]

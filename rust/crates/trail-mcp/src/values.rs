@@ -477,6 +477,7 @@ closed_enum!(NetworkTrafficLifecycle {
 closed_enum!(NetworkTrafficSource {
     Proxy => "proxy",
     Javascript => "javascript",
+    Debug => "debug",
 });
 
 closed_enum!(AccessibilityOperation {

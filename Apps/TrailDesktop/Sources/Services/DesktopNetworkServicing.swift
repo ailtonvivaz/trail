@@ -8,7 +8,8 @@ protocol DesktopNetworkServicing: Sendable {
     func startNetworkTraffic(
         deviceID: String,
         applicationID: String,
-        trafficID: String?
+        trafficID: String?,
+        javascriptOnly: Bool
     ) async throws -> DesktopNetworkTrafficState
     func stopNetworkTraffic(deviceID: String) async throws -> DesktopNetworkTrafficState
     /// Relaunches the app so the traffic attaches, returning it once it intercepts: the same
@@ -288,13 +289,15 @@ extension TrailDesktopService: DesktopNetworkServicing {
     func startNetworkTraffic(
         deviceID: String,
         applicationID: String,
-        trafficID: String?
+        trafficID: String?,
+        javascriptOnly: Bool
     ) async throws -> DesktopNetworkTrafficState {
         try Self.mapNetworkTrafficState(
             try await client.startNetworkTraffic(
                 deviceID: deviceID,
                 applicationID: applicationID,
-                trafficID: trafficID
+                trafficID: trafficID,
+                javascriptOnly: javascriptOnly
             ),
             expectedDeviceID: deviceID,
             expectedApplicationID: applicationID,
@@ -364,7 +367,8 @@ extension TrailDesktopService: DesktopNetworkServicing {
         return DesktopNetworkCapability(
             configure: networkOperation("configure", in: capability),
             probe: networkOperation("probe", in: capability),
-            clear: networkOperation("clear", in: capability)
+            clear: networkOperation("clear", in: capability),
+            supportsDebugInspection: networkOperation("inspect", in: capability).status == .ready
         )
     }
 
@@ -405,7 +409,7 @@ extension TrailDesktopService: DesktopNetworkServicing {
             verified: state.verified,
             openConnectionCount: state.openConnectionCount,
             reason: state.reason,
-            source: state.source == .javascript ? .javascript : .proxy,
+            source: state.source == .javascript ? .javascript : (state.source == .debug ? .debug : .proxy),
             inspectorEndpoint: state.inspector?.endpoint,
             reactNativeVersion: state.inspector?.reactNativeVersion
         )

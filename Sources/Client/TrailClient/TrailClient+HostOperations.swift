@@ -933,6 +933,7 @@ extension TrailClient {
         deviceID: String,
         applicationID: String,
         trafficID: String? = nil,
+        javascriptOnly: Bool = false,
     ) async throws -> NetworkTrafficState {
         try validateOperationIdentity(deviceID: deviceID)
         try validateApplicationIdentity(applicationID)
@@ -942,6 +943,7 @@ extension TrailClient {
                 deviceID: deviceID,
                 applicationID: applicationID,
                 trafficID: trafficID,
+                javascriptOnly: javascriptOnly,
                 clientKind: clientKind,
                 clientInstanceID: clientInstanceID,
             )

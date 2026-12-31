@@ -424,6 +424,7 @@ protocol TrailClientWire: TrailClientCoreWire {
         deviceID: String,
         applicationID: String,
         trafficID: String?,
+        javascriptOnly: Bool,
         clientKind: TrailClientKind,
         clientInstanceID: String,
     ) async throws -> NetworkTrafficState
@@ -874,6 +875,7 @@ extension TrailClientWire {
         deviceID _: String,
         applicationID _: String,
         trafficID _: String?,
+        javascriptOnly _: Bool,
         clientKind _: TrailClientKind,
         clientInstanceID _: String,
     ) async throws -> NetworkTrafficState {

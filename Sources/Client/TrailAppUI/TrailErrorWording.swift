@@ -92,6 +92,9 @@ public enum TrailErrorWording {
         switch reason {
         case "full_page_overlap": "error.full_page_overlap"
         case newerDaemonRunningReason: "error.newer_daemon_running"
+        case "android_app_not_debuggable": "error.android_app_not_debuggable"
+        case "android_debug_process_unavailable": "error.android_debug_process_unavailable"
+        case "android_debugger_unavailable": "error.android_debugger_unavailable"
         case "daemon_busy": "error.daemon_busy"
         case "daemon_replacement_deferred": "error.daemon_replacement_deferred"
         case "daemon_replacement_timed_out": "error.daemon_replacement_timed_out"

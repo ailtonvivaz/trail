@@ -70,10 +70,12 @@ struct NetworkInspectorView: View {
                     } else {
                         interceptionSection
                     }
-                    NetworkConditionSection(
-                        availability: controller.conditionAvailability,
-                        controller: controller.networkCondition
-                    )
+                    if !controller.usesDebugSource {
+                        NetworkConditionSection(
+                            availability: controller.conditionAvailability,
+                            controller: controller.networkCondition
+                        )
+                    }
                     if showsTraffic { trafficSection }
                 }
                 .formStyle(.grouped)
@@ -200,7 +202,11 @@ struct NetworkInspectorView: View {
                 }
             }
         } footer: {
-            Text(isIntercepting ? "network.traffic.footer_on" : "network.traffic.footer_off")
+            if controller.usesDebugSource {
+                Text("network.traffic.debug")
+            } else {
+                Text(isIntercepting ? "network.traffic.footer_on" : "network.traffic.footer_off")
+            }
         }
     }
 

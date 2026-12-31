@@ -43,6 +43,27 @@ struct DesktopNetworkServiceTests {
         #expect(mapped.configure.diagnostic?.code == "android_network_ca_boot_scoped")
     }
 
+    @Test("Debug inspection can start and stop without proxy operations")
+    func debugInspection() {
+        let report = ToolCapabilityReport(
+            providerID: "android-device-tools",
+            deviceID: "android-device:pixel",
+            sessionID: "session",
+            generation: 1,
+            capabilities: [
+                ToolCapabilityAvailability(
+                    capabilityID: .network,
+                    status: .ready,
+                    operations: [ToolOperationAvailability(operationID: "inspect", status: .ready)]
+                ),
+            ],
+            metadata: metadata
+        )
+        let capability = TrailDesktopService.mapNetworkCapability(report, expectedDeviceID: report.deviceID)
+        #expect(capability.canStart && capability.canStop && capability.supportsDebugInspection)
+        #expect(capability.configure.status == .unavailable)
+    }
+
     @Test("Physical Android network capability carries its own explanation")
     func physicalUnsupportedCapabilityCannotStart() {
         let deviceID = "android-device:pixel"

@@ -93,6 +93,6 @@ struct InspectorNavigationTests {
         // The microphone is simulated on the iOS Simulator and the Android Emulator.
         #expect(DeviceToolKind(platform: .android, isPhysical: false).unsupportedCapabilities.isEmpty)
         let androidDevice = DeviceToolKind(platform: .android, isPhysical: true)
-        #expect(androidDevice.unsupportedCapabilities == ["camera", "network", "microphone"])
+        #expect(androidDevice.unsupportedCapabilities == ["camera", "microphone"])
     }
 }

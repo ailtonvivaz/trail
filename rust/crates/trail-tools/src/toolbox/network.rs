@@ -8,8 +8,21 @@ use trail_network::{
 };
 use trail_session::DeviceSessionAccess;
 
+/// The reader owns the debugger connection. Dropping it detaches immediately.
+pub type DebugTrafficReader = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
 #[async_trait]
 pub trait NetworkToolProvider: ToolProvider {
+    /// Read-only traffic from the selected running app.
+    async fn debug_traffic(
+        &self,
+        _app: &str,
+        _offer: trail_network::NetworkProxyEventOffer,
+        _context: &ToolSessionContext,
+    ) -> TrailResult<DebugTrafficReader> {
+        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "App debugging is unavailable."))
+    }
+
     /// Does first what makes the device drop its connections, so the caller opens its Session again
     /// before configuring. True when they were dropped.
     async fn prepare_network_proxy(&self, _context: &ToolSessionContext) -> TrailResult<bool> {
@@ -32,6 +45,16 @@ pub trait NetworkToolProvider: ToolProvider {
 }
 
 impl TrailToolbox {
+    pub async fn debug_traffic(
+        &self,
+        app: &str,
+        offer: trail_network::NetworkProxyEventOffer,
+        access: &DeviceSessionAccess,
+    ) -> TrailResult<DebugTrafficReader> {
+        let context = ToolSessionContext::new(access);
+        self.network_provider(&context)?.debug_traffic(app, offer, &context).await
+    }
+
     pub async fn prepare_network_proxy(&self, access: &DeviceSessionAccess) -> TrailResult<bool> {
         let context = ToolSessionContext::new(access);
         self.network_provider(&context)?.prepare_network_proxy(&context).await

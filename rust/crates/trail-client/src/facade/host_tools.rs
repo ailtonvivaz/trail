@@ -467,6 +467,7 @@ impl TrailClient {
             validate_network_traffic_identity(traffic_id)?;
         }
         let request = api::NetworkTrafficStartRequest {
+            javascript_only: None,
             device_id: device_id.to_owned(),
             client_kind: self.client_kind,
             client_instance_id: self.client_instance_id.clone(),
