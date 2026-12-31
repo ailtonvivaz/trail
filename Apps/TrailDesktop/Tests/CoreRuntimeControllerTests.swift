@@ -347,6 +347,45 @@ struct CoreRuntimeControllerTests {
     }
 
     @MainActor
+    @Test("Switching away from a pending watch opens the selected device before the old reply")
+    func switchFromPendingWatch() async throws {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/93
+        var held = Self.physical()
+        held.holder = TrailDeviceHolder(
+            processID: 101,
+            dataHome: "/Users/dev/trail-a",
+            executable: "/Users/dev/trail-a/traild",
+            buildIdentity: "dev-a",
+            sinceMilliseconds: 1_000
+        )
+        held.reportedDisplayState = .inUseByOtherTrail
+        let available = Self.physical("android-device:second", platform: .android, usage: Self.usage(.inUse))
+        let service = CoreRuntimeServiceSpy()
+        await service.setDevices([held, available])
+        let state = DesktopAppState(service: service)
+        state.applyLaunchDeviceSelection(held.id)
+        state.start()
+        defer { state.stop() }
+        try #require(await eventually { state.workspace?.watchStream != nil })
+        let watch = try #require(state.workspace?.watchStream)
+        await service.holdNextWatch()
+        watch.updateVisibility(of: UUID(), hidden: nil)
+        try #require(await eventually { await service.isHoldingWatch() })
+
+        state.selectDevice(available.id)
+        #expect(await eventually {
+            state.workspace?.device.id == available.id && state.workspace?.isReady == true
+        })
+        let selected = state.workspace
+        #expect(watch.state == .closed)
+        await service.releaseWatch()
+        await watch.stop()
+        #expect(state.workspace === selected)
+        #expect(state.workspace?.isReady == true)
+        #expect(await service.watchStreamOpens == [held.id])
+    }
+
+    @MainActor
     @Test("A detached device keeps its one workspace while the selection moves on")
     func detachedWorkspaceOutlivesSelection() async {
         let service = CoreRuntimeServiceSpy()
@@ -1989,6 +2028,8 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
     private(set) var usedDeviceIDs: [String] = []
     private(set) var releasedDeviceIDs: [String] = []
     private(set) var watchStreamOpens: [String] = []
+    private var shouldHoldWatch = false
+    private var watchHold: CheckedContinuation<Void, Never>?
     private(set) var takeOverCalls = 0
     private var daemonBootID = "desktop-tests"
     private var ensureDaemonCalls = 0
@@ -3048,8 +3089,20 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
         throw CoreRuntimeTestError.unavailable
     }
 
+    func holdNextWatch() { shouldHoldWatch = true }
+    func isHoldingWatch() -> Bool { watchHold != nil }
+
+    func releaseWatch() {
+        watchHold?.resume()
+        watchHold = nil
+    }
+
     func watchScreenStream(deviceID: String) async throws -> ScreenStream {
         watchStreamOpens.append(deviceID)
+        if shouldHoldWatch {
+            shouldHoldWatch = false
+            await withCheckedContinuation { watchHold = $0 }
+        }
         throw CoreRuntimeTestError.unavailable
     }
 
@@ -3586,15 +3639,16 @@ extension CoreRuntimeServiceSpy {
 extension CoreRuntimeControllerTests {
     private static func physical(
         _ id: String = "ios-device:phone",
+        platform: DesktopDevicePlatform = .iOS,
         usage: DesktopDeviceUsage? = nil,
         presence: DesktopDevicePresence = .connected
     ) -> DesktopDevice {
         DesktopDevice(
             id: id,
             reference: id,
-            platform: .iOS,
-            name: "iPhone",
-            runtime: "iOS Test",
+            platform: platform,
+            name: platform == .iOS ? "iPhone" : "Android",
+            runtime: platform == .iOS ? "iOS Test" : "Android Test",
             state: presence == .connected ? .started : .unavailable,
             readiness: .notProbed,
             diagnosticCode: nil,

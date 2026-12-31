@@ -939,14 +939,6 @@ final class DeviceWorkspaceController {
         }
     }
 
-    private func stopWatchStreamAndWait() async {
-        let old = detachWatchStream()
-        let pending = watchStopTask
-        watchStopTask = nil
-        await pending?.value
-        await old?.stop()
-    }
-
     /// Takes the device over from the other Trail that drives it (the user clicked Take Over):
     /// any active watch stream closes first, that Trail ends its Session, then this workspace
     /// opens the device again.
@@ -1097,7 +1089,7 @@ final class DeviceWorkspaceController {
         }
     }
 
-    func stop() async {
+    func stop(switchingTo nextDeviceID: String? = nil) async {
         let pendingStart = startTask
         let pendingDeviceStop = deviceStopTask
         let pendingDeviceRestart = deviceRestartTask
@@ -1125,7 +1117,14 @@ final class DeviceWorkspaceController {
         await pendingDeviceRestart?.value
         await pendingCameraColdBoot?.value
         await pendingTakeOver?.value
-        await stopWatchStreamAndWait()
+        // A watch holds no Session. A different device can start while the old
+        // watch drains, even when its opening reply is still pending.
+        stopWatchStream()
+        let pendingWatchStop = watchStopTask
+        watchStopTask = nil
+        if nextDeviceID == nil || nextDeviceID == device.id {
+            await pendingWatchStop?.value
+        }
         await quiesceLocalOwners()
         crashes.stop()
         dismissedHolder = nil

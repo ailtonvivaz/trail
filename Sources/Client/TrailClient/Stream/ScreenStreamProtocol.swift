@@ -103,15 +103,21 @@ enum ScreenStreamProtocol {
         )
         do {
             try Task.checkCancellation()
-            let opened = try await handshake(
-                socket: socket,
-                endpoint: endpoint,
-                deviceID: deviceID,
-                clientKind: clientKind,
-                clientInstanceID: clientInstanceID,
-                watch: watch,
-                reconnected: reconnected
-            )
+            // A watch can wait for the holder's Session indefinitely. Interrupt the socket
+            // even before an event consumer exists to handle cancellation.
+            let opened = try await withTaskCancellationHandler {
+                try await handshake(
+                    socket: socket,
+                    endpoint: endpoint,
+                    deviceID: deviceID,
+                    clientKind: clientKind,
+                    clientInstanceID: clientInstanceID,
+                    watch: watch,
+                    reconnected: reconnected
+                )
+            } onCancel: {
+                Task { await socket.close() }
+            }
             try Task.checkCancellation()
             return (socket, opened)
         } catch {

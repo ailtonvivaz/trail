@@ -554,6 +554,49 @@ struct ScreenStreamProtocolTests {
         #expect(await socket.closeCount() == 1)
     }
 
+    @Test("Cancelling a pending watch opens the next device without waiting for the first reply",
+          .timeLimit(.minutes(1)))
+    func switchFromPendingWatch() async throws {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/93
+        let held = FakeScreenStreamSocket(identity: .first, openResponse: .pending)
+        let available = FakeScreenStreamSocket(identity: .second)
+        let factory = FakeScreenStreamSocketFactory(actions: [.socket(held), .socket(available)])
+        let opening = Task {
+            try await openStream(factory: factory, deviceSelector: "ios-device:held", watch: true)
+        }
+        await held.waitUntilReceiveCount(1)
+        opening.cancel()
+        await held.waitUntilClosed()
+        try Task.checkCancellation()
+        let error = await #expect(throws: TrailClientError.self) { try await opening.value }
+        #expect(error?.code == .cancelled)
+
+        let next = try await openStream(factory: factory)
+        #expect(next.opened.deviceID == streamDeviceID)
+        #expect(next.opened.streamID == StreamIdentity.second.streamID)
+        try await next.close()
+    }
+
+    @Test("A late opening reply cannot admit a cancelled watch", .timeLimit(.minutes(1)))
+    func lateWatchReply() async throws {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/93
+        let held = FakeScreenStreamSocket(identity: .first, openResponse: .pending, resumesReceiverOnClose: false)
+        let factory = FakeScreenStreamSocketFactory(actions: [.socket(held)])
+        let opening = Task { try await openStream(factory: factory, watch: true) }
+        await held.waitUntilReceiveCount(1)
+        let request = try #require(await held.sentEnvelopes().first)
+        opening.cancel()
+        await held.waitUntilClosed()
+        await held.enqueue(.message(.text(try textEvent(
+            sequence: 1,
+            type: "stream.opened",
+            correlationID: request.requestID
+        ))))
+        let error = await #expect(throws: TrailClientError.self) { try await opening.value }
+        #expect(error?.code == .cancelled)
+        #expect(await held.closeCount() == 1)
+    }
+
     @Test("cancelling a suspended consumer closes its socket exactly once")
     func consumerCancellation() async throws {
         let socket = FakeScreenStreamSocket(identity: .first)
@@ -1324,13 +1367,15 @@ private struct StreamIdentity: Sendable {
 private func openStream(
     factory: FakeScreenStreamSocketFactory,
     clock: any ScreenStreamReconnectClock = FakeScreenStreamReconnectClock(),
-    deviceSelector: String = streamDeviceID
+    deviceSelector: String = streamDeviceID,
+    watch: Bool = false
 ) async throws -> ScreenStream {
     try await ScreenStreamProtocol.open(
         endpoint: streamEndpoint,
         deviceID: deviceSelector,
         clientKind: .test,
         clientInstanceID: "stream-client-test",
+        watch: watch,
         socketFactory: factory,
         clock: clock
     )
@@ -1559,6 +1604,7 @@ private struct SentStreamEnvelope: Decodable, Sendable {
 
 private actor FakeScreenStreamSocket: ScreenStreamSocket {
     enum OpenResponse: Sendable {
+        case pending
         case opened
         case openedProfile(codec: String, format: String)
         case openedWithUnknownField
@@ -1585,7 +1631,7 @@ private actor FakeScreenStreamSocket: ScreenStreamSocket {
     private var closes = 0
     private var receiveCalls = 0
     private var receiveWaiters: [(Int, CheckedContinuation<Void, Never>)] = []
-    private var closeWaiters: [CheckedContinuation<Void, Never>] = []
+    private let closed = AsyncStream<Void>.makeStream()
     private var nextControlSequence: UInt64 = 2
 
     init(
@@ -1615,6 +1661,8 @@ private actor FakeScreenStreamSocket: ScreenStreamSocket {
         switch envelope.type {
         case "stream.open":
             switch openResponse {
+            case .pending:
+                return
             case .opened:
                 deliver(.message(.text(try textEvent(
                     identity: identity,
@@ -1756,9 +1804,7 @@ private actor FakeScreenStreamSocket: ScreenStreamSocket {
                 message: "The fake screen stream socket closed."
             ))
         }
-        let waiters = closeWaiters
-        closeWaiters.removeAll()
-        for waiter in waiters { waiter.resume() }
+        closed.continuation.finish()
     }
 
     func sentEnvelopes() -> [SentStreamEnvelope] { sent }
@@ -1776,10 +1822,8 @@ private actor FakeScreenStreamSocket: ScreenStreamSocket {
         }
     }
     func waitUntilClosed() async {
-        guard closes == 0 else { return }
-        await withCheckedContinuation { continuation in
-            closeWaiters.append(continuation)
-        }
+        var iterator = closed.stream.makeAsyncIterator()
+        _ = await iterator.next()
     }
 
     private func deliver(_ step: Step) {

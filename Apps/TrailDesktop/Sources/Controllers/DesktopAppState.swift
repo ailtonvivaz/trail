@@ -1110,7 +1110,7 @@ final class DesktopAppState {
         if let previous, !previousStays { presentations[previous.device.id] = previous.presentation }
         next.restore(presentations[id])
         workspace = next
-        if !previousStays { await previous?.stop() }
+        if !previousStays { await previous?.stop(switchingTo: id) }
         guard !Task.isCancelled,
               revision == workspaceRevision,
               selectedDeviceID == id
