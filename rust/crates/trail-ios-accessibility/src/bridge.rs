@@ -356,13 +356,11 @@ fn read_tree<R>(
         TREE_LOG.debug("Accessibility root was stale and was read again", &[("times", LogValue::public(attempt))]);
     }
 
-    // A root with its frame but no children is an empty screen, not a stuck service: a launch
-    // splash, React Native's "Loading from Metro…", or a sheet another process draws over the app
-    // (PassKit's "Add pass", while the hit-test answered its buttons). The read returns that root
-    // alone, so a wait keeps waiting; only a root without a frame is the stuck service.
+    // A splash, a loading screen and a remote sheet can all leave a childless root with a
+    // frame. The automation traversal checks for a foreign control before reporting it as blank.
     match root_state(&root, &translator, &mut captures, cancelled)? {
         RootState::Empty => {
-            TREE_LOG.debug("Accessibility root has a frame and no children; reading an empty screen.", &[]);
+            TREE_LOG.debug("Accessibility root has a frame and no children.", &[]);
         }
         RootState::Ready => {}
         RootState::Stale => {

@@ -13,6 +13,9 @@ use crate::tree_view::{IosAccessibilitySliderPlace, IosAccessibilityTreeView, Io
 
 const PROBE_STEP: f64 = 44.0;
 
+const SYSTEM_SHEET: &str = "Another process is showing a sheet over the app. Trail cannot read its controls. \
+                            Use take_screenshot or trail screen image screen.png, then tap by point.";
+
 /// Where one read spent its recovery probes and what they found, per container role. Debug
 /// diagnostics for the cost of a read; never part of the tree.
 #[derive(Debug, Default)]
@@ -296,6 +299,37 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
         ))
     }
 
+    /// A remote sheet can answer hit-tests on its buttons while the application has no
+    /// children. Check both ends of the title bar and the centre and bottom of the screen.
+    /// A foreign button is evidence of missing content, never a target in the app's tree.
+    fn probe_empty_application(&mut self, frame: ScreenRect, own: i32) -> TrailResult<()> {
+        let viewport = self.geometry.viewport_in_screen_points;
+        for (u, v) in [(0.9, 0.1), (0.1, 0.1), (0.5, 0.5), (0.5, 0.9)] {
+            let point = (viewport.x + u * viewport.width, viewport.y + v * viewport.height);
+            if self.remaining_probes == 0 {
+                break;
+            }
+            if !contains(&frame, point) {
+                continue;
+            }
+            self.remaining_probes -= 1;
+            let Some(candidate) = self.probe(point.0, point.1)? else { continue };
+            if !self.source.process_id(&candidate).is_some_and(|pid| pid > 0 && pid != own) {
+                continue;
+            }
+            let hit = self.captures.captured(self.source, &candidate)?;
+            if hit.role.as_deref() == Some("AXButton")
+                && let Some(bounds) = hit.frame
+                && contains(&bounds, point)
+                && bounds.width * bounds.height < frame.width * frame.height
+            {
+                self.truncation = Some(SYSTEM_SHEET);
+                break;
+            }
+        }
+        Ok(())
+    }
+
     fn recovered_children(
         &mut self,
         identity: usize,
@@ -315,6 +349,18 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
                 return Ok(Vec::new());
             }
         } else {
+            if self.nodes.len() == 1 && role.as_deref() == Some("AXApplication") && child_count == 0 {
+                if let Some(own) = own_process.filter(|pid| *pid > 0)
+                    && let Err(error) = self.probe_empty_application(frame, own)
+                {
+                    self.source.check_cancelled()?;
+                    TREE_LOG.debug(
+                        "Could not check for a sheet over the empty application",
+                        &[("cause", LogValue::error(&error))],
+                    );
+                }
+                return Ok(Vec::new());
+            }
             if !view.probes_empty_container(role.as_deref(), child_count, frame, viewport) {
                 return Ok(Vec::new());
             }
@@ -431,3 +477,7 @@ fn should_probe(role: Option<&str>, child_count: usize) -> bool {
         Some("AXApplication" | "AXGroup" | "AXToolbar" | "AXTabGroup" | "AXList" | "AXScrollArea" | "AXTable")
     ) || (child_count == 0 && matches!(role, Some("AXImage" | "AXUnknown")))
 }
+
+#[cfg(test)]
+#[path = "traversal_tests.rs"]
+mod tests;

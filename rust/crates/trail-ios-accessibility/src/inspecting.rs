@@ -15,8 +15,8 @@ pub struct IosSimulatorAccessibilityTreeReport {
     pub process_ids: Vec<Option<i32>>,
     /// The frontmost application's process: the root's.
     pub root_process_id: Option<i32>,
-    /// `node_limit`, `depth_limit` or `probe_limit` when a bound cut the tree; `None` when
-    /// complete.
+    /// Why the read is partial: a traversal limit or a sheet whose controls the application
+    /// does not expose. `None` when complete.
     pub truncation_reason: Option<String>,
 }
 
