@@ -100,6 +100,7 @@ fn snapshot() -> PerceptionSnapshot {
         quality: PerceptionQuality::Complete,
         truncated: false,
         truncation_reason: None,
+        external_control_hint: None,
         omitted_element_count: 0,
         keyboard_visible: None,
         readiness: None,

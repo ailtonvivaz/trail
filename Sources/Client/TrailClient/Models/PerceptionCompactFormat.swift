@@ -38,6 +38,9 @@ public enum PerceptionCompactRenderer {
         if snapshot.keyboardVisible == true {
             parts.append("keyboard shown")
         }
+        if let hint = snapshot.externalControlHint {
+            parts.append(hint)
+        }
         if snapshot.truncated {
             var detail: [String] = []
             if let reason = snapshot.truncationReason { detail.append(reason) }

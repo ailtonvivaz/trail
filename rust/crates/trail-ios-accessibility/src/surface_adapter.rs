@@ -58,7 +58,10 @@ impl IosAccessibilitySurfaceAdapter {
                 application_id: None,
             })
             .collect();
-        IosAccessibilityTree::new(geometry, nodes, report.root_process_id, report.truncation_reason.clone())
+        let mut tree =
+            IosAccessibilityTree::new(geometry, nodes, report.root_process_id, report.truncation_reason.clone());
+        tree.external_control = report.external_control;
+        tree
     }
 
     pub(crate) fn candidate(node: &AccessibilityNode) -> IosAccessibilityCandidate {

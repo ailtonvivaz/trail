@@ -93,6 +93,7 @@ impl PerceptionSnapshotBuilder {
             geometry,
             quality: if truncated { PerceptionQuality::Truncated } else { PerceptionQuality::Complete },
             truncated,
+            external_control: observation.external_control,
             truncation_reason: reason,
             omitted_element_count: 0,
             keyboard_visible,

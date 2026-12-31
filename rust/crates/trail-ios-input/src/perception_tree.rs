@@ -32,6 +32,8 @@ pub struct IosAccessibilityTree {
     /// Why the reader stopped early (`node_limit`, `depth_limit`, `probe_limit`); `None` if it did
     /// not.
     pub truncation_reason: Option<String>,
+    /// A foreign control answered a hit-test in the area of the empty app tree.
+    pub external_control: bool,
     /// The bundle identifier of the frontmost application, when the host could tell.
     pub root_bundle_identifier: Option<String>,
     /// Whether that application is a system view service, which draws inside another app.
@@ -50,6 +52,7 @@ impl IosAccessibilityTree {
             nodes,
             root_process_id,
             truncation_reason,
+            external_control: false,
             root_bundle_identifier: None,
             root_is_view_service: false,
         }

@@ -51,6 +51,9 @@ impl PerceptionCompactRenderer {
         if snapshot.keyboard_visible == Some(true) {
             parts.push("keyboard shown".to_owned());
         }
+        if let Some(hint) = &snapshot.external_control_hint {
+            parts.push(hint.clone());
+        }
         if snapshot.truncated {
             let mut detail = Vec::new();
             if let Some(reason) = &snapshot.truncation_reason {

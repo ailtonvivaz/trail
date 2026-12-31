@@ -383,8 +383,7 @@ fn read_tree<R>(
     let mut source = BridgedElements { translator: &translator, token: &root.token, cancelled };
     let mut traversal = Traversal::new(&mut source, &mut captures, geometry, *PROBE_BUDGET);
     pooled(|| traversal.read(&root.element))?;
-    let Traversal { nodes, process_ids, truncation, recovery, remaining_probes, .. } = traversal;
-    if nodes.is_empty() {
+    if traversal.nodes.is_empty() {
         return Err(unavailable(
             "The iOS Simulator returned an empty accessibility tree.",
             "ios_accessibility_tree_empty",
@@ -394,31 +393,25 @@ fn read_tree<R>(
     // What a read cost and where: the recovery probes are the expensive part. Every request is one
     // round trip to the guest's accessibility server; the traversal's time is those round trips.
     let requests = translator.delegate.statistics().since(requests_before);
-    let steps = captures.requests;
+    let steps = traversal.captures.requests;
     TREE_LOG.debug(
         "AX tree read",
         &[
-            ("nodes", LogValue::public(nodes.len())),
-            ("probes", LogValue::public(*PROBE_BUDGET - remaining_probes)),
+            ("nodes", LogValue::public(traversal.nodes.len())),
+            ("probes", LogValue::public(*PROBE_BUDGET - traversal.remaining_probes)),
             ("ms", LogValue::public(traversal_started.elapsed().as_millis() as u64)),
             ("requests", LogValue::public(requests.count)),
             ("requestMs", LogValue::public(requests.waited.as_millis() as u64)),
-            ("truncation", LogValue::private(truncation.unwrap_or("none"))),
-            ("recovered", LogValue::public(recovery.recovered)),
+            ("truncation", LogValue::private(traversal.truncation.unwrap_or("none"))),
+            ("recovered", LogValue::public(traversal.recovery.recovered)),
             ("captures", LogValue::public(steps.captures)),
             ("bindRequests", LogValue::public(steps.bind)),
             ("batchRequests", LogValue::public(steps.batch)),
             ("valueRequests", LogValue::public(steps.value)),
-            ("byRole", LogValue::private(recovery.summary())),
+            ("byRole", LogValue::private(traversal.recovery.summary())),
         ],
     );
-    let report = IosSimulatorAccessibilityTreeReport {
-        root_process_id: process_ids.first().copied().flatten(),
-        nodes,
-        process_ids,
-        truncation_reason: truncation.map(str::to_owned),
-    };
-    use_tree(report, &captures)
+    use_tree(traversal.into_report(), &captures)
 }
 
 #[async_trait]

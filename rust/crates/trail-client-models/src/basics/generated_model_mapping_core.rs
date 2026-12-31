@@ -219,6 +219,7 @@ impl TryFrom<trail_api::PerceptionSnapshotResponse> for PerceptionSnapshot {
             quality,
             truncated: source.truncated,
             truncation_reason: source.truncation_reason,
+            external_control_hint: source.external_control_hint,
             omitted_element_count: omitted,
             keyboard_visible: source.keyboard_visible,
             readiness: source

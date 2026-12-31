@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.10.0
+  version: 0.11.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -11961,6 +11961,14 @@ components:
           description: >-
             Causes separated by `;`: `source:<Runner reason>` (e.g. `source:node_limit`),
             `element_budget`, `byte_budget`.
+        externalControlHint:
+          type: string
+          minLength: 1
+          description: >-
+            Explicit snapshot responses from protocol 0.11 only. A hit-test found a control
+            from another process in the app area that the app tree does not expose. This
+            advisory does not imply a particular kind of window or a truncated tree.
+            Absent on shared observations and snapshots embedded in other responses.
         omittedElementCount:
           type: integer
           minimum: 0

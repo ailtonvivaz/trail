@@ -1,8 +1,11 @@
 //! The accessibility elements a read walks, and what one of them answers.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
-use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_base::{OnDrop, SharedClock, TrailError, TrailErrorCode, TrailResult, monotonic_deadline};
 use trail_ios_shared::{IosAccessibilityRawValue, IosAccessibilityRoles, IosAccessibilitySemanticFlags};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{ScreenGeometry, ScreenPoint, ScreenRect};
@@ -26,6 +29,34 @@ pub(crate) enum AxValue<E> {
 
 pub(crate) type Attributes<E> = HashMap<&'static str, AxValue<E>>;
 
+/// All callbacks for one translator token share the same deadline, including callbacks
+/// obtained before the optional probes begin.
+#[derive(Clone)]
+pub(crate) struct RequestBudget {
+    clock: SharedClock,
+    deadline: Arc<AtomicU64>,
+}
+
+impl RequestBudget {
+    pub fn new(clock: SharedClock) -> Self {
+        Self { clock, deadline: Arc::new(AtomicU64::new(u64::MAX)) }
+    }
+
+    pub fn limit(&self, duration: Duration) -> OnDrop<impl FnOnce() + use<>> {
+        let deadline = self.deadline.clone();
+        let previous = deadline.swap(monotonic_deadline(duration, self.clock.now()), Ordering::Relaxed);
+        OnDrop::new(move || deadline.store(previous, Ordering::Relaxed))
+    }
+
+    pub fn remaining(&self, maximum: Duration) -> Duration {
+        let end = self.deadline.load(Ordering::Relaxed);
+        if end == u64::MAX {
+            return maximum;
+        }
+        maximum.min(Duration::from_nanos(end.saturating_sub(self.clock.now())))
+    }
+}
+
 /// The platform's accessibility elements as one read with one bridge token sees them.
 pub(crate) trait AccessibilityElements {
     type Element: Clone;
@@ -41,6 +72,9 @@ pub(crate) trait AccessibilityElements {
     fn process_id(&mut self, element: &Self::Element) -> Option<i32>;
     /// The element at a point of a display, already bound to the token.
     fn element_at(&mut self, point: (f64, f64), display_id: u32) -> TrailResult<Option<Self::Element>>;
+    /// The current frontmost translation, independent of the cached root element.
+    fn frontmost_process_id(&self) -> TrailResult<Option<i32>>;
+    fn request_budget(&self) -> Option<RequestBudget>;
     /// Equality and hash as the platform defines them.
     fn is_equal(&self, left: &Self::Element, right: &Self::Element) -> bool;
     fn hash(&self, element: &Self::Element) -> u64;
@@ -186,10 +220,7 @@ impl<E: Clone> Captures<E> {
         let subrole = text(&attributes, "AXSubrole");
         let label = text(&attributes, "AXDescription");
         let identifier = text(&attributes, "AXIdentifier");
-        let traits_raw = match attributes.get("AXTraits") {
-            Some(AxValue::Number { unsigned, .. }) => Some(*unsigned),
-            _ => None,
-        };
+        let traits_raw = traits(&attributes);
         let secure = role.as_deref() == Some("AXSecureTextField")
             || subrole.as_deref() == Some("AXSecureTextField")
             || traits_raw.is_some_and(|traits| traits & accessibility_limits::SECURE_TEXT_FIELD_TRAIT_BIT != 0);
@@ -228,12 +259,7 @@ impl<E: Clone> Captures<E> {
             role.as_deref(),
             subrole.as_deref(),
         );
-        let frame = match attributes.get("AXFrame") {
-            Some(&AxValue::Rect { x, y, width, height }) => ScreenRect::new(x, y, width, height)
-                .ok()
-                .map(|frame| upright_frame(role.as_deref(), frame, &self.geometry)),
-            _ => None,
-        };
+        let frame = raw_frame(&attributes).map(|frame| upright_frame(role.as_deref(), frame, &self.geometry));
         let activation_point = match attributes.get("AXActivationPoint") {
             Some(&AxValue::Point { x, y }) => ScreenPoint::new(x, y).ok(),
             _ => None,
@@ -290,6 +316,35 @@ impl<E: Clone> Captures<E> {
             .get(&identity)
             .ok_or_else(|| TrailError::new(TrailErrorCode::Internal, "An accessibility element was not captured."))
     }
+}
+
+fn traits<E>(attributes: &Attributes<E>) -> Option<u64> {
+    match attributes.get("AXTraits") {
+        Some(AxValue::Number { unsigned, .. }) => Some(*unsigned),
+        _ => None,
+    }
+}
+
+fn raw_frame<E>(attributes: &Attributes<E>) -> Option<ScreenRect> {
+    match attributes.get("AXFrame") {
+        Some(&AxValue::Rect { x, y, width, height }) => ScreenRect::new(x, y, width, height).ok(),
+        _ => None,
+    }
+}
+
+/// A hit-test already bound the element. Keep foreign content out of the app's capture cache
+/// and never request a label, value or children for this diagnostic.
+pub(crate) fn button_frame<S: AccessibilityElements>(
+    source: &mut S,
+    element: &S::Element,
+) -> TrailResult<Option<ScreenRect>> {
+    let attributes = source.attributes(element, &["AXRole", "AXSubrole", "AXTraits", "AXFrame"])?;
+    let role = IosAccessibilityRoles::canonical(
+        text(&attributes, "AXRole").as_deref(),
+        text(&attributes, "AXSubrole").as_deref(),
+        traits(&attributes),
+    );
+    Ok(if role == trail_runtime::PerceptionRole::Button { raw_frame(&attributes) } else { None })
 }
 
 fn text<E>(attributes: &Attributes<E>, name: &str) -> Option<String> {

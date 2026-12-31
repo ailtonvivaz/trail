@@ -622,6 +622,21 @@ async fn observe_done(until: ElementWaitUntil, script: Vec<Snapshot>) -> Element
 }
 
 #[tokio::test]
+async fn system_sheet_evidence_survives_projection_without_delaying_disappearance() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/86
+    let root = node(0, None, PerceptionRole::Application, "AXApplication", rect(0.0, 0.0, 100.0, 200.0));
+    let mut observation = PlatformPerceptionObservation::new(APP, geometry(100.0, 200.0, 2.0), vec![root]);
+    observation.external_control = true;
+    let canonical = Arc::new(build_observation(observation));
+    let agent = AgentPerceptionProjector::default().project(&canonical);
+    assert!(agent.external_control);
+    assert_eq!((agent.quality, agent.truncated, agent.truncation_reason), (PerceptionQuality::Complete, false, None));
+    let run = observe_done(ElementWaitUntil::Disappears, vec![canonical]).await;
+    assert_eq!((run.terminal, run.observation_count), (SynchronizationTerminal::Satisfied, 1));
+    assert_eq!(state(&run), Some(ElementWaitState::NotFound));
+}
+
+#[tokio::test]
 async fn a_truncated_tree_cannot_establish_absence() {
     for until in [ElementWaitUntil::Disappears, ElementWaitUntil::Appears, ElementWaitUntil::Actionable] {
         let cut = partial(&[labelled("Other")]);

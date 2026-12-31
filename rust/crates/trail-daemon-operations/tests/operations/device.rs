@@ -31,7 +31,7 @@ async fn health_and_the_device_list_answer_the_contract() {
     assert_eq!(health["daemonBootId"], "daemon-operations");
     assert_eq!(
         health["metadata"],
-        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 10 } })
+        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 11 } })
     );
 
     let list = daemon.json("listDevices", &Value::Null).await;
@@ -114,6 +114,28 @@ async fn the_screen_its_image_and_what_is_on_it_share_one_session() {
     assert_eq!(daemon.count(FakeSessionStage::Screen), 1);
     assert_eq!(daemon.count(FakeSessionStage::Screenshot), 1);
     assert_eq!(daemon.count(FakeSessionStage::Perception), 1);
+    daemon.application.begin_shutdown().await;
+}
+
+#[tokio::test]
+async fn system_sheet_snapshot_explains_the_external_button_without_publishing_a_target() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/86
+    let daemon = Daemon::new();
+    let mut screen = observation("Continue");
+    screen.nodes.truncate(1);
+    screen.external_control = true;
+    daemon.adapter.set_perception_sequence(vec![screen], APPLICATION);
+    let request = client(json!({ "applicationId": APPLICATION, "projection": "agent" }));
+    let snapshot = daemon.json("capturePerceptionSnapshot", &request).await;
+    assert_eq!(
+        snapshot["externalControlHint"],
+        "Trail detected a button from another process in the app area. This snapshot cannot show it. \
+         Use take_screenshot or trail screen image screen.png, then tap by point."
+    );
+    assert_eq!(snapshot["elements"], json!([]));
+    assert_eq!(snapshot["quality"], "complete");
+    assert_eq!(snapshot["truncated"], false);
+    assert!(snapshot.get("truncationReason").is_none());
     daemon.application.begin_shutdown().await;
 }
 

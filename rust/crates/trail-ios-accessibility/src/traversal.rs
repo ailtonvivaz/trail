@@ -1,6 +1,7 @@
 //! The walk that turns one root element into the node list, in platform pre-order.
 
 use std::collections::{BTreeMap, HashSet};
+use std::time::Duration;
 
 use trail_base::TrailResult;
 use trail_logging::LogValue;
@@ -9,12 +10,13 @@ use trail_tools::{AccessibilityNode, accessibility_limits};
 
 use crate::elements::{AccessibilityElements, Captures, TREE_LOG};
 use crate::hit_geometry::{hit_test_display_id, hit_test_point};
+use crate::inspecting::IosSimulatorAccessibilityTreeReport;
 use crate::tree_view::{IosAccessibilitySliderPlace, IosAccessibilityTreeView, IosAccessibilityWholeContext};
 
 const PROBE_STEP: f64 = 44.0;
 
-const SYSTEM_SHEET: &str = "Another process is showing a sheet over the app. Trail cannot read its controls. \
-                            Use take_screenshot or trail screen image screen.png, then tap by point.";
+/// One allowance for the whole optional check while the translator is locked.
+const EMPTY_APP_PROBE_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// Where one read spent its recovery probes and what they found, per container role. Debug
 /// diagnostics for the cost of a read; never part of the tree.
@@ -69,6 +71,7 @@ pub(crate) struct Traversal<'a, S: AccessibilityElements> {
     pub geometry: ScreenGeometry,
     pub remaining_probes: usize,
     pub truncation: Option<&'static str>,
+    pub external_control: bool,
     pub recovery: RecoveryLedger,
     pub nodes: Vec<AccessibilityNode>,
     pub process_ids: Vec<Option<i32>>,
@@ -90,12 +93,23 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
             geometry,
             remaining_probes: probe_budget,
             truncation: None,
+            external_control: false,
             recovery: RecoveryLedger::default(),
             nodes: Vec::new(),
             process_ids: Vec::new(),
             path: HashSet::new(),
             emitted: HashSet::new(),
             foreign: Vec::new(),
+        }
+    }
+
+    pub fn into_report(self) -> IosSimulatorAccessibilityTreeReport {
+        IosSimulatorAccessibilityTreeReport {
+            root_process_id: self.process_ids.first().copied().flatten(),
+            nodes: self.nodes,
+            process_ids: self.process_ids,
+            truncation_reason: self.truncation.map(str::to_owned),
+            external_control: self.external_control,
         }
     }
 
@@ -301,29 +315,39 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
 
     /// A remote sheet can answer hit-tests on its buttons while the application has no
     /// children. Check both ends of the title bar and the centre and bottom of the screen.
-    /// A foreign button is evidence of missing content, never a target in the app's tree.
+    /// A button may also belong to embedded web content. Only report what the hit proves.
     fn probe_empty_application(&mut self, frame: ScreenRect, own: i32) -> TrailResult<()> {
+        let Some(budget) = self.source.request_budget() else { return Ok(()) };
+        let _limit = budget.limit(EMPTY_APP_PROBE_TIMEOUT);
+        let expired = || budget.remaining(EMPTY_APP_PROBE_TIMEOUT).is_zero();
         let viewport = self.geometry.viewport_in_screen_points;
         for (u, v) in [(0.9, 0.1), (0.1, 0.1), (0.5, 0.5), (0.5, 0.9)] {
             let point = (viewport.x + u * viewport.width, viewport.y + v * viewport.height);
-            if self.remaining_probes == 0 {
+            self.source.check_cancelled()?;
+            if self.remaining_probes == 0 || expired() {
                 break;
             }
             if !contains(&frame, point) {
                 continue;
             }
             self.remaining_probes -= 1;
-            let Some(candidate) = self.probe(point.0, point.1)? else { continue };
-            if !self.source.process_id(&candidate).is_some_and(|pid| pid > 0 && pid != own) {
+            let candidate = self.probe(point.0, point.1)?;
+            self.source.check_cancelled()?;
+            let Some(candidate) = candidate else { continue };
+            if expired() || !self.source.process_id(&candidate).is_some_and(|pid| pid > 0 && pid != own) {
                 continue;
             }
-            let hit = self.captures.captured(self.source, &candidate)?;
-            if hit.role.as_deref() == Some("AXButton")
-                && let Some(bounds) = hit.frame
+            let bounds = crate::elements::button_frame(self.source, &candidate)?;
+            self.source.check_cancelled()?;
+            if let Some(bounds) = bounds
                 && contains(&bounds, point)
                 && bounds.width * bounds.height < frame.width * frame.height
+                && !expired()
             {
-                self.truncation = Some(SYSTEM_SHEET);
+                // The app may have changed between reading the root and hitting the button.
+                let frontmost = self.source.frontmost_process_id()?;
+                self.source.check_cancelled()?;
+                self.external_control = !expired() && frontmost == Some(own);
                 break;
             }
         }
@@ -355,7 +379,7 @@ impl<'a, S: AccessibilityElements> Traversal<'a, S> {
                 {
                     self.source.check_cancelled()?;
                     TREE_LOG.debug(
-                        "Could not check for a sheet over the empty application",
+                        "Could not check for an external control over the empty application",
                         &[("cause", LogValue::error(&error))],
                     );
                 }
