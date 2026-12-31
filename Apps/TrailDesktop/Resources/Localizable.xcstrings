@@ -18877,6 +18877,144 @@
         }
       }
     },
+    "error.ios_app_not_debuggable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install a build signed for development. App Store and TestFlight builds don’t allow inspection."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instale uma versão assinada para desenvolvimento. Versões da App Store e do TestFlight não permitem inspeção."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请安装使用开发签名的版本。App Store和TestFlight版本不允许检查。"
+          }
+        }
+      }
+    },
+    "error.ios_app_not_running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the selected app on the device and try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o app selecionado no dispositivo e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在设备上打开所选App，然后重试。"
+          }
+        }
+      }
+    },
+    "error.ios_http_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail can’t isolate HTTP traffic for this app. Try a simulator."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Trail não conseguiu isolar o tráfego HTTP deste app. Tente usar um simulador."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail无法单独读取此App的HTTP流量。请尝试使用模拟器。"
+          }
+        }
+      }
+    },
+    "error.ios_http_cleanup_pending" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP recording may still be on. Reconnect the device to stop recording."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O registro HTTP pode continuar ativo. Reconecte o dispositivo para parar o registro."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP记录可能仍在进行。请重新连接设备以停止记录。"
+          }
+        }
+      }
+    },
+    "error.ios_http_disconnected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP inspection ended. Open the app and start again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A inspeção HTTP terminou. Abra o app e inicie a inspeção novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP检查已结束。打开App并重新开始检查。"
+          }
+        }
+      }
+    },
+    "error.javascript_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect the app to Metro to see JavaScript requests."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecte o app ao Metro para ver as requests de JavaScript."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将App连接到Metro以查看JavaScript请求。"
+          }
+        }
+      }
+    },
     "error.push.debug" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30034,6 +30172,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App的Request会经过Trail的代理。"
+          }
+        }
+      }
+    },
+    "network.traffic.inspect_http" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspect HTTP Traffic"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspecionar Tráfego HTTP"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查HTTP流量"
+          }
+        }
+      }
+    },
+    "network.traffic.inspect_http_detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail reads requests and responses from the selected app. Bodies may contain sensitive data."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Trail lê as requests e as responses do app selecionado. Os bodies podem conter dados confidenciais."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail读取所选App的请求和响应。正文可能包含敏感数据。"
           }
         }
       }

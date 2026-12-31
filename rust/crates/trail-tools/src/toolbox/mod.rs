@@ -11,7 +11,7 @@ mod network;
 mod performance;
 mod react_native;
 
-pub use network::{DebugTrafficReader, NetworkToolProvider};
+pub use network::{DebugNetworkToolProvider, DebugTrafficReader, NetworkToolProvider};
 
 use crate::text::trimmed;
 use crate::tool_capability_models::ToolCapabilityAvailability;

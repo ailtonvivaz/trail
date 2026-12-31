@@ -74,7 +74,9 @@ Protocol:
   remains only in the handshake with the dylib injected into iOS (internal guest protocol).
   From protocol 0.11, an explicit start can inspect HTTP traffic from a running debuggable Android
   app (source `debug`). An automatic start sends `javascriptOnly: true` to require Metro and avoid
-  attaching a debugger or configuring a proxy;
+  attaching a debugger or configuring a proxy. On physical iOS devices, HTTP inspection requires
+  per-app isolation at the source and confirmed shutdown. Without that support, Trail returns
+  `ios_http_unavailable` instead of configuring a proxy;
 - a Capture is a `.trailcapture` package (format v1):
   ULID id, `name` without a date, readable device/app, `thumbnail`/`previewLook`; video without `sessionId`/
   `generation` and `stoppedAt` → `endedAt`; error `unsupported_capture_format` for a package of a newer format;

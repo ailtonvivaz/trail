@@ -4,6 +4,24 @@ import TrailAPITypes
 
 @Suite("TrailClient Network traffic wire")
 struct TrailClientNetworkTrafficWireTests {
+    @Test("An automatic start asks for JavaScript only")
+    func automaticStart() async throws {
+        let api = NetworkTrafficAPIStub()
+        let wire = OpenAPIWireClient(api: api, requestedProtocol: .current)
+        _ = try await wire.startNetworkTraffic(
+            deviceID: trafficDeviceID,
+            applicationID: trafficApplicationID,
+            trafficID: trafficID,
+            javascriptOnly: true,
+            clientKind: .desktop,
+            clientInstanceID: "desktop-network-traffic"
+        )
+        let input = try #require(await api.startInput())
+        switch input.body {
+        case let .json(body): #expect(body.javascriptOnly == true)
+        }
+    }
+
     @Test("start, state, and stop preserve operation identity and the current protocol")
     func lifecycleRoundTrip() async throws {
         let api = NetworkTrafficAPIStub()

@@ -17,17 +17,17 @@ use trail_host::DaemonSecureFile;
 use trail_host::paths::TrailPaths;
 use trail_logging::{Area, LogValue, Logger};
 use trail_network::{
-    NetworkBodyReference, NetworkCondition, NetworkConditionRuntimeState, NetworkConditionState, NetworkEvent,
-    NetworkEventBroker, NetworkEventStreamCloseReason, NetworkProxyCertificateAuthorityStore,
-    NetworkProxyConfiguration, NetworkProxyDroppedEventSink, NetworkProxyEventSink, NetworkProxyProbeRequest,
-    NetworkProxyServer, NetworkProxyServerConfiguration, NetworkProxyServerEndpoint, NetworkProxyServerProbe,
-    NetworkTrafficArtifactError, NetworkTrafficArtifactRegistry, NetworkTrafficArtifactStore, NetworkTrafficInspector,
-    NetworkTrafficLifecycle, NetworkTrafficSource, NetworkTrafficStartRequest, NetworkTrafficState,
-    ReactNativeTrafficSource, ReactNativeTrafficSourceConfiguration, ReactNativeTrafficStatus,
+    DebugTraffic, NetworkBodyReference, NetworkCondition, NetworkConditionRuntimeState, NetworkConditionState,
+    NetworkEvent, NetworkEventBroker, NetworkEventStreamCloseReason, NetworkProxyCertificateAuthorityStore,
+    NetworkProxyConfiguration, NetworkProxyDroppedEventSink, NetworkProxyEventPump, NetworkProxyEventSink,
+    NetworkProxyProbeRequest, NetworkProxyServer, NetworkProxyServerConfiguration, NetworkProxyServerEndpoint,
+    NetworkProxyServerProbe, NetworkTrafficArtifactError, NetworkTrafficArtifactRegistry, NetworkTrafficArtifactStore,
+    NetworkTrafficInspector, NetworkTrafficLifecycle, NetworkTrafficSource, NetworkTrafficStartRequest,
+    NetworkTrafficState, ReactNativeTrafficSource, ReactNativeTrafficSourceConfiguration, ReactNativeTrafficStatus,
 };
 use trail_react_native::{CdpError, ReactNativeInspectionState, ReactNativeInspectorError, ReactNativeLocated};
 use trail_runtime::SessionOwnerRequest;
-use trail_session::DeviceSessionAccess;
+use trail_session::{DeviceSessionAccess, SessionGenerationEvent};
 
 use crate::{DaemonFeature, DeviceTransition, ShutdownStage};
 
@@ -166,22 +166,23 @@ fn certificate_directory(data_directory: &std::path::Path) -> PathBuf {
     TrailPaths::new(data_directory).certificate_authority().join("network-proxy")
 }
 
-/// One source per traffic, chosen when it starts: a React Native app in Debug with a reachable
-/// Metro is read from its JavaScript. Other apps use the device debugger or the proxy.
+/// Metro takes precedence. Both app-scoped readers report `debug` on the wire.
+/// JDWP detaches on drop, while an HTTP archive needs a stop receipt.
 #[derive(Clone)]
 enum TrafficSource {
-    Debug(Arc<DebugTraffic>),
+    Jdwp(Arc<JdwpTraffic>),
     Proxy(Arc<dyn NetworkProxyServing>),
     ReactNative(Arc<ReactNativeTrafficSource>),
+    Debug(Arc<Inspection>),
 }
 
-struct DebugTraffic {
+struct JdwpTraffic {
     observed: Arc<std::sync::atomic::AtomicBool>,
     cancel: tokio_util::sync::CancellationToken,
     task: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
-impl Drop for DebugTraffic {
+impl Drop for JdwpTraffic {
     fn drop(&mut self) {
         self.cancel.cancel();
     }
@@ -203,7 +204,7 @@ enum Entry {
 impl Entry {
     fn debugger_disconnected(&self) -> bool {
         let Self::Active(traffic) = self else { return false };
-        matches!(&traffic.source, TrafficSource::Debug(source) if source.cancel.is_cancelled())
+        matches!(&traffic.source, TrafficSource::Jdwp(source) if source.cancel.is_cancelled())
     }
 
     fn state(&self) -> &NetworkTrafficState {
@@ -228,6 +229,8 @@ struct Attempt {
     proxy: Option<Arc<dyn NetworkProxyServing>>,
     react_native: Option<Arc<ReactNativeTrafficSource>>,
     react_native_refusal: Option<String>,
+    inspection: Option<Arc<Inspection>>,
+    start_receipt: Option<watch::Receiver<bool>>,
     broker_activated: bool,
     guest_configured: bool,
 }
@@ -319,7 +322,11 @@ impl DaemonNetworkTrafficController {
         owner: &SessionOwnerRequest,
     ) -> TrailResult<NetworkTrafficState> {
         let (controller, device_id, owner) = (self.clone(), device_id.clone(), owner.clone());
-        detached(async move { controller.start_traffic(&device_id, &request, &owner).await }).await?
+        let (receipt, waiting) = watch::channel(false);
+        let result =
+            detached(async move { controller.start_traffic(&device_id, &request, &owner, waiting).await }).await?;
+        receipt.send_replace(result.is_ok());
+        result
     }
 
     async fn start_traffic(
@@ -327,6 +334,7 @@ impl DaemonNetworkTrafficController {
         device_id: &DeviceId,
         request: &NetworkTrafficStartRequest,
         owner: &SessionOwnerRequest,
+        waiting: watch::Receiver<bool>,
     ) -> TrailResult<NetworkTrafficState> {
         let traffic_id = request.traffic_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         enum Admission {
@@ -342,10 +350,20 @@ impl DaemonNetworkTrafficController {
                 if let Some(existing) = state.entries.get(device_id) {
                     if let Entry::Active(traffic) = existing {
                         if request.javascript_only && !matches!(traffic.source, TrafficSource::ReactNative(_)) {
-                            return Err(TrailError::new(
-                                TrailErrorCode::ClaimConflict,
-                                "Network inspection is already active.",
-                            ));
+                            if !matches!(traffic.source, TrafficSource::Debug(_)) {
+                                return Err(TrailError::new(
+                                    TrailErrorCode::ClaimConflict,
+                                    "Network inspection is already active.",
+                                ));
+                            }
+                            return Err(javascript_unavailable());
+                        }
+                        if let TrafficSource::Debug(source) = &traffic.source {
+                            if source.failed()
+                                || traffic.state.application_id.as_deref() != Some(&request.application_id)
+                            {
+                                return Ok(Admission::Replace(traffic.clone()));
+                            }
                         }
                         if existing.debugger_disconnected() {
                             return Ok(Admission::Replace(traffic.clone()));
@@ -357,7 +375,7 @@ impl DaemonNetworkTrafficController {
                         }
                         // App-scoped readers leave no device settings to restore. A proxy
                         // must be stopped explicitly before switching applications.
-                        if matches!(traffic.source, TrafficSource::ReactNative(_) | TrafficSource::Debug(_))
+                        if matches!(traffic.source, TrafficSource::ReactNative(_) | TrafficSource::Jdwp(_))
                             && request.traffic_id.is_none()
                         {
                             return Ok(Admission::Replace(traffic.clone()));
@@ -393,17 +411,24 @@ impl DaemonNetworkTrafficController {
                             ("app", LogValue::hash(&request.application_id)),
                         ],
                     );
-                    self.stop_traffic(device_id).await;
+                    if self.stop_traffic(device_id).await.reason.as_deref() == Some(CLEANUP_PENDING) {
+                        return Err(cleanup_pending());
+                    }
                 }
             }
         }
 
-        let mut attempt = Attempt::default();
+        let mut attempt = Attempt { start_receipt: Some(waiting), ..Attempt::default() };
         match self.attach(device_id, &traffic_id, request, owner, &mut attempt).await {
             Ok(state) => Ok(state),
             Err(error) => {
-                let refusal = attempt.react_native_refusal.take();
+                let refusal =
+                    attempt.react_native_refusal.take().filter(|_| device_id.namespace() != DeviceNamespace::IosDevice);
+                let inspection = attempt.inspection.clone();
                 self.roll_back(device_id, &traffic_id, attempt).await;
+                if inspection.is_some_and(|source| *source.status.borrow() == InspectionStatus::Ended(false)) {
+                    return Err(cleanup_pending());
+                }
                 // The app is React Native but refused its JavaScript network: say so, or the
                 // proxy's own failure would hide why Trail did not read through Metro.
                 Err(match refusal {
@@ -458,12 +483,53 @@ impl DaemonNetworkTrafficController {
             return Ok(state);
         }
 
+        self.require_open(device_id)?;
         if request.javascript_only {
-            return Err(TrailError::new(
-                TrailErrorCode::CapabilityUnavailable,
-                "JavaScript inspection is unavailable.",
-            )
-            .detail("reason", "javascript_unavailable"));
+            return Err(javascript_unavailable());
+        }
+
+        if device_id.namespace() == DeviceNamespace::IosDevice {
+            let receipt = attempt.start_receipt.take().ok_or_else(unavailable)?;
+            let cancelled = || TrailError::new(TrailErrorCode::Cancelled, "HTTP inspection was cancelled.");
+            if receipt.has_changed().is_err() {
+                return Err(cancelled());
+            }
+            let generations = runtime.session_generations(device_id);
+            let reader = runtime.inspect_http_using(opened.handle.access(), application_id).await?;
+            if receipt.has_changed().is_err() {
+                reader.stop().await.map_err(|_| cleanup_pending())?;
+                return Err(cancelled());
+            }
+            let pump = NetworkProxyEventPump::new(
+                NetworkProxyEventPump::DEFAULT_MAXIMUM_EVENTS,
+                NetworkProxyEventPump::DEFAULT_MAXIMUM_BYTES,
+                Some(store),
+                event_sink,
+                dropped_sink,
+            );
+            let mut state =
+                opened_state(device_id, NetworkTrafficLifecycle::Intercepting, traffic_id, application_id, &opened);
+            state.source = Some(NetworkTrafficSource::Debug);
+            state.mechanism = Some("ios-http-archive".into());
+            state.requires_relaunch = Some(false);
+            state.verified = Some(false);
+            let source = Inspection::run(
+                reader,
+                receipt,
+                pump,
+                generations,
+                opened.clone(),
+                self.signal.clone(),
+                self.configuration.broker.clone(),
+                device_id.clone(),
+                traffic_id.to_owned(),
+            );
+            attempt.inspection = Some(source.clone());
+            self.publish(
+                device_id,
+                ActiveTraffic { state: state.clone(), opened, source: TrafficSource::Debug(source) },
+            )?;
+            return Ok(state);
         }
 
         if device_id.namespace() == DeviceNamespace::AndroidDevice
@@ -471,9 +537,9 @@ impl DaemonNetworkTrafficController {
                 && cfg!(debug_assertions)
                 && std::env::var_os("TRAIL_ANDROID_DEBUG_NETWORK").is_some())
         {
-            let pump = trail_network::NetworkProxyEventPump::new(
-                trail_network::NetworkProxyEventPump::DEFAULT_MAXIMUM_EVENTS,
-                trail_network::NetworkProxyEventPump::DEFAULT_MAXIMUM_BYTES,
+            let pump = NetworkProxyEventPump::new(
+                NetworkProxyEventPump::DEFAULT_MAXIMUM_EVENTS,
+                NetworkProxyEventPump::DEFAULT_MAXIMUM_BYTES,
                 Some(store),
                 event_sink,
                 dropped_sink,
@@ -508,7 +574,7 @@ impl DaemonNetworkTrafficController {
                     signal.notify(&device);
                 }
             });
-            let source = TrafficSource::Debug(Arc::new(DebugTraffic {
+            let source = TrafficSource::Jdwp(Arc::new(JdwpTraffic {
                 observed,
                 cancel,
                 task: tokio::sync::Mutex::new(Some(task)),
@@ -537,8 +603,7 @@ impl DaemonNetworkTrafficController {
         let certificate_path = self.persist_certificate(&endpoint.certificate_authority_pem).await?;
         let guest_host = match device_id.namespace() {
             DeviceNamespace::AndroidEmulator => ANDROID_EMULATOR_HOST.to_owned(),
-            // The Simulator shares the host's network. A physical iPhone's route belongs to its
-            // own tool provider; a physical Android device refuses before reaching this host.
+            // The Simulator shares the host's network. Physical devices never reach the proxy.
             _ => endpoint.host.clone(),
         };
         let configuration = NetworkProxyConfiguration::new(
@@ -588,7 +653,7 @@ impl DaemonNetworkTrafficController {
     }
 
     /// Starts the JavaScript source when the app is React Native in Debug with a reachable Metro;
-    /// `None` falls back to the proxy (not React Native, no Metro, refused or failed).
+    /// `None` leaves the caller to choose the device's other source for an explicit start.
     #[allow(clippy::too_many_arguments)]
     async fn attach_react_native(
         &self,
@@ -709,6 +774,9 @@ impl DaemonNetworkTrafficController {
                 ],
             );
         }
+        if let Some(source) = attempt.inspection {
+            source.stop().await;
+        }
         if let Some(proxy) = attempt.proxy {
             proxy.stop().await;
         }
@@ -772,15 +840,20 @@ impl DaemonNetworkTrafficController {
         public_condition(self.condition_proxy(traffic_id)?.reconcile_network_condition()?, traffic_id)
     }
 
-    /// Network conditions are shaped in the proxy; a JavaScript traffic has none.
+    /// Only the proxy can shape network traffic.
     fn condition_proxy(&self, traffic_id: &str) -> TrailResult<Arc<dyn NetworkProxyServing>> {
         let state = lock(&self.state);
         let entry = state.entries.values().find(|entry| entry.state().traffic_id.as_deref() == Some(traffic_id));
         match entry {
             Some(Entry::Active(ActiveTraffic { source: TrafficSource::Proxy(proxy), .. })) => Ok(proxy.clone()),
-            Some(Entry::Active(ActiveTraffic { source: TrafficSource::Debug(_), .. })) => Err(TrailError::new(
+            Some(Entry::Active(ActiveTraffic { source: TrafficSource::Jdwp(_), .. })) => Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "Network conditions require a proxy. The Android debugger only observes requests.",
+            )
+            .detail("source", "debug")),
+            Some(Entry::Active(ActiveTraffic { source: TrafficSource::Debug(_), .. })) => Err(TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "Network conditions are unavailable for read-only HTTP diagnostics.",
             )
             .detail("source", "debug")),
             Some(Entry::Active(_)) => Err(TrailError::new(
@@ -864,7 +937,7 @@ impl DaemonNetworkTrafficController {
         let mut refreshed = traffic.state.clone();
         refreshed.open_connection_count = 0;
         match &traffic.source {
-            TrafficSource::Debug(source) => {
+            TrafficSource::Jdwp(source) => {
                 refreshed.verified = Some(source.observed.load(std::sync::atomic::Ordering::Acquire));
                 if source.cancel.is_cancelled() {
                     refreshed.lifecycle = NetworkTrafficLifecycle::Failed;
@@ -902,6 +975,14 @@ impl DaemonNetworkTrafficController {
                 refreshed.verified = Some(verified);
                 refreshed.open_connection_count = i64::try_from(host.open_connection_count).unwrap_or(i64::MAX);
             }
+            TrafficSource::Debug(source) => {
+                let status = *source.status.borrow();
+                refreshed.verified = Some(status == InspectionStatus::Verified);
+                if let InspectionStatus::Ended(clean) = status {
+                    refreshed.lifecycle = NetworkTrafficLifecycle::Failed;
+                    refreshed.reason = Some(if clean { "ios_http_disconnected" } else { CLEANUP_PENDING }.into());
+                }
+            }
             // A JavaScript traffic stays `intercepting` while it reconnects after an app relaunch
             // or a Metro restart; `verified` false and the reason say it is detached.
             TrafficSource::ReactNative(source) => {
@@ -935,7 +1016,7 @@ impl DaemonNetworkTrafficController {
     async fn clean_up(&self, traffic: ActiveTraffic, terminal: NetworkEventStreamCloseReason) -> Option<String> {
         let mut reason = None;
         match &traffic.source {
-            TrafficSource::Debug(source) => {
+            TrafficSource::Jdwp(source) => {
                 source.cancel.cancel();
                 if let Some(task) = source.task.lock().await.take()
                     && task.await.is_err()
@@ -945,6 +1026,11 @@ impl DaemonNetworkTrafficController {
                 }
             }
             TrafficSource::ReactNative(source) => source.stop().await,
+            TrafficSource::Debug(source) => {
+                if !source.stop().await {
+                    reason = Some(CLEANUP_PENDING.into());
+                }
+            }
             TrafficSource::Proxy(proxy) => {
                 let access = traffic.opened.handle.access();
                 if let Err(error) = self.configuration.runtime.clear_network_proxy_using(access).await {
@@ -1083,5 +1169,120 @@ impl DaemonFeature for NetworkTraffic {
 
     async fn shutdown(&self) {
         self.controller.shutdown().await;
+    }
+}
+
+const CLEANUP_PENDING: &str = "ios_http_cleanup_pending";
+
+fn cleanup_pending() -> TrailError {
+    TrailError::new(
+        TrailErrorCode::CapabilityUnavailable,
+        "Reconnect the device to confirm HTTP recording has stopped.",
+    )
+    .detail("reason", CLEANUP_PENDING)
+    .retryable(true)
+}
+
+fn javascript_unavailable() -> TrailError {
+    TrailError::new(TrailErrorCode::CapabilityUnavailable, "JavaScript inspection is unavailable.")
+        .detail("reason", "javascript_unavailable")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InspectionStatus {
+    Waiting,
+    Verified,
+    Ended(bool),
+}
+
+struct Inspection {
+    stop: watch::Sender<bool>,
+    status: watch::Receiver<InspectionStatus>,
+}
+
+impl Inspection {
+    #[allow(clippy::too_many_arguments)]
+    fn run(
+        reader: Arc<dyn DebugTraffic>,
+        mut receipt: watch::Receiver<bool>,
+        pump: NetworkProxyEventPump,
+        mut generations: EventStream<SessionGenerationEvent>,
+        opened: Arc<OpenedSession>,
+        signal: ChangeSignal<DeviceId>,
+        broker: Arc<NetworkEventBroker>,
+        device: DeviceId,
+        traffic: String,
+    ) -> Arc<Self> {
+        let (stop, mut stopping) = watch::channel(false);
+        let (status, observed) = watch::channel(InspectionStatus::Waiting);
+        // The task owns the stop even if a caller cancels its request. Dropping the last
+        // sender also wakes it. Never carry a reader over to a replacement generation.
+        tokio::spawn(async move {
+            // No observation can enter the journal until the caller receives its start.
+            // A failed publication rolls back while the caller is still waiting.
+            let accepted = tokio::select! {
+                biased;
+                _ = stopping.changed() => false,
+                _ = receipt.changed() => *receipt.borrow(),
+            };
+            let requested = loop {
+                if !accepted {
+                    break *stopping.borrow();
+                }
+                tokio::select! {
+                    biased;
+                    _ = stopping.changed() => break true,
+                    generation = generations.next() => match generation {
+                        Some(SessionGenerationEvent::Ready(access))
+                            if access.session_id() == opened.snapshot.session_id && access.generation() == opened.snapshot.generation => {}
+                        _ => break false,
+                    },
+                    result = reader.next() => {
+                        let Ok(observations) = result else {
+                            LOG.debug("HTTP observation stream ended", &[]);
+                            break false;
+                        };
+                        if observations.is_empty() { break false; }
+                        for observation in observations { pump.offer(observation); }
+                        if *status.borrow() == InspectionStatus::Waiting {
+                            status.send_replace(InspectionStatus::Verified);
+                            signal.notify(&device);
+                        }
+                    }
+                }
+            };
+            let clean = reader.stop().await.is_ok();
+            if !clean {
+                LOG.debug("HTTP recording stop unconfirmed", &[]);
+            }
+            pump.finish().await;
+            if !requested {
+                opened.handle.close();
+            }
+            status.send_replace(InspectionStatus::Ended(clean));
+            if !requested {
+                broker.close_traffic(&device, &traffic, NetworkEventStreamCloseReason::Invalidated);
+                signal.notify(&device);
+            }
+        });
+        Arc::new(Self { stop, status: observed })
+    }
+
+    fn failed(&self) -> bool {
+        matches!(*self.status.borrow(), InspectionStatus::Ended(_))
+    }
+
+    async fn stop(&self) -> bool {
+        self.stop.send_replace(true);
+        let mut status = self.status.clone();
+        loop {
+            if let InspectionStatus::Ended(clean) = *status.borrow_and_update() {
+                return clean;
+            }
+            if status.changed().await.is_err() {
+                LOG.debug("HTTP recording task ended without a stop receipt", &[]);
+                return false;
+            }
+        }
     }
 }

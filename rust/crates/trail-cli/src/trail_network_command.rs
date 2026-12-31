@@ -178,6 +178,9 @@ pub(crate) fn network_traffic_source_description(state: &NetworkTrafficState) ->
                 .unwrap_or_default();
             format!("JavaScript via Metro ({endpoint}{version}); no proxy.")
         }
+        Some(NetworkTrafficSource::Debug) if state.mechanism.as_deref() == Some("ios-http-archive") => {
+            "App HTTP diagnostics (read-only).".to_owned()
+        }
         Some(NetworkTrafficSource::Debug) => {
             let status = match (state.lifecycle, state.verified) {
                 (NetworkTrafficLifecycle::Intercepting, Some(false)) => " Waiting for the first HTTP response.",

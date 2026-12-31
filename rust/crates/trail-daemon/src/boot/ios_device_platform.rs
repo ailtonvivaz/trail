@@ -94,7 +94,10 @@ impl IosDevicePlatform {
                     presence.advertised_address(&udid).await.map(MobileDeviceEvidence::Bonjour)
                 })
             }),
-            tools: Arc::new(IosDeviceToolsProvider::new(data_directory.join("ios-device-crashes"))),
+            tools: Arc::new(
+                IosDeviceToolsProvider::new(data_directory.join("ios-device-crashes"))
+                    .with_http_cleanup(data_directory.join("ios-http-cleanup")),
+            ),
         }
     }
 }

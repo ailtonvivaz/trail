@@ -138,7 +138,11 @@ struct NetworkInspectorView: View {
                 set: { on in Task { on ? await controller.startTraffic() : await controller.stopTraffic() } }
             ) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("network.traffic.intercept")
+                    if controller.usesIOSInspection {
+                        Text("network.traffic.inspect_http")
+                    } else {
+                        Text("network.traffic.intercept")
+                    }
                     if let applicationID {
                         Text(verbatim: applicationID)
                             .font(.caption)
@@ -203,7 +207,11 @@ struct NetworkInspectorView: View {
             }
         } footer: {
             if controller.usesDebugSource {
-                Text("network.traffic.debug")
+                if controller.usesIOSInspection {
+                    Text("network.traffic.inspect_http_detail")
+                } else {
+                    Text("network.traffic.debug")
+                }
             } else {
                 Text(isIntercepting ? "network.traffic.footer_on" : "network.traffic.footer_off")
             }

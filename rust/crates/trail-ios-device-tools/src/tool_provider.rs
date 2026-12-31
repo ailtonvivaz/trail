@@ -29,6 +29,7 @@ pub(crate) static REGIONAL_LOG: Logger = Logger::new(Area::Ios, "device-regional
 pub struct IosDeviceToolsProvider {
     /// The logs, crashes and performance of the device.
     pub diagnostics: IosDeviceDiagnosticsProvider,
+    pub(crate) archives: crate::network::Archives,
     pub(crate) host_metro_ports: HostMetroPorts,
     pub(crate) now: IosDeviceDiagnosticsClock,
 }
@@ -42,7 +43,12 @@ impl IosDeviceToolsProvider {
 
     /// A provider whose logs, crashes and performance were configured by the caller.
     pub fn with_diagnostics(diagnostics: IosDeviceDiagnosticsProvider) -> Self {
-        Self { diagnostics, host_metro_ports: HostMetroPorts::default(), now: Arc::new(SystemTime::now) }
+        Self {
+            diagnostics,
+            archives: Default::default(),
+            host_metro_ports: HostMetroPorts::default(),
+            now: Arc::new(SystemTime::now),
+        }
     }
 
     /// The clock of the device time and of the diagnostics.
@@ -81,6 +87,7 @@ impl Capabilities for IosDeviceToolsProvider {
         request.offer::<dyn AccessibilityToolProvider>(|| self.clone());
         request.offer::<dyn ScreenReaderToolProvider>(|| self.clone());
         request.offer::<dyn ScreenReaderSpeechChangeObserving>(|| self.clone());
+        request.offer::<dyn trail_tools::DebugNetworkToolProvider>(|| self.clone());
         request.offer::<dyn ReactNativeToolProvider>(|| self.clone());
     }
 }
@@ -100,6 +107,7 @@ impl ToolProvider for IosDeviceToolsProvider {
         let state = self.state_capabilities(context).await;
         let mut catalog = IosDeviceDiagnosticsProvider::capabilities().to_vec();
         catalog.extend(state);
+        catalog.push(crate::network::capability(self.can_inspect_http(context).await));
         Ok(catalog)
     }
 }

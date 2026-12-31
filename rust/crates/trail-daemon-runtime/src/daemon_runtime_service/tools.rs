@@ -289,6 +289,14 @@ impl DaemonRuntimeService {
         .await
     }
 
+    pub async fn inspect_http_using(
+        &self,
+        access: &DeviceSessionAccess,
+        application_id: &str,
+    ) -> TrailResult<std::sync::Arc<dyn trail_network::DebugTraffic>> {
+        self.toolbox.inspect_http(access, application_id).await
+    }
+
     pub async fn configure_network_proxy(
         &self,
         device_id: &DeviceId,

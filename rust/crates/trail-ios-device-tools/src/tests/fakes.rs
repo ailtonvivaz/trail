@@ -39,6 +39,9 @@ impl IosDeviceChannel for FakeChannel {
 
 #[derive(Clone)]
 pub(super) struct Script {
+    pub archive: Option<Arc<dyn IosHttpArchiveService>>,
+    pub app: Option<IosDeviceAppDetails>,
+    pub processes: Vec<IosDeviceProcess>,
     pub offered_services: Vec<String>,
     pub clipboard: IosDeviceClipboardSnapshot,
     pub settings: IosDeviceConfigurationSnapshot,
@@ -65,6 +68,9 @@ impl Default for Script {
             (Setting::ColorFilter, r#"{"enabled":false,"filterType":null,"intensity":null}"#),
         ];
         Self {
+            archive: None,
+            app: None,
+            processes: Vec::new(),
             offered_services: all_services(),
             clipboard: IosDeviceClipboardSnapshot {
                 change_count: Some(1),
@@ -327,6 +333,9 @@ fn unused<T>() -> Result<T, IosDeviceServiceFailure> {
 
 impl Capabilities for FakeGenericServices {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
+        if let Some(service) = self.0.state().script.archive.clone() {
+            request.offer::<dyn IosHttpArchiveService>(|| service);
+        }
         request.offer::<dyn IosCoreDeviceInvoking>(|| self.clone());
     }
 }
@@ -348,7 +357,7 @@ impl IosDeviceServices for FakeGenericServices {
     }
 
     async fn running_processes(&self) -> Result<Vec<IosDeviceProcess>, IosDeviceServiceFailure> {
-        Ok(Vec::new())
+        Ok(self.0.state().script.processes.clone())
     }
 
     async fn signal_process(
@@ -368,7 +377,7 @@ impl IosDeviceServices for FakeGenericServices {
     }
 
     async fn app_details(&self, _: &str) -> Result<IosDeviceAppDetails, IosDeviceServiceFailure> {
-        unused()
+        self.0.state().script.app.clone().map_or_else(unused, Ok)
     }
 
     async fn app_icon(&self, _: &str, _: i64) -> Result<IosDeviceAppIcon, IosDeviceServiceFailure> {

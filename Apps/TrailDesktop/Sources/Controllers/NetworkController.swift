@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import TrailLogging
+import TrailAppUI
 
 @MainActor
 @Observable
@@ -30,6 +31,7 @@ final class NetworkController {
         return reactNative?.isConnected == true || reactNative?.isDisplaced == true
     }
 
+    private var startedInspectionID: String?
     private let deviceID: String
     private let platform: DesktopDevicePlatform
     private let service: any DesktopNetworkServicing
@@ -97,6 +99,8 @@ final class NetworkController {
         return capability?.supportsDebugInspection == true && !usesJavaScriptSource
     }
 
+    var usesIOSInspection: Bool { platform == .iOS && usesDebugSource }
+
     var canStart: Bool {
         guard !isBusy, let capability else { return false }
         return capability.canStart && trafficState?.isActive != true
@@ -144,6 +148,16 @@ final class NetworkController {
         guard revision == lifecycleRevision, !Task.isCancelled else { return }
 
         if targetChanged {
+            if platform == .iOS, let previous = trafficState, previous.source == .debug {
+                do {
+                    try await stopInspectionIfCurrent(previous)
+                    guard revision == lifecycleRevision else { return }
+                } catch {
+                    guard revision == lifecycleRevision else { return }
+                    presentationState = .failed(Self.presentationError(error))
+                    return
+                }
+            }
             await resetLocalTrafficPresentation()
             capability = nil
             trafficState = nil
@@ -170,6 +184,18 @@ final class NetworkController {
         presentationState = .inactive(intercepting: trafficState?.isActive == true)
     }
 
+    private func stopInspectionIfCurrent(_ previous: DesktopNetworkTrafficState) async throws {
+        guard let id = previous.trafficID else { return }
+        let current = try await service.networkTrafficState(deviceID: deviceID)
+        guard current.source == .debug, current.trafficID == id,
+              current.applicationID == previous.applicationID else { return }
+        let stopped = try await service.stopNetworkTraffic(deviceID: deviceID)
+        if stopped.reason == "ios_http_cleanup_pending" {
+            throw Self.trafficFailedError(stopped)
+        }
+        if startedInspectionID == id { startedInspectionID = nil }
+    }
+
     func stop() async {
         isVisible = false
         applicationID = nil
@@ -177,6 +203,18 @@ final class NetworkController {
         let revision = lifecycleRevision
         await cancelObserver()
         guard revision == lifecycleRevision, !Task.isCancelled else { return }
+        if platform == .iOS, let previous = trafficState, previous.source == .debug,
+           let startedInspectionID, startedInspectionID == previous.trafficID {
+            do {
+                try await stopInspectionIfCurrent(previous)
+            } catch {
+                DesktopLog.tools.debug("Could not confirm HTTP inspection stopped on workspace close")
+                guard revision == lifecycleRevision else { return }
+                presentationState = .failed(Self.presentationError(error))
+                return
+            }
+            guard revision == lifecycleRevision else { return }
+        }
         capability = nil
         trafficState = nil
         let snapshot = await accumulator.clear()
@@ -232,6 +270,13 @@ final class NetworkController {
                 trafficID: nil,
                 javascriptOnly: false
             )
+            if platform == .iOS, state.source == .debug {
+                if self.applicationID != applicationID || Task.isCancelled {
+                    try await stopInspectionIfCurrent(state)
+                    return
+                }
+                startedInspectionID = state.trafficID
+            }
             try Task.checkCancellation()
             guard revision == lifecycleRevision else { return }
             let snapshot = await accumulator.clear()
@@ -290,6 +335,11 @@ final class NetworkController {
         do {
             var state = try await service.stopNetworkTraffic(deviceID: deviceID)
             try Task.checkCancellation()
+            if state.reason == "ios_http_cleanup_pending" {
+                trafficState = state
+                presentationState = .failed(Self.trafficFailedError(state))
+                return
+            }
             if state.lifecycle != .off {
                 state = try await pollForTerminalLifecycle(
                     expectedApplicationID: nil,
@@ -353,6 +403,9 @@ final class NetworkController {
                state.source != .proxy, state.applicationID != applicationID {
                 state = try await service.stopNetworkTraffic(deviceID: deviceID)
                 try Task.checkCancellation()
+                if state.reason == "ios_http_cleanup_pending" {
+                    throw Self.trafficFailedError(state)
+                }
                 guard revision == lifecycleRevision else { return }
             }
             self.capability = capability
@@ -433,6 +486,10 @@ final class NetworkController {
             guard revision == lifecycleRevision else { return }
             DesktopLog.tools.debug("Automatic JavaScript inspection unavailable: \(error: error)")
             reactNative = nil
+            if platform == .iOS, capability?.canStart != true {
+                presentationState = .failed(Self.presentationError(error))
+                return
+            }
             presentationState = .ready
             followTrafficChanges(applicationID: applicationID, revision: revision)
         }
@@ -712,8 +769,14 @@ final class NetworkController {
         _ capability: DesktopNetworkCapability,
         platform: DesktopDevicePlatform
     ) -> PresentationError {
-        // Only Android has its own explanation (its proxy setting reaches every app); other
-        // platforms say the plain "not available".
+        if capability.configure.diagnostic?.code == "ios_http_unavailable" {
+            return PresentationError(
+                kind: .capability,
+                localizationKey: "error.ios_http_unavailable",
+                technicalCode: "ios_http_unavailable",
+                retryable: false
+            )
+        }
         let physicalUnsupported = platform == .android && [
             capability.configure.diagnostic?.code,
             capability.probe.diagnostic?.code,
@@ -940,6 +1003,10 @@ private extension NetworkController {
             let state = try await service.networkTrafficState(deviceID: deviceID)
             try Task.checkCancellation()
             await update(.trafficState(state))
+            if state.lifecycle == .failed, state.trafficID == trafficID {
+                await update(.failed(trafficFailedError(state)))
+                return false
+            }
             guard state.lifecycle == .intercepting,
                   state.applicationID == applicationID,
                   state.trafficID == trafficID
@@ -981,7 +1048,9 @@ private extension NetworkController {
             let state = try await service.networkTrafficState(deviceID: deviceID)
             try Task.checkCancellation()
             await update(.trafficState(state))
-            if state.lifecycle == .intercepting,
+            if state.lifecycle == .failed, state.trafficID == trafficID {
+                await update(.failed(trafficFailedError(state)))
+            } else if state.lifecycle == .intercepting,
                state.applicationID == applicationID,
                state.trafficID == trafficID
             {
@@ -1014,6 +1083,7 @@ private extension NetworkController {
     }
 
     nonisolated static func presentationError(_ error: any Error) -> PresentationError {
+        if let error = error as? PresentationError { return error }
         if let error = error as? DesktopNetworkServiceError {
             return PresentationError(
                 kind: .unexpected,
@@ -1048,7 +1118,7 @@ private extension NetworkController {
     ) -> PresentationError {
         PresentationError(
             kind: .unexpected,
-            localizationKey: "network.error.traffic_failed",
+            localizationKey: state.reason.flatMap(TrailErrorWording.reasonKey) ?? "network.error.traffic_failed",
             technicalCode: state.reason ?? "network_traffic_failed",
             retryable: true
         )

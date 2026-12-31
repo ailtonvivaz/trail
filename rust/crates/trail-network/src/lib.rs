@@ -19,6 +19,7 @@ pub use application::network_event_broker::{
 };
 
 pub use application::network_flow_filter::NetworkFlowFilter;
+pub use network::debug_traffic::{DebugTraffic, http_archive_entry};
 pub use network::network_body_capture::{
     NetworkBodyCapture, NetworkProxyObservation, NetworkTrafficLimits, NetworkTrafficdBody,
 };
