@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
+use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult, monotonic_deadline};
 use trail_device::PhysicalDeviceDiagnostic;
 use trail_ios_device_contracts::{
     IosDeviceButtonUsage, IosDeviceDigitizerPhase, IosDeviceFailureContainment, IosDeviceInputEdge,
@@ -166,11 +166,10 @@ impl IosDeviceSessionConnection {
         use IosDeviceTouchPhase as Phase;
         use PhysicalInputAction as Action;
         match action {
-            Action::Tap { point } => self.tap(*point, sender).await,
+            Action::Tap { point } => self.tap(*point, sender, Duration::ZERO).await,
             Action::DoubleTap { point } => {
-                self.tap(*point, sender).await?;
-                self.sleep_input(DOUBLE_TAP_GAP).await;
-                self.tap(*point, sender).await
+                self.tap(*point, sender, DOUBLE_TAP_GAP).await?;
+                self.tap(*point, sender, Duration::ZERO).await
             }
             Action::LongPress { point, duration } => {
                 sender.send(Phase::Down, *point).await?;
@@ -209,10 +208,22 @@ impl IosDeviceSessionConnection {
         }
     }
 
-    async fn tap(&self, point: NormalizedPoint, sender: &mut IosDeviceTouchSender<'_>) -> TrailResult<()> {
+    async fn tap(
+        &self,
+        point: NormalizedPoint,
+        sender: &mut IosDeviceTouchSender<'_>,
+        gap: Duration,
+    ) -> TrailResult<()> {
         sender.send(IosDeviceTouchPhase::Down, point).await?;
         self.sleep_input(TAP_HOLD).await;
-        sender.send(IosDeviceTouchPhase::Up, point).await
+        // The HID report is timestamped on send. Time spent waiting for the lift to return
+        // already counts towards the interval the app sees between taps.
+        let next_down = monotonic_deadline(gap, self.clock.now());
+        sender.send(IosDeviceTouchPhase::Up, point).await?;
+        if !gap.is_zero() {
+            self.clock.sleep_until(next_down).await;
+        }
+        Ok(())
     }
 
     async fn move_finger(

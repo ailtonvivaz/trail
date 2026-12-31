@@ -50,6 +50,10 @@ fn device_id() -> DeviceId {
 impl FakePhone {
     /// `children` are the elements the test adds under the application's.
     pub fn new(children: Vec<u64>) -> Self {
+        Self::with_clock(children, Arc::new(ImmediateClock::default()))
+    }
+
+    pub fn with_clock(children: Vec<u64>, clock: SharedClock) -> Self {
         let bundle = "/private/var/containers/Bundle/Application/ABC/Example.app";
         let services = Arc::new(FakeDeviceServices::default());
         {
@@ -73,7 +77,6 @@ impl FakePhone {
         );
         ax.set_app_root(ROOT, None);
         let generation = FakeGeneration::with_tools(Some((services.clone(), ax.clone())));
-        let clock: SharedClock = Arc::new(ImmediateClock::default());
         let geometry_source = generation.clone();
         let screen_stream = IosDeviceScreenStreamHub::new(
             generation.clone(),

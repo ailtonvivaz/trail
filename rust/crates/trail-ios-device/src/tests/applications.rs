@@ -5,8 +5,12 @@ use std::sync::{Arc, Mutex};
 use futures_util::FutureExt as _;
 use trail_application::{ApplicationConnection as _, ApplicationLaunchOptions};
 use trail_base::capability_of;
+use trail_ios_device_accessibility::testing::FakeRemoteAxElement;
 use trail_ios_device_contracts::{IosDeviceByteTransportFailure, IosDeviceLaunchedProcess, IosDeviceLogsConnection};
-use trail_runtime::{DeviceSessionConnection as _, SessionConnectionContext, SessionContextBindingConnection as _};
+use trail_runtime::{
+    DeviceSessionConnection as _, PerceptionOutputConnection as _, PerceptionRequest, SessionConnectionContext,
+    SessionContextBindingConnection as _,
+};
 
 use super::fake_phone::{APP, FakePhone};
 
@@ -49,6 +53,57 @@ async fn an_application_starts_with_an_accessibility_connection_of_its_own() {
     phone.connection.activate_application(APP).await.unwrap();
     assert_eq!(*connections_at_start.lock().unwrap(), [vec![false], vec![true, false]]);
 
+    phone.connection.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_read_from_before_relaunch_cannot_close_the_new_accessibility_connection() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/138
+    let phone = FakePhone::new(vec![2]);
+    phone.ax.add(2, FakeRemoteAxElement { frame: Some((0.0, 790.0, 100.0, 84.0)), ..Default::default() });
+    phone.services.script.lock().unwrap().launch = Some(Arc::new({
+        let ax = phone.ax.clone();
+        move || {
+            ax.update(2, |tab| tab.identifier = "tab.journeys".to_owned());
+            IosDeviceLaunchedProcess::new(u32::try_from(ax.pid).unwrap())
+        }
+    }));
+    let request = PerceptionRequest::new(APP).unwrap();
+    phone.connection.capture_perception(&request).await.unwrap();
+
+    // Leave one request on the old connection until the new app has started.
+    let reading = phone.connection.capture_perception(&request);
+    tokio::pin!(reading);
+    assert!(futures_util::poll!(&mut reading).is_pending());
+    let options = ApplicationLaunchOptions { relaunch: true, ..Default::default() };
+    phone.connection.launch_application(APP, options).await.unwrap();
+    let screen = reading.await.unwrap();
+    let identifiers: Vec<_> = screen.nodes.iter().filter_map(|node| node.accessibility_identifier.as_deref()).collect();
+    assert_eq!(identifiers, ["tab.journeys"]);
+    assert_eq!(phone.ax.transports().iter().map(|one| one.is_closed()).collect::<Vec<_>>(), [true, false]);
+    phone.connection.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_read_during_relaunch_uses_the_connection_being_opened_for_the_app() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/138
+    let phone = FakePhone::new(vec![2]);
+    phone.ax.add(2, FakeRemoteAxElement { frame: Some((0.0, 790.0, 100.0, 84.0)), ..Default::default() });
+    phone.services.script.lock().unwrap().launch = Some(Arc::new(|| IosDeviceLaunchedProcess::new(4242)));
+    let options = ApplicationLaunchOptions { relaunch: true, ..Default::default() };
+    let request = PerceptionRequest::new(APP).unwrap();
+    // Start reading while the handshake for the app is still in flight.
+    let launch = phone.connection.launch_application(APP, options);
+    tokio::pin!(launch);
+    assert!(futures_util::poll!(&mut launch).is_pending());
+    assert_eq!(phone.ax.transports().len(), 1);
+    let reading = phone.connection.capture_perception(&request);
+    tokio::pin!(reading);
+    assert!(futures_util::poll!(&mut reading).is_pending());
+    let (launch, reading) = tokio::join!(launch, reading);
+    launch.unwrap();
+    reading.unwrap();
+    assert_eq!(phone.ax.transports().len(), 1);
     phone.connection.shutdown().await;
 }
 

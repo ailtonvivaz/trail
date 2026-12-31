@@ -76,30 +76,23 @@ impl IosDeviceRemoteAxSession {
         if self.lock().closed {
             return Err(self.session_closed().into());
         }
-        let first = async {
-            let live = self.live_client(RemoteAxClient::HANDSHAKE_TIMEOUT).await?;
-            body(IosDeviceAccessibilityReader::new(live)).await
+        let read = async |timeout: Duration, probing: bool| {
+            let live = self.live_client(timeout).await?;
+            let result = body(IosDeviceAccessibilityReader::new(live.clone())).await;
+            if result.as_ref().is_err_and(|error| probing || is_link_failure(error)) {
+                self.discard_client(Some(&live)).await;
+            }
+            result
         };
-        match first.await {
+        match read(RemoteAxClient::HANDSHAKE_TIMEOUT, false).await {
             Ok(value) => return Ok(value),
             Err(error) if !is_link_failure(&error) => return Err(self.translate(error)),
             Err(_) => LOG.debug("remote AX connection failed; probing with a new one", &[]),
         }
-        self.discard_client().await;
         if !(self.generation_alive)() {
             return Err(TrailError::device_disconnected(&self.device_id).into());
         }
-        let second = async {
-            let fresh = self.live_client(self.probe_timeout).await?;
-            body(IosDeviceAccessibilityReader::new(fresh)).await
-        };
-        match second.await {
-            Ok(value) => Ok(value),
-            Err(error) => {
-                self.discard_client().await;
-                Err(self.translate(error))
-            }
-        }
+        read(self.probe_timeout, true).await.map_err(|error| self.translate(error))
     }
 
     /// Opens a new connection for an application about to start.
@@ -108,7 +101,7 @@ impl IosDeviceRemoteAxSession {
     /// them: without that, the application never has them. The phone tells the applications it starts
     /// of a client that connected in the last seconds, not always of an older one (iOS 27.3).
     pub async fn renew(&self) {
-        self.discard_client().await;
+        self.discard_client(None).await;
         // Silent or not, the application starts: a reading is what says the service does not answer.
         self.service_responds(None).await;
     }
@@ -202,8 +195,10 @@ impl IosDeviceRemoteAxSession {
         Ok(opened)
     }
 
-    async fn discard_client(&self) {
-        let old = self.lock().client.take();
+    async fn discard_client(&self, failed: Option<&Arc<RemoteAxClient>>) {
+        // A read interrupted by an app launch can finish after renewal. Its failure belongs
+        // to the old connection, never to the one keeping the new app accessible.
+        let old = self.lock().client.take_if(|live| failed.is_none_or(|one| Arc::ptr_eq(live, one)));
         if let Some(old) = old {
             old.close().await;
         }
