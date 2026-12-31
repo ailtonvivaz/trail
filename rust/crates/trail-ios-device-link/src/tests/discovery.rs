@@ -881,6 +881,26 @@ async fn a_held_lease_that_does_not_move_reports_a_retryable_timeout() {
 }
 
 #[tokio::test]
+async fn mobile_identity_resolves_only_a_current_paired_advertisement_without_taking_the_heartbeat() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/117
+    let rig = Rig::new();
+    rig.lease.set_held_externally(true);
+    rig.start().await;
+    rig.added(advertisement(IDENTIFIER));
+    rig.settle_browser(NEXT_IDENTIFIER).await;
+    assert_eq!(rig.discovery.advertised_address(PHONE).await.as_deref(), Some(ADDRESS));
+    assert_eq!(rig.discovery.advertised_address("another").await, None);
+    assert_eq!(rig.discovery.deferred_udids(), HashSet::from([PHONE.to_owned()]));
+    assert_eq!(rig.transport.opened(), 0);
+    assert_eq!(rig.lease.active_count(), 0);
+    assert!(rig.events().is_empty());
+    rig.removed();
+    rig.settle_browser(IDENTIFIER).await;
+    assert_eq!(rig.discovery.advertised_address(PHONE).await, None);
+    rig.discovery.stop().await;
+}
+
+#[tokio::test]
 async fn a_held_lease_keeps_bonjour_passive_until_it_frees() {
     // Regression test for https://github.com/ailtonvivaz/trail/issues/106
     let rig = Rig::new();

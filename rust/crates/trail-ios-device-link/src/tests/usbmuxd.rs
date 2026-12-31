@@ -72,6 +72,24 @@ async fn list_devices_returns_every_entry_usb_and_network() {
 }
 
 #[tokio::test]
+async fn mobile_identity_uses_only_the_attached_usb_route_of_that_phone() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/117
+    let server = FakeUsbMuxdServer::new(vec![
+        FakeMuxDevice::usb(1, PHONE),
+        FakeMuxDevice::network(2, PHONE),
+        FakeMuxDevice::usb(3, OTHER),
+    ]);
+    server.mobile(1, [7; 64]);
+    let monitor = monitor(&server, Duration::ZERO);
+    monitor.current_devices().await.unwrap();
+    assert_eq!(monitor.mobile_usb_identity(PHONE).await, Some([7; 64]));
+    assert_eq!(monitor.mobile_usb_identity(OTHER).await, None);
+    server.mobile(2, [8; 64]);
+    assert_eq!(monitor.mobile_usb_identity(PHONE).await, None);
+    monitor.stop();
+}
+
+#[tokio::test]
 async fn a_serial_number_that_is_not_a_real_udid_is_ignored() {
     let bad = ["../x", "a/b", "..", "00008130-001A2B3C4D5E6F78/../../x", "short", "00008130_001A2B3C4D5E6F78"];
     let mut devices: Vec<_> = (10..).zip(bad).map(|(mux_id, udid)| FakeMuxDevice::usb(mux_id, udid)).collect();

@@ -53,6 +53,7 @@ use super::{
     DaemonScreenStreamOutboundMailbox, DaemonScreenStreamOutboundSequencer, DaemonShutdownResponseBarrier,
     DaemonShutdownTask, DaemonTransportFailure, RemoteConnectionLimits, RemoteConnectionPermit, not_served_error,
 };
+use crate::infrastructure::MobileDeviceList;
 use crate::observations::DaemonObservationChannelContext;
 use crate::wire::{
     DaemonCorrelationIdGenerating, DaemonHandlerFailure, DaemonLogFollowWireSession, DaemonLogFollowWireSessionOptions,
@@ -208,6 +209,7 @@ pub(super) struct RemoteServing {
     /// The open WebSockets of each paired client.
     pub(super) connections: Arc<RemoteConnectionRegistry>,
     pub(super) limits: RemoteConnectionLimits,
+    pub(super) mobile_device: Option<super::MobileDeviceLookup>,
 }
 
 /// A pairing submission is a CSR and a few short strings.
@@ -1007,7 +1009,18 @@ async fn answer(
         return Ok(error_output(shared, &not_served_error(operation.operation_id), Some(&context)));
     };
     match work.await {
-        Ok(OperationReply { status, headers, body }) => {
+        Ok(OperationReply { status, headers, mut body }) => {
+            if operation.operation_id == "listDevices"
+                && let Some(remote) = &shared.remote
+                && let Some(caller) = DaemonRemoteRequest::caller()
+                && let Some(view) = MobileDeviceList::new(&caller, remote.mobile_device.clone())
+                && let OperationBody::Json(value) = &mut body
+            {
+                let mut list =
+                    serde_json::from_value(value.take()).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?;
+                view.filter(&mut list).await;
+                *value = serde_json::to_value(list).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?;
+            }
             Ok(OperationOutput::Reply { status, headers, body, protocol_version: context.protocol_version })
         }
         Err(OperationFailure::Trail(error)) => Ok(error_output(shared, &error, Some(&context))),
@@ -1206,7 +1219,7 @@ async fn upgrade(
                 let _open = open;
                 match upgrading.await {
                     Ok(upgraded) => {
-                        run_observation_connection(connection, TokioIo::new(upgraded), selected, through_remote).await
+                        run_observation_connection(connection, TokioIo::new(upgraded), selected, caller).await
                     }
                     Err(error) => WEB_SOCKET_LOG.debug(
                         "Observation channel WebSocket transport failed",
@@ -1323,7 +1336,7 @@ async fn run_observation_connection<S>(
     shared: Arc<ServerShared>,
     stream: S,
     selected: ProtocolVersion,
-    through_remote: bool,
+    caller: Option<DaemonRemoteRequestCaller>,
 ) where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
@@ -1352,9 +1365,12 @@ async fn run_observation_connection<S>(
     options.forced_client_kind = if shared.web_mirror.is_some() {
         Some(SessionClientKind::Desktop)
     } else {
-        through_remote.then_some(SessionClientKind::Remote)
+        caller.is_some().then_some(SessionClientKind::Remote)
     }
     .map(|kind| kind.as_str().to_owned());
+    if let (Some(remote), Some(caller)) = (&shared.remote, caller) {
+        options.mobile_devices = MobileDeviceList::new(&caller, remote.mobile_device.clone());
+    }
     let session = match DaemonObservationChannelWireSession::new(options) {
         Ok(session) => session,
         Err(_) => {

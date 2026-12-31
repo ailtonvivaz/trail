@@ -325,7 +325,12 @@ impl DaemonComposition {
         application.stream_clock = clock.clone();
         application.physical_device_preferences = physical_device_preferences;
         application.watch_stream_relay = Arc::new(ForeignWatchStreamRelay);
-        let remote_access = RemoteAccess::new(data_directory, RemoteHostTransportOptions::new(clock));
+        let mut remote_options = RemoteHostTransportOptions::new(clock);
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        if let Some(device) = ios_device {
+            remote_options.mobile_device = Some(device.mobile_device);
+        }
+        let remote_access = RemoteAccess::new(data_directory, remote_options);
         let mut composition =
             Self::assemble_with_remote(application, provider, Some(remote_access), vec![usage_follow]).await;
         // Each preview is admitted separately. Shutdown leaves the rest for the next daemon.

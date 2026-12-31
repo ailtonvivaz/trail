@@ -133,7 +133,7 @@ async fn a_paired_device_renews_its_certificate_on_the_connection_it_authenticat
     fixture.shut_down().await;
 }
 
-async fn next_json<S>(socket: &mut WebSocketStream<S>) -> Value
+pub(super) async fn next_json<S>(socket: &mut WebSocketStream<S>) -> Value
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {

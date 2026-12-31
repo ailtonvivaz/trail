@@ -31,5 +31,7 @@ pub use foreign_device_channel::ForeignChannels;
 pub use http_daemon_host_transport::DaemonWebSocketChannel;
 pub(crate) use http_daemon_host_transport::run_available_host_transport;
 pub use remote_connection_admission::*;
-pub use remote_host_transport::{RemoteHostTransport, RemoteHostTransportOptions};
+pub use remote_host_transport::{
+    MobileDeviceEvidence, MobileDeviceLookup, RemoteHostTransport, RemoteHostTransportOptions,
+};
 pub use web_mirror_host_transport::WebMirrorHostTransport;

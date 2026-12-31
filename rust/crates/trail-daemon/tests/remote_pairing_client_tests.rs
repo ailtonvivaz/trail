@@ -98,7 +98,11 @@ async fn a_qr_secret_pairs_directly_and_the_mac_is_told() {
 async fn nearby_pairing_reveals_a_code_both_sides_compute() {
     let fixture = Fixture::new().await;
     fixture.enable().await;
-    let key = TestDeviceKey::generate();
+    pair_nearby(&fixture, TestDeviceKey::generate()).await;
+    fixture.shut_down().await;
+}
+
+async fn pair_nearby(fixture: &Fixture, key: TestDeviceKey) -> Device {
     let body = json!({
         "deviceName": "iPhone de Ada",
         "deviceModel": "iPhone18,1",
@@ -130,8 +134,175 @@ async fn nearby_pairing_reveals_a_code_both_sides_compute() {
 
     let request_id = ticket["requestId"].as_str().unwrap();
     fixture.service.decide(request_id, true, Some(&code), fixture.service.now()).await.unwrap();
-    allowed_device(&fixture, &ticket["requestId"], key).await;
+    let paired = allowed_device(fixture, &ticket["requestId"], key).await;
     let again = fixture.send(None, "POST", REVEALS, None, Some(&reveal.to_string())).await.unwrap();
     assert_eq!(again.status, 403, "{}", again.body);
-    fixture.shut_down().await;
+    paired
+}
+
+mod own_phone {
+    use std::sync::Arc;
+
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+    use trail_base::{ChangeSignal, DeviceId, DeviceNamespace};
+    use trail_daemon::observations::{ObservationKey, ObservationOpening};
+    use trail_daemon::transport::MobileDeviceEvidence;
+    use trail_daemon_runtime::DaemonDeviceCatalogChanges;
+    use trail_daemon_services::{FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration};
+    use trail_device::{
+        DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, DeviceOwnershipRegistry, DeviceTransport,
+        PhysicalDeviceConnection,
+    };
+    use trail_session::testing::FakeSessionAdapter;
+
+    use super::*;
+    use crate::remote_listener_tls_tests::next_json;
+
+    const OWN: &str = "ios-device:phone-a";
+    const OTHER: &str = "ios-device:phone-b";
+
+    fn phone(id: &str, transport: DeviceTransport) -> DeviceDescriptor {
+        let mut init = DeviceDescriptorInit::new(
+            DeviceId::parse(id).unwrap(),
+            "iPhone de Ada",
+            "iOS 27",
+            DeviceObservedState::Started,
+            1,
+        );
+        init.boot_identity = Some(id.to_owned());
+        init.physical_connection =
+            Some(PhysicalDeviceConnection::new([transport], transport, "iPhone18,1", None, None).unwrap());
+        DeviceDescriptor::new(init).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_cabled_client_is_absent_from_its_list_snapshot_and_updates() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/117
+        check(DeviceTransport::Usb).await;
+    }
+
+    #[tokio::test]
+    async fn a_deferred_wifi_client_is_absent_even_while_another_trail_holds_it() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/117
+        check(DeviceTransport::Network).await;
+    }
+
+    async fn check(transport: DeviceTransport) {
+        let folder = tempfile::tempdir().unwrap();
+        let registry = |pid: i32| {
+            let mut config = FileDeviceOwnershipRegistryConfiguration::new(
+                folder.path().join("owners"),
+                folder.path().join(pid.to_string()),
+            );
+            config.process_id = pid;
+            config.process_is_alive = Arc::new(|_| true);
+            Arc::new(FileDeviceOwnershipRegistry::new(config))
+        };
+        let (local, foreign) = (registry(101), registry(202));
+        let own = phone(OWN, transport);
+        let other = phone(OTHER, transport);
+        let held = (transport == DeviceTransport::Network).then(|| foreign.acquire(&own.device_id).unwrap());
+        let holder = local.foreign_holder(&own.device_id);
+        assert_eq!(holder.is_some(), held.is_some());
+        let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
+            "fake-ios-device",
+            DeviceNamespace::IosDevice,
+            vec![own.clone(), other.clone()],
+            None,
+            None,
+            None,
+        ));
+        let signal = ChangeSignal::<()>::new();
+        let changes = signal.clone();
+        let key = TestDeviceKey::generate();
+        let hash = TrailRemotePairingSAS::key_hash(&key.subject_public_key_info()).try_into().unwrap();
+        let fixture = Fixture::configured(remote_support::Settings::default(), |options, runtime| {
+            options.mobile_device = Some(Arc::new(move |udid| {
+                Box::pin(async move {
+                    let client = udid == "phone-a";
+                    Some(match transport {
+                        DeviceTransport::Usb => {
+                            MobileDeviceEvidence::Usb(trail_remote::RemoteClientRecord::usb_identity(
+                                if client { &hash } else { &[1; 32] },
+                                &[2; 32],
+                            ))
+                        }
+                        DeviceTransport::Network => {
+                            MobileDeviceEvidence::Bonjour(if client { "127.0.0.1" } else { "192.0.2.2" }.to_owned())
+                        }
+                    })
+                })
+            }));
+            runtime.ownership = local.clone();
+            runtime.adapters.push(adapter.clone());
+            runtime.device_catalog_changes = DaemonDeviceCatalogChanges::new(move || changes.changes(None));
+        })
+        .await;
+        fixture.enable().await;
+        let paired = pair_nearby(&fixture, key).await;
+        let rest = fixture.send_speaking("0.5", Some(&paired), "GET", "/v0/devices", None, None).await.unwrap();
+        assert_eq!(rest.status, 200);
+
+        let stream = fixture.connect(Some(&paired)).await.unwrap();
+        let mut request = format!("ws://127.0.0.1:{}/v0/observations", fixture.port).into_client_request().unwrap();
+        request.headers_mut().insert("X-Trail-Protocol-Version", "0.5".parse().unwrap());
+        let (mut socket, _) = tokio_tungstenite::client_async(request, stream).await.unwrap();
+        assert_eq!(next_json(&mut socket).await["type"], "observe.welcome");
+        socket.send(Message::text(r#"{"type":"observe.subscribe","id":"s","topic":"devices"}"#)).await.unwrap();
+        let first = next_json(&mut socket).await;
+        assert_eq!(first["type"], "observe.subscribed");
+        let mut changed = other;
+        changed.name = "Renamed".to_owned();
+        adapter.set_devices(vec![own.clone(), changed]);
+        signal.notify_all();
+        let update = next_json(&mut socket).await;
+        assert_eq!(update["type"], "observe.state");
+        // A local subscriber joins the very same hub after the Mobile update.
+        let channel = &fixture.composition.observation_channel;
+        let desktop = channel
+            .hub
+            .subscribe(
+                ObservationKey::topic("devices"),
+                trail_stream::ObservationTopicClass::State,
+                None,
+                Box::new(|| panic!("the catalog is already running")),
+            )
+            .await
+            .unwrap();
+        let ObservationOpening::Value { body, .. } = &desktop.opening else { panic!("missing snapshot") };
+        let catalog: Value = serde_json::from_slice(body).unwrap();
+        desktop.close();
+        let resume = json!({
+            "type": "observe.subscribe", "id": "resumed", "topic": "devices",
+            "resume": { "epoch": first["epoch"], "revision": update["revision"] }
+        });
+        socket.send(Message::text(resume.to_string())).await.unwrap();
+        let resumed = next_json(&mut socket).await;
+        drop(socket);
+        fixture.shut_down().await;
+        fixture.composition.application.begin_shutdown().await;
+        let rows = catalog["devices"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let local_row = rows.iter().find(|row| row["deviceId"] == OWN).unwrap();
+        assert!(local_row["physicalConnection"].get("networkAddress").is_none());
+        if held.is_some() {
+            assert_eq!(local_row["displayState"], "inUseByOtherTrail");
+            assert!(local_row["holder"].is_object());
+        }
+        assert_eq!(local.foreign_holder(&own.device_id), holder);
+        if let Some(held) = held {
+            held.release();
+        }
+        let ids = |value: &Value| {
+            value["devices"].as_array().unwrap().iter().map(|d| d["deviceId"].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            [ids(&rest.json()), ids(&first["value"]), ids(&update["value"])],
+            [vec![json!(OTHER)], vec![json!(OTHER)], vec![json!(OTHER)]]
+        );
+        assert_eq!(update["value"]["devices"][0]["name"], "Renamed");
+        assert_eq!(resumed["value"], update["value"]);
+        assert!(update["value"]["devices"][0]["physicalConnection"].get("networkAddress").is_none());
+    }
 }
