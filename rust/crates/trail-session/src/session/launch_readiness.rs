@@ -40,13 +40,19 @@ impl LaunchReadiness {
     /// read says what it finds.
     pub(crate) async fn wait(
         application_id: &str,
+        relaunch: bool,
         connection: &Arc<dyn DeviceSessionConnection>,
         application_context: &SessionApplicationContext,
         timeout_nanoseconds: u64,
         clock: &SharedClock,
     ) -> TrailResult<()> {
         let deadline = clock.now().saturating_add(timeout_nanoseconds);
-        if !application_context.await_foreground(application_id, timeout_nanoseconds).await? {
+        let in_front = if relaunch {
+            application_context.await_foreground_after_relaunch(application_id, timeout_nanoseconds).await?
+        } else {
+            application_context.await_foreground(application_id, timeout_nanoseconds).await?
+        };
+        if !in_front {
             return Ok(());
         }
         let Some(output) = capability_of::<dyn PerceptionOutputConnection, _>(connection) else { return Ok(()) };

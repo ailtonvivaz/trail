@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::sync::oneshot;
 use trail_base::{Buffering, ThrowingEventSender, ThrowingEventStream, throwing_event_stream};
 use trail_ios_device_contracts::{IosDeviceByteTransport, IosDeviceByteTransportFailure, IosDeviceRemoteAxOpening};
 
@@ -289,6 +290,7 @@ struct ServiceState {
     /// App root object id by process id (type 1 answers).
     app_roots: HashMap<i64, u64>,
     silent: bool,
+    held_handshake: Option<oneshot::Sender<Vec<u8>>>,
     open_failure: Option<IosDeviceByteTransportFailure>,
     transports: Vec<Arc<FakeByteTransport>>,
     request_types: Vec<i64>,
@@ -335,6 +337,17 @@ impl FakeRemoteAxService {
     /// request.
     pub fn set_app_root(&self, id: u64, pid: Option<i64>) {
         locked(&self.state).app_roots.insert(pid.unwrap_or(self.pid), id);
+    }
+
+    pub fn remove_app_root(&self, pid: i64) {
+        locked(&self.state).app_roots.remove(&pid);
+    }
+
+    /// Leave the next deviceAPIVersion unanswered until the test pushes the reply.
+    pub fn hold_next_handshake(&self) -> oneshot::Receiver<Vec<u8>> {
+        let (send, reply) = oneshot::channel();
+        locked(&self.state).held_handshake = Some(send);
+        reply
     }
 
     pub fn set_hit(&self, hit: Option<FakeHit>) {
@@ -397,7 +410,12 @@ impl IosDeviceRemoteAxOpening for FakeRemoteAxService {
 }
 
 fn script(state: &Mutex<ServiceState>, pid: i64, message: &DtxMessage) -> Vec<Vec<u8>> {
-    if let Some(reply) = handshake_script(message) {
+    if let Some(mut reply) = handshake_script(message) {
+        if message.selector().as_deref() == Some("deviceAPIVersion")
+            && let Some(held) = locked(state).held_handshake.take()
+        {
+            held.send(reply.pop().unwrap()).unwrap();
+        }
         return reply;
     }
     if message.selector().as_deref() != Some("processDataFromHost:") {

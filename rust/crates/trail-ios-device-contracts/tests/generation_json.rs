@@ -52,3 +52,16 @@ fn ping_replies_lock_codes_and_event_codes() {
     );
     assert_eq!(Json::event(9, None), None);
 }
+
+#[test]
+fn a_touch_ack_reports_only_the_time_since_the_report_was_sent() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/138
+    use std::time::Duration;
+    use trail_ios_device_contracts::IosDeviceInputFailure;
+
+    let sent = br#"{"ok":true,"elapsedSinceSendNs":80000000,"error":null}"#;
+    assert_eq!(Json::decode_touch_ack(sent), Ok(Duration::from_millis(80)));
+    assert_eq!(Json::decode_touch_ack(br#"{"ok":true,"error":null}"#), Ok(Duration::ZERO));
+    let lost = br#"{"ok":false,"error":{"kind":"timeout","message":"gone","tunnel":"lost"}}"#;
+    assert_eq!(Json::decode_touch_ack(lost), Err(IosDeviceInputFailure::TunnelLost("gone".into())));
+}

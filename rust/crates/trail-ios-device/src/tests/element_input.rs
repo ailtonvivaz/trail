@@ -2,10 +2,12 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use trail_base::{TrailErrorCode, TrailResult};
+use trail_base::testing::FakeRuntimeClock;
+use trail_base::{RuntimeClock as _, TrailErrorCode, TrailResult};
 use trail_ios_device_accessibility::testing::FakeRemoteAxElement;
-use trail_ios_device_contracts::IosDeviceKeyMap;
+use trail_ios_device_contracts::{IosDeviceKeyMap, IosDeviceTouchPhase};
 use trail_ios_shared::IosAutomationElementType;
 use trail_runtime::{
     DeviceSessionConnection as _, ElementSignature, ElementTarget, ElementTargetSelectors, GroundedElement,
@@ -225,6 +227,59 @@ async fn a_tap_goes_where_the_element_takes_a_touch() {
     }
     assert_eq!(rig.touches(), 2);
     rig.phone.connection.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_double_tap_counts_the_first_lifts_delivery_time_in_the_gap() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/138
+    use IosDeviceTouchPhase::{Down, Up};
+
+    for (queue_ms, delivery_ms, second_down) in
+        [(0, 0, 150), (0, 80, 150), (0, 100, 150), (0, 120, 170), (100, 0, 250), (120, 80, 270), (120, 110, 280)]
+    {
+        let clock = Arc::new(FakeRuntimeClock::new(0));
+        let phone = FakePhone::with_clock(vec![FIELD], clock.clone());
+        phone.ax.add(FIELD, text_field("name", 300.0));
+        phone.ax.set_hit(Some(Arc::new(|_, _| Some(FIELD))));
+        let rig = Rig { phone, role: PerceptionRole::TextField, text: Arc::default() };
+        rig.look().await;
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        *rig.phone.generation.on_touch.lock().unwrap() = Some(Box::new({
+            let (reports, clock) = (reports.clone(), clock.clone());
+            move |phase, point| {
+                let mut reports = reports.lock().unwrap();
+                let first_lift = reports.len() == 1;
+                if first_lift {
+                    clock.advance_by(queue_ms * 1_000_000);
+                }
+                reports.push((phase, clock.now() / 1_000_000, point));
+                let elapsed = if first_lift { delivery_ms } else { 0 };
+                clock.advance_by(elapsed * 1_000_000);
+                Duration::from_millis(elapsed)
+            }
+        }));
+        let action =
+            PlatformElementInputAction::DoubleTap { application_id: APP.to_owned(), target: field_target().unwrap() };
+        let perform = rig.perform(action, rig.grounding().unwrap());
+        tokio::pin!(perform);
+        loop {
+            tokio::select! {
+                result = &mut perform => {
+                    result.unwrap();
+                    break;
+                }
+                () = clock.wait_for_pending_sleeps(1) => clock.advance_by(10_000_000),
+            }
+        }
+        let events = reports.lock().unwrap().clone();
+        let point = events[0].2;
+        assert_eq!(
+            events,
+            [(Down, 0, point), (Up, 50 + queue_ms, point), (Down, second_down, point), (Up, second_down + 50, point)],
+            "first lift queued for {queue_ms} ms and returned {delivery_ms} ms after sending"
+        );
+        rig.phone.connection.shutdown().await;
+    }
 }
 
 #[tokio::test]

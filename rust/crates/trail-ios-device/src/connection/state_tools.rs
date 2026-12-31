@@ -84,7 +84,7 @@ impl IosDeviceSessionConnection {
                     (true, false) => IosDeviceTouchPhase::Up,
                     (false, false) => return Ok(()),
                 };
-                self.generation.touch(phase, contact.point).await
+                self.generation.touch(phase, contact.point).await.map(|_| ())
             }
             _ => self.generation.send_touch_contacts(contacts).await,
         }
@@ -150,7 +150,7 @@ fn release_voice_over_contacts(
     let release = tokio::spawn(async move {
         let released = match contacts.as_slice() {
             [] => return,
-            [contact] => generation.touch(IosDeviceTouchPhase::Cancel, contact.point).await,
+            [contact] => generation.touch(IosDeviceTouchPhase::Cancel, contact.point).await.map(|_| ()),
             _ => {
                 let lifted: Vec<_> =
                     contacts.iter().map(|contact| IosDeviceTouchContact { touching: false, ..*contact }).collect();

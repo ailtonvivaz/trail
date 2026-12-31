@@ -12,6 +12,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use tokio::sync::Mutex as AsyncMutex;
 use trail_base::{DeviceId, TrailError, TrailErrorCode};
 use trail_device::{DeviceDisconnection, PhysicalDeviceDiagnostic};
 use trail_ios_device_contracts::{IosDeviceByteTransportFailure, IosDeviceRemoteAxOpening};
@@ -26,6 +27,9 @@ static LOG: Logger = Logger::new(Area::Ios, "device-ax-session");
 #[derive(Default)]
 struct State {
     client: Option<Arc<RemoteAxClient>>,
+    /// Readers in one launch share a handshake. Replacing the gate also retires any
+    /// in-flight reads and opens without making the next launch wait for them.
+    opening: Arc<AsyncMutex<()>>,
     closed: bool,
     /// The last probe failure that was logged, so a phone that stays unresponsive logs once, not
     /// per probe.
@@ -73,33 +77,30 @@ impl IosDeviceRemoteAxSession {
         F: Fn(IosDeviceAccessibilityReader) -> Fut,
         Fut: Future<Output = Result<T, IosDeviceAxError>>,
     {
-        if self.lock().closed {
-            return Err(self.session_closed().into());
-        }
-        let first = async {
-            let live = self.live_client(RemoteAxClient::HANDSHAKE_TIMEOUT).await?;
-            body(IosDeviceAccessibilityReader::new(live)).await
+        let opening = self.lock().opening.clone();
+        let read = async |timeout: Duration| {
+            let live = self.live_client(&opening, timeout).await?;
+            let result = body(IosDeviceAccessibilityReader::new(live.clone())).await;
+            if result.as_ref().is_err_and(is_link_failure) {
+                // A deliberate renewal is neither a failed probe nor a frozen daemon.
+                // Of several reads that fail together, only the first takes their client.
+                let failed = self.current(&opening)?.client.take_if(|client| Arc::ptr_eq(client, &live));
+                if let Some(failed) = failed {
+                    failed.close().await;
+                }
+            }
+            result
         };
-        match first.await {
+        match read(RemoteAxClient::HANDSHAKE_TIMEOUT).await {
             Ok(value) => return Ok(value),
             Err(error) if !is_link_failure(&error) => return Err(self.translate(error)),
             Err(_) => LOG.debug("remote AX connection failed; probing with a new one", &[]),
         }
-        self.discard_client().await;
         if !(self.generation_alive)() {
             return Err(TrailError::device_disconnected(&self.device_id).into());
         }
-        let second = async {
-            let fresh = self.live_client(self.probe_timeout).await?;
-            body(IosDeviceAccessibilityReader::new(fresh)).await
-        };
-        match second.await {
-            Ok(value) => Ok(value),
-            Err(error) => {
-                self.discard_client().await;
-                Err(self.translate(error))
-            }
-        }
+        // The body can hold a process id and objects that belong to the previous app.
+        read(self.probe_timeout).await.map_err(|error| self.translate(error))
     }
 
     /// Opens a new connection for an application about to start.
@@ -108,7 +109,19 @@ impl IosDeviceRemoteAxSession {
     /// them: without that, the application never has them. The phone tells the applications it starts
     /// of a client that connected in the last seconds, not always of an older one (iOS 27.3).
     pub async fn renew(&self) {
-        self.discard_client().await;
+        let opening = Arc::new(AsyncMutex::new(()));
+        {
+            // Finish the old client's goodbye before the next handshake enables AX.
+            let _turn = opening.lock().await;
+            let old = {
+                let mut state = self.lock();
+                state.opening = opening.clone();
+                state.client.take()
+            };
+            if let Some(old) = old {
+                old.close().await;
+            }
+        }
         // Silent or not, the application starts: a reading is what says the service does not answer.
         self.service_responds(None).await;
     }
@@ -122,7 +135,8 @@ impl IosDeviceRemoteAxSession {
         if handshake_timeout.is_zero() {
             return false;
         }
-        match self.live_client(handshake_timeout).await {
+        let opening = self.lock().opening.clone();
+        match self.live_client(&opening, handshake_timeout).await {
             Ok(_) => {
                 self.lock().last_probe_failure = None;
                 true
@@ -169,14 +183,57 @@ impl IosDeviceRemoteAxSession {
         self.lock().client = None;
     }
 
-    async fn live_client(&self, handshake_timeout: Duration) -> Result<Arc<RemoteAxClient>, IosDeviceAxError> {
+    fn current(&self, opening: &Arc<AsyncMutex<()>>) -> Result<MutexGuard<'_, State>, IosDeviceAxError> {
+        let state = self.lock();
+        if state.closed {
+            return Err(self.session_closed().into());
+        }
+        if !Arc::ptr_eq(opening, &state.opening) {
+            return Err(TrailError::new(TrailErrorCode::Cancelled, "The accessibility connection was renewed.").into());
+        }
+        Ok(state)
+    }
+
+    async fn live_client(
+        &self,
+        opening: &Arc<AsyncMutex<()>>,
+        handshake_timeout: Duration,
+    ) -> Result<Arc<RemoteAxClient>, IosDeviceAxError> {
+        if let Some(client) = self.current(opening)?.client.as_ref().filter(|client| client.is_usable()) {
+            return Ok(client.clone());
+        }
+        let started = Instant::now();
+        let timed_out = || {
+            TrailError::new(TrailErrorCode::Timeout, "Timed out waiting for the accessibility connection.")
+                .retryable(true)
+        };
+        let _turn = tokio::time::timeout(handshake_timeout, opening.lock()).await.map_err(|_| timed_out())?;
         {
-            let mut state = self.lock();
+            let mut state = self.current(opening)?;
             if let Some(client) = state.client.as_ref().filter(|client| client.is_usable()) {
                 return Ok(client.clone());
             }
             state.client = None;
         }
+        let remaining =
+            handshake_timeout.checked_sub(started.elapsed()).filter(|time| !time.is_zero()).ok_or_else(timed_out)?;
+        let opened = self.open_client(remaining).await;
+        let retired = match self.current(opening) {
+            Ok(mut state) => {
+                let client = opened?;
+                state.client = Some(client.clone());
+                return Ok(client);
+            }
+            Err(error) => error,
+        };
+        match opened {
+            Ok(client) => client.close_silently().await,
+            Err(error) => LOG.debug("retired remote AX handshake failed", &[("error", LogValue::error(&error))]),
+        }
+        Err(retired)
+    }
+
+    async fn open_client(&self, handshake_timeout: Duration) -> Result<Arc<RemoteAxClient>, IosDeviceAxError> {
         let started = Instant::now();
         let transport = self.opener.open_remote_ax(handshake_timeout).await?;
         let remaining = handshake_timeout.saturating_sub(started.elapsed());
@@ -187,26 +244,7 @@ impl IosDeviceRemoteAxSession {
             )
             .into());
         }
-        let opened = Arc::new(RemoteAxClient::open(transport, self.request_timeout, remaining).await?);
-        let closed = {
-            let mut state = self.lock();
-            if !state.closed {
-                state.client = Some(opened.clone());
-            }
-            state.closed
-        };
-        if closed {
-            opened.close().await;
-            return Err(self.session_closed().into());
-        }
-        Ok(opened)
-    }
-
-    async fn discard_client(&self) {
-        let old = self.lock().client.take();
-        if let Some(old) = old {
-            old.close().await;
-        }
+        Ok(Arc::new(RemoteAxClient::open(transport, self.request_timeout, remaining).await?))
     }
 
     fn translate(&self, error: IosDeviceAxError) -> IosDeviceAxError {

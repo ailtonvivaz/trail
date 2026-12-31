@@ -242,6 +242,8 @@ struct Inner {
 pub struct SessionApplicationContext(Arc<Inner>);
 
 impl SessionApplicationContext {
+    const FOREGROUND_POLL_NANOSECONDS: u64 = 100_000_000;
+
     /// How long after a launch's confirmation gave up a screen read keeps waiting for the app.
     pub const PENDING_FOREGROUND_GRACE_NANOSECONDS: u64 = 5_000_000_000;
     pub const DEFAULT_HEARTBEAT_INTERVAL_NANOSECONDS: u64 = 10_000_000_000;
@@ -369,7 +371,17 @@ impl SessionApplicationContext {
     /// it hidden, which is not a failure of the launch. A failed pull is recorded like the
     /// heartbeat's.
     pub async fn await_foreground(&self, application_id: &str, timeout_nanoseconds: u64) -> TrailResult<bool> {
-        self.await_foreground_polling(application_id, timeout_nanoseconds, 100_000_000).await
+        self.await_foreground_polling(application_id, timeout_nanoseconds, Self::FOREGROUND_POLL_NANOSECONDS).await
+    }
+
+    /// A relaunch replaces the process even when the bundle identifier stays the same. Neither
+    /// the cached surface nor a pull already in flight can confirm the replacement is in front.
+    pub async fn await_foreground_after_relaunch(
+        &self,
+        application_id: &str,
+        timeout_nanoseconds: u64,
+    ) -> TrailResult<bool> {
+        self.wait_for_foreground(application_id, timeout_nanoseconds, Self::FOREGROUND_POLL_NANOSECONDS, true).await
     }
 
     pub async fn await_foreground_polling(
@@ -378,30 +390,59 @@ impl SessionApplicationContext {
         timeout_nanoseconds: u64,
         poll_nanoseconds: u64,
     ) -> TrailResult<bool> {
+        self.wait_for_foreground(application_id, timeout_nanoseconds, poll_nanoseconds, false).await
+    }
+
+    async fn wait_for_foreground(
+        &self,
+        application_id: &str,
+        timeout_nanoseconds: u64,
+        poll_nanoseconds: u64,
+        relaunch: bool,
+    ) -> TrailResult<bool> {
         let clock = &self.0.clock;
         let deadline = clock.now().saturating_add(timeout_nanoseconds);
+        let mut needs_refresh = relaunch;
+        let mut first_pull = true;
         loop {
-            {
+            let predates_relaunch = {
                 let mut state = self.lock();
                 let in_front = state.observation.as_ref().and_then(|o| o.surface.foreground_application_id())
                     == Some(application_id);
-                if in_front {
+                if in_front && !needs_refresh {
                     if state.pending_foreground.as_ref().is_some_and(|(pending, _)| pending == application_id) {
                         state.pending_foreground = None;
                     }
                     return Ok(true);
                 }
                 if state.stopped || clock.now() >= deadline {
+                    // The next operation must reconcile if no post-launch read answered.
+                    if needs_refresh && state.health == ApplicationContextHealth::Healthy {
+                        state.health = ApplicationContextHealth::PullOnly;
+                        state.last_failure_code = Some(TrailErrorCode::Timeout);
+                        self.publish_snapshot(&state);
+                    }
                     state.pending_foreground = Some((
                         application_id.to_owned(),
                         clock.now().saturating_add(Self::PENDING_FOREGROUND_GRACE_NANOSECONDS),
                     ));
                     return Ok(false);
                 }
+                relaunch && first_pull && state.recovery.is_some()
+            };
+            if !relaunch || !first_pull {
+                clock.sleep_until(clock.now().saturating_add(poll_nanoseconds).min(deadline)).await;
             }
-            clock.sleep_until(clock.now().saturating_add(poll_nanoseconds).min(deadline)).await;
-            match self.reconcile(false).await {
-                Ok(observation) => self.apply(observation, ObservationSource::Pull),
+            first_pull = false;
+            let read = tokio::select! {
+                result = self.reconcile(false) => result,
+                () = clock.sleep_until(deadline), if relaunch => continue,
+            };
+            match read {
+                Ok(observation) => {
+                    self.apply(observation, ObservationSource::Pull);
+                    needs_refresh = predates_relaunch;
+                }
                 Err(ReconcileFailure::Cancelled) => return Err(cancelled()),
                 Err(ReconcileFailure::Failed(error)) => self.degrade(error.code),
             }

@@ -259,12 +259,14 @@ impl SessionSlot {
         let selection = lease.selection.clone();
         let completion = self
             .enqueue_mutation(lease, "application.launch", false, false, move |context| async move {
+                let relaunch = options.relaunch;
                 connection.launch_application(&launched, options).await?;
                 if let Some(application_context) = &application_context {
                     unless_retired(
                         &context.cancelled,
                         LaunchReadiness::wait(
                             &launched,
+                            relaunch,
                             &session_connection,
                             application_context,
                             FOREGROUND_CONFIRMATION_TIMEOUT_NANOSECONDS,
@@ -304,6 +306,7 @@ impl SessionSlot {
                         &context.cancelled,
                         LaunchReadiness::wait(
                             &activated,
+                            false,
                             &session_connection,
                             application_context,
                             FOREGROUND_CONFIRMATION_TIMEOUT_NANOSECONDS,
@@ -410,6 +413,7 @@ impl SessionSlot {
                         &context.cancelled,
                         LaunchReadiness::wait(
                             &reset,
+                            false,
                             &session_connection,
                             application_context,
                             FOREGROUND_CONFIRMATION_TIMEOUT_NANOSECONDS,

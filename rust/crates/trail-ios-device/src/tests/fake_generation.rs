@@ -17,6 +17,7 @@ use trail_runtime::DevicePhysicalOrientation;
 use uuid::Uuid;
 
 type OnKey = Box<dyn Fn(u16) + Send + Sync>;
+type OnTouch = Box<dyn Fn(IosDeviceTouchPhase, IosDevicePanelPoint) -> Duration + Send + Sync>;
 
 /// An unlocked iPhone held upright; it streams nothing and counts the fingers put on it.
 pub(super) struct FakeGeneration {
@@ -25,6 +26,7 @@ pub(super) struct FakeGeneration {
     pub touches: Arc<AtomicUsize>,
     /// Where the finger was at each report, from the last time it went down.
     pub path: Mutex<Vec<IosDevicePanelPoint>>,
+    pub on_touch: Mutex<Option<OnTouch>>,
     /// What a key does, by its usage; without it the phone takes no key.
     pub on_key: Mutex<Option<OnKey>>,
 }
@@ -40,6 +42,7 @@ impl FakeGeneration {
             tools,
             touches: Arc::default(),
             path: Mutex::default(),
+            on_touch: Mutex::default(),
             on_key: Mutex::default(),
             info: IosDeviceGenerationInfo {
                 transport: DeviceTransport::Usb,
@@ -117,14 +120,19 @@ impl IosDeviceGeneration for FakeGeneration {
         Err(unused_media())
     }
 
-    async fn touch(&self, phase: IosDeviceTouchPhase, point: IosDevicePanelPoint) -> Result<(), IosDeviceInputFailure> {
+    async fn touch(
+        &self,
+        phase: IosDeviceTouchPhase,
+        point: IosDevicePanelPoint,
+    ) -> Result<Duration, IosDeviceInputFailure> {
+        let elapsed = self.on_touch.lock().unwrap().as_ref().map_or(Duration::ZERO, |receive| receive(phase, point));
         let mut path = self.path.lock().unwrap();
         if phase == IosDeviceTouchPhase::Down {
             self.touches.fetch_add(1, Ordering::SeqCst);
             path.clear();
         }
         path.push(point);
-        Ok(())
+        Ok(elapsed)
     }
 
     async fn digitizer(
@@ -132,7 +140,7 @@ impl IosDeviceGeneration for FakeGeneration {
         _phase: IosDeviceDigitizerPhase,
         _point: IosDevicePanelPoint,
         _edge: IosDeviceScreenEdge,
-    ) -> Result<(), IosDeviceInputFailure> {
+    ) -> Result<Duration, IosDeviceInputFailure> {
         Err(unused_input())
     }
 

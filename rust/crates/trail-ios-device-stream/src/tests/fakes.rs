@@ -216,7 +216,7 @@ impl IosDeviceGeneration for FakeGeneration {
         &self,
         _phase: IosDeviceTouchPhase,
         _point: IosDevicePanelPoint,
-    ) -> Result<(), IosDeviceInputFailure> {
+    ) -> Result<Duration, IosDeviceInputFailure> {
         Err(not_faked())
     }
 
@@ -225,7 +225,7 @@ impl IosDeviceGeneration for FakeGeneration {
         _phase: IosDeviceDigitizerPhase,
         _point: IosDevicePanelPoint,
         _edge: IosDeviceScreenEdge,
-    ) -> Result<(), IosDeviceInputFailure> {
+    ) -> Result<Duration, IosDeviceInputFailure> {
         Err(not_faked())
     }
 

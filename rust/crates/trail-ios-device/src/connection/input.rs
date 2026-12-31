@@ -166,16 +166,15 @@ impl IosDeviceSessionConnection {
         use IosDeviceTouchPhase as Phase;
         use PhysicalInputAction as Action;
         match action {
-            Action::Tap { point } => self.tap(*point, sender).await,
+            Action::Tap { point } => self.tap(*point, sender, Duration::ZERO).await,
             Action::DoubleTap { point } => {
-                self.tap(*point, sender).await?;
-                self.sleep_input(DOUBLE_TAP_GAP).await;
-                self.tap(*point, sender).await
+                self.tap(*point, sender, DOUBLE_TAP_GAP).await?;
+                self.tap(*point, sender, Duration::ZERO).await
             }
             Action::LongPress { point, duration } => {
                 sender.send(Phase::Down, *point).await?;
                 self.sleep_input(Duration::from_millis(duration.milliseconds)).await;
-                sender.send(Phase::Up, *point).await
+                sender.send(Phase::Up, *point).await.map(|_| ())
             }
             Action::Swipe { from, to, duration } => {
                 sender.send(Phase::Down, *from).await?;
@@ -185,14 +184,14 @@ impl IosDeviceSessionConnection {
                     (Duration::from_millis(duration.milliseconds), Pace::Even)
                 };
                 self.move_finger(*from, *to, duration, pace, sender).await?;
-                sender.send(Phase::Up, *to).await
+                sender.send(Phase::Up, *to).await.map(|_| ())
             }
             Action::Drag { from, to, hold_duration, move_duration } => {
                 sender.send(Phase::Down, *from).await?;
                 self.sleep_input(Duration::from_millis(hold_duration.milliseconds)).await;
                 self.move_finger(*from, *to, Duration::from_millis(move_duration.milliseconds), Pace::Even, sender)
                     .await?;
-                sender.send(Phase::Up, *to).await
+                sender.send(Phase::Up, *to).await.map(|_| ())
             }
             Action::TypeFocused { .. }
             | Action::PressKey { .. }
@@ -209,10 +208,19 @@ impl IosDeviceSessionConnection {
         }
     }
 
-    async fn tap(&self, point: NormalizedPoint, sender: &mut IosDeviceTouchSender<'_>) -> TrailResult<()> {
+    async fn tap(
+        &self,
+        point: NormalizedPoint,
+        sender: &mut IosDeviceTouchSender<'_>,
+        gap: Duration,
+    ) -> TrailResult<()> {
         sender.send(IosDeviceTouchPhase::Down, point).await?;
         self.sleep_input(TAP_HOLD).await;
-        sender.send(IosDeviceTouchPhase::Up, point).await
+        // Only time after the lift was sent counts. The HID queue can be busy
+        // before the report gets its timestamp.
+        let since_lift = sender.send(IosDeviceTouchPhase::Up, point).await?;
+        self.sleep_input(gap.saturating_sub(since_lift)).await;
+        Ok(())
     }
 
     async fn move_finger(
@@ -583,7 +591,7 @@ impl InputConnection for IosDeviceSessionConnection {
             self.generation.digitizer(digitizer, point, edge).await
         };
         match sent {
-            Ok(()) => Ok(()),
+            Ok(_) => Ok(()),
             // No finger was down (the gesture never began, or an earlier phase already released
             // it).
             Err(IosDeviceInputFailure::Rejected(message))

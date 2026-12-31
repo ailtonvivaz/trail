@@ -881,6 +881,48 @@ async fn a_visible_app_in_a_split_screen_may_lack_focus() {
 }
 
 #[tokio::test]
+async fn a_wait_after_relaunch_starts_on_the_new_foreground_observation() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/138
+    let clock = Arc::new(FakeRuntimeClock::new(0));
+    with_agent_on(clock.clone(), PerceptionScope::Application, |access, connection| {
+        let clock = clock.clone();
+        async move {
+            let mut updates = access.observe_application_context()?;
+            // The cache still shows the old process. A fresh read already sees Home.
+            connection.put_in_front(Some(context_fields(ApplicationSurface::Home, 2)));
+            connection.reads.close();
+            let mut wait = tokio::spawn(async move {
+                let options = ApplicationLaunchOptions { relaunch: true, ..Default::default() };
+                access.launch_application(Some(TARGET), options).await?;
+                let mut request = element_wait("Search", ElementWaitUntil::Appears);
+                request.application_id = Some(TARGET.to_owned());
+                access.wait_for_synchronization(&request).await
+            });
+
+            // Deliver the transition while launch is confirming, or during the first screen
+            // read if launch accepted the old observation.
+            tokio::select! {
+                ended = &mut wait => panic!("Wait ended before the new process came forward: {ended:?}"),
+                () = clock.wait_for_sleep_until(100_000_000) => {},
+                () = connection.reads.wait_for_arrivals(1) => {},
+            }
+            connection.emit(context_fields(ApplicationSurface::Home, 2));
+            wait_for_sequence(&mut updates, 2).await;
+            connection.put_in_front(Some(target_in_front(3)));
+            connection.emit(target_in_front(3));
+            wait_for_sequence(&mut updates, 3).await;
+            clock.advance_to(100_000_000);
+            connection.reads.open();
+
+            let result = wait.await.unwrap()?;
+            assert_eq!((result.terminal, result.failure_code), (SynchronizationTerminal::Satisfied, None));
+            Ok(())
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_launch_returns_once_a_read_answers_for_the_app_not_while_the_home_screen_still_does() {
     let clock = Arc::new(FakeRuntimeClock::new(0));
     with_agent_on(clock.clone(), PerceptionScope::ForegroundSurface, |access, connection| {
