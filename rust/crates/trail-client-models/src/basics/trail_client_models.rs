@@ -722,6 +722,14 @@ pub struct DeviceTakeOverReceipt {
     pub metadata: ResponseMetadata,
 }
 
+/// A device prepared and reconnected.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DevicePrepareReceipt {
+    #[serde(rename = "deviceID")]
+    pub device_id: String,
+    pub metadata: ResponseMetadata,
+}
+
 /// A device removed from what Trail remembers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DeviceForgetReceipt {

@@ -90,6 +90,24 @@ struct TrailClientKnownDevicesWireTests {
         #expect(!device.isKnown)
     }
 
+    @Test("Prepare sends the current protocol and maps the receipt")
+    func prepareMapsRequestAndReceipt() async throws {
+        let api = DeviceForgetAPIStub()
+        let wire = OpenAPIWireClient(api: api, requestedProtocol: .current)
+
+        let receipt = try await wire.prepareDevice(deviceID: "ios-device:00008150-0001", confirm: true)
+
+        let input = try #require(await api.recordedPrepareInput())
+        #expect(input.headers.xTrailProtocolVersion == TrailProtocolVersion.current.description)
+        let body: Components.Schemas.DevicePrepareRequest = switch input.body {
+        case let .json(body): body
+        }
+        #expect(body.confirm == true)
+        #expect(body.deviceId == "ios-device:00008150-0001")
+        #expect(receipt.deviceID == "ios-device:00008150-0001")
+        #expect(receipt.metadata.protocolVersion == .current)
+    }
+
     @Test("Forget sends the current protocol and maps the receipt")
     func forgetMapsRequestAndReceipt() async throws {
         let api = DeviceForgetAPIStub()
@@ -176,6 +194,32 @@ struct TrailClientKnownDevicesWireTests {
 
 private actor DeviceForgetAPIStub: APIProtocol {
     private var input: Operations.ForgetDevice.Input?
+    private var prepareInput: Operations.PrepareDevice.Input?
+
+    func prepareDevice(
+        _ input: Operations.PrepareDevice.Input
+    ) async throws -> Operations.PrepareDevice.Output {
+        prepareInput = input
+        let body: Components.Schemas.DevicePrepareRequest = switch input.body {
+        case let .json(body): body
+        }
+        return .ok(.init(
+            headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
+            body: .json(.init(
+                deviceId: body.deviceId,
+                metadata: .init(
+                    protocolVersion: .init(
+                        major: Int(TrailProtocolVersion.current.major),
+                        minor: Int(TrailProtocolVersion.current.minor)
+                    ),
+                    correlationId: "corr-device-prepare"
+                )
+            ))
+        ))
+    }
+
+    func recordedPrepareInput() -> Operations.PrepareDevice.Input? { prepareInput }
+
     private var deleteInput: Operations.DeleteDevice.Input?
 
     func deleteDevice(

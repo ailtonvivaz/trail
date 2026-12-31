@@ -94,6 +94,16 @@ extension APIProtocol {
         )
     }
 
+    func prepareDevice(
+        _ input: Operations.PrepareDevice.Input
+    ) async throws -> Operations.PrepareDevice.Output {
+        _ = input
+        throw TrailClientError(
+            code: .internal,
+            message: "The test API stub does not implement device prepare."
+        )
+    }
+
     func forgetDevice(
         _ input: Operations.ForgetDevice.Input
     ) async throws -> Operations.ForgetDevice.Output {

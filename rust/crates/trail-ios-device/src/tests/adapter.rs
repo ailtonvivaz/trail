@@ -235,3 +235,97 @@ async fn physical_restart_waits_for_a_new_boot_and_sends_one_request() {
     assert_eq!(relay.0.load(Ordering::SeqCst), 1);
     adapter.shutdown_adapter().await;
 }
+
+#[derive(Default)]
+struct Image {
+    mounted: std::sync::atomic::AtomicBool,
+    mounts: std::sync::Mutex<Vec<String>>,
+    stays_missing: bool,
+}
+
+#[async_trait::async_trait]
+impl crate::IosDevicePreparing for Image {
+    async fn check_available(&self) -> trail_base::TrailResult<()> {
+        Ok(())
+    }
+
+    async fn mount(&self, udid: &str) -> trail_base::TrailResult<()> {
+        self.mounts.lock().unwrap().push(udid.to_owned());
+        self.mounted.store(!self.stays_missing, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl trail_ios_device_link::IosDdiStatusReading for Image {
+    async fn read_status(
+        &self,
+        _: &str,
+        _: trail_device::DeviceTransport,
+    ) -> Result<trail_ios_device_link::IosDdiStatus, IosLockdownFailure> {
+        Ok(trail_ios_device_link::IosDdiStatus {
+            mounted: self.mounted.load(std::sync::atomic::Ordering::SeqCst),
+            developer_mode_enabled: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn prepare_device_never_mounts_on_discovery_and_checks_the_result_before_success() {
+    for stays_missing in [false, true] {
+        let server = FakeUsbMuxd::new(&[(1, PHONE)]);
+        let image = Arc::new(Image { stays_missing, ..Image::default() });
+        let adapter = adapter(&server, FakeLockdown::new(Ok(ready_values())), clock(), |parts| {
+            parts.preparation = Some(image.clone());
+            parts.ddi_status = Some(image.clone());
+        });
+        devices(&adapter).await;
+        adapter.check_preparation(&phone_id()).await.unwrap();
+        assert!(image.mounts.lock().unwrap().is_empty());
+        let result = adapter.prepare_device(&phone_id()).await;
+        if stays_missing {
+            assert_eq!(result.unwrap_err().detail_value("reason"), Some("ddi_mount_failed"));
+        } else {
+            result.unwrap();
+            adapter.prepare_device(&phone_id()).await.unwrap();
+        }
+        assert_eq!(*image.mounts.lock().unwrap(), [PHONE]);
+        adapter.shutdown_adapter().await;
+    }
+}
+
+#[tokio::test]
+async fn prepare_device_cannot_assume_an_unreadable_image_is_missing() {
+    let server = FakeUsbMuxd::new(&[(1, PHONE)]);
+    let image = Arc::new(Image::default());
+    let adapter = adapter(&server, FakeLockdown::new(Ok(ready_values())), clock(), |parts| {
+        parts.preparation = Some(image.clone());
+        parts.ddi_status = None;
+    });
+    let error = adapter.check_preparation(&phone_id()).await.unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("ddi_status_unreadable"));
+    assert!(image.mounts.lock().unwrap().is_empty());
+    adapter.shutdown_adapter().await;
+}
+
+#[tokio::test]
+async fn prepare_device_requires_pairing_and_developer_mode() {
+    let server = FakeUsbMuxd::new(&[(1, PHONE)]);
+    let image = Arc::new(Image::default());
+    let lockdown = FakeLockdown::new(Err(untrusted()));
+    let adapter = adapter(&server, lockdown.clone(), clock(), |parts| {
+        parts.preparation = Some(image.clone());
+        parts.ddi_status = Some(image.clone());
+    });
+    for (answer, reason) in [
+        (Err(untrusted()), "device_untrusted"),
+        (Err(IosLockdownFailure::Locked("locked".into())), "requires_unlock"),
+        (Ok(IosLockdownValues { developer_mode_enabled: Some(false), ..ready_values() }), "developer_mode_disabled"),
+        (Ok(IosLockdownValues { developer_mode_enabled: None, ..ready_values() }), "ddi_prerequisites_unknown"),
+    ] {
+        lockdown.answer(answer);
+        assert_eq!(adapter.check_preparation(&phone_id()).await.unwrap_err().detail_value("reason"), Some(reason));
+    }
+    assert!(image.mounts.lock().unwrap().is_empty());
+    adapter.shutdown_adapter().await;
+}

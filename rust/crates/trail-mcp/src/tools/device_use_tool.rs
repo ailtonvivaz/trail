@@ -24,6 +24,18 @@ pub(crate) fn use_device() -> Tool {
     }
 }
 
+pub(crate) fn prepare_device() -> Tool {
+    Tool {
+        name: "prepare_device".into(),
+        title: "Prepare an iPhone".into(),
+        description: "When run_doctor reports a missing developer disk image, use Xcode on a Mac to mount it on a connected iPhone and reopen the Session. This interrupts other clients. Pass confirm: true only after the user agrees.".into(),
+        input_schema: schema::root_object(&[("deviceId", support::device_id_schema())], &["deviceId"]),
+        annotations: support::mutating_annotations("Prepare an iPhone", true, false),
+        output_schema: Some(schema::root_object(&[("deviceID", schema::string()), ("metadata", common::response_metadata())], &["deviceID", "metadata"])),
+        meta: None,
+    }
+}
+
 pub(crate) fn release_device() -> Tool {
     Tool {
         name: "release_device".into(),
@@ -88,6 +100,7 @@ fn usage_schema() -> Value {
 
 pub(super) fn bind(handlers: &mut Handlers) {
     handlers.split("use_device", ToolSplit::of(&["use"]), run);
+    handlers.split("prepare_device", ToolSplit::of(&["prepare"]).without(&["operation"]), run);
     handlers.split("release_device", ToolSplit::of(&["release"]), run);
     handlers.split("take_over_device", ToolSplit::of(&["take_over"]), run);
 }
@@ -96,6 +109,7 @@ pub(super) fn bind(handlers: &mut Handlers) {
 #[serde(rename_all = "snake_case")]
 enum Operation {
     Use,
+    Prepare,
     Release,
     TakeOver,
 }
@@ -117,6 +131,10 @@ async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
                 return Err(failure.into());
             }
             answer(&format!("{} is in use.", receipt.device_id), &receipt)
+        }
+        Operation::Prepare => {
+            let receipt = context.client.prepare_device(device).await?;
+            answer(&format!("Prepared {}.", receipt.device_id), &receipt)
         }
         Operation::Release => {
             let receipt = context.client.release_device(device).await?;

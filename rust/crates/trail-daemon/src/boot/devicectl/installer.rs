@@ -100,3 +100,54 @@ impl IosDeviceHostInstalling for XcrunDevicectlInstaller {
         }))
     }
 }
+
+#[async_trait]
+impl trail_ios_device::IosDevicePreparing for XcrunDevicectlInstaller {
+    async fn check_available(&self) -> trail_base::TrailResult<()> {
+        match self.devicectl.is_available(Self::LOCATE_TIMEOUT).await {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) if error.code == TrailErrorCode::Cancelled => return Err(error),
+            Err(error) if error.code == TrailErrorCode::Timeout => {
+                return Err(TrailError::new(
+                    TrailErrorCode::Timeout,
+                    "Checking for Xcode timed out. Check its command line tools and try again.",
+                )
+                .retryable(true)
+                .detail("reason", "ddi_prepare_timeout"));
+            }
+            Err(error) => LOG.debug("Could not locate devicectl", &[("error", trail_logging::LogValue::error(&error))]),
+        }
+        Err(TrailError::new(
+            TrailErrorCode::CapabilityUnavailable,
+            "Install Xcode and select its command line tools in Xcode Settings › Locations.",
+        )
+        .detail("reason", "xcode_required"))
+    }
+
+    async fn mount(&self, udid: &str) -> trail_base::TrailResult<()> {
+        let arguments = ["device", "info", "ddiServices", "--device", udid].map(str::to_owned).to_vec();
+        let result = self.devicectl.run(arguments, Duration::from_secs(120)).await;
+        match result {
+            Ok(output) if output.termination.succeeded() => Ok(()),
+            Err(error) if error.code == TrailErrorCode::Cancelled => Err(error),
+            Err(error) if error.code == TrailErrorCode::Timeout => Err(TrailError::new(
+                TrailErrorCode::Timeout,
+                "Xcode timed out preparing the iPhone. Reconnect it, unlock it and try again.",
+            )
+            .retryable(true)
+            .detail("reason", "ddi_prepare_timeout")),
+            failure => {
+                if let Err(error) = failure {
+                    LOG.debug(
+                        "Could not start device preparation",
+                        &[("error", trail_logging::LogValue::error(&error))],
+                    );
+                }
+                Err(TrailError::new(TrailErrorCode::DeviceNotReady,
+                    "Xcode could not prepare the iPhone. Unlock it, check that Xcode supports this iOS version and try again.")
+                    .retryable(true).detail("reason", "ddi_mount_failed"))
+            }
+        }
+    }
+}

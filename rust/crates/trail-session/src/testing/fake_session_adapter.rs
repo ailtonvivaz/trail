@@ -42,6 +42,7 @@ pub enum FakeSessionStage {
     Input,
     Stream,
     Visual,
+    PrepareDevice,
     PrepareShutdown,
     Shutdown,
     ShutdownComplete,
@@ -738,6 +739,20 @@ impl SessionAdapter for FakeSessionAdapter {
         stopped.session_readiness = SessionReadiness::NotProbed;
         state.replace(stopped.clone());
         Ok(DeviceStopResult { device: stopped, already_stopped: false })
+    }
+
+    async fn check_preparation(&self, device_id: &DeviceId) -> TrailResult<()> {
+        if self.namespace != DeviceNamespace::IosDevice {
+            return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "Select an iPhone."));
+        }
+        self.state.lock().device(device_id).map(|_| ())
+    }
+
+    async fn prepare_device(&self, device_id: &DeviceId) -> TrailResult<()> {
+        self.state
+            .pass(FakeSessionStage::PrepareDevice, Some(device_id), None, String::new())
+            .await
+            .map_err(|fault| fault.error)
     }
 
     /// The device leaves the fake host: it is no longer discovered. It must be stopped first.

@@ -96,6 +96,19 @@ pub trait SessionAdapter: DeviceDiscoveryProvider {
         .detail("deviceId", device_id.as_str()))
     }
 
+    /// Check prerequisites before interrupting any client. Only a platform with an explicit
+    /// preparation step supports this operation.
+    async fn check_preparation(&self, device_id: &DeviceId) -> TrailResult<()> {
+        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "Select a connected iPhone on a Mac with Xcode.")
+            .detail("deviceId", device_id.as_str()))
+    }
+
+    /// Runs only on an explicit request, with the device claimed and the old Session retired.
+    async fn prepare_device(&self, device_id: &DeviceId) -> TrailResult<()> {
+        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "Device preparation is unavailable.")
+            .detail("deviceId", device_id.as_str()))
+    }
+
     /// Reject an unsupported restart before the daemon drains streams or retires the Session.
     fn check_restart(&self, _device_id: &DeviceId) -> TrailResult<()> {
         Ok(())

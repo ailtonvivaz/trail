@@ -143,6 +143,46 @@ impl DaemonApplication {
         .await
     }
 
+    /// Only this directed operation prepares the device. A failed reconnect may still have
+    /// changed the image, so the Doctor reads again on every outcome.
+    pub async fn prepare_device(&self, device_id: &DeviceId, confirmed: bool) -> TrailResult<()> {
+        let _work = self.admit_work()?;
+        if !confirmed {
+            return Err(TrailError::new(
+                TrailErrorCode::ConfirmationRequired,
+                "Confirm that Trail may use Xcode to prepare this iPhone and reconnect its clients.",
+            )
+            .detail("deviceId", device_id.as_str())
+            .detail("operation", "device_prepare"));
+        }
+        let signal = self.preparation_signal.clone();
+        let finished = trail_base::OnDrop::new(move || signal.notify_all());
+        self.runtime.check_preparation(device_id).await?;
+        let application = self
+            .me
+            .upgrade()
+            .ok_or_else(|| TrailError::new(TrailErrorCode::DaemonUnavailable, "The daemon is stopping."))?;
+        let target = device_id.clone();
+        // Once the transition starts, finish reopening and notify observers even if the
+        // requesting client disconnects while Xcode is working.
+        tokio::spawn(async move {
+            let _finished = finished;
+            application
+                .transition_device(&target, "prepare", false, |runtime, device_id| async move {
+                    runtime.prepare_device(&device_id).await
+                })
+                .await
+        })
+        .await
+        .map_err(|error| {
+            USE_LOG.debug("Device preparation ended early", &[("error", LogValue::error(&error))]);
+            TrailError::new(
+                TrailErrorCode::Internal,
+                "Device preparation ended early. Check the device with trail doctor.",
+            )
+        })?
+    }
+
     /// Restarts the device. When its Session restarts inside itself (Android Emulator), the screen
     /// streams and Session holds live through the reboot, so the mirror shows the boot; what reads
     /// the guest (logs, network, video, location, app context) is drained. Otherwise, exactly like
@@ -218,7 +258,7 @@ impl DaemonApplication {
         self.runtime.present_device(device_id).await
     }
 
-    /// A power transition (stop, restart, delete) of one device. Runtime admission is fenced
+    /// A lifecycle transition of one device. Runtime admission is fenced
     /// immediately: the provider cannot run until its removed slot has drained, while the daemon
     /// concurrently closes every owner retained above that slot.
     async fn transition_device<T, F, Fut>(

@@ -343,3 +343,90 @@ async fn the_daemons_own_settings_change_one_field_at_a_time_and_say_what_is_kep
     assert_eq!(refused.message, "Unknown toolset 'unknown'.");
     assert_eq!(daemon.json("getToolsets", &json!({})).await["enabled"], json!(["basic", "device", "network"]));
 }
+
+#[tokio::test]
+async fn prepare_device_requires_confirmation_and_reopens_the_used_phone_before_replying() {
+    let phone = "ios-device:00008150-001A2B3C4D5E6F70";
+    let daemon = Daemon::with_iphone(phone);
+    let request = json!({"deviceId": phone});
+    daemon.json("useDevice", &request).await;
+    let refused = daemon.refusal("prepareDevice", &request).await;
+    assert_eq!(refused.code, TrailErrorCode::ConfirmationRequired);
+    assert_eq!(daemon.count(FakeSessionStage::PrepareDevice), 0);
+    assert_eq!(daemon.count(FakeSessionStage::Shutdown), 0);
+    let mut changes = daemon.application.host_readiness_changes();
+    let reply = daemon.json("prepareDevice", &json!({"deviceId": phone, "confirm": true})).await;
+    assert_eq!(
+        reply,
+        json!({"deviceId": phone, "metadata": {
+            "correlationId": CORRELATION, "protocolVersion": {"major": 0, "minor": 11}
+        }})
+    );
+    let stages: Vec<_> = daemon
+        .adapter
+        .recorded_events()
+        .into_iter()
+        .map(|event| event.stage)
+        .filter(|stage| {
+            matches!(
+                stage,
+                FakeSessionStage::Create | FakeSessionStage::ShutdownComplete | FakeSessionStage::PrepareDevice
+            )
+        })
+        .collect();
+    assert_eq!(
+        stages,
+        [
+            FakeSessionStage::Create,
+            FakeSessionStage::ShutdownComplete,
+            FakeSessionStage::PrepareDevice,
+            FakeSessionStage::Create
+        ]
+    );
+    assert_eq!(tokio::time::timeout(std::time::Duration::from_secs(2), changes.next()).await.unwrap(), Some(()));
+    let list = daemon.json("listDevices", &Value::Null).await;
+    assert_eq!(list["devices"][0]["usage"]["requested"], true);
+    daemon.json("releaseDevice", &request).await;
+    daemon.application.begin_shutdown().await;
+}
+
+#[tokio::test]
+async fn prepare_device_is_directed_and_refuses_a_simulator() {
+    let daemon = Daemon::new();
+    let error = daemon.refusal("prepareDevice", &json!({"deviceId": DEVICE, "confirm": true})).await;
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(daemon.count(FakeSessionStage::PrepareDevice), 0);
+
+    let phone = "ios-device:00008150-001A2B3C4D5E6F70";
+    let daemon = Daemon::with_iphone(phone);
+    daemon.json("prepareDevice", &json!({"deviceId": phone, "confirm": true})).await;
+    assert_eq!(daemon.count(FakeSessionStage::Create), 1);
+    let list = daemon.json("listDevices", &Value::Null).await;
+    assert_eq!(list["devices"][0]["usage"]["requested"], false);
+    daemon.application.begin_shutdown().await;
+}
+
+#[tokio::test]
+async fn prepare_device_releases_the_claim_and_updates_readiness_even_on_failure() {
+    use trail_session::testing::FakeStageFault;
+
+    let phone = "ios-device:00008150-001A2B3C4D5E6F70";
+    let daemon = Daemon::with_iphone(phone);
+    let request = json!({"deviceId": phone, "confirm": true});
+    let mut changes = daemon.application.host_readiness_changes();
+    daemon.adapter.set_fault(
+        Some(FakeStageFault::once(
+            TrailError::new(TrailErrorCode::DeviceNotReady, "Could not mount the image.")
+                .detail("reason", "ddi_mount_failed"),
+        )),
+        FakeSessionStage::PrepareDevice,
+    );
+    let error = daemon.refusal("prepareDevice", &request).await;
+    assert_eq!(error.detail_value("reason"), Some("ddi_mount_failed"));
+    assert_eq!(daemon.count(FakeSessionStage::Create), 0);
+    assert_eq!(tokio::time::timeout(std::time::Duration::from_secs(2), changes.next()).await.unwrap(), Some(()));
+    daemon.json("prepareDevice", &request).await;
+    assert_eq!(daemon.count(FakeSessionStage::PrepareDevice), 2);
+    assert_eq!(daemon.count(FakeSessionStage::Create), 1);
+    daemon.application.begin_shutdown().await;
+}

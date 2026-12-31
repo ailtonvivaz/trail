@@ -63,10 +63,11 @@ struct OnboardingPhoneCard: Equatable {
         return ["xiaomi", "redmi", "poco"].contains(name)
     }
 
-    /// What a button does: opens a help sheet, or starts the adb-only setup job (`licenses` are the
+    /// A button opens help, prepares an iPhone or starts the adb setup job (`licenses` are the
     /// pending ids to show before it, empty when none).
     enum Action: Equatable {
         case help(Help)
+        case prepare(deviceID: String)
         case getADB(licenses: [String])
     }
 
@@ -84,7 +85,7 @@ struct OnboardingPhoneCard: Equatable {
             self.action = action
         }
 
-        /// The help the button opens; nil for the adb download.
+        /// Only a help button opens a sheet.
         var help: Help? {
             if case let .help(help) = action { help } else { nil }
         }
@@ -247,7 +248,11 @@ private struct IOS {
             return step("old_os", device, oldOSDetail, facts(system: oldOSFact))
         }
         if imageMissing {
-            return step("open_xcode", device, "onboarding.phone.detail.open_xcode", facts())
+            guard checks.needsDeveloperImage else { return checking(device, facts()) }
+            return step(
+                "prepare", device, "device.prepare.detail",
+                button: .init(title: "device.prepare.action", action: .prepare(deviceID: device.id)), facts()
+            )
         }
         if checks.status(of: "pairing") != .passed {
             return checking(device, facts())
@@ -283,7 +288,7 @@ private struct IOS {
         }
         if xcodeMissing { return fact(.attention, Self.image, "onboarding.phone.value.comes_with_xcode") }
         if checks.needsAction("developer_disk_image") {
-            return fact(.attention, Self.image, "onboarding.fact.value.open_once")
+            return fact(.attention, Self.image, "device.prepare.not_mounted")
         }
         return later(Self.image, after: untrusted ? "onboarding.phone.value.after_trust" : nil)
     }

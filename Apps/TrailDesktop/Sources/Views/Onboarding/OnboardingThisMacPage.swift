@@ -43,7 +43,7 @@ struct OnboardingThisMacList: View {
                     GroupBox { card(platform).padding(4) }
                 }
             }
-            GroupBox { OnboardingPhoneCardView(card: phone, setup: setup).padding(4) }
+            GroupBox { OnboardingPhoneCardView(pairing: state.pairing, card: phone, setup: setup).padding(4) }
             if !skipped.contains(.ios), setup.entry(for: .ios) != nil {
                 GroupBox { OnboardingSoundCard(setup: setup, driver: state.microphoneDriver).padding(4) }
             }

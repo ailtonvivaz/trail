@@ -164,6 +164,10 @@ impl DaemonEnvironment for LiveEnvironment {
         self.client.download_device_model(model, None).await
     }
 
+    async fn prepare_device(&self, device: &str) -> TrailClientResult<DevicePrepareReceipt> {
+        self.client.prepare_device(device, true).await
+    }
+
     async fn forget_device(&self, device: &str) -> TrailClientResult<DeviceForgetReceipt> {
         self.client.forget_device(device).await
     }

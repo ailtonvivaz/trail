@@ -7,7 +7,7 @@ use trail_base::TrailErrorDetail;
 use trail_client::{TrailCallConfirmation, TrailClientError, TrailClientErrorCode};
 use trail_client_models::{
     CaptureDeleteResult, ClipboardWriteResult, DeviceDeleteReceipt, DeviceForgetReceipt, DeviceList,
-    DeviceTakeOverReceipt, DeviceUseReceipt, DeviceUseReleaseReceipt, LocationMutationResult,
+    DevicePrepareReceipt, DeviceTakeOverReceipt, DeviceUseReceipt, DeviceUseReleaseReceipt, LocationMutationResult,
 };
 use trail_mcp::human_input::ADB_SERVER_RESTART_WARNING;
 
@@ -21,6 +21,7 @@ struct Recorded {
     confirmed_effect: bool,
     questions: Vec<String>,
     adb_restarts: u32,
+    prepared: Vec<String>,
     forgotten: Vec<String>,
     released: Vec<String>,
     used: Vec<String>,
@@ -120,6 +121,13 @@ fn daemon(recorder: &Recorder, devices: &'static [&'static str], asks: bool) -> 
             move |()| {
                 recorder.read(|state| state.adb_restarts += 1);
                 Ok(())
+            }
+        })),
+        prepare_device: Some(Box::new({
+            let recorder = r();
+            move |id: String| {
+                recorder.read(|state| state.prepared.push(id.clone()));
+                Ok(DevicePrepareReceipt { device_id: id, metadata: model(metadata()) })
             }
         })),
         forget_device: Some(Box::new({
@@ -273,6 +281,35 @@ async fn destructive_until_confirmed(
     let done = server.call(name, json!({ "deviceId": device, "confirm": true })).await;
     assert_eq!(ran(), [device]);
     done.output().clone()
+}
+
+#[tokio::test]
+async fn prepare_device_prepares_nothing_until_confirmed() {
+    let recorder = Recorder::default();
+    let mut server = unattended(&recorder, false).await;
+    let output = destructive_until_confirmed(
+        &mut server,
+        "prepare_device",
+        "ios-device:0001",
+        "Prepare ios-device:0001",
+        || recorder.read(|state| state.prepared.clone()),
+    )
+    .await;
+    assert_eq!(output["deviceID"], "ios-device:0001");
+}
+
+#[tokio::test]
+async fn prepare_device_asks_before_reconnecting_and_respects_a_decline() {
+    for answer in [true, false] {
+        let recorder = Recorder::default();
+        let person = answering(&recorder, json!({ "confirm": answer }));
+        let mut server = Server::eliciting(daemon(&recorder, ONE, false), person).await;
+        server.call("prepare_device", json!({ "deviceId": "ios-device:0001" })).await;
+        recorder.read(|state| {
+            assert!(state.questions[0].contains("Prepare ios-device:0001 with Xcode"));
+            assert_eq!(state.prepared.len(), usize::from(answer));
+        });
+    }
 }
 
 #[tokio::test]

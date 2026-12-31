@@ -1507,7 +1507,7 @@ x-trail-topics:
     payload: openapi.yaml#/components/schemas/HostReadinessResponse
     source: >-
       the Doctor's readiness, read again on a signal only (device catalog, holders, platform setup
-      detection, adb local-network evidence, frame repair; debounced 150 ms); no timer and an unchanged
+      detection, adb local-network evidence, frame repair, device preparation; debounced 150 ms); no timer and an unchanged
       reading is not pushed
   - name: toolsets
     class: state

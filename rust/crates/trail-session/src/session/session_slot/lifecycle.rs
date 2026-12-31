@@ -434,6 +434,19 @@ impl SessionSlot {
             .detail("reason", "not_in_use")
     }
 
+    /// Only the transition that just prepared and claimed this device may start the new
+    /// generation here. This does not turn a passive observer into a standing use request.
+    pub(crate) async fn open_prepared(&self, owner: &SessionOwnerRequest) -> TrailResult<LeaseGrant> {
+        let (waiter, receiver) = {
+            let mut state = self.lock();
+            if state.shutdown_requested || state.phase != Phase::Vacant || state.ownership.is_none() {
+                return Err(no_longer_admitting());
+            }
+            self.enqueue_creation(&mut state, owner)?
+        };
+        self.await_creation(waiter, receiver).await
+    }
+
     /// Joins the creation of the next generation, starting it on a vacant slot.
     fn enqueue_creation(
         &self,

@@ -16,6 +16,7 @@ protocol DesktopDevicePairingServicing: WifiConnectionServicing {
     func observeADBServerRestartOffered() async -> AsyncThrowingStream<DesktopObserved<Bool>, any Error>
     /// Restarts the adb server from the daemon; the person's click is the consent.
     func restartADBServer() async throws
+    func prepareDevice(deviceID: String) async throws
     /// "Use over Wi-Fi" for a physical device on its cable (Android or iPhone); the person's click is
     /// the consent. The device's new route arrives on the devices topic.
     func useDeviceOverWifi(deviceID: String) async throws
@@ -46,6 +47,10 @@ extension DesktopDevicePairingServicing {
 
     func connectDevice(address _: String) async throws -> String? {
         throw pairingUnavailable
+    }
+
+    func prepareDevice(deviceID _: String) async throws {
+        throw TrailClientError(code: .capabilityUnavailable, message: "Device preparation is unavailable.")
     }
 
     func useDeviceOverWifi(deviceID _: String) async throws {
@@ -88,6 +93,10 @@ extension TrailDesktopService: DesktopDevicePairingServicing {
 
     func connectDevice(address: String) async throws -> String? {
         try await client.connectPhysicalDevice(address: address).deviceID
+    }
+
+    func prepareDevice(deviceID: String) async throws {
+        _ = try await client.prepareDevice(deviceID: deviceID, confirm: true)
     }
 
     func useDeviceOverWifi(deviceID: String) async throws {

@@ -506,6 +506,10 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
+    async fn prepare_device(&self, _device_id: &str) -> TrailClientResult<DevicePrepareReceipt> {
+        Err(unavailable())
+    }
+
     async fn forget_device(&self, _device_id: &str) -> TrailClientResult<DeviceForgetReceipt> {
         Err(unavailable())
     }
@@ -1904,6 +1908,10 @@ impl TrailMcpClient for TrailClient {
 
     async fn protected_screen_result(&self, device_id: &str) -> TrailClientResult<ProtectedScreenResult> {
         TrailClient::protected_screen_result(self, device_id).await
+    }
+
+    async fn prepare_device(&self, device_id: &str) -> TrailClientResult<DevicePrepareReceipt> {
+        TrailClient::prepare_device(self, device_id, true).await
     }
 
     async fn forget_device(&self, device_id: &str) -> TrailClientResult<DeviceForgetReceipt> {

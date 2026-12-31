@@ -920,6 +920,17 @@ public struct DeviceTakeOverReceipt: Codable, Hashable, Sendable {
     }
 }
 
+/// A device prepared and reconnected.
+public struct DevicePrepareReceipt: Codable, Hashable, Sendable {
+    public let deviceID: String
+    public let metadata: ResponseMetadata
+
+    public init(deviceID: String, metadata: ResponseMetadata) {
+        self.deviceID = deviceID
+        self.metadata = metadata
+    }
+}
+
 /// A device removed from what Trail remembers.
 public struct DeviceForgetReceipt: Codable, Hashable, Sendable {
     public let deviceID: String

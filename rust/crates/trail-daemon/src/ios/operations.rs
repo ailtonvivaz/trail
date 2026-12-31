@@ -121,6 +121,7 @@ fn route(operation_id: &str) -> Route {
         | "restartDevice"
         | "deleteDevice"
         | "takeOverDevice"
+        | "prepareDevice"
         | "useDevice"
         | "useDeviceOverWifi"
         | "disconnectPhysicalDevice"

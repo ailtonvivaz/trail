@@ -74,7 +74,7 @@ impl TrailToolset {
                 "the loop (snapshot, gestures, waits, batches, assertions, screenshot), devices and apps; always on"
             }
             Self::Device => {
-                "device sessions and ownership, wireless, fold, rotation, permissions, simulated pushes, notifications, biometrics, region, accessibility settings, erase/export app"
+                "sessions, ownership, iPhone setup, wireless, fold, rotation, permissions, simulated pushes, notifications, biometrics, region, accessibility, erase/export app"
             }
             Self::Inspector => "accessibility tree, app data, deep links, clipboard",
             Self::ScreenReader => "screen reader: read and drive VoiceOver/TalkBack",
@@ -142,6 +142,7 @@ impl TrailToolset {
                     "probe_session",
                     "send_push",
                     "open_notifications",
+                    "prepare_device",
                     "release_device",
                     "take_over_device",
                     "get_device_control",

@@ -1,7 +1,9 @@
 import AppKit
 import Observation
+import TrailAppUI
 import TrailClient
 import TrailLogging
+import TrailMirror
 
 enum ADBRestartState: Equatable {
     case idle, restarting, failed
@@ -15,6 +17,8 @@ final class DevicePairingController {
     private(set) var isADBLocalNetworkBlocked = false
     private(set) var isADBServerRestartOffered = false
     private(set) var adbRestart: ADBRestartState = .idle
+    private(set) var preparingDevices: Set<String> = []
+    var preparationError: LocalizedStringResource?
     var codeText = ""
     var addressText = ""
 
@@ -153,6 +157,28 @@ final class DevicePairingController {
         } catch {
             isADBServerRestartOffered = false
             DesktopLog.runtime.debug("adb server restart offer observation failed: \(error: error)")
+        }
+    }
+
+    /// Only a click starts preparation. The new check arrives on hostReadiness.
+    func prepareDevice(_ deviceID: String) {
+        guard let service, preparingDevices.insert(deviceID).inserted else { return }
+        preparationError = nil
+        Task {
+            defer { preparingDevices.remove(deviceID) }
+            do {
+                try await service.prepareDevice(deviceID: deviceID)
+            } catch {
+                DesktopLog.runtime.debug("Could not prepare the device: \(error: error)")
+                let reason = (error as? TrailClientError)?.details.first { $0.key == "reason" }?.value
+                preparationError = switch reason {
+                case "xcode_required": "device.prepare.xcode_required"
+                case "ddi_mount_failed", "ddi_prepare_timeout": "device.prepare.failed"
+                case "ddi_prerequisites_unknown", "ddi_status_unreadable": "device.prepare.check"
+                default: PhysicalDeviceGuidance(code: reason, isAndroid: false)?.detail
+                    ?? TrailErrorWording.message(for: error)
+                }
+            }
         }
     }
 

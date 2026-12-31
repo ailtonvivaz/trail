@@ -31,27 +31,27 @@ use trail_client_models::{
     ClipboardWriteResult, CrashDeleteResult, CrashDeletion, CrashExportResult, CrashListQuery, CrashListResult,
     CrashReadResult, DaemonHealth, DaemonShutdownResult, DeviceDeleteReceipt, DeviceFoldChangeResult, DeviceFoldResult,
     DeviceFoldTarget, DeviceForgetReceipt, DeviceList, DeviceModelDescriptor, DeviceOrientationChangeResult,
-    DevicePresentationResult, DeviceRestartReceipt, DeviceRotationLockResult, DeviceShellFrameDiagnosisReport,
-    DeviceShellFrameRepairReport, DeviceStartReceipt, DeviceStopReceipt, DeviceTakeOverReceipt, DeviceUseReceipt,
-    DeviceUseReleaseReceipt, ElementWaitCondition, HostCameraCatalogResult, HostReadinessReport, InputAction,
-    InputCompletionPolicy, LocationCoordinates, LocationMutationResult, LocationPlace, LocationPlacesSnapshot,
-    LocationReadbackResult, LocationSearchResult, LocationTripDestination, LocationTripStatus, LogArchiveExport,
-    LogBackfillResult, MicrophoneDriverState, MicrophonePreset, MicrophonePresetCollection, MicrophoneSelection,
-    MicrophoneState, NetworkBodyReadResult, NetworkCondition, NetworkConditionState, NetworkFlowQueryFilter,
-    NetworkFlowQueryResult, NetworkHARExportResult, NetworkProxyClearResult, NetworkProxyConfiguration,
-    NetworkProxyConfigurationResult, NetworkProxyProbeResult, NetworkTrafficState, NormalizedPoint,
-    ObservationReference, PerceptionSnapshot, PerformanceSample, PermissionKind, PhysicalDeviceConnectionResult,
-    PhysicalDevicePairing, PhysicalDevicePairingTicket, PhysicalDevicePreferences, ProtectedScreenResult,
-    ReactNativeStatus, RegionalChangeResult, RegionalChanges, RegionalSettingsResult, SavedDeepLinkCollection,
-    SavedDeepLinkDeletion, ScreenCapture, ScreenInfo, ScreenReaderCommandResult, ScreenReaderCursorTarget,
-    ScreenReaderReadResult, ScreenReaderStateResult, ScrollRequest, ScrollResult, SessionList, SessionProbeResult,
-    SoundOutputChange, SoundOutputState, SynchronizationWaitResult, ToolCapabilityReport, TrailActionBatchDetail,
-    TrailActionBatchResult, TrailCaptureSettings, TrailElementAssertion, TrailNetworkSharingChange,
-    TrailNetworkSharingInvitation, TrailNetworkSharingStatus, TrailPlatformSetupJob, TrailPlatformSetupLicenseText,
-    TrailPlatformSetupSnapshot, TrailQuitSettings, TrailRemoteAccessStatus, TrailScenarioEvidence,
-    TrailScenarioRunResult, TrailScenarioRunSelector, TrailScenarioRunStart, TrailScenarioValidation,
-    TrailSimulatorMeasurement, TrailSimulatorProfile, TrailSimulatorProfileCatalog, TrailSimulatorProfileChange,
-    TrailToolset, TrailToolsetSettings, TrailWebMirrorStatus,
+    DevicePrepareReceipt, DevicePresentationResult, DeviceRestartReceipt, DeviceRotationLockResult,
+    DeviceShellFrameDiagnosisReport, DeviceShellFrameRepairReport, DeviceStartReceipt, DeviceStopReceipt,
+    DeviceTakeOverReceipt, DeviceUseReceipt, DeviceUseReleaseReceipt, ElementWaitCondition, HostCameraCatalogResult,
+    HostReadinessReport, InputAction, InputCompletionPolicy, LocationCoordinates, LocationMutationResult,
+    LocationPlace, LocationPlacesSnapshot, LocationReadbackResult, LocationSearchResult, LocationTripDestination,
+    LocationTripStatus, LogArchiveExport, LogBackfillResult, MicrophoneDriverState, MicrophonePreset,
+    MicrophonePresetCollection, MicrophoneSelection, MicrophoneState, NetworkBodyReadResult, NetworkCondition,
+    NetworkConditionState, NetworkFlowQueryFilter, NetworkFlowQueryResult, NetworkHARExportResult,
+    NetworkProxyClearResult, NetworkProxyConfiguration, NetworkProxyConfigurationResult, NetworkProxyProbeResult,
+    NetworkTrafficState, NormalizedPoint, ObservationReference, PerceptionSnapshot, PerformanceSample, PermissionKind,
+    PhysicalDeviceConnectionResult, PhysicalDevicePairing, PhysicalDevicePairingTicket, PhysicalDevicePreferences,
+    ProtectedScreenResult, ReactNativeStatus, RegionalChangeResult, RegionalChanges, RegionalSettingsResult,
+    SavedDeepLinkCollection, SavedDeepLinkDeletion, ScreenCapture, ScreenInfo, ScreenReaderCommandResult,
+    ScreenReaderCursorTarget, ScreenReaderReadResult, ScreenReaderStateResult, ScrollRequest, ScrollResult,
+    SessionList, SessionProbeResult, SoundOutputChange, SoundOutputState, SynchronizationWaitResult,
+    ToolCapabilityReport, TrailActionBatchDetail, TrailActionBatchResult, TrailCaptureSettings, TrailElementAssertion,
+    TrailNetworkSharingChange, TrailNetworkSharingInvitation, TrailNetworkSharingStatus, TrailPlatformSetupJob,
+    TrailPlatformSetupLicenseText, TrailPlatformSetupSnapshot, TrailQuitSettings, TrailRemoteAccessStatus,
+    TrailScenarioEvidence, TrailScenarioRunResult, TrailScenarioRunSelector, TrailScenarioRunStart,
+    TrailScenarioValidation, TrailSimulatorMeasurement, TrailSimulatorProfile, TrailSimulatorProfileCatalog,
+    TrailSimulatorProfileChange, TrailToolset, TrailToolsetSettings, TrailWebMirrorStatus,
 };
 use uuid::Uuid;
 
@@ -120,6 +120,10 @@ pub trait DaemonEnvironment: Send + Sync {
 
     async fn download_device_model(&self, _model: &DeviceModelDescriptor) -> TrailClientResult<PathBuf> {
         Err(unconfigured("No download device model operation was configured."))
+    }
+
+    async fn prepare_device(&self, _device: &str) -> TrailClientResult<DevicePrepareReceipt> {
+        Err(unconfigured("No prepare device operation was configured."))
     }
 
     async fn forget_device(&self, _device: &str) -> TrailClientResult<DeviceForgetReceipt> {

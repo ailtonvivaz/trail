@@ -316,6 +316,7 @@ pub struct DaemonApplication {
     /// A device frame repair finished (a frame advisory of the host readiness may be gone), for the
     /// `hostReadiness` topic.
     frame_repair_signal: ChangeSignal<()>,
+    preparation_signal: ChangeSignal<()>,
     /// Orders the shell repairs of one device: two confirmed repairs of one AVD never interleave.
     frame_repairs: Mutex<HashMap<DeviceId, Arc<tokio::sync::Mutex<()>>>>,
     /// Follows started devices and this daemon's ownership.
@@ -461,6 +462,7 @@ impl DaemonApplication {
             host_camera_grants: HostCameraGrants::default(),
             host_camera_devices,
             deep_links_signal: ChangeSignal::new(),
+            preparation_signal: ChangeSignal::new(),
             frame_repair_signal: ChangeSignal::new(),
             frame_repairs: Mutex::default(),
             device_follow: Mutex::default(),
@@ -569,11 +571,12 @@ impl DaemonApplication {
 
     /// A signal each time the host readiness may read differently: a device appeared or went (the
     /// catalog), another Trail took or let go of one, the adb local-network evidence, a frame
-    /// repair, the host's microphone grant, or one of the signals the daemon was made with. Nothing here is a timer.
+    /// repair, iPhone preparation, the host's microphone grant, or one of the signals the daemon was made with. Nothing here is a timer.
     pub fn host_readiness_changes(&self) -> EventStream<()> {
         let mut signals = vec![
             self.runtime.device_availability_changes(),
             self.runtime.adb_local_network_evidence_changes(),
+            self.preparation_signal.changes(None),
             self.frame_repair_signal.changes(None),
             self.microphone.grant_signal.changes(None),
         ];

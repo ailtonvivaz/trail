@@ -169,7 +169,7 @@ pub struct DevicesCommand;
 impl DevicesCommand {
     pub fn command() -> Command {
         Command::new("devices")
-            .about("List, start, stop, restart, take over, use, release, forget and show devices; describe or download a device's 3D model; use and connect physical Android devices over Wi-Fi.")
+            .about("List, start, stop, restart, take over, use, prepare, release, forget and show devices; describe or download a device's 3D model; use and connect physical Android devices over Wi-Fi.")
             .subcommand(DevicesListCommand::command())
             .subcommand(OpenNotificationsCommand::command())
             .subcommand(DeviceStartCommand::command())
@@ -178,6 +178,7 @@ impl DevicesCommand {
             .subcommand(DeviceTakeOverCommand::command())
             .subcommand(DeviceControlCommand::command())
             .subcommand(DeviceUseCommand::command())
+            .subcommand(DevicePrepareCommand::command())
             .subcommand(DeviceReleaseCommand::command())
             .subcommand(DeviceForgetCommand::command())
             .subcommand(DeviceDeleteCommand::command())
@@ -317,6 +318,24 @@ impl DeviceUseCommand {
     pub fn command() -> Command {
         Command::new("use")
             .about("Keep a connected physical device open (in use) until `trail devices release`.")
+            .parses::<Self>()
+    }
+}
+
+arguments! {
+    /// Xcode provides the developer services for a physical iPhone.
+    pub struct DevicePrepareCommand {
+        device: String = Arg::argument().help(help::DEVICE_SELECTOR),
+        json: bool = Arg::flag().help(help::JSON),
+        confirmation: TrailConfirmationOptions,
+    }
+}
+
+impl DevicePrepareCommand {
+    pub fn command() -> Command {
+        Command::new("prepare")
+            .about("Use Xcode to prepare a connected iPhone and reopen its Session.")
+            .discussion("When `trail doctor` reports a missing developer disk image, pass --confirm to mount it. Reconnecting interrupts other clients of this iPhone.")
             .parses::<Self>()
     }
 }
@@ -766,6 +785,26 @@ impl TrailRun for DeviceDeleteCommand {
         }
         .await;
         output.finish("devices.delete", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for DevicePrepareCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let device = &self.device;
+        let outcome: Operation = async {
+            if !self.confirmation.confirm {
+                return Err(confirmation_required(
+                    "Preparing an iPhone needs your confirmation.",
+                    "device_prepare",
+                    format!("Trail uses Xcode to mount the developer disk image on {device} and reconnects, interrupting other clients."),
+                ).into());
+            }
+            let receipt = with_progress(environment, self.json, "Preparing iPhone…", environment.prepare_device(device)).await?;
+            output.success("devices.prepare", &receipt, self.json, &format!("Prepared {}.", receipt.device_id))
+        }.await;
+        output.finish("devices.prepare", self.json, outcome)
     }
 }
 

@@ -125,6 +125,7 @@ struct FiniteOperationFailure {
 #[derive(Debug, Clone, Copy)]
 enum DeviceTransition {
     Stop,
+    Prepare,
     Restart,
     Delete,
 }
@@ -133,6 +134,7 @@ impl DeviceTransition {
     fn raw_value(self) -> &'static str {
         match self {
             Self::Stop => "stop",
+            Self::Prepare => "prepare",
             Self::Restart => "restart",
             Self::Delete => "delete",
         }
@@ -141,6 +143,7 @@ impl DeviceTransition {
     fn session_end_message(self) -> &'static str {
         match self {
             Self::Stop => "The device is transitioning to a stopped state.",
+            Self::Prepare => "The device is being prepared.",
             Self::Restart => "The device is restarting.",
             Self::Delete => "The device is being deleted.",
         }
@@ -491,7 +494,7 @@ impl RuntimeCoordinator {
             .is_ok_and(|device| device.observed_state == DeviceObservedState::Stopped)
     }
 
-    /// Hands a boot's claim to the device's slot, creating it during the device transition.
+    /// Hands a lifecycle operation's claim to the device's slot, creating it during the device transition.
     fn keep(&self, claim: Box<dyn DeviceOwnership>, device_id: &DeviceId) {
         let slot = {
             let mut state = self.admission();
@@ -573,6 +576,52 @@ impl RuntimeCoordinator {
                     device_id: deleted.device_id,
                     was_running: !stopped.already_stopped || deleted.was_running,
                 })
+            })
+            .await
+    }
+
+    pub async fn check_preparation(&self, device_id: &DeviceId) -> TrailResult<()> {
+        if let Some(holder) = self.ownership.foreign_holder(device_id) {
+            return Err(holder.in_use_error(device_id, None));
+        }
+        self.adapters
+            .get(&device_id.namespace())
+            .ok_or_else(|| no_adapter_for_namespace(device_id))?
+            .check_preparation(device_id)
+            .await
+    }
+
+    /// The service directory belongs to a tunnel generation. Retire it, prepare under an exclusive
+    /// claim, then open a fresh generation before admitting other clients. A standing use request
+    /// rejoins it and a directed preparation leaves no persistent use request behind.
+    pub async fn prepare_device(&self, device_id: &DeviceId) -> TrailResult<()> {
+        let coordinator = self.arc();
+        let target = device_id.clone();
+        self.device_lifecycle
+            .prepare(device_id.clone(), async move {
+                let (adapter, slot) = coordinator.begin_device_transition(&target, true)?;
+                let _transition = coordinator.end_device_transition_on_drop(&target);
+                let _let_go = coordinator.usage_keeper_if_created().and_then(|keeper| keeper.let_go(&target));
+                Self::retire(slot, &target, DeviceTransition::Prepare).await?;
+                let claim = coordinator.ownership.acquire(&target)?;
+                if let Err(error) = adapter.prepare_device(&target).await {
+                    claim.release();
+                    return Err(error);
+                }
+                coordinator.keep(claim, &target);
+                let slot = coordinator.existing_slot(&target).ok_or_else(draining_or_closed)?;
+                let owner = SessionOwnerRequest::new(
+                    SessionClientKind::Daemon,
+                    format!("daemon-{}", coordinator.daemon_boot_id),
+                    "device.prepare",
+                    coordinator.id_generator.make_id("correlation"),
+                    None,
+                )?;
+                let grant = slot.open_prepared(&owner).await?;
+                let handle = SessionHandle::new(slot, grant, None);
+                coordinator.session_opening_hub.notify();
+                handle.close();
+                Ok(())
             })
             .await
     }
@@ -1415,7 +1464,7 @@ impl RuntimeCoordinator {
         })
     }
 
-    /// Marks the device as in a lifecycle transition (start, stop, restart, delete) and returns
+    /// Marks the device as in a lifecycle transition and returns
     /// its adapter, with its slot taken out of the table when `remove_slot`.
     fn begin_device_transition(&self, device_id: &DeviceId, remove_slot: bool) -> TrailResult<AdmittedTransition> {
         let mut state = self.admission();

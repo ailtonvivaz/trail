@@ -48,6 +48,7 @@ pub const CLI_COMMANDS: &[(&str, &str)] = &[
     ("forget_device", "trail devices forget <device>"),
     ("delete_device", "trail devices delete <device> [--confirm]"),
     ("use_device", "trail devices use <device>"),
+    ("prepare_device", "trail devices prepare <device> --confirm"),
     ("release_device", "trail devices release <device> [--confirm]"),
     ("take_over_device", "trail devices take-over <device> [--confirm]"),
     ("get_device_control", "trail devices control [--device <device>]"),
