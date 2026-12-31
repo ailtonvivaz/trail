@@ -67,9 +67,8 @@ impl AndroidDeviceToolsProvider {
         let operations = ["clear", "configure", "probe"]
             .map(|id| ToolOperationAvailability::new(id, status, Some(diagnostic.clone())));
         let mut operations = operations.to_vec();
-        let available = self.adb_executable_path.is_some();
-        let status = if available { ToolCapabilityStatus::Ready } else { ToolCapabilityStatus::Unavailable };
-        let diagnostic = self.host_tool_diagnostic.clone().filter(|_| !available);
+        let diagnostic = self.host_tool_diagnostic();
+        let status = if diagnostic.is_none() { ToolCapabilityStatus::Ready } else { ToolCapabilityStatus::Unavailable };
         operations.push(ToolOperationAvailability::new("inspect", status, diagnostic.clone()));
         ToolCapabilityAvailability::new(ToolCapabilityId::Network, status, operations, diagnostic)
     }
