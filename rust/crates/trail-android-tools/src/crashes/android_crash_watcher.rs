@@ -366,8 +366,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
     async fn crash_target(&self, target: &CrashWatchTarget<PassiveSessionAccess>) -> TrailResult<(Target, String)> {
         let device_id = &target.device_id;
         let adb_path = self
-            .adb_executable_path
-            .as_ref()
+            .adb_executable_path()
             .filter(|_| device_id.namespace() == self.platform.namespace())
             .ok_or_else(|| {
                 TrailError::new(
@@ -379,8 +378,11 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
             })?;
         let instance = self.platform.crash_watch_instance(device_id).await?;
         let (cutoff, _) = guest_clock(&instance.serial, adb_path, &self.command_runner).await?;
-        let target =
-            Target { serial: instance.serial, adb_path: adb_path.clone(), command_runner: self.command_runner.clone() };
+        let target = Target {
+            serial: instance.serial,
+            adb_path: adb_path.to_owned(),
+            command_runner: self.command_runner.clone(),
+        };
         Ok((target, cutoff))
     }
 }

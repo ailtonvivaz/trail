@@ -5,17 +5,15 @@
 //! catalog. A capability Trail does not serve is neither offered nor listed.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
-use trail_android::command::{SharedCommandRunner, SubprocessRunner};
+use trail_android::command::SharedCommandRunner;
 use trail_android::emulator::{EmulatorInstanceResolver, SilentEmulators};
-use trail_android::tooling::{
-    HostEnvironment, HostToolOverrides, HostToolResolution, HostToolResolutionError, HostToolResolver,
-    LocalHostToolFileSystem,
-};
+use trail_android::tooling::{HostToolResolution, HostToolResolutionError};
 use trail_android::{AndroidDeviceListChanges, AndroidRunningInstance};
-use trail_android_emulator::AndroidEmulatorConfiguration;
+use trail_android_emulator::{AndroidEmulatorAdapter, AndroidEmulatorConfiguration};
 use trail_base::{
     Buffering, CapabilityRequest, DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult, event_stream,
 };
@@ -34,14 +32,29 @@ use crate::screen_reader::AndroidScreenReaderRestoreStore;
 
 const PROVIDER_ID: &str = "android-emulator-tools";
 
+type InstanceResolver = EmulatorInstanceResolver<SharedCommandRunner>;
+
+enum ResolverSource {
+    Adapter(Arc<AndroidEmulatorAdapter>),
+    Fixed(Result<InstanceResolver, SafeDiagnostic>),
+}
+
+impl ResolverSource {
+    fn get(&self) -> Result<&InstanceResolver, SafeDiagnostic> {
+        match self {
+            Self::Adapter(adapter) => adapter.tool_resolver(),
+            Self::Fixed(resolver) => resolver.as_ref().map_err(Clone::clone),
+        }
+    }
+}
+
 /// What is the Emulator's own about its tools.
 pub struct AndroidEmulatorPlatform {
     pub configuration: AndroidEmulatorConfiguration,
-    pub(crate) tools: Option<HostToolResolution>,
-    instance_resolver: Option<EmulatorInstanceResolver<SharedCommandRunner>>,
+    instance_resolver: ResolverSource,
     pub camera_registry: AndroidCameraRegistry,
     pub(crate) fingerprint_pacer: AndroidFingerprintPacer,
-    pub(crate) network: Option<Arc<AndroidNetworkCoordinator>>,
+    network: OnceLock<AndroidNetworkCoordinator>,
     /// How Trail reaches each running Emulator's own control endpoint (gRPC).
     pub emulator_locator: Arc<dyn AndroidCameraEmulatorLocating>,
     /// The boot in which each Emulator's guest already took a location Trail set.
@@ -56,19 +69,13 @@ pub fn no_device_changes() -> AndroidDeviceListChanges {
 }
 
 impl AndroidEmulatorPlatform {
-    /// The provider of this computer's Android SDK. A SDK that cannot be resolved still makes a
-    /// provider, which says why in its catalog.
-    pub fn provider(
-        configuration: AndroidEmulatorConfiguration,
-        overrides: &HostToolOverrides,
-        environment: &HostEnvironment,
-    ) -> AndroidEmulatorToolsProvider {
-        let resolution = HostToolResolver::new(LocalHostToolFileSystem).resolve(overrides, environment);
-        Self::with_resolution(
-            configuration,
-            resolution,
-            Arc::new(SubprocessRunner),
+    /// Use the adapter's SDK even when setup installs it after the provider is built.
+    pub fn provider(adapter: Arc<AndroidEmulatorAdapter>) -> AndroidEmulatorToolsProvider {
+        Self::build(
+            adapter.configuration().clone(),
+            adapter.command_runner(),
             Arc::new(AndroidCameraDiscoveryLocator::process()),
+            ResolverSource::Adapter(adapter),
         )
     }
 
@@ -79,21 +86,30 @@ impl AndroidEmulatorPlatform {
         command_runner: SharedCommandRunner,
         emulator_locator: Arc<dyn AndroidCameraEmulatorLocating>,
     ) -> AndroidEmulatorToolsProvider {
-        let (tools, diagnostic) = match resolution {
-            Ok(tools) => (Some(tools), None),
-            Err(error) => {
-                let diagnostic = SafeDiagnostic::new(
+        let resolver = resolution
+            .map(|tools| {
+                EmulatorInstanceResolver::new(tools.adb.executable_path, command_runner.clone())
+                    .with_silent(SilentEmulators::process())
+            })
+            .map_err(|error| {
+                SafeDiagnostic::new(
                     error.code(),
-                    error.message.clone(),
+                    error.message,
                     vec![
                         DiagnosticField::new("tool", error.tool.name()),
                         DiagnosticField::new("searchAttemptCount", error.search_attempts.len().to_string()),
                     ],
-                );
-                (None, Some(diagnostic))
-            }
-        };
-        let adb = tools.as_ref().map(|tools| tools.adb.executable_path.clone());
+                )
+            });
+        Self::build(configuration, command_runner, emulator_locator, ResolverSource::Fixed(resolver))
+    }
+
+    fn build(
+        configuration: AndroidEmulatorConfiguration,
+        command_runner: SharedCommandRunner,
+        emulator_locator: Arc<dyn AndroidCameraEmulatorLocating>,
+        instance_resolver: ResolverSource,
+    ) -> AndroidEmulatorToolsProvider {
         let screen_reader_restore_store =
             Arc::new(AndroidScreenReaderRestoreStore::in_data_directory(&configuration.data_directory));
         let camera_registry = AndroidCameraRegistry::new(&configuration, emulator_locator.clone());
@@ -101,20 +117,26 @@ impl AndroidEmulatorPlatform {
             camera_registry,
             fingerprint_pacer: AndroidFingerprintPacer::default(),
             configuration,
-            instance_resolver: adb.as_ref().map(|adb| {
-                EmulatorInstanceResolver::new(adb, command_runner.clone()).with_silent(SilentEmulators::process())
-            }),
-            network: adb.as_ref().map(|adb| {
-                let timeout = AndroidToolsPolicy::default().command_timeout;
-                Arc::new(AndroidNetworkCoordinator::new(adb, command_runner.clone(), timeout))
-            }),
-            tools,
+            instance_resolver,
+            network: OnceLock::new(),
             emulator_locator,
             located_boots: Mutex::default(),
         };
-        let mut provider = AndroidToolsBacking::new(platform, adb, diagnostic, command_runner);
+        let mut provider = AndroidToolsBacking::new(platform, command_runner);
         provider.screen_reader_restore_store = screen_reader_restore_store;
         provider
+    }
+
+    /// All Sessions and provider clones share the proxy ownership and per-device locks.
+    pub(crate) fn network(&self) -> Option<&AndroidNetworkCoordinator> {
+        let resolver = self.instance_resolver.get().ok()?;
+        Some(self.network.get_or_init(|| {
+            AndroidNetworkCoordinator::new(
+                resolver.adb_path(),
+                resolver.runner().clone(),
+                AndroidToolsPolicy::default().command_timeout,
+            )
+        }))
     }
 }
 
@@ -126,6 +148,10 @@ impl AndroidToolsPlatform for AndroidEmulatorPlatform {
 
     fn namespace(&self) -> DeviceNamespace {
         DeviceNamespace::AndroidEmulator
+    }
+
+    fn adb(&self) -> Result<&Path, SafeDiagnostic> {
+        self.instance_resolver.get().map(InstanceResolver::adb_path)
     }
 
     fn validate(&self, context: &ToolSessionContext) -> TrailResult<()> {
@@ -145,7 +171,7 @@ impl AndroidToolsPlatform for AndroidEmulatorPlatform {
     }
 
     async fn require_instance(&self, context: &ToolSessionContext) -> TrailResult<AndroidRunningInstance> {
-        let Some(resolver) = &self.instance_resolver else {
+        let Ok(resolver) = self.instance_resolver.get() else {
             return Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "Android host tooling is unavailable for this Tool operation.",
@@ -186,7 +212,7 @@ impl AndroidToolsPlatform for AndroidEmulatorPlatform {
     }
 
     async fn crash_watch_instance(&self, device_id: &DeviceId) -> TrailResult<AndroidRunningInstance> {
-        let Some(resolver) = &self.instance_resolver else {
+        let Ok(resolver) = self.instance_resolver.get() else {
             return Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "The Android crash watcher cannot serve this device.",

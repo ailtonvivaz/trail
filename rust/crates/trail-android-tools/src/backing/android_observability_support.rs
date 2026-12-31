@@ -2,7 +2,6 @@
 
 use trail_android::command::{CommandErrorKind, CommandResult};
 use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
-use trail_device::{DiagnosticField, SafeDiagnostic};
 use trail_logging::{Area, LogValue, Logger};
 use trail_tools::{ToolCapabilityAvailability, ToolCapabilityId, ToolCapabilityStatus, ToolOperationAvailability};
 
@@ -12,9 +11,8 @@ pub(crate) static LOG: Logger = Logger::new(Area::Android, "observability");
 
 impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
     pub fn observability_capabilities(&self) -> Vec<ToolCapabilityAvailability> {
-        let unavailable = self.adb_executable_path.is_none();
-        let status = if unavailable { ToolCapabilityStatus::Unavailable } else { ToolCapabilityStatus::Ready };
-        let diagnostic = unavailable.then(|| self.observability_unavailable_diagnostic());
+        let diagnostic = self.host_tool_diagnostic();
+        let status = if diagnostic.is_some() { ToolCapabilityStatus::Unavailable } else { ToolCapabilityStatus::Ready };
         let operations = |ids: &[&str]| {
             ids.iter().map(|id| ToolOperationAvailability::new(*id, status, diagnostic.clone())).collect()
         };
@@ -41,7 +39,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
         device_id: &DeviceId,
         output_limit_bytes: usize,
     ) -> TrailResult<CommandResult> {
-        let Some(adb) = &self.adb_executable_path else {
+        let Some(adb) = self.adb_executable_path() else {
             return Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "ADB is unavailable for this Android Tool operation.",
@@ -81,15 +79,5 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
             .retryable(true)
             .detail("deviceId", device_id.as_str())
             .detail("operation", operation)
-    }
-
-    fn observability_unavailable_diagnostic(&self) -> SafeDiagnostic {
-        self.host_tool_diagnostic.clone().unwrap_or_else(|| {
-            SafeDiagnostic::new(
-                "android_adb_unavailable",
-                "ADB is unavailable for Android observability Tools.",
-                vec![DiagnosticField::new("providerId", self.id())],
-            )
-        })
     }
 }

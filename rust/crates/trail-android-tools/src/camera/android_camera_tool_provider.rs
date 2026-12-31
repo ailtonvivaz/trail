@@ -163,7 +163,7 @@ impl AndroidEmulatorToolsProvider {
     }
 
     pub(crate) fn camera_capability(&self) -> ToolCapabilityAvailability {
-        if let Some(host) = &self.host_tool_diagnostic {
+        if let Some(host) = &self.host_tool_diagnostic() {
             let operations = OPERATIONS
                 .iter()
                 .map(|operation| {
@@ -249,7 +249,7 @@ impl AndroidEmulatorToolsProvider {
 
     async fn require_camera_context(&self, context: &ToolSessionContext) -> TrailResult<AndroidRunningInstance> {
         self.validate(context)?;
-        if self.platform.tools.is_none() {
+        if self.adb_executable_path().is_none() {
             return Err(self.camera_unavailable("camera", "host_tools_unavailable"));
         }
         context.access.ping().await?;

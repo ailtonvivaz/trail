@@ -5,8 +5,8 @@ use crate::emulator::AndroidEmulatorToolsProvider;
 
 impl AndroidEmulatorToolsProvider {
     pub(crate) fn location_capability(&self) -> ToolCapabilityAvailability {
-        let host_unavailable = self.platform.tools.is_none();
-        let host_diagnostic = host_unavailable.then(|| self.environment_host_unavailable_diagnostic());
+        let host_diagnostic = self.host_tool_diagnostic();
+        let host_unavailable = host_diagnostic.is_some();
         let clear_diagnostic = SafeDiagnostic::new(
             "android_location_clear_unavailable",
             "Android Emulator does not expose a supported primitive for clearing a simulated location.",

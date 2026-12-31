@@ -3,7 +3,7 @@
 //! Every adb and Runner tool is implemented once, on [`AndroidToolsBacking`]. A platform only says
 //! how it reaches the device ([`AndroidToolsPlatform`]) and which tools are its own.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -72,6 +72,9 @@ pub trait AndroidToolsPlatform: Send + Sync + Sized + 'static {
 
     fn namespace(&self) -> DeviceNamespace;
 
+    /// The adb that serves this platform, or its current host diagnostic.
+    fn adb(&self) -> Result<&Path, SafeDiagnostic>;
+
     /// `true` on a physical phone: a change to the clipboard or the accessibility settings needs
     /// the person's confirmation and is written to the restore ledger BEFORE it happens, so the
     /// Runtime puts the device back. The Emulator is disposable.
@@ -114,8 +117,6 @@ pub trait AndroidToolsPlatform: Send + Sync + Sized + 'static {
 /// The tools of one Android platform: its provider.
 pub struct AndroidToolsBacking<P> {
     pub platform: Arc<P>,
-    pub adb_executable_path: Option<PathBuf>,
-    pub host_tool_diagnostic: Option<SafeDiagnostic>,
     pub command_runner: SharedCommandRunner,
     pub policy: AndroidToolsPolicy,
     pub performance_sampling: Arc<PerformanceSamplingCoordinator>,
@@ -135,8 +136,6 @@ impl<P> Clone for AndroidToolsBacking<P> {
     fn clone(&self) -> Self {
         Self {
             platform: self.platform.clone(),
-            adb_executable_path: self.adb_executable_path.clone(),
-            host_tool_diagnostic: self.host_tool_diagnostic.clone(),
             command_runner: self.command_runner.clone(),
             policy: self.policy,
             performance_sampling: self.performance_sampling.clone(),
@@ -165,16 +164,9 @@ pub(crate) fn adb_device_changes() -> AndroidDeviceListChanges {
 }
 
 impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
-    pub fn new(
-        platform: P,
-        adb_executable_path: Option<PathBuf>,
-        host_tool_diagnostic: Option<SafeDiagnostic>,
-        command_runner: SharedCommandRunner,
-    ) -> Self {
+    pub fn new(platform: P, command_runner: SharedCommandRunner) -> Self {
         Self {
             platform: Arc::new(platform),
-            adb_executable_path,
-            host_tool_diagnostic,
             command_runner,
             policy: AndroidToolsPolicy::default(),
             performance_sampling: Arc::default(),
@@ -184,6 +176,14 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
             log_follower: Arc::new(AndroidSubprocessLogFollower),
             clock: Arc::new(ContinuousRuntimeClock),
         }
+    }
+
+    pub fn adb_executable_path(&self) -> Option<&Path> {
+        self.platform.adb().ok()
+    }
+
+    pub fn host_tool_diagnostic(&self) -> Option<SafeDiagnostic> {
+        self.platform.adb().err()
     }
 
     pub(crate) fn id(&self) -> &'static str {
@@ -285,8 +285,8 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
     }
 
     pub fn permissions_capability(&self) -> ToolCapabilityAvailability {
-        let host_unavailable = self.adb_executable_path.is_none();
-        let host_diagnostic = host_unavailable.then(|| self.environment_host_unavailable_diagnostic());
+        let host_diagnostic = self.host_tool_diagnostic();
+        let host_unavailable = host_diagnostic.is_some();
         let reset_diagnostic = SafeDiagnostic::new(
             "android_permissions_reset_best_effort",
             "Hard-restricted or non-revocable Android runtime permissions may remain unchanged after reset.",
@@ -320,7 +320,7 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
         output_limit_bytes: usize,
         require_success: bool,
     ) -> TrailResult<CommandResult> {
-        let Some(adb) = &self.adb_executable_path else {
+        let Some(adb) = self.adb_executable_path() else {
             return Err(self
                 .with_environment_details(
                     TrailError::new(
@@ -421,16 +421,6 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
                 .detail("operation", operation);
         context.access.invalidate_session(error.clone());
         Err(error)
-    }
-
-    pub fn environment_host_unavailable_diagnostic(&self) -> SafeDiagnostic {
-        self.host_tool_diagnostic.clone().unwrap_or_else(|| {
-            SafeDiagnostic::new(
-                "android_adb_unavailable",
-                "ADB is unavailable for Android environment Tools.",
-                vec![DiagnosticField::new("providerId", self.id())],
-            )
-        })
     }
 
     fn environment_transport_error(&self, operation: &str, context: &ToolSessionContext) -> TrailError {

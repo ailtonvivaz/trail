@@ -114,7 +114,7 @@ struct Platforms {
     adapters: Vec<Arc<dyn SessionAdapter>>,
     tool_providers: Vec<Arc<dyn ToolProvider>>,
     crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
-    emulator: Arc<AndroidEmulatorAdapter>,
+    android_setup: Arc<AndroidPlatformSetupProvider>,
     /// The host's signals that a device appeared, left, or changed state.
     device_catalog_changes: DaemonDeviceCatalogChanges,
 }
@@ -255,7 +255,7 @@ impl DaemonComposition {
         application.poll_exceptions =
             ObservationPollExceptions::ALL.iter().map(ObservationPollExceptionEntry::report).collect();
         application.crash_evidence_providers = platforms.crash_evidence_providers;
-        application.platform_setup_providers = vec![android_platform_setup(data_directory, platforms.emulator)];
+        application.platform_setup_providers = vec![platforms.android_setup];
         #[cfg(windows)]
         {
             let folder = TrailPaths::new(data_directory).cache().join("apple-usb-service");
@@ -483,11 +483,16 @@ fn platforms(
         &configuration.runner_android_development_artifact_directory,
         configuration.runner_android_source_directory.join("Artifacts"),
     );
-    let emulator_tools = AndroidEmulatorPlatform::provider(
-        emulator_configuration.clone(),
-        &HostToolOverrides::default(),
-        &HostEnvironment::process(),
-    );
+    let emulator = AndroidEmulatorAdapter::new(AndroidEmulatorAdapterHost {
+        configuration: emulator_configuration.clone(),
+        device_changes: Some(Arc::new(move || of_adapter.changes())),
+        clock: clock.clone(),
+        encoder_factory: h264_encoder_factory(),
+        sounds: recording_sounds(),
+        emulator_launcher: emulator_launcher(&configuration.data_directory),
+        ..AndroidEmulatorAdapterHost::default()
+    });
+    let emulator_tools = AndroidEmulatorPlatform::provider(emulator.clone());
     #[cfg(target_os = "macos")]
     let host_cameras = ios_platform::host_cameras();
     #[cfg(not(target_os = "macos"))]
@@ -513,23 +518,17 @@ fn platforms(
         Arc::new(SubprocessRunner),
         Arc::new(move || of_device_tools.changes()),
     ));
-    let emulator = AndroidEmulatorAdapter::new(AndroidEmulatorAdapterHost {
-        configuration: emulator_configuration,
-        device_changes: Some(Arc::new(move || of_adapter.changes())),
-        clock: clock.clone(),
-        encoder_factory: h264_encoder_factory(),
-        sounds: recording_sounds(),
-        emulator_launcher: emulator_launcher(&configuration.data_directory),
-        ..AndroidEmulatorAdapterHost::default()
-    });
+    let android_setup = android_platform_setup(&configuration.data_directory, emulator.clone());
+    let setup_changes = android_setup.clone();
     Ok(Platforms {
-        adapters: vec![emulator.clone(), device.clone()],
+        adapters: vec![emulator, device.clone()],
         // Every provider that can watch its platform for crashes does.
         crash_evidence_providers: vec![emulator_tools.clone(), device_tools.clone()],
         tool_providers: vec![emulator_tools, device_tools],
-        emulator,
+        android_setup,
         device_catalog_changes: DaemonDeviceCatalogChanges::merging(vec![
             DaemonDeviceCatalogChanges::new(move || tracker.changes()),
+            DaemonDeviceCatalogChanges::new(move || setup_changes.catalog_changes()),
             DaemonDeviceCatalogChanges::new(move || device.catalog_changes()),
         ]),
     })

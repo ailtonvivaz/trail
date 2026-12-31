@@ -36,7 +36,7 @@ impl<P: AndroidToolsPlatform> ReactNativeToolProvider for AndroidToolsBacking<P>
     ) -> TrailResult<Vec<MetroEndpoint>> {
         let context = ToolSessionContext::of(access)?;
         let instance = self.require_instance(&context).await?;
-        let Some(adb) = &self.adb_executable_path else {
+        let Some(adb) = self.adb_executable_path() else {
             return Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "ADB is unavailable for this Android Tool operation.",
