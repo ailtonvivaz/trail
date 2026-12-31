@@ -424,7 +424,7 @@ final class DeviceWorkspaceController {
            device.holder == nil,
            device.isStarted,
            state != .idle,
-           takeOverTask == nil
+           !isTakingOver
         {
             stream.retry()
             start()
@@ -847,7 +847,7 @@ final class DeviceWorkspaceController {
     /// The other Trail on this Mac that drives this device, when opening it said so. The canvas
     /// then says who has it and offers to take it over instead of reconnecting.
     var foreignHolder: TrailDeviceHolder? {
-        if takeOverTask != nil { return nil }
+        if isTakingOver { return nil }
         let candidate: TrailDeviceHolder?
         if case let .failed(error) = state, let holder = error.deviceHolder {
             candidate = holder
@@ -863,8 +863,14 @@ final class DeviceWorkspaceController {
         return candidate
     }
 
-    private(set) var isTakingOver = false
-    private var takeOverTask: Task<Void, Never>?
+    private enum TakeOverPhase {
+        case closingWatch
+        case requestingOwnership
+    }
+
+    private var takeOverPhase: TakeOverPhase?
+    var isTakingOver: Bool { takeOverPhase != nil }
+    @ObservationIgnored private var takeOverTask: Task<Void, Never>?
 
     /// Identifies one holding daemon instance (`dataHome` + `processID`), so a restart or handoff
     /// to another Trail reopens the watch stream while unrelated catalog pushes leave it alone.
@@ -895,7 +901,7 @@ final class DeviceWorkspaceController {
     /// it; nil while inactive, powering, or taking over. Includes `.ready` because another Trail
     /// taking over a live workspace updates the catalog while `state` stays `.ready`.
     var watchedHolder: TrailDeviceHolder? {
-        guard !isBeingDeleted, !isTakingOver, takeOverTask == nil else { return nil }
+        guard !isBeingDeleted, !isTakingOver else { return nil }
         switch state {
         case .idle, .stopped, .starting, .stopping, .restarting:
             return nil
@@ -922,16 +928,10 @@ final class DeviceWorkspaceController {
         session.start()
     }
 
-    @discardableResult
-    private func detachWatchStream() -> MirrorStreamSession? {
-        let old = watchStream
+    private func stopWatchStream() {
+        guard let old = watchStream else { return }
         watchStream = nil
         watchedTargetKey = nil
-        return old
-    }
-
-    private func stopWatchStream() {
-        guard let old = detachWatchStream() else { return }
         let previous = watchStopTask
         watchStopTask = Task {
             await previous?.value
@@ -943,30 +943,31 @@ final class DeviceWorkspaceController {
     /// any active watch stream closes first, that Trail ends its Session, then this workspace
     /// opens the device again.
     func takeOverDevice() {
-        guard takeOverTask == nil else { return }
+        guard !isTakingOver else { return }
         let takenHolder = watchedHolder.map(WatchedTargetKey.init)
-        isTakingOver = true
+        takeOverPhase = .closingWatch
         presentedError = nil
         let deviceID = device.id
-        let activeWatch = detachWatchStream()
+        stopWatchStream()
         let pendingWatchStop = watchStopTask
-        watchStopTask = nil
         takeOverTask = Task { [weak self] in
+            await pendingWatchStop?.value
             guard let self else { return }
             defer {
                 takeOverTask = nil
-                isTakingOver = false
-                syncWatch()
+                takeOverPhase = nil
+                if !Task.isCancelled { syncWatch() }
             }
-            await pendingWatchStop?.value
-            await activeWatch?.stop()
             guard !Task.isCancelled else { return }
+            watchStopTask = nil
+            takeOverPhase = .requestingOwnership
             do {
                 try await service.takeOverDevice(deviceID: deviceID)
             } catch {
                 DesktopLog.runtime.notice(
                     "Take over failed device=\(deviceID, privacy: .id) error=\(error: error)"
                 )
+                guard !Task.isCancelled else { return }
                 presentedError = PresentationError.map(error)
                 return
             }
@@ -1095,6 +1096,10 @@ final class DeviceWorkspaceController {
         let pendingDeviceRestart = deviceRestartTask
         let pendingCameraColdBoot = cameraColdBootTask
         let pendingTakeOver = takeOverTask
+        let waitForWatch = nextDeviceID == nil || nextDeviceID == device.id
+        // Cancellation and the transition to requesting ownership run on the main actor.
+        // Once the request has started, even a different device must wait for it.
+        let waitForTakeOver = waitForWatch || takeOverPhase == .requestingOwnership
         pendingStart?.cancel()
         pendingDeviceStop?.cancel()
         pendingDeviceRestart?.cancel()
@@ -1116,13 +1121,13 @@ final class DeviceWorkspaceController {
         await pendingDeviceStop?.value
         await pendingDeviceRestart?.value
         await pendingCameraColdBoot?.value
-        await pendingTakeOver?.value
+        if waitForTakeOver { await pendingTakeOver?.value }
         // A watch holds no Session. A different device can start while the old
         // watch drains, even when its opening reply is still pending.
         stopWatchStream()
         let pendingWatchStop = watchStopTask
         watchStopTask = nil
-        if nextDeviceID == nil || nextDeviceID == device.id {
+        if waitForWatch {
             await pendingWatchStop?.value
         }
         await quiesceLocalOwners()

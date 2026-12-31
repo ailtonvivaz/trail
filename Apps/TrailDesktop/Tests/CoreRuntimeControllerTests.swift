@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Observation
 import Testing
 import TrailClient
 import TrailMirror
@@ -347,8 +348,9 @@ struct CoreRuntimeControllerTests {
     }
 
     @MainActor
-    @Test("Switching away from a pending watch opens the selected device before the old reply")
-    func switchFromPendingWatch() async throws {
+    @Test("Switching away from a pending watch requests the selected device's video before the old reply",
+          .timeLimit(.minutes(1)), arguments: [false, true])
+    func switchFromPendingWatch(takeOver: Bool) async throws {
         // Regression test for https://github.com/ailtonvivaz/trail/issues/93
         var held = Self.physical()
         held.holder = TrailDeviceHolder(
@@ -366,20 +368,32 @@ struct CoreRuntimeControllerTests {
         state.applyLaunchDeviceSelection(held.id)
         state.start()
         defer { state.stop() }
-        try #require(await eventually { state.workspace?.watchStream != nil })
-        let watch = try #require(state.workspace?.watchStream)
-        await service.holdNextWatch()
+        for await watching in Observations({ state.workspace?.watchStream != nil }) where watching { break }
+        let previous = try #require(state.workspace)
+        let watch = try #require(previous.watchStream)
+        let started = await service.holdNextWatch()
         watch.updateVisibility(of: UUID(), hidden: nil)
-        try #require(await eventually { await service.isHoldingWatch() })
+        for await _ in started { break }
+        if takeOver {
+            previous.perform(.surface(.takeOver))
+            for await closed in Observations({ watch.state == .closed }) where closed { break }
+            #expect(previous.isTakingOver)
+        }
 
         state.selectDevice(available.id)
-        #expect(await eventually {
-            state.workspace?.device.id == available.id && state.workspace?.isReady == true
-        })
+        let availableID = available.id
+        for await ready in Observations({
+            state.workspace?.device.id == availableID && state.workspace?.isReady == true
+        }) where ready { break }
         let selected = state.workspace
+        selected?.stream.updateVisibility(of: UUID(), hidden: nil)
+        #expect(await service.firstScreenStreamDeviceID() == availableID)
         #expect(watch.state == .closed)
         await service.releaseWatch()
         await watch.stop()
+        for await finished in Observations({ !previous.isTakingOver }) where finished { break }
+        #expect(await service.takeOverCalls == 0)
+        #expect(previous.watchStream == nil)
         #expect(state.workspace === selected)
         #expect(state.workspace?.isReady == true)
         #expect(await service.watchStreamOpens == [held.id])
@@ -2028,7 +2042,7 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
     private(set) var usedDeviceIDs: [String] = []
     private(set) var releasedDeviceIDs: [String] = []
     private(set) var watchStreamOpens: [String] = []
-    private var shouldHoldWatch = false
+    private var watchStarted: AsyncStream<Void>.Continuation?
     private var watchHold: CheckedContinuation<Void, Never>?
     private(set) var takeOverCalls = 0
     private var daemonBootID = "desktop-tests"
@@ -2116,6 +2130,7 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
     private var catalogFailures: [TrailClientError] = []
     private var probeCalls = 0
     private var screenStreamOpens = 0
+    private let firstScreenStream = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingOldest(1))
     private var probeFailuresRemaining = 0
     private var lockedProbesRemaining = 0
     private var reportsLock = false
@@ -3086,11 +3101,23 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
 
     func openScreenStream(deviceID: String) async throws -> ScreenStream {
         screenStreamOpens += 1
+        if screenStreamOpens == 1 {
+            firstScreenStream.continuation.yield(deviceID)
+            firstScreenStream.continuation.finish()
+        }
         throw CoreRuntimeTestError.unavailable
     }
 
-    func holdNextWatch() { shouldHoldWatch = true }
-    func isHoldingWatch() -> Bool { watchHold != nil }
+    func firstScreenStreamDeviceID() async -> String? {
+        var iterator = firstScreenStream.stream.makeAsyncIterator()
+        return await iterator.next()
+    }
+
+    func holdNextWatch() -> AsyncStream<Void> {
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        watchStarted = signal
+        return started
+    }
 
     func releaseWatch() {
         watchHold?.resume()
@@ -3099,9 +3126,13 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
 
     func watchScreenStream(deviceID: String) async throws -> ScreenStream {
         watchStreamOpens.append(deviceID)
-        if shouldHoldWatch {
-            shouldHoldWatch = false
-            await withCheckedContinuation { watchHold = $0 }
+        if let signal = watchStarted {
+            watchStarted = nil
+            await withCheckedContinuation {
+                watchHold = $0
+                signal.yield()
+                signal.finish()
+            }
         }
         throw CoreRuntimeTestError.unavailable
     }
