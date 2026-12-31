@@ -66,6 +66,46 @@ fn discovers_and_reads_user_defaults_and_async_storage() {
     assert!(groups[0].entries.iter().any(|entry| entry.key == "profile.name" && entry.value == "Trail"));
 }
 
+#[test]
+fn user_defaults_preserves_numbers_and_booleans() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/102
+    let root = tempfile::tempdir().unwrap();
+    let source = format!("Library/Preferences/{APP}.plist");
+    let path = root.path().join(&source);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut values = plist::Dictionary::new();
+    values.insert("integer0".into(), 0.into());
+    values.insert("integer1".into(), 1.into());
+    values.insert("real0".into(), 0.0.into());
+    values.insert("real1".into(), 1.0.into());
+    values.insert("off".into(), false.into());
+    values.insert("on".into(), true.into());
+    values.insert("array".into(), plist::Value::Array(vec![0.into(), 1.0.into(), false.into(), true.into()]));
+    plist::Value::Dictionary(values).to_file_binary(path).unwrap();
+
+    let reader = IosSimulatorAppDataReader::new(root.path(), APP);
+    let AppDataContent::KeyValue { groups, .. } = reader.read_content(&source).unwrap() else {
+        panic!("expected key-value App Data");
+    };
+    let entries = groups[0]
+        .entries
+        .iter()
+        .map(|entry| (entry.key.as_str(), entry.value.as_str(), entry.value_type.as_deref()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        entries,
+        [
+            ("array", "[0,1,false,true]", Some("array")),
+            ("integer0", "0", Some("number")),
+            ("integer1", "1", Some("number")),
+            ("off", "false", Some("boolean")),
+            ("on", "true", Some("boolean")),
+            ("real0", "0", Some("number")),
+            ("real1", "1", Some("number")),
+        ]
+    );
+}
+
 fn database(path: &Path) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let connection = rusqlite::Connection::open(path).unwrap();

@@ -36,12 +36,10 @@ pub(super) fn flatten(value: &plist::Value, prefix: &str, entries: &mut Vec<AppD
     *truncated |= cut;
 }
 
-/// The text and the type of a value. A number that is exactly 0 or 1 reads as a boolean.
+/// The text and the type of a value.
 fn display(value: &plist::Value) -> (String, &'static str) {
-    if let Some(flag) = as_flag(value) {
-        return (flag.to_string(), "boolean");
-    }
     match value {
+        plist::Value::Boolean(flag) => (flag.to_string(), "boolean"),
         plist::Value::String(text) => (text.clone(), "string"),
         plist::Value::Date(date) => (iso8601((*date).into()), "date"),
         plist::Value::Data(data) => (data_preview(data), "data"),
@@ -64,20 +62,6 @@ fn display(value: &plist::Value) -> (String, &'static str) {
             LOG.debug("Unknown UserDefaults value", &[("value", LogValue::private(format_args!("{other:?}")))]);
             (format!("{other:?}"), "unknown")
         }
-    }
-}
-
-fn as_flag(value: &plist::Value) -> Option<bool> {
-    match value {
-        plist::Value::Boolean(flag) => Some(*flag),
-        plist::Value::Integer(number) => match number.as_signed() {
-            Some(0) => Some(false),
-            Some(1) => Some(true),
-            _ => None,
-        },
-        plist::Value::Real(number) if *number == 0.0 => Some(false),
-        plist::Value::Real(number) if *number == 1.0 => Some(true),
-        _ => None,
     }
 }
 
