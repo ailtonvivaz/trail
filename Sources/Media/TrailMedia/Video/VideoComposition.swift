@@ -235,6 +235,31 @@ public final class VideoCompositor: NSObject, AVVideoCompositing, Sendable {
 
     public func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
+    static func screenImage(_ buffer: CVPixelBuffer, visibleSize: CGSize?) -> CIImage {
+        let image = CIImage(cvPixelBuffer: buffer)
+        let clean = CVImageBufferGetCleanRect(buffer)
+        if clean.width > 0, clean.height > 0,
+           clean.width < image.extent.width || clean.height < image.extent.height
+        {
+            // Core Video and Core Image both measure the clean aperture from the bottom left.
+            return image.cropped(to: clean)
+        }
+        if let visible = visibleSize,
+           visible.width > 0, visible.height > 0,
+           visible.width <= image.extent.width, visible.height <= image.extent.height,
+           visible.width < image.extent.width || visible.height < image.extent.height
+        {
+            let rect = CGRect(
+                x: 0,
+                y: image.extent.height - visible.height,
+                width: visible.width,
+                height: visible.height
+            )
+            return image.cropped(to: rect)
+        }
+        return image
+    }
+
     public func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
         guard let instruction = request.videoCompositionInstruction as? VideoCompositionInstruction else {
             request.finish(with: FramedVideoExporter.Failure.writer("instruction"))
@@ -244,34 +269,7 @@ public final class VideoCompositor: NSObject, AVVideoCompositing, Sendable {
             ?? UInt64(max(0, request.compositionTime.seconds) * 1_000_000_000)
         let screen = request.sourceReadOnlyPixelBuffer(byTrackID: instruction.trackID)?
             .withUnsafeBuffer { buffer -> CIImage in
-                let image = CIImage(cvPixelBuffer: buffer)
-                let clean = CVImageBufferGetCleanRect(buffer)
-                if clean.width > 0, clean.height > 0,
-                   clean.width < image.extent.width || clean.height < image.extent.height
-                {
-                    // `CVImageBufferGetCleanRect` is top-left (y down); `CIImage` is bottom-left (y up).
-                    let rect = CGRect(
-                        x: clean.minX,
-                        y: image.extent.height - clean.maxY,
-                        width: clean.width,
-                        height: clean.height
-                    )
-                    return image.cropped(to: rect)
-                }
-                if let visible = instruction.visibleSize,
-                   visible.width > 0, visible.height > 0,
-                   visible.width <= image.extent.width, visible.height <= image.extent.height,
-                   visible.width < image.extent.width || visible.height < image.extent.height
-                {
-                    let rect = CGRect(
-                        x: 0,
-                        y: image.extent.height - visible.height,
-                        width: visible.width,
-                        height: visible.height
-                    )
-                    return image.cropped(to: rect)
-                }
-                return image
+                Self.screenImage(buffer, visibleSize: instruction.visibleSize)
             }
         let image = instruction.image(screen: screen, at: t)
         do {
