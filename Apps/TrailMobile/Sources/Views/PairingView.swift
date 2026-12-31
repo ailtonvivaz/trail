@@ -487,8 +487,9 @@ private struct NearbyMacs: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 16)
             VStack(spacing: 0) {
-                let macs = store.nearbyUnpairedMacs
-                let paired = store.nearbyPairedMacs
+                let nearby = store.nearbyMacs
+                let macs = nearby.unpaired
+                let paired = nearby.paired
                 if macs.isEmpty && paired.isEmpty {
                     HStack(spacing: 12) {
                         ProgressView()

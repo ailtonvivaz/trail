@@ -160,16 +160,11 @@ final class MobileStore {
 
     // MARK: - Hosts
 
-    /// Macs announcing Trail nearby that this device is not paired with.
-    var nearbyUnpairedMacs: [RemoteMac] {
-        var seen = Set(hosts.map(\.id))
-        return discoveredMacs.filter { seen.insert($0.id).inserted }
-    }
-
-    /// Macs announcing Trail nearby that this device is paired with already: the end of the
-    /// nearby list, so adding another Mac does not leave the person looking for the one they have.
-    var nearbyPairedMacs: [RemoteMac] {
-        hosts.compactMap(nearbyMac(for:))
+    var nearbyMacs: NearbyPairingList<RemoteMac> {
+        NearbyPairingList(
+            discovered: discoveredMacs,
+            saved: hosts.map { ($0.id, $0.state, nearbyMac(for: $0)) }
+        )
     }
 
     /// The paired Mac announces Trail on this network now: it is awake and here, so a failing
@@ -317,8 +312,9 @@ final class MobileStore {
         workspace(for: device).showScreen()
     }
 
-    /// The Mac forgot this device: pairing again (its QR) brings it back with a new identity.
+    /// Open the chooser without forgetting the saved Mac or starting a request on its behalf.
     func pairAgain(_: RemoteHost) {
+        showsSettings = false
         addingMac = true
     }
 
@@ -784,7 +780,7 @@ final class MobileStore {
 
     func pairNearby(_ mac: RemoteMac) {
         guard nearbyAttempt == nil, !nearbyOpening else { return }
-        if let saved = hosts.first(where: { $0.id == mac.id && !$0.state.isTerminal }) {
+        if let saved = hosts.first(where: { $0.id == mac.id && !$0.state.requiresNewPairing }) {
             dismissPairing()
             if !saved.isUp { reconnect(saved) }
             return
