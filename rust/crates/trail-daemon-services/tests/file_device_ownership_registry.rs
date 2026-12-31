@@ -373,7 +373,8 @@ async fn who_holds_a_device_is_signalled_when_another_trail_takes_it_or_lets_it_
 }
 
 #[tokio::test]
-async fn a_heartbeat_excludes_other_trails_and_allows_this_trails_own_session() {
+async fn a_heartbeat_excludes_only_other_heartbeats_and_outlives_its_own_session() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
     let folder = tempfile::tempdir().unwrap();
     let (first, second) =
         (trail(folder.path(), 101, home("first").as_str()), trail(folder.path(), 202, home("second").as_str()));
@@ -381,9 +382,9 @@ async fn a_heartbeat_excludes_other_trails_and_allows_this_trails_own_session() 
 
     let heartbeat = first.acquire_heartbeat(&phone).unwrap();
     assert_eq!(first.foreign_holder(&phone), None);
-    assert_eq!(holder_home(&second, &phone).as_deref(), Some(home("first").as_str()));
+    assert_eq!(second.foreign_holder(&phone), None);
+    assert!(!second.another_trail_holds_device(&[DeviceNamespace::IosDevice]));
     assert!(second.acquire_heartbeat(&phone).is_none());
-    assert_eq!(refusal(&second, &phone).code, TrailErrorCode::DeviceInUse);
     // Holding only a heartbeat does not own the device.
     let mut owned = first.owned_devices();
     assert_eq!(owned.next().await, Some(BTreeSet::new()));
@@ -391,8 +392,12 @@ async fn a_heartbeat_excludes_other_trails_and_allows_this_trails_own_session() 
     // The same Trail opens a Session while it holds the heartbeat; the heartbeat outlives it.
     let session = first.acquire(&phone).unwrap();
     assert_eq!(owned.next().await, Some(BTreeSet::from([phone.clone()])));
-    session.release();
+    assert!(second.another_trail_holds_device(&[DeviceNamespace::IosDevice]));
     assert_eq!(holder_home(&second, &phone).as_deref(), Some(home("first").as_str()));
+    assert_eq!(refusal(&second, &phone).code, TrailErrorCode::DeviceInUse);
+    assert!(second.acquire_heartbeat(&phone).is_none());
+    session.release();
+    assert_eq!(second.foreign_holder(&phone), None);
     assert!(second.acquire_heartbeat(&phone).is_none());
 
     heartbeat.release();
@@ -407,6 +412,7 @@ async fn a_session_blocks_another_trails_heartbeat() {
         (trail(folder.path(), 101, home("first").as_str()), trail(folder.path(), 202, home("second").as_str()));
     let phone = device(PHONE);
     let session = first.acquire(&phone).unwrap();
+    assert_eq!(refusal(&second, &phone).code, TrailErrorCode::DeviceInUse);
     assert!(second.acquire_heartbeat(&phone).is_none());
     session.release();
     second.acquire_heartbeat(&phone).unwrap().release();
@@ -434,7 +440,60 @@ async fn taking_over_a_device_held_only_by_a_heartbeat_surrenders_the_heartbeat(
     // While the reservation stands, the previous holder cannot grab the heartbeat back; the asker can.
     assert!(holder.acquire_heartbeat(&phone).is_none());
     let taken = asker.acquire_heartbeat(&phone).unwrap();
-    assert_eq!(holder_home(&holder, &phone).as_deref(), Some(home("asker").as_str()));
+    assert_eq!(holder.foreign_holder(&phone), None);
     taken.release();
     holder.stop_watching();
+}
+
+#[tokio::test]
+async fn opening_a_session_surrenders_only_the_other_trails_heartbeat() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
+    let folder = tempfile::tempdir().unwrap();
+    let (holder, asker) =
+        (trail(folder.path(), 101, home("holder").as_str()), trail(folder.path(), 202, home("asker").as_str()));
+    let phone = device(PHONE);
+    let heartbeat = held(holder.acquire_heartbeat(&phone).unwrap());
+    let surrendered = Arc::new(Mutex::new(Vec::new()));
+    let (seen, going) = (surrendered.clone(), heartbeat.clone());
+    holder.watch_heartbeat_release_requests(Arc::new(move |device_id| {
+        seen.lock().unwrap().push(device_id);
+        let_go(&going);
+        Box::pin(async {})
+    }));
+
+    let session = asker.acquire(&phone).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut changes = asker.holder_changes();
+        while heartbeat.lock().unwrap().is_some() {
+            changes.next().await.unwrap();
+        }
+    })
+    .await
+    .expect("the heartbeat to yield");
+    assert_eq!(*surrendered.lock().unwrap(), std::slice::from_ref(&phone));
+
+    assert_eq!(holder_home(&holder, &phone).as_deref(), Some(home("asker").as_str()));
+    assert_eq!(refusal(&holder, &phone).code, TrailErrorCode::DeviceInUse);
+    assert!(holder.acquire_heartbeat(&phone).is_none());
+    let taken = asker.acquire_heartbeat(&phone).unwrap();
+    taken.release();
+    session.release();
+    holder.acquire_heartbeat(&phone).unwrap().release();
+    holder.stop_watching();
+}
+
+#[tokio::test]
+async fn ending_a_session_before_the_heartbeat_moves_leaves_no_reservation() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) =
+        (trail(folder.path(), 101, home("first").as_str()), trail(folder.path(), 202, home("second").as_str()));
+    let phone = device(PHONE);
+    let heartbeat = first.acquire_heartbeat(&phone).unwrap();
+    let session = second.acquire(&phone).unwrap();
+    assert_eq!(refusal(&first, &phone).code, TrailErrorCode::DeviceInUse);
+    session.release();
+    assert_eq!(first.foreign_holder(&phone), None);
+    first.acquire(&phone).unwrap().release();
+    heartbeat.release();
 }

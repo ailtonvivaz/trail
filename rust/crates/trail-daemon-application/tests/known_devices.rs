@@ -6,14 +6,16 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use trail_base::{DeviceId, DeviceNamespace, TrailErrorCode};
 use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
-use trail_daemon_services::FileKnownDeviceStore;
+use trail_daemon_services::{
+    FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration, FileKnownDeviceStore,
+};
 use trail_device::{
     AUTOMATIC_SELECTOR, DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot, DeviceHolder,
     DeviceObservedState, DeviceSelectionScope, DeviceTransport, HostReadinessEvidence, HostReadinessProbe,
     HostReadinessStatus, InMemoryKnownDeviceStore, KnownDevice, KnownDeviceMerge, KnownDeviceMergeInput,
     KnownDeviceMergeResult, KnownDeviceStore, PhysicalDeviceConnection, PhysicalDeviceDiagnostic,
 };
-use trail_runtime::{SessionClientKind, SessionOwnerRequest};
+use trail_runtime::{DeviceUsageState, SessionClientKind, SessionOwnerRequest};
 use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter};
 use trail_wire::DeviceListContext;
 
@@ -116,6 +118,38 @@ async fn a_selector_that_resolves_to_a_disconnected_device_fails_device_not_read
     assert_eq!(rig.service.resolve_known_device_selector(phone_id().as_str()).await.unwrap(), phone_id());
     // A name selector in the started scope matches nothing: the device is not started.
     rig.service.resolve_device_selector("Test iPhone", DeviceSelectionScope::Started).await.unwrap_err();
+}
+
+#[tokio::test]
+async fn a_phone_with_passive_wifi_presence_can_be_used_by_exactly_one_trail() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
+    let folder = TempDir::new().unwrap();
+    let daemon = |pid, name: &str| {
+        let mut settings = FileDeviceOwnershipRegistryConfiguration::new(folder.path().to_owned(), name.into());
+        settings.process_id = pid;
+        settings.process_is_alive = Arc::new(|_| true);
+        let registry = Arc::new(FileDeviceOwnershipRegistry::new(settings));
+        let adapter = FakeSessionAdapter::with_fixtures(
+            "fake-ios-device",
+            DeviceNamespace::IosDevice,
+            vec![phone()],
+            None,
+            None,
+            None,
+        );
+        let mut configuration = DaemonRuntimeServiceConfiguration::new(name, vec![Arc::new(adapter)]);
+        configuration.ownership = registry.clone();
+        (DaemonRuntimeService::new(configuration).unwrap(), registry)
+    };
+    let (first, discovery) = daemon(101, "first");
+    let (second, _) = daemon(202, "second");
+    let heartbeat = discovery.acquire_heartbeat(&phone_id()).unwrap();
+    let snapshot = second.discover_devices().await;
+    assert!(second.device_holders(&snapshot).is_empty());
+    assert_eq!(second.use_device(&phone_id()).await.unwrap().state, DeviceUsageState::InUse);
+    assert_eq!(first.use_device(&phone_id()).await.unwrap_err().code, TrailErrorCode::DeviceInUse);
+    assert!(second.release_device(&phone_id()).await);
+    heartbeat.release();
 }
 
 #[tokio::test]

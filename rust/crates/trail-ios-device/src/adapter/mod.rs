@@ -409,13 +409,15 @@ impl SessionAdapter for IosDeviceAdapter {
     }
 
     async fn resolve_device(&self, device_id: &DeviceId) -> TrailResult<DeviceDescriptor> {
-        if device_id.namespace() == self.namespace()
-            && let Some(device) =
-                self.discover_devices().await?.into_iter().find(|device| device.device_id == *device_id)
-        {
-            return Ok(device);
+        if device_id.namespace() != self.namespace() {
+            return Err(Self::not_found(device_id));
         }
-        Err(Self::not_found(device_id))
+        self.parts.presence.wait_for_network_handoff(device_id.native_identifier()).await;
+        self.discover_devices()
+            .await?
+            .into_iter()
+            .find(|device| device.device_id == *device_id)
+            .ok_or_else(|| Self::not_found(device_id))
     }
 
     async fn create_session(

@@ -57,6 +57,7 @@ async fn restart_is_rejected_before_opening_a_connection_to_the_phone() {
 
 #[tokio::test]
 async fn a_paired_phone_is_discovered_and_its_lockdown_values_are_cached_per_attach() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
     let server = FakeUsbMuxd::new(&[(1, PHONE)]);
     let lockdown = FakeLockdown::new(Ok(ready_values()));
     let adapter = adapter(&server, lockdown.clone(), clock(), |_| {});
@@ -66,6 +67,7 @@ async fn a_paired_phone_is_discovered_and_its_lockdown_values_are_cached_per_att
     let ids: Vec<&str> = first.iter().map(|device| device.device_id.as_str()).collect();
     assert_eq!(ids, [format!("ios-device:{PHONE}")]);
     assert_eq!(first, second);
+    assert_eq!(adapter.resolve_device(&phone_id()).await.unwrap(), first[0]);
     assert_eq!(first[0].observed_state, DeviceObservedState::Started);
     assert_eq!(lockdown.reads(), 1);
 

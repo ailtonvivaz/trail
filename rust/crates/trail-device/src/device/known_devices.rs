@@ -107,9 +107,8 @@ impl KnownDevice {
         })
     }
 
-    /// The listing of a remembered device passively heard on Wi-Fi while another Trail holds its
-    /// exclusive heartbeat: keeps the remembered metadata and marks it connected on the network so
-    /// the catalog shows `inUseByOtherTrail` without opening a competing heartbeat.
+    /// Bonjour still sees this remembered device while its exclusive heartbeat is deferred.
+    /// Session ownership determines separately whether another Trail is using it.
     fn deferred_network_descriptor(&self, observed_monotonic: u64) -> TrailResult<DeviceDescriptor> {
         let connection = PhysicalDeviceConnection::new(
             [DeviceTransport::Network],

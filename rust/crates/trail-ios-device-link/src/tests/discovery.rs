@@ -802,7 +802,35 @@ async fn the_monitor_publishes_the_direct_presence_and_offers_usbmuxd_network_en
 }
 
 #[tokio::test]
+async fn a_held_lease_handoff_waits_for_the_first_live_heartbeat() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
+    let server = FakeUsbMuxdServer::new(vec![FakeMuxDevice::network(2, PHONE)]);
+    let rig = Rig::new();
+    rig.lease.set_held_externally(true);
+    let monitor = monitor(&server, &rig, Arc::new(LocalNetworkIntent::new(true)));
+    assert!(monitor.current_devices().await.unwrap().is_empty());
+    let mut changes = monitor.changes();
+    assert!(eventually(|| rig.browser.is_started()).await);
+    rig.added(advertisement(IDENTIFIER));
+    tokio::time::timeout(Duration::from_secs(5), changes.next()).await.unwrap().unwrap();
+    assert_eq!(monitor.deferred_network_udids(), HashSet::from([PHONE.to_owned()]));
+
+    let waiting = monitor.wait_for_network_handoff(PHONE);
+    tokio::pin!(waiting);
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    rig.lease.set_held_externally(false);
+    assert!(eventually(|| rig.transport.opened() == 1).await);
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    rig.transport.handle(0).alive();
+    tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap();
+    let devices = monitor.current_devices().await.unwrap();
+    assert_eq!(devices[0].network_address.as_deref(), Some(ADDRESS));
+    monitor.stop();
+}
+
+#[tokio::test]
 async fn a_held_lease_keeps_bonjour_passive_until_it_frees() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/106
     let rig = Rig::new();
     rig.lease.set_held_externally(true);
     rig.start().await;
@@ -815,10 +843,12 @@ async fn a_held_lease_keeps_bonjour_passive_until_it_frees() {
 
     rig.lease.set_held_externally(false);
     assert!(eventually(|| rig.transport.opened() == 1).await);
-    assert!(rig.discovery.deferred_udids().is_empty());
+    // A Session can ask for the phone before the new heartbeat has answered.
+    assert_eq!(rig.discovery.deferred_udids(), HashSet::from([PHONE.to_owned()]));
     assert_eq!(rig.lease.active_count(), 1);
     rig.transport.handle(0).alive();
     assert!(eventually(|| rig.events() == [present()]).await);
+    assert!(rig.discovery.deferred_udids().is_empty());
 
     rig.discovery.stop().await;
     assert!(eventually(|| rig.lease.active_count() == 0).await);

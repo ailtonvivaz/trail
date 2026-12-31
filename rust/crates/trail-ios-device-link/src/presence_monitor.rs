@@ -136,10 +136,32 @@ impl IosDevicePresenceMonitor {
         self.inner.discovery.as_ref()?.last_loss_reason(udid)
     }
 
-    /// UDIDs advertised on Bonjour whose Wi-Fi heartbeat was deferred because another Trail holds
-    /// them.
+    /// Bonjour candidates waiting for another Trail's heartbeat or the first answer after handoff.
     pub fn deferred_network_udids(&self) -> HashSet<String> {
         self.inner.discovery.as_ref().map(IosNetworkDiscovery::deferred_udids).unwrap_or_default()
+    }
+
+    /// A Session has claimed the phone. A cable is usable at once. For a Wi-Fi-only phone,
+    /// discovery must first take the lease and hear the phone answer on this Trail's connection.
+    pub async fn wait_for_network_handoff(&self, udid: &str) {
+        if !self.deferred_network_udids().contains(udid) {
+            return;
+        }
+        let mut changes = self.changes();
+        let ready = async {
+            while self.deferred_network_udids().contains(udid)
+                && !self.inner.state().registry.devices().iter().any(|device| device.udid == udid)
+            {
+                if changes.next().await.is_none() {
+                    break;
+                }
+            }
+        };
+        // Closing the old socket can take five seconds. Bound the rest of the handoff too,
+        // so an unresponsive daemon cannot stall Session creation indefinitely.
+        if tokio::time::timeout(Duration::from_secs(10), ready).await.is_err() {
+            LOG.debug("Wi-Fi heartbeat handoff timed out", &[("device", LogValue::id(udid))]);
+        }
     }
 
     /// The devices reachable now. The first call reads a snapshot (and fails if usbmuxd cannot be

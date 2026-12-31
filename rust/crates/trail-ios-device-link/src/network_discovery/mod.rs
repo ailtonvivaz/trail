@@ -230,7 +230,7 @@ impl IosNetworkDiscovery {
         locked(&self.inner.losses).get(udid).cloned()
     }
 
-    /// UDIDs advertised on Bonjour whose heartbeat is deferred because another Trail holds them.
+    /// Bonjour candidates waiting for the heartbeat lease or its first live answer after handoff.
     pub fn deferred_udids(&self) -> HashSet<String> {
         locked(&self.inner.deferred).clone()
     }

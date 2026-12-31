@@ -180,7 +180,8 @@ impl Inner {
             }
             return None;
         };
-        self.set_deferred(state, udid, false);
+        // Keep a deferred phone in the catalog while the new heartbeat connects. Only the
+        // first answer makes the direct route usable by the Session that asked for it.
         let mut device = Device::new(token, Phase::Connecting, advertisement, history);
         device.lease = Some(lease);
         state.devices.insert(udid.to_owned(), device);
@@ -257,6 +258,7 @@ impl Inner {
                 if let Some(on_change) = &state.on_change {
                     on_change(udid, Some(address.to_owned()));
                 }
+                self.set_deferred(&state, udid, false);
             }
             IosPresenceEvent::Lost { reason, message } => {
                 let why = LossReason::from_library(&reason);
@@ -286,6 +288,7 @@ impl Inner {
                 device.phase = Phase::Waiting;
                 self.dependencies.transport.clear_endpoint(udid);
                 locked(&self.losses).insert(udid.to_owned(), reason);
+                self.set_deferred(&state, udid, false);
                 if was_alive && let Some(on_change) = &state.on_change {
                     on_change(udid, None);
                 }
@@ -314,6 +317,7 @@ impl Inner {
         device.phase = Phase::Waiting;
         self.dependencies.transport.clear_endpoint(udid);
         locked(&self.losses).insert(udid.to_owned(), reason.as_str().to_owned());
+        self.set_deferred(state, udid, false);
         // A denied Local Network fails the Bonjour resolve too (`unresolved`).
         self.start_path_watch(state);
         self.schedule_retry(state, udid);
