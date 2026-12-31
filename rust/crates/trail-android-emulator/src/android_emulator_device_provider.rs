@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -206,12 +206,10 @@ pub struct AndroidEmulatorAdapter {
     configuration: AndroidEmulatorConfiguration,
     /// Where this adapter publishes each generation's Emulator connection for the Tools.
     session_connections: Arc<AndroidEmulatorSessionConnections>,
-    tools: Option<HostToolResolution>,
-    host_tool_diagnostic: Option<SafeDiagnostic>,
-    absent_sdk: bool,
+    sdk: OnceLock<EmulatorSdk>,
+    tool_source: ToolSource,
+    avd_is_installed: Option<AndroidAVDInstalledCheck>,
     command_runner: SharedCommandRunner,
-    discovery: Option<EmulatorDiscovery<SharedCommandRunner>>,
-    instance_resolver: Option<Arc<EmulatorInstanceResolver<SharedCommandRunner>>>,
     silent_emulators: SilentEmulators,
     artifact_materializer: Arc<dyn AndroidRunnerArtifactMaterializing>,
     installer: Arc<dyn AndroidRunnerInstalling>,
@@ -234,6 +232,24 @@ pub struct AndroidEmulatorAdapter {
     /// adb's device-list change signal; `None` keeps the start/restart waits on the poll interval.
     device_changes: Option<AndroidDeviceListChanges>,
     avd_directory: PathBuf,
+}
+
+/// Discovery and lifecycle commands must use the same adb.
+struct EmulatorSdk {
+    tools: HostToolResolution,
+    discovery: EmulatorDiscovery<SharedCommandRunner>,
+    instance_resolver: Arc<EmulatorInstanceResolver<SharedCommandRunner>>,
+}
+
+enum ToolSource {
+    Host(HostToolOverrides, HostEnvironment),
+    Injected(MissingTools),
+}
+
+#[derive(Clone)]
+struct MissingTools {
+    absent_sdk: bool,
+    diagnostic: Option<SafeDiagnostic>,
 }
 
 /// Why one device's TalkBack could not be put back at shutdown.
@@ -285,61 +301,28 @@ impl AndroidEmulatorAdapter {
     /// The adapter of this host: its tools resolved from `host`, and every other part at its
     /// default.
     pub fn new(host: AndroidEmulatorAdapterHost) -> Arc<Self> {
-        let runner: SharedCommandRunner = Arc::new(SubprocessRunner);
-        let mut parts = match HostToolResolver::new(LocalHostToolFileSystem).resolve(&host.overrides, &host.environment)
-        {
-            Ok(tools) => AndroidEmulatorAdapterParts::new(host.configuration, Some(tools), runner, host.clock),
-            Err(error) => {
-                let absent_sdk =
-                    error.indicates_absent_sdk(&host.environment, |directory| Path::new(directory).is_dir());
-                // Why Android devices are missing on a machine: the first thing support asks.
-                LOG.notice(
-                    "Android host tools unavailable",
-                    &[
-                        ("error.code", LogValue::private(error.code())),
-                        ("tool", LogValue::public(error.tool.name())),
-                        ("attempts", LogValue::public(error.search_attempts.len())),
-                        ("sdk.absent", LogValue::public(absent_sdk)),
-                    ],
-                );
-                let mut parts = AndroidEmulatorAdapterParts::new(host.configuration, None, runner, host.clock);
-                parts.absent_sdk = absent_sdk;
-                parts.host_tool_diagnostic = Some(SafeDiagnostic::new(
-                    error.code(),
-                    error.message.clone(),
-                    vec![
-                        DiagnosticField::new("tool", error.tool.name()),
-                        DiagnosticField::new("searchAttemptCount", error.search_attempts.len().to_string()),
-                    ],
-                ));
-                parts
-            }
-        };
+        Self::from_host(host, Arc::new(SubprocessRunner), AndroidAVDHome::directory())
+    }
+
+    fn from_host(host: AndroidEmulatorAdapterHost, runner: SharedCommandRunner, avd_directory: PathBuf) -> Arc<Self> {
+        let mut parts = AndroidEmulatorAdapterParts::new(host.configuration, None, runner, host.clock);
+        parts.avd_directory = avd_directory;
         parts.session_connections = host.session_connections;
         parts.device_changes = host.device_changes;
         parts.encoder_factory = host.encoder_factory;
         parts.sounds = host.sounds;
         parts.emulator_launcher = host.emulator_launcher;
         parts.silent_emulators = SilentEmulators::process();
-        Self::from_parts(parts)
+        Self::build(parts, ToolSource::Host(host.overrides, host.environment))
     }
 
-    pub fn from_parts(parts: AndroidEmulatorAdapterParts) -> Arc<Self> {
+    pub fn from_parts(mut parts: AndroidEmulatorAdapterParts) -> Arc<Self> {
+        let missing = MissingTools { absent_sdk: parts.absent_sdk, diagnostic: parts.host_tool_diagnostic.take() };
+        Self::build(parts, ToolSource::Injected(missing))
+    }
+
+    fn build(parts: AndroidEmulatorAdapterParts, tool_source: ToolSource) -> Arc<Self> {
         let avd_directory = parts.avd_directory;
-        let discovery = parts.tools.clone().map(|tools| {
-            let discovery = EmulatorDiscovery::new(tools, parts.command_runner.clone(), avd_directory.clone())
-                .with_silent(parts.silent_emulators.clone());
-            match parts.avd_is_installed.clone() {
-                Some(avd_is_installed) => {
-                    discovery.with_installed_check(move |name, directory| avd_is_installed(name, directory))
-                }
-                None => discovery,
-            }
-        });
-        let instance_resolver = parts.tools.as_ref().map(|tools| {
-            let resolver = EmulatorInstanceResolver::new(&tools.adb.executable_path, parts.command_runner.clone());
-            Arc::new(resolver.with_silent(parts.silent_emulators.clone()))
-        });
         let art_store = AndroidDeviceArtStore::with(
             &parts.configuration.data_directory,
             AndroidDeviceArtManifest::pinned().clone(),
@@ -361,16 +344,14 @@ impl AndroidEmulatorAdapter {
                 ..Default::default()
             })
         });
-        Arc::new_cyclic(|this| Self {
+        let adapter = Arc::new_cyclic(|this| Self {
             this: this.clone(),
-            absent_sdk: parts.tools.is_none() && parts.absent_sdk,
+            sdk: OnceLock::new(),
+            tool_source,
+            avd_is_installed: parts.avd_is_installed,
             configuration: parts.configuration,
             session_connections: parts.session_connections,
-            tools: parts.tools,
-            host_tool_diagnostic: parts.host_tool_diagnostic,
             command_runner: parts.command_runner,
-            discovery,
-            instance_resolver,
             silent_emulators: parts.silent_emulators,
             artifact_materializer: parts.artifact_materializer,
             installer: parts.installer,
@@ -390,7 +371,64 @@ impl AndroidEmulatorAdapter {
             clock: parts.clock,
             state: parts.state,
             device_changes: parts.device_changes,
+        });
+        if let Some(tools) = parts.tools {
+            adapter.initialize_sdk(tools);
+        }
+        adapter
+    }
+
+    fn initialize_sdk(&self, tools: HostToolResolution) -> &EmulatorSdk {
+        self.sdk.get_or_init(|| {
+            let mut discovery =
+                EmulatorDiscovery::new(tools.clone(), self.command_runner.clone(), self.avd_directory.clone())
+                    .with_silent(self.silent_emulators.clone());
+            if let Some(check) = self.avd_is_installed.clone() {
+                discovery = discovery.with_installed_check(move |name, directory| check(name, directory));
+            }
+            let resolver = EmulatorInstanceResolver::new(&tools.adb.executable_path, self.command_runner.clone())
+                .with_silent(self.silent_emulators.clone());
+            EmulatorSdk { tools, discovery, instance_resolver: Arc::new(resolver) }
         })
+    }
+
+    /// Setup can install the SDK while the daemon runs. Only cache a complete toolchain.
+    fn resolve_sdk(&self) -> Result<&EmulatorSdk, MissingTools> {
+        if let Some(sdk) = self.sdk.get() {
+            return Ok(sdk);
+        }
+        let (overrides, environment) = match &self.tool_source {
+            ToolSource::Host(overrides, environment) => (overrides, environment),
+            ToolSource::Injected(missing) => return Err(missing.clone()),
+        };
+        match HostToolResolver::new(LocalHostToolFileSystem).resolve(overrides, environment) {
+            Ok(tools) => Ok(self.initialize_sdk(tools)),
+            Err(error) => {
+                let absent_sdk = error.indicates_absent_sdk(environment, |directory| Path::new(directory).is_dir());
+                LOG.debug(
+                    "Android host tools unavailable",
+                    &[
+                        ("error.code", LogValue::private(error.code())),
+                        ("tool", LogValue::public(error.tool.name())),
+                        ("attempts", LogValue::public(error.search_attempts.len())),
+                        ("sdk.absent", LogValue::public(absent_sdk)),
+                    ],
+                );
+                let diagnostic = SafeDiagnostic::new(
+                    error.code(),
+                    error.message,
+                    vec![
+                        DiagnosticField::new("tool", error.tool.name()),
+                        DiagnosticField::new("searchAttemptCount", error.search_attempts.len().to_string()),
+                    ],
+                );
+                Err(MissingTools { absent_sdk, diagnostic: Some(diagnostic) })
+            }
+        }
+    }
+
+    fn require_sdk(&self) -> TrailResult<&EmulatorSdk> {
+        self.resolve_sdk().map_err(|missing| Self::unavailable_host_tools(missing.diagnostic.as_ref()))
     }
 
     fn strong(&self) -> Arc<Self> {
@@ -411,12 +449,11 @@ impl AndroidEmulatorAdapter {
     }
 
     async fn discover(&self) -> TrailResult<Vec<DeviceDescriptor>> {
-        let Some(discovery) = &self.discovery else { return Err(self.unavailable_host_tools()) };
-        discovery.discover(self.clock.now()).await
+        self.require_sdk()?.discovery.discover(self.clock.now()).await
     }
 
     fn resolved_toolchain_evidence(&self) -> Option<HostToolchainEvidence> {
-        let tools = self.tools.as_ref()?;
+        let tools = &self.resolve_sdk().ok()?.tools;
         let sdk_root = tools.sdk_root_path();
         let selection = match tools.emulator.source {
             HostToolSource::AndroidHome => "android_home",
@@ -490,7 +527,7 @@ impl AndroidEmulatorAdapter {
             .retryable(true)
             .detail("deviceId", device_id.as_str()));
         }
-        let Some(tools) = &self.tools else { return Err(self.unavailable_host_tools()) };
+        let tools = &self.require_sdk()?.tools;
 
         let mut boot_mode = None;
         if initial.observed_state == DeviceObservedState::Stopped {
@@ -583,7 +620,7 @@ impl AndroidEmulatorAdapter {
     /// False only when Android lets a harmless request run out of time: its activity manager is hung,
     /// so no app opens and no Session starts. Any other outcome is not this check's to judge.
     async fn guest_answers(&self, device_id: &DeviceId) -> bool {
-        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else { return true };
+        let Ok(EmulatorSdk { tools, instance_resolver, .. }) = self.resolve_sdk() else { return true };
         let Ok(serial) = instance_resolver.resolve_lifecycle_serial(device_id).await else { return true };
         let runner = AndroidRunnerLaunchRequest::RUNNER_APPLICATION_ID;
         let answered = self
@@ -610,7 +647,7 @@ impl AndroidEmulatorAdapter {
     /// covers the app with its handwriting tutorial until the guest restarts. A choice already made
     /// on the device stays. Best effort: a failure is logged and the start goes on.
     async fn turn_off_stylus_handwriting(&self, device_id: &DeviceId) {
-        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else { return };
+        let Ok(EmulatorSdk { tools, instance_resolver, .. }) = self.resolve_sdk() else { return };
         let written: TrailResult<()> = async {
             let serial = instance_resolver.resolve_lifecycle_serial(device_id).await?;
             let result = self
@@ -649,7 +686,7 @@ impl AndroidEmulatorAdapter {
     /// logged, never returned, and what is on disk stays until the Emulator is off, since removing
     /// it here could cut a write still in flight.
     async fn save_quickboot_snapshot(&self, device_id: &DeviceId) -> bool {
-        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else { return false };
+        let Ok(EmulatorSdk { tools, instance_resolver, .. }) = self.resolve_sdk() else { return false };
         let avd_name = device_id.native_identifier();
         let saved: TrailResult<bool> = async {
             let serial = instance_resolver.resolve_lifecycle_serial(device_id).await?;
@@ -772,9 +809,7 @@ impl AndroidEmulatorAdapter {
             .retryable(true)
             .detail("deviceId", device_id.as_str()));
         }
-        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else {
-            return Err(self.unavailable_host_tools());
-        };
+        let EmulatorSdk { tools, instance_resolver, .. } = self.require_sdk()?;
 
         let serial = instance_resolver.resolve_lifecycle_serial(device_id).await?;
         // The next boot restores the snapshot, so it has to hold what the user did. Only a guest
@@ -1000,9 +1035,7 @@ impl AndroidEmulatorAdapter {
     /// by the cold restart and the one inside a Session (the Emulator process, its gRPC endpoint
     /// and the mirror stay up).
     async fn reboot_and_await_new_boot(&self, device_id: &DeviceId) -> Result<DeviceRestartResult, RebootFailure> {
-        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else {
-            return Err(self.unavailable_host_tools().into());
-        };
+        let EmulatorSdk { tools, instance_resolver, .. } = self.require_sdk()?;
 
         // The running instance proves the boot being replaced; without it a poll cannot tell the
         // old boot (still up for a moment after `reboot`) from the new one.
@@ -1100,7 +1133,7 @@ impl AndroidEmulatorAdapter {
     /// never shows its launcher (setup wizard), is returned as booted, with the reason in the debug
     /// log.
     async fn await_launcher_settled(&self, device_id: &DeviceId, deadline: u64) {
-        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else { return };
+        let Ok(EmulatorSdk { tools, instance_resolver, .. }) = self.resolve_sdk() else { return };
         let settle_deadline =
             deadline.min(self.clock.now().saturating_add(self.configuration.launcher_settle_timeout_nanoseconds));
         let probe = match instance_resolver.resolve(device_id, None).await {
@@ -1205,9 +1238,7 @@ impl AndroidEmulatorAdapter {
         policy: &RuntimePolicy,
         progress: &mut SetupProgress,
     ) -> Result<Arc<dyn DeviceSessionConnection>, AndroidRunnerLaunchError> {
-        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else {
-            return Err(self.unavailable_host_tools().into());
-        };
+        let EmulatorSdk { tools, instance_resolver, .. } = self.require_sdk()?;
         let initial_instance = instance_resolver.resolve(&device.device_id, Some(token.boot_identity.as_str())).await?;
         self.state.reserve_recovering(token, Some(initial_instance.serial.clone())).await?;
         progress.reserved = true;
@@ -1456,7 +1487,7 @@ impl AndroidEmulatorAdapter {
     /// a ready Session's own restore (`prepare_for_runtime_shutdown`) never sees it. The daemon
     /// stopping puts back what this process changed, over ADB, on every running emulator.
     async fn restore_talkback_left_on(&self) {
-        let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else { return };
+        let Ok(EmulatorSdk { tools, instance_resolver, .. }) = self.resolve_sdk() else { return };
         let files = AndroidTalkBackRestoreFiles::new(&self.configuration.data_directory);
         let devices = match self.discover().await {
             Ok(devices) => devices,
@@ -1542,7 +1573,7 @@ impl AndroidEmulatorAdapter {
     /// The generation's Runner launcher: the shared one, with the Emulator's own target check (the
     /// adb instance must still be the boot the Session was set up on).
     fn runner_launcher(&self) -> TrailResult<AndroidRunnerLauncher> {
-        let Some(instance_resolver) = self.instance_resolver.clone() else { return Err(self.unavailable_host_tools()) };
+        let instance_resolver = self.require_sdk()?.instance_resolver.clone();
         Ok(AndroidRunnerLauncher::new(AndroidRunnerLauncherParts {
             artifact_materializer: self.artifact_materializer.clone(),
             artifact_inputs: self.configuration.artifact_inputs(),
@@ -1753,8 +1784,11 @@ impl AndroidEmulatorAdapter {
         LOG.debug(event, fields);
     }
 
-    fn unavailable_host_tools(&self) -> TrailError {
-        let diagnostic = self.host_tool_diagnostic.as_ref();
+    fn missing_sdk_setup() -> HostPlatformSetup {
+        HostPlatformSetup::new(Self::ADAPTER_ID, DevicePlatform::Android, HostPlatformSetupReason::AndroidSdkNotFound)
+    }
+
+    fn unavailable_host_tools(diagnostic: Option<&SafeDiagnostic>) -> TrailError {
         let message =
             diagnostic.map_or("Android host tooling is unavailable.", |diagnostic| diagnostic.message.as_str());
         let mut error = TrailError::new(TrailErrorCode::HostTransportUnavailable, message).retryable(true);
@@ -1899,14 +1933,12 @@ impl DeviceDiscoveryProvider for AndroidEmulatorAdapter {
     }
 
     async fn host_platform_configuration(&self) -> HostPlatformConfiguration {
-        if !self.absent_sdk {
-            return HostPlatformConfiguration::Configured;
+        match self.resolve_sdk() {
+            Err(MissingTools { absent_sdk: true, .. }) => {
+                HostPlatformConfiguration::NotConfigured(Self::missing_sdk_setup())
+            }
+            _ => HostPlatformConfiguration::Configured,
         }
-        HostPlatformConfiguration::NotConfigured(HostPlatformSetup::new(
-            Self::ADAPTER_ID,
-            DevicePlatform::Android,
-            HostPlatformSetupReason::AndroidSdkNotFound,
-        ))
     }
 
     async fn discover_devices(&self) -> TrailResult<Vec<DeviceDescriptor>> {
@@ -1921,14 +1953,15 @@ impl SessionAdapter for AndroidEmulatorAdapter {
     }
 
     async fn probe_host_readiness(&self) -> TrailResult<HostReadinessProbe> {
-        if let HostPlatformConfiguration::NotConfigured(setup) = self.host_platform_configuration().await {
-            return HostReadinessProbe::not_configured(&setup);
-        }
-        if let Some(diagnostic) = &self.host_tool_diagnostic {
+        if let Err(missing) = self.resolve_sdk() {
+            if missing.absent_sdk {
+                return HostReadinessProbe::not_configured(&Self::missing_sdk_setup());
+            }
+            let Some(diagnostic) = missing.diagnostic else { return Err(Self::unavailable_host_tools(None)) };
             return HostReadinessProbe::unavailable(
                 Self::ADAPTER_ID,
                 DeviceNamespace::AndroidEmulator,
-                diagnostic.clone(),
+                diagnostic,
                 None,
                 Vec::new(),
             );

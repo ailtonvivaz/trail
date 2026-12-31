@@ -20,8 +20,8 @@ use trail_base::{
     Buffering, DeviceId, DeviceNamespace, EventSender, RuntimeClock, SharedClock, TrailErrorCode, event_stream,
 };
 use trail_device::{
-    DeviceDiscoveryProvider, DeviceObservedState, DevicePlatform, HostPlatformConfiguration, HostPlatformSetupReason,
-    HostReadinessStatus,
+    DeviceDiscovery, DeviceDiscoveryProvider, DeviceObservedState, DevicePlatform, HostPlatformConfiguration,
+    HostPlatformSetupReason, HostReadinessStatus,
 };
 use trail_runtime::{
     DevicePosture, DeviceShellFrameProvider, PlatformDeviceFrame, ScreenDisplay, ScreenGeometry, ScreenPixelSize,
@@ -236,6 +236,69 @@ async fn host_readiness_reports_absent_sdk_as_not_configured() {
     assert_eq!(probe.setup_reason, Some(HostPlatformSetupReason::AndroidSdkNotFound));
     assert_eq!(probe.diagnostic.map(|diagnostic| diagnostic.code), Some("host_platform_not_configured".to_owned()));
     assert_ne!(adapter.host_platform_configuration().await, HostPlatformConfiguration::Configured);
+}
+
+fn adapter_before_setup(root: &TempDir) -> Arc<AndroidEmulatorAdapter> {
+    let sdk = root.path().join("sdk");
+    let mut environment = HostEnvironment::new([("ANDROID_HOME", sdk.to_str().unwrap())], HostPlatform::current());
+    environment.package_manager_directories.clear();
+    let host =
+        AndroidEmulatorAdapterHost { configuration: configuration(root.path()), environment, ..Default::default() };
+    AndroidEmulatorAdapter::from_host(host, StartProviderCommandExecutor::new(true, 2, &[]), root.path().join("avd"))
+}
+
+fn install_tool(sdk: &Path, folder: &str, name: &str) {
+    let directory = sdk.join(folder);
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join(trail_host::process::executable_name(name));
+    std::fs::write(&path, []).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+fn finish_setup(root: &TempDir) {
+    let avd = root.path().join("avd/Pixel_API_36.avd");
+    std::fs::create_dir_all(&avd).unwrap();
+    std::fs::write(avd.join("config.ini"), "avd.ini.displayname=Pixel\n").unwrap();
+    install_tool(&root.path().join("sdk"), "emulator", "emulator");
+}
+
+#[tokio::test]
+async fn sdk_installed_after_startup_is_visible_to_doctor() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/155
+    let root = TempDir::new().unwrap();
+    let adapter = adapter_before_setup(&root);
+    let sdk = root.path().join("sdk");
+    assert_eq!(adapter.probe_host_readiness().await.unwrap().status, HostReadinessStatus::NotConfigured);
+
+    install_tool(&sdk, "platform-tools", "adb");
+    assert_eq!(adapter.probe_host_readiness().await.unwrap().status, HostReadinessStatus::Unavailable);
+
+    finish_setup(&root);
+    let probe = adapter.probe_host_readiness().await.unwrap();
+    assert_eq!(probe.status, HostReadinessStatus::Ready);
+    assert_eq!(probe.available_device_count, 1);
+    assert_eq!(probe.toolchain.unwrap().path, sdk.to_string_lossy());
+}
+
+#[tokio::test]
+async fn sdk_installed_after_startup_is_visible_to_discovery_before_doctor() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/155
+    let root = TempDir::new().unwrap();
+    let adapter = adapter_before_setup(&root);
+    let discovery = DeviceDiscovery::new(vec![adapter.clone()]);
+    assert!(discovery.discover().await.configuration_required);
+
+    install_tool(&root.path().join("sdk"), "platform-tools", "adb");
+    finish_setup(&root);
+    let snapshot = discovery.discover().await;
+    assert_eq!(snapshot.devices.len(), 1);
+    assert_eq!(snapshot.devices[0].device_id, pixel());
+    assert_eq!(snapshot.devices[0].observed_state, DeviceObservedState::Stopped);
+    assert_eq!(adapter.probe_host_readiness().await.unwrap().status, HostReadinessStatus::Ready);
 }
 
 /// A broken explicit adb override stays an unavailable, typed host-tool failure.
