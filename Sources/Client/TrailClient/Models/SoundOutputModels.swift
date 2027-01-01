@@ -1,4 +1,4 @@
-/// Where a simulator or emulator plays its sound on the Mac, and what is true now.
+/// Where a device plays its sound on the Mac, and what is true now.
 public struct SoundOutputState: Codable, Hashable, Sendable {
     public struct Output: Codable, Hashable, Sendable, Identifiable {
         public let id: String

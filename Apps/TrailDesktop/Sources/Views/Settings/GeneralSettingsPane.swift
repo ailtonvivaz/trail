@@ -87,7 +87,7 @@ private struct RecordingSettingsSection: View {
             ) {
                 Text("settings.general.recording.device_sound")
                 Text(
-                    "settings.general.recording.device_sound_footnote \(TrailDeviceSoundRequirement.minimumIOSMajorVersion) \(TrailDeviceSoundRequirement.minimumAndroidMajorVersion)"
+                    "settings.general.recording.device_sound_footnote \(TrailDeviceSoundRequirement.minimumAndroidMajorVersion)"
                 )
             }
 

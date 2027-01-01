@@ -66,9 +66,7 @@ pub async fn open_screen_with_usb_recovery<T, F: Future<Output = Result<T, Scree
             "Reopening the screen after USB reconfiguration",
             &[("device", LogValue::public(device.clone())), ("error", LogValue::error(error))],
         );
+        // A real clock wakes a little late: the attempt after the last pause still runs.
         clock.sleep_until(monotonic_deadline(USB_RECONFIGURATION_RETRY, now).min(limit)).await;
-        if clock.now() > limit {
-            return Err(error.clone());
-        }
     }
 }

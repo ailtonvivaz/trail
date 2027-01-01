@@ -11,9 +11,9 @@ public enum TrailSystemAudioPermission: String, Codable, CaseIterable, Sendable 
     case notDetermined
 }
 
-/// The platform versions from which a screen video can record the device’s sound (physical iPhone and iPad
-/// from the major version, Android from the major version of its release). The one place the numbers live;
-/// the Settings footnote and the Capture inspector show them by interpolation.
+/// Platform versions named by texts about a video's sound, shown by interpolation; this is the one place the
+/// numbers live. An Android device records sound from the major version of its release. The iOS version
+/// explains `ios_26_or_earlier` on videos saved with that reason: iPhone and iPad below it record sound over USB.
 public enum TrailDeviceSoundRequirement {
     public static let minimumIOSMajorVersion = 27
     public static let minimumAndroidMajorVersion = 13

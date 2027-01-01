@@ -1,4 +1,4 @@
-//! Where a simulator or emulator plays its sound on the Mac.
+//! Where a device plays its sound on the Mac.
 
 use trail_api as api;
 use trail_client_models::{SoundOutputChange, SoundOutputState};

@@ -132,13 +132,15 @@ impl SoundOutputProvider for IosDeviceSound {
         stream
     }
 
+    /// The entry stays: a USB stream still open has its monitor on it, and plays again when the
+    /// device comes back.
     async fn stopped(&self, device_id: &DeviceId) {
-        if let Some(device) = lock(&self.devices).remove(device_id) {
-            let mut playback = lock(&device);
-            playback.destination = None;
-            if let Some(player) = playback.player.take() {
-                player.stop();
-            }
+        let device = self.device(device_id);
+        let mut playback = lock(&device);
+        playback.destination = None;
+        playback.meter = SoundOutputMeter::default();
+        if let Some(player) = playback.player.take() {
+            player.stop();
         }
     }
 }
@@ -222,5 +224,9 @@ mod tests {
         sound.stopped(&id).await;
         last(&[3, 0, 4, 0]);
         assert_eq!(lock(&speaker.0).last(), Some(&Stop));
+        // The device came back while its USB stream stayed open.
+        sound.apply(&Original, None, &id).await.unwrap();
+        last(&[5, 0, 6, 0]);
+        assert_eq!(lock(&speaker.0).last(), Some(&Play(vec![5, 0, 6, 0])));
     }
 }

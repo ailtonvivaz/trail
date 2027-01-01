@@ -139,18 +139,14 @@ impl IosDeviceScreenStreamHub {
         };
 
         // Exactly one monitor for the USB stream, even when a recording joins a mirror.
-        let monitor = self
-            .options
-            .cmio_monitor
-            .as_ref()
-            .filter(|_| self.options.cmio_stream_opener.is_some())
-            .map(|make| make(&self.device_id));
+        let monitor = self.options.cmio_monitor.as_ref().filter(|_| self.options.cmio_stream_opener.is_some());
         let refused = {
             let mut state = self.lock();
             if state.stopped {
                 Some(closed_error(&state))
             } else {
-                state.monitor = monitor;
+                // Only an accepted stream gets one: a new monitor takes over the device's sound.
+                state.monitor = monitor.map(|make| make(&self.device_id));
                 state.stream = Some(stream.clone());
                 state.stream_session_id = Some(session_id);
                 None

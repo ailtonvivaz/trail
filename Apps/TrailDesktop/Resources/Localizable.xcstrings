@@ -57605,25 +57605,25 @@
         }
       }
     },
-    "settings.general.recording.device_sound_footnote %lld %lld" : {
+    "settings.general.recording.device_sound_footnote %lld" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Requires iOS %1$lld or later and Android %2$lld or later."
+            "value" : "Android devices require Android %lld or later."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Requer o iOS %1$lld ou posterior e o Android %2$lld ou posterior."
+            "value" : "Em dispositivos Android, requer o Android %lld ou posterior."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要iOS %1$lld或更高版本和Android %2$lld或更高版本。"
+            "value" : "Android设备需要Android %lld或更高版本。"
           }
         }
       }
