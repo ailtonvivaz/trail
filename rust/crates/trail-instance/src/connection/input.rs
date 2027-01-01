@@ -1,9 +1,9 @@
 use super::Connection;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
-use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult, monotonic_deadline};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     ElementCoverage, ElementGrounding, ElementObservationConnection, GroundedElement, HardwareButton,
@@ -80,6 +80,39 @@ fn checked_point(surface: &Surface, element: &GroundedElement) -> TrailResult<No
         return Err(not_actionable());
     }
     Ok(point)
+}
+
+/// The engine refused the touch before sending it: the app drew since the screen was read.
+fn refused_untouched(error: &TrailError) -> bool {
+    error.code == TrailErrorCode::TargetNotActionable
+        && matches!(error.detail_value("reason"), Some("android_revision_changed" | "instance_target_changed"))
+}
+
+/// Taps an element the app may redraw at any moment, as one does while it starts. A refused touch never
+/// reached the app, so read the screen again and tap if the element is still there, in the same place.
+async fn tap_element(
+    control: &dyn InstanceControl,
+    clock: &SharedClock,
+    mut surface: Surface,
+    element: &GroundedElement,
+    point: NormalizedPoint,
+) -> TrailResult<()> {
+    let deadline = monotonic_deadline(Duration::from_secs(1), clock.now());
+    loop {
+        let error = match control.tap(&surface, point).await {
+            Err(error) if refused_untouched(&error) && clock.now() < deadline => error,
+            result => return result,
+        };
+        clock.sleep_for(Duration::from_millis(20)).await;
+        let next = control.tree().await?;
+        if next.observation.application_id != surface.observation.application_id
+            || next.observation.geometry != surface.observation.geometry
+            || checked_point(&next, element)? != point
+        {
+            return Err(error);
+        }
+        surface = next;
+    }
 }
 
 #[async_trait]
@@ -189,6 +222,7 @@ impl Connection {
         self.geometry.record(surface.observation.geometry);
         let mut resolution = InputResolution::new(InputResolutionMethod::ExplicitPoint);
         let mut edit = None;
+        let mut tapped = None;
         let physical = match request.action {
             Action::Physical(action) => action,
             Action::Element(action) => {
@@ -199,7 +233,10 @@ impl Connection {
                 resolution.target = Some(action.target().clone());
                 let replace = matches!(action, Element::Fill { .. });
                 match action {
-                    Element::Tap { .. } => Physical::Tap { point },
+                    Element::Tap { .. } => {
+                        tapped = Some(element);
+                        Physical::Tap { point }
+                    }
                     Element::DoubleTap { .. } => Physical::DoubleTap { point },
                     Element::LongPress { duration, .. } => Physical::LongPress { point, duration },
                     Element::Type { text, .. } | Element::Fill { text, .. } => {
@@ -267,6 +304,8 @@ impl Connection {
         } else if let Physical::Tap { point } = physical {
             if let Some((text, replace)) = edit {
                 self.control.edit_at(&surface, point, &text, replace).await?;
+            } else if let Some(element) = tapped {
+                tap_element(&*self.control, &self.clock, surface, element, point).await?;
             } else {
                 self.control.tap(&surface, point).await?;
             }
@@ -388,6 +427,7 @@ impl Connection {
 #[cfg(test)]
 mod instance_tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use trail_runtime::{ElementSignature, PerceptionRole, PlatformPerceptionObservation, ScreenGeometry, ScreenRect};
 
     fn row(obstructions: Option<Vec<(usize, Obstruction)>>) -> (Surface, GroundedElement) {
@@ -440,5 +480,56 @@ mod instance_tests {
         let (surface, mut element) = row(Some(vec![]));
         element.signature.frame_in_screen_points = ScreenRect::new(0., 600., 400., 50.).unwrap();
         assert_eq!(coverage(&surface, &element), Some(ElementCoverage::Unconfirmed));
+    }
+
+    /// Redraws before each of the first touches, which the engine refuses; `moves` also moves the button.
+    struct Redrawing {
+        refusals: AtomicU64,
+        moves: bool,
+        touches: AtomicU64,
+    }
+
+    #[async_trait]
+    impl InstanceControl for Redrawing {
+        fn ended(&self) -> CancellationToken {
+            CancellationToken::new()
+        }
+        async fn geometry(&self) -> TrailResult<ScreenGeometry> {
+            unreachable!()
+        }
+        async fn tree(&self) -> TrailResult<Surface> {
+            let (mut surface, _) = row(None);
+            if self.moves {
+                surface.observation.nodes[0].frame_in_screen_points = ScreenRect::new(0., 600., 400., 50.)?;
+            }
+            Ok(surface)
+        }
+        async fn screenshot(&self) -> TrailResult<crate::VerifiedCapture> {
+            unreachable!()
+        }
+        async fn tap(&self, _: &Surface, _: NormalizedPoint) -> TrailResult<()> {
+            if self.refusals.load(Ordering::SeqCst) > 0 {
+                self.refusals.fetch_sub(1, Ordering::SeqCst);
+                return Err(not_actionable().detail("reason", "android_revision_changed"));
+            }
+            self.touches.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        async fn discard(&self) -> TrailResult<()> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_tap_refused_by_a_redraw_goes_again_only_while_the_element_stays() {
+        for (moves, touches) in [(false, 1), (true, 0)] {
+            let app = Redrawing { refusals: AtomicU64::new(2), moves, touches: AtomicU64::new(0) };
+            let (surface, element) = row(None);
+            let point = checked_point(&surface, &element).unwrap();
+            let clock: SharedClock = Arc::new(trail_base::ContinuousRuntimeClock);
+            let result = tap_element(&app, &clock, surface, &element, point).await;
+            assert_eq!(result.is_ok(), !moves);
+            assert_eq!(app.touches.load(Ordering::SeqCst), touches);
+        }
     }
 }
