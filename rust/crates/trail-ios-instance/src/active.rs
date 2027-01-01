@@ -54,7 +54,17 @@ fn generation(
     if let Some(drawing) = &inner.drawing {
         drawing.request(Drawing::UNWATCHED);
     }
+    tokio::spawn(read_early(Arc::downgrade(&inner)));
     inner
+}
+
+/// An app first read well after it draws never publishes the identifiers of its tab bar. Reading it
+/// as it starts keeps them, whenever the first client looks.
+async fn read_early(inner: Weak<Inner>) {
+    let Some(inner) = inner.upgrade() else { return };
+    if let Err(error) = inner.inspection(None).await {
+        LOG.debug("The early read of an app instance failed", &[("error.code", LogValue::public(error.code))]);
+    }
 }
 
 fn drawing(inner: Weak<Inner>) -> Arc<Drawing> {
@@ -182,5 +192,57 @@ impl Inner {
             LOG.debug("App control stream closed before release", &[("error.code", LogValue::public(error.code))]);
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod instance_tests {
+    use super::*;
+    use crate::{
+        channel::{Engine, Target},
+        lifecycle::Journal,
+    };
+    use std::{os::unix::fs::PermissionsExt, time::Duration};
+    use trail_host::DaemonSecureFile;
+
+    /// An engine that writes down what it is asked and never answers.
+    fn engine(folder: &Path) -> Engine {
+        let binary = folder.join("appsim");
+        std::fs::write(&binary, "#!/bin/sh\nwhile read -r line; do echo \"$line\" >> \"$0.log\"; done\n").unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        Engine { binary, root: folder.join("root"), manifest: "a".repeat(64) }
+    }
+
+    #[tokio::test]
+    async fn a_started_app_is_read_before_any_client_asks() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = "c".repeat(32);
+        let owner = folder.path().join(format!("owner-{name}.json"));
+        let record = json!({"owner":"a".repeat(64),"launch":"b".repeat(32),"name":name,"bundle":"com.example.app",
+            "build":"d".repeat(64),"target":null,"renew":null,"driver":null,"action":null,"dispose":null});
+        DaemonSecureFile::write_atomically(record.to_string().as_bytes(), &owner).unwrap();
+        let engine = engine(folder.path());
+        let log = folder.path().join("appsim.log");
+        let bridge = engine.spawn("control").unwrap();
+        let lease = Lease {
+            engine,
+            target: Target { instance: "e".repeat(32), generation: "f".repeat(32) },
+            journal: Journal::read(owner).unwrap().unwrap(),
+            clock: Arc::new(trail_base::ContinuousRuntimeClock),
+        };
+        let hello = json!({"commands":[]});
+        let display = crate::status::Display::new(&hello);
+        let _app = generation(lease, "a".repeat(64), bridge, hello, &CancellationToken::new(), display);
+        let asked = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match std::fs::read_to_string(&log) {
+                    Ok(text) if text.ends_with('\n') => break text,
+                    _ => tokio::time::sleep(Duration::from_millis(5)).await,
+                }
+            }
+        })
+        .await
+        .expect("the app was never read");
+        assert_eq!(serde_json::from_str::<Value>(&asked).unwrap()["cmd"], "tree");
     }
 }
