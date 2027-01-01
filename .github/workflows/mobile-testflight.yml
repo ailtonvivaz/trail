@@ -92,6 +92,11 @@ jobs:
       - name: Install XcodeGen
         run: python3 scripts/mobile_testflight.py tool xcodegen --dest "$RUNNER_TEMP/xcodegen"
 
+      # From rust/, where the toolchain is pinned: the app links the pairing proof.
+      - name: Add the iPhone to Rust
+        working-directory: rust
+        run: rustup target add aarch64-apple-ios
+
       - name: Archive
         run: python3 scripts/mobile_testflight.py run --work "$RUNNER_TEMP/mobile"
 
@@ -111,6 +116,11 @@ jobs:
 
       - name: Install XcodeGen
         run: python3 scripts/mobile_testflight.py tool xcodegen --dest "$RUNNER_TEMP/xcodegen"
+
+      # From rust/, where the toolchain is pinned: the app links the pairing proof.
+      - name: Add the iPhone to Rust
+        working-directory: rust
+        run: rustup target add aarch64-apple-ios
 
       - name: Build, check and, in upload mode, send
         env:

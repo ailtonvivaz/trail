@@ -178,26 +178,21 @@ public extension TrailClient {
         }
     }
 
-    /// Step 1 of nearby pairing: asks the Mac to pair this device with no secret.
-    /// The caller keeps the commitment to check the Mac's nonce after verification.
+    /// Nearby pairing: asks the Mac to pair this device with no secret. `codeProof` names the proof of the
+    /// code this app speaks (`TrailNearbyPairingProver.name`).
     func submitNearbyPairing(
         deviceName: String,
         deviceModel: String,
-        signingRequestDER: Data
+        signingRequestDER: Data,
+        codeProof: String
     ) async throws -> TrailNearbyPairingTicket {
         try await withRemotePairingWire(nearby: true) { wire in
             try await wire.submitNearbyPairing(
                 deviceName: deviceName,
                 deviceModel: deviceModel,
-                signingRequestDER: signingRequestDER
+                signingRequestDER: signingRequestDER,
+                codeProof: codeProof
             )
-        }
-    }
-
-    /// Sends the device's nonce once. The Mac keeps its own nonce until verification.
-    func revealNearbyPairing(requestID: String, deviceNonce: Data) async throws {
-        try await withRemotePairingWire(nearby: true) { wire in
-            try await wire.revealNearbyPairing(requestID: requestID, deviceNonce: deviceNonce)
         }
     }
 

@@ -176,23 +176,18 @@ pub struct TrailRemotePairingTicket {
     pub kind: TrailRemotePairingKind,
 }
 
-/// The Mac's answer to a nearby pairing request: the request to follow and its
-/// commitment to the Mac's nonce, which the reveal opens.
+/// The Mac's answer to a nearby pairing request: the request to follow.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TrailNearbyPairingTicket {
     pub request_id: String,
     pub daemon_id: String,
     pub mac_name: String,
-    /// `SHA-256("trail.pair.commit.v1" ‖ fp ‖ kh ‖ Nm)`, 32 bytes.
-    pub commitment: Vec<u8>,
-    /// When the request expires if the device has not revealed its nonce.
+    /// When the request expires. Nothing extends it.
     pub expires_at: Timestamp,
 }
 
 crate::wire_enum! {
     TrailRemotePairingOutcomeState {
-        /// A nearby request that waits for the device's nonce.
-        AwaitingReveal => "awaitingReveal",
         Pending => "pending",
         Allowed => "allowed",
         Refused => "refused",

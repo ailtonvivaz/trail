@@ -29,9 +29,9 @@ protocol TrailClientCoreWire: Sendable {
     func submitNearbyPairing(
         deviceName: String,
         deviceModel: String,
-        signingRequestDER: Data
+        signingRequestDER: Data,
+        codeProof: String
     ) async throws -> TrailNearbyPairingTicket
-    func revealNearbyPairing(requestID: String, deviceNonce: Data) async throws
     func updateNearbyPairing(
         requestID: String, operation: TrailNearbyPairingOperation
     ) async throws -> TrailRemotePairingOutcome
@@ -171,12 +171,9 @@ extension TrailClientCoreWire {
     func submitNearbyPairing(
         deviceName _: String,
         deviceModel _: String,
-        signingRequestDER _: Data
+        signingRequestDER _: Data,
+        codeProof _: String
     ) async throws -> TrailNearbyPairingTicket { throw remoteAccessUnavailable() }
-
-    func revealNearbyPairing(requestID _: String, deviceNonce _: Data) async throws {
-        throw remoteAccessUnavailable()
-    }
 
     func updateNearbyPairing(
         requestID _: String, operation _: TrailNearbyPairingOperation

@@ -82,7 +82,7 @@ public enum TrailRemotePairingDecision {
                 await onShown?()
             }
             switch outcome.state {
-            case .awaitingReveal, .pending:
+            case .pending:
                 try await Task.sleep(for: pollInterval)
             case .allowed:
                 guard let certificate = outcome.certificateDER, let clientID = outcome.clientID else {

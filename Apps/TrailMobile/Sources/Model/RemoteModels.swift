@@ -252,8 +252,8 @@ enum PairingFailure: Hashable, Sendable {
     case nearbyUnsupported
     case nearbyUnavailable
     case nearbyUncertain
-    /// The Mac answered with another identity than it announced, or its answer did not match its
-    /// commitment: someone else on the network may be posing as it. One text for both: the person
+    /// The Mac answered with another identity than it announced, or counted a code it never
+    /// proved to know: someone else on the network may be posing as it. One text for both: the person
     /// does the same about either.
     case identityChanged
     /// The person said the codes differ: someone else may be answering for the Mac.
@@ -268,8 +268,6 @@ enum PairingFailure: Hashable, Sendable {
         case "pairing_nearby_paused": self = .paused
         case "pairing_nearby_unsupported": self = .nearbyUnsupported
         case "remote_access_off": self = .remoteAccessOff
-        // The exchange expired before the codes: to the person, the same as nobody answering.
-        case "pairing_reveal_expired": self = .expired
         default: self = .generic
         }
     }

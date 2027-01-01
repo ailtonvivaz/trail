@@ -43,7 +43,7 @@ public final class TrailMobileUSBIdentity {
             throw error
         }
         self.port = UInt16(bigEndian: address.sin_port)
-        let hash = TrailRemotePairingSAS.keyHash(subjectPublicKeyInfoDER: subjectPublicKeyInfo)
+        let hash = TrailRemotePairingKey.hash(subjectPublicKeyInfoDER: subjectPublicKeyInfo)
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "trail.mobile.usb"))
         source.setEventHandler { Self.answer(fd, keyHash: hash) }
         source.setCancelHandler { close(fd) }
@@ -62,7 +62,7 @@ public final class TrailMobileUSBIdentity {
         }
         defer { close(peer) }
         var enabled: Int32 = 1
-        let bytes = reply(keyHash: keyHash, nonce: TrailRemotePairingSAS.makeNonce())
+        let bytes = reply(keyHash: keyHash, nonce: TrailRemotePairingKey.makeNonce())
         guard setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size)) == 0,
               send(peer, bytes, bytes.count, MSG_DONTWAIT) == bytes.count else {
             log.debug("USB identity reply incomplete", ["errno": .public(Int(errno))])

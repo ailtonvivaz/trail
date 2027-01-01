@@ -9,7 +9,7 @@ use futures_util::future::join_all;
 use trail_api::{DeviceDescriptor, DeviceEnvironment, DeviceListResponse, DevicePlatform};
 use trail_base::{DeviceId, DeviceNamespace};
 use trail_logging::{Area, Logger};
-use trail_remote::{DaemonRemoteRequestCaller, RemoteClientRecord, TrailRemotePairingSAS};
+use trail_remote::{DaemonRemoteRequestCaller, RemoteClientRecord, TrailRemotePairingKey};
 
 use crate::transport::{MobileDeviceEvidence, MobileDeviceLookup};
 
@@ -26,7 +26,7 @@ pub(crate) struct MobileDeviceList {
 impl MobileDeviceList {
     pub(crate) fn new(caller: &DaemonRemoteRequestCaller, lookup: Option<MobileDeviceLookup>) -> Option<Self> {
         let client = caller.client.as_ref()?;
-        let key_hash = TrailRemotePairingSAS::bytes(&client.key_fingerprint)?.try_into().ok()?;
+        let key_hash = TrailRemotePairingKey::bytes(&client.key_fingerprint)?.try_into().ok()?;
         let address = ip_address(caller.source_address.as_deref());
         Some(Self { address, key_hash, lookup, own: OnceLock::new() })
     }

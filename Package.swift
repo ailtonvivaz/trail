@@ -104,8 +104,7 @@ let package = Package(
         // Pure video clocks and the still-stretch rule on the standard library alone: the recorder, the
         // exporter and the desktop's live preview decide and map time with the same code.
         .target(name: "TrailVideoTiming", path: "Sources/Core/TrailVideoTiming"),
-        // The nearby-pairing confirmation code, pure swift-crypto: the one rule for the device (through
-        // TrailClient) and the daemon.
+        // The digests a device's key and a computer's authority are named by, pure swift-crypto.
         .target(
             name: "TrailRemotePairing",
             dependencies: [crypto],

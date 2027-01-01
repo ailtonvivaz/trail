@@ -1,7 +1,8 @@
-//! Test support for this crate and the daemon's: a device key that signs pairing requests, and a
-//! TLS client that trusts a daemon's authority.
+//! Test support for this crate and the daemon's: a device key that signs pairing requests and proves a
+//! nearby pairing code, and a TLS client that trusts a daemon's authority.
 
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
@@ -9,10 +10,13 @@ use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
+use trail_base::TrailResult;
+use trail_pairing_proof::{DeviceAttempt, ProofContext};
 
 use crate::support::der::{self, oid};
 use crate::support::signing_request::p256_subject_public_key_info;
 use crate::support::tls::crypto_provider;
+use crate::{RemotePairingCoordinator, RemotePairingRequest, TrailRemotePairingKey};
 
 /// A P-256 key as a device holds it.
 pub struct TestDeviceKey {
@@ -62,6 +66,40 @@ impl TestDeviceKey {
             &der::bit_string_encoding(0, signature.as_ref()),
         ])
     }
+}
+
+/// The person enters `code` on the device with `key`, whose connection met `authority_fingerprint`: a whole
+/// attempt, which ends with the device's proof or with the device refusing the Mac's.
+pub fn enter_code(
+    pairing: &RemotePairingCoordinator,
+    request_id: &str,
+    key: &TestDeviceKey,
+    authority_fingerprint: &[u8; 32],
+    code: &str,
+    now: SystemTime,
+) -> TrailResult<RemotePairingRequest> {
+    let (attempt, message) = DeviceAttempt::start(code).expect("six digits");
+    let begun = pairing.begin_attempt(request_id, &message, now)?;
+    match check_answer(attempt, key, authority_fingerprint, request_id, begun.number, &begun.proof) {
+        Some(proof) => pairing.finish_attempt(request_id, begun.number, &proof, now),
+        None => pairing.reject_attempt(request_id, begun.number, now),
+    }
+}
+
+/// The device's proof, when the Mac's `answer` proves that it knows the code; `None` when it does not.
+pub fn check_answer(
+    attempt: DeviceAttempt,
+    key: &TestDeviceKey,
+    authority_fingerprint: &[u8; 32],
+    request_id: &str,
+    number: usize,
+    answer: &[u8],
+) -> Option<Vec<u8>> {
+    let device_key_hash =
+        TrailRemotePairingKey::hash(&key.subject_public_key_info()).try_into().expect("a SHA-256 digest");
+    let context =
+        ProofContext { authority_fingerprint, device_key_hash: &device_key_hash, request_id, attempt: number };
+    attempt.check(&context, answer).ok()
 }
 
 /// Checks the server's chain against a daemon's authority, not its name: the listener's

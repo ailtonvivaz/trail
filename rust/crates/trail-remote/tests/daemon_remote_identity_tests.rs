@@ -232,11 +232,11 @@ fn adding(date: SystemTime, seconds: f64) -> SystemTime {
 #[test]
 fn mobile_usb_identity_matches_the_apps_greeting() {
     // Regression test for https://github.com/ailtonvivaz/trail/issues/117
-    use trail_remote::{RemoteClientRecord, TrailRemotePairingSAS};
+    use trail_remote::{RemoteClientRecord, TrailRemotePairingKey};
 
-    let hash = TrailRemotePairingSAS::key_hash(b"test spki").try_into().unwrap();
+    let hash = TrailRemotePairingKey::hash(b"test spki").try_into().unwrap();
     let nonce = std::array::from_fn(|i| u8::try_from(i).unwrap());
-    let expected = TrailRemotePairingSAS::bytes(concat!(
+    let expected = TrailRemotePairingKey::bytes(concat!(
         "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
         "1914e1631c4e9f76f56070ae16c550c8c4eb61f2d68b10fd2cff1b7b56de9669"
     ))

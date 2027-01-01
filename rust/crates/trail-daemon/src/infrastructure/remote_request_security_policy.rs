@@ -20,7 +20,6 @@ impl RemoteRequestSecurityPolicy {
         "readRemotePairing",
         // Nearby pairing, without a secret: the Mac's approver decides.
         "submitNearbyPairing",
-        "revealNearbyPairing",
         "updateNearbyPairing",
     ];
 

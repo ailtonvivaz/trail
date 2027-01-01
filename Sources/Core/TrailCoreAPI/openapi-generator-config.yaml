@@ -33,7 +33,6 @@ filter:
     - restartADBServer
     - submitRemotePairing
     - submitNearbyPairing
-    - revealNearbyPairing
     - updateNearbyPairing
     - readRemotePairing
     - renewRemoteClientCertificate

@@ -12,10 +12,11 @@ use trail_daemon_operations::{
     OperationBody, OperationFailure, OperationReply, OperationRequest, OperationResult, OperationServices,
     OperationTable,
 };
-use trail_remote::testing::TestDeviceKey;
+use trail_pairing_proof::DeviceAttempt;
+use trail_remote::testing::{TestDeviceKey, check_answer};
 use trail_remote::{
     DaemonRemoteRequest, DaemonRemoteRequestCaller, PairingLinkItem, RemoteAccessService, RemoteAccessServiceOptions,
-    RemoteClientRecord, RemotePairingSecretKind, TrailPairingLinkFormat, TrailRemotePairingSAS,
+    RemoteClientRecord, RemotePairingSecretKind, TrailPairingLinkFormat, TrailRemotePairingKey,
 };
 
 use crate::support::Daemon;
@@ -268,59 +269,63 @@ async fn an_older_mobile_can_still_submit_and_read_qr_and_link_requests() {
         let outcome = reply(remote.request_as_older_mobile("readRemotePairing", read).await);
         assert_eq!(outcome["state"], state);
         assert_eq!(outcome["metadata"]["protocolVersion"], json!({ "major": 0, "minor": 11 }));
-        for field in ["codeVerified", "attemptsExhausted", "macNonce"] {
+        for field in ["codeVerified", "attemptsExhausted", "attempt", "proof"] {
             assert!(outcome.get(field).is_none(), "{field}");
         }
     }
     remote.daemon.application.begin_shutdown().await;
 }
 
+fn nearby_submission(key: &TestDeviceKey) -> Value {
+    json!({
+        "deviceName": "iPhone de Ada",
+        "deviceModel": "iPhone18,1",
+        "signingRequest": signing_request(key),
+        "codeProof": trail_pairing_proof::NAME,
+    })
+}
+
 #[tokio::test]
-async fn nearby_pairing_agrees_with_the_devices_computation_end_to_end() {
+async fn a_device_that_would_send_or_compare_the_digits_is_told_to_update_before_any_prompt() {
+    let remote = Remote::enabled().await;
+    remote.status(true).await;
+    let current = nearby_submission(&TestDeviceKey::generate());
+    let mut older = current.clone();
+    older.as_object_mut().unwrap().remove("codeProof");
+    let mut digits = older.clone();
+    digits["codeEntry"] = json!(true);
+    let mut other = current.clone();
+    other["codeProof"] = json!("another-proof");
+    let mut refusals = Vec::new();
+    for body in [older, digits, other] {
+        refusals.push(refused(remote.from(&unpaired(), "submitNearbyPairing", body).await));
+    }
+    refusals.push(refused(remote.request_as_older_mobile("submitNearbyPairing", current).await));
+    for error in refusals {
+        assert_eq!(error.detail_value("reason"), Some("pairing_nearby_unsupported"));
+    }
+    assert_eq!(remote.status(false).await["pendingRequests"], json!([]));
+}
+
+#[tokio::test]
+async fn nearby_pairing_proves_the_code_and_shows_it_only_to_the_approver() {
     let remote = Remote::enabled().await;
     // The Desktop reads the status as an approver.
     let status = remote.status(true).await;
     assert_eq!(status["nearbyPairing"]["accepting"], true);
-    let fingerprint = TrailRemotePairingSAS::bytes(status["fingerprint"].as_str().unwrap()).unwrap();
-
-    // Step 1.
+    let authority = TrailRemotePairingKey::bytes(status["fingerprint"].as_str().unwrap()).unwrap().try_into().unwrap();
     let key = TestDeviceKey::generate();
-    let body = json!({
-        "deviceName": "iPhone de Ada",
-        "deviceModel": "iPhone18,1",
-        "signingRequest": signing_request(&key),
-    });
-    let legacy = refused(remote.from(&unpaired(), "submitNearbyPairing", body.clone()).await);
-    assert_eq!(legacy.detail_value("reason"), Some("pairing_nearby_unsupported"));
-    let mut body = body;
-    body["codeEntry"] = json!(false);
-    let unsupported = refused(remote.from(&unpaired(), "submitNearbyPairing", body.clone()).await);
-    assert_eq!(unsupported.detail_value("reason"), Some("pairing_nearby_unsupported"));
-    body["codeEntry"] = json!(true);
-    let ticket = reply(remote.from(&unpaired(), "submitNearbyPairing", body).await);
-    assert_eq!(ticket["codeEntry"], true);
+    let ticket = reply(remote.from(&unpaired(), "submitNearbyPairing", nearby_submission(&key)).await);
+    assert_eq!(ticket["codeProof"], trail_pairing_proof::NAME);
     assert_eq!(ticket["macName"], "Test Mac");
     assert_eq!(ticket["daemonId"], status["daemonId"]);
-    let commitment = STANDARD.decode(ticket["commitment"].as_str().unwrap()).unwrap();
-    assert_eq!(remote.status(false).await["pendingRequests"], json!([]));
-    let read = json!({ "requestId": ticket["requestId"] });
-    let early = reply(remote.from(&unpaired(), "readRemotePairing", read.clone()).await);
-    assert_eq!(early["state"], "awaitingReveal");
-
-    let device_nonce = TrailRemotePairingSAS::make_nonce().unwrap();
-    let reveal = json!({ "requestId": ticket["requestId"], "deviceNonce": STANDARD.encode(&device_nonce) });
-    for (operation, body) in [
-        ("readRemotePairing", read.clone()),
-        ("revealNearbyPairing", reveal.clone()),
-        ("updateNearbyPairing", json!({ "requestId": ticket["requestId"], "operation": "cancel" })),
-    ] {
+    let id = ticket["requestId"].as_str().unwrap();
+    let read = json!({ "requestId": id });
+    let cancel = json!({ "requestId": id, "operation": "cancel" });
+    for (operation, body) in [("readRemotePairing", read.clone()), ("updateNearbyPairing", cancel.clone())] {
         let error = refused(remote.request_as_older_mobile(operation, body).await);
         assert_eq!(error.detail_value("reason"), Some("pairing_nearby_unsupported"), "{operation}");
     }
-    let revealed = reply(remote.from(&unpaired(), "revealNearbyPairing", reveal.clone()).await);
-    assert!(revealed.get("macNonce").is_none());
-    let again = refused(remote.from(&unpaired(), "revealNearbyPairing", reveal).await);
-    assert_eq!(again.code, TrailErrorCode::Forbidden);
 
     let listed = remote.status(false).await;
     let pending = &listed["pendingRequests"][0];
@@ -328,49 +333,53 @@ async fn nearby_pairing_agrees_with_the_devices_computation_end_to_end() {
     assert_eq!(pending["origin"], "192.0.2.9");
     assert_eq!(pending["confirmationCode"], "");
     assert_eq!(pending["codeVerified"], false);
-
     let desktop = remote.status(true).await;
     let code = desktop["pendingRequests"][0]["confirmationCode"].as_str().unwrap();
     assert_eq!(code.len(), 6);
-    let decision = json!({ "requestId": ticket["requestId"], "decision": "allow" });
-    let verify = |entry: &str| json!({ "operation": "verify", "requestId": ticket["requestId"], "code": entry });
+
     let update = "updateNearbyPairing";
-    refused(remote.local(update, verify(code)).await);
-    refused(remote.from(&unpaired(), update, verify(code)).await);
+    let begin = |entry: &str| {
+        let (attempt, message) = DeviceAttempt::start(entry).unwrap();
+        (attempt, json!({ "operation": "begin", "requestId": id, "proof": STANDARD.encode(message) }))
+    };
+    let decision = json!({ "requestId": id, "decision": "allow" });
+    refused(remote.local(update, begin(code).1).await);
+    let early = refused(remote.from(&unpaired(), update, begin(code).1).await);
+    assert_eq!(early.detail_value("reason"), Some("pairing_code_not_ready"));
     reply(remote.local("markRemotePairingShown", read.clone()).await);
     refused(remote.local("decideRemotePairing", decision.clone()).await);
+
+    // A wrong entry: the device sees that the Mac knows other digits and says so.
     let wrong = if code == "000000" { "000001" } else { "000000" };
-    let mismatch = refused(remote.from(&unpaired(), update, verify(wrong)).await);
-    assert_eq!(mismatch.detail_value("reason"), Some("pairing_code_mismatch"));
-    let waiting =
-        json!({ "requestId": ticket["requestId"], "operation": "wait", "afterShown": false, "afterVerified": false });
+    let (attempt, body) = begin(wrong);
+    let begun = reply(remote.from(&unpaired(), update, body).await);
+    let answer = STANDARD.decode(begun["proof"].as_str().unwrap()).unwrap();
+    assert_eq!(check_answer(attempt, &key, &authority, id, 1, &answer), None);
+    let reject = json!({ "operation": "reject", "requestId": id, "attempt": begun["attempt"] });
+    let rejected = reply(remote.from(&unpaired(), update, reject).await);
+    assert_eq!((&rejected["state"], &rejected["attemptsExhausted"]), (&json!("pending"), &json!(false)));
+
+    let waiting = json!({ "requestId": id, "operation": "wait", "afterShown": false, "afterVerified": false });
     let shown = reply(remote.from(&unpaired(), update, waiting).await);
-    assert_eq!(shown["shown"], true);
-    assert_eq!(shown["codeVerified"], false);
-    assert!(shown.get("macNonce").is_none());
-    let verified = reply(remote.from(&unpaired(), update, verify(code)).await);
-    assert_eq!(verified["state"], "pending");
-    assert_eq!(verified["codeVerified"], true);
-    assert!(verified.get("certificate").is_none());
-    let mac_nonce = STANDARD.decode(verified["macNonce"].as_str().unwrap()).unwrap();
-    let key_hash = TrailRemotePairingSAS::key_hash(&key.subject_public_key_info());
-    assert!(TrailRemotePairingSAS::verify(&commitment, &fingerprint, &key_hash, &mac_nonce));
-    assert_eq!(TrailRemotePairingSAS::code(&fingerprint, &key_hash, &device_nonce, &mac_nonce).unwrap(), code);
+    assert_eq!((&shown["shown"], &shown["codeVerified"]), (&json!(true), &json!(false)));
+    assert!(shown.get("proof").is_none() && shown.get("attempt").is_none());
+
+    let (attempt, body) = begin(code);
+    let begun = reply(remote.from(&unpaired(), update, body).await);
+    assert_eq!((&begun["attempt"], &begun["codeVerified"]), (&json!(2), &json!(false)));
+    let answer = STANDARD.decode(begun["proof"].as_str().unwrap()).unwrap();
+    let proof = check_answer(attempt, &key, &authority, id, 2, &answer).unwrap();
+    let finish = json!({ "operation": "finish", "requestId": id, "attempt": 2, "proof": STANDARD.encode(proof) });
+    let verified = reply(remote.from(&unpaired(), update, finish.clone()).await);
+    assert_eq!((&verified["state"], &verified["codeVerified"]), (&json!("pending"), &json!(true)));
+    assert!(verified.get("certificate").is_none() && verified.get("proof").is_none());
     assert_eq!(remote.status(true).await["pendingRequests"][0]["confirmationCode"], "");
-    refused(remote.from(&unpaired(), update, verify(code)).await);
-    refused(
-        remote
-            .local(
-                "decideRemotePairing",
-                json!({
-                    "requestId": ticket["requestId"], "decision": "allow", "code": code,
-                }),
-            )
-            .await,
-    );
+    refused(remote.from(&unpaired(), update, finish).await);
+    let with_code = json!({ "requestId": id, "decision": "allow", "code": code });
+    refused(remote.local("decideRemotePairing", with_code).await);
     assert!(remote.service.clients().list().unwrap().is_empty());
+
     reply(remote.local("decideRemotePairing", decision).await);
-    let cancel = json!({"requestId": ticket["requestId"], "operation": "cancel"});
     let reconciled = reply(remote.from(&unpaired(), update, cancel).await);
     assert_eq!(reconciled["state"], "allowed");
     assert_eq!(reconciled["codeVerified"], true);
@@ -380,13 +389,41 @@ async fn nearby_pairing_agrees_with_the_devices_computation_end_to_end() {
 }
 
 #[tokio::test]
+async fn an_update_takes_exactly_the_fields_of_its_operation_and_never_the_digits() {
+    let remote = Remote::enabled().await;
+    remote.status(true).await;
+    let ticket =
+        reply(remote.from(&unpaired(), "submitNearbyPairing", nearby_submission(&TestDeviceKey::generate())).await);
+    let id = &ticket["requestId"];
+    for body in [
+        json!({ "requestId": id, "operation": "begin" }),
+        json!({ "requestId": id, "operation": "begin", "proof": "AA==", "attempt": 1 }),
+        json!({ "requestId": id, "operation": "begin", "proof": "not base64" }),
+        json!({ "requestId": id, "operation": "finish", "proof": "AA==" }),
+        json!({ "requestId": id, "operation": "finish", "attempt": -1, "proof": "AA==" }),
+        json!({ "requestId": id, "operation": "reject", "attempt": 1, "proof": "AA==" }),
+        json!({ "requestId": id, "operation": "status", "attempt": 1 }),
+        json!({ "requestId": id, "operation": "verify", "code": "012345" }),
+        json!({ "requestId": id, "operation": "begin", "proof": "AA==", "code": "012345" }),
+    ] {
+        let result = remote.from(&unpaired(), "updateNearbyPairing", body.clone()).await;
+        let refused = match &result {
+            Err(OperationFailure::RequestMismatch) => true,
+            Err(OperationFailure::Trail(error)) => error.code == TrailErrorCode::InvalidArgument,
+            _ => false,
+        };
+        assert!(refused, "{body}: {result:?}");
+    }
+}
+
+#[tokio::test]
 async fn nearby_routes_need_the_remote_listener_and_an_approver() {
     let remote = Remote::enabled().await;
     let body = json!({
         "deviceName": "iPhone",
         "deviceModel": "iPhone18,1",
         "signingRequest": signing_request(&TestDeviceKey::generate()),
-        "codeEntry": true,
+        "codeProof": trail_pairing_proof::NAME,
     });
     // Local listener: refused.
     let local = refused(remote.local("submitNearbyPairing", body.clone()).await);

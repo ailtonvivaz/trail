@@ -74,6 +74,9 @@ product logic lives in the daemon (`rust/crates`), what the apps share in the pa
   window. See the `write-tests` skill, `references/desktop-hosted.md`.
 - `Apps/TrailDesktop/Tests/LocalizationTests.swift` fails when a catalog key is missing in any language.
 - Trail Mobile has no test target: its logic lives in `TrailAppUI` and `TrailClient`, tested there.
+- Trail Mobile links one Rust library, the proof of a nearby pairing code (`rust/crates/trail-pairing-proof-c`). Its build
+  runs `scripts/build-pairing-proof.sh`, which needs `rustup target add aarch64-apple-ios aarch64-apple-ios-sim` once, in
+  `rust/`.
 
 ## Visual changes
 

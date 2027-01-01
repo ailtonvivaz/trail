@@ -10,13 +10,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
-use trail_remote::testing::{TestDeviceKey, tls_client_configuration};
-use trail_remote::{DaemonRemoteIdentity, TrailRemotePairingSAS, system_wall_clock};
+use trail_pairing_proof::{ComputerAttempt, DeviceAttempt, ProofContext};
+use trail_remote::testing::{TestDeviceKey, check_answer, tls_client_configuration};
+use trail_remote::{DaemonRemoteIdentity, TrailRemotePairingKey, system_wall_clock};
 
 use crate::remote_support::{Fixture, exchange, version};
 
 const NEARBY: &str = "/v0/remote-nearby-pairings";
-const REVEALS: &str = "/v0/remote-nearby-pairing-reveals";
 const UPDATES: &str = "/v0/remote-nearby-pairing-updates";
 
 struct Relay {
@@ -105,44 +105,91 @@ async fn read_body(stream: &mut (impl AsyncReadExt + Unpin)) -> String {
     }
 }
 
-#[tokio::test]
-async fn a_computer_in_the_middle_learns_no_code_and_gets_no_access() {
-    let mac = Fixture::new().await;
+fn digest(hex: &str) -> [u8; 32] {
+    TrailRemotePairingKey::bytes(hex).unwrap().try_into().unwrap()
+}
+
+/// The device asks the relay, the relay asks the Mac, and the Mac's window shows a code: the request and the code.
+async fn shown_through(relay: &Relay, mac: &Fixture, device: &TestDeviceKey) -> (String, String) {
     mac.enable().await;
     mac.service.note_approver(mac.service.now()).await;
-    let relay = Relay::new().await;
-
-    let device = TestDeviceKey::generate();
-    let (status, ticket) = relay
-        .post(
-            &mac,
-            NEARBY,
-            json!({
-                "codeEntry": true,
-                "deviceName": "iPhone de Ada",
-                "deviceModel": "iPhone18,1",
-                "signingRequest": STANDARD.encode(device.signing_request("iPhone")),
-            }),
-        )
-        .await;
+    let submission = json!({
+        "codeProof": trail_pairing_proof::NAME,
+        "deviceName": "iPhone de Ada",
+        "deviceModel": "iPhone18,1",
+        "signingRequest": STANDARD.encode(device.signing_request("iPhone")),
+    });
+    let (status, ticket) = relay.post(mac, NEARBY, submission).await;
     assert_eq!(status, 200, "{ticket}");
-    let request_id = ticket["requestId"].as_str().unwrap();
-    let nonce = STANDARD.encode(TrailRemotePairingSAS::make_nonce().unwrap());
-    let (status, revealed) = relay.post(&mac, REVEALS, json!({ "requestId": request_id, "deviceNonce": nonce })).await;
-    assert_eq!(status, 200, "{revealed}");
+    let request_id = ticket["requestId"].as_str().unwrap().to_owned();
+    mac.service.mark_pairing_shown(&request_id, mac.service.now()).await.unwrap();
+    let code = mac.service.pairing().request(&request_id, mac.service.now()).unwrap().confirmation_code;
+    (request_id, code)
+}
 
-    // The person reads the code in the Mac's window and enters it on the device.
-    mac.service.mark_pairing_shown(request_id, mac.service.now()).await.unwrap();
-    let code = mac.service.pairing().request(request_id, mac.service.now()).unwrap().confirmation_code;
-    relay.post(&mac, UPDATES, json!({ "requestId": request_id, "operation": "verify", "code": code })).await;
-
+/// (the relay saw the code, the Mac took it as verified, Allow worked, devices paired)
+async fn outcome(relay: &Relay, mac: &Fixture, request_id: &str, code: &str) -> (bool, bool, bool, usize) {
     let verified = mac.service.pairing().request(request_id, mac.service.now()).unwrap().code_verified;
     let allowed = mac.service.decide(request_id, true, None, mac.service.now()).await.is_ok();
     let paired = mac.service.snapshot(mac.service.now()).await.unwrap().clients.len();
+    (relay.saw(code), verified, allowed, paired)
+}
+
+#[tokio::test]
+async fn a_computer_in_the_middle_learns_no_code_and_gets_no_access() {
+    let (mac, relay, device) = (Fixture::new().await, Relay::new().await, TestDeviceKey::generate());
+    let (request_id, code) = shown_through(&relay, &mac, &device).await;
+
+    // The person reads the code in the Mac's window and enters it on the device, which met the relay's authority.
+    let met = digest(&relay.identity.fingerprint());
+    let (attempt, message) = DeviceAttempt::start(&code).unwrap();
+    let begin = json!({ "requestId": request_id, "operation": "begin", "proof": STANDARD.encode(message) });
+    let (status, begun) = relay.post(&mac, UPDATES, begin).await;
+    assert_eq!(status, 200, "{begun}");
+    let answer = STANDARD.decode(begun["proof"].as_str().unwrap()).unwrap();
+    let proof = check_answer(attempt, &device, &met, &request_id, 1, &answer);
+    assert_eq!(proof, None, "the device took the Mac's proof through the relay");
+
+    let outcome = outcome(&relay, &mac, &request_id, &code).await;
     mac.shut_down().await;
-    assert_eq!(
-        (relay.saw(&code), verified, allowed, paired),
-        (false, false, false, 0),
-        "(the relay saw the code, the Mac took it as verified, Allow worked, devices paired)"
-    );
+    assert_eq!(outcome, (false, false, false, 0));
+}
+
+#[tokio::test]
+async fn a_computer_in_the_middle_that_answers_for_the_mac_gets_nothing_from_a_guess() {
+    let (mac, relay, device) = (Fixture::new().await, Relay::new().await, TestDeviceKey::generate());
+    let (request_id, code) = shown_through(&relay, &mac, &device).await;
+    let guess = if code == "000000" { "000001" } else { "000000" };
+
+    // Towards the device: the relay plays the Mac with a guess of its own.
+    let met = digest(&relay.identity.fingerprint());
+    let hash = |key: &TestDeviceKey| TrailRemotePairingKey::hash(&key.subject_public_key_info()).try_into().unwrap();
+    let (attempt, message) = DeviceAttempt::start(&code).unwrap();
+    let device_hash = hash(&device);
+    let context = ProofContext {
+        authority_fingerprint: &met,
+        device_key_hash: &device_hash,
+        request_id: &request_id,
+        attempt: 1,
+    };
+    let (_, answer) = ComputerAttempt::answer(guess, &context, &message).unwrap();
+    assert_eq!(check_answer(attempt, &device, &met, &request_id, 1, &answer), None);
+
+    // Towards the Mac: it plays the device, with its key and the same guess. Three times and the request is over.
+    let authority = digest(&mac.identity().fingerprint());
+    for number in 1..=3 {
+        let (attempt, message) = DeviceAttempt::start(guess).unwrap();
+        let begin = json!({ "requestId": request_id, "operation": "begin", "proof": STANDARD.encode(message) });
+        let begun = mac.post(None, UPDATES, begin).await;
+        let answer = STANDARD.decode(begun["proof"].as_str().unwrap()).unwrap();
+        assert_eq!(check_answer(attempt, &relay.key, &authority, &request_id, number, &answer), None);
+    }
+    let (_, message) = DeviceAttempt::start(&code).unwrap();
+    let begin = json!({ "requestId": request_id, "operation": "begin", "proof": STANDARD.encode(message) });
+    let fourth = mac.send(None, "POST", UPDATES, None, Some(&begin.to_string())).await.unwrap();
+    assert!(fourth.body.contains("pairing_rate_limited"), "{}", fourth.body);
+
+    let outcome = outcome(&relay, &mac, &request_id, &code).await;
+    mac.shut_down().await;
+    assert_eq!(outcome, (false, false, false, 0));
 }

@@ -153,13 +153,6 @@ extension TrailCoreAPI.APIProtocol {
         throw CoreAPIStubError.unimplemented("submitNearbyPairing")
     }
 
-    func revealNearbyPairing(
-        _ input: Operations.RevealNearbyPairing.Input
-    ) async throws -> Operations.RevealNearbyPairing.Output {
-        _ = input
-        throw CoreAPIStubError.unimplemented("revealNearbyPairing")
-    }
-
     func updateNearbyPairing(
         _ input: Operations.UpdateNearbyPairing.Input
     ) async throws -> Operations.UpdateNearbyPairing.Output {

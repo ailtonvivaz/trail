@@ -58,7 +58,7 @@ struct TrailRemotePairingDecisionTests {
     func confirmedThenAllowed() async throws {
         let confirmation = TrailRemotePairingConfirmation()
         confirmation.confirm()
-        let allowed = try await wait(Script([.awaitingReveal, .pending, .pending, .allowed]), confirmation)
+        let allowed = try await wait(Script([.pending, .pending, .pending, .allowed]), confirmation)
         #expect(allowed.certificateDER == Data([1]))
     }
 
