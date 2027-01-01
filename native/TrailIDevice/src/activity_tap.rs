@@ -31,6 +31,10 @@ const MAX_OPEN_ENTRIES: usize = 64;
 const MAX_VALUE_GROUPS: usize = 64 * 1024;
 /// The stack is addressed with 16 bits.
 const MAX_DEPTH: usize = u16::MAX as usize;
+/// Tuples inside tuples. A row nests a handful.
+const MAX_NESTING: usize = 16;
+/// Largest cost of the whole stack (see `Value::cost`), under a hundred megabytes. It also bounds a walk of any value.
+const MAX_COST: usize = 4 * 1024 * 1024;
 
 const LOG_TABLE: &str = "os-log";
 pub(crate) const SUBSYSTEM: &str = "com.apple.CFNetwork";
@@ -56,10 +60,45 @@ enum Value {
     /// A value of up to 8 bytes.
     Word(u64),
     Bytes(Arc<[u8]>),
-    Tuple(Arc<[Value]>),
+    Tuple(Tuple),
+}
+
+#[derive(Debug, Clone)]
+struct Tuple {
+    items: Arc<[Value]>,
+    nesting: usize,
+    cost: usize,
+}
+
+impl Tuple {
+    fn new(items: Vec<Value>) -> Result<Self, Unreadable> {
+        let nesting = 1 + items.iter().map(Value::nesting).max().unwrap_or(0);
+        if nesting > MAX_NESTING {
+            return Err(Unreadable("the tuples nest too deep"));
+        }
+        // The items come off the stack, whose cost is bounded, so the sum is too.
+        let cost = 1 + items.iter().map(Value::cost).sum::<usize>();
+        Ok(Self { items: items.into(), nesting, cost })
+    }
 }
 
 impl Value {
+    fn nesting(&self) -> usize {
+        match self {
+            Self::Tuple(tuple) => tuple.nesting,
+            _ => 0,
+        }
+    }
+
+    /// What the value takes, in units of one value or 8 bytes. What a tuple repeats counts each time.
+    fn cost(&self) -> usize {
+        match self {
+            Self::Null | Self::Word(_) => 1,
+            Self::Bytes(bytes) => 1 + bytes.len() / 8,
+            Self::Tuple(tuple) => tuple.cost,
+        }
+    }
+
     fn word(&self) -> Option<u64> {
         match self {
             Self::Word(word) => Some(*word),
@@ -69,7 +108,7 @@ impl Value {
 
     fn items(&self) -> Option<&[Value]> {
         match self {
-            Self::Tuple(items) => Some(items),
+            Self::Tuple(tuple) => Some(&tuple.items),
             _ => None,
         }
     }
@@ -104,14 +143,8 @@ impl Value {
     }
 
     /// The longest data anywhere in a message: the archive, next to the tags of its other pieces.
-    fn longest_data(&self, depth: usize) -> Option<Vec<u8>> {
-        if let Some(data) = self.data() {
-            return Some(data);
-        }
-        if depth == 0 {
-            return None;
-        }
-        self.items()?.iter().filter_map(|item| item.longest_data(depth - 1)).max_by_key(Vec::len)
+    fn longest_data(&self) -> Option<Vec<u8>> {
+        self.data().or_else(|| self.items()?.iter().filter_map(Self::longest_data).max_by_key(Vec::len))
     }
 }
 
@@ -134,6 +167,8 @@ struct Table {
 pub(crate) struct TapDecoder {
     pid: u32,
     stack: Vec<Value>,
+    /// The cost of every value on the stack.
+    cost: usize,
     tables: HashMap<u8, Table>,
     /// The 14-bit groups of the value being read.
     groups: Vec<u16>,
@@ -148,6 +183,7 @@ impl TapDecoder {
         Self {
             pid,
             stack: Vec::new(),
+            cost: 0,
             tables: HashMap::new(),
             groups: Vec::new(),
             pad: 0,
@@ -214,13 +250,19 @@ impl TapDecoder {
         if self.stack.len() >= MAX_DEPTH {
             return Err(Unreadable("the stack is too deep"));
         }
+        self.cost += value.cost();
+        if self.cost > MAX_COST {
+            return Err(Unreadable("the stack holds too much"));
+        }
         self.stack.push(value);
         Ok(())
     }
 
     fn pop(&mut self, count: usize) -> Result<Vec<Value>, Unreadable> {
         let start = self.stack.len().checked_sub(count).ok_or(Unreadable("the stack is empty"))?;
-        Ok(self.stack.split_off(start))
+        let values = self.stack.split_off(start);
+        self.cost -= values.iter().map(Value::cost).sum::<usize>();
+        Ok(values)
     }
 
     /// An index too large for the operand comes on the stack.
@@ -271,6 +313,7 @@ impl TapDecoder {
             // Starts over.
             0x64 => {
                 self.stack.clear();
+                self.cost = 0;
                 self.tables.clear();
                 self.pad = 0;
             }
@@ -295,7 +338,7 @@ impl TapDecoder {
                     usize::from(operand)
                 };
                 let items = self.pop(count)?;
-                self.push(Value::Tuple(items.into()))?;
+                self.push(Value::Tuple(Tuple::new(items)?))?;
             }
             0x6A => {
                 self.pop(usize::from(operand))?;
@@ -321,7 +364,7 @@ impl TapDecoder {
             self.counts.other_processes += 1;
             return None;
         }
-        let (Some(thread), Some(part)) = (first(columns.thread), row[columns.message].longest_data(4)) else {
+        let (Some(thread), Some(part)) = (first(columns.thread), row[columns.message].longest_data()) else {
             self.counts.broken += 1;
             return None;
         };
@@ -605,5 +648,25 @@ mod tests {
         let mut block = vec![0x40, 0xC1];
         block.extend(one(0x6B, 1));
         assert_eq!(read(&block), Unreadable("the stack is out of step"));
+    }
+
+    #[test]
+    fn a_stream_that_grows_without_end_is_an_error() {
+        let mut nested = TapWriter::default();
+        nested.operation(0x68, 0);
+        for _ in 0..=MAX_NESTING {
+            nested.operation(0x69, 1);
+        }
+        assert_eq!(TapDecoder::new(PID).read(&nested.take()).unwrap_err(), Unreadable("the tuples nest too deep"));
+        // Each tuple holds the one before it 250 times, which takes no memory and no end of time to walk.
+        let mut wide = TapWriter::default();
+        wide.operation(0x68, 0);
+        for _ in 0..4 {
+            for _ in 0..250 {
+                wide.operation(0x65, 0);
+            }
+            wide.operation(0x69, 250);
+        }
+        assert_eq!(TapDecoder::new(PID).read(&wide.take()).unwrap_err(), Unreadable("the stack holds too much"));
     }
 }
