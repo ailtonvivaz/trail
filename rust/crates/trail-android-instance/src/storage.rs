@@ -155,28 +155,28 @@ pub(crate) struct Journal {
     pub record: Record,
 }
 
-/// The folder that holds every copy. On a Mac it is inside the home folder, which the engine's
-/// sandbox closes to an app except for its own copy: in the temporary folder each app could read
-/// the data and the control token of the others.
-fn copies_directory() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
-        // The engine takes no path with spaces, so Application Support is not an option.
-        trail_host::paths::user_home().map(|home| home.join("Library/Caches/Trail/instances"))
-    } else {
-        Some(std::env::temp_dir())
+/// Where the copies of one data folder live. On a Mac that is the home folder, which the engine's
+/// sandbox closes to an app except for its own copy. Elsewhere in the system each app could read the
+/// data and the control token of the others. The engine's commands take no path with spaces, which
+/// rules out Application Support, and a cache may be emptied while a copy still needs its data.
+fn copies_directory(records: &Path, home: Option<PathBuf>) -> TrailResult<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return Ok(std::env::temp_dir());
     }
+    let records = records.canonicalize().map_err(|_| cleanup_required())?;
+    let key = format!("{:x}", Sha256::digest(records.as_os_str().as_encoded_bytes()));
+    Ok(home.ok_or_else(cleanup_required)?.join("Library/Trail/instances").join(&key[..16]))
 }
 
-fn scratch(name: &str) -> TrailResult<PathBuf> {
+fn scratch(record: &Path, name: &str) -> TrailResult<PathBuf> {
     if !hex(name, 32) {
         return Err(cleanup_required());
     }
-    let base = copies_directory().ok_or_else(cleanup_required)?;
+    let directory = copies_directory(record.parent().ok_or_else(cleanup_required)?, trail_host::paths::user_home())?;
     if cfg!(target_os = "macos") {
-        DaemonSecureFile::prepare_directory(&base).map_err(|_| cleanup_required())?;
+        DaemonSecureFile::prepare_directory(&directory).map_err(|_| cleanup_required())?;
     }
-    let base = base.canonicalize().map_err(|_| cleanup_required())?;
-    let path = base.join(format!("trail-apksim-{name}"));
+    let path = directory.canonicalize().map_err(|_| cleanup_required())?.join(format!("trail-apksim-{name}"));
     if !path.to_str().is_some_and(|value| !value.contains(char::is_whitespace)) {
         return Err(cleanup_required());
     }
@@ -184,6 +184,20 @@ fn scratch(name: &str) -> TrailResult<PathBuf> {
 }
 
 impl Journal {
+    /// The engine's sandbox lets an app read its state folder and nothing beside it, so what the
+    /// engine reads at launch goes inside. The app cannot write there.
+    fn inputs(&self) -> PathBuf {
+        self.root.join("state/trail")
+    }
+
+    pub fn token_file(&self) -> PathBuf {
+        self.inputs().join("control.token")
+    }
+
+    pub fn build_file(&self) -> PathBuf {
+        self.inputs().join("app.apk")
+    }
+
     pub fn load(path: PathBuf) -> TrailResult<Option<Self>> {
         match path.symlink_metadata() {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -198,7 +212,7 @@ impl Journal {
         {
             return Err(cleanup_required());
         }
-        let root = scratch(&record.name)?;
+        let root = scratch(&path, &record.name)?;
         // A changed folder is not evidence that the previous one is gone.
         if record.root != root {
             return Err(cleanup_required());
@@ -225,7 +239,7 @@ impl Journal {
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|_| unavailable())?;
         let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-        let root = scratch(&name)?;
+        let root = scratch(&path, &name)?;
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -238,9 +252,10 @@ impl Journal {
         let journal = Self { path, root, record };
         let write = || {
             journal.persist()?;
-            DaemonSecureFile::write_atomically(journal.record.token.as_bytes(), &journal.root.join("control.token"))
+            DaemonSecureFile::prepare_directory(&journal.inputs()).map_err(|_| cleanup_required())?;
+            DaemonSecureFile::write_atomically(journal.record.token.as_bytes(), &journal.token_file())
                 .map_err(|_| cleanup_required())?;
-            DaemonSecureFile::write_atomically(&apk, &journal.root.join("app.apk")).map_err(|_| invalid_build())?;
+            DaemonSecureFile::write_atomically(&apk, &journal.build_file()).map_err(|_| invalid_build())?;
             Ok(())
         };
         if let Err(error) = write() {
@@ -318,10 +333,19 @@ mod instance_tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn copies_stay_in_the_folder_the_sandbox_closes_to_other_apps() {
-        let directory = copies_directory().unwrap();
-        assert!(directory.starts_with(trail_host::paths::user_home().unwrap()));
-        assert!(!directory.to_str().unwrap().contains(char::is_whitespace));
+    fn copies_stay_in_the_home_folder_apart_for_each_data_folder_and_without_spaces() {
+        let parent = tempfile::tempdir().unwrap();
+        let [first, second] = ["Application Support/Trail", "Application Support/Other"].map(|name| {
+            let records = parent.path().join(name);
+            fs::create_dir_all(&records).unwrap();
+            copies_directory(&records, Some("/Users/dev".into())).unwrap()
+        });
+        assert_ne!(first, second);
+        for directory in [first, second] {
+            assert!(directory.starts_with("/Users/dev/Library/Trail/instances"));
+            assert!(!directory.to_str().unwrap().contains(char::is_whitespace));
+        }
+        assert!(copies_directory(parent.path(), None).is_err());
     }
 
     #[test]

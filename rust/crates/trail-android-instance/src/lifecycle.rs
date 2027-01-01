@@ -78,9 +78,9 @@ fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) 
         "127.0.0.1",
         "--control-token-file",
     ])
-    .arg(journal.root.join("control.token"))
+    .arg(journal.token_file())
     .args(["--timeout", "3600"])
-    .arg(journal.root.join("app.apk"))
+    .arg(journal.build_file())
     .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
     // A virtual output preserves AudioTrack timing without opening a host audio device.
     // The monitor and a recording can attach independently on their own streams.
