@@ -18625,6 +18625,29 @@
         }
       }
     },
+    "error.instance_offline_only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app instance can only run without internet. Open it offline."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta instância do app só funciona sem internet. Abra-a offline."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 App 实例只能在不连接互联网的情况下运行。请以离线方式打开。"
+          }
+        }
+      }
+    },
     "error.instance_shake_focus" : {
       "extractionState" : "manual",
       "localizations" : {

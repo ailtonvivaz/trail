@@ -185,6 +185,14 @@ struct DesktopAppInstanceTests {
         #expect(failure.localizationKey.key == "error.instance_signing_failed")
     }
 
+    @Test("A connected launch refused by the iOS engine says why")
+    func offlineOnly() {
+        let error = PresentationError.map(TrailClientError(
+            code: .capabilityUnavailable, message: "Refused.", details: [.init(key: "reason", value: "instance_offline_only")]
+        ))
+        #expect(error.localizationKey.key == "error.instance_offline_only")
+    }
+
     private func instance(_ platform: DevicePlatform, state: AppInstance.State = .ready) -> DesktopDevice {
         .temporary(AppInstance(
             deviceID: platform.rawValue + "-instance:" + String(repeating: "a", count: 32),

@@ -43,7 +43,7 @@ enum NetworkConditionAvailability: Hashable, Sendable {
         case .instance where supportsAppConnectivity: self = .appConnectivity(trafficID: trafficID)
         case .proxy: self = .available(trafficID: trafficID)
         case .javascript: self = .javascriptSource
-        case .instance: self = .requiresProxyCapture
+        case .debug, .instance: self = .requiresProxyCapture
         }
     }
 }

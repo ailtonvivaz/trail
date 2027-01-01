@@ -143,6 +143,7 @@ struct PresentationError: Error, Identifiable, Hashable, Sendable {
         case "instance_build": "error.instance_build_ios"
         case "invalid_android_build": "error.instance_build_android"
         case "instance_cleanup_required": "error.instance_cleanup"
+        case "instance_offline_only": "error.instance_offline_only"
         case "instance_action_unconfirmed": "error.instance_input"
         case "instance_disconnected", "instance_authority", "instance_ended": "error.instance_ended"
         case "android_revision_changed", "instance_target_changed": "error.instance_changed"
