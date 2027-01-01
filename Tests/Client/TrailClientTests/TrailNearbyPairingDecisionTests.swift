@@ -108,23 +108,34 @@ struct TrailNearbyPairingDecisionTests {
 
     @Test("An answer is taken once, for the attempt in course and only with a proof")
     func answers() throws {
-        var flow = decision()
-        _ = try flow.receive(outcome())
-        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.answer(answer(1)) }
         for malformed in [outcome(), answer(0), outcome(.refused), outcome(id: "other"), outcome(verified: true)] {
+            var flow = decision()
+            _ = try flow.receive(outcome())
             _ = try flow.begin(code: Self.entry)
             #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.answer(malformed) }
         }
+        var flow = decision()
+        _ = try flow.receive(outcome())
+        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.answer(answer(1)) }
         _ = try flow.begin(code: "999999")
         _ = try flow.answer(answer(1))
         // The number of an earlier attempt does not come back.
         _ = try flow.begin(code: Self.entry)
         #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.answer(answer(1)) }
-        // After a lost answer, the next entry starts over.
-        _ = try flow.begin(code: "999999")
-        _ = try flow.begin(code: Self.entry)
-        let finish = try flow.answer(answer(3))
-        #expect(finish == .finish(attempt: 3, proof: FakeProof.proof))
+        var checked = try proved()
+        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try checked.begin(code: Self.entry) }
+    }
+
+    @Test("A computer that keeps refusing the code gets three entries, whatever it says")
+    func attemptLimit() throws {
+        var flow = decision()
+        _ = try flow.receive(outcome())
+        for number in 1...3 {
+            _ = try flow.begin(code: Self.entry)
+            _ = try flow.answer(answer(number, code: "999999"))
+            let again = try flow.receive(outcome())
+            #expect(again == .entering)
+        }
         #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.begin(code: Self.entry) }
     }
 

@@ -810,8 +810,8 @@ final class MobileStore {
             deviceName: request.deviceName, deviceModel: Self.hardwareModel, signingRequestDER: request.csr,
             codeProof: prover.name
         )
-        // The Mac may show its window from here on. Stopping now, even on cancellation during
-        // submission, closes that request.
+        // The Mac shows its window from here on. The ticket arrives even when the person cancelled
+        // during submission, so stopping now closes that request.
         do {
             try Task.checkCancellation()
             guard let observed = observation.fingerprint,
@@ -1029,7 +1029,11 @@ final class MobileStore {
             return
         }
         switch operation {
-        case .wait, .begin, .finish, .reject:
+        case .begin:
+            // The Mac may have counted this entry. An empty field would ask for the code again with
+            // no word about it, so the request ends and says what happened.
+            closeNearby(attempt, failure: failure)
+        case .wait, .finish, .reject:
             // One read of this exact request, never a replay of a message.
             if case .wait = operation {
                 guard !attempt.recoveredWait else {
@@ -1064,7 +1068,8 @@ final class MobileStore {
     }
 
     private static func nearbyFailure(_ error: any Error, mac: RemoteMac) -> PairingFailure {
-        if error is HostDirectoryError || error is TrailNearbyPairingDecision.Failure || error is PairingProofError { return .identityChanged }
+        if let proof = error as? PairingProofError { return proof.isLocal ? .nearbyUnavailable : .identityChanged }
+        if error is HostDirectoryError || error is TrailNearbyPairingDecision.Failure { return .identityChanged }
         if let client = error as? TrailClientError, client.code == .protocolMismatch { return .nearbyUnsupported }
         switch failure(of: error) {
         case .expired: return .nearbyExpired(macName: mac.name)

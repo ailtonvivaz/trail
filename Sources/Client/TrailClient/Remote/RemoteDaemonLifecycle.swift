@@ -180,20 +180,25 @@ public extension TrailClient {
 
     /// Nearby pairing: asks the Mac to pair this device with no secret. `codeProof` names the proof of the
     /// code this app speaks (`TrailNearbyPairingProver.name`).
+    ///
+    /// Cancelling the caller does not stop the submission. The Mac shows the code as soon as it takes
+    /// the request, and only the ticket can close it: the caller gets the ticket and closes the request.
     func submitNearbyPairing(
         deviceName: String,
         deviceModel: String,
         signingRequestDER: Data,
         codeProof: String
     ) async throws -> TrailNearbyPairingTicket {
-        try await withRemotePairingWire(nearby: true) { wire in
-            try await wire.submitNearbyPairing(
-                deviceName: deviceName,
-                deviceModel: deviceModel,
-                signingRequestDER: signingRequestDER,
-                codeProof: codeProof
-            )
-        }
+        try await Task {
+            try await withRemotePairingWire(nearby: true) { wire in
+                try await wire.submitNearbyPairing(
+                    deviceName: deviceName,
+                    deviceModel: deviceModel,
+                    signingRequestDER: signingRequestDER,
+                    codeProof: codeProof
+                )
+            }
+        }.value
     }
 
     /// Submit once, then use status to reconcile an uncertain result.

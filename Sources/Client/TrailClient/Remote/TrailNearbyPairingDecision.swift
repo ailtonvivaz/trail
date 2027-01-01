@@ -19,6 +19,10 @@ public struct TrailNearbyPairingDecision: Sendable {
         case unexpectedResponse
     }
 
+    /// The entries one request takes, as on the Mac. Counted here too: each one lets whoever answers
+    /// guess the code once, and only the real Mac would stop on its own.
+    static let maximumAttempts = 3
+
     private let ticket: TrailNearbyPairingTicket
     private let fingerprint: [UInt8]
     private let keyHash: [UInt8]
@@ -26,6 +30,7 @@ public struct TrailNearbyPairingDecision: Sendable {
     /// The attempt whose answer has not come. Taken by `answer`, so its state is never used twice.
     private var open: (any TrailNearbyPairingProof)?
     private var lastAttempt = 0
+    private var started = 0
     private var macProved = false
     private var verified = false
     private var shown = false
@@ -42,8 +47,9 @@ public struct TrailNearbyPairingDecision: Sendable {
 
     /// The person entered `code`. An earlier attempt whose answer never came is forgotten.
     public mutating func begin(code: String) throws -> TrailNearbyPairingOperation {
-        guard shown, !finished, !macProved else { throw Failure.unexpectedResponse }
+        guard shown, !finished, !macProved, started < Self.maximumAttempts else { throw Failure.unexpectedResponse }
         let (attempt, message) = try prover.begin(code: code)
+        started += 1
         open = attempt
         return .begin(message: message)
     }

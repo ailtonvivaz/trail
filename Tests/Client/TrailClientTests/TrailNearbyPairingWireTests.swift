@@ -36,6 +36,36 @@ struct TrailNearbyPairingWireTests {
         ))
     }
 
+    @Test("Cancelling while the computer answers still returns the ticket that closes the request")
+    func cancelledSubmission() async throws {
+        let (started, reachedComputer) = AsyncStream.makeStream(of: Void.self)
+        let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+        let api = NearbyAPI(beforeTicket: {
+            reachedComputer.finish()
+            for await _ in answers {}
+            try Task.checkCancellation()
+        })
+        let client = TrailClient(
+            configuration: TrailClientConfiguration(dataDirectory: FileManager.default.temporaryDirectory),
+            clientKind: .remote,
+            clientInstanceID: "client-1",
+            lifecycle: RemoteDaemonLifecycle(remote: .trustingAuthorityOnFirstUse(
+                host: "192.0.2.1", port: 1, observation: TrailRemoteAuthorityObservation()
+            )),
+            coreWireFactory: NearbyWireFactory(api: api),
+            sessionHoldOpener: SystemTrailClientSessionHoldOpener()
+        )
+        let submission = Task {
+            try await client.submitNearbyPairing(
+                deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1]), codeProof: Self.proof
+            )
+        }
+        for await _ in started {}
+        submission.cancel()
+        answer.finish()
+        #expect(try await submission.value.requestID == "r")
+    }
+
     @Test("A client speaking 0.11 never sends a nearby submission")
     func olderSubmission() async {
         let api = NearbyAPI()
@@ -202,21 +232,30 @@ struct TrailNearbyPairingWireTests {
     }
 }
 
+private struct NearbyWireFactory: TrailClientCoreWireFactory {
+    let api: NearbyAPI
+
+    func makeCoreClient(for _: DaemonEndpoint) -> any TrailClientCoreWire { CoreOpenAPIWire(api: api) }
+}
+
 private actor NearbyAPI: TrailCoreAPI.APIProtocol {
     private let ticketVersion: TrailProtocolVersion
     private let support: String?
     private let outcome: Components.Schemas.RemotePairingOutcome?
+    private let beforeTicket: @Sendable () async throws -> Void
     private(set) var submission: Components.Schemas.RemoteNearbyPairingSubmission?
     private(set) var updates: [Components.Schemas.RemoteNearbyPairingUpdate] = []
 
     init(
         ticketVersion: TrailProtocolVersion = .current,
         support: String? = "proof-v1",
-        outcome: Components.Schemas.RemotePairingOutcome? = nil
+        outcome: Components.Schemas.RemotePairingOutcome? = nil,
+        beforeTicket: @escaping @Sendable () async throws -> Void = {}
     ) {
         self.ticketVersion = ticketVersion
         self.support = support
         self.outcome = outcome
+        self.beforeTicket = beforeTicket
     }
 
     static var metadata: Components.Schemas.ResponseMetadata {
@@ -236,6 +275,7 @@ private actor NearbyAPI: TrailCoreAPI.APIProtocol {
         switch input.body {
         case let .json(body): submission = body
         }
+        try await beforeTicket()
         return .ok(.init(
             headers: .init(xTrailProtocolVersion: ticketVersion.description),
             body: .json(.init(

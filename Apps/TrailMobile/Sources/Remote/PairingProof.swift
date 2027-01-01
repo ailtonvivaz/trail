@@ -21,6 +21,9 @@ struct PairingProver: TrailNearbyPairingProver {
 /// An attempt was not started or checked: a malformed answer, or no random bytes.
 struct PairingProofError: Error {
     let result: Int32
+
+    /// This device could not run the proof, whatever the computer answered.
+    var isLocal: Bool { result == TRAIL_PAIRING_PROOF_FAILED }
 }
 
 /// Owns the attempt until it is checked, once, or let go.
