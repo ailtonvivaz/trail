@@ -63,11 +63,11 @@ MCP lists the toolsets that are on in this session. Check `list_toolsets` and tu
 - `restart_adb_server` (changes) → `trail doctor --fix adb-server --confirm`
 - `forget_device` (erases) → `trail devices forget <device>`
 - `delete_device` (erases) → `trail devices delete <device> [--confirm]`
-- `prepare_device` (changes) → `trail devices prepare <device> --confirm`
 - `open_instance` (changes) → `trail instance open --build <path>`
 - `list_instances` (read) → `trail instance list`
 - `get_instance` (read) → `trail instance show --device <id>`
 - `discard_instance` (erases) → `trail instance discard --device <id> --confirm`
+- `prepare_device` (changes) → `trail devices prepare <device> --confirm`
 - `release_device` (changes) → `trail devices release <device> [--confirm]`
 - `take_over_device` (changes) → `trail devices take-over <device> [--confirm]`
 - `get_device_control` (read) → `trail devices control [--device <device>]`
