@@ -265,8 +265,12 @@ impl DaemonComposition {
         #[cfg(target_os = "macos")]
         {
             application.system_audio = ios_platform::system_audio();
-            application.sound_outputs =
-                ios_platform::sound_outputs(&sound_owner(data_directory), ios.is_some(), clock.clone());
+            application.sound_outputs = ios_platform::sound_outputs(
+                &sound_owner(data_directory),
+                ios.is_some(),
+                ios_device.as_ref(),
+                clock.clone(),
+            );
             application.capture_media_codec = Some(ios_platform::capture_media_codec(data_directory));
         }
         #[cfg(not(target_os = "macos"))]

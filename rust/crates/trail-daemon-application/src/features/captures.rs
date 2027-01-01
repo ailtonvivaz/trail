@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 use trail_base::{
-    ChangeSignal, ContinuousRuntimeClock, DeviceId, EventStream, TrailError, TrailErrorCode, TrailResult,
+    ChangeSignal, ContinuousRuntimeClock, DeviceId, EventStream, OnDrop, TrailError, TrailErrorCode, TrailResult,
 };
 use trail_daemon_runtime::DaemonRuntimeService;
 use trail_daemon_services::{
@@ -72,6 +72,8 @@ impl VideoCaptureSession for VideoSession {
 
 #[derive(Default)]
 struct Videos {
+    /// Keep the device reserved across a USB switch, even while there is no live lease.
+    opening: HashSet<DeviceId>,
     recording: HashMap<DeviceId, DaemonVideoCaptureController>,
     watchers: HashMap<String, AbortHandle>,
     /// The last 3D view a client drew of each foldable device, for its next image.
@@ -409,14 +411,25 @@ impl Captures {
         sound: bool,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<DaemonCaptureStatus> {
-        if let Some(existing) = self.videos().recording.get(device_id) {
-            return Err(TrailError::new(
-                TrailErrorCode::ClaimConflict,
-                "A video is already being recorded on the selected device.",
-            )
-            .detail("deviceId", device_id.as_str())
-            .detail("captureId", existing.capture_id()));
+        {
+            let mut videos = self.videos();
+            let conflict = || {
+                TrailError::new(
+                    TrailErrorCode::ClaimConflict,
+                    "A video is already being recorded on the selected device.",
+                )
+                .detail("deviceId", device_id.as_str())
+            };
+            if let Some(existing) = videos.recording.get(device_id) {
+                return Err(conflict().detail("captureId", existing.capture_id()));
+            }
+            if !videos.opening.insert(device_id.clone()) {
+                return Err(conflict());
+            }
         }
+        let _opening = OnDrop::new(|| {
+            self.videos().opening.remove(device_id);
+        });
         let geometry = self.runtime.get_screen_info(device_id, owner).await?.geometry;
         let foldable = geometry.display.as_ref().is_some_and(|display| display.is_foldable());
         let application_id = match requested {
@@ -426,44 +439,32 @@ impl Captures {
         let frame = if foldable { None } else { self.frame(application.device_frames(), device_id, owner).await };
         let created_at = SystemTime::now();
         let (capture_id, folder) = self.store.make_package(created_at)?;
-        let opened = async {
-            let mut manifest = self
-                .new_manifest(
-                    &capture_id,
-                    DaemonCaptureKind::Video,
-                    created_at,
-                    device_id,
-                    foldable,
-                    application_id,
-                    geometry,
-                )
-                .await;
-            if let Some(frame) = &frame {
-                manifest.frame = Some(self.store.write_frame(frame, &capture_id)?);
-            }
-            DaemonVideoCaptureController::open(
-                Arc::new(VideoSessions(self.runtime.clone())),
-                self.store.clone(),
-                owner.clone(),
-                device_id.clone(),
-                manifest,
-                sound,
-                Arc::new(ContinuousRuntimeClock),
+        let unfinished = OnDrop::new(|| remove_folder(&folder));
+        let mut manifest = self
+            .new_manifest(
+                &capture_id,
+                DaemonCaptureKind::Video,
+                created_at,
+                device_id,
+                foldable,
+                application_id,
+                geometry,
             )
-            .await
+            .await;
+        if let Some(frame) = &frame {
+            manifest.frame = Some(self.store.write_frame(frame, &capture_id)?);
         }
-        .await;
-        let controller = match opened {
-            Ok(controller) => controller,
-            Err(error) => {
-                LOG.debug(
-                    "Video not started; removing its package",
-                    &[("capture", LogValue::id(&capture_id)), ("error.type", LogValue::error_type(&error))],
-                );
-                remove_folder(&folder);
-                return Err(error);
-            }
-        };
+        let controller = DaemonVideoCaptureController::open(
+            Arc::new(VideoSessions(self.runtime.clone())),
+            self.store.clone(),
+            owner.clone(),
+            device_id.clone(),
+            manifest,
+            sound,
+            application.stream_clock().clone(),
+        )
+        .await?;
+        unfinished.disarm();
         self.videos().recording.insert(device_id.clone(), controller.clone());
         self.watch_termination(&controller, device_id, application.weak());
         self.record_speech(application, &controller, device_id);

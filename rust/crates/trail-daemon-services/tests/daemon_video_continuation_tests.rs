@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use async_trait::async_trait;
@@ -21,6 +22,10 @@ const GAP: u64 = FakeScreenVideoDevice::GAP_NANOSECONDS;
 
 fn device() -> DeviceId {
     DeviceId::parse("ios-simulator:video").unwrap()
+}
+
+fn owner() -> SessionOwnerRequest {
+    SessionOwnerRequest::new(SessionClientKind::Test, "record", "video.test", "record", None).unwrap()
 }
 
 /// Sessions on a fake screen: a recording whose stream fails ends its video as a retired Session
@@ -92,19 +97,30 @@ impl Fixture {
     }
 
     async fn record(&self) -> (DaemonVideoCaptureController, String) {
+        let controller = self.open(device(), Arc::new(Screen(self.screen.clone())), false).await.unwrap();
+        let id = controller.capture_id().to_owned();
+        (controller, id)
+    }
+
+    async fn open(
+        &self,
+        device_id: DeviceId,
+        sessions: Arc<dyn VideoCaptureSessions>,
+        sound: bool,
+    ) -> TrailResult<DaemonVideoCaptureController> {
         let created_at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let (id, _) = self.store.make_package(created_at).unwrap();
         let manifest = DaemonCaptureManifest {
             format_version: DaemonCaptureFormat::CURRENT,
             writer: DaemonCaptureWriter { name: "Trail".to_owned(), version: "0.1.0".to_owned(), build: None },
-            id: id.clone(),
+            id,
             kind: DaemonCaptureKind::Video,
             title: None,
             created_at,
             device: DaemonCaptureDevice {
-                id: Some(device().to_string()),
-                platform: "ios".to_owned(),
-                kind: "simulator".to_owned(),
+                id: Some(device_id.to_string()),
+                platform: device_id.namespace().platform().as_str().to_owned(),
+                kind: device_id.namespace().environment().as_str().to_owned(),
                 name: None,
                 os: None,
                 foldable: false,
@@ -119,19 +135,16 @@ impl Fixture {
             frame: None,
             preview: None,
         };
-        let owner = SessionOwnerRequest::new(SessionClientKind::Test, "record", "video.test", "record", None).unwrap();
-        let controller = DaemonVideoCaptureController::open(
-            Arc::new(Screen(self.screen.clone())),
+        DaemonVideoCaptureController::open(
+            sessions,
             self.store.clone(),
-            owner,
-            device(),
+            owner(),
+            device_id,
             manifest,
-            false,
+            sound,
             self.clock.clone(),
         )
         .await
-        .unwrap();
-        (controller, id)
     }
 
     /// The Runner goes away under the recording.
@@ -144,6 +157,118 @@ impl Fixture {
     fn stays_away(&self) {
         let away = TrailError::new(TrailErrorCode::DeviceNotReady, "Away.");
         self.screen.refuse(vec![away; 10]);
+    }
+}
+
+fn physical() -> DeviceId {
+    DeviceId::parse("ios-device:video").unwrap()
+}
+
+fn usb_switch() -> TrailError {
+    TrailError::new(TrailErrorCode::DeviceNotReady, "The device is switching USB configurations.")
+        .detail("reason", "cmio_usb_reconfiguration")
+        .retryable(true)
+}
+
+/// The first lease retires, then the device is briefly absent before the next lease.
+#[derive(Clone)]
+struct ColdScreen {
+    screen: Arc<FakeScreenVideoDevice>,
+    opens: Arc<AtomicUsize>,
+    closes: Arc<AtomicUsize>,
+    sound: bool,
+}
+
+#[async_trait]
+impl VideoCaptureSessions for ColdScreen {
+    async fn open_session(
+        &self,
+        device: &DeviceId,
+        requested: &SessionOwnerRequest,
+    ) -> TrailResult<Arc<dyn VideoCaptureSession>> {
+        assert_eq!(device, &physical());
+        assert_eq!(requested, &owner());
+        let attempt = self.opens.fetch_add(1, Ordering::SeqCst);
+        if attempt == 1 {
+            return Err(TrailError::new(TrailErrorCode::DeviceNotReady, "Reconnecting.").retryable(true));
+        }
+        Ok(Arc::new(self.clone()))
+    }
+}
+
+#[async_trait]
+impl VideoCaptureSession for ColdScreen {
+    async fn start_screen_video(&self, request: ScreenVideoRequest) -> TrailResult<ScreenVideo> {
+        assert_eq!(request.sound, self.sound);
+        assert!(request.continuing.is_none());
+        assert_eq!(std::fs::read_dir(&request.directory).unwrap().count(), 0);
+        if self.opens.load(Ordering::SeqCst) == 1 {
+            std::fs::write(request.directory.join("partial"), b"unfinished").unwrap();
+            return Err(usb_switch());
+        }
+        Screen(self.screen.clone()).start_screen_video(request).await
+    }
+
+    async fn close(&self) {
+        self.closes.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn cold_video_reopens_after_cmio_with_the_same_owner_and_one_clean_recording() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/109
+    for sound in [false, true] {
+        let fixture = Fixture::new(false);
+        let sessions = Arc::new(ColdScreen {
+            screen: fixture.screen.clone(),
+            opens: Arc::default(),
+            closes: Arc::default(),
+            sound,
+        });
+        let mut opening = Box::pin(fixture.open(physical(), sessions.clone(), sound));
+        for _ in 0..2 {
+            assert!(futures_util::poll!(&mut opening).is_pending());
+            assert_eq!(sessions.closes.load(Ordering::SeqCst), 1);
+            fixture.clock.advance_by(250_000_000);
+        }
+        let std::task::Poll::Ready(Ok(controller)) = futures_util::poll!(&mut opening) else {
+            panic!("the recording must start as soon as the device returns");
+        };
+        assert_eq!(sessions.opens.load(Ordering::SeqCst), 3);
+        assert_eq!(fixture.screen.recordings().len(), 1);
+        let video = controller.stop(false).await.manifest.video.unwrap();
+        assert_eq!(video.interruptions, None);
+        assert_eq!(video.segments.len(), 1);
+        assert_eq!(sessions.closes.load(Ordering::SeqCst), 2);
+    }
+}
+
+#[tokio::test]
+async fn cold_video_only_retries_the_physical_cmio_open_and_never_replays_an_ambiguous_start() {
+    let stale = TrailError::new(TrailErrorCode::SessionStale, "The lease ended during registration.").retryable(true);
+    let denied = TrailError::new(TrailErrorCode::CapabilityUnavailable, "Camera access denied.");
+    for (device, errors, pauses) in [
+        (device(), vec![usb_switch()], 0),
+        (DeviceId::parse("android-device:video").unwrap(), vec![usb_switch()], 0),
+        (physical(), vec![usb_switch().retryable(false)], 0),
+        (physical(), vec![stale.clone()], 0),
+        (physical(), vec![usb_switch(), stale], 1),
+        (physical(), vec![usb_switch(), denied], 1),
+        (physical(), vec![usb_switch(); 33], 32),
+    ] {
+        let fixture = Fixture::new(false);
+        let expected = errors.last().unwrap().clone();
+        fixture.screen.refuse(errors);
+        let mut opening = Box::pin(fixture.open(device, Arc::new(Screen(fixture.screen.clone())), true));
+        for _ in 0..pauses {
+            assert!(futures_util::poll!(&mut opening).is_pending());
+            fixture.clock.advance_by(250_000_000);
+        }
+        let std::task::Poll::Ready(Err(error)) = futures_util::poll!(&mut opening) else {
+            panic!("the video must return the last failure without another attempt");
+        };
+        assert_eq!(error, expected);
+        assert!(fixture.screen.recordings().is_empty());
     }
 }
 

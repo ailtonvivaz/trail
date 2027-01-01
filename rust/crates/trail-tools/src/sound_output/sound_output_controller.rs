@@ -252,7 +252,7 @@ impl SoundOutputController {
         run_to_completion(async move { inner.agent_finished(&device_id, None).await }).await;
     }
 
-    /// The devices that are on now.
+    /// Running virtual devices and physical devices whose screens route sound to this host.
     pub async fn devices_observed(&self, started: &HashSet<DeviceId>) {
         self.inner.devices_observed(started).await;
     }
@@ -501,8 +501,7 @@ impl Inner {
                 .filter(|device_id| is_started(device_id) && !started.contains(*device_id))
                 .cloned()
                 .collect();
-            let come: Vec<DeviceId> =
-                started.iter().filter(|device_id| !is_physical(device_id) && !is_started(device_id)).cloned().collect();
+            let come: Vec<DeviceId> = started.iter().filter(|device_id| !is_started(device_id)).cloned().collect();
             (gone, come)
         };
         for device_id in &gone {
@@ -633,7 +632,7 @@ impl Inner {
     }
 
     async fn refresh_support(&self, device_id: &DeviceId) -> SoundOutputSupport {
-        let support = if is_physical(device_id) {
+        let support = if is_physical(device_id) && !self.lock().device(device_id).started {
             SoundOutputSupport::unsupported(SoundOutputUnsupported::PhysicalDevice)
         } else {
             self.provider.support(device_id).await

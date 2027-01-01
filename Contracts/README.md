@@ -57,8 +57,8 @@ Protocol:
   is already how you look at a device;
 - platform without a toolchain: `notConfigured` in `AdapterHealth`/`HostReadinessStatus`,
   `HostReadinessResponse.configurationRequired` and `DeviceListResponse.notConfigured`;
-- `/v0/device-sound-outputs` (read) and `/v0/device-sound-output-changes`: where a simulator or emulator plays on
-  the Mac. Any client chooses the output and whether agents are heard; muting during an agent's use lasts as long as that use;
+- `/v0/device-sound-outputs` (read) and `/v0/device-sound-output-changes`: where a device plays on
+  the Mac (a physical iPhone or iPad only while its sound comes over USB with its screen). Any client chooses the output and whether agents are heard; muting during an agent's use lasts as long as that use;
 - `/v0/device-folds` (fold read) and `/v0/device-fold-changes` (explicit change of
   posture, pose or angle, never implicit): the state carries `pose` and `orientation`, the request
   accepts `pose`, `unfolded` = 180°, and a wait that does not arrive fails with `timeout`;

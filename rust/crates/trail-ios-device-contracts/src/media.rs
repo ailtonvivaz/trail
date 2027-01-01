@@ -105,6 +105,9 @@ pub enum IosDeviceStreamEvent {
     CodecConfiguration { codec: ScreenStreamCodec, data: Vec<u8>, visible_pixels: IosDevicePixelSize },
     /// One access unit as 4-byte length-prefixed NAL units (AVCC); `is_sync` marks a keyframe.
     AccessUnit { data: Bytes, is_sync: bool, rtp_timestamp: u32 },
+    /// The sound muxed into a USB screen stream: interleaved stereo signed 16-bit little-endian
+    /// PCM at 48 kHz. The first sample's presentation time is on the host clock.
+    Pcm { data: Bytes, host_nanoseconds: u64 },
     /// No datagram arrived for a while. The stream may recover; ask for a keyframe.
     Stalled(String),
     /// The tunnel closed or the receive failed: the stream is over.
@@ -133,8 +136,8 @@ pub trait IosDeviceStream: Send + Sync {
 
     /// Adds the device's sound to this stream's client session, without restarting the video.
     /// `events` is called from the generation's own thread until the sound's `close()` returns; it
-    /// must not block. `Refused`: the device answered with an error, nothing started. The default is
-    /// a stream without device sound (CoreMediaIO on iOS 26 or earlier).
+    /// must not block. `Refused`: the device answered with an error, nothing started. CoreMediaIO
+    /// already sends PCM with the pictures and needs no separate sound stream.
     async fn open_audio(
         &self,
         events: IosDeviceAudioEventHandler,

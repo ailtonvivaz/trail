@@ -13,9 +13,10 @@ crate::wire_enum! {
     }
 }
 
-/// The platform versions from which a screen video can record the device’s sound (physical iPhone
-/// and iPad from the major version, Android from the major version of its release). The one place
-/// the numbers live; texts show them by interpolation.
+/// Platform versions named by texts about a video's sound, shown by interpolation; this is the one
+/// place the numbers live. An Android device records sound from the major version of its release.
+/// The iOS version explains `ios_26_or_earlier` on videos saved with that reason: iPhone and iPad
+/// below it record sound over USB.
 pub struct TrailDeviceSoundRequirement;
 
 impl TrailDeviceSoundRequirement {

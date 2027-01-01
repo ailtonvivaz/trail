@@ -33,7 +33,7 @@ final class DesktopAppState {
     let platformSetup: PlatformSetupController
     /// Settings › Platforms › Trail Microphone (`microphoneDriver` topic).
     let microphoneDriver: MicrophoneDriverController
-    /// Where each simulator and emulator that is on plays on this Mac (`soundOutput` topic).
+    /// Where each active device plays on this Mac (`soundOutput` topic).
     let soundOutputs: SoundOutputDirectory
     /// Silencing a simulator needs the audio driver: the main window asks to install it.
     var soundDriverChange: MicrophoneDriverChange?

@@ -2045,7 +2045,8 @@ paths:
     post:
       operationId: getSoundOutput
       description: >-
-        Reads where a simulator or emulator plays its sound on the Mac, and why it is silent when it is.
+        Reads where a device plays on the host and why it is silent. On a Mac this includes the sound
+        sent over USB while mirroring or recording an iPhone or iPad running iOS 26 or earlier.
         Needs no Session and never asks for a permission.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"

@@ -48,9 +48,14 @@ pub type IosDeviceCmioStreamOpener = Arc<dyn Fn(IosDeviceStreamEventHandler) -> 
 pub type IosDeviceScreenGeometryReader =
     Arc<dyn Fn() -> Pin<Box<dyn Future<Output = TrailResult<ScreenGeometry>> + Send>> + Send + Sync>;
 
+/// One live monitor per USB screen stream, released when the stream closes.
+pub type IosDeviceSoundMonitor = Arc<dyn Fn(&[u8]) + Send + Sync>;
+pub type IosDeviceMonitorFactory = Arc<dyn Fn(&DeviceId) -> IosDeviceSoundMonitor + Send + Sync>;
+
 pub struct IosDeviceScreenStreamHubOptions {
+    pub cmio_monitor: Option<IosDeviceMonitorFactory>,
     pub clock: SharedClock,
-    /// How long the device stream outlives its last subscriber. A viewer that re-subscribes at
+    /// How long DisplayService outlives its last subscriber. A viewer that re-subscribes at
     /// once (a view rebuilt, a reconnect) keeps the same media session instead of a stop and a
     /// start on the iPhone, each of which flashes the screen-sharing indicator.
     pub idle_linger: Duration,
@@ -68,6 +73,7 @@ impl Default for IosDeviceScreenStreamHubOptions {
             idle_linger: Duration::from_secs(5),
             takeover_grace: Duration::from_millis(750),
             cmio_stream_opener: None,
+            cmio_monitor: None,
             configure: Arc::new(IosDeviceHevcConfiguration::new),
         }
     }
@@ -100,6 +106,8 @@ struct State {
     next_subscriber: u64,
     stream: Option<Arc<dyn IosDeviceStream>>,
     stream_session_id: Option<uuid::Uuid>,
+    monitor: Option<IosDeviceSoundMonitor>,
+    recording: Weak<crate::IosDeviceAudioSource>,
     /// The tail of the serialized open/close chain.
     lifecycle: Option<oneshot::Receiver<()>>,
     /// Pending idle-linger close after the last subscriber left; dropped as soon as a new
@@ -187,10 +195,14 @@ impl IosDeviceScreenStreamHub {
         self.picture_orientation_signals.subscribe()
     }
 
-    /// Whether the device stream can carry the device's sound: the DisplayService stream (iOS 27+)
-    /// can, CoreMediaIO cannot.
-    pub fn carries_device_audio(&self) -> bool {
-        self.options.cmio_stream_opener.is_none()
+    /// PCM belongs to this screen stream. A recording borrows it without opening a second
+    /// device stream or keeping this one alive after its video subscription ends.
+    pub(crate) fn record_pcm(&self, source: &Arc<crate::IosDeviceAudioSource>) {
+        self.lock().recording = Arc::downgrade(source);
+    }
+
+    pub(crate) fn has_muxed_sound(&self) -> bool {
+        self.options.cmio_stream_opener.is_some()
     }
 
     pub async fn open_screen_stream(self: &Arc<Self>) -> TrailResult<Arc<dyn PlatformScreenStreamSubscription>> {

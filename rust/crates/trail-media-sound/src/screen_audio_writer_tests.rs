@@ -271,3 +271,30 @@ async fn a_source_let_go_with_its_session_does_not_end_the_sound() {
     assert!(rms(&file, 1.5, 3.5) < 0.001);
     assert!(rms(&file, 4.2, 4.8) > 0.05);
 }
+
+#[tokio::test]
+async fn cmio_stereo_starts_at_its_host_timestamp_in_the_saved_audio() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/109
+    let directory = tempfile::tempdir().unwrap();
+    let (writer, _) = make_writer(directory.path(), ZERO + SECOND);
+    writer.expect_pcm();
+    let samples: Vec<_> = (0..RATE / 2)
+        .flat_map(|index| {
+            let phase = 2.0 * std::f64::consts::PI * 440.0 * f64::from(index) / f64::from(RATE);
+            let channel = ((8_000.0 * phase.sin()) as i16).to_le_bytes();
+            [channel, channel].into_iter().flatten()
+        })
+        .collect();
+    writer.append_pcm(ScreenAudioPcmBlock {
+        samples: samples.into(),
+        format: ScreenAudioSampleFormat::Int16,
+        sample_rate: RATE,
+        channels: 2,
+        host_nanoseconds: ZERO + 320_000_000,
+    });
+    let track = recorded(writer.finish(SECOND).await);
+    assert_eq!((track.codec, track.channels, track.sample_rate), (ScreenAudioCodec::Aac, 2, i64::from(RATE)));
+    let file = directory.path().join(track.file);
+    assert!(rms(&file, 0.05, 0.25) < 0.001);
+    assert!(rms(&file, 0.4, 0.75) > 0.05);
+}

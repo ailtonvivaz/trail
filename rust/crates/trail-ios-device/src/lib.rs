@@ -15,3 +15,4 @@ pub use connection::{
     IosDeviceStateRestorer,
 };
 pub use orientation_watch::{IosDeviceOrientationRead, IosDeviceOrientationWatch};
+pub use trail_ios_device_stream::IosDeviceSoundMonitor;

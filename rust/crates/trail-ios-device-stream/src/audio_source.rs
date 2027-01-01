@@ -34,15 +34,16 @@ struct State {
     filled_units: u64,
 }
 
-/// The sound of one physical iPhone recording (iOS 27+): the DisplayService sound stream, added to
-/// the running video's client session, AAC-ELD written as it comes.
+/// The sound of one physical iPhone recording. CoreMediaIO already sends PCM beside the
+/// pictures. On iOS 27+ DisplayService adds a sound stream to the running video's client
+/// session, AAC-ELD written as it comes.
 ///
 /// The video is never restarted for it: the mirror's stream, or the one the recording opened, stays
 /// as it is and the sound joins its session. No fallback transport: when the device refuses or the
 /// stream fails, the recording says the sound could not be captured (cause in the debug log) and the
 /// video carries on.
 ///
-/// The sound session holds the iPhone microphone, so it lives only while the recording runs: `begin`
+/// The DisplayService sound session holds the iPhone microphone, so it lives only while the recording runs: `begin`
 /// opens it (overlapping the video's wait for its first keyframe), `stop` stops it by name, alone,
 /// leaving the video to the mirror.
 ///
@@ -59,7 +60,20 @@ pub struct IosDeviceAudioSource {
 
 impl IosDeviceAudioSource {
     /// Must be called inside the async runtime, which runs the source's work from then on.
-    pub fn new(screen_stream: Arc<IosDeviceScreenStreamHub>, device_id: impl Into<String>) -> Arc<Self> {
+    pub fn for_recording(
+        screen_stream: Arc<IosDeviceScreenStreamHub>,
+        device_id: impl Into<String>,
+        requested: bool,
+    ) -> Option<Arc<Self>> {
+        if !requested {
+            return None;
+        }
+        let source = Self::new(screen_stream, device_id);
+        source.begin();
+        Some(source)
+    }
+
+    fn new(screen_stream: Arc<IosDeviceScreenStreamHub>, device_id: impl Into<String>) -> Arc<Self> {
         Arc::new(Self {
             screen_stream,
             device_id: device_id.into(),
@@ -75,7 +89,11 @@ impl IosDeviceAudioSource {
     }
 
     /// Opens the sound stream on the device stream the recording subscribed to.
-    pub fn begin(self: &Arc<Self>) {
+    fn begin(self: &Arc<Self>) {
+        if self.screen_stream.has_muxed_sound() {
+            self.screen_stream.record_pcm(self);
+            return;
+        }
         let (opening, finished) = watch::channel(());
         self.lock().open = Some(finished);
         let source = self.clone();
@@ -125,6 +143,10 @@ impl IosDeviceAudioSource {
     /// Gives the source the recording's writer; a source that already failed abandons it right
     /// away.
     pub fn attach(&self, sink: Arc<dyn ScreenVideoSoundTrack>) {
+        if self.screen_stream.has_muxed_sound() {
+            // USB sends silence too. An empty stream means capture failed.
+            sink.expect_pcm();
+        }
         let failed = {
             let mut state = self.lock();
             state.sink = Some(sink.clone());
@@ -142,6 +164,20 @@ impl IosDeviceAudioSource {
             state.stopped = true;
             state.open.clone()
         };
+        if self.screen_stream.has_muxed_sound() {
+            // No new block can be queued past the stop flag. Drain accepted blocks before
+            // the recorder closes its file or hands it to another generation.
+            let (done, drained) = tokio::sync::oneshot::channel();
+            self.delivery.exec_async(move || {
+                if done.send(()).is_err() {
+                    LOG.debug("USB audio drain no longer awaited", &[]);
+                }
+            });
+            if drained.await.is_err() {
+                LOG.debug("USB audio delivery stopped before draining", &[]);
+            }
+            return;
+        }
         // The open's own task closes a stream that arrives after the stop.
         if let Some(mut open) = open {
             // Nothing is ever sent: the channel closes when the open ends.
@@ -159,6 +195,26 @@ impl IosDeviceAudioSource {
         }
         if let Some(stream) = stream {
             self.close(stream, "stop").await;
+        }
+    }
+
+    pub(crate) fn receive_pcm(&self, data: bytes::Bytes, host_nanoseconds: u64) {
+        use trail_screen_recording::{ScreenAudioPcmBlock, ScreenAudioSampleFormat};
+
+        let state = self.lock();
+        if state.stopped || state.failed {
+            return;
+        }
+        if let Some(sink) = state.sink.clone() {
+            self.delivery.exec_async(move || {
+                sink.append_pcm(ScreenAudioPcmBlock {
+                    samples: data,
+                    format: ScreenAudioSampleFormat::Int16,
+                    sample_rate: 48_000,
+                    channels: 2,
+                    host_nanoseconds,
+                });
+            });
         }
     }
 

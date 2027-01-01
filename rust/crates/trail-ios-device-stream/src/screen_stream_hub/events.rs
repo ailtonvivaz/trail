@@ -53,6 +53,7 @@ impl IosDeviceScreenStreamHub {
                 self.receive_codec_configuration(codec, Bytes::from(data), visible_pixels);
             }
             IosDeviceStreamEvent::AccessUnit { data, is_sync, .. } => self.receive_access_unit(data, is_sync),
+            IosDeviceStreamEvent::Pcm { data, host_nanoseconds } => self.receive_pcm(data, host_nanoseconds),
             IosDeviceStreamEvent::Stalled(detail) => {
                 LOG.debug(
                     "device screen stream stalled",
@@ -77,6 +78,22 @@ impl IosDeviceScreenStreamHub {
                 "device screen stream: best-effort step failed",
                 &[("device", LogValue::id(&self.device_id)), ("detail", LogValue::private(detail))],
             ),
+        }
+    }
+
+    fn receive_pcm(&self, data: Bytes, host_nanoseconds: u64) {
+        let (monitor, recording) = {
+            let state = self.lock();
+            if state.stopped || state.stream.is_none() || self.options.cmio_stream_opener.is_none() {
+                return;
+            }
+            (state.monitor.clone(), state.recording.upgrade())
+        };
+        if let Some(monitor) = monitor {
+            monitor(&data);
+        }
+        if let Some(recording) = recording {
+            recording.receive_pcm(data, host_nanoseconds);
         }
     }
 

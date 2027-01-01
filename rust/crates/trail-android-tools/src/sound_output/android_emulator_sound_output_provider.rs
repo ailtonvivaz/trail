@@ -19,22 +19,13 @@ use trail_tools::{
     SoundOutputUnsupported,
 };
 
-use super::SoundOutputMeter;
+use trail_tools::SoundOutputMeter;
+pub use trail_tools::{SoundPlayerFactory, SoundPlaying};
 
 static LOG: Logger = Logger::new(Area::Android, "sound-output");
 
 const METER_INTERVAL: Duration = Duration::from_millis(100);
 const RETRY_INTERVAL: Duration = Duration::from_secs(2);
-
-/// Something that plays 48 kHz stereo signed 16-bit PCM on the host.
-pub trait SoundPlaying: Send + Sync {
-    fn play(&self, pcm: &[u8]);
-    /// Nothing plays after it returns.
-    fn stop(&self);
-}
-
-/// Opens an output by its ID; `None` is the host's current one.
-pub type SoundPlayerFactory = Box<dyn Fn(Option<&str>) -> Arc<dyn SoundPlaying> + Send + Sync>;
 
 /// Whether the process was started with the entry (`NAME=value`) in its environment.
 pub type ProcessEnvironmentReader = Box<dyn Fn(u32, &str) -> bool + Send + Sync>;
@@ -167,11 +158,7 @@ impl SoundOutputProvider for AndroidEmulatorSoundOutputProvider {
         device_id: &DeviceId,
     ) -> TrailResult<Option<SoundOutputRoute>> {
         let device = lock(&self.devices).entry(device_id.clone()).or_default().clone();
-        let player = match destination {
-            SoundOutputDestination::Original | SoundOutputDestination::System => Some((self.player)(None)),
-            SoundOutputDestination::Device { id } => Some((self.player)(Some(id))),
-            SoundOutputDestination::Silent => None,
-        };
+        let player = destination.player(&self.player);
         let old = {
             let mut playback = lock(&device);
             if playback.listener.is_none() {

@@ -5,8 +5,10 @@ mod support;
 
 use std::sync::Arc;
 
-use trail_base::{DeviceNamespace, TrailErrorCode};
-use trail_daemon_services::{ScreenStreamInteractiveCommand, SessionHoldReleaseReason};
+use trail_base::{DeviceNamespace, TrailError, TrailErrorCode};
+use trail_daemon_services::{
+    DaemonCaptureKind, DaemonCapturePhase, ScreenStreamInteractiveCommand, SessionHoldReleaseReason,
+};
 use trail_runtime::InteractivePointerPhase::{Began, Cancelled, Ended, Moved};
 use trail_runtime::{HardwareButton, HardwareButtonPhase, SessionClaimKind, SessionLifecycleState};
 use trail_session::testing::{FakeSessionStage, FakeStageFault};
@@ -235,6 +237,54 @@ async fn a_physical_iphone_reopens_through_the_usb_switch_its_first_capture_star
     let stream = opening.await.unwrap().unwrap();
     stream.close(SessionHoldReleaseReason::Disconnected).await;
     fixture.application.begin_shutdown().await;
+}
+
+#[tokio::test]
+async fn cold_video_reserves_one_capture_and_releases_the_package_on_cancellation() {
+    // Only the USB retry sleeps for this interval. A capture timeout can also park on the clock.
+    const RETRY_NS: u64 = 250_000_000;
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/109
+    let fixture = Fixture::on(DeviceNamespace::IosDevice, Subscription::delivering([]));
+    let app = &fixture.application;
+    app.use_device(&fixture.device_id).await.unwrap();
+    let owner = support::owner();
+    let start = || {
+        app.start_capture(
+            &fixture.device_id,
+            DaemonCaptureKind::Video,
+            Some("com.example.app".into()),
+            Some(true),
+            &owner,
+        )
+    };
+    let switch = TrailError::new(TrailErrorCode::DeviceNotReady, "Switching USB configurations.")
+        .detail("reason", "cmio_usb_reconfiguration")
+        .retryable(true);
+    fixture.video.refuse([switch.clone(), switch]);
+    let mut opening = Box::pin(start());
+    tokio::select! {
+        result = &mut opening => panic!("expected a pending USB switch, got {result:?}"),
+        () = tokio::time::sleep(std::time::Duration::from_secs(5)) => panic!("missing USB retry"),
+        () = fixture.clock.wait_for_sleep_until(RETRY_NS) => {}
+    }
+    assert_eq!(start().await.unwrap_err().code, TrailErrorCode::ClaimConflict);
+    assert_eq!(fixture.capture_count(), 1);
+    drop(opening);
+    assert_eq!(fixture.capture_count(), 0);
+    assert!(fixture.video.recordings().is_empty());
+
+    let mut next = Box::pin(start());
+    tokio::select! {
+        result = &mut next => panic!("expected a pending USB switch, got {result:?}"),
+        () = tokio::time::sleep(std::time::Duration::from_secs(5)) => panic!("missing USB retry"),
+        () = fixture.clock.advance_to_sleep_until(RETRY_NS) => {}
+    }
+    let started = tokio::time::timeout(std::time::Duration::from_secs(5), next).await.unwrap().unwrap();
+    assert_eq!(started.phase, DaemonCapturePhase::Recording);
+    assert_eq!(fixture.video.recordings().len(), 1);
+    assert_eq!(app.stop_capture(&started.manifest.id).await.unwrap().phase, DaemonCapturePhase::Ready);
+    assert_eq!(fixture.capture_count(), 1);
+    app.begin_shutdown().await;
 }
 
 #[tokio::test]

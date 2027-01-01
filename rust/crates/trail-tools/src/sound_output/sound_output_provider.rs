@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -8,6 +9,27 @@ use super::{
     SoundOutputActivity, SoundOutputDestination, SoundOutputDevice, SoundOutputPreference, SoundOutputRoute,
     SoundOutputSupport,
 };
+
+/// Something that plays 48 kHz stereo signed 16-bit PCM on the host.
+pub trait SoundPlaying: Send + Sync {
+    fn play(&self, pcm: &[u8]);
+    /// Nothing plays after it returns.
+    fn stop(&self);
+}
+
+/// Opens an output by its ID; `None` is the host's current one.
+pub type SoundPlayerFactory = Box<dyn Fn(Option<&str>) -> Arc<dyn SoundPlaying> + Send + Sync>;
+
+impl SoundOutputDestination {
+    /// No host output is opened for a silent device. The recording still sees its samples.
+    pub fn player(&self, make: &SoundPlayerFactory) -> Option<Arc<dyn SoundPlaying>> {
+        match self {
+            Self::Original | Self::System => Some(make(None)),
+            Self::Device { id } => Some(make(Some(id))),
+            Self::Silent => None,
+        }
+    }
+}
 
 /// A platform's way of routing and measuring a device's sound.
 #[async_trait]

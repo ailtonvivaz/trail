@@ -42,6 +42,7 @@ mod known_device_tracker;
 mod log_follow_controller;
 mod network_event_stream_controller;
 mod physical_device_preferences_controller;
+mod screen_open;
 mod screen_stream_controller;
 mod screen_stream_interactive_command;
 mod screen_stream_pointer_controller;
@@ -115,6 +116,7 @@ pub use network_event_stream_controller::{
 pub use physical_device_preferences_controller::{
     PhysicalDevicePreferences, PhysicalDevicePreferencesController, PhysicalDevicePreferencesStoring,
 };
+pub use screen_open::{ScreenOpenFailure, open_screen_with_usb_recovery};
 pub use screen_stream_controller::{ScreenStreamController, ScreenStreamIdentity};
 pub use screen_stream_interactive_command::ScreenStreamInteractiveCommand;
 pub use session_hold_controller::SessionHoldController;

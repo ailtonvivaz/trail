@@ -26,7 +26,7 @@ pub(crate) fn set_capture_settings() -> Tool {
     Tool {
         name: "set_capture_settings".into(),
         title: "Set Capture Settings".into(),
-        description: "Changes what Captures do, same as `trail capture settings`. Pass `deviceSound` (true: videos record the device's sound on the iOS Simulator, the Android Emulator, Android 13+ and iPhone/iPad on iOS 27+; turning it on asks macOS for System Audio Recording) and/or `soundReminderSuppressed`. Only change these when the person asks. For one video use capture_screen `deviceSound`. Returns the settings after the change.".into(),
+        description: "Changes what Captures do, like `trail capture settings`. Set `deviceSound` to record sound from the iOS Simulator, Android Emulator, Android 13+ devices, iPhones and iPads (iOS 26 or earlier requires USB on a Mac). Turning it on asks macOS for System Audio Recording. Set `soundReminderSuppressed` to hide the reminder. Change settings only when asked. For one video use capture_screen `deviceSound`.".into(),
         input_schema: schema::root_object(&[("deviceSound", schema::described_boolean("True: a screen video records the device's sound. False: no sound.")),("soundReminderSuppressed", schema::described_boolean("True: Trail Desktop stops reminding that a video has no sound."))], &[]),
         annotations: support::mutating_annotations("Set Capture Settings", false, true),
         output_schema: Some(schema::root_object(&[("deviceSound", schema::boolean()),("soundReminderSuppressed", schema::boolean()),("systemAudioPermission", schema::enumeration(&values::<TrailSystemAudioPermission>()))], &["deviceSound","soundReminderSuppressed","systemAudioPermission"])),

@@ -296,3 +296,118 @@ async fn an_ended_stream_is_a_producer_failure_the_device_disconnected() {
     assert_eq!(stream.close_count(), 1, "the session is stopped on the device even after the stream ended");
     rig.hub.shutdown().await;
 }
+
+#[derive(Default)]
+struct RecordedPcm {
+    expected: std::sync::atomic::AtomicBool,
+    blocks: std::sync::Mutex<Vec<trail_screen_recording::ScreenAudioPcmBlock>>,
+}
+
+#[async_trait::async_trait]
+impl trail_screen_recording::ScreenVideoSoundTrack for RecordedPcm {
+    fn expect_pcm(&self) {
+        self.expected.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn append_pcm(&self, block: trail_screen_recording::ScreenAudioPcmBlock) {
+        self.blocks.lock().unwrap().push(block);
+    }
+
+    async fn finish(&self, _: u64) -> trail_runtime::ScreenVideoSound {
+        unreachable!("the recorder owns the file")
+    }
+}
+
+#[tokio::test]
+async fn cmio_recordings_take_the_sound_already_in_the_usb_stream() {
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/109
+    use crate::{IosDeviceAudioSource, IosDeviceScreenStreamHubOptions};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use trail_ios_device_contracts::{IosDeviceGeneration, IosDeviceMediaMarker};
+    use trail_screen_recording::{ScreenAudioPcmBlock, ScreenAudioSampleFormat};
+
+    let generation = FakeGeneration::new();
+    let opening = generation.clone();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let playing = heard.clone();
+    let muted = Arc::new(AtomicBool::new(false));
+    let silent = muted.clone();
+    let hub = IosDeviceScreenStreamHub::new(
+        generation.clone(),
+        device_id(),
+        Arc::new(IosDeviceMediaMarker::new(None, UDID)),
+        Arc::new(|| reading(async { Ok(screen_geometry()) })),
+        IosDeviceScreenStreamHubOptions {
+            cmio_stream_opener: Some(Arc::new(move |events| {
+                let opening = opening.clone();
+                Box::pin(async move { opening.open_stream(uuid::Uuid::nil(), Duration::ZERO, events).await })
+            })),
+            cmio_monitor: Some(Arc::new(move |_| {
+                let (heard, muted) = (playing.clone(), silent.clone());
+                Arc::new(move |pcm| {
+                    if !muted.load(Ordering::SeqCst) {
+                        heard.lock().unwrap().push(pcm.to_vec());
+                    }
+                })
+            })),
+            ..Default::default()
+        },
+    );
+    let send = |value, host_nanoseconds| {
+        generation.emit(IosDeviceStreamEvent::Pcm { data: Bytes::from(vec![value, 0, value, 0]), host_nanoseconds })
+    };
+    let mirror = hub.open_screen_stream().await.unwrap();
+    send(1, 1_000_000_000);
+    let video = hub.open_screen_stream().await.unwrap();
+    assert!(IosDeviceAudioSource::for_recording(hub.clone(), UDID, false).is_none());
+    assert_eq!(generation.media().opened_sessions, vec![uuid::Uuid::nil()]);
+    let source =
+        IosDeviceAudioSource::for_recording(hub.clone(), UDID, true).expect("USB recording has a sound source");
+    let track = Arc::new(RecordedPcm::default());
+    source.attach(track.clone());
+    send(2, 1_100_000_000);
+    muted.store(true, Ordering::SeqCst);
+    send(3, 1_420_000_000);
+    source.stop().await;
+    video.cancel();
+    hub.close_stream_if_idle_now().await;
+    assert_eq!(generation.stream().close_count(), 0);
+    muted.store(false, Ordering::SeqCst);
+    send(4, 1_430_000_000);
+    source.stop().await;
+    mirror.cancel();
+    // The phone stays silent until the USB capture closes, even with no viewers.
+    wait_until(|| generation.stream().close_count() == 1).await;
+    send(5, 1_440_000_000);
+    assert_eq!(generation.stream().close_count(), 1);
+    assert_eq!(*heard.lock().unwrap(), vec![vec![1, 0, 1, 0], vec![2, 0, 2, 0], vec![4, 0, 4, 0]]);
+    assert!(track.expected.load(Ordering::SeqCst));
+    let block = |value, host_nanoseconds| ScreenAudioPcmBlock {
+        samples: Bytes::from(vec![value, 0, value, 0]),
+        host_nanoseconds,
+        format: ScreenAudioSampleFormat::Int16,
+        sample_rate: 48_000,
+        channels: 2,
+    };
+    assert_eq!(*track.blocks.lock().unwrap(), vec![block(2, 1_100_000_000), block(3, 1_420_000_000)]);
+}
+
+#[tokio::test]
+async fn display_service_never_opens_a_usb_sound_monitor() {
+    use std::sync::Arc;
+    use trail_ios_device_contracts::IosDeviceMediaMarker;
+    let hub = IosDeviceScreenStreamHub::new(
+        FakeGeneration::new(),
+        device_id(),
+        Arc::new(IosDeviceMediaMarker::new(None, UDID)),
+        Arc::new(|| reading(async { Ok(screen_geometry()) })),
+        crate::IosDeviceScreenStreamHubOptions {
+            cmio_monitor: Some(Arc::new(|_| panic!("the phone already plays its own sound"))),
+            ..Default::default()
+        },
+    );
+    let mirror = hub.open_screen_stream().await.unwrap();
+    mirror.cancel();
+    hub.shutdown().await;
+}

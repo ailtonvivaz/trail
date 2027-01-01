@@ -138,11 +138,15 @@ impl IosDeviceScreenStreamHub {
             }
         };
 
+        // Exactly one monitor for the USB stream, even when a recording joins a mirror.
+        let monitor = self.options.cmio_monitor.as_ref().filter(|_| self.options.cmio_stream_opener.is_some());
         let refused = {
             let mut state = self.lock();
             if state.stopped {
                 Some(closed_error(&state))
             } else {
+                // Only an accepted stream gets one: a new monitor takes over the device's sound.
+                state.monitor = monitor.map(|make| make(&self.device_id));
                 state.stream = Some(stream.clone());
                 state.stream_session_id = Some(session_id);
                 None
@@ -189,13 +193,17 @@ impl IosDeviceScreenStreamHub {
                     state.configured = None;
                     state.awaiting_synchronization_point = false;
                     state.keyframe_requested_at = None;
-                    Some((stream, session))
+                    state.recording = Default::default();
+                    Some((stream, session, state.monitor.take()))
                 }
                 _ => None,
             }
         };
         match taken {
-            Some((stream, session)) => self.close(stream, session).await,
+            Some((stream, session, monitor)) => {
+                drop(monitor);
+                self.close(stream, session).await
+            }
             None => true,
         }
     }
@@ -244,7 +252,8 @@ impl IosDeviceScreenStreamHub {
             return;
         }
         let linger = self.options.idle_linger;
-        if linger.is_zero() {
+        // A lingering USB capture would keep the phone's speaker silent after the mirror closes.
+        if linger.is_zero() || self.options.cmio_stream_opener.is_some() {
             let hub = self.clone();
             drop(self.enqueue(async move { hub.close_if_idle().await }));
             return;

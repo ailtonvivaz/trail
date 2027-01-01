@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import TrailAppUI
 
-/// The sound of every simulator and emulator that is on: the sidebar marks the silent ones, and a
+/// The sound of each running device that can play on the Mac: the sidebar marks the silent ones, and a
 /// device's workspace shows the same controller, so the two never disagree.
 @MainActor
 @Observable
@@ -19,7 +19,10 @@ final class SoundOutputDirectory {
     subscript(deviceID: String) -> SoundOutputController? { controllers[deviceID] }
 
     func update(_ devices: [DesktopDevice]) {
-        let running = Set(devices.filter { !$0.isPhysical && $0.isAvailable && $0.displayState != .off && !$0.displayState.isTransition }.map(\.id))
+        // The daemon reports whether the device plays on the Mac. Observing never opens a stream.
+        let running = Set(devices.filter {
+            $0.allowsWorkspaceSession && $0.isAvailable && $0.displayState != .off && !$0.displayState.isTransition
+        }.map(\.id))
         for (id, controller) in controllers where !running.contains(id) {
             controller.stop()
             controllers[id] = nil

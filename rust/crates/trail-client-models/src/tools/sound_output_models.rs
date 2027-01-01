@@ -1,4 +1,4 @@
-//! Where a simulator or emulator plays its sound on the Mac.
+//! Where a device plays its sound on the Mac.
 
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +11,7 @@ pub struct SoundOutput {
     pub name: String,
 }
 
-/// Where a simulator or emulator plays its sound on the Mac, and what is true now.
+/// Where a device plays its sound on the Mac, and what is true now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SoundOutputState {
     #[serde(rename = "deviceId")]

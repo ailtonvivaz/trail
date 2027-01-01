@@ -7,11 +7,17 @@ use std::sync::Arc;
 
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
+use objc2_core_audio_types::{
+    kAudioFormatFlagIsBigEndian, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
+    kAudioFormatFlagIsSignedInteger, kAudioFormatLinearPCM,
+};
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType};
 use objc2_core_media::{
-    CMSampleBuffer, CMTimeFlags, CMVideoFormatDescriptionGetDimensions, kCMMediaType_Video,
-    kCMSampleAttachmentKey_NotSync, kCMVideoCodecType_H264, kCMVideoCodecType_HEVC,
+    CMAudioFormatDescriptionGetStreamBasicDescription, CMSampleBuffer, CMTimeFlags, CMTimeRoundingMethod,
+    CMVideoFormatDescriptionGetDimensions, kCMMediaType_Audio, kCMMediaType_Video, kCMSampleAttachmentKey_NotSync,
+    kCMVideoCodecType_H264, kCMVideoCodecType_HEVC,
 };
+use trail_ios_device_contracts::IosDeviceStreamEvent;
 use trail_ios_toolchain::native::pooled;
 use trail_logging::{Area, LogValue, Logger};
 use trail_stream::ScreenStreamCodec;
@@ -333,6 +339,58 @@ pub(crate) struct CmioPicture {
 pub(crate) struct CmioSample(CFRetained<CMSampleBuffer>);
 
 impl CmioSample {
+    /// The USB stream carries pictures and sound in separate sample buffers. Never interpret
+    /// an unfamiliar layout as the signed interleaved PCM expected by the host player.
+    pub(crate) fn sound(&self) -> Option<IosDeviceStreamEvent> {
+        pooled(|| {
+            let sample = &self.0;
+            // SAFETY: the sample owns a live description. Only an audio description is read as audio.
+            let format = unsafe { sample.format_description() }?;
+            if unsafe { format.media_type() } != kCMMediaType_Audio {
+                return None;
+            }
+            let rejected = || IosDeviceStreamEvent::Issue("Invalid USB audio format, payload or timestamp".into());
+            // SAFETY: the audio description remains alive throughout the read.
+            let Some(audio) = (unsafe { CMAudioFormatDescriptionGetStreamBasicDescription(&format).as_ref() }) else {
+                return Some(rejected());
+            };
+            let incompatible = kAudioFormatFlagIsFloat | kAudioFormatFlagIsBigEndian | kAudioFormatFlagIsNonInterleaved;
+            if audio.mFormatID != kAudioFormatLinearPCM
+                || audio.mSampleRate != 48_000.0
+                || audio.mChannelsPerFrame != 2
+                || audio.mBitsPerChannel != 16
+                || audio.mBytesPerFrame != 4
+                || audio.mFormatFlags & (incompatible | kAudioFormatFlagIsSignedInteger)
+                    != kAudioFormatFlagIsSignedInteger
+            {
+                return Some(rejected());
+            }
+            // SAFETY: reads of the retained sample and a conversion between time scales.
+            let (time, frames) = unsafe {
+                (
+                    sample
+                        .presentation_time_stamp()
+                        .convert_scale(1_000_000_000, CMTimeRoundingMethod::RoundHalfAwayFromZero),
+                    sample.num_samples(),
+                )
+            };
+            let flags = time.flags;
+            if !flags.contains(CMTimeFlags::Valid)
+                || flags
+                    .intersects(CMTimeFlags::PositiveInfinity | CMTimeFlags::NegativeInfinity | CMTimeFlags::Indefinite)
+                || time.value < 0
+                || time.epoch != 0
+            {
+                return Some(rejected());
+            }
+            let Some(data) = payload(sample) else { return Some(rejected()) };
+            if usize::try_from(frames).ok().and_then(|n| n.checked_mul(4)) != Some(data.len()) {
+                return Some(rejected());
+            }
+            Some(IosDeviceStreamEvent::Pcm { data: data.into(), host_nanoseconds: time.value as u64 })
+        })
+    }
+
     /// `None` for anything that is not an H.264 or HEVC picture with a size.
     pub(crate) fn picture(&self) -> Option<CmioPicture> {
         pooled(|| {
@@ -401,4 +459,101 @@ fn is_sync(sample: &CMSampleBuffer) -> bool {
         .and_then(|first| first.get(key))
         .is_some_and(|value| value.downcast_ref::<CFBoolean>().is_some_and(CFBoolean::as_bool));
     !not_sync
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2_core_audio_types::{AudioStreamBasicDescription, kAudioFormatFlagIsPacked};
+    use objc2_core_media::{
+        CMAudioFormatDescriptionCreate, CMAudioSampleBufferCreateReadyWithPacketDescriptions, CMBlockBuffer, CMTime,
+        kCMBlockBufferAssureMemoryNowFlag,
+    };
+
+    const STEREO: [u8; 8] = [0, 64, 0, 192, 0, 0, 255, 127];
+
+    fn audio_sample(ticks: i64, rate: f64) -> CmioSample {
+        let mut description = AudioStreamBasicDescription {
+            mSampleRate: rate,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 4,
+            mFramesPerPacket: 1,
+            mBytesPerFrame: 4,
+            mChannelsPerFrame: 2,
+            mBitsPerChannel: 16,
+            mReserved: 0,
+        };
+        // SAFETY: each call writes to a live local. Each successful create returns one owned
+        // reference. The block owns exactly two stereo frames, initialized before use.
+        unsafe {
+            let mut format = ptr::null();
+            assert_eq!(
+                CMAudioFormatDescriptionCreate(
+                    None,
+                    NonNull::from(&mut description),
+                    0,
+                    ptr::null(),
+                    0,
+                    ptr::null(),
+                    None,
+                    NonNull::from(&mut format),
+                ),
+                0
+            );
+            let format = CFRetained::from_raw(NonNull::new(format.cast_mut()).unwrap());
+            let mut block = ptr::null_mut();
+            assert_eq!(
+                CMBlockBuffer::create_with_memory_block(
+                    None,
+                    ptr::null_mut(),
+                    STEREO.len(),
+                    None,
+                    ptr::null(),
+                    0,
+                    STEREO.len(),
+                    kCMBlockBufferAssureMemoryNowFlag,
+                    NonNull::from(&mut block),
+                ),
+                0
+            );
+            let block = CFRetained::from_raw(NonNull::new(block).unwrap());
+            assert_eq!(CMBlockBuffer::replace_data_bytes(NonNull::from(&STEREO).cast(), &block, 0, STEREO.len(),), 0);
+            let mut sample = ptr::null_mut();
+            assert_eq!(
+                CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+                    None,
+                    &block,
+                    &format,
+                    2,
+                    CMTime::new(ticks, 48_000),
+                    ptr::null(),
+                    NonNull::from(&mut sample),
+                ),
+                0
+            );
+            CmioSample(CFRetained::from_raw(NonNull::new(sample).unwrap()))
+        }
+    }
+
+    #[test]
+    fn cmio_stereo_keeps_its_first_samples_host_time_without_rtp_wrap() {
+        // Regression test for https://github.com/ailtonvivaz/trail/issues/109
+        let sample = audio_sample(4_800_000_001, 48_000.0);
+        assert!(sample.picture().is_none());
+        assert_eq!(
+            sample.sound(),
+            Some(IosDeviceStreamEvent::Pcm {
+                data: bytes::Bytes::from_static(&STEREO),
+                host_nanoseconds: 100_000_000_020_833,
+            })
+        );
+    }
+
+    #[test]
+    fn cmio_rejects_negative_times_and_unsuitable_pcm() {
+        for sample in [audio_sample(-1, 48_000.0), audio_sample(0, 44_100.0)] {
+            assert!(matches!(sample.sound(), Some(IosDeviceStreamEvent::Issue(_))));
+        }
+    }
 }

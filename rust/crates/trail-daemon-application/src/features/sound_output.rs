@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use trail_base::{
-    Buffering, DeviceId, DeviceNamespace, EventStream, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult,
-    event_stream,
+    Buffering, DeviceEnvironment, DeviceId, DeviceNamespace, EventStream, OwnedTask, SharedClock, TrailError,
+    TrailErrorCode, TrailResult, event_stream,
 };
 use trail_daemon_runtime::DaemonRuntimeService;
-use trail_device::{DeviceDiscoverySnapshot, DeviceObservedState};
+use trail_device::{DeviceDescriptor, DeviceDiscoverySnapshot, DeviceObservedState};
 use trail_host::DaemonSecureFile;
 use trail_runtime::SessionClientKind;
 use trail_tools::{
@@ -117,11 +117,17 @@ impl SoundOutputProvider for SoundOutputProviders {
 pub struct DaemonSoundOutputs {
     pub provider: Arc<dyn SoundOutputProvider>,
     pub host: Arc<dyn HostSoundOutputs>,
+    /// Which physical devices send sound to this host with their screen.
+    pub routes_physical: fn(&DeviceDescriptor) -> bool,
 }
 
 impl Default for DaemonSoundOutputs {
     fn default() -> Self {
-        Self { provider: Arc::new(SoundOutputProviders::default()), host: Arc::new(NoHostSoundOutputs) }
+        Self {
+            provider: Arc::new(SoundOutputProviders::default()),
+            host: Arc::new(NoHostSoundOutputs),
+            routes_physical: |_| false,
+        }
     }
 }
 
@@ -139,6 +145,7 @@ fn is_agent(client_kind: SessionClientKind, client_instance_id: &str) -> bool {
 pub(crate) struct SoundOutputs {
     pub(crate) controller: SoundOutputController,
     runtime: Arc<DaemonRuntimeService>,
+    routes_physical: fn(&DeviceDescriptor) -> bool,
     follow: Mutex<Vec<OwnedTask<()>>>,
 }
 
@@ -151,7 +158,7 @@ impl SoundOutputs {
     ) -> Self {
         let store = Arc::new(DaemonSoundOutputStore::new(data_directory));
         let controller = SoundOutputController::new(outputs.provider, outputs.host, store, clock);
-        Self { controller, runtime, follow: Mutex::default() }
+        Self { controller, runtime, routes_physical: outputs.routes_physical, follow: Mutex::default() }
     }
 
     fn follow(&self) -> MutexGuard<'_, Vec<OwnedTask<()>>> {
@@ -193,6 +200,10 @@ impl DaemonFeature for SoundOutputs {
             .devices
             .iter()
             .filter(|device| device.observed_state == DeviceObservedState::Started)
+            .filter(|device| {
+                device.device_id.namespace().environment() != DeviceEnvironment::Physical
+                    || (self.routes_physical)(device)
+            })
             .map(|device| device.device_id.clone())
             .filter(|device_id| self.runtime.foreign_holder(device_id).is_none())
             .collect();

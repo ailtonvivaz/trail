@@ -1,4 +1,4 @@
-use trail_tools::SoundOutputActivity;
+use super::SoundOutputActivity;
 
 /// Below this nobody hears it. The same threshold as the simulators' silent output.
 const AUDIBLE: f64 = 0.001;
@@ -6,7 +6,7 @@ const WINDOW: u64 = 200_000_000;
 
 /// The level of a device's PCM and when it was last audible.
 #[derive(Default)]
-pub(super) struct SoundOutputMeter {
+pub struct SoundOutputMeter {
     peak: f64,
     peak_at: u64,
     heard_at: Option<u64>,
@@ -14,7 +14,7 @@ pub(super) struct SoundOutputMeter {
 
 impl SoundOutputMeter {
     /// `pcm` is signed 16-bit little-endian.
-    pub(super) fn hear(&mut self, pcm: &[u8], now: u64) {
+    pub fn hear(&mut self, pcm: &[u8], now: u64) {
         let (samples, _) = pcm.as_chunks::<2>();
         let loudest = samples.iter().map(|sample| i16::from_le_bytes(*sample).unsigned_abs()).max().unwrap_or(0);
         let level = f64::from(loudest) / 32_768.0;
@@ -27,7 +27,7 @@ impl SoundOutputMeter {
         }
     }
 
-    pub(super) fn reading(&self, now: u64) -> SoundOutputActivity {
+    pub fn reading(&self, now: u64) -> SoundOutputActivity {
         let is_recent = now >= self.peak_at && now - self.peak_at <= WINDOW;
         SoundOutputActivity {
             level: Some(if is_recent { self.peak } else { 0.0 }),
