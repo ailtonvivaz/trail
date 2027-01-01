@@ -4,8 +4,8 @@
 //! A block is a run of 16-bit little-endian words that drive a stack. The state carries over from one block to the
 //! next, until the device resets it:
 //! - top bits `10`: 14 bits of a value, and more follow; `11`: its last 14 bits, and the value is pushed. The bits
-//!   fill the value's bytes in order, and bytes at the end equal to the pad byte are not sent. Numbers are little
-//!   endian.
+//!   fill the value's bytes in order, and the groups at the end that only repeat the pad byte are not sent, which can
+//!   cut the value inside a byte. Numbers are little endian.
 //! - anything else is an operation in the high byte with its operand in the low one (see `TapDecoder::operation`).
 //!
 //! A log line is a row of the table `os-log`. Its `process` column is a tuple that starts with the process id, and
@@ -29,6 +29,8 @@ const MAX_ENTRY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_OPEN_ENTRIES: usize = 64;
 /// 14-bit groups of the longest value a block may hold.
 const MAX_VALUE_GROUPS: usize = 64 * 1024;
+/// 14-bit groups that hold a value of up to 8 bytes.
+const NUMBER_GROUPS: usize = 5;
 /// The stack is addressed with 16 bits.
 const MAX_DEPTH: usize = u16::MAX as usize;
 /// Tuples inside tuples. A row nests a handful.
@@ -227,8 +229,8 @@ impl TapDecoder {
     }
 
     fn value(&mut self) -> Value {
-        let length = self.groups.len() * 14 / 8;
-        let mut bytes = Vec::with_capacity(length.max(8));
+        let number = self.groups.len() <= NUMBER_GROUPS;
+        let mut bytes = Vec::with_capacity((self.groups.len() * 14).div_ceil(8).max(8));
         let (mut bits, mut count) = (0u32, 0u32);
         for group in self.groups.drain(..) {
             bits = (bits << 14) | u32::from(group);
@@ -239,7 +241,11 @@ impl TapDecoder {
             }
             bits &= (1 << count) - 1;
         }
-        if bytes.len() <= 8 {
+        if count > 0 {
+            // The rest of a byte cut in the middle is the pad's.
+            bytes.push((bits << (8 - count)) as u8 | (self.pad & (0xFF >> count)));
+        }
+        if number {
             bytes.resize(8, self.pad);
             return Value::Word(bytes.iter().rev().fold(0, |word, byte| (word << 8) | u64::from(*byte)));
         }
@@ -450,13 +456,12 @@ pub(crate) mod testing {
         }
 
         fn value(&mut self, value: &[u8]) {
-            let length = value.iter().rposition(|byte| *byte != 0).map_or(0, |last| last + 1);
-            let bits: Vec<u8> =
-                value[..length].iter().flat_map(|byte| (0..8).rev().map(move |bit| byte >> bit & 1)).collect();
-            let groups: Vec<u16> = bits
+            let bits: Vec<u8> = value.iter().flat_map(|byte| (0..8).rev().map(move |bit| byte >> bit & 1)).collect();
+            let mut groups: Vec<u16> = bits
                 .chunks(14)
                 .map(|chunk| (0..14).fold(0, |group, bit| group << 1 | u16::from(*chunk.get(bit).unwrap_or(&0))))
                 .collect();
+            groups.truncate(groups.iter().rposition(|group| *group != 0).map_or(0, |last| last + 1));
             let Some((last, more)) = groups.split_last() else { return self.pushed(0xC000) };
             for group in more {
                 self.word(0x8000 | group);
@@ -668,5 +673,17 @@ mod tests {
             wide.operation(0x69, 250);
         }
         assert_eq!(TapDecoder::new(PID).read(&wide.take()).unwrap_err(), Unreadable("the stack holds too much"));
+    }
+
+    #[test]
+    fn a_length_cut_inside_a_byte_is_read_whole() {
+        // 0x0420 goes as the 14 bits 00100000 000001: the last two are the pad's.
+        let text = format!(r#"{{"request":{{"url":"{}"}}}}"#, "a".repeat(0x0420 - 22));
+        assert_eq!(text.len(), 0x0420);
+        let mut writer = TapWriter::open();
+        writer.line(Some(PID), 1, text.as_bytes());
+        let mut decoder = TapDecoder::new(PID);
+        assert_eq!(decoder.read(&writer.take()).unwrap(), [serde_json::from_str::<Json>(&text).unwrap()]);
+        assert_eq!(decoder.counts(), Counts { entries: 1, ..Counts::default() });
     }
 }
