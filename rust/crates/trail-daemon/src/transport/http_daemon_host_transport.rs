@@ -1344,6 +1344,7 @@ async fn run_observation_connection<S>(
     let limit = shared.maximum_web_socket_message_bytes;
     let mut socket = DaemonWebSocket::new(stream, limit);
     let resolver_application = shared.application.clone();
+    let through_remote = caller.is_some();
     let mut options = DaemonObservationChannelWireSessionOptions::new(
         shared.observation_channel.clone(),
         selected,
