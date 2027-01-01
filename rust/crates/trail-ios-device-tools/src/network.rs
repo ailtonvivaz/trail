@@ -1,21 +1,23 @@
-//! App-scoped, read-only diagnostics on a physical device. A stop receipt, never a socket
-//! closing, clears the recovery record.
+//! Read-only HTTP diagnostics of one app on a physical device. The device records the app's process, and what it still
+//! sends of others is dropped before it gets here. The device's answer to a stop, never a closed connection, clears the
+//! recovery record; what a lost connection left on is turned off when the device comes back.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, mpsc};
 use trail_base::{DeviceId, DeviceNamespace, EventStream, TrailError, TrailErrorCode, TrailResult, capability_of};
 use trail_host::DaemonSecureFile;
 use trail_ios_device_contracts::{
-    IosDeviceAppDetails, IosDeviceProcess, IosDeviceServices, IosDeviceSharedReads, IosDeviceStateToolsConnection,
-    IosHttpArchiveService, IosHttpTarget,
+    IosDeviceAppDetails, IosDeviceChannel, IosDeviceChannelEvent, IosDeviceProcess, IosDeviceServiceFailure,
+    IosDeviceServiceName, IosDeviceServices, IosDeviceSharedReads, IosDeviceStateToolsConnection,
+    IosHttpArchiveService,
 };
-use trail_logging::{Area, Logger};
+use trail_logging::{Area, LogValue, Logger};
 use trail_network::{DebugTraffic, NetworkProxyObservation, http_archive_entry};
 use trail_session::SessionGenerationEvent;
 use trail_tools::{
@@ -26,7 +28,9 @@ use uuid::Uuid;
 
 use crate::IosDeviceToolsProvider;
 
-const CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Bytes of entries that may wait for the journal. An app that gets further ahead ends the inspection rather than
+/// have some of its requests missing without a word.
+const MAX_WAITING_BYTES: usize = 64 * 1024 * 1024;
 static LOG: Logger = Logger::new(Area::Ios, "http-archive");
 
 fn refusal(reason: &str, message: &str) -> TrailError {
@@ -34,7 +38,15 @@ fn refusal(reason: &str, message: &str) -> TrailError {
 }
 
 fn unavailable() -> TrailError {
-    refusal("ios_http_unavailable", "Trail can’t verify isolated HTTP recording on this device. Use a simulator.")
+    refusal(
+        "ios_http_unavailable",
+        "This device can’t record HTTP requests now. Unlock it, check that Developer Mode is on and try again.",
+    )
+}
+
+fn refused(what: &'static str, error: &IosDeviceServiceFailure) -> TrailError {
+    LOG.debug(what, &[("error", LogValue::error(error))]);
+    unavailable()
 }
 
 fn pending() -> TrailError {
@@ -56,7 +68,7 @@ fn check_app(id: &str, app: &IosDeviceAppDetails) -> TrailResult<()> {
     {
         return Err(refusal(
             "ios_app_not_debuggable",
-            "Select your own app signed for development. App Store and TestFlight builds can’t be inspected.",
+            "iOS records HTTP requests only for apps signed for development. Install a development build of this app; App Store and TestFlight builds can’t be inspected.",
         ));
     }
     Ok(())
@@ -74,7 +86,13 @@ fn path(value: &str) -> Option<String> {
     Some(value)
 }
 
-fn process(app: &IosDeviceAppDetails, processes: Vec<IosDeviceProcess>) -> TrailResult<IosHttpTarget> {
+#[derive(PartialEq, Eq)]
+struct Target {
+    executable: String,
+    pid: u32,
+}
+
+fn process(app: &IosDeviceAppDetails, processes: Vec<IosDeviceProcess>) -> TrailResult<Target> {
     let bundle = app.path.as_deref().and_then(path).ok_or_else(unavailable)?;
     let root = bundle.trim_end_matches('/');
     if !root.ends_with(".app") {
@@ -83,11 +101,7 @@ fn process(app: &IosDeviceAppDetails, processes: Vec<IosDeviceProcess>) -> Trail
     let mut matches = processes.into_iter().filter_map(|p| {
         let executable = path(p.executable.as_deref()?)?;
         let file = executable.strip_prefix(root)?.strip_prefix('/')?;
-        (p.pid > 0 && !file.is_empty() && !file.contains('/')).then_some(IosHttpTarget {
-            application_id: app.bundle_identifier.clone(),
-            executable,
-            pid: p.pid,
-        })
+        (p.pid > 0 && !file.is_empty() && !file.contains('/')).then_some(Target { executable, pid: p.pid })
     });
     match (matches.next(), matches.next()) {
         (Some(target), None) => Ok(target),
@@ -96,7 +110,7 @@ fn process(app: &IosDeviceAppDetails, processes: Vec<IosDeviceProcess>) -> Trail
     }
 }
 
-async fn target(services: &dyn IosDeviceServices, id: &str) -> TrailResult<IosHttpTarget> {
+async fn target(services: &dyn IosDeviceServices, id: &str) -> TrailResult<Target> {
     let app = services.app_details(id).await.map_err(|_| unavailable())?;
     check_app(id, &app)?;
     process(&app, services.running_processes().await.map_err(|_| unavailable())?)
@@ -151,46 +165,99 @@ impl Record {
         Ok(id)
     }
 
-    async fn finish(&mut self, service: &dyn IosHttpArchiveService, id: Uuid) -> TrailResult<()> {
+    /// Ends recording `id`: through `recording` while it is open, else on the device without it.
+    async fn finish(
+        &mut self,
+        service: &dyn IosHttpArchiveService,
+        id: Uuid,
+        recording: Option<Arc<dyn IosDeviceChannel>>,
+    ) -> TrailResult<()> {
         self.active = None;
         self.reserved = Some(id);
-        tokio::time::timeout(CONTROL_TIMEOUT, service.stop(&id.to_string()))
-            .await
-            .map_err(|_| pending())?
-            .map_err(|_| pending())?;
+        let stopped = match recording {
+            Some(recording) => closed(&*recording, "HTTP recording did not confirm its stop").await,
+            None => false,
+        };
+        if !stopped {
+            service.clear_http_archive().await.map_err(|error| {
+                LOG.debug("HTTP recording not turned off", &[("error", LogValue::error(&error))]);
+                pending()
+            })?;
+        }
+        self.release()
+    }
+
+    /// Nothing is on for this record.
+    fn release(&mut self) -> TrailResult<()> {
+        self.active = None;
         self.reserved = None;
         DaemonSecureFile::remove_if_present(&self.file).map_err(|_| pending())
     }
 
     pub(crate) async fn recover(&mut self, service: &dyn IosHttpArchiveService) -> TrailResult<()> {
         if let Some(id) = self.read()? {
-            self.finish(service, id).await?;
+            self.finish(service, id, None).await?;
         }
         Ok(())
     }
 }
 
+async fn closed(channel: &dyn IosDeviceChannel, failed: &'static str) -> bool {
+    match channel.close().await {
+        Ok(()) => true,
+        Err(error) => {
+            LOG.debug(failed, &[("error", LogValue::error(&error))]);
+            false
+        }
+    }
+}
+
+enum Heard {
+    Entry(Vec<u8>),
+    /// The recording is over, or its process is.
+    Ended,
+}
+
 struct Archive {
     service: Arc<dyn IosHttpArchiveService>,
     id: Uuid,
-    target: IosHttpTarget,
     record: Arc<Mutex<Record>>,
+    /// The recording and the watch of its process, until the stop.
+    open: Mutex<Option<(Arc<dyn IosDeviceChannel>, Arc<dyn IosDeviceChannel>)>>,
+    heard: Mutex<mpsc::UnboundedReceiver<Heard>>,
+    waiting: Arc<AtomicUsize>,
 }
 
 #[async_trait]
 impl DebugTraffic for Archive {
     async fn next(&self) -> TrailResult<Vec<NetworkProxyObservation>> {
-        let (target, bytes) = self.service.next(&self.id.to_string()).await.map_err(|_| disconnected())?;
-        if target != self.target {
-            return Err(disconnected());
+        let mut heard = self.heard.lock().await;
+        loop {
+            let Some(Heard::Entry(entry)) = heard.recv().await else { return Err(disconnected()) };
+            self.waiting.fetch_sub(entry.len(), Ordering::AcqRel);
+            match http_archive_entry(&entry, &Uuid::new_v4().to_string()) {
+                Ok(observations) => return Ok(observations),
+                // Not an HTTP exchange, or one this version cannot read: the others still count.
+                Err(_) => LOG.debug("HTTP entry left out", &[("bytes", LogValue::public(entry.len()))]),
+            }
         }
-        http_archive_entry(&bytes, &Uuid::new_v4().to_string()).map_err(|_| disconnected())
     }
 
     async fn stop(&self) -> TrailResult<()> {
         let mut record = self.record.lock().await;
+        let recording = match self.open.lock().await.take() {
+            Some((recording, process)) => {
+                closed(&*process, "the watch of an inspected process did not close").await;
+                Some(recording)
+            }
+            None => None,
+        };
         if record.read()? == Some(self.id) {
-            record.finish(self.service.as_ref(), self.id).await?;
+            return record.finish(self.service.as_ref(), self.id, recording).await;
+        }
+        // Turned off already, on another connection.
+        if let Some(recording) = recording {
+            closed(&*recording, "a recording that was turned off did not close").await;
         }
         Ok(())
     }
@@ -228,7 +295,9 @@ impl IosDeviceToolsProvider {
         context
             .access
             .with_platform_connection::<dyn IosDeviceStateToolsConnection, _, _, _>(|connection| async move {
-                Ok(capability_of::<dyn IosHttpArchiveService, _>(&services(&*connection)?).is_some())
+                // Without the developer disk image the device lists no instruments service, the one that records.
+                Ok(connection.offered_services().iter().any(|name| name == IosDeviceServiceName::INSTRUMENTS)
+                    && capability_of::<dyn IosHttpArchiveService, _>(&services(&*connection)?).is_some())
             })
             .await
             .unwrap_or_else(|_| {
@@ -270,26 +339,102 @@ pub(crate) async fn start(
     }
     let selected = target(&*services, app).await?;
     let service = service.ok_or_else(unavailable)?;
-    service
-        .authorize(&selected)
+    let (sender, heard) = mpsc::unbounded_channel();
+    // The device gives the number of a process that ended to another one: the inspection ends with its process.
+    let exited = sender.clone();
+    let process = services
+        .open_termination_monitor(
+            selected.pid,
+            Arc::new(move |event| {
+                if !matches!(event, IosDeviceChannelEvent::Issue(_)) {
+                    // Nobody listens once the inspection stopped.
+                    exited.send(Heard::Ended).ok();
+                }
+            }),
+        )
         .await
-        .map_err(|_| refusal("ios_app_not_debuggable", "Select your own app signed for development and try again."))?;
-    let id = state.reserve(generation)?;
-    let result = tokio::time::timeout(CONTROL_TIMEOUT, async {
-        service.start(&id.to_string(), &selected).await.map_err(|_| unavailable())?;
-        if target(&*services, app).await? != selected {
-            return Err(disconnected());
+        .map_err(|error| refused("the app's process can't be watched", &error))?;
+    let id = match state.reserve(generation) {
+        Ok(id) => id,
+        Err(error) => {
+            closed(&*process, "the watch of an inspected process did not close").await;
+            return Err(error);
         }
-        Ok(())
-    })
-    .await
-    .unwrap_or_else(|_| Err(disconnected()));
-    if let Err(error) = result {
-        state.finish(&*service, id).await?;
-        return Err(error);
-    }
+    };
+    let waiting = Arc::new(AtomicUsize::new(0));
+    let queued = waiting.clone();
+    let opened = service
+        .open_http_archive(
+            selected.pid,
+            Arc::new(move |event| {
+                let heard = match event {
+                    IosDeviceChannelEvent::Element(entry) => {
+                        if queued.fetch_add(entry.len(), Ordering::AcqRel) + entry.len() > MAX_WAITING_BYTES {
+                            LOG.debug("HTTP entries came faster than they were read", &[]);
+                            Heard::Ended
+                        } else {
+                            Heard::Entry(entry)
+                        }
+                    }
+                    IosDeviceChannelEvent::Ended(failure) => {
+                        LOG.debug(
+                            "HTTP recording ended",
+                            &[(
+                                "error",
+                                LogValue::private(failure.as_ref().map_or("none", |failure| failure.message())),
+                            )],
+                        );
+                        Heard::Ended
+                    }
+                    IosDeviceChannelEvent::Issue(_) => {
+                        LOG.debug("HTTP recording event unreadable", &[]);
+                        return;
+                    }
+                };
+                sender.send(heard).ok();
+            }),
+        )
+        .await;
+    let (recording, result) = match opened {
+        // The app may have been replaced while the recording started.
+        Ok(recording) => (
+            Some(recording),
+            target(&*services, app)
+                .await
+                .and_then(|current| if current == selected { Ok(()) } else { Err(disconnected()) }),
+        ),
+        Err(error) => {
+            let untouched = matches!(
+                error,
+                IosDeviceServiceFailure::Unsupported(_)
+                    | IosDeviceServiceFailure::BackingOff(_)
+                    | IosDeviceServiceFailure::Rejected(_)
+            );
+            if untouched {
+                state.release()?;
+            }
+            (None, Err(refused("HTTP recording did not start", &error)))
+        }
+    };
+    let recording = match (recording, result) {
+        (Some(recording), Ok(())) => recording,
+        (recording, result) => {
+            closed(&*process, "the watch of an inspected process did not close").await;
+            if state.read()?.is_some() {
+                state.finish(&*service, id, recording).await?;
+            }
+            return Err(result.err().unwrap_or_else(unavailable));
+        }
+    };
     drop(state);
-    Ok(Arc::new(Archive { service, id, target: selected, record }))
+    Ok(Arc::new(Archive {
+        service,
+        id,
+        record,
+        open: Mutex::new(Some((recording, process))),
+        heard: Mutex::new(heard),
+        waiting,
+    }))
 }
 
 #[async_trait]

@@ -13,7 +13,7 @@ use crate::{
 
 #[async_trait]
 pub trait DebugTraffic: Send + Sync {
-    /// One complete exchange. A lost transport, ended process or ambiguous attribution ends the stream.
+    /// One complete exchange of the inspected app. A lost transport or an ended process ends the stream.
     async fn next(&self) -> TrailResult<Vec<NetworkProxyObservation>>;
     /// Idempotent. Success means the device confirmed that recording has stopped.
     async fn stop(&self) -> TrailResult<()>;
@@ -91,10 +91,13 @@ fn body(content: Option<Content>) -> TrailResult<Option<NetworkTrafficdBody>> {
     Ok(capture.captured_body(mime_type.as_deref(), None, None, None))
 }
 
+/// Largest entry read: two bodies of 1 MiB in base64, with their headers.
+const MAX_ENTRY_BYTES: usize = 4 * 1024 * 1024;
+
 /// Convert one attributed HAR entry atomically. No credentials, query, fragment, redirect targets,
 /// arbitrary headers, status text or system error messages are copied from the archive.
 pub fn http_archive_entry(data: &[u8], flow: &str) -> TrailResult<Vec<NetworkProxyObservation>> {
-    if data.len() > 2 * 1024 * 1024 {
+    if data.len() > MAX_ENTRY_BYTES {
         return Err(invalid());
     }
     let entry: Entry = serde_json::from_slice(data).map_err(|_| invalid())?;

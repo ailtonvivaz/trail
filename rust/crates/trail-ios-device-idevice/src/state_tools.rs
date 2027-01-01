@@ -1,5 +1,5 @@
 //! The device-state tools: location simulation, the clipboard, appearance and accessibility settings, and the
-//! performance channels.
+//! performance and HTTP recording channels.
 
 use std::sync::Arc;
 
@@ -8,6 +8,7 @@ use trail_ios_device_contracts::{
     IosDeviceChannel, IosDeviceChannelEventHandler, IosDeviceClipboardServices, IosDeviceClipboardSnapshot,
     IosDeviceConfigurationServices, IosDeviceConfigurationSetting, IosDeviceConfigurationSnapshot,
     IosDeviceLocationServices, IosDevicePerformanceServices, IosDeviceServiceFailure, IosDeviceServicesJson,
+    IosHttpArchiveService,
 };
 use trail_logging::LogValue;
 
@@ -114,5 +115,22 @@ impl IosDevicePerformanceServices for IdeviceGeneration {
             native.open_graphics(interval_milliseconds, handler)
         })
         .await
+    }
+}
+
+#[async_trait]
+impl IosHttpArchiveService for IdeviceGeneration {
+    async fn open_http_archive(
+        &self,
+        pid: u32,
+        events: IosDeviceChannelEventHandler,
+    ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure> {
+        self.open_state_channel("HTTP recording", events, move |native, handler| native.open_http_archive(pid, handler))
+            .await
+    }
+
+    async fn clear_http_archive(&self) -> Result<(), IosDeviceServiceFailure> {
+        let json = self.tool_json(NativeGeneration::clear_http_archive).await?;
+        IosDeviceServicesJson::decode_ack(&json)
     }
 }

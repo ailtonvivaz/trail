@@ -312,4 +312,16 @@ impl NativeGeneration {
             library::trail_idevice_generation_graphics_open(handle, interval, callback, context, out)
         })
     }
+
+    pub(crate) fn open_http_archive(&self, pid: u32, handler: ChannelHandler) -> ChannelOpening {
+        // SAFETY: a live handle, a context that lives with the channel and a valid out pointer.
+        self.open_channel(handler, |handle, callback, context, out| unsafe {
+            library::trail_idevice_generation_http_archive_open(handle, pid, callback, context, out)
+        })
+    }
+
+    pub(crate) fn clear_http_archive(&self) -> Option<Vec<u8>> {
+        // SAFETY: a live handle.
+        self.text(|handle| unsafe { library::trail_idevice_generation_http_archive_clear_json(handle) })
+    }
 }

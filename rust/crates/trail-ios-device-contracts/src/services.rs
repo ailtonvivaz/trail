@@ -148,26 +148,23 @@ pub trait IosCoreDeviceInvoking: Send + Sync {
     ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure>;
 }
 
-/// A recording owned by one session. The transport must bind the process incarnation (including
-/// the signed app identity) before enabling recording and end the stream when that process exits.
-#[derive(Clone, PartialEq, Eq)]
-pub struct IosHttpTarget {
-    pub application_id: String,
-    pub executable: String,
-    pub pid: u32,
-}
-
-/// Only offered by transports that enforce single-process collection at the source, authorize
-/// the developer for this app and can confirm shutdown by recording ID across reconnections.
-/// Access to the Instruments hub or a filtered device log does not meet this contract.
+/// The HTTP requests an app makes, read from the device's own recording.
+///
+/// The device is asked to record one process, and the entries of any other that still come are dropped while they are
+/// read, before they are kept, shown or logged. Recording is a setting of the device and not of the client that turned
+/// it on: stopping it also ends the recording of another tool, such as Instruments.
 #[async_trait]
 pub trait IosHttpArchiveService: Send + Sync {
-    /// Verify that this developer owns the signed process and can record it in isolation.
-    /// This check must not turn recording on.
-    async fn authorize(&self, target: &IosHttpTarget) -> Result<(), IosDeviceServiceFailure>;
-    async fn start(&self, recording: &str, target: &IosHttpTarget) -> Result<(), IosDeviceServiceFailure>;
-    /// Bounded complete HAR entry for this recording. Never mix chunks across entries or sessions.
-    async fn next(&self, recording: &str) -> Result<(IosHttpTarget, Vec<u8>), IosDeviceServiceFailure>;
-    /// Idempotent, including when start was interrupted. Never stop another client's recording.
-    async fn stop(&self, recording: &str) -> Result<(), IosDeviceServiceFailure>;
+    /// Records process `pid`. `events` receives one `Element` (a HAR entry as JSON) for each request, then `Ended`
+    /// when the recording is over; it must not block. `close()` succeeds only when the device confirmed that it
+    /// stopped. After a failure of either one the recording may still be on: `clear_http_archive` ends it.
+    async fn open_http_archive(
+        &self,
+        pid: u32,
+        events: IosDeviceChannelEventHandler,
+    ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure>;
+
+    /// Turns recording off without an open one, for a recording whose connection was lost. Succeeds only when the
+    /// device confirmed it, also when nothing was on.
+    async fn clear_http_archive(&self) -> Result<(), IosDeviceServiceFailure>;
 }

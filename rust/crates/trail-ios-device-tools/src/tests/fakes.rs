@@ -116,6 +116,7 @@ struct State {
     channels: Vec<Arc<FakeChannel>>,
     invocations: Vec<String>,
     clipboard_handler: Option<IosDeviceChannelEventHandler>,
+    exit_handler: Option<IosDeviceChannelEventHandler>,
 }
 
 #[derive(Clone, Default)]
@@ -162,6 +163,16 @@ impl FakeIosDeviceState {
         if let Some(handler) = handler {
             handler(IosDeviceChannelEvent::Element(b"{}".to_vec()));
         }
+    }
+
+    pub fn set_processes(&self, processes: Vec<IosDeviceProcess>) {
+        self.state().script.processes = processes;
+    }
+
+    /// The process the last termination monitor watches ends.
+    pub fn end_process(&self) {
+        let handler = self.state().exit_handler.clone().expect("no process is watched");
+        handler(IosDeviceChannelEvent::Element(b"{}".to_vec()));
     }
 
     fn record(&self, call: Call) -> Result<(), IosDeviceServiceFailure> {
@@ -390,6 +401,18 @@ impl IosDeviceServices for FakeGenericServices {
 
     async fn pull_file(&self, _: &IosDeviceFileDomain, _: &str, _: &Path) -> Result<i64, IosDeviceServiceFailure> {
         unused()
+    }
+
+    async fn open_termination_monitor(
+        &self,
+        _: u32,
+        events: IosDeviceChannelEventHandler,
+    ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure> {
+        let channel = Arc::new(FakeChannel::default());
+        let mut state = self.0.state();
+        state.channels.push(channel.clone());
+        state.exit_handler = Some(events);
+        Ok(channel)
     }
 }
 
