@@ -5,13 +5,18 @@ import TrailAPITypes
 
 @Suite("Local app instance wire")
 struct TrailClientAppInstanceTests {
-    @Test("An app opens online unless asked otherwise, and an offline reply is accepted either way")
+    @Test("The reply must honor the requested network, and says what a launch without a request got")
     func offline() async throws {
         let wire = OpenAPIWireClient(api: InstancesAPI())
         #expect(try await !wire.openAppInstance(build: "/Example.apk", foldable: true).instance.offline)
         #expect(try await wire.openAppInstance(build: "/Example.apk", foldable: true, offline: true).instance.offline)
-        // An engine that cannot connect the app says so instead of failing the launch.
+        #expect(try await !wire.openAppInstance(build: "/Example.apk", foldable: true, offline: false).instance.offline)
         #expect(try GeneratedModelMapper.appInstance(InstancesAPI.instance).offline)
+        // This engine never connects an iOS app.
+        #expect(try await OpenAPIWireClient(api: InstancesAPI()).openAppInstance(build: "/Example.app").instance.offline)
+        await #expect(throws: TrailClientError.self) {
+            try await OpenAPIWireClient(api: InstancesAPI()).openAppInstance(build: "/Example.app", offline: false)
+        }
     }
 
     @Test("A foldable is an explicit Android display profile with both read and change support")
@@ -223,7 +228,7 @@ extension APIProtocol {
 
 extension TrailClientWire {
     func appInstances() async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
-    func openAppInstance(build: String, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool, foldable: Bool, offline: Bool) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
+    func openAppInstance(build: String, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool, foldable: Bool, offline: Bool?) async throws -> AppInstanceReceipt { throw UnexpectedAppInstanceCall() }
     func discardAppInstance(deviceID: String) async throws -> AppInstanceList { throw UnexpectedAppInstanceCall() }
 }
 

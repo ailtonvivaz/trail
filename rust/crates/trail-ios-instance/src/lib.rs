@@ -145,6 +145,9 @@ impl InstanceEngine for IosInstanceEngine {
         options: trail_instance::LaunchOptions,
         cancel: CancellationToken,
     ) -> TrailResult<OpenedInstance> {
+        if options.offline == Some(false) {
+            return Err(trail_instance::offline_only("iOS app instances always run without internet."));
+        }
         self.engine.verify().await?;
         if !path.symlink_metadata().is_ok_and(|m| m.is_dir())
             || !path.join("Info.plist").symlink_metadata().is_ok_and(|m| m.is_file())

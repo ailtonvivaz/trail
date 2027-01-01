@@ -10,7 +10,8 @@ pub struct TrailInstanceOptions {
     pub device_sound: Option<bool>,
     pub metro: bool,
     pub foldable: bool,
-    pub offline: bool,
+    /// `None` leaves the choice to the daemon.
+    pub offline: Option<bool>,
 }
 
 crate::wire_enum! {

@@ -36,7 +36,7 @@ pub(crate) const DATA_SLOT: &str = if cfg!(target_os = "macos") { "beam-0" } els
 
 /// Only the Mac has the profile that closes the host's files and ports to a connected app.
 pub(crate) fn offline(options: LaunchOptions) -> bool {
-    options.offline || !cfg!(target_os = "macos")
+    options.offline.unwrap_or(false) || !cfg!(target_os = "macos")
 }
 
 fn isolate_network(cmd: &mut Command, options: LaunchOptions) {
@@ -261,7 +261,10 @@ mod instance_tests {
         {
             let mut cmd = Command::new("app");
             cmd.env_clear();
-            isolate_network(&mut cmd, LaunchOptions { loopback_port: port, offline, ..Default::default() });
+            isolate_network(
+                &mut cmd,
+                LaunchOptions { loopback_port: port, offline: Some(offline), ..Default::default() },
+            );
             let env: std::collections::BTreeMap<_, _> =
                 cmd.as_std().get_envs().map(|(k, v)| (k.to_str().unwrap(), v.unwrap().to_str().unwrap())).collect();
             let args: Vec<_> = cmd.as_std().get_args().collect();

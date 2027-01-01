@@ -34,7 +34,7 @@ arguments! {
         build: String = Arg::option().help("Path to an iOS Simulator .app or Android .apk."),
         device_sound: Option<CaptureSwitch> = Arg::option().help("Override video sound (on or off). On iOS, turn on at launch to buffer supported audio in memory for videos and live playback."),
         loopback_port: Option<i64> = Arg::option().help("Allow this local TCP port (1–65535). Every other port of this computer stays blocked."),
-        offline: bool = Arg::flag().help("Open the app without internet or local network access. iOS apps are always offline."),
+        offline: Option<CaptureSwitch> = Arg::option().help("on|off: open the app without internet or local network access. Android apps are online by default. iOS apps are always offline and refuse off."),
         foldable: bool = Arg::flag().help("Use a foldable phone with an Android build."),
         metro: bool = Arg::flag().help("Load and inspect iOS development JavaScript from a trusted Metro server on --loopback-port."),
         json: bool = Arg::flag().help(help::JSON),
@@ -60,7 +60,7 @@ impl TrailRun for InstanceOpen {
                 device_sound: sound,
                 metro: self.metro,
                 foldable: self.foldable,
-                offline: self.offline,
+                offline: self.offline.map(|value| value == CaptureSwitch::On),
             };
             let result = environment.open_instance(build, options).await?;
             output.success(COMMAND, &result, self.json, &result.instance.summary())

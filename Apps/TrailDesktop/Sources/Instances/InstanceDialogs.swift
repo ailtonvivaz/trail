@@ -134,7 +134,7 @@ private struct NewInstanceSheet: View {
                         Array(repeating: file, count: count), loopbackPort: localPort.value,
                         deviceSound: deviceSound, metro: canUseMetro && metro,
                         foldable: file.pathExtension == "apk" && foldable,
-                        offline: file.pathExtension == "apk" && offline
+                        offline: file.pathExtension == "apk" ? offline : nil
                     ) {
                         dismiss()
                     } else {

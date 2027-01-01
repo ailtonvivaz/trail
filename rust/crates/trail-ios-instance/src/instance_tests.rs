@@ -147,3 +147,16 @@ fn rotation_waits_for_matching_bounds_without_accepting_an_unknown_axis() {
     assert!(!surface::between_layouts(&value));
     assert!(surface::geometry(&value, None).is_err());
 }
+
+#[tokio::test]
+async fn a_connected_launch_is_refused_before_anything_starts() {
+    let folder = tempfile::tempdir().unwrap();
+    let directory = folder.path().join("instances");
+    let engine = IosInstanceEngine::new(directory.clone(), trail_base::ContinuousRuntimeClock::shared());
+    let id = DeviceId::new(DeviceNamespace::IosInstance, "a".repeat(32)).unwrap();
+    let options = trail_instance::LaunchOptions { offline: Some(false), ..Default::default() };
+    let error = engine.open(Path::new("/Example.app"), &id, options, CancellationToken::new()).await.err().unwrap();
+    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    assert_eq!(error.detail_value("reason"), Some("instance_offline_only"));
+    assert!(!directory.exists());
+}

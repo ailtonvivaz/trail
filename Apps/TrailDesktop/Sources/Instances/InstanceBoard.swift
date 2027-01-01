@@ -17,7 +17,7 @@ final class InstanceCard: Identifiable {
     let requestedSound: Bool?
     let requestedMetro: Bool
     let requestedFoldable: Bool
-    let requestedOffline: Bool
+    let requestedOffline: Bool?
     let batch: UUID?
     let createdAt = ContinuousClock.now
     private(set) var instance: AppInstance?
@@ -29,7 +29,7 @@ final class InstanceCard: Identifiable {
     init(
         id: UUID = UUID(), file: URL? = nil, requestedPort: UInt16? = nil,
         requestedSound: Bool? = nil, requestedMetro: Bool = false, requestedFoldable: Bool = false,
-        requestedOffline: Bool = false, batch: UUID? = nil
+        requestedOffline: Bool? = nil, batch: UUID? = nil
     ) {
         self.requestedSound = requestedSound
         self.requestedPort = requestedPort
@@ -43,7 +43,7 @@ final class InstanceCard: Identifiable {
 
     var deviceID: String? { instance?.deviceID }
     var usesFoldable: Bool { instance?.operations.contains("get_fold") ?? requestedFoldable }
-    var isOffline: Bool { instance?.offline ?? requestedOffline }
+    var isOffline: Bool? { instance?.offline ?? requestedOffline }
     var applicationID: String? { instance?.applicationID }
     var isAndroid: Bool { instance.map { $0.platform == .android } ?? (file?.pathExtension == "apk") }
     var platform: DeviceFilter.Platform { isAndroid ? .android : .iOS }

@@ -44,7 +44,7 @@ async fn open(call: Call) -> OperationResult {
                 default_sound: app.capture_settings().effective_sound(None),
                 metro: request.metro.unwrap_or(false),
                 foldable: request.foldable.unwrap_or(false),
-                offline: request.offline.unwrap_or(false),
+                offline: request.offline,
             },
         )
         .await?;

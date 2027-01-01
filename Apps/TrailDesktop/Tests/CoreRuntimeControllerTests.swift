@@ -3880,9 +3880,9 @@ struct DesktopAppInstanceFeedTests {
         private(set) var launchSounds: [Bool?] = []
         private(set) var metroRequests: [Bool] = []
         private(set) var foldableRequests: [Bool] = []
-        private(set) var offlineRequests: [Bool] = []
+        private(set) var offlineRequests: [Bool?] = []
 
-        func openAppInstance(build: URL, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool, foldable: Bool, offline: Bool) async throws -> AppInstance {
+        func openAppInstance(build: URL, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool, foldable: Bool, offline: Bool?) async throws -> AppInstance {
             launchPorts.append(loopbackPort)
             launchSounds.append(deviceSound)
             metroRequests.append(metro)
@@ -4051,7 +4051,7 @@ struct DesktopAppInstanceFeedTests {
         #expect(await feed.launchPorts == [4001, 4001, 4002])
         #expect(await feed.metroRequests == [false, false, true])
         #expect(await feed.foldableRequests == [true, true, false])
-        #expect(await feed.offlineRequests == [true, true, false])
+        #expect(await feed.offlineRequests == [true, true, nil])
         #expect(await feed.launchSounds == [true, true, nil])
         await feed.publish([third])
         await feed.respond(third, at: 2)

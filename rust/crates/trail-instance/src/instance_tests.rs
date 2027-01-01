@@ -93,7 +93,7 @@ impl InstanceEngine for Adapter {
             application_id: "com.example.app".into(),
             engine: "test".into(),
             version: "1".into(),
-            offline: options.offline,
+            offline: options.offline.unwrap_or(false),
             control: Arc::new(Control { metro: options.metro, engine: self.0.clone(), ended }),
         })
     }

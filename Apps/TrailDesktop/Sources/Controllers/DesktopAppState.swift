@@ -128,7 +128,8 @@ final class DesktopAppState {
         var deviceSound: Bool?
         var metro = false
         var foldable = false
-        var offline = false
+        /// `nil` leaves the choice to the daemon.
+        var offline: Bool?
     }
 
     private var instanceOpenTasks: [UUID: Task<Void, Never>] = [:]
@@ -1063,7 +1064,7 @@ final class DesktopAppState {
     @discardableResult
     func openAppBuild(
         _ files: [URL], loopbackPort: UInt16? = nil, deviceSound: Bool? = nil,
-        metro: Bool = false, foldable: Bool = false, offline: Bool = false
+        metro: Bool = false, foldable: Bool = false, offline: Bool? = nil
     ) -> Bool {
         startAppBuilds(files.map { file in
             OpeningAppBuild(file: file, loopbackPort: loopbackPort, deviceSound: deviceSound, metro: metro, foldable: foldable, offline: offline)

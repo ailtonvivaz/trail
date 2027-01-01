@@ -90,7 +90,7 @@ public extension TrailClient {
 
     /// Opening executes a local build. Leave an ambiguous reply for the caller to reconcile
     /// with the instances topic instead of submitting the build again on a refreshed endpoint.
-    func openAppInstance(build: URL, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false, foldable: Bool = false, offline: Bool = false) async throws -> AppInstanceReceipt {
+    func openAppInstance(build: URL, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false, foldable: Bool = false, offline: Bool? = nil) async throws -> AppInstanceReceipt {
         guard build.isFileURL else {
             throw TrailClientError(code: .invalidArgument, message: "Choose a local app build.")
         }
@@ -186,13 +186,13 @@ extension OpenAPIWireClient {
         } catch { throw normalize(error) }
     }
 
-    func openAppInstance(build: String, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false, foldable: Bool = false, offline: Bool = false) async throws -> AppInstanceReceipt {
+    func openAppInstance(build: String, loopbackPort: UInt16? = nil, deviceSound: Bool? = nil, metro: Bool = false, foldable: Bool = false, offline: Bool? = nil) async throws -> AppInstanceReceipt {
         do {
             switch try await deviceLifecycleAPI.openInstance(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
                 body: .json(.init(
                     build: build, deviceSound: deviceSound, foldable: foldable ? true : nil, metro: metro ? true : nil,
-                    loopbackPort: loopbackPort.map(Int.init), offline: offline ? true : nil
+                    loopbackPort: loopbackPort.map(Int.init), offline: offline
                 ))
             ) {
             case let .ok(response):
@@ -210,8 +210,7 @@ extension OpenAPIWireClient {
                 guard instance.deviceSound == deviceSound else {
                     throw GeneratedModelMapper.invalidOutputValue("instance.deviceSound")
                 }
-                // Asking for a connected app may still get an offline one; the instance says which.
-                guard instance.offline || !offline else {
+                guard offline == nil || instance.offline == offline else {
                     throw GeneratedModelMapper.invalidOutputValue("instance.offline")
                 }
                 guard instance.loopbackPort == loopbackPort else {

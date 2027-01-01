@@ -75,7 +75,7 @@ pub struct OpenOptions {
     pub default_sound: bool,
     pub metro: bool,
     pub foldable: bool,
-    pub offline: bool,
+    pub offline: Option<bool>,
 }
 
 /// Options for a single explicit launch. Localhost stays closed except for the chosen port.
@@ -88,9 +88,10 @@ pub struct LaunchOptions {
     pub metro: bool,
     /// Request the Android profile with a hinge and two displays.
     pub foldable: bool,
-    /// Keep the app off every network. An engine that cannot isolate a connected app ignores a
-    /// `false` and says so in `OpenedInstance::offline`.
-    pub offline: bool,
+    /// Keep the app off every network, or connect it. `None` leaves the choice to the engine, which
+    /// says what it did in `OpenedInstance::offline`. An engine that cannot isolate a connected app
+    /// refuses `Some(false)`.
+    pub offline: Option<bool>,
     /// Whether the app may buffer its own output during this launch.
     pub capture_audio: bool,
 }
@@ -102,6 +103,15 @@ pub struct OpenedInstance {
     /// What this launch got, not what was asked for.
     pub offline: bool,
     pub control: Arc<dyn InstanceControl>,
+}
+
+/// The refusal of a connected launch by an engine that only runs apps offline. `why` is one sentence.
+pub fn offline_only(why: &str) -> TrailError {
+    TrailError::new(
+        TrailErrorCode::CapabilityUnavailable,
+        format!("{why} Leave offline out, or turn it on, and open the app again."),
+    )
+    .detail("reason", "instance_offline_only")
 }
 
 /// The engine owns launch and recovery. A failed open must roll back its effects or retain

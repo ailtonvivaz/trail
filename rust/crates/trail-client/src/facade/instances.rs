@@ -39,7 +39,7 @@ impl TrailClient {
                 device_sound,
                 metro: metro.then_some(true),
                 foldable: foldable.then_some(true),
-                offline: offline.then_some(true),
+                offline,
             })
             .await?,
         )?;
@@ -52,8 +52,7 @@ impl TrailClient {
         if response.instance.device_sound != device_sound {
             return Err(protocol_mismatch("The app instance did not report the requested video sound preference."));
         }
-        // Asking for a connected app may still get an offline one; the instance says which.
-        if offline && !response.instance.offline {
+        if offline.is_some_and(|requested| requested != response.instance.offline) {
             return Err(protocol_mismatch("The app instance did not report the requested offline mode."));
         }
         if response.instance.loopback_port.map(i64::from) != loopback_port {

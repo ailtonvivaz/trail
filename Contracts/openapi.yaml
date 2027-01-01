@@ -15141,7 +15141,10 @@ components:
           maximum: 65535
         offline:
           type: boolean
-          description: Open the app without internet or local network access. When omitted, the app is online where the platform supports it; the returned instance reports the result.
+          description: >-
+            Open the app without internet or local network access. When omitted, the app is online
+            where the platform supports it; the returned instance reports the result. `false` is refused with
+            `capability_unavailable` where apps always run offline, as iOS apps do.
     DiscardInstanceRequest:
       type: object
       additionalProperties: false

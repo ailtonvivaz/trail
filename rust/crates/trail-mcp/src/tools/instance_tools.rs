@@ -68,7 +68,7 @@ pub(crate) fn open_instance() -> Tool {
             &[
                 ("build", schema::described_string("Absolute path to an iOS Simulator .app or Android .apk.")),
                 ("loopbackPort", port),
-                ("offline", schema::described_boolean("Open the app without internet or local network access. iOS apps are always offline.")),
+                ("offline", schema::described_boolean("Open the app without internet or local network access. Android apps are online by default. iOS apps are always offline and refuse false.")),
                 ("foldable", schema::described_boolean("Use a foldable phone with an Android build.")),
                 ("metro", schema::described_boolean("Load and inspect iOS development JavaScript from a trusted Metro server on loopbackPort.")),
                 ("deviceSound", schema::described_boolean("Override video sound. On iOS, enable at launch to buffer supported app audio in memory for videos and live playback.")),
@@ -149,7 +149,7 @@ async fn open(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
         device_sound,
         metro: metro.unwrap_or(false),
         foldable: foldable.unwrap_or(false),
-        offline: offline.unwrap_or(false),
+        offline,
     };
     let result = context.client.open_instance(&build, options).await?;
     answer(&result.instance.summary(), &result)

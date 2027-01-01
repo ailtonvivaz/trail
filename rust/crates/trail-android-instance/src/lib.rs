@@ -80,6 +80,11 @@ impl InstanceEngine for AndroidInstanceEngine {
         if !cfg!(target_os = "macos") && options.loopback_port.is_some() {
             return Err(trail_instance::unavailable("instance_loopback_port"));
         }
+        if !cfg!(target_os = "macos") && options.offline == Some(false) {
+            return Err(trail_instance::offline_only(
+                "Android app instances run without internet on this computer, where nothing keeps a connected app away from your files.",
+            ));
+        }
         let usage = self.usage.clone().read_owned().await;
         let engine = self.package.clone();
         let file = trail_instance::owner_file(&self.directory, id)?;
