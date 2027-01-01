@@ -1,0 +1,4 @@
+module CTrailPairingProof {
+    header "trail_pairing_proof.h"
+    export *
+}

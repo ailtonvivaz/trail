@@ -604,6 +604,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "curve25519-dalek"
+version = "4.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00ec63202285a38b173f6a32e4d8accb41002d00329bffad4e59b9f2741dc8e2"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "curve25519-dalek-derive",
+ "fiat-crypto",
+ "rand_core 0.6.4",
+ "rustc_version",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "curve25519-dalek-derive"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f46882e17999c6cc590af592290432be3bce0428cb0d5f8b6715e4dc7b383eb3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "data-encoding"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -654,6 +681,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "derive-where"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e2b94854e8576378ccda7c8de8a66ed8b4e8acbd2c50ec3418ea6c8aaf4b567"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -829,6 +867,12 @@ dependencies = [
  "rand_core 0.6.4",
  "subtle",
 ]
+
+[[package]]
+name = "fiat-crypto"
+version = "0.2.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
 name = "file-id"
@@ -1166,6 +1210,15 @@ name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
+
+[[package]]
+name = "hkdf"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b5f8eb2ad728638ea2c7d47a21db23b7b58a72ed6a38256b8a1849f15fbbdf7"
+dependencies = [
+ "hmac",
+]
 
 [[package]]
 name = "hmac"
@@ -2647,6 +2700,27 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "opaque-ke"
+version = "4.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ded22991b43cd15561b62b2e1cf9ace1344a8534eebec96202d5c96a77a6616a"
+dependencies = [
+ "curve25519-dalek",
+ "derive-where",
+ "digest",
+ "displaydoc",
+ "elliptic-curve",
+ "generic-array",
+ "getrandom 0.2.17",
+ "hkdf",
+ "hmac",
+ "rand 0.8.8",
+ "subtle",
+ "voprf",
+ "zeroize",
+]
 
 [[package]]
 name = "openh264"
@@ -4965,6 +5039,7 @@ dependencies = [
  "trail-media-video",
  "trail-network",
  "trail-network-path",
+ "trail-pairing-proof",
  "trail-remote",
  "trail-runtime",
  "trail-screen-recording",
@@ -5041,6 +5116,7 @@ dependencies = [
  "trail-location",
  "trail-logging",
  "trail-network",
+ "trail-pairing-proof",
  "trail-remote",
  "trail-runtime",
  "trail-session",
@@ -5218,6 +5294,7 @@ dependencies = [
  "kurbo",
  "roxmltree",
  "tempfile",
+ "trail-test-features",
 ]
 
 [[package]]
@@ -6173,6 +6250,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-pairing-proof"
+version = "0.7.0"
+dependencies = [
+ "opaque-ke",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2",
+ "trail-test-features",
+ "zeroize",
+]
+
+[[package]]
+name = "trail-pairing-proof-c"
+version = "0.7.0"
+dependencies = [
+ "trail-pairing-proof",
+ "trail-test-features",
+]
+
+[[package]]
 name = "trail-react-native"
 version = "0.7.0"
 dependencies = [
@@ -6228,6 +6326,7 @@ dependencies = [
  "trail-base",
  "trail-host",
  "trail-logging",
+ "trail-pairing-proof",
  "trail-remote",
  "trail-test-features",
  "unicode-segmentation",
@@ -6391,6 +6490,7 @@ dependencies = [
 name = "trail-test-features"
 version = "0.7.0"
 dependencies = [
+ "base16ct",
  "bitflags 2.13.2",
  "block2",
  "bytemuck",
@@ -6402,7 +6502,9 @@ dependencies = [
  "digest",
  "dispatch2",
  "displaydoc",
+ "elliptic-curve",
  "errno 0.3.15",
+ "ff",
  "flate2",
  "flume",
  "form_urlencoded",
@@ -6416,6 +6518,7 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "getrandom 0.4.4",
+ "group",
  "hmac",
  "hyper",
  "hyper-util",
@@ -6445,8 +6548,10 @@ dependencies = [
  "objc2-io-surface",
  "objc2-metal",
  "plist",
+ "ppv-lite86",
  "proc-macro2",
  "quote",
+ "rand 0.8.8",
  "rand_core 0.6.4",
  "regex",
  "regex-automata",
@@ -6455,6 +6560,7 @@ dependencies = [
  "rustix",
  "rustls",
  "rustls-webpki",
+ "sec1",
  "security-framework-sys",
  "serde_core",
  "serde_json",
@@ -6533,6 +6639,9 @@ dependencies = [
 [[package]]
 name = "trail-version-info"
 version = "0.7.0"
+dependencies = [
+ "trail-test-features",
+]
 
 [[package]]
 name = "trail-videotoolbox"
@@ -6843,6 +6952,24 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "voprf"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28f59c30c76e2fea54cdece6a054e2662feffa7ab19658a7887524265ee39470"
+dependencies = [
+ "curve25519-dalek",
+ "derive-where",
+ "digest",
+ "displaydoc",
+ "elliptic-curve",
+ "generic-array",
+ "rand_core 0.6.4",
+ "sha2",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "walkdir"

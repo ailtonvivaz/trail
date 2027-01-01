@@ -15,6 +15,7 @@ serve Android devices and physical iPhones, on Windows Android devices.
 | `trail-ios-*` | iOS Simulator (CoreSimulator, CoreDevice, HID, host accessibility) and physical iPhone (`trail-ios-device*`, over [native](../native/AGENTS.md)) |
 | `trail-android*` | adb, Emulator and physical Android; the host side of the Runner ([android/AGENTS.md](../android/AGENTS.md)) |
 | `trail-media-*`, `trail-screen-recording`, `trail-videotoolbox`, `trail-h264`, `trail-sound-*`, `trail-*-sound` | Captures, video and sound |
+| `trail-pairing-proof`, `trail-pairing-proof-c` | The proof of a nearby pairing code (OPAQUE), and its device half as the C library Trail Mobile links; nothing of one system in them |
 | `trail-conformance`, `trail-bench` | Compares two daemons; measurements |
 | `trail-version-info` | Build script helper: the product name and version in the file details of the Windows programs |
 

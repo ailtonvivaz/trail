@@ -608,6 +608,74 @@
       "notes": [
         "Every other crate of the trail and traild inside Trail Desktop is in TRAIL-RUST-LICENSES.txt, in the app's Resources folder. Licenses as declared by each crate. For crates offering a choice (OR), the option shown in the second field is the one Trail uses. Holder lines are copied from each crate's license files; where a crate carries none, its Cargo.toml authors are named."
       ]
+    },
+    {
+      "title": "Rust crates of the nearby pairing proof (15)",
+      "items": [
+        {
+          "name": "base16ct 0.2.0",
+          "detail": "MIT - Copyright (c) 2014 Steve \"Sc00bz\" Thomas (steve at tobtu dot com); Copyright (c) 2022 The RustCrypto Project Developers"
+        },
+        {
+          "name": "crypto-bigint 0.5.5",
+          "detail": "MIT - Copyright (c) 2021 The RustCrypto Project Developers"
+        },
+        {
+          "name": "curve25519-dalek 4.1.4",
+          "detail": "BSD-3-Clause - Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.; Copyright (c) 2016-2021 Henry de Valence. All rights reserved.; Copyright (c) 2012 The Go Authors. All rights reserved."
+        },
+        {
+          "name": "derive-where 1.7.0",
+          "detail": "MIT - Copyright (c) 2021 Roland Fredenhagen"
+        },
+        {
+          "name": "displaydoc 0.2.7",
+          "detail": "MIT - Jane Lusby <jlusby@yaah.dev> (crate authors; no copyright line in the package)"
+        },
+        {
+          "name": "elliptic-curve 0.13.8",
+          "detail": "MIT - Copyright (c) 2020-2022 RustCrypto Developers"
+        },
+        {
+          "name": "ff 0.13.1",
+          "detail": "MIT - Copyright (c) 2017 Sean Bowe"
+        },
+        {
+          "name": "group 0.13.0",
+          "detail": "MIT - Sean Bowe <ewillbefull@gmail.com>, Jack Grigg <jack@z.cash> (crate authors; no copyright line in the package)"
+        },
+        {
+          "name": "hkdf 0.12.4",
+          "detail": "MIT - Copyright (c) 2015-2018 Vlad Filippov; Copyright (c) 2018-2021 RustCrypto Developers"
+        },
+        {
+          "name": "hmac 0.12.1",
+          "detail": "MIT - Copyright (c) 2017 Artyom Pavlov"
+        },
+        {
+          "name": "libc 0.2.192",
+          "detail": "MIT - Copyright (c) The Rust Project Developers"
+        },
+        {
+          "name": "opaque-ke 4.0.1",
+          "detail": "MIT - Kevin Lewi <klewi@fb.com>, François Garillot <fga@fb.com> (crate authors; no copyright line in the package)"
+        },
+        {
+          "name": "sec1 0.7.3",
+          "detail": "MIT - Copyright (c) 2021-2022 The RustCrypto Project Developers"
+        },
+        {
+          "name": "voprf 0.5.0",
+          "detail": "MIT - Kevin Lewi <lewi.kevin.k@gmail.com> (crate authors; no copyright line in the package)"
+        },
+        {
+          "name": "zeroize_derive 1.5.0",
+          "detail": "MIT - Copyright (c) 2019-2026 The RustCrypto Project Developers"
+        }
+      ],
+      "notes": [
+        "Trail Mobile and traild prove the code of a nearby pairing with these crates, beside 20 of the list above."
+      ]
     }
   ],
   "licenseTexts": [
@@ -678,6 +746,10 @@
     {
       "title": "BSD 3-Clause License (subtle; jitterentropy in AWS-LC)",
       "text": "Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.\nCopyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n1. Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright\nnotice, this list of conditions and the following disclaimer in the\ndocumentation and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS\nIS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED\nTO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A\nPARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nHOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED\nTO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR\nPROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF\nLIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING\nNEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. "
+    },
+    {
+      "title": "curve25519-dalek 4.1.4 - LICENSE (BSD 3-Clause, with the notice of Go's ed25519)",
+      "text": "Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.\nCopyright (c) 2016-2021 Henry de Valence. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n1. Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright\nnotice, this list of conditions and the following disclaimer in the\ndocumentation and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS\nIS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED\nTO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A\nPARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nHOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED\nTO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR\nPROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF\nLIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING\nNEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n\n========================================================================\n\nPortions of curve25519-dalek were originally derived from Adam Langley's\nGo ed25519 implementation, found at <https://github.com/agl/ed25519/>,\nunder the following licence:\n\n========================================================================\n\nCopyright (c) 2012 The Go Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * Neither the name of Google Inc. nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS\nIS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED\nTO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A\nPARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER\nOR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,\nEXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,\nPROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR\nPROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF\nLIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING\nNEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
     },
     {
       "title": "Unicode License v3 (unicode-ident)",
