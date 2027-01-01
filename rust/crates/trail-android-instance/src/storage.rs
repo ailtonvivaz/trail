@@ -155,11 +155,27 @@ pub(crate) struct Journal {
     pub record: Record,
 }
 
+/// The folder that holds every copy. On a Mac it is inside the home folder, which the engine's
+/// sandbox closes to an app except for its own copy: in the temporary folder each app could read
+/// the data and the control token of the others.
+fn copies_directory() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        // The engine takes no path with spaces, so Application Support is not an option.
+        trail_host::paths::user_home().map(|home| home.join("Library/Caches/Trail/instances"))
+    } else {
+        Some(std::env::temp_dir())
+    }
+}
+
 fn scratch(name: &str) -> TrailResult<PathBuf> {
     if !hex(name, 32) {
         return Err(cleanup_required());
     }
-    let base = std::env::temp_dir().canonicalize().map_err(|_| cleanup_required())?;
+    let base = copies_directory().ok_or_else(cleanup_required)?;
+    if cfg!(target_os = "macos") {
+        DaemonSecureFile::prepare_directory(&base).map_err(|_| cleanup_required())?;
+    }
+    let base = base.canonicalize().map_err(|_| cleanup_required())?;
     let path = base.join(format!("trail-apksim-{name}"));
     if !path.to_str().is_some_and(|value| !value.contains(char::is_whitespace)) {
         return Err(cleanup_required());
@@ -183,7 +199,7 @@ impl Journal {
             return Err(cleanup_required());
         }
         let root = scratch(&record.name)?;
-        // A changed temporary directory is not evidence that the previous one is gone.
+        // A changed folder is not evidence that the previous one is gone.
         if record.root != root {
             return Err(cleanup_required());
         }
@@ -299,6 +315,14 @@ impl Journal {
 #[cfg(test)]
 mod instance_tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn copies_stay_in_the_folder_the_sandbox_closes_to_other_apps() {
+        let directory = copies_directory().unwrap();
+        assert!(directory.starts_with(trail_host::paths::user_home().unwrap()));
+        assert!(!directory.to_str().unwrap().contains(char::is_whitespace));
+    }
 
     #[test]
     fn replacing_the_scratch_directory_keeps_the_evidence_and_the_replacement() {
