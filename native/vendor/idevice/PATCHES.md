@@ -35,9 +35,15 @@
     sentences, domains and codes; the debug print put its encoded bytes in front of the person.
   - `lib.rs`: `IdeviceError::Socket` shows the `io::Error` (`device socket io failed: No route to host (os error
     65)`), so a denied Local Network permission can be told apart from a device that left the network.
+  - `services/dvt/message.rs`: a payload that is not a binary plist stays in `raw_data` only. The activity trace tap
+    pushes its blocks raw, and upstream ended the connection on the first one, reading it as a keyed archive. `Message::is_error` says whether a
+    reply is an error.
+  - `services/dvt/remote_server.rs`: the debug lines of the reader carry the size of a message and never its content
+    (a tap's blocks hold HTTP headers and bodies), and `Channel::call_method_with_reply` goes from `pub(crate)` to
+    `pub`, for the tap's `stop`, whose reply says the device stopped.
 - **`trail.patch`:** the full diff of this tree against `v0.1.68`, to redo or audit the vendoring. It does not yet
   include the `send_digitizer` restore, the `MessageFilter` of `os_trace_relay.rs` and the `mod.rs`, `sni.rs`,
-  `orientation_service.rs`, `errors.rs` and `lib.rs` patches above; regenerate it before the next update.
+  `orientation_service.rs`, `errors.rs`, `lib.rs` and `dvt` patches above; regenerate it before the next update.
 - **Left out of the product:** downloading the DDI from a third-party mirror, and `tools/`.
 
 To update: clone the new tag, `git apply --3way trail.patch`, resolve, run `cargo test --lib`, and check the stream,

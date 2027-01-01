@@ -144,7 +144,7 @@ pub(crate) fn graphics_json(sample: &GraphicsSample, at_micros: i64) -> Json {
 // Actor side
 
 /// Ends a channel task's open phase: the task answers once, after its setup, so the open reports the real error.
-async fn await_ready(
+pub(crate) async fn await_ready(
     ready: oneshot::Receiver<Result<(), Failure>>,
     task: JoinHandle<()>,
     what: &str,

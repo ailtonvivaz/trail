@@ -118,6 +118,11 @@ unsafe impl Send for EventSink {}
 unsafe impl Sync for EventSink {}
 
 impl EventSink {
+    #[cfg(test)]
+    pub(crate) fn silent() -> Self {
+        Self { callback: None, context: std::ptr::null_mut() }
+    }
+
     fn emit(&self, event: i32) {
         if let Some(callback) = self.callback {
             unsafe { callback(self.context, event, std::ptr::null()) };
