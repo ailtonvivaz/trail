@@ -224,12 +224,15 @@ enum Heard {
     Ended,
 }
 
+/// A recording and the watch of its process.
+type Open = (Arc<dyn IosDeviceChannel>, Arc<dyn IosDeviceChannel>);
+
 struct Archive {
     service: Arc<dyn IosHttpArchiveService>,
     id: Uuid,
     record: Arc<Mutex<Record>>,
-    /// The recording and the watch of its process, until the stop.
-    open: Mutex<Option<(Arc<dyn IosDeviceChannel>, Arc<dyn IosDeviceChannel>)>>,
+    /// Until the stop.
+    open: Mutex<Option<Open>>,
     heard: Mutex<mpsc::UnboundedReceiver<Heard>>,
     waiting: Arc<AtomicUsize>,
 }
