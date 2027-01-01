@@ -104,6 +104,7 @@ extension OpenAPIWireClient {
                     clientInstanceId: clientInstanceID,
                     applicationId: selection.applicationID,
                     source: CameraGeneratedModelMapper.wireSource(selection.source),
+                    qr: selection.qr,
                 )),
             ) {
             case let .ok(response):
@@ -658,6 +659,7 @@ enum CameraGeneratedModelMapper {
         }
         return try CameraRuntimeSnapshot(
             state: state,
+            hasQRCode: source.hasQrCode,
             captureState: captureState,
             activeSource: source.activeSource.map(cameraSource),
             pendingSource: source.pendingSource.map(cameraSource),

@@ -223,7 +223,7 @@ fn value(value: i64, revision: u64) -> TrailObserved<i64> {
 fn welcome() -> String {
     let version = trail_api::ProtocolVersion::CURRENT;
     format!(
-        r#"{{"type":"observe.welcome","version":{{"major":{},"minor":{}}},"daemonBootId":"boot","topics":[],"limits":{{"maximumSubscriptions":64,"maximumMessageBytes":1048576,"maximumServerMessageBytes":16777216}}}}"#,
+        r#"{{"type":"observe.welcome","version":{{"major":{},"minor":{}}},"daemonBootId":"boot","topics":[],"limits":{{"maximumSubscriptions":1024,"maximumMessageBytes":1048576,"maximumServerMessageBytes":16777216}}}}"#,
         version.major, version.minor
     )
 }

@@ -23,7 +23,7 @@ pub(crate) fn get_platform_setup() -> Tool {
     Tool {
         name: "get_platform_setup".into(),
         title: "Get platform setup".into(),
-        description: "Same as `trail setup status|catalog|license|detect`. `status`: what each platform needs before it has a device (state codes, plan, running job, free disk); also how to follow a running job. `catalog` (needs `platform`): the models and systems a new device can be made from (installed, download size, unsupported reason, and per system the `modelIds` it runs: pick the system, then one of its models). `license` (needs `platform`, `id`): the text of a license listed in `status`; show it, and pass the ids the person accepts as `acceptLicenses` to start_platform_setup. `detect` checks the host again now and returns the fresh status. Change things with start_platform_setup and cancel_platform_setup.".into(),
+        description: "Same as `trail setup status|catalog|license|detect`. `status`: what each platform needs before it has a device (state codes, plan, running job, free disk); also how to follow a running job. `catalog` (needs `platform`): the models and systems a new device can be made from (installed, download size, unsupported reason, and per system the `modelIds` it runs: pick the system, then one of its models). `license` (needs `platform`, `id`): the text of a license listed in `status`; show it, and pass the ids the person accepts as `acceptLicenses` to start_platform_setup. `detect` checks the host again now and returns the fresh status. Check a component's `distribution` for its source, download size and licenseID before installing.".into(),
         input_schema: schema::root_object(&[("id", schema::described_string("License id (license).")),("operation", schema::enumeration(&["status","catalog","license","detect"])),("platform", schema::enumeration(&values::<DevicePlatform>()))], &["operation"]),
         annotations: support::read_only_annotations("Get platform setup"),
         output_schema: Some(schema::root_object(&[("confirmationRequired", schema::boolean()),("disk", disk_schema()),("job", job_schema()),("license", schema::object(&[("id", schema::string()),("text", schema::string())], &["id","text"])),("licenseRequired", schema::boolean()),("message", schema::string()),("operation", schema::enumeration(&["status","catalog","license","detect","start","cancel"])),("platforms", platforms_schema()),("started", schema::boolean())], &["operation"])),
@@ -35,8 +35,8 @@ pub(crate) fn start_platform_setup() -> Tool {
     Tool {
         name: "start_platform_setup".into(),
         title: "Start platform setup".into(),
-        description: "Same as `trail setup start`. Downloads and installs the iOS Simulator runtime and creates a simulator (or the Android system image and AVD) as a daemon job; needs `platform`. It downloads gigabytes, so ask the person first; without `confirm: true` it only returns the plan. It returns at once: follow the job with get_platform_setup (`status`). A second start joins the running job; stop it with cancel_platform_setup. `model`, `systemVersion` and/or `name` add one more device of that combination even when the platform is ready (downloads the system first when it is not installed); `model` is an id from the `catalog` of get_platform_setup (iOS device type, Android profile); iOS picks the system with `build` or `systemVersion` (a catalog version), Android with `systemVersion` (an API level). For a real Android device on a Mac without adb pass `components: [\"platform-tools\"]`: downloads only adb. On Windows, `ios` installs or starts Apple's USB service for a real iPhone; Windows may ask the person for an administrator. Licenses listed in `status` need the person's OK: read them with get_platform_setup (`license`) and pass the accepted ids as `acceptLicenses`.".into(),
-        input_schema: schema::root_object(&[("acceptLicenses", json!({"description": "License ids the person accepted.","items": schema::string(),"type": "array"})),("build", schema::described_string("Runtime build to install.")),("components", json!({"description": "Set up only these components. android: `platform-tools` (adb alone, no emulator or device). Not combinable with model, systemVersion, build or name.","items": schema::enumeration(&["platform-tools"]),"type": "array"})),("confirm", schema::described_boolean("The person agreed to the download.")),("model", schema::described_string("Device type ID of the simulator to create.")),("name", schema::described_string("Name of the device to create; default: the model's name.")),("platform", schema::enumeration(&values::<DevicePlatform>())),("systemVersion", schema::described_string("System version to set up: an iOS version or an Android API level from the catalog."))], &["platform"]),
+        description: "Same as `trail setup start`. Downloads and installs the iOS Simulator runtime and creates a simulator (or the Android system image and AVD) as a daemon job; needs `platform`. It downloads gigabytes, so ask the person first; without `confirm: true` it only returns the plan. It returns at once: follow the job with get_platform_setup (`status`). A second start joins the running job; stop it with cancel_platform_setup. `model`, `systemVersion` and/or `name` add one more device of that combination even when the platform is ready (downloads the system first when it is not installed); `model` is an id from the `catalog` of get_platform_setup (iOS device type, Android profile); iOS picks the system with `build` or `systemVersion` (a catalog version), Android with `systemVersion` (an API level). For a real Android device on a Mac without adb pass `components: [\"platform-tools\"]`: downloads only adb. For app instances alone use `components: [\"app-instance\"]` when status lists a distribution. Show its source and license first. On Windows, `ios` installs or starts Apple's USB service for a real iPhone; Windows may ask the person for an administrator. Licenses listed in `status` need the person's OK: read them with get_platform_setup (`license`) and pass the accepted ids as `acceptLicenses`.".into(),
+        input_schema: schema::root_object(&[("acceptLicenses", json!({"description": "License ids the person accepted.","items": schema::string(),"type": "array"})),("build", schema::described_string("Runtime build to install.")),("components", json!({"description": "Set up only `platform-tools` (adb) or `app-instance` (app instances). Omit model, systemVersion, build and name.","items": schema::enumeration(&["platform-tools","app-instance"]),"type": "array"})),("confirm", schema::described_boolean("The person agreed to the download.")),("model", schema::described_string("Device type ID of the simulator to create.")),("name", schema::described_string("Name of the device to create; default: the model's name.")),("platform", schema::enumeration(&values::<DevicePlatform>())),("systemVersion", schema::described_string("System version to set up: an iOS version or an Android API level from the catalog."))], &["platform"]),
         annotations: support::mutating_annotations("Start platform setup", false, false),
         output_schema: Some(schema::root_object(&[("confirmationRequired", schema::boolean()),("disk", disk_schema()),("job", job_schema()),("license", schema::object(&[("id", schema::string()),("text", schema::string())], &["id","text"])),("licenseRequired", schema::boolean()),("message", schema::string()),("operation", schema::enumeration(&["status","catalog","license","detect","start","cancel"])),("platforms", platforms_schema()),("started", schema::boolean())], &["operation"])),
         meta: None,
@@ -51,6 +51,33 @@ pub(crate) fn cancel_platform_setup() -> Tool {
         input_schema: schema::root_object(&[("platform", schema::enumeration(&values::<DevicePlatform>()))], &["platform"]),
         annotations: support::mutating_annotations("Cancel platform setup", true, true),
         output_schema: Some(schema::root_object(&[("confirmationRequired", schema::boolean()),("disk", disk_schema()),("job", job_schema()),("license", schema::object(&[("id", schema::string()),("text", schema::string())], &["id","text"])),("licenseRequired", schema::boolean()),("message", schema::string()),("operation", schema::enumeration(&["status","catalog","license","detect","start","cancel"])),("platforms", platforms_schema()),("started", schema::boolean())], &["operation"])),
+        meta: None,
+    }
+}
+
+pub(crate) fn remove_platform_component() -> Tool {
+    let title = "Remove a platform component";
+    Tool {
+        name: "remove_platform_component".into(),
+        title: title.into(),
+        description: "Same as `trail setup remove`. Remove an optional component installed by Trail (distribution.managed in get_platform_setup). Ask the person first. Follow the job with get_platform_setup (status).".into(),
+        input_schema: schema::root_object(
+            &[
+                ("platform", schema::enumeration(&values::<DevicePlatform>())),
+                ("component", schema::enumeration(&["app-instance"])),
+            ],
+            &["platform", "component"],
+        ),
+        annotations: support::mutating_annotations(title, true, true),
+        output_schema: Some(schema::root_object(
+            &[
+                ("operation", schema::enumeration(&["remove"])),
+                ("started", schema::boolean()),
+                ("job", job_schema()),
+                ("message", schema::string()),
+            ],
+            &["operation", "started", "job", "message"],
+        )),
         meta: None,
     }
 }
@@ -91,14 +118,14 @@ fn job_schema() -> Value {
             ("resumable", schema::boolean()),
             ("startedAt", schema::described_string("ISO 8601.")),
             ("stepIndex", schema::integer_range(Some(0), None)),
-            ("steps", schema::array(schema::enumeration(&["download", "install", "create_device"]))),
+            ("steps", schema::array(schema::enumeration(&["download", "install", "create_device", "remove"]))),
             ("updatedAt", schema::described_string("ISO 8601.")),
         ],
         &["id", "platform", "steps", "phase", "consecutiveFailures", "startedAt", "updatedAt", "resumable"],
     )
 }
 
-fn platforms_schema() -> Value {
+pub(super) fn platforms_schema() -> Value {
     schema::array(schema::object(
         &[
             (
@@ -133,6 +160,19 @@ fn platforms_schema() -> Value {
                 "components",
                 schema::array(schema::object(
                     &[
+                        (
+                            "distribution",
+                            schema::object(
+                                &[
+                                    ("version", schema::string()),
+                                    ("source", schema::string()),
+                                    ("licenseID", schema::string()),
+                                    ("downloadBytes", schema::integer_range(Some(0), None)),
+                                    ("managed", schema::boolean()),
+                                ],
+                                &["version", "source", "licenseID", "downloadBytes", "managed"],
+                            ),
+                        ),
                         ("id", schema::string()),
                         ("installed", schema::boolean()),
                         ("path", schema::string()),
@@ -166,7 +206,7 @@ fn platforms_schema() -> Value {
                         ),
                         ("component", schema::string()),
                         ("downloadBytes", schema::integer_range(Some(0), None)),
-                        ("kind", schema::enumeration(&["download", "install", "create_device"])),
+                        ("kind", schema::enumeration(&["download", "install", "create_device", "remove"])),
                         ("peakDiskBytes", schema::integer_range(Some(0), None)),
                     ],
                     &["kind"],
@@ -224,6 +264,7 @@ pub(super) fn bind(handlers: &mut Handlers) {
     handlers.tool("get_platform_setup", get);
     handlers.tool("start_platform_setup", start);
     handlers.tool("cancel_platform_setup", cancel);
+    handlers.tool("remove_platform_component", remove);
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
@@ -253,6 +294,12 @@ struct StartArguments {
     system_version: Option<String>,
     name: Option<String>,
     components: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct RemoveArguments {
+    platform: DevicePlatform,
+    component: String,
 }
 
 #[derive(Deserialize)]
@@ -352,6 +399,15 @@ async fn get(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
     answer.told()
 }
 
+async fn remove(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let request: RemoveArguments = decode(arguments, &["platform", "component"])?;
+    let job = context
+        .client
+        .remove_platform_component(request.platform, request.component, TrailCallConfirmation::is_confirmed())
+        .await?;
+    Answer { operation: "remove", ..started(job) }.told()
+}
+
 async fn cancel(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
     let arguments: CancelArguments = decode(arguments, &["platform"])?;
     let platform = required(arguments.platform, "cancel")?;
@@ -370,7 +426,7 @@ async fn start(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
         &["platform", "confirm", "build", "model", "acceptLicenses", "systemVersion", "name", "components"],
     )?;
     let platform = required(arguments.platform, "start")?;
-    let adds_a_device = arguments.build.is_some()
+    let custom_plan = arguments.build.is_some()
         || arguments.model.is_some()
         || arguments.system_version.is_some()
         || arguments.name.is_some()
@@ -387,8 +443,8 @@ async fn start(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
         device_name: arguments.name,
         components: arguments.components.unwrap_or_default(),
     };
-    if adds_a_device {
-        return start_adding(&context, request).await;
+    if custom_plan {
+        return start_custom_plan(&context, request).await;
     }
     let snapshot = context.client.platform_setup().await?;
     let entry = entry(snapshot.platforms, platform)?;
@@ -447,15 +503,15 @@ fn what_is_missing(
     Some(Answer { confirmation_required: Some(true), message: Some(message), ..Answer::default() })
 }
 
-/// Adding a device: the daemon itself says what the person must accept or confirm.
-async fn start_adding(context: &ToolContext, request: TrailPlatformSetupStart) -> ToolAnswer {
+/// For a component or a new device, the daemon says what the person must accept or confirm.
+async fn start_custom_plan(context: &ToolContext, request: TrailPlatformSetupStart) -> ToolAnswer {
     let error = match context.client.start_platform_setup(request).await {
         Ok(job) => return started(job).told(),
         Err(error) => error,
     };
     let detail = |key: &str| error.details.iter().find(|detail| detail.key == key).map(|detail| detail.value.as_str());
     let refusal = if error.code == TrailClientErrorCode::ConfirmationRequired {
-        let summary = detail("summary").unwrap_or("This sets up a new device.");
+        let summary = detail("summary").unwrap_or("This runs the requested setup plan.");
         let message =
             format!("Nothing started. {summary} Ask the person; if they agree, call again with confirm: true.");
         Answer { confirmation_required: Some(true), message: Some(message), ..Answer::default() }

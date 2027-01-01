@@ -57,6 +57,41 @@ struct TrailClientPlatformSetupWireTests {
         )
     }
 
+    @Test("The optional engine reports its available release separately from the installed version")
+    func mapsEngineDistribution() throws {
+        let data = Data("""
+        {
+          "platforms": [{
+            "platform": "android", "status": "ready", "plan": [],
+            "components": [{
+              "id": "app-instance", "installed": true, "version": "1.0",
+              "distribution": {
+                "version": "1.1", "source": "https://example.com/package", "licenseId": "terms",
+                "downloadBytes": 5000000000, "managed": true
+              }
+            }],
+            "job": {
+              "id": "job-2", "platform": "android", "steps": ["remove"], "phase": "preparing",
+              "consecutiveFailures": 0, "startedAtMilliseconds": 1800000000250, "updatedAtMilliseconds": 1800000000250
+            }
+          }],
+          "disk": {"freeBytes": 9, "volume": "/"},
+          "metadata": {"protocolVersion": {"major": 0, "minor": 9}, "correlationId": "c"}
+        }
+        """.utf8)
+        let entry = try #require(try Self.map(data).platforms.first)
+        #expect(entry.components == [
+            TrailPlatformComponent(
+                id: "app-instance", installed: true, version: "1.0",
+                distribution: TrailComponentDistribution(
+                    version: "1.1", source: "https://example.com/package", licenseID: "terms",
+                    downloadBytes: 5_000_000_000, managed: true
+                )
+            ),
+        ])
+        #expect(entry.job?.steps == [.remove])
+    }
+
     @Test("A running job and its plan map to the public model")
     func mapsSnapshot() throws {
         let snapshot = try Self.map(Self.document())

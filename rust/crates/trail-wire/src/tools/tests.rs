@@ -66,6 +66,7 @@ fn a_camera_description_keeps_its_cold_boot_semantics() {
             }),
             runtime: CameraRuntimeSnapshot {
                 state: CameraRuntimeState::Off,
+                has_qr_code: None,
                 capture_state: None,
                 active_source: None,
                 pending_source: None,

@@ -1353,6 +1353,7 @@ async fn run_observation_connection<S>(
             let application = resolver_application.clone();
             Box::pin(async move {
                 if let Ok(canonical) = DeviceId::parse(&selector) {
+                    canonical.check_access(through_remote)?;
                     return Ok(canonical);
                 }
                 application.resolve_device_selector(&selector, DeviceSelectionScope::Started).await

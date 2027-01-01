@@ -371,6 +371,14 @@ extension TrailDesktopService: DesktopNetworkServicing {
             configure: networkOperation("configure", in: capability),
             probe: networkOperation("probe", in: capability),
             clear: networkOperation("clear", in: capability),
+            appTraffic: AppInstance.platform(forDeviceID: expectedDeviceID) != nil
+                && ["traffic.start", "traffic.stop", "traffic.events"].allSatisfy {
+                    networkOperation($0, in: capability).status != .unavailable
+                },
+            appConnectivity: AppInstance.platform(forDeviceID: expectedDeviceID) != nil
+                && ["condition.status", "condition.offline", "condition.clear"].allSatisfy {
+                    networkOperation($0, in: capability).status != .unavailable
+                },
             supportsDebugInspection: networkOperation("inspect", in: capability).status == .ready
         )
     }
@@ -398,6 +406,12 @@ extension TrailDesktopService: DesktopNetworkServicing {
         case .stopping: .stopping
         case .failed: .failed
         }
+        let source: DesktopNetworkTrafficSource = switch state.source {
+        case .javascript: .javascript
+        case .instance: .instance
+        case .debug: .debug
+        case .proxy, nil: .proxy
+        }
         return DesktopNetworkTrafficState(
             deviceID: state.deviceID,
             lifecycle: lifecycle,
@@ -412,7 +426,7 @@ extension TrailDesktopService: DesktopNetworkServicing {
             verified: state.verified,
             openConnectionCount: state.openConnectionCount,
             reason: state.reason,
-            source: state.source == .javascript ? .javascript : (state.source == .debug ? .debug : .proxy),
+            source: source,
             inspectorEndpoint: state.inspector?.endpoint,
             reactNativeVersion: state.inspector?.reactNativeVersion
         )

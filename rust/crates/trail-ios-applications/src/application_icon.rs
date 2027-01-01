@@ -11,8 +11,8 @@ use std::time::UNIX_EPOCH;
 use plist::Dictionary;
 use sha2::{Digest, Sha256};
 use trail_application::{
-    ApplicationIcon, ApplicationIconCache, ApplicationIconCacheKey, ApplicationIconLimits,
-    ApplicationIconUnavailableReason,
+    ApplicationDetails, ApplicationIcon, ApplicationIconCache, ApplicationIconCacheKey, ApplicationIconLimits,
+    ApplicationIconUnavailableReason, InstalledApplication,
 };
 use trail_base::{DeviceId, TrailResult};
 use trail_host::paths::standardized;
@@ -30,6 +30,38 @@ fn debug_log(event: &'static str, application_id: &str, error: &io::Error) {
     LOG.debug(event, &[("app", LogValue::hash(application_id)), ("error.type", LogValue::error_type(error))]);
 }
 
+/// Read an uninstalled simulator build without querying the simulator or opening the app.
+/// Only the caller's directory is authoritative. A plist cannot redirect the lookup.
+pub fn bundle_presentation(
+    device_id: &DeviceId,
+    bundle: &Path,
+    application_id: &str,
+) -> TrailResult<(ApplicationDetails, ApplicationIcon)> {
+    let (plist, icon) = resolve_bundle(device_id, &Mutex::default(), application_id, bundle, &Dictionary::new())?;
+    let plist = plist.unwrap_or_default();
+    if string(&plist, "CFBundleIdentifier") != Some(application_id) {
+        let app = InstalledApplication::new(application_id, application_id, false, None, None, None)?;
+        let unavailable =
+            ApplicationIcon::unavailable(application_id, ApplicationIconUnavailableReason::IconAssetUnreadable)?;
+        return Ok((ApplicationDetails::new(app), unavailable));
+    }
+    let name = string(&plist, "CFBundleDisplayName")
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| string(&plist, "CFBundleName"))
+        .unwrap_or(application_id);
+    let app = InstalledApplication::new(
+        application_id,
+        name,
+        false,
+        None,
+        string(&plist, "CFBundleShortVersionString").map(str::to_owned),
+        string(&plist, "CFBundleVersion").map(str::to_owned),
+    )?;
+    let mut details = ApplicationDetails::new(app);
+    crate::application_details::fill_build_metadata(&mut details, &plist);
+    Ok((details.normalized(), icon))
+}
+
 pub(crate) fn resolve(
     device_id: &DeviceId,
     cache: &Mutex<ApplicationIconCache>,
@@ -40,21 +72,48 @@ pub(crate) fn resolve(
     let Some(bundle) = bundle_path(info) else {
         return unavailable(ApplicationIconUnavailableReason::ProviderUnavailable);
     };
-    let metadata = match fs::symlink_metadata(&bundle) {
+    resolve_bundle(device_id, cache, application_id, &bundle, info).map(|(_, icon)| icon)
+}
+
+fn resolve_bundle(
+    device_id: &DeviceId,
+    cache: &Mutex<ApplicationIconCache>,
+    application_id: &str,
+    bundle: &Path,
+    fallback: &Dictionary,
+) -> TrailResult<(Option<Dictionary>, ApplicationIcon)> {
+    let unavailable = || {
+        ApplicationIcon::unavailable(application_id, ApplicationIconUnavailableReason::IconAssetUnreadable)
+            .map(|icon| (None, icon))
+    };
+    let metadata = match fs::symlink_metadata(bundle) {
         Ok(metadata) => metadata,
         Err(error) => {
             debug_log("ios_application_icon_bundle_metadata_failed", application_id, &error);
-            return unavailable(ApplicationIconUnavailableReason::IconAssetUnreadable);
+            return unavailable();
         }
     };
     if !metadata.is_dir() {
-        return unavailable(ApplicationIconUnavailableReason::IconAssetUnreadable);
+        return unavailable();
     }
 
-    let plist = read_bundle_plist(&bundle, application_id);
-    let declared = declared_icon_names(plist.as_ref().unwrap_or(info));
-    let mut candidates = declared_icon_candidates(&declared, &bundle);
-    match fallback_icon_candidates(&bundle) {
+    let plist = read_bundle_plist(bundle, application_id);
+    let info = plist.as_ref().unwrap_or(fallback);
+    let icon = resolve_icon(device_id, cache, application_id, bundle, info)?;
+    Ok((plist, icon))
+}
+
+fn resolve_icon(
+    device_id: &DeviceId,
+    cache: &Mutex<ApplicationIconCache>,
+    application_id: &str,
+    bundle: &Path,
+    info: &Dictionary,
+) -> TrailResult<ApplicationIcon> {
+    let unavailable = |reason| ApplicationIcon::unavailable(application_id, reason);
+    let declared = declared_icon_names(info);
+    let mut candidates = declared_icon_candidates(&declared, bundle);
+    match fallback_icon_candidates(bundle) {
         Ok(fallback) => candidates.extend(fallback),
         Err(error) => {
             debug_log("ios_application_icon_directory_scan_failed", application_id, &error);
@@ -101,7 +160,7 @@ pub(crate) fn resolve(
         let cache_key = ApplicationIconCacheKey::new(
             device_id.clone(),
             application_id,
-            source_revision(&bundle, candidate, size, modified),
+            source_revision(bundle, candidate, size, modified),
         )?;
         if let Some(cached) = cache.lock().unwrap_or_else(PoisonError::into_inner).value(&cache_key) {
             return Ok(cached.clone());
@@ -164,8 +223,13 @@ fn file_url_path(url: &str) -> Option<PathBuf> {
 
 fn read_bundle_plist(bundle: &Path, application_id: &str) -> Option<Dictionary> {
     let path = bundle.join("Info.plist");
-    if !path.exists() {
-        return None;
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() && meta.len() <= BUNDLE_PLIST_LIMIT_BYTES as u64 => {}
+        Ok(_) => return None,
+        Err(error) => {
+            debug_log("ios_application_icon_plist_metadata_failed", application_id, &error);
+            return None;
+        }
     }
     match fs::read(path) {
         Ok(data) if data.len() > BUNDLE_PLIST_LIMIT_BYTES => None,

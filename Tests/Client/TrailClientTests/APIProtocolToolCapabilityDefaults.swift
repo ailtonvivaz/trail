@@ -1450,6 +1450,13 @@ extension APIProtocol {
         throw TrailClientError(code: .internal, message: "The test API stub does not implement platform setup.")
     }
 
+    func removePlatformComponent(
+        _ input: Operations.RemovePlatformComponent.Input
+    ) async throws -> Operations.RemovePlatformComponent.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement platform setup.")
+    }
+
     func getPlatformSetupLicense(
         _ input: Operations.GetPlatformSetupLicense.Input
     ) async throws -> Operations.GetPlatformSetupLicense.Output {

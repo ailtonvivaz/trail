@@ -41,6 +41,7 @@ fn metadata() -> ResponseMetadata {
 fn snapshot(state: CameraRuntimeState) -> CameraRuntimeSnapshot {
     CameraRuntimeSnapshot {
         state,
+        has_qr_code: None,
         capture_state: None,
         active_source: None,
         pending_source: None,
@@ -168,6 +169,19 @@ async fn set_parses_the_options_and_forwards_the_selected_device() {
     let output = fake.harness.output();
     assert!(output.contains("Camera source set for ios:camera"));
     assert!(output.contains("required-flag=-camera-back videofile:/tmp/clip.mov"));
+}
+
+#[tokio::test]
+async fn generated_source_passes_qr_only_to_the_selected_app() {
+    let fake = fake();
+    let args =
+        ["camera", "set", "--device", "ios:camera", "--app", "com.example.app", "--kind", "red", "--qr", "sample-code"];
+    assert_eq!(run(&fake, &args).await, 0);
+    let requests = locked(&fake.requests);
+    let (_, selection) = requests.selection.as_ref().unwrap();
+    assert_eq!(selection.source.kind, CameraSourceKind::Red);
+    assert_eq!(selection.qr.as_deref(), Some("sample-code"));
+    assert!(!fake.harness.output().contains("sample-code"));
 }
 
 async fn mirrored(kind: &str, extra: &[&str]) -> bool {

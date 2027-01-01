@@ -132,6 +132,32 @@ struct PresentationError: Error, Identifiable, Hashable, Sendable {
         hasher.combine(correlationID)
     }
 
+    private static func instanceReason(_ reason: String) -> LocalizedStringResource? {
+        switch reason {
+        case "engine_busy": "error.instance_busy"
+        case "ios_instance_engine_unavailable", "control_handshake", "engine_protocol": "error.instance_engine_ios"
+        case "android_instance_engine_unavailable", "android_engine_version", "android_engine_digest",
+             "android_control_version", "android_auth_denied", "android_auth_required": "error.instance_engine_android"
+        case "signing_timeout": "error.instance_signing_timeout"
+        case "signing_failed": "error.instance_signing_failed"
+        case "instance_build": "error.instance_build_ios"
+        case "invalid_android_build": "error.instance_build_android"
+        case "instance_cleanup_required": "error.instance_cleanup"
+        case "instance_action_unconfirmed": "error.instance_input"
+        case "instance_disconnected", "instance_authority", "instance_ended": "error.instance_ended"
+        case "android_revision_changed", "instance_target_changed": "error.instance_changed"
+        case "instance_no_focus": "error.instance_no_focus"
+        case "instance_camera_image": "error.instance_camera_image"
+        case "instance_shake_focus": "error.instance_shake_focus"
+        case "instance_lifecycle", "instance_command", "instance_input_unsupported",
+             "instance_launch", "instance_reset", "instance_terminate", "instance_install",
+             "instance_activate", "instance_uninstall", "instance_clear_data", "instance_url",
+             "instance_details", "instance_export", "instance_type", "instance_multiple_contacts",
+             "instance_video", "instance_video_sound", "android_stream_codec", "instance_pointer", "instance_host_unsupported": "error.instance_unavailable"
+        default: nil
+        }
+    }
+
     static func map(_ error: any Error) -> PresentationError {
         if error is CancellationError {
             return PresentationError(
@@ -164,7 +190,7 @@ struct PresentationError: Error, Identifiable, Hashable, Sendable {
         let reason = clientError.details.first { $0.key == "reason" }?.value
         return PresentationError(
             kind: kind,
-            localizationKey: reason.flatMap(TrailErrorWording.reasonKey) ?? entry.text,
+            localizationKey: reason.flatMap(instanceReason) ?? reason.flatMap(TrailErrorWording.reasonKey) ?? entry.text,
             technicalCode: clientError.code.rawValue,
             retryable: clientError.retryable,
             correlationID: clientError.correlationID,

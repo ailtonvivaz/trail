@@ -12,6 +12,7 @@ enum DesktopAppDataSourceKind: String, CaseIterable, Hashable, Sendable {
     case room
     case coreData
     case mmkv
+    case file
 
     var localizedTitle: LocalizedStringResource {
         switch self {
@@ -21,6 +22,7 @@ enum DesktopAppDataSourceKind: String, CaseIterable, Hashable, Sendable {
         case .room: "app_data.kind.room"
         case .coreData: "app_data.kind.core_data"
         case .mmkv: "app_data.kind.mmkv"
+        case .file: "instance.data.file"
         }
     }
 }
@@ -59,6 +61,7 @@ struct DesktopAppDataGroup: Identifiable, Hashable, Sendable {
 struct DesktopAppDataTable: Identifiable, Hashable, Sendable {
     let id: String
     let rowCount: Int64
+    var rowCountIsLowerBound = false
     let isInternal: Bool
 }
 
@@ -109,6 +112,7 @@ struct DesktopAppDataTablePage: Hashable, Sendable {
     let columns: [String]
     let rows: [DesktopAppDataTableRow]
     let totalRows: Int64
+    var totalRowsIsLowerBound = false
     let offset: Int
     let truncated: Bool
     let note: String?

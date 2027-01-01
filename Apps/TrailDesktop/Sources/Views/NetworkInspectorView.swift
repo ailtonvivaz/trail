@@ -70,7 +70,7 @@ struct NetworkInspectorView: View {
                     } else {
                         interceptionSection
                     }
-                    if !controller.usesDebugSource {
+                    if controller.offersCondition, !controller.usesDebugSource {
                         NetworkConditionSection(
                             availability: controller.conditionAvailability,
                             controller: controller.networkCondition
@@ -212,6 +212,8 @@ struct NetworkInspectorView: View {
                 } else {
                     Text("network.traffic.debug")
                 }
+            } else if isIntercepting, controller.trafficState?.source == .instance {
+                Text(controller.platform == .iOS ? "instance.network.ios" : "instance.network.android")
             } else {
                 Text(isIntercepting ? "network.traffic.footer_on" : "network.traffic.footer_off")
             }

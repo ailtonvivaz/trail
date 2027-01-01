@@ -130,8 +130,12 @@ impl Daemon {
 
     /// A daemon that sets platforms up through `provider`, on a disk with 100 GB free.
     pub fn with_platform_setup(provider: Arc<dyn PlatformSetupProvider>) -> Self {
+        Self::with_platform_providers(vec![provider])
+    }
+
+    pub fn with_platform_providers(providers: Vec<Arc<dyn PlatformSetupProvider>>) -> Self {
         Self::build(None, None, Vec::new(), Vec::new(), None, |configuration| {
-            configuration.platform_setup_providers = vec![provider];
+            configuration.platform_setup_providers = providers;
             configuration.platform_setup_disk_space =
                 Arc::new(|| Some(HostDiskSpace { free_bytes: 100_000_000_000, volume: "/".to_owned() }));
         })

@@ -300,3 +300,46 @@ async fn a_physical_device_routed_to_the_host_follows_mute_and_output_changes() 
         Some(trail_tools::SoundOutputUnsupported::PhysicalDevice)
     );
 }
+
+#[tokio::test]
+async fn app_outputs_start_silent_follow_their_agent_and_end_without_a_saved_route() {
+    let fixture = Fixture::new(false, "chosen", Provider::default()).await;
+    let controller = &fixture.controller;
+    let first = DeviceId::new(DeviceNamespace::IosInstance, "a".repeat(32)).unwrap();
+    let other = DeviceId::new(DeviceNamespace::AndroidInstance, "b".repeat(32)).unwrap();
+    controller.instance_started(&first).await;
+    controller.instance_started(&other).await;
+    let mut stream = controller.changes(&first).await;
+    let state = stream.next().await.unwrap();
+    assert_eq!(state.silence, Some(SoundOutputSilence::Person));
+    assert!(state.preference.mute_for_agents);
+    assert_eq!(fixture.applied().last(), Some(&SoundOutputDestination::Silent));
+
+    // Regular discovery must not mistake an open instance for a powered-off device.
+    controller.devices_observed(&HashSet::from([fixture.device.clone()])).await;
+    controller.set_output("chosen", &first).await.unwrap();
+    assert_eq!(stream.next().await.unwrap().silence, None);
+    assert_eq!(fixture.applied().last(), Some(&to_chosen()));
+    assert_eq!(controller.state(&other).await.silence, Some(SoundOutputSilence::Person));
+
+    controller.agent_changed(Some("agent"), Some("Agent"), &first).await;
+    assert_eq!(stream.next().await.unwrap().silence, Some(SoundOutputSilence::Agent));
+    assert_eq!(fixture.applied().last(), Some(&SoundOutputDestination::Silent));
+    controller.set_muted(false, &first).await.unwrap();
+    assert_eq!(stream.next().await.unwrap().silence, None);
+    controller.agent_finished(&first).await;
+    assert!(!stream.next().await.unwrap().agent_using);
+    controller.set_mute_for_agents(false, &first).await.unwrap();
+    assert!(!stream.next().await.unwrap().preference.mute_for_agents);
+    controller.instance_stopped(&first).await;
+    assert_eq!(stream.next().await, None);
+
+    // A different device saving its choices must never serialize the temporary IDs.
+    controller.set_output("chosen", &fixture.device).await.unwrap();
+    assert_eq!(lock(&fixture.store.0).keys().collect::<Vec<_>>(), vec![fixture.device.as_str()]);
+    controller.instance_started(&first).await;
+    let next = controller.state(&first).await;
+    assert!(next.preference.muted && next.preference.mute_for_agents);
+    assert_eq!(next.preference.fixed_output(), None);
+    controller.shutdown().await;
+}

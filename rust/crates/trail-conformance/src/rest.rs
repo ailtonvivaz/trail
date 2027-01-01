@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 /// Operations that act on this computer instead of a named device. They only get bodies that do
 /// not decode.
-const ACTS_ON_THE_HOST: [&str; 15] = [
+const ACTS_ON_THE_HOST: [&str; 16] = [
     "/v0/adb-server-restarts",
     "/v0/daemon/shutdown",
     "/v0/daemon/retire",
@@ -20,6 +20,7 @@ const ACTS_ON_THE_HOST: [&str; 15] = [
     "/v0/physical-device-disconnections",
     "/v0/device-wifi-connections",
     "/v0/platform-setup-jobs",
+    "/v0/platform-setup-components/remove",
     "/v0/platform-setup-cancellations",
     "/v0/platform-setup-detections",
     "/v0/microphone-driver-changes",

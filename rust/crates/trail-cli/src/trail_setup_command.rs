@@ -24,7 +24,7 @@ arg_enum! {
 
 /// `trail setup`: what each platform needs before it has a device (iOS: the Simulator runtime and a
 /// simulator, or on Windows Apple's USB service) and the daemon-owned job that gets it there. The same document and the same rules as
-/// the Desktop's platform row and the MCP's `get_platform_setup`, `start_platform_setup` and `cancel_platform_setup` tools.
+/// the Desktop's platform row and the MCP platform setup tools.
 pub struct SetupCommand;
 
 impl SetupCommand {
@@ -34,6 +34,7 @@ impl SetupCommand {
             .discussion("With no subcommand, prints one line per platform. `start` runs the platform's plan as a job owned by the Trail daemon: it keeps going if this command stops, if you close the Desktop or press ⌘Q; only quitting Trail completely stops it. Starting downloads gigabytes, so it needs --confirm; without it the command prints what it would do and stops. Starting while a job runs for that platform joins the job. Trail never installs or updates Xcode. On Windows, iOS is a real iPhone: `trail setup start ios --accept-license apple-itunes --confirm` downloads iTunes from Apple and installs only its USB service; Windows may ask for an administrator.")
             .subcommand(SetupStatusCommand::command())
             .subcommand(SetupStartCommand::command())
+            .subcommand(SetupRemoveCommand::command())
             .subcommand(SetupCancelCommand::command())
             .subcommand(SetupLicenseCommand::command())
             .subcommand(SetupCatalogCommand::command())
@@ -132,6 +133,23 @@ impl SetupWatchCommand {
 }
 
 arguments! {
+    pub struct SetupRemoveCommand {
+        platform: SetupPlatformArgument = Arg::argument().help(help::IOS_ANDROID),
+        component: String = Arg::option().help("Component installed by Trail to remove (`app-instance`)."),
+        json: bool = Arg::flag().help(help::JSON),
+        confirmation: TrailConfirmationOptions,
+    }
+}
+
+impl SetupRemoveCommand {
+    pub fn command() -> Command {
+        Command::new("remove")
+            .about("Remove an optional component installed by Trail. Requires --confirm.")
+            .parses::<Self>()
+    }
+}
+
+arguments! {
     pub struct SetupStartCommand {
         platform: SetupPlatformArgument = Arg::argument().help(help::IOS_ANDROID),
         build: Option<String> = Arg::option().help("Runtime build to install (default: the one matching the selected Xcode)."),
@@ -139,7 +157,7 @@ arguments! {
         accept_license: Vec<String> = Arg::option().help("License id to accept (repeatable); read it first with `trail setup license <platform> <id>`."),
         system_version: Option<String> = Arg::option().alias("api").help("System to set up: an Android API level (--api 36) or an iOS version from `trail setup catalog` (default: the platform's choice)."),
         name: Option<String> = Arg::option().help("Name of the device to create (default: the model's name)."),
-        component: Vec<String> = Arg::option().help("Set up only this component (repeatable): `platform-tools` installs Android's adb without the emulator, system image or device."),
+        component: Vec<String> = Arg::option().help("Set up a component on its own. Use `platform-tools` for Android's adb or `app-instance` for app instances. Check `trail setup status` for the source and license."),
         detach: bool = Arg::flag().help("Return as soon as the job started instead of following it."),
         json: bool = Arg::flag().help(help::JSON),
         confirmation: TrailConfirmationOptions,
@@ -370,16 +388,25 @@ async fn follow_setup_job(
 /// Shows the job's progress by the `platformSetup` topic (no polling) until it ends. Ctrl-C
 /// detaches: the job belongs to the daemon and goes on.
 async fn follow_started_setup(
+    command: &str,
+    component: Option<&str>,
     job: &TrailPlatformSetupJob,
     platform: DevicePlatform,
     json: bool,
     output: &TrailCommandOutput<'_>,
     environment: &dyn CommandEnvironment,
 ) -> Operation {
-    const COMMAND: &str = "setup.start";
     let name = trail_setup_formatting::platform_name(platform);
+    let removing = command == "setup.remove";
+    let success = |fallback: String| match component {
+        Some(id) if removing => format!("Removed {name} {id}."),
+        Some(id) => format!("{name} {id} is ready."),
+        None => fallback,
+    };
     if !json {
-        environment.write_standard_error(&format!("Setting up {name} (job {}). Ctrl-C leaves it running.\n", job.id));
+        let action = if removing { "Removing" } else { "Setting up" };
+        let target = component.map_or_else(|| name.to_owned(), |id| format!("{name} {id}"));
+        environment.write_standard_error(&format!("{action} {target} (job {}). Ctrl-C leaves it running.\n", job.id));
     }
     let stream = environment.observe().platform_setup();
     let follow = async {
@@ -397,7 +424,7 @@ async fn follow_started_setup(
             if !matches!(finished.outcome, Some(TrailPlatformSetupOutcome::Succeeded {})) {
                 return Err(setup_failure(finished, platform, entry).into());
             }
-            (finished, trail_setup_formatting::finished(finished, platform, Some(entry)))
+            (finished, success(trail_setup_formatting::finished(finished, platform, Some(entry))))
         }
         SetupFollowResult::Detached => (
             job,
@@ -406,7 +433,9 @@ async fn follow_started_setup(
                 platform.as_str()
             ),
         ),
-        SetupFollowResult::ClearedReady(entry) => (job, trail_setup_formatting::finished_ready(platform, entry)),
+        SetupFollowResult::ClearedReady(entry) => {
+            (job, success(trail_setup_formatting::finished_ready(platform, entry)))
+        }
         SetupFollowResult::Lost => {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::Internal,
@@ -416,7 +445,24 @@ async fn follow_started_setup(
         }
     };
     let payload = SetupStartResult { platform, started: true, job: Some(shown) };
-    output.success(COMMAND, &payload, json, &human)
+    output.success(command, &payload, json, &human)
+}
+
+#[async_trait]
+impl TrailRun for SetupRemoveCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "setup.remove";
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let platform = self.platform.platform();
+            let job = environment
+                .remove_platform_component(platform, self.component.clone(), self.confirmation.confirm)
+                .await?;
+            follow_started_setup(COMMAND, Some(&self.component), &job, platform, self.json, &output, environment).await
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
 }
 
 #[async_trait]
@@ -468,7 +514,11 @@ impl TrailRun for SetupStartCommand {
                 let payload = SetupStartResult { platform, started: true, job: Some(&job) };
                 return output.success(COMMAND, &payload, self.json, &human);
             }
-            follow_started_setup(&job, platform, self.json, &output, environment).await
+            let component = match self.component.as_slice() {
+                [id] => Some(id.as_str()),
+                _ => None,
+            };
+            follow_started_setup(COMMAND, component, &job, platform, self.json, &output, environment).await
         }
         .await;
         output.finish(COMMAND, self.json, outcome)

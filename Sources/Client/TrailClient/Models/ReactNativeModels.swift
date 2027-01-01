@@ -3,6 +3,7 @@ public enum NetworkTrafficSource: String, Codable, Hashable, Sendable, CaseItera
     case proxy
     case javascript
     case debug
+    case instance
 }
 
 /// The React Native inspector a `javascript` traffic reads from.

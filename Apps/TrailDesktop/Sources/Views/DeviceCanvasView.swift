@@ -13,6 +13,12 @@ struct DeviceCanvasView: View {
     /// app stays in the main window), no top margin (the title bar separates), pills closer, and
     /// who else uses the device as its own pill in the controls.
     var detached = false
+    /// Takes the app files dropped on a device that installs none (it only runs one app).
+    var openFiles: (([URL]) -> Bool)?
+    /// Off while the canvas moves over what is behind it.
+    var paintsBackground = true
+    /// The pills are away while the canvas goes back to where it grew from.
+    var hidesPills = false
     @Environment(CaptureLibrary.self) private var captures
     @State private var isInstallDropTargeted = false
     /// How the device's own window is dressed; nil in the main window.
@@ -30,6 +36,9 @@ struct DeviceCanvasView: View {
     static let minimumWidth: CGFloat = margin * 2 + widestControls
 
     private var isLive: Bool { workspace.showsLiveScreen }
+    private var watchesProtectedScreen: Bool {
+        workspace.device.runsSystem && workspace.device.platform == .android && workspace.isReady && !workspace.canvasMirrorIsDown
+    }
 
     private var layout: DeviceCanvasLayout {
         guard detached else { return .standard }
@@ -56,11 +65,14 @@ struct DeviceCanvasView: View {
                 detached: detached,
                 isInstallDropTargeted: isInstallDropTargeted,
                 isRecording: captures.isRecording(deviceID: workspace.device.id),
+                // With no home screen behind the app, a touch on its last picture would act blind.
+                allowsScreenInput: workspace.device.showsHomeScreen || !workspace.instanceInBackground,
                 detachedChrome: chrome
             ),
             layout: layout,
             // The main window shows who else uses the device in its app pill.
-            showsPresencePill: detached
+            showsPresencePill: detached,
+            hidesPills: hidesPills
         )
         // An app file dropped anywhere on the canvas installs on this device, over the 2D and
         // the 3D mirror alike; the screen shows where it goes.
@@ -72,21 +84,22 @@ struct DeviceCanvasView: View {
             }
             // Installing under a Scenario, an agent, or while watching another Trail would act on
             // a device this workspace does not drive.
+            guard workspace.device.installsApplications else { return openFiles?(candidates) ?? false }
             guard isLive, workspace.watchStream == nil, !workspace.presence.isLocked else { return false }
             return workspace.applications.install(
                 candidates: candidates,
                 platform: workspace.device.platform
             )
         } isTargeted: { isTargeted in
-            isInstallDropTargeted = isTargeted && isLive && workspace.watchStream == nil && (Self.draggedScenario || !workspace.presence.isLocked)
+            isInstallDropTargeted = isTargeted && isLive && workspace.watchStream == nil && (Self.draggedScenario || (workspace.device.installsApplications && !workspace.presence.isLocked))
         }
         // Android hides FLAG_SECURE screens from the stream: while the mirror is live, the
         // workspace follows whether one is in front (`ProtectedScreenContent`).
         .task(id: ProtectedScreenWatch(
             workspaceID: ObjectIdentifier(workspace),
-            active: workspace.device.platform == .android && workspace.isReady && !workspace.canvasMirrorIsDown
+            active: watchesProtectedScreen
         )) {
-            guard workspace.device.platform == .android, workspace.isReady, !workspace.canvasMirrorIsDown else { return }
+            guard watchesProtectedScreen else { return }
             await workspace.protectedScreen.watch()
         }
         // A device with a 3D model rests in 3D while not live (`syncFoldRest`).
@@ -101,7 +114,7 @@ struct DeviceCanvasView: View {
             workspace.syncFoldRest()
         }
         // A see-through window shows what is behind it, or its own background (`DetachedChromeAutoHide`).
-        .background(chrome?.transparent == true ? Color.clear : Color(nsColor: .underPageBackgroundColor))
+        .background(chrome?.transparent == true || !paintsBackground ? Color.clear : Color(nsColor: .underPageBackgroundColor))
         .background { MirrorWindowVisibility(stream: workspace.canvasStream ?? workspace.stream) }
         .animation(.snappy(duration: 0.2), value: workspace.screenshotExportState)
         .animation(.snappy(duration: 0.2), value: workspace.state)

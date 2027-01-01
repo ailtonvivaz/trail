@@ -58,3 +58,14 @@ fn a_cursor_move_to_an_element_aims_at_its_centre() {
     let error = ScreenReaderCursorMatch::activation_point("e9", &tree).unwrap_err();
     assert_eq!(error.code, TrailErrorCode::TargetNotFound);
 }
+
+#[test]
+fn cursor_prefers_the_projected_tree_id_over_a_similar_identifier() {
+    let nodes = [(0, None), (1, Some("e2")), (2, Some("checkout"))];
+    assert_eq!(ScreenReaderCursorMatch::element_position("e2", nodes).unwrap(), 2);
+    assert_eq!(ScreenReaderCursorMatch::element_position("checkout", nodes).unwrap(), 2);
+    assert_eq!(
+        ScreenReaderCursorMatch::element_position("missing", nodes).unwrap_err().code,
+        TrailErrorCode::TargetNotFound
+    );
+}

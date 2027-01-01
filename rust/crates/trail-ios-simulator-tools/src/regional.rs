@@ -106,7 +106,7 @@ impl RegionalToolProvider for IosSimulatorToolsProvider {
                 ("clock", LogValue::public(changes.clock.is_some())),
             ],
         );
-        Ok(RegionalProviderOutcome { restarted_home_screen: restarts })
+        Ok(RegionalProviderOutcome { restarted_home_screen: restarts, ..RegionalProviderOutcome::IMMEDIATE })
     }
 }
 

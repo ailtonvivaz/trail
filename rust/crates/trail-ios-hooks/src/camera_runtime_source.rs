@@ -47,6 +47,9 @@ impl TryFrom<&CameraSource> for IosCameraRuntimeSource {
             source.path.as_ref().map(PathBuf::from).ok_or_else(|| IosCameraRuntimeError::InvalidSource(missing.into()))
         };
         Ok(match source.kind {
+            CameraSourceKind::Pattern | CameraSourceKind::Blue | CameraSourceKind::Red => {
+                return Err(IosCameraRuntimeError::InvalidSource("Unsupported camera source.".into()));
+            }
             CameraSourceKind::Image => Self::Image { file_path: path("Image source path is missing")?, fit, mirror },
             CameraSourceKind::Video => Self::Video { file_path: path("Video source path is missing")?, fit, mirror },
             CameraSourceKind::Webcam => Self::Webcam { device_id: source.webcam_id.clone(), fit, mirror },

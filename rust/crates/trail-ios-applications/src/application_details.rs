@@ -133,19 +133,25 @@ fn read_details(
     let mut details = ApplicationDetails::new(application);
     details.installed_at = installed_at;
     details.updated_at = bundle_created;
-    details.minimum_os_version = string(&plist, "MinimumOSVersion").map(str::to_owned);
-    details.target_sdk_version = string(&plist, "DTPlatformVersion").map(str::to_owned);
-    details.xcode_version = string(&plist, "DTXcode").and_then(xcode_version);
-    details.xcode_build = string(&plist, "DTXcodeBuild").map(str::to_owned);
+    fill_build_metadata(&mut details, &plist);
     details.build_type = entitlements
         .debuggable
         .map(|debuggable| if debuggable { ApplicationBuildType::Debug } else { ApplicationBuildType::Release });
-    details.url_schemes = url_schemes(&plist);
     details.link_domains = entitlements.link_domains;
     details.bundle_size_bytes = bundle.map(directory_size);
     details.data_size_bytes = data_container.filter(|_| include_data_size).map(directory_size);
     details.data_container_path = data_container.map(|container| container.display().to_string());
     details.normalized()
+}
+
+/// Only fields declared by the build. Both installed apps and uninstalled
+/// simulator builds use the same version and URL scheme interpretation.
+pub(super) fn fill_build_metadata(details: &mut ApplicationDetails, plist: &Dictionary) {
+    details.minimum_os_version = string(plist, "MinimumOSVersion").map(str::to_owned);
+    details.target_sdk_version = string(plist, "DTPlatformVersion").map(str::to_owned);
+    details.xcode_version = string(plist, "DTXcode").and_then(xcode_version);
+    details.xcode_build = string(plist, "DTXcodeBuild").map(str::to_owned);
+    details.url_schemes = url_schemes(plist);
 }
 
 /// `DTXcode` packs the version in four digits, "2620" for 26.2 and "1501" for 15.0.1.

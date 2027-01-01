@@ -21,7 +21,7 @@ use trail_stream::{
     ScreenStreamTerminal,
 };
 
-use super::android_bounded_screen_stream_mailbox::AndroidBoundedScreenStreamMailbox;
+use super::AndroidBoundedScreenStreamMailbox;
 use super::android_screen_stream_source::{
     AndroidGeometryResolver, AndroidScreenStreamPacket, AndroidScreenStreamSourceEvent, AndroidScreenStreamSourcing,
     AndroidScreenStreamVisualFrame, AndroidStreamControlTarget,

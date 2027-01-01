@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use trail_android_tools::AndroidEmulatorSoundOutputProvider;
+use trail_android_tools::emulator_sound_output;
 use trail_base::{DeviceNamespace, SharedClock};
 use trail_daemon_application::{DaemonSoundOutputs, SoundOutputProviders};
 #[cfg(target_os = "linux")]
@@ -18,7 +18,7 @@ pub(super) fn plays_emulators() -> bool {
 }
 
 pub(super) fn sound_outputs(owner: &str, clock: SharedClock) -> DaemonSoundOutputs {
-    let emulators: Arc<dyn SoundOutputProvider> = Arc::new(AndroidEmulatorSoundOutputProvider::new(
+    let emulators: Arc<dyn SoundOutputProvider> = Arc::new(emulator_sound_output(
         owner,
         Box::new(trail_host::process::environment_contains),
         Box::new(|output| Arc::new(system_sound::sound_player(output))),

@@ -5,10 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
-use trail_android_tools::MicrophoneRenderer;
 use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailResult, this_host};
 use trail_logging::{Area, LogValue, Logger};
-use trail_tools::MicrophoneSelection;
+use trail_tools::{MicrophoneRenderer, MicrophoneSelection};
 
 use crate::decode::{DecodeError, Sound, decode, decode_wav};
 use crate::resample::{RATE, to_microphone_rate};

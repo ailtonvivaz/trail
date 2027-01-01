@@ -166,7 +166,7 @@ impl<'de> Deserialize<'de> for NetworkCondition {
     }
 }
 
-/// Authoritative proxy readback. `generation` advances only after a condition was applied.
+/// Authoritative traffic readback. `generation` advances only after a condition was applied.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct NetworkConditionState {
@@ -174,16 +174,27 @@ pub struct NetworkConditionState {
     pub traffic_id: String,
     pub condition: NetworkCondition,
     pub generation: u64,
+    #[serde(rename = "appConnectivityOnly", skip_serializing_if = "Option::is_none")]
+    pub app_connectivity_only: Option<bool>,
 }
 
 impl NetworkConditionState {
+    /// Only the simulated app's view of connectivity changes. The host sandbox
+    /// and the owner-selected loopback port remain unchanged.
+    pub fn app_connectivity(traffic_id: &str, offline: bool, generation: u64) -> TrailResult<Self> {
+        let profile = if offline { NetworkConditionProfile::Offline } else { NetworkConditionProfile::Unlimited };
+        let mut state = Self::new(traffic_id, NetworkCondition::preset(profile)?, generation)?;
+        state.app_connectivity_only = Some(true);
+        Ok(state)
+    }
+
     pub fn new(traffic_id: impl Into<String>, condition: NetworkCondition, generation: u64) -> TrailResult<Self> {
         let traffic_id = traffic_id.into();
         if traffic_id.is_empty() || traffic_id.len() > 255 || !is_trimmed(&traffic_id) || contains_control(&traffic_id)
         {
             return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Network traffic ID is invalid."));
         }
-        Ok(Self { traffic_id, condition, generation })
+        Ok(Self { traffic_id, condition, generation, app_connectivity_only: None })
     }
 }
 
@@ -195,16 +206,36 @@ impl<'de> Deserialize<'de> for NetworkConditionState {
             traffic_id: String,
             condition: NetworkCondition,
             generation: u64,
+            #[serde(rename = "appConnectivityOnly")]
+            app_connectivity_only: Option<bool>,
         }
         let raw = Raw::deserialize(deserializer)?;
-        Self::new(raw.traffic_id, raw.condition, raw.generation)
-            .map_err(|error| serde::de::Error::custom(error.message))
+        if raw.app_connectivity_only == Some(true)
+            && !matches!(raw.condition.profile, NetworkConditionProfile::Offline | NetworkConditionProfile::Unlimited)
+        {
+            return Err(serde::de::Error::custom("An app connectivity condition must be offline or unlimited."));
+        }
+        let mut state = Self::new(raw.traffic_id, raw.condition, raw.generation)
+            .map_err(|error| serde::de::Error::custom(error.message))?;
+        state.app_connectivity_only = raw.app_connectivity_only;
+        Ok(state)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connectivity_is_scoped_and_cannot_impersonate_bandwidth_or_latency() {
+        let local = NetworkConditionState::app_connectivity("local", true, 1).unwrap();
+        let mut object = serde_json::to_value(&local).unwrap();
+        assert_eq!(object["appConnectivityOnly"], true);
+        assert_eq!(serde_json::from_value::<NetworkConditionState>(object.clone()).unwrap(), local);
+        object["condition"] =
+            serde_json::to_value(NetworkCondition::preset(NetworkConditionProfile::Wifi).unwrap()).unwrap();
+        assert!(serde_json::from_value::<NetworkConditionState>(object).is_err());
+    }
 
     #[test]
     fn built_in_profiles_are_canonical_and_custom_conditions_validate() {

@@ -95,13 +95,10 @@ struct CanvasScreen<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: View {
                         bridge: stream.displayBridge,
                         sourceSize: transform.sourceSize,
                         rotation: transform.rotation,
-                        rotationForEpoch: { [model, pictureShellTurns, isAndroid] geometry in
-                            ScreenOrientationReconciler.pictureRotation(
-                                stream: geometry,
-                                screen: model.screenGeometry,
-                                shellTurns: pictureShellTurns,
-                                isAndroid: isAndroid,
-                                isFoldable: model.foldability
+                        rotationForEpoch: { [model, pictureShellTurns, turnsWithDevice, isAndroid] geometry in
+                            Self.pictureRotation(
+                                stream: geometry, model: model, shellTurns: pictureShellTurns,
+                                turnsWithDevice: turnsWithDevice, isAndroid: isAndroid
                             )
                         },
                         effect: videoEffect
@@ -173,17 +170,29 @@ struct CanvasScreen<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: View {
         return max(radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft) * points
     }
 
+    private static func pictureRotation(
+        stream: MirrorStreamGeometry, model: Model, shellTurns: Int?, turnsWithDevice: Bool, isAndroid: Bool
+    ) -> ScreenContentRotation {
+        if turnsWithDevice, model.bareScreenTurns != nil {
+            return ScreenOrientationReconciler.bareScreenRotation(stream: stream)
+        }
+        return ScreenOrientationReconciler.pictureRotation(
+            stream: stream,
+            screen: model.screenGeometry,
+            shellTurns: shellTurns,
+            isAndroid: isAndroid,
+            isFoldable: model.foldability
+        )
+    }
+
     private func coordinateTransform(stream: MirrorStreamSession?, viewportSize: CGSize) -> ScreenCoordinateTransform? {
         guard let streamGeometry = stream?.geometry else { return nil }
         return ScreenCoordinateTransform(
             sourceSize: streamGeometry.size,
             viewportSize: viewportSize,
-            rotation: ScreenOrientationReconciler.pictureRotation(
-                stream: streamGeometry,
-                screen: model.screenGeometry,
-                shellTurns: pictureShellTurns,
-                isAndroid: isAndroid,
-                isFoldable: model.foldability
+            rotation: Self.pictureRotation(
+                stream: streamGeometry, model: model, shellTurns: pictureShellTurns,
+                turnsWithDevice: turnsWithDevice, isAndroid: isAndroid
             ),
             frameIsHalfTurned: ScreenOrientationReconciler.frameIsHalfTurned(
                 stream: streamGeometry,

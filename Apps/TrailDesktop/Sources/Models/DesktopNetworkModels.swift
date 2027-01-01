@@ -9,14 +9,16 @@ struct DesktopNetworkCapability: Hashable, Sendable {
     let configure: DesktopToolOperationAvailability
     let probe: DesktopToolOperationAvailability
     let clear: DesktopToolOperationAvailability
-
+    var appTraffic = false
+    var appConnectivity = false
     var supportsDebugInspection = false
 
     var canStart: Bool {
-        supportsDebugInspection || (configure.status != .unavailable && probe.status != .unavailable)
+        supportsDebugInspection || appTraffic
+            || (configure.status != .unavailable && probe.status != .unavailable)
     }
 
-    var canStop: Bool { supportsDebugInspection || clear.status != .unavailable }
+    var canStop: Bool { supportsDebugInspection || appTraffic || clear.status != .unavailable }
 
     var isDegraded: Bool {
         configure.status == .degraded || probe.status == .degraded || clear.status == .degraded
@@ -38,6 +40,8 @@ enum DesktopNetworkTrafficSource: Hashable, Sendable {
     case debug
     /// A React Native app in Debug read from its JavaScript through Metro (no proxy).
     case javascript
+    /// The app runtime reports its own HTTP requests, without a device proxy.
+    case instance
 }
 
 /// Whether the selected app's JavaScript is readable through Metro.
@@ -217,6 +221,7 @@ struct DesktopNetworkFlow: Identifiable, Hashable, Sendable {
     var lastObservedAt: String
     var method: String?
     var url: String?
+    var addressWithheld = false
     var status: Int?
     var statusText: String?
     var requestHeaders: [String: [String]]?
@@ -596,7 +601,8 @@ actor NetworkFlowAccumulator {
         switch event {
         case let .request(_, _, _, method, url, headers, body):
             flow.method = method
-            flow.url = url
+            flow.addressWithheld = url == "urn:trail:redacted"
+            flow.url = flow.addressWithheld ? nil : url
             flow.requestHeaders = headers
             flow.requestBody = body
         case let .response(_, _, _, status, statusText, headers, body):

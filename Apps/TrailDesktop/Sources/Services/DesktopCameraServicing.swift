@@ -247,10 +247,10 @@ extension TrailDesktopService: DesktopCameraServicing {
             deviceID: result.deviceID,
             sessionID: result.sessionID,
             generation: result.generation,
-            supportedSources: description.supportedSources.map(cameraSourceKind),
-            requiresColdBoot: Set(description.requiresColdBoot.map(cameraSourceKind)),
-            fitSources: Set(description.fitSources.map(cameraSourceKind)),
-            mirrorSources: Set(description.mirrorSources.map(cameraSourceKind)),
+            supportedSources: description.supportedSources.compactMap(cameraSourceKind),
+            requiresColdBoot: Set(description.requiresColdBoot.compactMap(cameraSourceKind)),
+            fitSources: Set(description.fitSources.compactMap(cameraSourceKind)),
+            mirrorSources: Set(description.mirrorSources.compactMap(cameraSourceKind)),
             coldBootPolicy: coldBootPolicy,
             coldBootHint: description.coldBootHint,
             appliesOn: appliesOn,
@@ -342,11 +342,13 @@ private extension TrailDesktopService {
         }
     }
 
-    static func cameraSourceKind(_ source: CameraSourceKind) -> DesktopCameraSourceKind {
+    /// The pictures an app instance generates itself are not a source to choose here.
+    static func cameraSourceKind(_ source: CameraSourceKind) -> DesktopCameraSourceKind? {
         switch source {
         case .image: .image
         case .video: .video
         case .webcam: .webcam
+        case .pattern, .blue, .red: nil
         }
     }
 
@@ -372,38 +374,14 @@ private extension TrailDesktopService {
         }
     }
 
-    static func cameraSource(_ source: CameraSource) -> DesktopCameraSource {
-        DesktopCameraSource(
-            kind: cameraSourceKind(source.kind),
+    static func cameraSource(_ source: CameraSource) -> DesktopCameraSource? {
+        guard let kind = cameraSourceKind(source.kind) else { return nil }
+        return DesktopCameraSource(
+            kind: kind,
             path: source.path,
             webcamID: source.webcamID,
             fit: cameraSourceFit(source.fit),
             mirror: source.mirror
-        )
-    }
-
-    static func cameraRuntime(_ runtime: CameraRuntimeSnapshot) -> DesktopCameraRuntime {
-        let state: DesktopCameraRuntimeState = switch runtime.state {
-        case .off: .off
-        case .pending: .pending
-        case .active: .active
-        case .failed: .failed
-        }
-        let captureState: DesktopCameraAppCaptureState? = runtime.captureState.map {
-            switch $0 {
-            case .waiting: .waiting
-            case .streaming: .streaming
-            case .closed: .closed
-            }
-        }
-        return DesktopCameraRuntime(
-            state: state,
-            captureState: captureState,
-            activeSource: runtime.activeSource.map(cameraSource),
-            pendingSource: runtime.pendingSource.map(cameraSource),
-            applicationID: runtime.applicationID,
-            processID: runtime.processID,
-            diagnostic: runtime.diagnostic.map(cameraDiagnostic)
         )
     }
 
@@ -443,6 +421,36 @@ private extension TrailDesktopService {
             height: geometry.height,
             safeArea: geometry.safeArea.map(cameraRect),
             source: source
+        )
+    }
+}
+
+extension TrailDesktopService {
+    static func cameraRuntime(_ runtime: CameraRuntimeSnapshot) -> DesktopCameraRuntime {
+        // With a picture of the instance's own, nothing replaces the app's camera.
+        let generated = (runtime.activeSource ?? runtime.pendingSource).map { cameraSourceKind($0.kind) == nil } ?? false
+        let state: DesktopCameraRuntimeState = switch runtime.state {
+        case _ where generated: .off
+        case .off: .off
+        case .pending: .pending
+        case .active: .active
+        case .failed: .failed
+        }
+        let captureState: DesktopCameraAppCaptureState? = runtime.captureState.map {
+            switch $0 {
+            case .waiting: .waiting
+            case .streaming: .streaming
+            case .closed: .closed
+            }
+        }
+        return DesktopCameraRuntime(
+            state: state,
+            captureState: captureState,
+            activeSource: runtime.activeSource.flatMap(cameraSource),
+            pendingSource: runtime.pendingSource.flatMap(cameraSource),
+            applicationID: runtime.applicationID,
+            processID: runtime.processID,
+            diagnostic: runtime.diagnostic.map(cameraDiagnostic)
         )
     }
 }

@@ -10,13 +10,15 @@ use crate::tools::daemon::{FakeDaemon, Handlers as Scripts, tool};
 
 /// Tools whose operations include deleting something saved. The input verbs (tap, fill, ...) are
 /// writes, not destructive.
-const DESTRUCTIVE: [&str; 12] = [
+const DESTRUCTIVE: [&str; 14] = [
     "erase_app",
     "run_scenario",
     "run_batch",
     "delete_capture",
     "forget_device",
     "delete_device",
+    "discard_instance",
+    "remove_platform_component",
     "delete_deep_link",
     "delete_microphone_preset",
     "delete_location_place",
@@ -55,6 +57,31 @@ fn running_a_scenario_advertises_data_erasure_and_takes_confirm() {
     assert!(!scenario.annotations.idempotent_hint);
     assert!(scenario.description.contains("erase_app"));
     assert!(trail_mcp::confirmation::takes_confirm_argument("run_scenario"));
+}
+
+#[test]
+fn app_instances_are_explicit_and_only_discard_erases_data() {
+    for name in ["open_instance", "get_instance", "list_instances", "discard_instance"] {
+        let item = tool(name);
+        assert_eq!(item.annotations.read_only_hint, matches!(name, "get_instance" | "list_instances"));
+        assert_eq!(item.annotations.destructive_hint, name == "discard_instance");
+        assert_eq!(trail_mcp::confirmation::takes_confirm_argument(name), name == "discard_instance");
+        assert!(!ALWAYS_LOAD_TOOL_NAMES.contains(&name));
+        assert_eq!(trail_mcp::toolsets::toolset_containing(name), Some(trail_mcp::TrailToolset::Device));
+    }
+    let open = tool("open_instance");
+    let port = &open.input_schema["properties"]["loopbackPort"];
+    assert_eq!(port["minimum"], 1);
+    assert_eq!(port["maximum"], 65535);
+    assert_eq!(open.input_schema["required"], serde_json::json!(["build"]));
+    let fields = &open.output_schema.as_ref().unwrap()["properties"]["instance"]["properties"];
+    assert_eq!(fields["loopbackPort"]["maximum"], 65535);
+    assert_eq!(open.input_schema["properties"]["deviceSound"]["type"], "boolean");
+    assert_eq!(fields["deviceSound"]["type"], "boolean");
+    assert_eq!(open.input_schema["properties"]["metro"]["type"], "boolean");
+    assert_eq!(fields["statusBar"]["properties"]["time"]["type"], "string");
+    assert!(!open.annotations.idempotent_hint);
+    assert!(tool("discard_instance").annotations.idempotent_hint);
 }
 
 #[test]

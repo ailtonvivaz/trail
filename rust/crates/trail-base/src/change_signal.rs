@@ -104,13 +104,13 @@ pub fn merged_signals(streams: Vec<EventStream<()>>) -> EventStream<()> {
                 while stream.next().await.is_some() {
                     sender.send(());
                 }
-                // Kept until the consumer leaves, so the end of every source does not end the merge.
-                std::future::pending::<()>().await;
-                drop(sender);
             })
         })
         .collect();
-    sender.on_termination(move |_| drop(relays));
+    // An empty list also means a quiet subscription. Keep one producer until the consumer
+    // leaves so neither zero sources nor their last termination starts a reconnect loop.
+    let lifetime = sender.clone();
+    sender.on_termination(move |_| drop((relays, lifetime)));
     merged
 }
 
@@ -159,6 +159,20 @@ mod tests {
         assert_eq!(signal.observer_count(), 1);
         drop(second);
         assert_eq!(signal.observer_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_merge_without_active_sources_stays_open_until_dropped() {
+        let (ended, ending) = event_stream(Buffering::Newest(1));
+        ended.finish();
+        for mut merged in [merged_signals(Vec::new()), merged_signals(vec![ending])] {
+            tokio::task::yield_now().await;
+            tokio::select! {
+                biased;
+                value = merged.next() => panic!("the quiet signal returned {value:?}"),
+                () = std::future::ready(()) => {}
+            }
+        }
     }
 
     #[tokio::test]

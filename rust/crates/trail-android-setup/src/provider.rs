@@ -507,6 +507,13 @@ impl PlatformSetupProvider for AndroidPlatformSetupProvider {
         match step {
             PlatformSetupStepKind::Download => self.download(&input, &progress).await?,
             PlatformSetupStepKind::Install => self.install(&input, &progress).await?,
+            PlatformSetupStepKind::Remove => {
+                return Err(trail_device::PlatformSetupRunError::failed(
+                    trail_device::PlatformSetupFailureClass::Tool,
+                    "This platform does not support removal.",
+                )
+                .into());
+            }
             PlatformSetupStepKind::CreateDevice => self.create_device(&input, &progress).await?,
         }
         if step != PlatformSetupStepKind::CreateDevice {

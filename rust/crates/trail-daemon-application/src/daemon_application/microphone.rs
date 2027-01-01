@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use trail_base::{DeviceId, EventStream, TrailError, TrailErrorCode, TrailResult, merged_signals};
+use trail_base::{
+    Buffering, DeviceId, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult, event_stream, merged_signals,
+};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::SessionOwnerRequest;
 use trail_tools::{HostMicrophoneRecording, MicrophoneSelection, MicrophoneState};
@@ -19,6 +21,11 @@ static LOG: Logger = Logger::new(Area::Daemon, "microphone-driver");
 impl DaemonApplication {
     pub async fn microphone(&self, device_id: &DeviceId, owner: &SessionOwnerRequest) -> TrailResult<MicrophoneState> {
         self.require_admission()?;
+        if device_id.is_instance() && self.runtime.instances().microphone_updates(device_id)?.is_some() {
+            let observed = self.runtime.instance_microphone(device_id, owner).await?;
+            let chosen = self.microphone.controller.state(device_id);
+            return Ok(trail_instance::microphone::with_choice(observed, chosen));
+        }
         let state = self.microphone.controller.state(device_id);
         if state.unsupported_reason.is_some() {
             return Ok(state);
@@ -48,12 +55,30 @@ impl DaemonApplication {
         if permission.is_some_and(|permission| permission != state.permission) {
             self.microphone.grant_signal.notify_all();
         }
+        if device_id.is_instance() {
+            result?;
+            return self.microphone(device_id, owner).await;
+        }
         result
     }
 
     /// The state of a device's microphone now, then each change.
     pub fn microphone_changes(&self, device_id: &DeviceId) -> EventStream<MicrophoneState> {
         self.microphone.controller.changes(device_id)
+    }
+
+    /// Signals each choice of a source and each recording it reports.
+    pub fn microphone_choices(&self, device_id: &DeviceId) -> EventStream<()> {
+        let mut states = self.microphone.controller.changes(device_id);
+        let (sender, signals) = event_stream(Buffering::Newest(1));
+        let relayed = sender.clone();
+        let relay = OwnedTask::spawn(async move {
+            while states.next().await.is_some() {
+                relayed.send(());
+            }
+        });
+        sender.on_termination(move |_| drop(relay));
+        signals
     }
 
     /// Opens one of the host's inputs only to measure it; `None` when this host has none.

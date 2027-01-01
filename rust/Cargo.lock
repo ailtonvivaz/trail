@@ -4583,6 +4583,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "futures-util",
+ "image",
  "jiff",
  "percent-encoding",
  "quick-xml 0.38.4",
@@ -4604,6 +4605,7 @@ dependencies = [
  "trail-test-features",
  "url",
  "uuid",
+ "zeno",
  "zip",
 ]
 
@@ -4687,6 +4689,39 @@ dependencies = [
  "trail-session",
  "trail-stream",
  "trail-test-features",
+ "uuid",
+]
+
+[[package]]
+name = "trail-android-instance"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "flate2",
+ "getrandom 0.3.4",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "trail-android",
+ "trail-android-tools",
+ "trail-application",
+ "trail-base",
+ "trail-device",
+ "trail-diagnostics",
+ "trail-host",
+ "trail-instance",
+ "trail-location",
+ "trail-logging",
+ "trail-runtime",
+ "trail-tools",
  "uuid",
 ]
 
@@ -5000,6 +5035,7 @@ dependencies = [
  "trail-android",
  "trail-android-device",
  "trail-android-emulator",
+ "trail-android-instance",
  "trail-android-setup",
  "trail-android-stream",
  "trail-android-tools",
@@ -5016,6 +5052,7 @@ dependencies = [
  "trail-h264",
  "trail-host",
  "trail-icons",
+ "trail-instance",
  "trail-ios",
  "trail-ios-accessibility",
  "trail-ios-device",
@@ -5025,6 +5062,7 @@ dependencies = [
  "trail-ios-device-setup",
  "trail-ios-device-tools",
  "trail-ios-hooks",
+ "trail-ios-instance",
  "trail-ios-microphone",
  "trail-ios-profile",
  "trail-ios-setup",
@@ -5078,6 +5116,7 @@ dependencies = [
  "trail-device",
  "trail-diagnostics",
  "trail-host",
+ "trail-instance",
  "trail-location",
  "trail-logging",
  "trail-network",
@@ -5113,6 +5152,7 @@ dependencies = [
  "trail-daemon-services",
  "trail-device",
  "trail-diagnostics",
+ "trail-instance",
  "trail-location",
  "trail-logging",
  "trail-network",
@@ -5140,6 +5180,7 @@ dependencies = [
  "trail-daemon-services",
  "trail-device",
  "trail-diagnostics",
+ "trail-instance",
  "trail-location",
  "trail-logging",
  "trail-network",
@@ -5306,6 +5347,32 @@ dependencies = [
  "plist",
  "serde_json",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "trail-instance"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-util",
+ "image",
+ "sha2",
+ "tokio",
+ "tokio-util",
+ "trail-application",
+ "trail-base",
+ "trail-device",
+ "trail-diagnostics",
+ "trail-location",
+ "trail-logging",
+ "trail-network",
+ "trail-runtime",
+ "trail-screen-recording",
+ "trail-session",
+ "trail-stream",
+ "trail-tools",
  "uuid",
 ]
 
@@ -5791,6 +5858,32 @@ dependencies = [
  "trail-test-features",
  "unicode-normalization",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "trail-ios-instance"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "trail-base",
+ "trail-device",
+ "trail-diagnostics",
+ "trail-host",
+ "trail-instance",
+ "trail-ios-applications",
+ "trail-location",
+ "trail-logging",
+ "trail-runtime",
+ "trail-tools",
+ "uuid",
 ]
 
 [[package]]
@@ -6420,7 +6513,6 @@ dependencies = [
  "syom",
  "tempfile",
  "tokio",
- "trail-android-tools",
  "trail-base",
  "trail-logging",
  "trail-test-features",
@@ -6702,6 +6794,7 @@ dependencies = [
  "trail-daemon-services",
  "trail-device",
  "trail-diagnostics",
+ "trail-instance",
  "trail-location",
  "trail-logging",
  "trail-network",

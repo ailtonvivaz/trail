@@ -53,7 +53,10 @@ impl LocationPersistedStateStore {
     pub fn persists(device_id: &DeviceId) -> bool {
         match device_id.namespace() {
             DeviceNamespace::IosSimulator | DeviceNamespace::IosDevice => true,
-            DeviceNamespace::AndroidEmulator | DeviceNamespace::AndroidDevice => false,
+            DeviceNamespace::AndroidEmulator
+            | DeviceNamespace::AndroidDevice
+            | DeviceNamespace::IosInstance
+            | DeviceNamespace::AndroidInstance => false,
         }
     }
 

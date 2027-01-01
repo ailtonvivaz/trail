@@ -32,6 +32,7 @@ public enum TrailPlatformSetupStepKind: String, Codable, Hashable, Sendable, Cas
     case download
     case install
     case createDevice = "create_device"
+    case remove
 }
 
 public enum TrailPlatformSetupPhase: String, Codable, Hashable, Sendable, CaseIterable {
@@ -265,6 +266,23 @@ public struct TrailPlatformSetupCatalog: Codable, Hashable, Sendable {
     }
 }
 
+/// A specific package the host can install separately from the platform's default plan.
+public struct TrailComponentDistribution: Codable, Hashable, Sendable {
+    public var version: String
+    public var source: String
+    public var licenseID: String
+    public var downloadBytes: Int64
+    public var managed: Bool
+
+    public init(version: String, source: String, licenseID: String, downloadBytes: Int64, managed: Bool) {
+        self.version = version
+        self.source = source
+        self.licenseID = licenseID
+        self.downloadBytes = downloadBytes
+        self.managed = managed
+    }
+}
+
 /// One piece of the platform and where it is on this Mac (`xcode`, `runtime`, `platform-tools`,
 /// `emulator`); the `platform-tools` path is the adb in use.
 public struct TrailPlatformComponent: Codable, Hashable, Sendable {
@@ -272,8 +290,16 @@ public struct TrailPlatformComponent: Codable, Hashable, Sendable {
     public var installed: Bool
     public var version: String?
     public var path: String?
+    public var distribution: TrailComponentDistribution?
 
-    public init(id: String, installed: Bool, version: String? = nil, path: String? = nil) {
+    public init(
+        id: String,
+        installed: Bool,
+        version: String? = nil,
+        path: String? = nil,
+        distribution: TrailComponentDistribution? = nil
+    ) {
+        self.distribution = distribution
         self.id = id
         self.installed = installed
         self.version = version
@@ -295,7 +321,7 @@ public struct TrailPlatformSetupEntry: Codable, Hashable, Sendable {
     public var licenses: [TrailPlatformSetupLicense]
     /// The models and systems a new device can be made from; nil while the toolchain is missing.
     public var catalog: TrailPlatformSetupCatalog?
-    /// The pieces of the platform and where each one is; empty while the toolchain is unknown.
+    /// Optional components may be available even when the platform toolchain is missing.
     public var components: [TrailPlatformComponent]
 
     public init(
@@ -376,7 +402,7 @@ extension TrailClient {
 
     /// Starts the platform's plan as a daemon-owned job, or answers the one already running.
     /// Without `confirm` the daemon refuses with `confirmation_required` and the plan in the details.
-    /// `components` (`platform-tools`) sets up only those pieces: Android's adb without the emulator.
+    /// Use `components` to install just `platform-tools` or `app-instance`.
     @discardableResult
     public func startPlatformSetup(
         platform: DevicePlatform,
@@ -399,6 +425,18 @@ extension TrailClient {
                 deviceName: deviceName,
                 components: components
             )
+        }
+    }
+
+    /// Removes an optional component managed by this host.
+    @discardableResult
+    public func removePlatformComponent(
+        platform: DevicePlatform,
+        component: String,
+        confirm: Bool
+    ) async throws -> TrailPlatformSetupJob {
+        try await withEnsuredHostWire {
+            try await $0.removePlatformComponent(platform: platform, component: component, confirm: confirm)
         }
     }
 
@@ -481,7 +519,15 @@ enum PlatformSetupWireMapper {
             },
             catalog: source.catalog.map(catalog),
             components: (source.components ?? []).map {
-                TrailPlatformComponent(id: $0.id, installed: $0.installed, version: $0.version, path: $0.path)
+                TrailPlatformComponent(
+                    id: $0.id, installed: $0.installed, version: $0.version, path: $0.path,
+                    distribution: $0.distribution.map {
+                        TrailComponentDistribution(
+                            version: $0.version, source: $0.source, licenseID: $0.licenseId,
+                            downloadBytes: $0.downloadBytes, managed: $0.managed
+                        )
+                    }
+                )
             }
         )
     }

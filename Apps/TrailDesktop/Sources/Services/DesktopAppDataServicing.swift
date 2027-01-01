@@ -339,6 +339,7 @@ extension TrailDesktopService: DesktopAppDataServicing {
             return DesktopAppDataTable(
                 id: table.name,
                 rowCount: table.rowCount,
+                rowCountIsLowerBound: table.rowCountIsLowerBound == true,
                 isInternal: table.isInternal
             )
         }
@@ -412,6 +413,7 @@ extension TrailDesktopService: DesktopAppDataServicing {
                 DesktopAppDataTableRow(id: result.offset + index, values: values)
             },
             totalRows: result.totalRows,
+            totalRowsIsLowerBound: result.totalRowsIsLowerBound == true,
             offset: result.offset,
             truncated: result.truncated,
             note: result.note,
@@ -469,6 +471,7 @@ private extension TrailDesktopService {
         case .room: .room
         case .coreData: .coreData
         case .mmkv: .mmkv
+        case .file: .file
         }
     }
 }

@@ -1,4 +1,6 @@
 //! One network source per device, holding the Session it reads through.
+mod instance;
+use instance::AppTraffic;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -166,6 +168,14 @@ fn certificate_directory(data_directory: &std::path::Path) -> PathBuf {
     TrailPaths::new(data_directory).certificate_authority().join("network-proxy")
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ConditionAction {
+    Apply(NetworkCondition),
+    Clear,
+    Reconcile,
+    Read,
+}
+
 /// Metro takes precedence. Both app-scoped readers report `debug` on the wire.
 /// JDWP detaches on drop, while an HTTP archive needs a stop receipt.
 #[derive(Clone)]
@@ -174,6 +184,7 @@ enum TrafficSource {
     Proxy(Arc<dyn NetworkProxyServing>),
     ReactNative(Arc<ReactNativeTrafficSource>),
     Debug(Arc<Inspection>),
+    Instance(Arc<AppTraffic>),
 }
 
 struct JdwpTraffic {
@@ -330,7 +341,7 @@ impl DaemonNetworkTrafficController {
     }
 
     async fn start_traffic(
-        &self,
+        self: &Arc<Self>,
         device_id: &DeviceId,
         request: &NetworkTrafficStartRequest,
         owner: &SessionOwnerRequest,
@@ -445,7 +456,7 @@ impl DaemonNetworkTrafficController {
     }
 
     async fn attach(
-        &self,
+        self: &Arc<Self>,
         device_id: &DeviceId,
         traffic_id: &str,
         request: &NetworkTrafficStartRequest,
@@ -485,6 +496,13 @@ impl DaemonNetworkTrafficController {
         self.require_open(device_id)?;
         if request.javascript_only {
             return Err(javascript_unavailable());
+        }
+
+        // Only a development build with a verified, instance-bound Metro
+        // target can use the JavaScript source above. Never install a proxy
+        // or certificate when the native HTTP reader is all the app offers.
+        if device_id.is_instance() {
+            return self.attach_instance(device_id, traffic_id, application_id, opened, store).await;
         }
 
         if device_id.namespace() == DeviceNamespace::IosDevice {
@@ -652,7 +670,7 @@ impl DaemonNetworkTrafficController {
     }
 
     /// Starts the JavaScript source when the app is React Native in Debug with a reachable Metro;
-    /// `None` leaves the caller to choose the device's other source for an explicit start.
+    /// `None` falls back to the app's native events or the device's proxy.
     #[allow(clippy::too_many_arguments)]
     async fn attach_react_native(
         &self,
@@ -716,7 +734,7 @@ impl DaemonNetworkTrafficController {
         source.observe_status_changes(Arc::new(move || signal.notify(&device)));
         if let Err(error) = source.start().await {
             LOG.debug(
-                "React Native network could not attach",
+                "React Native network could not attach to the app",
                 &[
                     ("traffic", LogValue::id(traffic_id)),
                     ("target", LogValue::id(&target_id)),
@@ -823,44 +841,69 @@ impl DaemonNetworkTrafficController {
             .map_err(artifact_error)
     }
 
-    pub fn apply_condition(&self, traffic_id: &str, condition: NetworkCondition) -> TrailResult<NetworkConditionState> {
-        public_condition(self.condition_proxy(traffic_id)?.apply_network_condition(condition)?, traffic_id)
+    pub async fn apply_condition(
+        &self,
+        traffic_id: &str,
+        condition: NetworkCondition,
+    ) -> TrailResult<NetworkConditionState> {
+        self.condition(traffic_id, ConditionAction::Apply(condition)).await
     }
 
-    pub fn clear_condition(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
-        public_condition(self.condition_proxy(traffic_id)?.clear_network_condition()?, traffic_id)
+    pub async fn clear_condition(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
+        self.condition(traffic_id, ConditionAction::Clear).await
     }
 
-    pub fn condition_state(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
-        public_condition(self.condition_proxy(traffic_id)?.current_network_condition()?, traffic_id)
+    pub async fn condition_state(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
+        self.condition(traffic_id, ConditionAction::Read).await
     }
 
-    pub fn reconcile_condition(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
-        public_condition(self.condition_proxy(traffic_id)?.reconcile_network_condition()?, traffic_id)
+    pub async fn reconcile_condition(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
+        self.condition(traffic_id, ConditionAction::Reconcile).await
     }
 
-    /// Only the proxy can shape network traffic.
-    fn condition_proxy(&self, traffic_id: &str) -> TrailResult<Arc<dyn NetworkProxyServing>> {
+    async fn condition(&self, traffic_id: &str, action: ConditionAction) -> TrailResult<NetworkConditionState> {
+        // Release the map before touching the engine. A detached write can finish
+        // during stop, so the app source serializes writes with its final restore.
+        let source = self.condition_source(traffic_id)?;
+        let runtime = match source {
+            TrafficSource::Instance(source) => return source.condition(traffic_id, action).await,
+            TrafficSource::Proxy(proxy) => match action {
+                ConditionAction::Apply(condition) => proxy.apply_network_condition(condition)?,
+                ConditionAction::Clear => proxy.clear_network_condition()?,
+                ConditionAction::Read => proxy.current_network_condition()?,
+                ConditionAction::Reconcile => proxy.reconcile_network_condition()?,
+            },
+            TrafficSource::Jdwp(_) => {
+                return Err(TrailError::new(
+                    TrailErrorCode::CapabilityUnavailable,
+                    "Network conditions require a proxy. The Android debugger only observes requests.",
+                )
+                .detail("source", NetworkTrafficSource::Debug.as_str()));
+            }
+            TrafficSource::Debug(_) => {
+                return Err(TrailError::new(
+                    TrailErrorCode::CapabilityUnavailable,
+                    "Network conditions are unavailable for read-only HTTP diagnostics.",
+                )
+                .detail("source", NetworkTrafficSource::Debug.as_str()));
+            }
+            TrafficSource::ReactNative(_) => {
+                return Err(TrailError::new(
+                    TrailErrorCode::CapabilityUnavailable,
+                    "Network conditions need the proxy; this traffic reads the app's JavaScript through Metro.",
+                )
+                .detail("trafficId", traffic_id)
+                .detail("source", NetworkTrafficSource::Javascript.as_str()));
+            }
+        };
+        public_condition(runtime, traffic_id)
+    }
+
+    fn condition_source(&self, traffic_id: &str) -> TrailResult<TrafficSource> {
         let state = lock(&self.state);
         let entry = state.entries.values().find(|entry| entry.state().traffic_id.as_deref() == Some(traffic_id));
         match entry {
-            Some(Entry::Active(ActiveTraffic { source: TrafficSource::Proxy(proxy), .. })) => Ok(proxy.clone()),
-            Some(Entry::Active(ActiveTraffic { source: TrafficSource::Jdwp(_), .. })) => Err(TrailError::new(
-                TrailErrorCode::CapabilityUnavailable,
-                "Network conditions require a proxy. The Android debugger only observes requests.",
-            )
-            .detail("source", "debug")),
-            Some(Entry::Active(ActiveTraffic { source: TrafficSource::Debug(_), .. })) => Err(TrailError::new(
-                TrailErrorCode::CapabilityUnavailable,
-                "Network conditions are unavailable for read-only HTTP diagnostics.",
-            )
-            .detail("source", "debug")),
-            Some(Entry::Active(_)) => Err(TrailError::new(
-                TrailErrorCode::CapabilityUnavailable,
-                "Network conditions need the proxy; this traffic reads the app's JavaScript through Metro.",
-            )
-            .detail("trafficId", traffic_id)
-            .detail("source", NetworkTrafficSource::Javascript.as_str())),
+            Some(Entry::Active(active)) => Ok(active.source.clone()),
             Some(Entry::Transition(_)) => Err(TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "Network condition is unavailable while the traffic is transitioning.",
@@ -880,6 +923,14 @@ impl DaemonNetworkTrafficController {
     }
 
     async fn stop_traffic(&self, device_id: &DeviceId) -> NetworkTrafficState {
+        self.stop_matching(device_id, None).await
+    }
+
+    async fn stop_matching(
+        &self,
+        device_id: &DeviceId,
+        expected: Option<std::sync::Weak<AppTraffic>>,
+    ) -> NetworkTrafficState {
         let off = NetworkTrafficState::new(device_id.clone(), NetworkTrafficLifecycle::Off);
         enum Stop {
             Nothing,
@@ -887,6 +938,9 @@ impl DaemonNetworkTrafficController {
             CleanUp(Box<ActiveTraffic>),
         }
         let stop = self.change(device_id, |state| match state.entries.get(device_id).cloned() {
+            entry if expected.as_ref().is_some_and(|expected| !matches!(entry.as_ref(),
+                Some(Entry::Active(ActiveTraffic {source:TrafficSource::Instance(source),..})) if expected.ptr_eq(&Arc::downgrade(source))
+            )) => Stop::Nothing,
             None => Stop::Nothing,
             Some(Entry::Transition(mut stopping)) => {
                 state.termination_requests.insert(device_id.clone());
@@ -944,6 +998,7 @@ impl DaemonNetworkTrafficController {
                     refreshed.reason = Some("android-debugger-disconnected".to_owned());
                 }
             }
+            TrafficSource::Instance(_) => {}
             TrafficSource::Proxy(proxy) => {
                 let host = proxy.probe();
                 let request = NetworkProxyProbeRequest::new(
@@ -1022,6 +1077,15 @@ impl DaemonNetworkTrafficController {
                 {
                     LOG.debug("Android traffic drain failed", &[]);
                     reason = Some("network-debug-cleanup-failed".to_owned());
+                }
+            }
+            TrafficSource::Instance(source) => {
+                if let Err(error) = source.stop().await {
+                    reason = Some("app-connectivity-cleanup-failed".to_owned());
+                    LOG.debug(
+                        "Unable to clear the app connectivity override",
+                        &[("error.code", LogValue::public(error.code))],
+                    );
                 }
             }
             TrafficSource::ReactNative(source) => source.stop().await,
@@ -1144,6 +1208,25 @@ async fn detached<T: Send + 'static>(work: impl Future<Output = T> + Send + 'sta
 }
 
 /// The daemon's network traffic as a part of its life cycle.
+impl NetworkTraffic {
+    /// Once a write starts, its readback and notification belong to the
+    /// traffic even if the requesting client goes away.
+    pub(crate) async fn change_condition(
+        self: &Arc<Self>,
+        traffic_id: &str,
+        action: ConditionAction,
+    ) -> TrailResult<NetworkConditionState> {
+        let traffic = self.clone();
+        let id = traffic_id.to_owned();
+        detached(async move {
+            let result = traffic.controller.condition(&id, action).await;
+            traffic.condition_signal.notify(&id);
+            result
+        })
+        .await?
+    }
+}
+
 pub(crate) struct NetworkTraffic {
     pub(crate) controller: Arc<DaemonNetworkTrafficController>,
     /// A condition of this traffic was changed, or may have been.

@@ -14,7 +14,7 @@ use trail_device::{
     HostReadinessReport, ObservationPollException, SafeDiagnostic,
 };
 use trail_logging::{Area, LogValue, Logger};
-use trail_runtime::DeviceUsage;
+use trail_runtime::{DeviceUsage, SessionOwnerRequest};
 use trail_session::{DeviceControlChanges, DeviceControlHolder, SessionAdapter};
 use trail_wire::{DaemonDeviceRestartResult, DaemonDeviceStartResult, DaemonDeviceStopResult};
 
@@ -85,6 +85,11 @@ impl DaemonRuntimeService {
         Ok(HostReadinessReport::new(probes, poll_exceptions))
     }
 
+    /// The instance registry has already withdrawn this target from new Session requests.
+    pub async fn retire_instance(&self, device_id: &DeviceId) -> TrailResult<()> {
+        self.runtime.retire_instance(device_id).await
+    }
+
     pub async fn start_device(&self, device_id: &DeviceId, cold_boot: bool) -> TrailResult<DaemonDeviceStartResult> {
         let result = self.runtime.start_device(device_id, cold_boot).await?;
         let (device, reference) =
@@ -145,6 +150,16 @@ impl DaemonRuntimeService {
         self.runtime.device_control_changes()
     }
 
+    /// Withdraw the ID while both the Run and agent reservations are stable. Only
+    /// teardown is asynchronous. No reservation lock is held while it drains a Session.
+    pub fn begin_instance_discard(
+        &self,
+        id: DeviceId,
+        caller: Option<&SessionOwnerRequest>,
+    ) -> TrailResult<impl Future<Output = TrailResult<()>> + use<>> {
+        self.runtime.with_instance_discard_access(&id, caller, || self.instances.discard(id.clone()))
+    }
+
     /// Takes a device over from the other Trail on this computer that drives it, at the user's
     /// request. Returns who had it, `None` when nobody else did.
     pub async fn take_over_device(&self, device_id: &DeviceId) -> TrailResult<Option<DeviceHolder>> {
@@ -155,6 +170,18 @@ impl DaemonRuntimeService {
     /// not connected resolves for listing and forgetting only (`resolve_known_device_selector`):
     /// every other operation reports `device_not_ready` with `reason=disconnected`.
     pub async fn resolve_device_selector(&self, selector: &str, scope: DeviceSelectionScope) -> TrailResult<DeviceId> {
+        if let Ok(id) = DeviceId::parse(selector)
+            && id.is_instance()
+        {
+            if !matches!(scope, DeviceSelectionScope::Started) {
+                id.require_system()?;
+            }
+            return self
+                .instances
+                .device(&id)
+                .map(|device| device.device_id)
+                .ok_or_else(|| trail_instance::missing(&id));
+        }
         let device = self.device_catalog.resolve(selector, scope).await?;
         if device.presence == Some(DevicePresence::Disconnected) {
             return Err(disconnected_error(&device));
@@ -164,6 +191,7 @@ impl DaemonRuntimeService {
 
     /// The device a selector names among everything listed, connected or not.
     pub async fn resolve_known_device_selector(&self, selector: &str) -> TrailResult<DeviceId> {
+        DeviceId::check_system_selector(selector)?;
         Ok(self.device_catalog.resolve(selector, DeviceSelectionScope::Discovered).await?.device_id)
     }
 

@@ -44,6 +44,12 @@ fn application_reading<V: DeserializeOwned + 'static>(
 
 // Devices, Sessions and what the daemon records about them.
 
+impl Topic<api::AppInstancesResponse> {
+    pub fn instances() -> Self {
+        global("instances")
+    }
+}
+
 impl Topic<api::DeviceListResponse> {
     /// The device catalog: every device that appears, leaves or changes state.
     pub fn devices() -> Self {

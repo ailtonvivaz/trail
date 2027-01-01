@@ -53,6 +53,7 @@ use crate::{
 pub struct DaemonRuntimeServiceConfiguration {
     pub daemon_boot_id: String,
     pub adapters: Vec<Arc<dyn SessionAdapter>>,
+    pub instances: Option<Arc<trail_instance::Instances>>,
     /// The tools of each platform, one provider per device namespace.
     pub tool_providers: Vec<Arc<dyn ToolProvider>>,
     pub adapter_descriptors: Option<Vec<DaemonAdapterDescriptor>>,
@@ -79,6 +80,7 @@ impl DaemonRuntimeServiceConfiguration {
         Self {
             daemon_boot_id: daemon_boot_id.into(),
             adapters,
+            instances: None,
             tool_providers: Vec::new(),
             adapter_descriptors: None,
             policy: RuntimePolicy::DEFAULT,
@@ -102,6 +104,7 @@ pub struct DaemonRuntimeService {
     adapter_descriptors: Vec<DaemonAdapterDescriptor>,
     adapters: Vec<Arc<dyn SessionAdapter>>,
     runtime: Arc<RuntimeCoordinator>,
+    instances: Arc<trail_instance::Instances>,
     clock: SharedClock,
     /// The host's catalog signals (CoreSimulator device set, adb device tracking), opened once for
     /// the daemon's life and shared by the power watch and the observations.
@@ -135,6 +138,7 @@ impl DaemonRuntimeService {
         let DaemonRuntimeServiceConfiguration {
             daemon_boot_id,
             adapters,
+            instances,
             tool_providers,
             adapter_descriptors,
             policy,
@@ -177,6 +181,11 @@ impl DaemonRuntimeService {
             LocationStateTrackingLifecycleSink::new(location_state_store.clone(), lifecycle_sink),
         )));
         let lease_changes = Arc::new(DaemonLeaseChangeFeed::new());
+        // Instance adapters serve explicitly named Sessions only. They do not participate
+        // in host readiness, catalog discovery or the list of system device providers.
+        let instances = instances.unwrap_or_else(|| trail_instance::Instances::new(Vec::new(), clock.clone()));
+        let mut session_adapters = adapters.clone();
+        session_adapters.extend(instances.adapters());
         let runtime = RuntimeCoordinator::new(RuntimeCoordinatorConfiguration {
             policy,
             clock: clock.clone(),
@@ -185,8 +194,9 @@ impl DaemonRuntimeService {
             lease_change_sink: lease_changes.clone(),
             ownership,
             restore_ledger,
-            ..RuntimeCoordinatorConfiguration::new(daemon_boot_id.clone(), adapters.clone())
+            ..RuntimeCoordinatorConfiguration::new(daemon_boot_id.clone(), session_adapters)
         })?;
+        instances.bind(&runtime);
 
         // A device stopped outside Trail ends its Session at once (`RuntimeCoordinator`): the watch
         // owns its own host signals (CoreSimulator device set, adb device tracking) for the
@@ -260,6 +270,7 @@ impl DaemonRuntimeService {
         let react_native = DaemonReactNativeInspector::new(toolbox.clone(), device_catalog.clone());
         Ok(Arc::new(Self {
             daemon_boot_id,
+            instances,
             adapter_descriptors: descriptors,
             adapters,
             runtime,
@@ -338,13 +349,25 @@ impl DaemonRuntimeService {
         DeviceDiscovery::new(simulators).discover().await.devices.into_iter().filter(is_open_simulator).collect()
     }
 
+    pub fn instances(&self) -> &Arc<trail_instance::Instances> {
+        &self.instances
+    }
+
     /// The device as last discovered, without discovering again.
     pub async fn known_device(&self, device_id: &DeviceId) -> Option<DeviceDescriptor> {
+        if device_id.is_instance() {
+            return self.instances.device(device_id);
+        }
         self.device_catalog.snapshot(false).await.devices.into_iter().find(|device| device.device_id == *device_id)
     }
 
     pub async fn shutdown(&self) -> RuntimeShutdownReport {
-        self.runtime.shutdown().await
+        let cleanup = self.instances.shutdown().await;
+        let mut report = self.runtime.shutdown().await;
+        if let Err(error) = cleanup {
+            report.cleanup_failures.push(trail_runtime::CleanupFailure::new("appInstance", error.code, error.message));
+        }
+        report
     }
 
     /// The device and its short reference in a list discovered just now, after an operation that

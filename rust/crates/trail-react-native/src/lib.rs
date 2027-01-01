@@ -1,5 +1,6 @@
 //! React Native apps: Metro, the debugger connection and the console.
 
+mod app_metro;
 mod cdp_connection;
 mod host_metro_ports;
 mod log;
@@ -15,6 +16,7 @@ mod react_native_target_ownership;
 mod react_native_tool_provider;
 mod urls;
 
+pub use app_metro::AppMetro;
 pub use cdp_connection::{
     CDP_EVENT_BUFFER, CdpCloseCause, CdpConnection, CdpError, CdpEvent, CdpSession, CdpTransport, CdpTransportClosed,
     CdpTransportError, WebSocketCdpTransport,

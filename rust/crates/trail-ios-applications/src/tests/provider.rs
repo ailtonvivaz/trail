@@ -234,6 +234,10 @@ impl Bundle {
         let mut plist = Dictionary::new();
         plist.insert("CFBundleIdentifier".into(), "com.example.Sample".into());
         plist.insert("CFBundleDisplayName".into(), "Sample".into());
+        plist.insert("CFBundleShortVersionString".into(), "1.2".into());
+        plist.insert("CFBundleVersion".into(), "27".into());
+        plist.insert("MinimumOSVersion".into(), "17.0".into());
+        plist.insert("DTPlatformVersion".into(), "19.0".into());
         if let Some(name) = icon_name {
             let mut primary = Dictionary::new();
             primary.insert("CFBundleIconFiles".into(), Value::Array(vec![name.into()]));
@@ -247,6 +251,36 @@ impl Bundle {
         }
         Self { root, path }
     }
+}
+
+#[test]
+fn instance_uses_the_build_name_and_declared_bitmap_without_following_links() {
+    let id = DeviceId::new(trail_base::DeviceNamespace::IosInstance, "a".repeat(32)).unwrap();
+    let image = png(&[1]);
+    let bundle = Bundle::new(Some("AppIcon60x60"), Some(image.clone()));
+    let resolve = |path: &Path| crate::bundle_presentation(&id, path, "com.example.Sample").unwrap();
+
+    let (details, icon) = resolve(&bundle.path);
+    assert_eq!(details.application.name, "Sample");
+    assert_eq!(details.application.version.as_deref(), Some("1.2"));
+    assert_eq!(details.application.build.as_deref(), Some("27"));
+    assert_eq!(details.minimum_os_version.as_deref(), Some("17.0"));
+    assert_eq!(details.target_sdk_version.as_deref(), Some("19.0"));
+    assert!(details.application.bundle_path.is_none());
+    let (different, other_icon) = crate::bundle_presentation(&id, &bundle.path, "com.example.other").unwrap();
+    assert!(different.application.version.is_none() && other_icon.data.is_none());
+    assert_eq!(icon.data, Some(image));
+
+    let linked = bundle.root.path().join("Linked.app");
+    std::os::unix::fs::symlink(&bundle.path, &linked).unwrap();
+    let (details, icon) = resolve(&linked);
+    assert_eq!(details.application.name, "com.example.Sample");
+    assert!(details.application.version.is_none() && icon.data.is_none());
+
+    let empty = Bundle::new(None, None);
+    std::os::unix::fs::symlink(bundle.path.join("AppIcon60x60@3x.png"), empty.path.join("AppIcon60x60@3x.png"))
+        .unwrap();
+    assert!(resolve(&empty.path).1.data.is_none());
 }
 
 #[tokio::test]

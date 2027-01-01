@@ -14,6 +14,7 @@ mod device_use;
 mod diagnostics;
 mod host_operations;
 mod host_tools;
+mod instances;
 mod location_places;
 mod microphone;
 mod microphone_presets;

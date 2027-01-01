@@ -18,6 +18,10 @@ pub trait PlatformScreenStreamSubscription: Send + Sync {
     /// Coalesces repeated requests and forces a decoder synchronization point when supported.
     fn request_keyframe(&self);
 
+    /// The most pictures per second this subscriber needs; `None` is every picture. A producer
+    /// with one fixed rate ignores it.
+    fn set_rate(&self, _maximum_per_second: Option<u8>) {}
+
     /// Synchronously signals cancellation. Repeated calls are idempotent.
     fn cancel(&self);
 

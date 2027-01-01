@@ -16,18 +16,17 @@ struct AccessibilityInspectorView: View {
                 AccessibilityElementsView(controller: controller.elements)
             }
         }
-        .task(id: lens) {
+        // Each lens follows its topic until this task ends: with the tab, the lens or the device shown.
+        .task(id: Target(controller: ObjectIdentifier(controller), lens: lens)) {
             switch lens {
-            case .settings:
-                await controller.elements.stop()
-                // The settings topic opens the form and keeps it current; it ends with the tab.
-                await controller.settings.follow()
-            case .elements:
-                controller.elements.start()
+            case .settings: await controller.settings.follow()
+            case .elements: await controller.elements.follow()
             }
         }
-        .onDisappear {
-            Task { await controller.elements.stop() }
-        }
+    }
+
+    private struct Target: Hashable {
+        let controller: ObjectIdentifier
+        let lens: AccessibilityController.Lens
     }
 }

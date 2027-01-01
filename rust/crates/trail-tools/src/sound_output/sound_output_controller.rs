@@ -107,7 +107,19 @@ impl State {
     fn device(&mut self, device_id: &DeviceId) -> &mut Device {
         let stored = &self.stored;
         self.devices.entry(device_id.clone()).or_insert_with(|| Device {
-            saved: stored.get(device_id.as_str()).cloned().unwrap_or_default(),
+            // A temporary app never inherits a host route or opens a speaker by itself.
+            saved: if device_id.is_instance() {
+                SavedSoundOutput {
+                    preference: SoundOutputPreference {
+                        output: Some(SoundOutputPreference::SYSTEM.to_owned()),
+                        muted: true,
+                        ..Default::default()
+                    },
+                    route: None,
+                }
+            } else {
+                stored.get(device_id.as_str()).cloned().unwrap_or_default()
+            },
             ..Device::default()
         })
     }
@@ -174,10 +186,11 @@ impl SoundOutputController {
         clock: SharedClock,
     ) -> Self {
         let outputs = host.outputs();
-        let stored = store.load().unwrap_or_else(|error| {
+        let mut stored = store.load().unwrap_or_else(|error| {
             LOG.error("Could not read the saved sound outputs", &[("error", LogValue::error(&error))]);
             SavedSoundOutputs::default()
         });
+        stored.retain(|id, _| !DeviceId::parse(id).is_ok_and(|id| id.is_instance()));
         let state = State {
             devices: HashMap::new(),
             stored,
@@ -252,6 +265,29 @@ impl SoundOutputController {
         run_to_completion(async move { inner.agent_finished(&device_id, None).await }).await;
     }
 
+    /// App processes have their own lifecycle, independent of host device discovery.
+    pub async fn instance_started(&self, device_id: &DeviceId) {
+        if device_id.is_instance() {
+            self.inner.started(device_id).await;
+        }
+    }
+
+    /// Close both the stream and the in-memory choice. No route remains to restore.
+    pub async fn instance_stopped(&self, device_id: &DeviceId) {
+        if !device_id.is_instance() {
+            return;
+        }
+        let applying = self.inner.lock().devices.get(device_id).map(|d| d.applying.clone());
+        let Some(applying) = applying else { return };
+        let _turn = applying.lock().await;
+        let device = self.inner.lock().devices.remove(device_id);
+        if let Some(mut device) = device {
+            device.stop_listening();
+            self.inner.provider.stopped(device_id).await;
+            device.observers.values().for_each(EventSender::finish);
+        }
+    }
+
     /// Running virtual devices and physical devices whose screens route sound to this host.
     pub async fn devices_observed(&self, started: &HashSet<DeviceId>) {
         self.inner.devices_observed(started).await;
@@ -281,6 +317,10 @@ impl SoundOutputController {
             state.devices.keys().cloned().collect::<Vec<_>>()
         };
         for device_id in &devices {
+            if device_id.is_instance() {
+                self.instance_stopped(device_id).await;
+                continue;
+            }
             self.inner.agent_finished(device_id, None).await;
             let observers = {
                 let mut state = self.inner.lock();
@@ -323,7 +363,7 @@ impl Inner {
     fn remove_observer(&self, id: u64, device_id: &DeviceId) {
         let removed = {
             let mut state = self.lock();
-            let device = state.device(device_id);
+            let Some(device) = state.devices.get_mut(device_id) else { return };
             let removed = device.observers.remove(&id);
             if device.observers.is_empty() {
                 device.stop_listening();
@@ -457,7 +497,7 @@ impl Inner {
                 return;
             }
             let id = state.id();
-            let device = state.device(device_id);
+            let Some(device) = state.devices.get_mut(device_id) else { return };
             if device.agent.is_none() || device.linger.is_some() {
                 return;
             }
@@ -478,7 +518,7 @@ impl Inner {
         let now = self.clock.now();
         {
             let mut state = self.lock();
-            let device = state.device(device_id);
+            let Some(device) = state.devices.get_mut(device_id) else { return };
             let is_current = linger.is_none_or(|id| device.linger.as_ref().is_some_and(|current| current.id == id));
             if device.agent.is_none() || !is_current {
                 return;
@@ -498,10 +538,14 @@ impl Inner {
             let gone: Vec<DeviceId> = state
                 .devices
                 .keys()
-                .filter(|device_id| is_started(device_id) && !started.contains(*device_id))
+                .filter(|device_id| !device_id.is_instance() && is_started(device_id) && !started.contains(*device_id))
                 .cloned()
                 .collect();
-            let come: Vec<DeviceId> = started.iter().filter(|device_id| !is_started(device_id)).cloned().collect();
+            let come: Vec<DeviceId> = started
+                .iter()
+                .filter(|device_id| !device_id.is_instance() && !is_started(device_id))
+                .cloned()
+                .collect();
             (gone, come)
         };
         for device_id in &gone {
@@ -519,13 +563,20 @@ impl Inner {
             self.publish(device_id);
         }
         for device_id in &come {
-            self.lock().device(device_id).started = true;
-            self.settle(device_id).await;
-            let is_observed = !self.lock().device(device_id).observers.is_empty();
-            if is_observed {
-                self.listen(device_id);
-            }
+            self.started(device_id).await;
         }
+    }
+
+    async fn started(self: &Arc<Self>, device_id: &DeviceId) {
+        {
+            let mut state = self.lock();
+            if state.closed {
+                return;
+            }
+            state.device(device_id).started = true;
+        }
+        self.settle(device_id).await;
+        self.listen(device_id);
     }
 
     async fn host_changed(self: &Arc<Self>) {
@@ -665,7 +716,7 @@ impl Inner {
         let host = self.read_host();
         let now = self.clock.now();
         let mut state = self.lock();
-        if state.device(device_id).listening.is_none() {
+        if state.devices.get(device_id).is_none_or(|device| device.listening.is_none()) {
             return;
         }
         let before = state.snapshot(device_id, &host);
@@ -678,7 +729,7 @@ impl Inner {
 
     fn publish(&self, device_id: &DeviceId) {
         let mut state = self.lock();
-        if state.device(device_id).observers.is_empty() {
+        if state.devices.get(device_id).is_none_or(|device| device.observers.is_empty()) {
             return;
         }
         // Read under the lock, so the newest state is always the last one sent.
@@ -688,6 +739,9 @@ impl Inner {
     }
 
     fn persist(&self, device_id: &DeviceId) {
+        if device_id.is_instance() {
+            return;
+        }
         let mut state = self.lock();
         let saved = state.device(device_id).saved.clone();
         if saved == SavedSoundOutput::default() {

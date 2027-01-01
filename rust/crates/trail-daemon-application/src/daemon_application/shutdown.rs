@@ -91,6 +91,11 @@ impl DaemonApplication {
         Ok(self.shutdown.work.track())
     }
 
+    /// Counts work the daemon owes itself, which goes on while it stops. Requests use `admit_work`.
+    pub(super) fn track_work(&self) -> DaemonWorkPermit {
+        self.shutdown.work.track()
+    }
+
     /// Reserves an idle daemon for replacement and closes admission in the same critical section.
     /// A refusal leaves the daemon accepting work. Concurrent stops join the same shutdown.
     pub fn retire_if_idle(&self) -> TrailResult<Shared<BoxFuture<'static, DaemonShutdownResult>>> {
@@ -110,6 +115,14 @@ impl DaemonApplication {
             || self.occupants.has_connections()
             || self.features.iter().any(|feature| feature.blocks_retirement())
             || !self.runtime.devices_in_use().is_empty()
+            // Stopping the daemon ends every app instance and deletes its data. One that already
+            // failed to clean up does not count: the next daemon retries that when it starts.
+            || self
+                .runtime
+                .instances()
+                .list()
+                .iter()
+                .any(|instance| instance.state != trail_instance::InstanceState::CleanupRequired)
             || self.runtime.has_device_control_holders()
             || self.runtime.session_snapshots().iter().any(|session| {
                 !session.claims.is_empty()

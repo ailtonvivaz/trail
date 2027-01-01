@@ -19,6 +19,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 struct Provider {
+    optional: bool,
     entry: Mutex<PlatformSetupEntry>,
     input: Mutex<Option<PlatformSetupRunInput>>,
 }
@@ -35,7 +36,12 @@ impl Provider {
             PlatformSetupStep::new(PlatformSetupStepKind::Install),
             PlatformSetupStep::new(PlatformSetupStepKind::CreateDevice),
         ];
-        Arc::new(Self { entry: Mutex::new(entry), input: Mutex::default() })
+        Arc::new(Self { optional: false, entry: Mutex::new(entry), input: Mutex::default() })
+    }
+
+    fn optional() -> Arc<Self> {
+        let entry = PlatformSetupEntry::new(DevicePlatform::Ios, PlatformSetupStatus::Ready);
+        Arc::new(Self { optional: true, entry: Mutex::new(entry), input: Mutex::default() })
     }
 }
 
@@ -47,6 +53,24 @@ impl PlatformSetupProvider for Provider {
 
     async fn detect(&self) -> PlatformSetupEntry {
         lock(&self.entry).clone()
+    }
+
+    fn optional_component(&self) -> Option<&'static str> {
+        self.optional.then_some("app-instance")
+    }
+
+    fn supported_components(&self) -> Vec<String> {
+        self.optional_component().into_iter().map(String::from).collect()
+    }
+
+    async fn detect_requested(&self, input: &PlatformSetupRunInput) -> TrailResult<PlatformSetupEntry> {
+        let mut entry = self.detect().await;
+        if self.optional && input.remove {
+            let mut step = PlatformSetupStep::new(PlatformSetupStepKind::Remove);
+            step.component = Some("app-instance".into());
+            entry.plan = vec![step];
+        }
+        Ok(entry)
     }
 
     fn changes(&self) -> EventStream<()> {
@@ -134,6 +158,53 @@ async fn a_start_needs_confirmation_then_makes_one_job_that_a_cancel_ends() {
 
 fn kinds_of_names(steps: &Value) -> Vec<&str> {
     steps.as_array().unwrap().iter().map(|step| step.as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn removal_needs_an_explicit_confirmation_field() {
+    let daemon = Daemon::with_platform_providers(vec![Provider::new(), Provider::optional()]);
+    let request = json!({"platform":"ios", "component":"app-instance"});
+    assert!(matches!(daemon.serve("removePlatformComponent", &request).await, Err(OperationFailure::RequestMismatch)));
+}
+
+#[tokio::test]
+async fn removal_requires_confirmation_and_never_falls_back_to_the_platform_plan() {
+    let daemon = Daemon::with_platform_providers(vec![Provider::new(), Provider::optional()]);
+    let request = json!({"platform":"ios", "component":"app-instance", "confirm":false});
+    let refusal = daemon.refusal("removePlatformComponent", &request).await;
+    assert_eq!(refusal.code, TrailErrorCode::ConfirmationRequired);
+    assert_eq!(refusal.detail_value("steps"), Some("remove"));
+}
+
+#[tokio::test]
+async fn a_confirmed_removal_only_runs_the_optional_step() {
+    let daemon = Daemon::with_platform_providers(vec![Provider::new(), Provider::optional()]);
+    let request = json!({"platform":"ios", "component":"app-instance", "confirm":true});
+    let response = daemon.json("removePlatformComponent", &request).await;
+    assert_eq!(response["job"]["steps"], json!(["remove"]));
+    let ended = daemon.json("cancelPlatformSetup", &json!({"platform":"ios"})).await;
+    assert_eq!(ended["job"]["id"], response["job"]["id"]);
+}
+
+#[tokio::test]
+async fn removal_refuses_a_component_outside_the_optional_plan() {
+    let daemon = Daemon::with_platform_setup(Provider::new());
+    let request = json!({"platform":"ios", "component":"runtime", "confirm":true});
+    assert_eq!(daemon.refusal("removePlatformComponent", &request).await.code, TrailErrorCode::InvalidArgument);
+}
+
+#[tokio::test]
+async fn a_remote_caller_cannot_change_the_hosts_components() {
+    let daemon = Daemon::with_platform_setup(Provider::new());
+    for (operation, request) in [
+        ("removePlatformComponent", json!({"platform":"ios","component":"app-instance","confirm":true})),
+        ("startPlatformSetup", json!({"platform":"ios","components":["app-instance"],"confirm":true})),
+    ] {
+        let Err(OperationFailure::Trail(error)) = daemon.serve_remote(operation, &request).await else {
+            panic!("{operation} must refuse a remote caller")
+        };
+        assert_eq!(error.code, TrailErrorCode::Forbidden);
+    }
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use crate::core::metadata::metadata;
 
 same_variants!(fn capability_id(ToolCapabilityId) -> api::ToolCapabilityId {
     Logs, Performance, Accessibility, Location, Permissions, Biometrics, Clipboard, AppData,
-    Network, Camera, ScreenReader, Regional,
+    Network, Camera, ScreenReader, Regional, Microphone,
 });
 
 same_variants!(fn capability_status(ToolCapabilityStatus) -> api::ToolCapabilityStatus {

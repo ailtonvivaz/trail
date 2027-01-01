@@ -177,5 +177,7 @@ fn platform_wire(source: RegionalPlatform) -> api::RegionalPlatform {
         RegionalPlatform::AndroidEmulator => api::RegionalPlatform::AndroidEmulator,
         RegionalPlatform::AndroidDevice => api::RegionalPlatform::AndroidDevice,
         RegionalPlatform::IosDevice => api::RegionalPlatform::IOSDevice,
+        RegionalPlatform::IosInstance => api::RegionalPlatform::IOSInstance,
+        RegionalPlatform::AndroidInstance => api::RegionalPlatform::AndroidInstance,
     }
 }

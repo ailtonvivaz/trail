@@ -168,6 +168,7 @@ impl AppDataToolProvider<ToolSessionContext> for WireTools {
             columns: Vec::new(),
             rows: Vec::new(),
             total_rows: 0,
+            total_rows_is_lower_bound: false,
             offset: request.offset,
             truncated: false,
             note: None,

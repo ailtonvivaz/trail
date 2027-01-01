@@ -18,6 +18,8 @@ crate::wire_enum! {
         AndroidEmulator => "androidEmulator",
         AndroidDevice => "androidDevice",
         IosDevice => "iOSDevice",
+        IosInstance => "iOSInstance",
+        AndroidInstance => "androidInstance",
     }
 }
 

@@ -520,6 +520,18 @@ actor ScreenStreamConnectionState {
         try await sendControl(.keyframe)
     }
 
+    /// The daemon sends no answer, so nothing stays pending. A failed send ends with the
+    /// connection, which the event reader finds and handles.
+    func setRate(maximumFramesPerSecond: Int?) async throws {
+        guard case .active = phase, let socket else { throw terminalOrUnavailable() }
+        try await socket.send(text: ScreenStreamProtocol.encode(
+            GeneratedModelMapper.wireScreenStreamSetRate(
+                requestID: UUID().uuidString.lowercased(),
+                maximumFramesPerSecond: maximumFramesPerSecond
+            )
+        ))
+    }
+
     func ping() async throws {
         try await sendControl(.ping(
             clientSentAtMonotonicNanoseconds: await clock.nowNanoseconds()

@@ -108,8 +108,28 @@ fn entry(index: usize, reason: PlatformSetupReason, job: PlatformSetupJobState) 
             installed: true,
             version: Some("37.0.1".to_owned()),
             path: Some("/opt/homebrew/bin/adb".to_owned()),
+            distribution: None,
         },
-        PlatformComponentFact { id: "emulator".to_owned(), installed: false, version: None, path: None },
+        PlatformComponentFact {
+            id: "emulator".to_owned(),
+            installed: false,
+            version: None,
+            path: None,
+            distribution: None,
+        },
+        PlatformComponentFact {
+            id: "app-instance".to_owned(),
+            installed: false,
+            version: None,
+            path: None,
+            distribution: Some(trail_device::PlatformComponentDistribution {
+                version: "1.0".into(),
+                source: "https://example.com/package".into(),
+                license_id: "terms".into(),
+                download_bytes: 5_000_000_000,
+                managed: false,
+            }),
+        },
     ];
     entry
 }
@@ -147,12 +167,16 @@ fn every_reason_step_phase_outcome_and_block_reaches_the_wire_and_survives_json(
     assert_eq!(first["plan"][3]["component"], "platform-tools");
     assert!(first["plan"][0].get("component").is_none_or(Value::is_null));
     assert_eq!(first["licenses"], json!([{ "id": "android-sdk-license", "accepted": true }]));
-    // Components travel as {id, installed, version?, path?}; an entry without any sends an empty list.
+    // Only the optional package advertises a distribution.
     assert_eq!(
         first["components"],
         json!([
             { "id": "platform-tools", "installed": true, "version": "37.0.1", "path": "/opt/homebrew/bin/adb" },
             { "id": "emulator", "installed": false },
+            { "id": "app-instance", "installed": false, "distribution": {
+                "version": "1.0", "source": "https://example.com/package", "licenseId": "terms",
+                "downloadBytes": 5_000_000_000_i64, "managed": false
+            }},
         ])
     );
     let last = &platforms[count - 1];

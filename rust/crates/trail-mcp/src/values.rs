@@ -108,6 +108,7 @@ closed_enum!(AppDataSourceKind {
     Room => "room",
     CoreData => "coreData",
     Mmkv => "mmkv",
+    File => "file",
 });
 
 closed_enum!(AppOperation {
@@ -215,6 +216,9 @@ closed_enum!(CameraSourceKind {
     Image => "image",
     Video => "video",
     Webcam => "webcam",
+    Pattern => "pattern",
+    Blue => "blue",
+    Red => "red",
 });
 
 closed_enum!(DeviceBriefState {
@@ -478,6 +482,7 @@ closed_enum!(NetworkTrafficSource {
     Proxy => "proxy",
     Javascript => "javascript",
     Debug => "debug",
+    Instance => "instance",
 });
 
 closed_enum!(AccessibilityOperation {
@@ -750,6 +755,7 @@ closed_enum!(ToolCapabilityID {
     Camera => "camera",
     ScreenReader => "screenReader",
     Regional => "regional",
+    Microphone => "microphone",
 });
 
 closed_enum!(TrailClientErrorCode {

@@ -203,6 +203,15 @@ pub trait TrailMcpClient: Send + Sync {
         Err(unavailable())
     }
 
+    async fn remove_platform_component(
+        &self,
+        _platform: DevicePlatform,
+        _component: String,
+        _confirm: bool,
+    ) -> TrailClientResult<TrailPlatformSetupJob> {
+        Err(unavailable())
+    }
+
     async fn platform_setup_license(
         &self,
         _platform: api::DevicePlatform,
@@ -227,6 +236,26 @@ pub trait TrailMcpClient: Send + Sync {
     }
 
     async fn set_toolsets(&self, _enabled: BTreeSet<TrailToolset>) -> TrailClientResult<TrailToolsetSettings> {
+        Err(unavailable())
+    }
+
+    async fn instances(&self) -> TrailClientResult<trail_client_models::TrailInstanceList> {
+        Err(unavailable())
+    }
+
+    async fn instance(&self, _device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        Err(unavailable())
+    }
+
+    async fn open_instance(
+        &self,
+        _build: &str,
+        _options: trail_client_models::TrailInstanceOptions,
+    ) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        Err(unavailable())
+    }
+
+    async fn discard_instance(&self, _device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceList> {
         Err(unavailable())
     }
 
@@ -1592,6 +1621,15 @@ impl TrailMcpClient for TrailClient {
         TrailClient::start_platform_setup(self, start).await
     }
 
+    async fn remove_platform_component(
+        &self,
+        platform: DevicePlatform,
+        component: String,
+        confirm: bool,
+    ) -> TrailClientResult<TrailPlatformSetupJob> {
+        TrailClient::remove_platform_component(self, platform, component, confirm).await
+    }
+
     async fn platform_setup_license(
         &self,
         platform: api::DevicePlatform,
@@ -1617,6 +1655,26 @@ impl TrailMcpClient for TrailClient {
 
     async fn set_toolsets(&self, enabled: BTreeSet<TrailToolset>) -> TrailClientResult<TrailToolsetSettings> {
         TrailClient::set_toolsets(self, enabled).await
+    }
+
+    async fn instances(&self) -> TrailClientResult<trail_client_models::TrailInstanceList> {
+        TrailClient::instances(self).await
+    }
+
+    async fn instance(&self, device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        TrailClient::instance(self, device_id).await
+    }
+
+    async fn open_instance(
+        &self,
+        build: &str,
+        options: trail_client_models::TrailInstanceOptions,
+    ) -> TrailClientResult<trail_client_models::TrailInstanceResult> {
+        TrailClient::open_instance(self, build, options).await
+    }
+
+    async fn discard_instance(&self, device_id: &str) -> TrailClientResult<trail_client_models::TrailInstanceList> {
+        TrailClient::discard_instance(self, device_id).await
     }
 
     async fn devices(&self) -> TrailClientResult<DeviceList> {

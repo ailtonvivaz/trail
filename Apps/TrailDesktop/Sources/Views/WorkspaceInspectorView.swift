@@ -7,7 +7,7 @@ struct WorkspaceInspectorView: View {
     let state: DesktopAppState
     let navigation: InspectorNavigation
 
-    private var workspace: DeviceWorkspaceController? { state.workspace }
+    private var workspace: DeviceWorkspaceController? { state.inspectorWorkspace }
     private var selection: InspectorTool { navigation.tool }
 
     var body: some View {
@@ -77,6 +77,7 @@ struct WorkspaceInspectorView: View {
                 workspaceID: ObjectIdentifier(workspace),
                 applicationID: workspace.applications.selectedApplicationID
             )) {
+                guard !workspace.device.isInstance || workspace.network.canInspectAppMetro else { return }
                 await workspace.reactNative.observe(applicationID: workspace.applications.selectedApplicationID)
             }
             .task(id: logsTarget) {
@@ -94,9 +95,9 @@ struct WorkspaceInspectorView: View {
             // (`DeviceSurfaceNotice`) whenever an app is selected, whatever tab is open.
             .task(id: BiometricsTarget(
                 workspaceID: ObjectIdentifier(workspace),
-                active: selection == .permissions
+                active: selection == .permissions && !workspace.toolAvailability.isUnsupported("biometrics")
             )) {
-                if selection == .permissions {
+                if selection == .permissions, !workspace.toolAvailability.isUnsupported("biometrics") {
                     await workspace.biometrics.hold(.enrollmentUI)
                 }
             }
@@ -119,7 +120,11 @@ struct WorkspaceInspectorView: View {
 
     @ViewBuilder
     private var unavailableContent: some View {
-        if let workspace, state.isDetached(workspace.device.id) {
+        if state.showsInstances, workspace == nil {
+            ContentUnavailableView {
+                Label("instance.inspector.select", symbol: "trail.device-grid")
+            }
+        } else if let workspace, state.isDetached(workspace.device.id) {
             let deviceID = workspace.device.id
             ContentUnavailableView {
                 Label("inspector.detached", symbol: "trail.detached-window")
@@ -170,6 +175,10 @@ struct WorkspaceInspectorView: View {
             device: device,
             selectedApplicationID: workspace.applications.selectedApplicationID,
             selectedApplicationName: workspace.applications.selectedApplication?.name,
+            instanceName: state.instanceBoard.card(deviceID: device.id).map(state.builds.title),
+            instanceVersion: state.builds.versions[device.id],
+            instanceIcon: state.instanceBoard.card(deviceID: device.id).flatMap(state.builds.icon),
+            instanceInspector: workspace.network.canInspectAppMetro ? workspace.reactNative : nil,
             services: workspace.services,
             regional: workspace.regional,
             toolAvailability: workspace.toolAvailability,
@@ -235,6 +244,8 @@ struct WorkspaceInspectorView: View {
                 controller: workspace.permissions,
                 biometricsController: workspace.biometrics,
                 showsBiometrics: !workspace.toolAvailability.isUnsupported("biometrics"),
+                showsPermissions: !workspace.toolAvailability.isUnsupported("permissions"),
+                showsReset: !workspace.device.isInstance || workspace.toolAvailability.isReady("permissions", operation: "reset") == true,
                 applicationID: workspace.applications.selectedApplicationID,
                 platform: workspace.device.platform,
                 showApplications: { navigation.select(.applications) }
@@ -312,7 +323,7 @@ struct WorkspaceInspectorView: View {
 
     private func synchronizeToolLifecycle(for workspace: DeviceWorkspaceController) async {
         workspace.permissions.setTarget(
-            applicationID: selection == .permissions
+            applicationID: selection == .permissions && !workspace.toolAvailability.isUnsupported("permissions")
                 ? workspace.applications.selectedApplicationID
                 : nil
         )

@@ -1,4 +1,4 @@
-//! `get_platform_setup`, `start_platform_setup` and `cancel_platform_setup`.
+//! Platform setup and optional components.
 
 use std::sync::{Arc, Mutex};
 
@@ -14,12 +14,14 @@ use crate::tools::more_support::{Log, Session};
 
 const GET: &str = "get_platform_setup";
 const START: &str = "start_platform_setup";
+const REMOVE: &str = "remove_platform_component";
 const CANCEL: &str = "cancel_platform_setup";
 
 struct Client {
     snapshot: Value,
     reads: Mutex<usize>,
     starts: Log<TrailPlatformSetupStart>,
+    removals: Log<(DevicePlatform, String, bool)>,
     cancels: Log<api::DevicePlatform>,
 }
 
@@ -55,7 +57,13 @@ fn snapshot(running: bool, licenses: Value) -> Value {
 }
 
 fn client_with(snapshot: Value) -> Arc<Client> {
-    Arc::new(Client { snapshot, reads: Mutex::new(0), starts: Log::default(), cancels: Log::default() })
+    Arc::new(Client {
+        snapshot,
+        reads: Mutex::new(0),
+        starts: Log::default(),
+        removals: Log::default(),
+        cancels: Log::default(),
+    })
 }
 
 fn client() -> Arc<Client> {
@@ -76,6 +84,19 @@ impl TrailMcpClient for Client {
     async fn start_platform_setup(&self, start: TrailPlatformSetupStart) -> TrailClientResult<TrailPlatformSetupJob> {
         self.starts.push(start);
         Ok(model(job()))
+    }
+
+    async fn remove_platform_component(
+        &self,
+        platform: DevicePlatform,
+        component: String,
+        confirm: bool,
+    ) -> TrailClientResult<TrailPlatformSetupJob> {
+        self.removals.push((platform, component, confirm));
+        let mut response = job();
+        response["platform"] = json!(platform);
+        response["steps"] = json!(["remove"]);
+        Ok(model(response))
     }
 
     async fn platform_setup_license(
@@ -169,10 +190,58 @@ async fn components_go_to_the_daemon_as_a_narrower_plan() {
     );
 }
 
+#[tokio::test]
+async fn optional_component_status_includes_the_source_and_license() {
+    let mut state = snapshot(false, json!([]));
+    let components = json!([{"id":"app-instance","installed":false,"distribution":{
+        "version":"1.2","downloadBytes":320_000_000,"source":"https://example.com/package","licenseID":"terms","managed":false
+    }}]);
+    state["platforms"][0]["components"] = components.clone();
+    let client = client_with(state);
+    let result = session(&client).await.call(GET, json!({"operation":"status"})).await;
+    assert_eq!(result.output()["platforms"][0]["components"], components);
+}
+
+#[tokio::test]
+async fn installing_the_instance_component_passes_its_own_license_and_skips_the_default_plan() {
+    let client = client();
+    let arguments =
+        json!({"platform":"android","components":["app-instance"],"acceptLicenses":["terms"],"confirm":true});
+    let result = session(&client).await.call(START, arguments).await;
+    assert_eq!(result.output()["started"], true);
+    assert_eq!(*client.reads.lock().unwrap(), 0);
+    assert_eq!(
+        client.starts.entries(),
+        [TrailPlatformSetupStart {
+            components: vec!["app-instance".into()],
+            accepted_licenses: vec!["terms".into()],
+            ..request(DevicePlatform::Android, true)
+        }]
+    );
+}
+
+#[tokio::test]
+async fn only_the_confirmed_removal_tool_removes_a_component() {
+    let client = client();
+    let mut session = session(&client).await;
+    let mut arguments = json!({"platform":"android","component":"app-instance"});
+    assert!(session.call(REMOVE, arguments.clone()).await.is_error());
+    assert!(client.removals.entries().is_empty());
+    arguments["confirm"] = json!(true);
+    let result = session.call(REMOVE, arguments).await;
+    assert_eq!(result.output()["operation"], "remove");
+    assert_eq!(result.output()["job"]["steps"], json!(["remove"]));
+    assert_eq!(client.removals.entries(), [(DevicePlatform::Android, "app-instance".to_owned(), true)]);
+    assert!(client.starts.entries().is_empty());
+}
+
 #[test]
 fn components_outside_the_enum_are_rejected_by_the_schema() {
     let input = tool(START).input_schema.to_string();
-    assert!(input.contains("platform-tools"));
+    assert_eq!(
+        tool(START).input_schema["properties"]["components"]["items"]["enum"],
+        json!(["platform-tools", "app-instance"])
+    );
     assert!(input.len() < 5 * 1024);
 }
 

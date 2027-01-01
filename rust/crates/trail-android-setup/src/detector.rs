@@ -319,12 +319,14 @@ impl AndroidSetupDetector {
         };
         let components_facts = vec![
             PlatformComponentFact {
+                distribution: None,
                 id: "platform-tools".to_owned(),
                 installed: tools_installed,
                 version: tools_revision.clone(),
                 path: adb_path.filter(|_| tools_installed),
             },
             PlatformComponentFact {
+                distribution: None,
                 id: "emulator".to_owned(),
                 installed: emulator_installed,
                 version: emulator_revision.clone(),

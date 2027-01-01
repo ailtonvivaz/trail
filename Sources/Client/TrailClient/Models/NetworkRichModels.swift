@@ -286,15 +286,22 @@ public struct NetworkConditionState: Codable, Hashable, Sendable {
     public let trafficID: String
     public let condition: NetworkCondition
     public let generation: UInt64
+    /// A simulated connectivity change keeps any explicitly permitted loopback port accessible.
+    public let appConnectivityOnly: Bool?
     public let metadata: ResponseMetadata
 
     public init(
         trafficID: String,
         condition: NetworkCondition,
         generation: UInt64,
+        appConnectivityOnly: Bool? = nil,
         metadata: ResponseMetadata
     ) throws {
         try NetworkRichContract.validateTrafficID(trafficID)
+        if appConnectivityOnly == true, ![.unlimited, .offline].contains(condition.profile) {
+            throw NetworkRichContract.invalid(field: "condition")
+        }
+        self.appConnectivityOnly = appConnectivityOnly
         self.trafficID = trafficID
         self.condition = condition
         self.generation = generation
@@ -307,12 +314,13 @@ public struct NetworkConditionState: Codable, Hashable, Sendable {
             trafficID: values.decode(String.self, forKey: .trafficID),
             condition: values.decode(NetworkCondition.self, forKey: .condition),
             generation: values.decode(UInt64.self, forKey: .generation),
+            appConnectivityOnly: values.decodeIfPresent(Bool.self, forKey: .appConnectivityOnly),
             metadata: values.decode(ResponseMetadata.self, forKey: .metadata)
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case condition, generation, metadata
+        case condition, generation, appConnectivityOnly, metadata
         case trafficID = "trafficId"
     }
 }

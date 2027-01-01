@@ -1,4 +1,5 @@
 import Foundation
+import TrailClient
 import TrailInstallation
 
 enum DesktopDeviceLinkError: Error, Equatable, Sendable {
@@ -64,6 +65,8 @@ struct DesktopDeviceLink: Equatable, Sendable {
 
         let namespace = value[..<separator]
         switch namespace {
+        case "ios-instance", "android-instance":
+            return AppInstance.platform(forDeviceID: value) != nil
         case "ios-simulator", "android-emulator", "ios-device", "android-device": break
         default: return false
         }

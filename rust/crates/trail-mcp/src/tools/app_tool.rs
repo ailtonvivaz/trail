@@ -50,7 +50,7 @@ pub(crate) fn launch_app() -> Tool {
     Tool {
         name: "launch_app".into(),
         title: "Launch or activate an application".into(),
-        description: "Launches an application (relaunch restarts it) or brings a running one to the front (operation activate). Both act on the selected application when applicationId is omitted.".into(),
+        description: "Launches the selected or named app, or brings it forward (activate). A relaunch restarts the app. In an Android app instance it recreates the activities in the same process.".into(),
         input_schema: schema::root_one_of(vec![schema::object(&[("applicationId", schema::described_string("Application identifier. Uses the selected application when omitted.")),("arguments", schema::array(schema::string())),("deviceId", support::device_id_schema()),("operation", schema::constant_string("launch")),("relaunch", schema::boolean())], &["operation"]),schema::object(&[("applicationId", schema::described_string("Application identifier. Uses the selected application when omitted.")),("deviceId", support::device_id_schema()),("operation", schema::constant_string("activate"))], &["operation"])]),
         annotations: support::mutating_annotations("Launch or activate an application", false, false),
         output_schema: Some(schema::root_object(&[("app", schema::string()),("completed", schema::boolean()),("operation", schema::enumeration(&["select","install","uninstall","launch","activate","terminate","reset","clear_data","open_url"]))], &["operation","completed"])),

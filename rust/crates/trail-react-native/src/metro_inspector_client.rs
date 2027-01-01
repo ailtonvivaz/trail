@@ -22,6 +22,13 @@ impl std::error::Error for MetroHttpError {}
 pub trait MetroHttpFetching: Send + Sync {
     /// GET without an `Origin`; returns body and status, fails on transport failure.
     async fn get(&self, url: &str) -> Result<(Vec<u8>, u16), MetroHttpError>;
+    async fn get_limited(&self, url: &str, limit: usize) -> Result<(Vec<u8>, u16), MetroHttpError> {
+        let result = self.get(url).await?;
+        if result.0.len() > limit {
+            return Err(MetroHttpError("Metro page list exceeds the limit.".into()));
+        }
+        Ok(result)
+    }
 }
 
 /// HTTP to Metro: short timeout, and never through a system proxy (Trail's own MITM proxy must not
@@ -47,6 +54,7 @@ impl ReqwestMetroHttp {
     pub fn new(idle: Duration, total: Duration) -> Self {
         let client = reqwest::Client::builder()
             .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(idle)
             .read_timeout(idle)
             .timeout(total)
@@ -73,6 +81,24 @@ impl MetroHttpFetching for ReqwestMetroHttp {
     async fn get(&self, url: &str) -> Result<(Vec<u8>, u16), MetroHttpError> {
         answer(self.client()?.get(url)).await
     }
+
+    async fn get_limited(&self, url: &str, limit: usize) -> Result<(Vec<u8>, u16), MetroHttpError> {
+        let failed = |error: reqwest::Error| MetroHttpError(error.to_string());
+        let mut response = self.client()?.get(url).send().await.map_err(failed)?;
+        let code = response.status().as_u16();
+        let too_large = || MetroHttpError("Metro page list exceeds the limit.".into());
+        if response.content_length().is_some_and(|n| n > limit as u64) {
+            return Err(too_large());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(failed)? {
+            if chunk.len() > limit.saturating_sub(bytes.len()) {
+                return Err(too_large());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok((bytes, code))
+    }
 }
 
 /// Reads Metro's inspector endpoints. Stateless and cheap: no debugger session is opened, so
@@ -91,6 +117,23 @@ impl Default for MetroInspectorClient {
 impl MetroInspectorClient {
     pub fn new(http: Arc<dyn MetroHttpFetching>) -> Self {
         Self { http }
+    }
+
+    pub(crate) async fn app_pages(&self, endpoint: &MetroEndpoint) -> Option<Vec<serde_json::Value>> {
+        match self.http.get_limited(&endpoint.url("json/list"), 256 * 1024).await {
+            Ok((data, 200)) => match serde_json::from_slice(&data) {
+                Ok(pages) => Some(pages),
+                Err(error) => {
+                    LOG.debug("Invalid app inspector list", &[("cause", LogValue::private(&error))]);
+                    None
+                }
+            },
+            Ok(_) => None,
+            Err(error) => {
+                LOG.debug("App inspector unavailable", &[("cause", LogValue::private(&error))]);
+                None
+            }
+        }
     }
 
     /// The targets Metro lists, or `None` when nothing Metro-like answers at this endpoint.

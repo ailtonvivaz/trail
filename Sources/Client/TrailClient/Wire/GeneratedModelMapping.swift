@@ -715,7 +715,10 @@ extension GeneratedModelMapper {
                 )
             },
             tables: source.tables.map {
-                AppDataTable(name: $0.name, rowCount: $0.rowCount, isInternal: $0._internal)
+                AppDataTable(
+                    name: $0.name, rowCount: $0.rowCount, rowCountIsLowerBound: $0.rowCountIsLowerBound,
+                    isInternal: $0._internal,
+                )
             },
             note: source.note,
             truncated: source.truncated,
@@ -747,6 +750,7 @@ extension GeneratedModelMapper {
             columns: source.columns,
             rows: source.rows,
             totalRows: source.totalRows,
+            totalRowsIsLowerBound: source.totalRowsIsLowerBound,
             offset: source.offset,
             truncated: source.truncated,
             note: source.note,

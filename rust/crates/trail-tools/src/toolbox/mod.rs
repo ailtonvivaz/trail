@@ -10,8 +10,12 @@ mod logs;
 mod network;
 mod performance;
 mod react_native;
+pub use react_native::{AppMetro, AppMetroProvider};
 
-pub use network::{DebugNetworkToolProvider, DebugTrafficReader, NetworkToolProvider};
+pub use network::{
+    AppConnectivity, AppTrafficProvider, AppTrafficReader, AppTrafficSink, DebugNetworkToolProvider,
+    DebugTrafficReader, NetworkToolProvider,
+};
 
 use crate::text::trimmed;
 use crate::tool_capability_models::ToolCapabilityAvailability;

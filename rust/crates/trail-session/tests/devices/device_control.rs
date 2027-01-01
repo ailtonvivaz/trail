@@ -297,6 +297,45 @@ fn fixture() -> Fixture {
 }
 
 #[tokio::test]
+async fn instance_discard_requires_the_holder_or_an_explicit_take_over_even_during_grace() {
+    let id = DeviceId::new(DeviceNamespace::IosInstance, "a".repeat(32)).unwrap();
+    let sibling = DeviceId::new(DeviceNamespace::IosInstance, "b".repeat(32)).unwrap();
+    let mut init = DeviceDescriptorInit::new(id.clone(), "Example App", "iOS", DeviceObservedState::Started, 1);
+    init.boot_identity = Some("instance-1".to_owned());
+    let device = DeviceDescriptor::new(init).unwrap();
+    let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
+        "fake-ios-instance",
+        DeviceNamespace::IosInstance,
+        vec![device],
+        None,
+        None,
+        None,
+    ));
+    let runtime = runtime_with(vec![adapter], SECOND).unwrap().runtime;
+    let holder = named_owner("mcp-1", SessionClientKind::Mcp, "c1", "input.tap", None);
+    let other = named_owner("mcp-2", SessionClientKind::Mcp, "c2", "discard_instance", None);
+    let same_id_other_kind = named_owner("mcp-1", SessionClientKind::Cli, "c3", "discard_instance", None);
+    let session = runtime.open_session(&id, &holder).await.unwrap();
+
+    let protected = || {
+        for caller in [None, Some(&other), Some(&same_id_other_kind)] {
+            let conflict =
+                runtime.with_instance_discard_access(&id, caller, || panic!("withdrew a protected instance"));
+            assert_eq!(conflict.unwrap_err().code, TrailErrorCode::DeviceControlConflict);
+        }
+        assert_eq!(runtime.with_instance_discard_access(&id, Some(&holder), || 1).unwrap(), 1);
+        assert_eq!(runtime.with_instance_discard_access(&sibling, None, || 2).unwrap(), 2);
+    };
+    protected();
+    session.close();
+    assert!(!runtime.device_control_holder(&id).unwrap().active);
+    protected();
+    runtime.release_device_control(&id).unwrap();
+    runtime.with_instance_discard_access(&id, None, || ()).unwrap();
+    runtime.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_restart_inside_the_session_keeps_the_agents_control_so_no_other_agent_can_open_the_device() {
     let Fixture { runtime, device_id, adapter, .. } = fixture();
     adapter.set_restarts_in_session(true);

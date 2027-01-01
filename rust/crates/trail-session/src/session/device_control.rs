@@ -459,6 +459,25 @@ impl DeviceControlCoordinator {
         state.control.holder(device_id, now)
     }
 
+    /// A discard explicitly confirmed by the current agent is allowed. A different
+    /// caller, including a human watching the grid, has to take over first.
+    pub(crate) fn with_discard_access<T>(
+        &self,
+        id: &DeviceId,
+        caller: Option<&SessionOwnerRequest>,
+        withdraw: impl FnOnce() -> T,
+    ) -> TrailResult<T> {
+        let state = self.lock();
+        if let Some(holder) = state.control.holder(id, self.clock.now())
+            && !caller.is_some_and(|owner| {
+                owner.client_kind == holder.client_kind && owner.client_instance_id == holder.client_instance_id
+            })
+        {
+            return Err(DeviceControlState::conflict_error(id, &holder));
+        }
+        Ok(withdraw())
+    }
+
     pub(crate) fn all_holders(&self) -> HashMap<DeviceId, DeviceControlHolder> {
         let now = self.clock.now();
         let mut state = self.lock();

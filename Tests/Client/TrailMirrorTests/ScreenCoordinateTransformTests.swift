@@ -5,6 +5,21 @@ import TrailMedia
 
 @Suite("Screen coordinate transform")
 struct ScreenCoordinateTransformTests {
+    @Test("A wide picture in a device held on its side takes touches where they land once the device has turned")
+    func bareScreenTurnedOnItsSide() throws {
+        let wide = MirrorStreamGeometry(width: 800, height: 400)
+        #expect(ScreenOrientationReconciler.bareScreenRotation(stream: MirrorStreamGeometry(width: 400, height: 800)) == .none)
+        let transform = try #require(ScreenCoordinateTransform(
+            sourceSize: wide.size,
+            viewportSize: CGSize(width: 400, height: 800),
+            rotation: ScreenOrientationReconciler.bareScreenRotation(stream: wide)
+        ))
+        // The device turns a quarter clockwise: its bottom-left corner becomes the picture's top-left.
+        let corner = transform.viewPoint(fromNormalizedDevicePoint: .zero)
+        #expect(abs(corner.x) < 1e-9)
+        #expect(abs(corner.y - 800) < 1e-9)
+    }
+
     @Test("Aspect fit preserves phone ratio and centers letterbox")
     func aspectFitLetterbox() throws {
         let transform = try #require(ScreenCoordinateTransform(

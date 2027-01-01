@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import TrailClient
 
 /// The inspector's groups, chosen in the toolbar over the inspector column. One verb each: Device is how the device and app are set up, what the user chooses; Inspect is
 /// what the app has now, on screen, read aloud and stored; Simulate is what reaches the app from outside; Observe is
@@ -104,7 +105,11 @@ enum InspectorTool: String, CaseIterable, Identifiable, Hashable {
     /// The operation the tool needs inside its capability, when the capability is shared: the
     /// accessibility settings and the accessibility tree are one `accessibility` capability.
     var requiredOperation: String? {
-        self == .accessibilityElements ? "tree" : nil
+        switch self {
+        case .accessibilityElements: "tree"
+        case .accessibilitySettings: "settings.read"
+        default: nil
+        }
     }
 
     /// Whether the tool reads the device's accessibility tree or settings (it holds the Runner's
@@ -239,10 +244,16 @@ final class InspectorNavigation {
         self.tool = tool
         group = tool.group
         lastTools[tool.group] = tool
+        // A temporary ID cannot be opened again after discard.
+        if let deviceID, AppInstance.platform(forDeviceID: deviceID) != nil {
+            toolsByDevice[deviceID] = tool
+            return
+        }
         defaults.set(tool.rawValue, forKey: Self.toolKey)
         if let deviceID {
             toolsByDevice[deviceID] = tool
-            defaults.set(toolsByDevice.mapValues(\.rawValue), forKey: Self.deviceToolsKey)
+            let persistent = toolsByDevice.filter { AppInstance.platform(forDeviceID: $0.key) == nil }
+            defaults.set(persistent.mapValues(\.rawValue), forKey: Self.deviceToolsKey)
         }
     }
 }
