@@ -8,10 +8,16 @@ use async_trait::async_trait;
 use support::{Harness, run};
 use trail_cli::environment::DaemonEnvironment;
 use trail_client::TrailClientResult;
-use trail_client_models::{NetworkTrafficLifecycle, NetworkTrafficState, ResponseMetadata, TrailProtocolVersion};
+use trail_client::{TrailClientError, TrailClientErrorCode};
+use trail_client_models::{
+    NetworkTrafficLifecycle, NetworkTrafficState, ResponseMetadata, ToolCapabilityAvailability, ToolCapabilityId,
+    ToolCapabilityReport, ToolCapabilityStatus, ToolOperationAvailability, TrailProtocolVersion,
+};
 
+#[derive(Default)]
 struct Fake {
     harness: Harness,
+    capabilities: Option<ToolCapabilityReport>,
 }
 
 command_environment!(Fake);
@@ -45,6 +51,13 @@ fn state(device_id: &str, lifecycle: NetworkTrafficLifecycle, traffic_id: &str) 
 
 #[async_trait]
 impl DaemonEnvironment for Fake {
+    async fn tool_capabilities(&self, device_id: &str) -> TrailClientResult<ToolCapabilityReport> {
+        self.harness.record(format!("capabilities:{device_id}"));
+        self.capabilities
+            .clone()
+            .ok_or_else(|| TrailClientError::new(TrailClientErrorCode::DeviceNotFound, "No such device."))
+    }
+
     async fn start_network_traffic(
         &self,
         device_id: &str,
@@ -72,7 +85,7 @@ impl DaemonEnvironment for Fake {
 
 #[tokio::test]
 async fn start_gives_the_device_option_precedence_and_forwards_app_and_traffic() {
-    let fake = Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:environment") };
+    let fake = Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:environment"), ..Fake::default() };
     let arguments = [
         "network",
         "traffic",
@@ -85,23 +98,30 @@ async fn start_gives_the_device_option_precedence_and_forwards_app_and_traffic()
         "traffic-explicit",
     ];
     assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
-    assert_eq!(fake.harness.calls(), ["start:ios:explicit:com.example.Sample:traffic-explicit"]);
+    assert_eq!(
+        fake.harness.calls(),
+        ["capabilities:ios:explicit", "start:ios:explicit:com.example.Sample:traffic-explicit"]
+    );
+    assert_eq!(fake.harness.errors(), "");
     let output = fake.harness.output();
     assert!(output.contains("traffic-explicit is intercepting"), "{output}");
 }
 
 #[tokio::test]
 async fn start_relaunch_asks_for_the_relaunch_with_the_start() {
-    let fake = Fake { harness: Harness::new() };
+    let fake = Fake { harness: Harness::new(), ..Fake::default() };
     let arguments =
         ["network", "traffic", "start", "--device", "ios:explicit", "--app", "com.example.Sample", "--relaunch"];
     assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
-    assert_eq!(fake.harness.calls(), ["start:ios:explicit:com.example.Sample:generated:relaunch"]);
+    assert_eq!(
+        fake.harness.calls(),
+        ["capabilities:ios:explicit", "start:ios:explicit:com.example.Sample:generated:relaunch"]
+    );
 }
 
 #[tokio::test]
 async fn status_uses_trail_device_and_emits_a_camel_case_json_state() {
-    let fake = Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:environment") };
+    let fake = Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:environment"), ..Fake::default() };
     let arguments = ["network", "traffic", "status", "--json"];
     assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
     assert_eq!(fake.harness.calls(), ["status:ios:environment"]);
@@ -117,9 +137,45 @@ async fn status_uses_trail_device_and_emits_a_camel_case_json_state() {
 async fn stop_forwards_the_daemon_resolved_started_selector() {
     let mut harness = Harness::new();
     harness.client_instance_id = Mutex::new(None);
-    let fake = Fake { harness };
+    let fake = Fake { harness, ..Fake::default() };
     assert_eq!(run(&fake, &["network", "traffic", "stop"]).await, 0, "{}", fake.harness.errors());
     assert_eq!(fake.harness.calls(), ["stop:@started"]);
     assert_eq!(fake.harness.output(), "Network traffic is off for @started.\n");
     assert_eq!(fake.harness.errors(), "");
+}
+
+#[tokio::test]
+async fn start_says_what_ios_may_record_before_it_starts_and_only_on_an_iphone_that_can() {
+    let report = |device: &str, status| ToolCapabilityReport {
+        provider_id: "device-tools".to_owned(),
+        device_id: device.to_owned(),
+        session_id: "session-cli".to_owned(),
+        generation: 1,
+        capabilities: vec![ToolCapabilityAvailability {
+            capability_id: ToolCapabilityId::Network,
+            status,
+            operations: vec![ToolOperationAvailability {
+                operation_id: "inspect".to_owned(),
+                status,
+                diagnostic: None,
+            }],
+            diagnostic: None,
+        }],
+        metadata: ResponseMetadata {
+            protocol_version: TrailProtocolVersion::CURRENT,
+            correlation_id: "corr-capabilities-cli".to_owned(),
+        },
+    };
+    for (device, status, warns) in [
+        ("ios-device:sample", ToolCapabilityStatus::Ready, true),
+        ("ios-device:sample", ToolCapabilityStatus::Unavailable, false),
+        ("android-device:sample", ToolCapabilityStatus::Ready, false),
+    ] {
+        let fake = Fake { harness: Harness::new(), capabilities: Some(report(device, status)) };
+        let arguments = ["network", "traffic", "start", "--device", "phone", "--app", "com.example.Sample", "--json"];
+        assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
+        assert_eq!(fake.harness.errors().contains("requests of other apps"), warns, "{device} {status:?}");
+        // The text goes beside the result, which stays one JSON envelope.
+        assert_eq!(fake.harness.json()["status"], "success");
+    }
 }
