@@ -18929,19 +18929,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail can’t isolate HTTP traffic for this app. Try a simulator."
+            "value" : "This device can’t record HTTP requests right now. Unlock it, check that Developer Mode is on and try again."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Trail não conseguiu isolar o tráfego HTTP deste app. Tente usar um simulador."
+            "value" : "Este dispositivo não consegue registrar requests HTTP no momento. Desbloqueie o dispositivo, verifique se o Modo de Desenvolvimento está ativado e tente novamente."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail无法单独读取此App的HTTP流量。请尝试使用模拟器。"
+            "value" : "此设备目前无法记录HTTP请求。请解锁设备，确认开发者模式已打开，然后重试。"
           }
         }
       }
@@ -30205,19 +30205,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail reads requests and responses from the selected app. Bodies may contain sensitive data."
+            "value" : "Trail reads requests and responses from the selected app. If iOS also sends requests from other apps, Trail discards them without saving or showing them. Bodies may contain sensitive data."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Trail lê as requests e as responses do app selecionado. Os bodies podem conter dados confidenciais."
+            "value" : "O Trail lê as requests e as responses do app selecionado. Se o iOS também enviar requests de outros apps, o Trail as descartará sem salvar nem mostrar. Os bodies podem conter dados confidenciais."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail读取所选App的请求和响应。正文可能包含敏感数据。"
+            "value" : "Trail读取所选App的请求和响应。如果iOS也发送其他App的请求，Trail会将其丢弃，不会存储或显示。正文可能包含敏感数据。"
           }
         }
       }

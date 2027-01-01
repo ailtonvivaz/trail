@@ -376,19 +376,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail can’t isolate HTTP traffic for this app. Try a simulator."
+            "value": "This device can’t record HTTP requests right now. Unlock it, check that Developer Mode is on and try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Trail não conseguiu isolar o tráfego HTTP deste app. Tente usar um simulador."
+            "value": "Este dispositivo não consegue registrar requests HTTP no momento. Desbloqueie o dispositivo, verifique se o Modo de Desenvolvimento está ativado e tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail无法单独读取此App的HTTP流量。请尝试使用模拟器。"
+            "value": "此设备目前无法记录HTTP请求。请解锁设备，确认开发者模式已打开，然后重试。"
           }
         }
       }
