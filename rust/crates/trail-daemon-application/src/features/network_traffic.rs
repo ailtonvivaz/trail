@@ -1263,6 +1263,17 @@ impl Inspection {
                 broker.close_traffic(&device, &traffic, NetworkEventStreamCloseReason::Invalidated);
                 signal.notify(&device);
             }
+            // The device turns recording off when it is back. Until then, or until nobody holds this inspection, the
+            // stop is pending.
+            if !clean {
+                tokio::select! {
+                    () = status.closed() => {}
+                    () = reader.turned_off() => {
+                        status.send_replace(InspectionStatus::Ended(true));
+                        signal.notify(&device);
+                    }
+                }
+            }
         });
         Arc::new(Self { stop, status: observed })
     }

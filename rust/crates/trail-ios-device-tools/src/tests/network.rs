@@ -319,6 +319,25 @@ async fn a_recording_cut_midway_is_turned_off_once_the_device_is_back() {
 }
 
 #[tokio::test]
+async fn an_inspection_hears_that_its_recording_was_turned_off_by_the_recovery() {
+    let dir = tempfile::tempdir().unwrap();
+    let record = archives(&dir).record(&device_id()).await.unwrap();
+    let service = Arc::new(Service { fail_close: true, fail_clear: true, ..Default::default() });
+    let services = device(Some(service), app(), vec![process(42)]);
+    let reader = start(services, APP, ("session".into(), 1), record.clone()).await.unwrap();
+    reader.stop().await.unwrap_err();
+    tokio::select! {
+        biased;
+        () = reader.turned_off() => panic!("it is still on"),
+        () = std::future::ready(()) => {}
+    }
+    let back = Service::default();
+    let recovery = async { record.lock().await.recover(&back).await.unwrap() };
+    tokio::join!(reader.turned_off(), recovery);
+    reader.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_start_recovers_first_and_does_not_record_while_it_cannot() {
     let dir = tempfile::tempdir().unwrap();
     let store = archives(&dir);

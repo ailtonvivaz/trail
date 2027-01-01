@@ -118,6 +118,7 @@ struct FakeInspection {
     read: trail_session::testing::FakeStageBarrier,
     end: trail_session::testing::FakeStageBarrier,
     fail_stop: Mutex<bool>,
+    recovered: tokio::sync::Notify,
 }
 
 #[async_trait]
@@ -142,6 +143,10 @@ impl trail_network::DebugTraffic for FakeInspection {
             return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "private"));
         }
         Ok(())
+    }
+
+    async fn turned_off(&self) {
+        self.recovered.notified().await;
     }
 }
 
@@ -953,6 +958,29 @@ async fn ios_http_unconfirmed_stop_is_reported() {
     let reader = lock(&fixture.provider.inspections)[0].1.clone();
     *lock(&reader.fail_stop) = true;
     assert_eq!(fixture.stop().await.reason.as_deref(), Some("ios_http_cleanup_pending"));
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn ios_http_left_on_by_a_lost_device_is_pending_only_until_it_is_turned_off() {
+    let fixture = Fixture::with("lost", DeviceNamespace::IosDevice, None);
+    fixture.start("first").await.unwrap();
+    let reader = lock(&fixture.provider.inspections)[0].1.clone();
+    *lock(&reader.fail_stop) = true;
+    let mut changes = fixture.controller.changes(&fixture.device_id);
+    reader.read.open();
+    reader.end.open();
+    let reason = async |changes: &mut trail_base::EventStream<()>, expected: &str| {
+        while fixture.controller.state(&fixture.device_id).await.unwrap().reason.as_deref() != Some(expected) {
+            changes.next().await.unwrap();
+        }
+    };
+    reason(&mut changes, "ios_http_cleanup_pending").await;
+    reader.recovered.notify_one();
+    reason(&mut changes, "ios_http_disconnected").await;
+    // The first start after it goes through.
+    assert_eq!(fixture.start("second").await.unwrap().lifecycle, NetworkTrafficLifecycle::Intercepting);
+    fixture.stop().await;
     fixture.expect_no_lease();
 }
 

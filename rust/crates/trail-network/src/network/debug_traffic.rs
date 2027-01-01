@@ -17,6 +17,8 @@ pub trait DebugTraffic: Send + Sync {
     async fn next(&self) -> TrailResult<Vec<NetworkProxyObservation>>;
     /// Idempotent. Success means the device confirmed that recording has stopped.
     async fn stop(&self) -> TrailResult<()>;
+    /// Answers once recording is off after a `stop` that failed: the device came back and it was turned off there.
+    async fn turned_off(&self);
 }
 
 #[derive(Deserialize)]

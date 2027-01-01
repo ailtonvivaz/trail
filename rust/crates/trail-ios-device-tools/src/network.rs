@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, mpsc, watch};
 use trail_base::{DeviceId, DeviceNamespace, EventStream, TrailError, TrailErrorCode, TrailResult, capability_of};
 use trail_host::DaemonSecureFile;
 use trail_ios_device_contracts::{
@@ -133,6 +133,7 @@ pub(crate) struct Record {
     file: PathBuf,
     active: Option<(String, u64)>,
     reserved: Option<Uuid>,
+    released: watch::Sender<()>,
 }
 
 impl Archives {
@@ -143,7 +144,7 @@ impl Archives {
             .entry(device.clone())
             .or_insert_with(|| {
                 let file = directory.join(format!("{:x}", Sha256::digest(device.as_str().as_bytes())));
-                Arc::new(Mutex::new(Record { file, active: None, reserved: None }))
+                Arc::new(Mutex::new(Record { file, active: None, reserved: None, released: watch::Sender::new(()) }))
             })
             .clone())
     }
@@ -197,7 +198,9 @@ impl Record {
     fn release(&mut self) -> TrailResult<()> {
         self.active = None;
         self.reserved = None;
-        DaemonSecureFile::remove_if_present(&self.file).map_err(|_| pending())
+        DaemonSecureFile::remove_if_present(&self.file).map_err(|_| pending())?;
+        self.released.send_replace(());
+        Ok(())
     }
 
     pub(crate) async fn recover(&mut self, service: &dyn IosHttpArchiveService) -> TrailResult<()> {
@@ -269,6 +272,16 @@ impl DebugTraffic for Archive {
             closed(&*recording, "a recording that was turned off did not close").await;
         }
         Ok(())
+    }
+
+    async fn turned_off(&self) {
+        let mut released = self.record.lock().await.released.subscribe();
+        // An unreadable record says nothing: wait for the next release.
+        while !matches!(self.record.lock().await.read(), Ok(id) if id != Some(self.id)) {
+            if released.changed().await.is_err() {
+                return std::future::pending().await;
+            }
+        }
     }
 }
 
