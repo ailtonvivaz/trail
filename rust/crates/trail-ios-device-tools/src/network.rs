@@ -111,9 +111,15 @@ fn process(app: &IosDeviceAppDetails, processes: Vec<IosDeviceProcess>) -> Trail
 }
 
 async fn target(services: &dyn IosDeviceServices, id: &str) -> TrailResult<Target> {
-    let app = services.app_details(id).await.map_err(|_| unavailable())?;
+    let app = services.app_details(id).await.map_err(|error| match error {
+        IosDeviceServiceFailure::Refused(_) => {
+            TrailError::new(TrailErrorCode::ApplicationNotInstalled, format!("{id} is not installed on this iPhone."))
+                .detail("applicationId", id)
+        }
+        error => refused("reading the app failed", &error),
+    })?;
     check_app(id, &app)?;
-    process(&app, services.running_processes().await.map_err(|_| unavailable())?)
+    process(&app, services.running_processes().await.map_err(|error| refused("reading the processes failed", &error))?)
 }
 
 #[derive(Clone, Default)]

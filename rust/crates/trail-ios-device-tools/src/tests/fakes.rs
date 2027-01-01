@@ -388,7 +388,8 @@ impl IosDeviceServices for FakeGenericServices {
     }
 
     async fn app_details(&self, _: &str) -> Result<IosDeviceAppDetails, IosDeviceServiceFailure> {
-        self.0.state().script.app.clone().map_or_else(unused, Ok)
+        // As the device answers for an app it does not have.
+        self.0.state().script.app.clone().ok_or_else(|| IosDeviceServiceFailure::Refused("no such app".into()))
     }
 
     async fn app_icon(&self, _: &str, _: i64) -> Result<IosDeviceAppIcon, IosDeviceServiceFailure> {

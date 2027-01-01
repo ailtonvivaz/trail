@@ -2,7 +2,7 @@ use super::{FakeIosDeviceState, Script};
 use crate::network::{Archives, start};
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
-use trail_base::{DeviceId, DeviceNamespace};
+use trail_base::{DeviceId, DeviceNamespace, TrailErrorCode};
 use trail_ios_device_contracts::*;
 
 const APP: &str = "com.example.app";
@@ -176,6 +176,18 @@ async fn an_app_without_a_development_signature_is_refused_with_what_to_do() {
     let Err(error) = start(services, APP, ("session".into(), 1), record).await else { panic!() };
     assert_eq!(error.details[0].value, "ios_app_not_debuggable");
     assert!(error.message.contains("App Store and TestFlight") && error.message.contains("development build"));
+}
+
+#[tokio::test]
+async fn an_app_the_device_does_not_have_is_said_to_be_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let record = archives(&dir).record(&device_id()).await.unwrap();
+    let services = FakeIosDeviceState::new(Script { processes: vec![process(42)], ..Default::default() })
+        .device_services()
+        .unwrap();
+    let Err(error) = start(services, APP, ("session".into(), 1), record).await else { panic!() };
+    assert_eq!(error.code, TrailErrorCode::ApplicationNotInstalled);
+    assert!(!dir.path().join("cleanup").exists());
 }
 
 #[tokio::test]
