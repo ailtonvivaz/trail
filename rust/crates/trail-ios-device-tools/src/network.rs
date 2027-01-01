@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
@@ -31,6 +32,9 @@ use crate::IosDeviceToolsProvider;
 /// Bytes of entries that may wait for the journal. An app that gets further ahead ends the inspection rather than
 /// have some of its requests missing without a word.
 const MAX_WAITING_BYTES: usize = 64 * 1024 * 1024;
+/// How long after a lost recording was turned off its end in the device may still turn off the next one. It comes within
+/// 20 seconds of the cut.
+const LOST_RECORDING_END: Duration = Duration::from_secs(30);
 static LOG: Logger = Logger::new(Area::Ios, "http-archive");
 
 fn refusal(reason: &str, message: &str) -> TrailError {
@@ -134,6 +138,8 @@ pub(crate) struct Record {
     active: Option<(String, u64)>,
     reserved: Option<Uuid>,
     released: watch::Sender<()>,
+    /// When a recording whose connection was lost was last turned off.
+    recovered: Option<Instant>,
 }
 
 impl Archives {
@@ -144,7 +150,13 @@ impl Archives {
             .entry(device.clone())
             .or_insert_with(|| {
                 let file = directory.join(format!("{:x}", Sha256::digest(device.as_str().as_bytes())));
-                Arc::new(Mutex::new(Record { file, active: None, reserved: None, released: watch::Sender::new(()) }))
+                Arc::new(Mutex::new(Record {
+                    file,
+                    active: None,
+                    reserved: None,
+                    released: watch::Sender::new(()),
+                    recovered: None,
+                }))
             })
             .clone())
     }
@@ -206,6 +218,7 @@ impl Record {
     pub(crate) async fn recover(&mut self, service: &dyn IosHttpArchiveService) -> TrailResult<()> {
         if let Some(id) = self.read()? {
             self.finish(service, id, None).await?;
+            self.recovered = Some(Instant::now());
         }
         Ok(())
     }
@@ -223,21 +236,93 @@ async fn closed(channel: &dyn IosDeviceChannel, failed: &'static str) -> bool {
 
 enum Heard {
     Entry(Vec<u8>),
+    /// The device turned the recording off by itself.
+    TurnedOff,
     /// The recording is over, or its process is.
     Ended,
+}
+
+/// What opens the recording of a process and hears it.
+struct Recorder {
+    service: Arc<dyn IosHttpArchiveService>,
+    pid: u32,
+    heard: mpsc::UnboundedSender<Heard>,
+    waiting: Arc<AtomicUsize>,
+}
+
+impl Recorder {
+    async fn open(&self) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure> {
+        let (sender, queued) = (self.heard.clone(), self.waiting.clone());
+        let events = Arc::new(move |event: IosDeviceChannelEvent| {
+            let heard = match event {
+                IosDeviceChannelEvent::Element(entry) => {
+                    if queued.fetch_add(entry.len(), Ordering::AcqRel) + entry.len() > MAX_WAITING_BYTES {
+                        LOG.debug("HTTP entries came faster than they were read", &[]);
+                        Heard::Ended
+                    } else {
+                        Heard::Entry(entry)
+                    }
+                }
+                IosDeviceChannelEvent::Ended(failure) => {
+                    LOG.debug(
+                        "HTTP recording ended",
+                        &[("error", LogValue::private(failure.as_ref().map_or("none", |failure| failure.message())))],
+                    );
+                    match failure {
+                        Some(IosDeviceServiceFailure::Refused(_)) => Heard::TurnedOff,
+                        _ => Heard::Ended,
+                    }
+                }
+                IosDeviceChannelEvent::Issue(_) => {
+                    LOG.debug("HTTP recording event unreadable", &[]);
+                    return;
+                }
+            };
+            // Nobody listens once the inspection stopped.
+            sender.send(heard).ok();
+        });
+        self.service.open_http_archive(self.pid, events).await
+    }
 }
 
 /// A recording and the watch of its process.
 type Open = (Arc<dyn IosDeviceChannel>, Arc<dyn IosDeviceChannel>);
 
 struct Archive {
-    service: Arc<dyn IosHttpArchiveService>,
+    recorder: Recorder,
     id: Uuid,
     record: Arc<Mutex<Record>>,
     /// Until the stop.
     open: Mutex<Option<Open>>,
     heard: Mutex<mpsc::UnboundedReceiver<Heard>>,
-    waiting: Arc<AtomicUsize>,
+}
+
+impl Archive {
+    /// Records again after the device turned this recording off, if that was the end of an earlier one: a connection
+    /// that was cut lives on in the device for a while, and its end turns off whatever is recording. Any other time it
+    /// was the person, on the device, and that stands.
+    async fn resume(&self) -> TrailResult<()> {
+        // In the order of `stop`, which may run if this is dropped midway: the record still says what may be on.
+        let mut record = self.record.lock().await;
+        let mut open = self.open.lock().await;
+        let recent = record.recovered.take().is_some_and(|recovered| recovered.elapsed() < LOST_RECORDING_END);
+        if !recent || record.read()? != Some(self.id) {
+            return Err(disconnected());
+        }
+        let Some((recording, process)) = open.take() else { return Err(disconnected()) };
+        closed(&*recording, "a recording the device turned off did not close").await;
+        match self.recorder.open().await {
+            Ok(recording) => {
+                LOG.debug("HTTP recording resumed after the end of a lost one", &[]);
+                *open = Some((recording, process));
+                Ok(())
+            }
+            Err(error) => {
+                closed(&*process, "the watch of an inspected process did not close").await;
+                Err(refused("HTTP recording did not resume", &error))
+            }
+        }
+    }
 }
 
 #[async_trait]
@@ -245,8 +330,15 @@ impl DebugTraffic for Archive {
     async fn next(&self) -> TrailResult<Vec<NetworkProxyObservation>> {
         let mut heard = self.heard.lock().await;
         loop {
-            let Some(Heard::Entry(entry)) = heard.recv().await else { return Err(disconnected()) };
-            self.waiting.fetch_sub(entry.len(), Ordering::AcqRel);
+            let entry = match heard.recv().await {
+                Some(Heard::Entry(entry)) => entry,
+                Some(Heard::TurnedOff) => {
+                    self.resume().await?;
+                    continue;
+                }
+                Some(Heard::Ended) | None => return Err(disconnected()),
+            };
+            self.recorder.waiting.fetch_sub(entry.len(), Ordering::AcqRel);
             match http_archive_entry(&entry, &Uuid::new_v4().to_string()) {
                 Ok(observations) => return Ok(observations),
                 // Not an HTTP exchange, or one this version cannot read: the others still count.
@@ -265,7 +357,7 @@ impl DebugTraffic for Archive {
             None => None,
         };
         if record.read()? == Some(self.id) {
-            return record.finish(self.service.as_ref(), self.id, recording).await;
+            return record.finish(self.recorder.service.as_ref(), self.id, recording).await;
         }
         // Turned off already, on another connection.
         if let Some(recording) = recording {
@@ -383,40 +475,8 @@ pub(crate) async fn start(
             return Err(error);
         }
     };
-    let waiting = Arc::new(AtomicUsize::new(0));
-    let queued = waiting.clone();
-    let opened = service
-        .open_http_archive(
-            selected.pid,
-            Arc::new(move |event| {
-                let heard = match event {
-                    IosDeviceChannelEvent::Element(entry) => {
-                        if queued.fetch_add(entry.len(), Ordering::AcqRel) + entry.len() > MAX_WAITING_BYTES {
-                            LOG.debug("HTTP entries came faster than they were read", &[]);
-                            Heard::Ended
-                        } else {
-                            Heard::Entry(entry)
-                        }
-                    }
-                    IosDeviceChannelEvent::Ended(failure) => {
-                        LOG.debug(
-                            "HTTP recording ended",
-                            &[(
-                                "error",
-                                LogValue::private(failure.as_ref().map_or("none", |failure| failure.message())),
-                            )],
-                        );
-                        Heard::Ended
-                    }
-                    IosDeviceChannelEvent::Issue(_) => {
-                        LOG.debug("HTTP recording event unreadable", &[]);
-                        return;
-                    }
-                };
-                sender.send(heard).ok();
-            }),
-        )
-        .await;
+    let recorder = Recorder { service, pid: selected.pid, heard: sender, waiting: Arc::default() };
+    let opened = recorder.open().await;
     let (recording, result) = match opened {
         // The app may have been replaced while the recording started.
         Ok(recording) => (
@@ -443,19 +503,18 @@ pub(crate) async fn start(
         (recording, result) => {
             closed(&*process, "the watch of an inspected process did not close").await;
             if state.read()?.is_some() {
-                state.finish(&*service, id, recording).await?;
+                state.finish(&*recorder.service, id, recording).await?;
             }
             return Err(result.err().unwrap_or_else(unavailable));
         }
     };
     drop(state);
     Ok(Arc::new(Archive {
-        service,
+        recorder,
         id,
         record,
         open: Mutex::new(Some((recording, process))),
         heard: Mutex::new(heard),
-        waiting,
     }))
 }
 

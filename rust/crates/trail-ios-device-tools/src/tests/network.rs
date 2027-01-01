@@ -338,6 +338,38 @@ async fn an_inspection_hears_that_its_recording_was_turned_off_by_the_recovery()
 }
 
 #[tokio::test]
+async fn the_end_of_a_lost_recording_does_not_end_the_next_one_but_the_person_does() {
+    let turned_off = || IosDeviceChannelEvent::Ended(Some(IosDeviceServiceFailure::Refused("private".into())));
+    let dir = tempfile::tempdir().unwrap();
+    let record = archives(&dir).record(&device_id()).await.unwrap();
+    let lost = Arc::new(Service { fail_close: true, fail_clear: true, ..Default::default() });
+    let services = device(Some(lost), app(), vec![process(42)]);
+    let reader = start(services, APP, ("session".into(), 1), record.clone()).await.unwrap();
+    reader.stop().await.unwrap_err();
+    record.lock().await.recover(&Service::default()).await.unwrap();
+
+    let service = Arc::new(Service::default());
+    let services = device(Some(service.clone()), app(), vec![process(42)]);
+    let reader = start(services, APP, ("session".into(), 2), record).await.unwrap();
+    service.send(turned_off());
+    let request = async {
+        while service.calls() != ["open", "close", "open"] {
+            tokio::task::yield_now().await;
+        }
+        service.entry("https://example.com/after");
+    };
+    let (heard, ()) = tokio::join!(reader.next(), request);
+    assert!(!heard.unwrap().is_empty());
+    assert_eq!(markers(&dir), 1);
+
+    service.send(turned_off());
+    assert_eq!(reader.next().await.unwrap_err().details[0].value, "ios_http_disconnected");
+    reader.stop().await.unwrap();
+    assert_eq!(service.calls(), ["open", "close", "open", "close"]);
+    assert_eq!(markers(&dir), 0);
+}
+
+#[tokio::test]
 async fn a_start_recovers_first_and_does_not_record_while_it_cannot() {
     let dir = tempfile::tempdir().unwrap();
     let store = archives(&dir);
