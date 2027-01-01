@@ -112,7 +112,63 @@ impl NetworkProxyServing for FakeProxy {
     }
 }
 
+#[derive(Default)]
+struct FakeInspection {
+    stops: Mutex<usize>,
+    read: trail_session::testing::FakeStageBarrier,
+    end: trail_session::testing::FakeStageBarrier,
+    fail_stop: Mutex<bool>,
+    recovered: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl trail_network::DebugTraffic for FakeInspection {
+    async fn next(&self) -> TrailResult<Vec<trail_network::NetworkProxyObservation>> {
+        self.read.arrive_and_wait().await;
+        if self.read.arrivals() > 1 {
+            self.end.arrive_and_wait().await;
+            return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "private"));
+        }
+        trail_network::http_archive_entry(
+            br#"{"startedDateTime":"2026-01-01T12:00:00Z",
+            "request":{"method":"GET","url":"https://example.com/path?private"},
+            "response":{"status":200,"content":{"text":"sample"}}}"#,
+            "flow",
+        )
+    }
+
+    async fn stop(&self) -> TrailResult<()> {
+        *lock(&self.stops) += 1;
+        if *lock(&self.fail_stop) {
+            return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "private"));
+        }
+        Ok(())
+    }
+
+    async fn turned_off(&self) {
+        self.recovered.notified().await;
+    }
+}
+
+#[async_trait]
+impl trail_tools::DebugNetworkToolProvider for FakeNetworkProvider {
+    async fn inspect_http(
+        &self,
+        app: &str,
+        _: &ToolSessionContext,
+    ) -> TrailResult<Arc<dyn trail_network::DebugTraffic>> {
+        let reader = Arc::new(FakeInspection::default());
+        reader.read.close();
+        reader.end.close();
+        lock(&self.inspections).push((app.to_owned(), reader.clone()));
+        self.opening.arrive_and_wait().await;
+        Ok(reader)
+    }
+}
+
 struct FakeNetworkProvider {
+    opening: trail_session::testing::FakeStageBarrier,
+    inspections: Mutex<Vec<(String, Arc<FakeInspection>)>>,
     namespace: DeviceNamespace,
     configure_failure: Option<TrailError>,
     /// The device whose Runner the next `prepare_network_proxy` takes down.
@@ -125,6 +181,7 @@ struct FakeNetworkProvider {
 
 impl Capabilities for FakeNetworkProvider {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
+        request.offer::<dyn trail_tools::DebugNetworkToolProvider>(|| self.clone());
         request.offer::<dyn NetworkToolProvider>(|| self.clone());
     }
 }
@@ -252,23 +309,19 @@ impl Fixture {
         let mut init =
             DeviceDescriptorInit::new(device_id.clone(), "Traffic Device", "Test", DeviceObservedState::Started, 1);
         init.boot_identity = Some(format!("traffic-boot-{suffix}"));
-        if namespace == DeviceNamespace::AndroidDevice {
+        if matches!(namespace, DeviceNamespace::AndroidDevice | DeviceNamespace::IosDevice) {
             use trail_device::{DeviceTransport, PhysicalDeviceConnection};
-            init.physical_connection = Some(
-                PhysicalDeviceConnection::new(
-                    [DeviceTransport::Network],
-                    DeviceTransport::Network,
-                    "Example Phone",
-                    None,
-                    None,
-                )
-                .unwrap(),
-            );
+            let transport =
+                if namespace == DeviceNamespace::IosDevice { DeviceTransport::Usb } else { DeviceTransport::Network };
+            init.physical_connection =
+                Some(PhysicalDeviceConnection::new([transport], transport, "Example Phone", None, None).unwrap());
         }
         let device = DeviceDescriptor::new(init).unwrap();
         let adapter =
             Arc::new(FakeSessionAdapter::with_fixtures("fake-traffic", namespace, vec![device], None, None, None));
         let provider = Arc::new(FakeNetworkProvider {
+            inspections: Mutex::default(),
+            opening: Default::default(),
             namespace,
             configure_failure,
             restarts: Mutex::default(),
@@ -801,4 +854,174 @@ async fn android_debug_automatic_start_never_falls_back_when_metro_disappears() 
         fixture.start("manual").await.unwrap();
         fixture.stop().await;
     }
+}
+
+#[tokio::test]
+async fn ios_http_automatic_start_never_opens_diagnostics_or_proxy() {
+    let fixture = Fixture::with("auto", DeviceNamespace::IosDevice, None);
+    let mut request = NetworkTrafficStartRequest::new(APPLICATION, None).unwrap();
+    request.javascript_only = true;
+    let error = fixture.controller.start(&fixture.device_id, request, &owner("automatic")).await.unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("javascript_unavailable"));
+    assert_eq!(lock(&fixture.proxy.0).starts, 0);
+    assert!(lock(&fixture.provider.inspections).is_empty());
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn ios_http_prefers_metro_even_when_manually_started() {
+    let fixture = Fixture::build("metro", DeviceNamespace::IosDevice, None, connected_target(), target_sockets(false));
+    let state = start_application(&fixture, "com.example.network", None, "metro").await.unwrap();
+    assert_eq!(state.source, Some(NetworkTrafficSource::Javascript));
+    assert!(lock(&fixture.provider.inspections).is_empty());
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn ios_http_verifies_the_first_exchange_and_closes_on_failure() {
+    let fixture = Fixture::with("read", DeviceNamespace::IosDevice, None);
+    let state = fixture.start("archive").await.unwrap();
+    assert_eq!(
+        (state.source, state.verified, state.proxy, state.ca_installed),
+        (Some(NetworkTrafficSource::Debug), Some(false), None, None)
+    );
+    assert_eq!(lock(&fixture.proxy.0).starts, 0);
+    assert_eq!(fixture.controller.condition_state("archive").unwrap_err().detail_value("source"), Some("debug"));
+    let subscription = fixture.broker.subscribe(&fixture.device_id, "archive").unwrap();
+    let reader = lock(&fixture.provider.inspections)[0].1.clone();
+    reader.read.open();
+    for expected in [NetworkEventKind::Request, NetworkEventKind::Response] {
+        let Some(NetworkEventDelivery::Event(event)) = subscription.subscriber.next().await else { panic!() };
+        assert_eq!(event.kind, expected);
+    }
+    assert_eq!(fixture.controller.state(&fixture.device_id).await.unwrap().verified, Some(true));
+    reader.end.open();
+    assert_eq!(
+        subscription.subscriber.next().await,
+        Some(NetworkEventDelivery::Closed(NetworkEventStreamCloseReason::Invalidated))
+    );
+    let state = fixture.controller.state(&fixture.device_id).await.unwrap();
+    assert_eq!(
+        (state.lifecycle, state.reason.as_deref()),
+        (NetworkTrafficLifecycle::Failed, Some("ios_http_disconnected"))
+    );
+    assert_eq!(*lock(&reader.stops), 1);
+    let har: Value = serde_json::from_slice(&fixture.controller.export_har("archive").await.unwrap()).unwrap();
+    let entries = har["log"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["request"]["url"], "https://example.com/path");
+    assert_eq!(entries[0]["response"]["status"], 200);
+    assert!(!har.to_string().contains("private"));
+    assert_eq!(fixture.start("retry").await.unwrap().verified, Some(false));
+    fixture.stop().await;
+    assert_eq!(*lock(&reader.stops), 1);
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn ios_http_switch_and_shutdown_stop_each_recording_once() {
+    let fixture = Fixture::with("switch", DeviceNamespace::IosDevice, None);
+    fixture.start("first").await.unwrap();
+    start_application(&fixture, "com.example.second", None, "switch").await.unwrap();
+    let readers = lock(&fixture.provider.inspections).clone();
+    assert_eq!(readers[0].0, APPLICATION);
+    assert_eq!(readers[1].0, "com.example.second");
+    assert_eq!(*lock(&readers[0].1.stops), 1);
+    assert_eq!(*lock(&readers[1].1.stops), 0);
+    fixture.controller.shutdown().await;
+    assert_eq!(*lock(&readers[1].1.stops), 1);
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn ios_http_stop_during_start_rolls_back_the_reader() {
+    let fixture = Arc::new(Fixture::with("race", DeviceNamespace::IosDevice, None));
+    fixture.provider.opening.close();
+    let opening = fixture.clone();
+    let task = tokio::spawn(async move { opening.start("race").await });
+    fixture.provider.opening.wait_for_arrivals(1).await;
+    let mut changes = fixture.controller.changes(&fixture.device_id);
+    let stopping = fixture.clone();
+    let stop = tokio::spawn(async move { stopping.stop().await });
+    changes.next().await.unwrap();
+    fixture.provider.opening.open();
+    assert_eq!(task.await.unwrap().unwrap_err().code, TrailErrorCode::Cancelled);
+    assert_eq!(stop.await.unwrap().lifecycle, NetworkTrafficLifecycle::Off);
+    assert_eq!(*lock(&lock(&fixture.provider.inspections)[0].1.stops), 1);
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn ios_http_unconfirmed_stop_is_reported() {
+    let fixture = Fixture::with("pending", DeviceNamespace::IosDevice, None);
+    fixture.start("first").await.unwrap();
+    let reader = lock(&fixture.provider.inspections)[0].1.clone();
+    *lock(&reader.fail_stop) = true;
+    assert_eq!(fixture.stop().await.reason.as_deref(), Some("ios_http_cleanup_pending"));
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn ios_http_left_on_by_a_lost_device_is_pending_only_until_it_is_turned_off() {
+    let fixture = Fixture::with("lost", DeviceNamespace::IosDevice, None);
+    fixture.start("first").await.unwrap();
+    let reader = lock(&fixture.provider.inspections)[0].1.clone();
+    *lock(&reader.fail_stop) = true;
+    let mut changes = fixture.controller.changes(&fixture.device_id);
+    reader.read.open();
+    reader.end.open();
+    let reason = async |changes: &mut trail_base::EventStream<()>, expected: &str| {
+        while fixture.controller.state(&fixture.device_id).await.unwrap().reason.as_deref() != Some(expected) {
+            changes.next().await.unwrap();
+        }
+    };
+    reason(&mut changes, "ios_http_cleanup_pending").await;
+    reader.recovered.notify_one();
+    reason(&mut changes, "ios_http_disconnected").await;
+    // The first start after it goes through.
+    assert_eq!(fixture.start("second").await.unwrap().lifecycle, NetworkTrafficLifecycle::Intercepting);
+    fixture.stop().await;
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn ios_http_cancelling_the_start_request_stops_before_observing() {
+    let fixture = Arc::new(Fixture::with("cancel", DeviceNamespace::IosDevice, None));
+    fixture.provider.opening.close();
+    let opening = fixture.clone();
+    let task = tokio::spawn(async move { opening.start("cancel").await });
+    fixture.provider.opening.wait_for_arrivals(1).await;
+    let mut changes = fixture.controller.changes(&fixture.device_id);
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    fixture.provider.opening.open();
+    changes.next().await.unwrap();
+    let reader = lock(&fixture.provider.inspections)[0].1.clone();
+    assert_eq!(reader.read.arrivals(), 0);
+    assert_eq!(*lock(&reader.stops), 1);
+    assert_eq!(fixture.controller.state(&fixture.device_id).await.unwrap().lifecycle, NetworkTrafficLifecycle::Off);
+    fixture.expect_no_lease();
+}
+
+#[tokio::test]
+async fn ios_http_generation_change_stops_without_restarting_the_reader() {
+    let fixture = Fixture::with("replacement", DeviceNamespace::IosDevice, None);
+    let first = fixture.start("original").await.unwrap();
+    let subscription = fixture.broker.subscribe(&fixture.device_id, "original").unwrap();
+    let reader = lock(&fixture.provider.inspections)[0].1.clone();
+    reader.read.wait_for_arrivals(1).await;
+    let gone = TrailError::new(TrailErrorCode::RunnerUnavailable, "Connection lost.").retryable(true);
+    fixture.adapter.set_fault(Some(FakeStageFault::once(gone)), FakeSessionStage::Ping);
+    let next = fixture.runtime.open_session(&fixture.device_id, &owner("new")).await.unwrap();
+    assert_ne!(Some(next.snapshot.generation), first.generation);
+    assert_eq!(
+        subscription.subscriber.next().await,
+        Some(NetworkEventDelivery::Closed(NetworkEventStreamCloseReason::Invalidated))
+    );
+    assert_eq!(*lock(&reader.stops), 1);
+    assert_eq!(lock(&fixture.provider.inspections).len(), 1);
+    assert_eq!(fixture.controller.state(&fixture.device_id).await.unwrap().lifecycle, NetworkTrafficLifecycle::Failed);
+    next.handle.close();
+    fixture.stop().await;
+    fixture.expect_no_lease();
 }

@@ -14,6 +14,7 @@ use trail_ios_device_contracts::{
     IosDeviceMediaStatus, IosDeviceOrientationRequest, IosDeviceOrientationState, IosDevicePanelPoint,
     IosDevicePerformanceServices, IosDeviceRegionalServices, IosDeviceRemoteAxOpening, IosDeviceScreenEdge,
     IosDeviceServices, IosDeviceStream, IosDeviceStreamEventHandler, IosDeviceTouchContact, IosDeviceTouchPhase,
+    IosHttpArchiveService,
 };
 use trail_logging::LogValue;
 use uuid::Uuid;
@@ -142,6 +143,7 @@ impl Capabilities for IdeviceGeneration {
             .offer::<dyn IosDeviceClipboardServices>(|| self.clone())
             .offer::<dyn IosDeviceConfigurationServices>(|| self.clone())
             .offer::<dyn IosDevicePerformanceServices>(|| self.clone())
+            .offer::<dyn IosHttpArchiveService>(|| self.clone())
             .offer::<dyn IosDeviceRegionalServices>(|| self.clone())
             .offer::<dyn IosDeviceRemoteAxOpening>(|| self.clone());
     }

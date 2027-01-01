@@ -288,6 +288,7 @@ impl DaemonComposition {
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         if let Some(device) = &ios_device {
             application.session_generation_companions.push(Arc::new(device.tools.diagnostics.clone()));
+            application.session_generation_companions.push(device.tools.clone());
         }
         #[cfg(target_os = "macos")]
         let (renderer, host_microphone, simulators): (Option<Arc<dyn MicrophoneRenderer>>, _, _) = match &ios {

@@ -12,6 +12,16 @@ use trail_session::DeviceSessionAccess;
 pub type DebugTrafficReader = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
 #[async_trait]
+pub trait DebugNetworkToolProvider: ToolProvider {
+    /// A read-only stream bound to the selected application and this Session generation.
+    async fn inspect_http(
+        &self,
+        application_id: &str,
+        context: &ToolSessionContext,
+    ) -> TrailResult<Arc<dyn trail_network::DebugTraffic>>;
+}
+
+#[async_trait]
 pub trait NetworkToolProvider: ToolProvider {
     /// Read-only traffic from the selected running app.
     async fn debug_traffic(
@@ -53,6 +63,18 @@ impl TrailToolbox {
     ) -> TrailResult<DebugTrafficReader> {
         let context = ToolSessionContext::new(access);
         self.network_provider(&context)?.debug_traffic(app, offer, &context).await
+    }
+
+    pub async fn inspect_http(
+        &self,
+        access: &DeviceSessionAccess,
+        application_id: &str,
+    ) -> TrailResult<Arc<dyn trail_network::DebugTraffic>> {
+        let context = ToolSessionContext::new(access);
+        let (_, provider) = self.tool::<dyn DebugNetworkToolProvider>(&context, |_| {
+            TrailError::new(TrailErrorCode::CapabilityUnavailable, "This device does not support app HTTP diagnostics.")
+        })?;
+        provider.inspect_http(application_id, &context).await
     }
 
     pub async fn prepare_network_proxy(&self, access: &DeviceSessionAccess) -> TrailResult<bool> {

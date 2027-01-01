@@ -646,7 +646,8 @@ impl Message {
         } else {
             Some(buf.clone())
         };
-        let data = if buf.is_empty() {
+        // Taps push raw blocks that are not keyed archives; they stay in raw_data.
+        let data = if !buf.starts_with(b"bplist") {
             None
         } else {
             Some(
@@ -684,6 +685,11 @@ impl Message {
             data,
             raw_data: None,
         }
+    }
+
+    /// Whether the peer answered with an error instead of a result.
+    pub fn is_error(&self) -> bool {
+        self.payload_header.msg_type == 4
     }
 
     /// Serializes message to bytes

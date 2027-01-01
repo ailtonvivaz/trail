@@ -2,6 +2,7 @@
 //! conditioner, the artifact journal and body store, HAR export, the event pump, the traffic
 //! controller and the React Native traffic source.
 
+pub mod debug_traffic;
 pub mod network_body_capture;
 pub mod network_body_store;
 pub mod network_conditioner;

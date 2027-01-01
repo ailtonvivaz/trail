@@ -5,7 +5,7 @@ use trail_args::{Arg, arguments};
 use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_client_models::{
     NetworkEvent, NetworkEventKind, NetworkEventStreamEvent, NetworkEventStreamOpened, NetworkProxyConfiguration,
-    NetworkTrafficLifecycle, NetworkTrafficSource, NetworkTrafficState,
+    NetworkTrafficLifecycle, NetworkTrafficSource, NetworkTrafficState, ToolCapabilityId, ToolCapabilityStatus,
 };
 
 use crate::environment::CommandEnvironment;
@@ -54,7 +54,10 @@ arguments! {
 
 impl NetworkTrafficStartCommand {
     pub fn command() -> Command {
-        Command::new("start").about("Start or reattach Network traffic for one application.").parses::<Self>()
+        Command::new("start")
+            .about("Start or reattach Network traffic for one application.")
+            .discussion("The source is automatic: a React Native app in Debug is read through Metro. On an iPhone or iPad it reads the HTTP requests of an app signed for development. Trail asks iOS to record only that app; if requests of other apps still come, Trail discards them unread, before anything is saved, shown or logged. App Store and TestFlight builds can't be read.")
+            .parses::<Self>()
     }
 }
 
@@ -178,6 +181,9 @@ pub(crate) fn network_traffic_source_description(state: &NetworkTrafficState) ->
                 .unwrap_or_default();
             format!("JavaScript via Metro ({endpoint}{version}); no proxy.")
         }
+        Some(NetworkTrafficSource::Debug) if state.mechanism.as_deref() == Some("ios-http-archive") => {
+            "HTTP requests recorded by iOS, read-only. Trail discards the ones of other apps unread.".to_owned()
+        }
         Some(NetworkTrafficSource::Debug) => {
             let status = match (state.lifecycle, state.verified) {
                 (NetworkTrafficLifecycle::Intercepting, Some(false)) => " Waiting for the first HTTP response.",
@@ -192,6 +198,23 @@ pub(crate) fn network_traffic_source_description(state: &NetworkTrafficState) ->
     }
 }
 
+/// Said before the start: the person decides knowing it.
+const IOS_RECORDING_SCOPE: &str = "without Metro, iOS records this app's HTTP requests. Trail asks it for this app only; requests of other apps that still come are discarded unread, before anything is saved, shown or logged.";
+
+/// Whether the traffic of `device` may come from iOS's own recording. A device that does not answer is left to the
+/// start, which says what is wrong with it.
+async fn records_with_ios(environment: &dyn CommandEnvironment, device: &str) -> bool {
+    environment.tool_capabilities(device).await.is_ok_and(|report| {
+        report.device_id.starts_with("ios-device:")
+            && report.capabilities.iter().any(|capability| {
+                capability.capability_id == ToolCapabilityId::Network
+                    && capability.operations.iter().any(|operation| {
+                        operation.operation_id == "inspect" && operation.status == ToolCapabilityStatus::Ready
+                    })
+            })
+    })
+}
+
 #[async_trait]
 impl TrailRun for NetworkTrafficStartCommand {
     async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
@@ -199,6 +222,9 @@ impl TrailRun for NetworkTrafficStartCommand {
         let output = TrailCommandOutput::new(environment);
         let outcome: Operation = async {
             let selected = select_device(self.device.as_deref(), environment)?;
+            if records_with_ios(environment, &selected).await {
+                output.diagnostic("ios_http_scope", IOS_RECORDING_SCOPE);
+            }
             let state =
                 environment.start_network_traffic(&selected, &self.app, self.traffic.as_deref(), self.relaunch).await?;
             output.success(COMMAND, &state, self.json, &network_traffic_description(&state))

@@ -39,6 +39,9 @@ impl IosDeviceChannel for FakeChannel {
 
 #[derive(Clone)]
 pub(super) struct Script {
+    pub archive: Option<Arc<dyn IosHttpArchiveService>>,
+    pub app: Option<IosDeviceAppDetails>,
+    pub processes: Vec<IosDeviceProcess>,
     pub offered_services: Vec<String>,
     pub clipboard: IosDeviceClipboardSnapshot,
     pub settings: IosDeviceConfigurationSnapshot,
@@ -65,6 +68,9 @@ impl Default for Script {
             (Setting::ColorFilter, r#"{"enabled":false,"filterType":null,"intensity":null}"#),
         ];
         Self {
+            archive: None,
+            app: None,
+            processes: Vec::new(),
             offered_services: all_services(),
             clipboard: IosDeviceClipboardSnapshot {
                 change_count: Some(1),
@@ -110,6 +116,7 @@ struct State {
     channels: Vec<Arc<FakeChannel>>,
     invocations: Vec<String>,
     clipboard_handler: Option<IosDeviceChannelEventHandler>,
+    exit_handler: Option<IosDeviceChannelEventHandler>,
 }
 
 #[derive(Clone, Default)]
@@ -156,6 +163,16 @@ impl FakeIosDeviceState {
         if let Some(handler) = handler {
             handler(IosDeviceChannelEvent::Element(b"{}".to_vec()));
         }
+    }
+
+    pub fn set_processes(&self, processes: Vec<IosDeviceProcess>) {
+        self.state().script.processes = processes;
+    }
+
+    /// The process the last termination monitor watches ends.
+    pub fn end_process(&self) {
+        let handler = self.state().exit_handler.clone().expect("no process is watched");
+        handler(IosDeviceChannelEvent::Element(b"{}".to_vec()));
     }
 
     fn record(&self, call: Call) -> Result<(), IosDeviceServiceFailure> {
@@ -327,6 +344,9 @@ fn unused<T>() -> Result<T, IosDeviceServiceFailure> {
 
 impl Capabilities for FakeGenericServices {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
+        if let Some(service) = self.0.state().script.archive.clone() {
+            request.offer::<dyn IosHttpArchiveService>(|| service);
+        }
         request.offer::<dyn IosCoreDeviceInvoking>(|| self.clone());
     }
 }
@@ -348,7 +368,7 @@ impl IosDeviceServices for FakeGenericServices {
     }
 
     async fn running_processes(&self) -> Result<Vec<IosDeviceProcess>, IosDeviceServiceFailure> {
-        Ok(Vec::new())
+        Ok(self.0.state().script.processes.clone())
     }
 
     async fn signal_process(
@@ -368,7 +388,8 @@ impl IosDeviceServices for FakeGenericServices {
     }
 
     async fn app_details(&self, _: &str) -> Result<IosDeviceAppDetails, IosDeviceServiceFailure> {
-        unused()
+        // As the device answers for an app it does not have.
+        self.0.state().script.app.clone().ok_or_else(|| IosDeviceServiceFailure::Refused("no such app".into()))
     }
 
     async fn app_icon(&self, _: &str, _: i64) -> Result<IosDeviceAppIcon, IosDeviceServiceFailure> {
@@ -381,6 +402,18 @@ impl IosDeviceServices for FakeGenericServices {
 
     async fn pull_file(&self, _: &IosDeviceFileDomain, _: &str, _: &Path) -> Result<i64, IosDeviceServiceFailure> {
         unused()
+    }
+
+    async fn open_termination_monitor(
+        &self,
+        _: u32,
+        events: IosDeviceChannelEventHandler,
+    ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure> {
+        let channel = Arc::new(FakeChannel::default());
+        let mut state = self.0.state();
+        state.channels.push(channel.clone());
+        state.exit_handler = Some(events);
+        Ok(channel)
     }
 }
 

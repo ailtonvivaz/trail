@@ -862,7 +862,14 @@ impl<R: ReadWrite> RemoteServerClient<R> {
             loop {
                 match Message::from_reader(&mut reader).await {
                     Ok(msg) => {
-                        debug!("[{}] Read message: {msg:#?}", label);
+                        // The payload can hold what an app sent or received: only its size is logged.
+                        debug!(
+                            "[{}] Read message {} on channel {} ({} payload bytes)",
+                            label,
+                            msg.message_header.identifier(),
+                            msg.message_header.channel,
+                            msg.raw_data.as_ref().map_or(0, Vec::len)
+                        );
                         if Self::dispatch_pending_reply(&shared, msg.clone()).await {
                             continue;
                         }
@@ -1062,10 +1069,9 @@ impl<R: ReadWrite> RemoteServerClient<R> {
     async fn enqueue_message(shared: &Arc<RemoteServerShared<WriteHalf<R>>>, msg: Message) {
         if msg.message_header.conversation_index() == 0 {
             debug!(
-                "Queueing unhandled incoming message on channel {} expects_reply={} data={:?}",
+                "Queueing unhandled incoming message on channel {} expects_reply={}",
                 msg.message_header.channel,
-                msg.message_header.expects_reply(),
-                msg.data
+                msg.message_header.expects_reply()
             );
         }
         if let Some(queue) =
@@ -1343,7 +1349,7 @@ impl<R: ReadWrite> Channel<'_, R> {
     }
 
     /// Calls a method on this channel and waits for the correlated reply.
-    pub(crate) async fn call_method_with_reply(
+    pub async fn call_method_with_reply(
         &mut self,
         method: Option<impl Into<plist::Value>>,
         args: Option<Vec<AuxValue>>,

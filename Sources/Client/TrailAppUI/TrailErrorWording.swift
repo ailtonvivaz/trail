@@ -90,6 +90,12 @@ public enum TrailErrorWording {
     /// artifact the provider refused, or a device whose lock screen holds the tool back.
     public static func reasonKey(_ reason: String) -> LocalizedStringResource? {
         switch reason {
+        case "ios_app_not_debuggable": "error.ios_app_not_debuggable"
+        case "ios_app_not_running": "error.ios_app_not_running"
+        case "ios_http_unavailable": "error.ios_http_unavailable"
+        case "ios_http_cleanup_pending": "error.ios_http_cleanup_pending"
+        case "ios_http_disconnected": "error.ios_http_disconnected"
+        case "javascript_unavailable": "error.javascript_unavailable"
         case "full_page_overlap": "error.full_page_overlap"
         case newerDaemonRunningReason: "error.newer_daemon_running"
         case "android_app_not_debuggable": "error.android_app_not_debuggable"

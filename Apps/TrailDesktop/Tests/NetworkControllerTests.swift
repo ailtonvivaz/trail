@@ -433,6 +433,52 @@ struct NetworkControllerTests {
     }
 
     @MainActor
+    @Test("App diagnostics wait for a manual start and stop when selection clears")
+    func manualDiagnostics() async {
+        var capability = readyNetworkCapability
+        capability.supportsDebugInspection = true
+        var state = interceptingState()
+        state.source = .debug
+        let service = NetworkServiceSpy(
+            capability: capability,
+            state: offState(),
+            startState: state,
+            openPlans: [.source(NetworkTestSource())]
+        )
+        let controller = makeController(service: service)
+        await controller.activate(applicationID: "app.one")
+        #expect(await service.startModes.isEmpty)
+        #expect(controller.usesDebugSource)
+        await controller.startTraffic()
+        #expect(await service.startModes == [false])
+        #expect(controller.trafficState?.source == .debug)
+        await controller.activate(applicationID: nil)
+        #expect(await service.snapshot().stopCalls == 1)
+    }
+
+    @MainActor
+    @Test("Closing a workspace stops its own inspection and leaves an externally started inspection alone")
+    func closingInspection() async {
+        var capability = readyNetworkCapability
+        capability.supportsDebugInspection = true
+        var state = interceptingState()
+        state.source = .debug
+        for startedHere in [true, false] {
+            let service = NetworkServiceSpy(
+                capability: capability,
+                state: startedHere ? offState() : state,
+                startState: state,
+                openPlans: [.source(NetworkTestSource())]
+            )
+            let controller = makeController(service: service)
+            await controller.activate(applicationID: "app.one")
+            if startedHere { await controller.startTraffic() }
+            await controller.stop()
+            #expect(await service.snapshot().stopCalls == (startedHere ? 1 : 0))
+        }
+    }
+
+    @MainActor
     @Test("A React Native app with Metro starts JavaScript traffic on its own, without relaunch")
     func reactNativeStartsOnItsOwn() async {
         let source = NetworkTestSource()
@@ -449,6 +495,7 @@ struct NetworkControllerTests {
         #expect(await eventually { controller.presentationState == .intercepting })
         #expect(controller.usesJavaScriptSource)
         #expect(controller.trafficState?.source == .javascript)
+        #expect(await service.startModes == [true])
         #expect(controller.trafficState?.inspectorEndpoint == "127.0.0.1:8081")
         let snapshot = await service.snapshot()
         #expect(snapshot.startApplications == ["app.one"])

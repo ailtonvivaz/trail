@@ -13,6 +13,7 @@ use idevice::services::lockdown::LockdownClient;
 
 use crate::endpoints::{Transport, provider_for};
 
+mod activity_tap;
 mod capture;
 mod ddi;
 mod endpoints;
@@ -33,6 +34,7 @@ mod tools_channel;
 mod tools_clipboard;
 mod tools_config;
 mod tools_foreground;
+mod tools_http;
 mod tools_install;
 mod tools_location;
 mod tools_notify;
@@ -52,12 +54,13 @@ pub use remote_ax::*;
 pub use tools::*;
 pub use tools_clipboard::*;
 pub use tools_config::*;
+pub use tools_http::*;
 pub use tools_install::*;
 pub use tools_location::*;
 pub use tools_perf::*;
 
 /// Version of this library's interface; `trail-ios-device-idevice` refuses to run against a different one.
-pub const TRAIL_IDEVICE_ABI_VERSION: u32 = 22;
+pub const TRAIL_IDEVICE_ABI_VERSION: u32 = 23;
 
 /// The interface version this library implements.
 #[unsafe(no_mangle)]

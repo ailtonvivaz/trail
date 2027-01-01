@@ -364,6 +364,9 @@ extension TrailDesktopService: DesktopNetworkServicing {
         guard let capability = report.capabilities.first(where: { $0.capabilityID == .network }) else {
             return unavailableNetworkCapability(code: "network_capability_missing")
         }
+        if capability.diagnostic?.code == "ios_http_unavailable" {
+            return unavailableNetworkCapability(code: "ios_http_unavailable")
+        }
         return DesktopNetworkCapability(
             configure: networkOperation("configure", in: capability),
             probe: networkOperation("probe", in: capability),

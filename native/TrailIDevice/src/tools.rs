@@ -95,6 +95,8 @@ pub(crate) enum ToolOp {
     ConfigSet { change: crate::tools_config::ConfigChange },
     /// A location-simulation clear without a handle (T2-a; see `tools_location`).
     LocationClear,
+    /// Turns HTTP recording off on the device without a handle (see `tools_http`).
+    HttpArchiveClear,
 }
 
 /// What a finished operation answers: the JSON fields of the reply plus optional bytes (an icon PNG, the
@@ -175,6 +177,14 @@ pub(crate) enum ToolsCommand {
         shared: Arc<ChannelShared>,
         reply: oneshot::Sender<Result<u64, Failure>>,
     },
+    /// Records the HTTP requests of one process (see `tools_http`); `stops` carries the close of its handle.
+    OpenHttpArchive {
+        pid: u32,
+        stops: mpsc::UnboundedReceiver<StopReply>,
+        sink: ChannelSink,
+        shared: Arc<ChannelShared>,
+        reply: oneshot::Sender<Result<u64, Failure>>,
+    },
     /// Starts a location simulation (T2-a); the answer is the task id and the sender of its commands.
     OpenLocation {
         latitude: f64,
@@ -228,6 +238,9 @@ pub(crate) enum ToolsMsg {
 
 /// Called on the generation thread with one event as a NUL-terminated JSON string valid only during the call.
 pub type TrailIDeviceChannelCallback = Option<unsafe extern "C" fn(context: *mut c_void, event_json: *const c_char)>;
+
+/// Where a channel's task answers whether the device stopped what the channel had turned on.
+pub(crate) type StopReply = oneshot::Sender<Result<(), Failure>>;
 
 /// State shared between the caller-facing handle and the channel task.
 pub(crate) struct ChannelShared {
@@ -561,6 +574,12 @@ impl ToolsContext {
                     crate::tools_perf::open_graphics(&mut adapter, &mut rsd, &ctx.events, interval_ms, sink, shared).await
                 });
             }
+            ToolsCommand::OpenHttpArchive { pid, stops, sink, shared, reply } => {
+                self.spawn_open(inflight, Family::Instruments, reply, move |ctx| async move {
+                    let (mut adapter, mut rsd) = ctx.tunnel();
+                    crate::tools_http::open(&mut adapter, &mut rsd, &ctx.events, pid, stops, sink, shared).await
+                });
+            }
             ToolsCommand::OpenLocation { latitude, longitude, reply } => {
                 if self.is_lost() {
                     let _ = reply.send(Err(tunnel_closed()));
@@ -876,6 +895,10 @@ impl ToolsContext {
             ToolOp::LocationClear => {
                 let (mut adapter, mut rsd) = self.tunnel();
                 crate::tools_location::clear_once(&mut adapter, &mut rsd, &self.events).await
+            }
+            ToolOp::HttpArchiveClear => {
+                let (mut adapter, mut rsd) = self.tunnel();
+                crate::tools_http::clear_once(&mut adapter, &mut rsd).await
             }
         }
     }
@@ -1577,6 +1600,8 @@ pub struct TrailIDeviceChannel {
     id: u64,
     shared: Arc<ChannelShared>,
     requests: mpsc::WeakUnboundedSender<Request>,
+    /// For a channel that leaves something on in the device: its task turns it off before it ends.
+    stop: Option<mpsc::UnboundedSender<StopReply>>,
 }
 
 impl TrailIDeviceChannel {
@@ -1585,7 +1610,21 @@ impl TrailIDeviceChannel {
         shared: Arc<ChannelShared>,
         requests: mpsc::WeakUnboundedSender<Request>,
     ) -> Self {
-        Self { id, shared, requests }
+        Self { id, shared, requests, stop: None }
+    }
+
+    pub(crate) fn stop_with(&mut self, stop: mpsc::UnboundedSender<StopReply>) {
+        self.stop = Some(stop);
+    }
+
+    /// Waits for the device to turn off what the channel had turned on. The task answers within its own budget, and
+    /// one that is gone could not turn anything off.
+    fn stop(&self) -> Result<(), Failure> {
+        let Some(stop) = &self.stop else { return Ok(()) };
+        let ended = || ("unavailable", "the channel ended before the device confirmed its stop".to_string());
+        let (reply, answer) = oneshot::channel();
+        stop.send(reply).map_err(|_| ended())?;
+        answer.blocking_recv().map_err(|_| ended())?
     }
 }
 
@@ -1655,7 +1694,7 @@ pub unsafe extern "C" fn trail_idevice_generation_coredevice_stream_open(
     match answer.blocking_recv() {
         Ok(Ok(id)) => {
             write_json(out_json, ok_json(json!({})));
-            Box::into_raw(Box::new(TrailIDeviceChannel { id, shared, requests }))
+            Box::into_raw(Box::new(TrailIDeviceChannel::new(id, shared, requests)))
         }
         Ok(Err(failure)) => fail(failure),
         Err(_) => fail(("unavailable", "the generation thread ended".to_string())),
@@ -1663,8 +1702,8 @@ pub unsafe extern "C" fn trail_idevice_generation_coredevice_stream_open(
 }
 
 /// Ends a channel: no callback of it runs after this returns. Frees the handle (do not close twice). `*out_json`
-/// is `{"ok":true,"error":null}`; closing after the generation ended is still `ok` (the channel ended with it).
-/// Blocks until the generation thread acknowledged. NULL is a no-op.
+/// is `{"ok":true,"error":null}`; closing after the generation ended is still `ok` (the channel ended with it), except
+/// for an HTTP recording, which answers an error unless the device confirmed that it stopped. Blocks until the generation thread acknowledged. NULL is a no-op.
 ///
 /// # Safety
 /// `channel` must be null or a handle from a `*_open` of this library not closed yet; `out_json` null or valid.
@@ -1679,6 +1718,7 @@ pub unsafe extern "C" fn trail_idevice_channel_close(channel: *mut TrailIDeviceC
     let channel = unsafe { Box::from_raw(channel) };
     // Set first: a callback about to run on the generation thread sees it and stays silent.
     channel.shared.closed.store(true, Ordering::Release);
+    let stopped = channel.stop();
     if let Some(requests) = channel.requests.upgrade() {
         let (reply, answer) = oneshot::channel();
         if requests.send(Request::Tools(ToolsCommand::CloseChannel { id: channel.id, reply })).is_ok() {
@@ -1686,7 +1726,7 @@ pub unsafe extern "C" fn trail_idevice_channel_close(channel: *mut TrailIDeviceC
             let _ = answer.blocking_recv();
         }
     }
-    write_json(out_json, ok_json(json!({})));
+    write_json(out_json, stopped.map_or_else(|failure| error_json(&failure), |()| ok_json(json!({}))));
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 mod accessibility;
 mod capabilities;
 mod fakes;
+mod network;
 mod regional;
 mod screen_reader;
 mod screen_reader_fakes;

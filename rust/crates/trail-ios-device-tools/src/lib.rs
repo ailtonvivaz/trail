@@ -9,6 +9,7 @@ mod accessibility;
 mod change_guard;
 mod clipboard;
 mod location;
+mod network;
 mod react_native;
 mod regional;
 mod screen_reader;

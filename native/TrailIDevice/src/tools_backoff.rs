@@ -54,7 +54,7 @@ impl Family {
                 Self::AppService
             }
             ToolOp::Apps { .. } | ToolOp::Install { .. } | ToolOp::AppDetails { .. } => Self::InstallationProxy,
-            ToolOp::ForegroundProcesses | ToolOp::LocationClear => Self::Instruments,
+            ToolOp::ForegroundProcesses | ToolOp::LocationClear | ToolOp::HttpArchiveClear => Self::Instruments,
             ToolOp::Icon { .. } => Self::IconService,
             ToolOp::FileList { .. } | ToolOp::FilePull { .. } => Self::FileService,
             ToolOp::Invoke { service, .. } => Self::of_service(service),

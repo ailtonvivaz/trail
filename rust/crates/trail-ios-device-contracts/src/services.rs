@@ -147,3 +147,24 @@ pub trait IosCoreDeviceInvoking: Send + Sync {
         events: IosDeviceChannelEventHandler,
     ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure>;
 }
+
+/// The HTTP requests an app makes, read from the device's own recording.
+///
+/// The device is asked to record one process, and the entries of any other that still come are dropped while they are
+/// read, before they are kept, shown or logged. Recording is a setting of the device and not of the client that turned
+/// it on: stopping it also ends the recording of another tool, such as Instruments.
+#[async_trait]
+pub trait IosHttpArchiveService: Send + Sync {
+    /// Records process `pid`. `events` receives one `Element` (a HAR entry as JSON) for each request, then `Ended`
+    /// when the recording is over; it must not block. `close()` succeeds only when the device confirmed that it
+    /// stopped. After a failure of either one the recording may still be on: `clear_http_archive` ends it.
+    async fn open_http_archive(
+        &self,
+        pid: u32,
+        events: IosDeviceChannelEventHandler,
+    ) -> Result<Arc<dyn IosDeviceChannel>, IosDeviceServiceFailure>;
+
+    /// Turns recording off without an open one, for a recording whose connection was lost. Succeeds only when the
+    /// device confirmed it, also when nothing was on.
+    async fn clear_http_archive(&self) -> Result<(), IosDeviceServiceFailure>;
+}

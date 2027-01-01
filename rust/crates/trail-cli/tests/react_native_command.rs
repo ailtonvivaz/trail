@@ -148,6 +148,11 @@ async fn a_javascript_capture_always_says_it_comes_from_metro_not_the_proxy() {
         }),
         ..state.clone()
     };
+    let debug = NetworkTrafficState {
+        source: Some(NetworkTrafficSource::Debug),
+        mechanism: Some("ios-http-archive".to_owned()),
+        ..state.clone()
+    };
     let proxy = NetworkTrafficState {
         proxy: Some("127.0.0.1:19421".to_owned()),
         source: Some(NetworkTrafficSource::Proxy),
@@ -155,6 +160,7 @@ async fn a_javascript_capture_always_says_it_comes_from_metro_not_the_proxy() {
     };
     for (traffic, line) in [
         (javascript, "\nSource: JavaScript via Metro (127.0.0.1:8081, React Native 0.86.0); no proxy.\n"),
+        (debug, "\nSource: HTTP requests recorded by iOS, read-only. Trail discards the ones of other apps unread.\n"),
         (proxy, "\nSource: proxy (127.0.0.1:19421).\n"),
     ] {
         let fake = Fake { traffic: Some(traffic), ..fake(ReactNativeInspectionState::Connected) };
