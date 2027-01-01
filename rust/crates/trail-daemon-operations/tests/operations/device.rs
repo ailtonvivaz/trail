@@ -31,7 +31,7 @@ async fn health_and_the_device_list_answer_the_contract() {
     assert_eq!(health["daemonBootId"], "daemon-operations");
     assert_eq!(
         health["metadata"],
-        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 11 } })
+        json!({ "correlationId": CORRELATION, "protocolVersion": { "major": 0, "minor": 12 } })
     );
 
     let list = daemon.json("listDevices", &Value::Null).await;
@@ -359,7 +359,7 @@ async fn prepare_device_requires_confirmation_and_reopens_the_used_phone_before_
     assert_eq!(
         reply,
         json!({"deviceId": phone, "metadata": {
-            "correlationId": CORRELATION, "protocolVersion": {"major": 0, "minor": 11}
+            "correlationId": CORRELATION, "protocolVersion": {"major": 0, "minor": 12}
         }})
     );
     let stages: Vec<_> = daemon

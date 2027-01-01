@@ -7,6 +7,7 @@ import Testing
 @Suite("Remote daemon lifecycle")
 struct RemoteDaemonLifecycleTests {
     private static let old = TrailProtocolVersion.minimum
+    private static let beforeCodeEntry = TrailProtocolVersion(major: 0, minor: 11)
     private static let current = TrailProtocolVersion.current
 
     @Test("A Mac of this version is asked once")
@@ -17,14 +18,14 @@ struct RemoteDaemonLifecycleTests {
         #expect(mac.asked == [Self.current])
     }
 
-    @Test("An older Mac refuses this version, and the connection goes on in the Mac's")
-    func olderMac() async throws {
-        let mac = FakeMac(speaks: Self.old ... Self.old)
+    @Test("A paired device connects in the older Mac's version", arguments: [old, beforeCodeEntry])
+    func olderMac(version: TrailProtocolVersion) async throws {
+        let mac = FakeMac(speaks: version ... version)
         let state = try await mac.lifecycle().ensure()
-        #expect(state.endpoint.protocolVersion == Self.old)
-        #expect(state.registry.protocolVersion == Self.old)
+        #expect(state.endpoint.protocolVersion == version)
+        #expect(state.registry.protocolVersion == version)
         #expect(state.endpoint.daemonBootID == "boot")
-        #expect(mac.asked == [Self.current, Self.old])
+        #expect(mac.asked == [Self.current, version])
     }
 
     @Test("A Mac outside the range this client speaks stays a protocol mismatch", arguments: [
@@ -62,15 +63,27 @@ struct RemoteDaemonLifecycleTests {
         #expect(try await lifecycle.renegotiated(from: endpoint) == nil)
     }
 
-    @Test("Pairing finds the older Mac's version once and keeps it for the next polls")
-    func pairingWithOlderMac() async throws {
-        let mac = FakeMac(speaks: Self.old ... Self.old)
+    @Test("QR and link pairing keep the older Mac's version", arguments: [old, beforeCodeEntry])
+    func pairingWithOlderMac(version: TrailProtocolVersion) async throws {
+        let mac = FakeMac(speaks: version ... version)
         let lifecycle = mac.lifecycle()
         for _ in 0 ..< 2 {
-            let version = try await lifecycle.pairing { try mac.answer($0); return $0.protocolVersion }
-            #expect(version == Self.old)
+            let negotiated = try await lifecycle.pairing { try mac.answer($0); return $0.protocolVersion }
+            #expect(negotiated == version)
         }
-        #expect(mac.asked == [Self.current, Self.old, Self.old])
+        #expect(mac.asked == [Self.current, version, version])
+    }
+
+    @Test("Nearby pairing never reuses a QR or link downgrade or retries", arguments: [old, beforeCodeEntry])
+    func nearbyDoesNotRetry(version: TrailProtocolVersion) async throws {
+        let mac = FakeMac(speaks: version ... version)
+        let lifecycle = mac.lifecycle()
+        try await lifecycle.pairing { try mac.answer($0) }
+        let failure = await #expect(throws: TrailClientError.self) {
+            try await lifecycle.pairing(nearby: true) { try mac.answer($0) }
+        }
+        #expect(failure?.code == .protocolMismatch)
+        #expect(mac.asked == [Self.current, version, Self.current])
     }
 }
 

@@ -173,7 +173,14 @@ impl RemoteHostTransport {
         };
         if self.attached.set(attached).is_err() {
             LOG.debug("The remote listener already serves an application", &[]);
+            return;
         }
+        let service = Arc::downgrade(service);
+        self.advertiser.on_permission_change(move || {
+            if let Some(service) = service.upgrade() {
+                service.listener_changed();
+            }
+        });
     }
 
     /// Connections open right now, all addresses together.
@@ -275,6 +282,10 @@ impl RemoteHostTransport {
         match state.blueprint.clone() {
             Some(blueprint) if !state.servers.is_empty() => self.advertise(&mut state, &blueprint),
             _ => self.withdraw(&mut state),
+        }
+        drop(state);
+        if let Some(service) = self.attached.get().and_then(|attached| attached.service.upgrade()) {
+            service.listener_changed();
         }
         failures
     }

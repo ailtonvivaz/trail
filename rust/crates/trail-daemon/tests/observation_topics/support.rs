@@ -16,6 +16,7 @@ use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, DeviceTransport, PhysicalDeviceConnection,
     PlatformSetupProvider,
 };
+use trail_remote::{RemoteAccessService, RemoteAccessServiceOptions};
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 use trail_session::testing::{FakeFoldFixture, FakeIdGenerator, FakeOutputFixture, FakeSessionAdapter};
 use trail_tools::{MicrophoneProvider, ToolProvider};
@@ -31,6 +32,16 @@ pub struct Daemon {
 impl Daemon {
     pub fn new() -> Self {
         Self::with(None, None)
+    }
+
+    /// Keep pairing local to the fixture, without a network listener or name lookup.
+    pub fn with_remote_access() -> (Self, Arc<RemoteAccessService>) {
+        let mut daemon = Self::new();
+        let mut options = RemoteAccessServiceOptions::new(daemon._directory.path().join("remote"), None);
+        options.name_resolver = Arc::new(|_, _| Box::pin(async { None }));
+        let service = Arc::new(RemoteAccessService::new(options));
+        daemon.registry = daemon.registry.with_remote_access(&service);
+        (daemon, service)
     }
 
     /// A device whose Session can read its screen, turn it and fold it.

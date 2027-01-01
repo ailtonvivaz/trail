@@ -20,6 +20,9 @@ struct Fake {
     actions: Mutex<Vec<RemoteAccessAction>>,
     /// The name of the device waiting to pair, when not the usual one.
     waiting_name: Option<String>,
+    verified: bool,
+    link: bool,
+    unexpected_qr: bool,
 }
 
 fn fake() -> Fake {
@@ -55,6 +58,7 @@ fn status(pairing: bool, waiting_name: &str) -> TrailRemoteAccessStatus {
             kind: TrailRemotePairingKind::Nearby,
             origin: Some("192.0.2.30".to_owned()),
             shown: false,
+            code_verified: Some(false),
         }],
         clients: vec![TrailRemoteClient {
             client_id: "c1".to_owned(),
@@ -85,7 +89,19 @@ impl DaemonEnvironment for Fake {
     async fn remote_access(&self, action: RemoteAccessAction) -> TrailClientResult<TrailRemoteAccessStatus> {
         let pairing = action == RemoteAccessAction::Pair;
         locked(&self.actions).push(action);
-        Ok(status(pairing, self.waiting_name.as_deref().unwrap_or("Ada's iPhone")))
+        let mut status = status(pairing || self.unexpected_qr, self.waiting_name.as_deref().unwrap_or("Ada's iPhone"));
+        if self.unexpected_qr {
+            status.pairing_session.as_mut().unwrap().kind = TrailRemotePairingSecretKind::Qr;
+        }
+        let request = &mut status.pending_requests[0];
+        if self.link {
+            request.kind = TrailRemotePairingKind::Link;
+            request.code_verified = None;
+        } else if self.verified {
+            request.shown = true;
+            request.code_verified = Some(true);
+        }
+        Ok(status)
     }
 }
 
@@ -121,12 +137,42 @@ async fn status_lists_addresses_the_grouped_fingerprint_waiting_devices_and_pair
         "Remote access: on, port 7411",
         "Addresses: 192.0.2.20",
         "Fingerprint: abcd abcd",
-        "r1  Ada's iPhone (iPhone17,1)  nearby, from 192.0.2.30  code 123456",
+        "r1  Ada's iPhone (iPhone17,1)  nearby, from 192.0.2.30  review in Trail Desktop",
         "c1  iPad (iPad16,3)",
     ] {
         assert!(output.contains(expected), "{expected}: {output}");
     }
     assert!(!output.contains("trail://"), "status never prints the one-time secret: {output}");
+    assert!(!output.contains("123456"));
+    assert!(!output.contains("--code"));
+}
+
+#[tokio::test]
+async fn a_verified_request_still_needs_desktop_approval_and_never_prints_the_code() {
+    let fake = Fake { verified: true, ..fake() };
+    assert_eq!(run(&fake, &["remote", "status"]).await, 0);
+    let output = fake.harness.output();
+    assert!(output.contains("code verified, awaiting approval in Trail Desktop"));
+    assert!(!output.contains("123456"));
+    assert!(!output.contains("--code"));
+}
+
+#[tokio::test]
+async fn link_requests_keep_the_comparison_code_and_allow_instructions() {
+    let fake = Fake { link: true, ..fake() };
+    assert_eq!(run(&fake, &["remote", "status"]).await, 0);
+    let output = fake.harness.output();
+    assert!(output.contains("link, from 192.0.2.30  code 123456"));
+    assert!(output.contains("trail remote allow <request> --code <code>"));
+}
+
+#[tokio::test]
+async fn a_qr_secret_is_kept_out_of_command_output() {
+    for command in ["status", "pair"] {
+        let fake = Fake { unexpected_qr: true, ..fake() };
+        assert_eq!(run(&fake, &["remote", command, "--json"]).await, 0);
+        assert_eq!(fake.harness.json()["data"].get("pairingSession"), None);
+    }
 }
 
 #[tokio::test]
@@ -158,7 +204,7 @@ async fn status_shows_each_requests_kind_and_origin_qr_pairings_and_the_nearby_s
     assert_eq!(run(&fake, &["remote", "status"]).await, 0, "{}", fake.harness.errors());
     let output = fake.harness.output();
     for expected in [
-        "r1  Ada's iPhone (iPhone17,1)  nearby, from 192.0.2.30  code 123456",
+        "r1  Ada's iPhone (iPhone17,1)  nearby, from 192.0.2.30  review in Trail Desktop",
         "c2  Grace's iPad (iPad16,3), from 192.0.2.31",
         "Nearby pairing: paused for",
         "trail remote resume",
@@ -184,4 +230,8 @@ async fn json_carries_the_whole_state() {
     assert_eq!(envelope["data"]["enabled"], true);
     assert_eq!(envelope["data"]["port"], 7411);
     assert_eq!(envelope["data"]["clients"].as_array().unwrap().len(), 1);
+    let nearby = &envelope["data"]["pendingRequests"][0];
+    assert_eq!(nearby["shown"], false);
+    assert_eq!(nearby["codeVerified"], false);
+    assert_eq!(nearby.get("confirmationCode"), None);
 }

@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use support::{adding, refusal, signing_request};
+use trail_base::testing::FakeRuntimeClock;
 use trail_remote::testing::TestDeviceKey;
 use trail_remote::{
-    RemotePairingCoordinator, RemotePairingKind, RemotePairingRequest, RemotePairingSecretKind, RemotePairingState,
-    TrailRemotePairingSAS,
+    RemoteAccessService, RemoteAccessServiceOptions, RemotePairingCoordinator, RemotePairingKind, RemotePairingRequest,
+    RemotePairingSecretKind, RemotePairingState, TrailRemotePairingSAS,
 };
 
 type Coordinator = RemotePairingCoordinator;
@@ -56,6 +57,8 @@ fn state_of(coordinator: &Coordinator, request: &RemotePairingRequest, now: Syst
 }
 
 fn allow(coordinator: &Coordinator, request: &RemotePairingRequest, client_id: String, now: SystemTime) {
+    let shown = coordinator.mark_shown(&request.request_id, now).unwrap();
+    coordinator.verify_nearby(&request.request_id, &shown.confirmation_code, now).unwrap();
     coordinator.begin_allowing(&request.request_id, now).unwrap();
     coordinator.decide(&request.request_id, true, Some(client_id), None, now).unwrap();
 }
@@ -85,11 +88,20 @@ async fn the_request_waits_for_the_reveal_and_the_macs_nonce_opens_its_commitmen
     let device_nonce = TrailRemotePairingSAS::make_nonce().unwrap();
     let revealed = coordinator.reveal(&request.request_id, &device_nonce, &AUTHORITY_FINGERPRINT, now).unwrap();
     assert_eq!(revealed.state, RemotePairingState::Pending);
+    assert_eq!(revealed.verified_mac_nonce(), None);
+    assert!(!format!("{revealed:?}").contains(&revealed.confirmation_code));
+    let shown = coordinator.mark_shown(&request.request_id, now).unwrap();
+    assert_eq!(shown.verified_mac_nonce(), None);
+    let verified = coordinator.verify_nearby(&request.request_id, &shown.confirmation_code, now).unwrap();
+    let mac_nonce = verified.verified_mac_nonce().unwrap();
     let key_hash = TrailRemotePairingSAS::key_hash(&key.subject_public_key_info());
-    assert!(TrailRemotePairingSAS::verify(&request.commitment, &AUTHORITY_FINGERPRINT, &key_hash, &revealed.mac_nonce));
-    let code =
-        TrailRemotePairingSAS::code(&AUTHORITY_FINGERPRINT, &key_hash, &device_nonce, &revealed.mac_nonce).unwrap();
+    assert!(TrailRemotePairingSAS::verify(&request.commitment, &AUTHORITY_FINGERPRINT, &key_hash, mac_nonce));
+    let code = TrailRemotePairingSAS::code(&AUTHORITY_FINGERPRINT, &key_hash, &device_nonce, mac_nonce).unwrap();
     assert_eq!(revealed.confirmation_code, code);
+    assert!(verified.confirmation_code.is_empty());
+    assert!(verified.code_verified);
+    assert_eq!(verified.state, RemotePairingState::Pending);
+    assert_eq!((verified.client_id, verified.certificate_der), (None, None));
     let pending: Vec<String> =
         coordinator.pending_requests(now).into_iter().map(|request| request.request_id).collect();
     assert_eq!(pending, [request.request_id]);
@@ -118,6 +130,17 @@ async fn a_nonce_that_is_not_32_bytes_is_refused_and_leaves_the_request_waiting_
     let request = submit(&coordinator, "192.0.2.20", now).unwrap();
     assert!(coordinator.reveal(&request.request_id, &[1, 2, 3], &AUTHORITY_FINGERPRINT, now).is_err());
     assert_eq!(reveal(&coordinator, &request, now).unwrap().state, RemotePairingState::Pending);
+}
+
+#[tokio::test]
+async fn a_different_authority_cannot_present_the_request() {
+    let now = SystemTime::now();
+    let coordinator = ready(now).await;
+    let request = submit(&coordinator, "192.0.2.20", now).unwrap();
+    let nonce = TrailRemotePairingSAS::make_nonce().unwrap();
+    assert!(coordinator.reveal(&request.request_id, &nonce, &[8; 32], now).is_err());
+    assert!(coordinator.pending_requests(now).is_empty());
+    assert!(coordinator.begin_allowing(&request.request_id, now).is_err());
 }
 
 #[tokio::test]
@@ -354,4 +377,164 @@ async fn the_observer_hears_once_when_nearby_pairing_becomes_available() {
     coordinator.mark_approver_present(SystemTime::now()).await;
     coordinator.mark_approver_present(SystemTime::now()).await;
     assert_eq!(*heard.lock().unwrap(), [true]);
+}
+
+fn wrong_code(code: &str) -> &'static str {
+    if code == "000000" { "000001" } else { "000000" }
+}
+
+#[tokio::test]
+async fn only_a_shown_request_takes_a_code_and_verifying_never_allows_it() {
+    let now = SystemTime::now();
+    let coordinator = ready(now).await;
+    let request = submit(&coordinator, "192.0.2.20", now).unwrap();
+    let id = &request.request_id;
+    let code = reveal(&coordinator, &request, now).unwrap().confirmation_code;
+    assert_eq!(refusal(coordinator.verify_nearby(id, &code, now)).as_deref(), Some("pairing_code_not_ready"));
+    coordinator.mark_shown(id, now).unwrap();
+    assert_eq!(refusal(coordinator.begin_allowing(id, now)).as_deref(), Some("pairing_code_not_ready"));
+    assert!(coordinator.decide(id, true, Some("client".to_owned()), None, now).is_err());
+    assert!(coordinator.verify_code(&code, id, now).is_err());
+    let mismatch = coordinator.verify_nearby(id, wrong_code(&code), now).unwrap_err();
+    assert_eq!(mismatch.detail_value("reason"), Some("pairing_code_mismatch"));
+    assert!(!format!("{mismatch:?}").contains(&code));
+    assert!(!format!("{mismatch:?}").contains(wrong_code(&code)));
+    assert!(coordinator.begin_allowing(id, now).is_err());
+
+    let verified = coordinator.verify_nearby(id, &code, now).unwrap();
+    assert_eq!(coordinator.request(id, now), Some(verified));
+    assert!(coordinator.verify_nearby(id, &code, now).is_err());
+    assert!(coordinator.verify_code(&code, id, now).is_err());
+    let refused = coordinator.decide(id, false, None, None, now).unwrap();
+    assert_eq!(refused.state, RemotePairingState::Refused);
+    assert_eq!(refused.verified_mac_nonce(), None);
+    assert!(coordinator.begin_allowing(id, now).is_err());
+}
+
+#[tokio::test]
+async fn three_wrong_entries_end_the_request_and_count_as_one_refusal() {
+    let now = SystemTime::now();
+    let coordinator = ready(now).await;
+    for index in 0..Coordinator::NEARBY_FAILURES_BEFORE_PAUSE {
+        let request = submit(&coordinator, &format!("192.0.2.{}", index + 10), now).unwrap();
+        let id = &request.request_id;
+        let code = reveal(&coordinator, &request, now).unwrap().confirmation_code;
+        coordinator.mark_shown(id, now).unwrap();
+        for malformed in ["", "12345", "1234567", "12a345", "１２３４５６"] {
+            assert_eq!(
+                coordinator.verify_nearby(id, malformed, now).unwrap_err().code,
+                trail_base::TrailErrorCode::InvalidArgument
+            );
+        }
+        for expected in ["pairing_code_mismatch", "pairing_code_mismatch", "pairing_rate_limited"] {
+            assert_eq!(refusal(coordinator.verify_nearby(id, wrong_code(&code), now)).as_deref(), Some(expected));
+        }
+        assert_eq!(refusal(coordinator.verify_nearby(id, &code, now)).as_deref(), Some("pairing_rate_limited"));
+        let end = coordinator.request(id, now).unwrap();
+        assert_eq!(end.state, RemotePairingState::Refused);
+        assert!(end.attempts_exhausted);
+        assert!(!end.code_verified);
+        assert!(end.confirmation_code.is_empty());
+        assert_eq!(end.verified_mac_nonce(), None);
+        assert!(coordinator.pending_requests(now).is_empty());
+        assert!(coordinator.begin_allowing(id, now).is_err());
+    }
+    assert_eq!(refusal(submit(&coordinator, "192.0.2.50", now)).as_deref(), Some("pairing_nearby_paused"));
+    pair_by_qr(&coordinator, None, now);
+}
+
+#[tokio::test]
+async fn cancellation_is_idempotent_and_wins_until_the_mac_commits_its_decision() {
+    let now = SystemTime::now();
+    let coordinator = ready(now).await;
+    let first = submit(&coordinator, "192.0.2.20", now).unwrap();
+    let cancelled = coordinator.cancel_nearby(&first.request_id, now).unwrap();
+    assert_eq!(cancelled.state, RemotePairingState::Refused);
+    assert!(reveal(&coordinator, &first, now).is_err());
+
+    let second = submit(&coordinator, "192.0.2.20", now).unwrap();
+    let id = &second.request_id;
+    let code = reveal(&coordinator, &second, now).unwrap().confirmation_code;
+    assert_eq!(coordinator.cancel_nearby(&first.request_id, now).unwrap(), cancelled);
+    assert!(coordinator.verify_nearby(&first.request_id, &code, now).is_err());
+    coordinator.mark_shown(id, now).unwrap();
+    coordinator.verify_nearby(id, &code, now).unwrap();
+    coordinator.begin_allowing(id, now).unwrap();
+    let cancelled = coordinator.cancel_nearby(id, now).unwrap();
+    assert_eq!(cancelled.state, RemotePairingState::Refused);
+    assert!(coordinator.decide(id, true, Some("late".to_owned()), None, now).is_err());
+    assert_eq!(coordinator.cancel_nearby(id, now).unwrap(), cancelled);
+
+    let last = submit(&coordinator, "192.0.2.20", now).unwrap();
+    reveal(&coordinator, &last, now).unwrap();
+    allow(&coordinator, &last, "client".to_owned(), now);
+    let allowed = coordinator.cancel_nearby(&last.request_id, now).unwrap();
+    assert_eq!(allowed.state, RemotePairingState::Allowed);
+    assert_eq!(allowed.client_id.as_deref(), Some("client"));
+    assert!(allowed.verified_mac_nonce().is_some());
+    assert!(coordinator.begin_allowing(&last.request_id, now).is_err());
+    let qr = pair_by_qr(&coordinator, None, now);
+    assert!(coordinator.cancel_nearby(&qr.request_id, now).is_err());
+    assert!(coordinator.verify_nearby(&qr.request_id, &code, now).is_err());
+}
+
+#[tokio::test]
+async fn verification_never_extends_the_deadline_even_while_issuing_a_certificate() {
+    let now = SystemTime::now();
+    let coordinator = ready(now).await;
+    let request = submit(&coordinator, "192.0.2.20", now).unwrap();
+    let id = &request.request_id;
+    let code = reveal(&coordinator, &request, now).unwrap().confirmation_code;
+    coordinator.mark_shown(id, now).unwrap();
+    let before = adding(now, Coordinator::NEARBY_APPROVAL_LIFETIME - 1.0);
+    coordinator.verify_nearby(id, &code, before).unwrap();
+    coordinator.begin_allowing(id, before).unwrap();
+    let deadline = adding(now, Coordinator::NEARBY_APPROVAL_LIFETIME);
+    assert!(coordinator.decide(id, true, Some("late".to_owned()), None, deadline).is_err());
+    let expired = coordinator.cancel_nearby(id, deadline).unwrap();
+    assert_eq!(expired.state, RemotePairingState::Expired);
+    assert_eq!(expired.verified_mac_nonce(), None);
+    assert_eq!((expired.client_id, expired.certificate_der), (None, None));
+}
+
+#[tokio::test]
+async fn disabling_remote_access_while_issuing_discards_the_verified_request() {
+    let now = SystemTime::now();
+    let coordinator = ready(now).await;
+    let request = submit(&coordinator, "192.0.2.20", now).unwrap();
+    let id = &request.request_id;
+    let code = reveal(&coordinator, &request, now).unwrap().confirmation_code;
+    coordinator.mark_shown(id, now).unwrap();
+    coordinator.verify_nearby(id, &code, now).unwrap();
+    coordinator.begin_allowing(id, now).unwrap();
+    coordinator.reset();
+    assert!(coordinator.decide(id, true, Some("late".to_owned()), None, now).is_err());
+    let expired = coordinator.request(id, now).unwrap();
+    assert_eq!(expired.state, RemotePairingState::Expired);
+    assert_eq!(expired.verified_mac_nonce(), None);
+    assert_eq!((expired.client_id, expired.certificate_der), (None, None));
+}
+
+#[tokio::test]
+async fn the_monotonic_deadline_wakes_the_observer_even_when_the_wall_clock_stops() {
+    let now = SystemTime::now();
+    let clock = Arc::new(FakeRuntimeClock::new(0));
+    let coordinator = Coordinator::with_clocks(clock.clone(), Arc::new(move || now));
+    let directory = tempfile::tempdir().unwrap();
+    let mut options = RemoteAccessServiceOptions::new(directory.path(), None);
+    options.pairing = coordinator.clone();
+    let service = RemoteAccessService::new(options);
+    coordinator.mark_approver_present(now).await;
+    let request = submit(&coordinator, "192.0.2.20", now).unwrap();
+    let id = &request.request_id;
+    let code = reveal(&coordinator, &request, now).unwrap().confirmation_code;
+    coordinator.mark_shown(id, now).unwrap();
+    let mut changes = service.changes();
+    clock.advance_to_sleep_until(120_000_000_000).await;
+    assert_eq!(changes.next().await, Some(()));
+    assert!(coordinator.verify_nearby(id, &code, now).is_err());
+    let expired = coordinator.request(id, now).unwrap();
+    assert_eq!(expired.state, RemotePairingState::Expired);
+    assert!(expired.confirmation_code.is_empty());
+    assert_eq!(expired.verified_mac_nonce(), None);
 }

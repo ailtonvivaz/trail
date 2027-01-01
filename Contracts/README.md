@@ -3,8 +3,8 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.11** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
-apps' client; `info.version` 0.11.0 in both contracts). Rotating any device over REST
+The current protocol is **0.12** (`ProtocolVersion::CURRENT` in the daemon, `TrailProtocolVersion.current` in the
+apps' client; `info.version` 0.12.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 
@@ -442,22 +442,23 @@ Protocol:
   `certificateExpiresAt`. The remote listener listens only on private IPv4
   addresses (RFC 1918) of the `en*`/`bridge*` interfaces, one server per address, never on `0.0.0.0`, and
   follows the network; the status `addresses` becomes where it is listening now (empty without a local network);
-- nearby pairing and the direct QR: `/v0/remote-nearby-pairings` (`submitNearbyPairing`),
-  `/v0/remote-nearby-pairing-reveals` (`revealNearbyPairing`), only on the remote listener and without a client certificate, and
-  `/v0/remote-nearby-pairing-resumes` (`resumeNearbyPairing`), only on the local listener; `startRemotePairingSession` accepts
-  `kind` (`qr` or `link`), `decideRemotePairing` accepts `code`, the status gains the approver's presence (`approver`) and
-  the nearby pairing fields, and no longer carries the pairing window URL.
+- nearby pairing requires protocol 0.12 or later and `codeEntry: true` in both the submission and the ticket.
+  Trail Mobile never retries nearby pairing at an older version. Older versions can still connect, pair by QR
+  or use links. A client without a certificate uses the remote listener
+  to submit its signing request, reveal its nonce and follow that request through
+  `/v0/remote-nearby-pairing-updates`. The Mac withholds its nonce until the device submits the
+  six digits displayed by the local approver. The device checks the commitment and compares the
+  entry with the code computed for the authority and its key before trusting the result. Verification
+  does not issue a certificate. Only a separate local approval does. The local `remoteAccess`
+  topic omits codes and pairing URLs. An explicit approver read supplies the nearby code while needed.
 - `PhysicalDeviceConnection.networkAddress` (`string`, optional): the physical iPhone/iPad's IP when the Mac
   reaches it over the network (usbmuxd network entry); Trail Mobile compares it with its own IPs so it does not list the device it
   runs on;
 - `POST /v0/remote-pairing-shown-marks` (local listener only, same caller as the decision; body
   `{requestId}`; idempotent; unknown, expired or already decided request = `target_not_found`, like the decision) and `shown`
   (`boolean`, optional) in `RemotePairingOutcome` (what the device reads) and in `RemotePairingRequest` (the pending list).
-  The Mac marks the request as shown when the approval is on the person's screen (notification delivered or approval
-  window open; the CLI when listing pending requests for a person). Trail Mobile only shows the six-digit code after
-  `shown=true`; nearby pairing: a request that expires only counts
-  as a failure (pause after three) if it was shown, not merely revealed. MCP reads `shown` but does not mark it (an agent reading is not
-  the person);
+  For nearby pairing only the approval window marks the code shown. The device then opens an empty
+  field. A shown request that expires counts toward the pause. A link still uses code comparison.
 - other WebSocket channels do not promise replay or cursor resume (`/v0/observations` promises it only for `flow` topics, limited to the daemon's ring);
 - `/v0/screen-streams` sends versioned text events and binary `TRS1`
   media; authentication/Host/Origin stay under the daemon's same request guard.

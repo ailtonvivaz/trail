@@ -6,7 +6,10 @@ use crate::support;
 use serde_json::{Value, json};
 use support::{FakeDaemon, Raw, metadata};
 use trail_api::ProtocolVersion;
-use trail_client::{Surface, TrailClientError, TrailClientErrorCode as Code, TrailClientErrorGuidance};
+use trail_client::{
+    Surface, TrailClientError, TrailClientErrorCode as Code, TrailClientErrorGuidance, TrailObservationPayloadKey,
+    TrailObservationTopic,
+};
 use trail_client_models::{
     ApplicationOperation, DeviceEnvironment, HostReadinessReport, HostReadinessStatus, PhysicalDevicePreferences,
     ProtectedScreen, ProtectedScreenCredential, ProtectedScreenKind, ProtectedScreenResult, ReadinessCheckStatus,
@@ -14,6 +17,61 @@ use trail_client_models::{
 
 const CONTROLLED: &str = "ios-simulator:CTRL-1";
 const APPLICATION: &str = "com.example.Sample";
+
+#[test]
+fn remote_access_topic_reads_verification_and_refuses_secrets() {
+    let topic = TrailObservationTopic::remote_access();
+    assert_eq!(topic.name, "remoteAccess");
+    assert_eq!(topic.device_id, None);
+    let mut message = json!({ "value": {
+        "enabled": true, "addresses": [], "port": 7411, "daemonId": "example", "fingerprint": "example",
+        "clients": [], "metadata": metadata(),
+        "pendingRequests": [{
+            "requestId": "req", "deviceName": "iPhone", "deviceModel": "iPhone18,1", "requestedAt": 15,
+            "kind": "nearby", "shown": true, "codeVerified": true, "confirmationCode": ""
+        }]
+    }});
+    let decode = |body: &Value| topic.decode(&body.to_string(), TrailObservationPayloadKey::Value);
+    let status = decode(&message).unwrap();
+    assert_eq!(status.pending_requests[0].code_verified, Some(true));
+    message["value"]["pendingRequests"][0]["confirmationCode"] = json!("012345");
+    assert_eq!(decode(&message).unwrap_err().code, Code::ProtocolMismatch);
+    message["value"]["pendingRequests"] = json!([]);
+    message["value"]["pairingSession"] = json!({ "sessionId": "pair", "expiresAt": 30, "pairingURL": "example" });
+    assert_eq!(decode(&message).unwrap_err().code, Code::ProtocolMismatch);
+}
+
+#[tokio::test]
+async fn reporting_pending_requests_marks_only_links_and_discards_nearby_codes() {
+    let daemon = FakeDaemon::start(|_, _| {
+        (
+            200,
+            json!({
+                "enabled": true, "port": 7411, "addresses": ["192.0.2.20"],
+                "daemonId": "d", "fingerprint": "a", "clients": [], "metadata": metadata(),
+                "pendingRequests": [{
+                    "requestId": "n", "deviceName": "Ada", "deviceModel": "iPhone", "kind": "nearby",
+                    "confirmationCode": "012345", "requestedAt": "2026-01-02T03:04:05Z",
+                    "shown": false, "codeVerified": false
+                }, {
+                    "requestId": "l", "deviceName": "Grace", "deviceModel": "iPad", "kind": "link",
+                    "confirmationCode": "112233", "requestedAt": "2026-01-02T03:04:05Z", "shown": false
+                }]
+            }),
+        )
+    })
+    .await;
+    let (client, _) = daemon.client();
+    let status = client.remote_access(false).await.unwrap();
+    let reported = client.marking_pending_requests_shown(status).await;
+    let nearby = &reported.pending_requests[0];
+    assert_eq!(nearby.code_verified, Some(false));
+    assert!(!nearby.shown);
+    assert_eq!(nearby.confirmation_code, "");
+    assert_eq!(reported.pending_requests[1].confirmation_code, "112233");
+    assert!(reported.pending_requests[1].shown);
+    assert_eq!(daemon.bodies("/v0/remote-pairing-shown-marks"), [json!({"requestId": "l"})]);
+}
 
 fn protected_screen(value: Value) -> Result<ProtectedScreen, trail_client_models::TrailClientError> {
     ProtectedScreen::try_from(serde_json::from_value::<trail_api::ProtectedScreen>(value).unwrap())

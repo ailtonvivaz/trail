@@ -1,6 +1,6 @@
 import TrailCoreAPI
 
-/// The 23 operations of the core slice; a stub of the core client implements only the one under test and
+/// A stub of the core client implements only the operation under test and
 /// inherits an error for the others (the full client's stubs do the same with `APIProtocol`).
 enum CoreAPIStubError: Error, CustomStringConvertible {
     case unimplemented(String)
@@ -158,6 +158,12 @@ extension TrailCoreAPI.APIProtocol {
     ) async throws -> Operations.RevealNearbyPairing.Output {
         _ = input
         throw CoreAPIStubError.unimplemented("revealNearbyPairing")
+    }
+
+    func updateNearbyPairing(
+        _ input: Operations.UpdateNearbyPairing.Input
+    ) async throws -> Operations.UpdateNearbyPairing.Output {
+        throw CoreAPIStubError.unimplemented("updateNearbyPairing")
     }
 
     func readRemotePairing(

@@ -1276,6 +1276,12 @@ extension APIProtocol {
         throw TrailClientError(code: .internal, message: "The test API stub does not implement remote access.")
     }
 
+    func updateNearbyPairing(
+        _ input: Operations.UpdateNearbyPairing.Input
+    ) async throws -> Operations.UpdateNearbyPairing.Output {
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement remote access.")
+    }
+
     func resumeNearbyPairing(
         _ input: Operations.ResumeNearbyPairing.Input
     ) async throws -> Operations.ResumeNearbyPairing.Output {

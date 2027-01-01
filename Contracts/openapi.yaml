@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.11.0
+  version: 0.12.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -4495,7 +4495,7 @@ paths:
     get:
       operationId: getRemoteAccess
       description: >-
-        Local listener only. Whether Trail on iPhone and iPad may reach this daemon, on which port and addresses, the identity it pins (`fingerprint`), the paired clients and the pairing requests waiting for an answer. `approver=true` says the caller is a UI that can answer pairing requests (the Desktop): the daemon accepts nearby pairing requests for the next ten seconds, so the caller keeps reading while it can approve. The status never carries `pairingSession`: its URL holds a bearer secret (a `qr` secret pairs a device with no approval), so whoever reads the status must not learn it. The caller that opened the window keeps the URL the start-session response gave it.
+        Local listener only. Whether Trail on iPhone and iPad may reach this daemon, on which port and addresses, the identity it pins (`fingerprint`), the paired clients and the pairing requests waiting for an answer. `approver=true` says the caller is a UI that can answer pairing requests (the Desktop): the daemon accepts nearby pairing requests for the next ten seconds, so the caller keeps reading while it can approve. Only an approver read includes the unverified nearby code. The status never carries `pairingSession`: its URL holds a bearer secret (a `qr` secret pairs a device with no approval), so whoever reads the status must not learn it. The caller that opened the window keeps the URL the start-session response gave it.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
         - name: approver
@@ -4570,7 +4570,7 @@ paths:
     post:
       operationId: decideRemotePairing
       description: >-
-        Local listener only. Allows or refuses a device that asked to pair. Allowing issues the device its client certificate; nothing is paired without this answer. `code` (the six digits the device shows) is checked when sent; a wrong code leaves the request waiting.
+        Local listener only. Allows or refuses a device that asked to pair. A nearby request requires a successful verification on the remote listener before a separate local approval without `code`. A decision with `code` is for links only.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -4690,7 +4690,7 @@ paths:
     post:
       operationId: submitNearbyPairing
       description: >-
-        Remote listener only, without a client certificate. Step 1 of nearby pairing (no QR): a device that found this Mac on the local network asks to pair with a certificate signing request. The Mac draws its nonce and answers with a commitment to it (`SHA-256("trail.pair.commit.v1" ‖ fp ‖ kh ‖ Nm)`, `fp` the authority fingerprint's 32 raw bytes, `kh` the SHA-256 of the request key's SubjectPublicKeyInfo). One nearby request at a time (`pairing_nearby_busy`), three per source address every ten minutes, paused after three refusals or expirations in a row (`pairing_nearby_paused`), and only while an approver is present (`pairing_no_approver`). Errors carry `reason` in the details.
+        Remote listener only, without a client certificate. Requires protocol 0.12 or later and `codeEntry: true` on both sides. Incompatible requests fail before a prompt. Step 1 of nearby pairing (no QR): a device that found this Mac on the local network asks to pair with a certificate signing request. The Mac draws its nonce and answers with a commitment to it (`SHA-256("trail.pair.commit.v1" ‖ fp ‖ kh ‖ Nm)`, `fp` the authority fingerprint's 32 raw bytes, `kh` the SHA-256 of the request key's SubjectPublicKeyInfo). One nearby request at a time (`pairing_nearby_busy`), three per source address every ten minutes, paused after three refusals or expirations in a row (`pairing_nearby_paused`), and only while an approver is present (`pairing_no_approver`). Errors carry `reason` in the details.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -4715,7 +4715,7 @@ paths:
     post:
       operationId: revealNearbyPairing
       description: >-
-        Remote listener only, without a client certificate. Step 2 of nearby pairing: the device sends its nonce and the Mac opens its commitment. One reveal per request, within 30 seconds of the request; a second one is `forbidden`. The request then waits for the person at the Mac (120 seconds), who compares the six-digit code both screens compute from the two nonces.
+        Remote listener only, without a client certificate. Requires protocol 0.12 or later. Step 2 of nearby pairing: the device sends its nonce. The Mac keeps its own nonce private until verification succeeds. One reveal per request, within 30 seconds of the request; a second one is `forbidden`. The request then waits for the person at the Mac (120 seconds), who shows the six-digit code for entry on the device and can refuse at any time. Verification does not extend this deadline.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -4726,7 +4726,7 @@ paths:
               $ref: "#/components/schemas/RemoteNearbyPairingReveal"
       responses:
         "200":
-          description: The Mac's nonce.
+          description: The device nonce was accepted.
           headers:
             X-Trail-Protocol-Version:
               $ref: "#/components/headers/ProtocolVersionHeader"
@@ -4734,6 +4734,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RemoteNearbyPairingRevealed"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/remote-nearby-pairing-updates:
+    post:
+      operationId: updateNearbyPairing
+      description: >-
+        Remote listener only, protocol 0.12 or later. The device follows its own nearby request by ID.
+        status returns immediately. wait subscribes until shown, verification or the decision changes.
+        verify accepts one explicit entry after the Mac shows the prompt. Three incorrect entries end the request.
+        Only successful verification releases the Mac nonce for the device to check the commitment and entered digits.
+        cancel ends an undecided request or returns its final outcome. No operation here grants access.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemoteNearbyPairingUpdate"
+      responses:
+        "200":
+          description: The current state of this request.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemotePairingOutcome"
         default:
           $ref: "#/components/responses/ErrorResponse"
   /v0/remote-nearby-pairing-resumes:
@@ -4760,7 +4789,9 @@ paths:
     post:
       operationId: markRemotePairingShown
       description: >-
-        Local listener only, same caller as the decision. The approver (the Desktop, or the CLI printing the request to a person) says it put a pending request in front of the person at the Mac. Until then the device's read of the request carries `shown=false` and the device keeps its six-digit code hidden, so the code never appears on the phone before the Mac asks. Idempotent. A request that is not waiting (unknown, expired or decided) answers like the decision does: `target_not_found`. Nearby pairing counts a request that expires as a refusal strike only when it was shown.
+        Local listener only. Mark a pending request shown when the person can read the code.
+        For nearby pairing this means the approval window, never a notice, status listing or agent.
+        Idempotent. Only a shown nearby request counts as a strike on expiry.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -6318,7 +6349,7 @@ components:
         deviceModel: { type: string }
         confirmationCode:
           type: string
-          description: Six digits the device shows too, so the person allows the device they hold.
+          description: Link comparison digits, or the nearby code on an explicit local approver read before verification. Empty when withheld.
         requestedAt: { type: string, format: date-time }
         kind:
           $ref: "#/components/schemas/RemotePairingRequestKind"
@@ -6328,6 +6359,9 @@ components:
         shown:
           type: boolean
           description: An approver already put this request in front of the person at the Mac (`/v0/remote-pairing-shown-marks`).
+        codeVerified:
+          type: boolean
+          description: True only after the nearby device supplied the code for this request.
     RemoteClient:
       type: object
       additionalProperties: false
@@ -6354,7 +6388,7 @@ components:
         code:
           type: string
           pattern: "^[0-9]{6}$"
-          description: The six digits the device shows; checked when present. CLI and MCP send it for `link` and `nearby` requests.
+          description: The six digits shown on the device for link comparison. Never a nearby verification.
     RemotePairingShownRequest:
       type: object
       additionalProperties: false
@@ -6418,6 +6452,15 @@ components:
         certificate:
           type: string
           description: The issued client certificate, DER in base64; present once allowed.
+        codeVerified:
+          type: boolean
+          description: Supplied only by updateNearbyPairing.
+        attemptsExhausted:
+          type: boolean
+          description: Whether verification exhausted the nearby request's entry budget.
+        macNonce:
+          type: string
+          description: Only in updateNearbyPairing for verified pending or allowed requests. In base64, 32 bytes.
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     RemoteClientCertificate:
@@ -6441,6 +6484,9 @@ components:
         signingRequest:
           type: string
           description: The device's PKCS#10 certificate signing request (P-256), DER in base64.
+        codeEntry:
+          type: boolean
+          description: Must be true for nearby pairing. Omitted by clients that only support comparison.
     RemoteNearbyPairingTicket:
       type: object
       additionalProperties: false
@@ -6456,6 +6502,9 @@ components:
           type: string
           format: date-time
           description: When the request expires if the device has not revealed its nonce.
+        codeEntry:
+          type: boolean
+          description: Must be true before the device sends its nonce.
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     RemoteNearbyPairingReveal:
@@ -6470,13 +6519,28 @@ components:
     RemoteNearbyPairingRevealed:
       type: object
       additionalProperties: false
-      required: [macNonce, metadata]
+      required: [metadata]
       properties:
         macNonce:
           type: string
-          description: The nonce the commitment opens, 32 bytes in base64.
+          description: Legacy comparison response only. Absent when using code entry.
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
+    RemoteNearbyPairingUpdate:
+      type: object
+      additionalProperties: false
+      required: [requestId, operation]
+      properties:
+        requestId: { type: string, minLength: 1 }
+        operation:
+          type: string
+          enum: [verify, cancel, wait, status]
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+          description: Required for verify only. Never include in diagnostics.
+        afterShown: { type: boolean, description: Required for wait only. }
+        afterVerified: { type: boolean, description: Required for wait only. }
     ClientKind:
       description: >-
         Who a client is. `daemon` marks the daemon's own owners (observation reads,

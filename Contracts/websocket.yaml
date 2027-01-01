@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Trail Local WebSocket API
-  version: 0.11.0
+  version: 0.12.0
   description: >-
     Public local WebSocket contracts for connection-scoped Session ownership, the
     low-latency screen stream with interactive mirror pointer control and its commands
@@ -1061,7 +1061,7 @@ x-trail-upgrade-policy:
       value: requested major.minor
   responseHeaders:
     X-Trail-Protocol-Version: selected major.minor
-  protocolVersion: "0.11"
+  protocolVersion: "0.12"
   remoteMinimumProtocolVersion: "0.5"
   screenStreamUpgradeFailure: >-
     Authentication, Host, Origin, or version failure rejects the HTTP upgrade. Because no
@@ -1217,6 +1217,15 @@ x-trail-topics:
       Settings.System.ACCELEROMETER_ROTATION and USER_ROTATION, so the Settings app, a quick
       setting or another tool is seen at once), plus a 30000 ms safety read; while the device is locked
       and the Runner is down there is no push, so it reads every 1000 ms (the android_locked_runner poll exception)
+  - name: remoteAccess
+    class: state
+    scope: global
+    params: none
+    payload: "openapi.yaml#/components/schemas/RemoteAccessStatus (no pairingSession, confirmationCode is always empty)"
+    source: >-
+      Local listener only. A snapshot when the client subscribes, then changes from the remote access service,
+      including pending requests, verification, decisions and expiration. Observing never marks an approver
+      present or a request shown. Pairing codes and URLs stay out of the observation channel.
   - name: devicePairings
     class: state
     scope: global

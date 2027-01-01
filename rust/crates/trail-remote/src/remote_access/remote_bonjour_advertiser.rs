@@ -17,7 +17,7 @@
 
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use mdns_sd::{IfKind, IfPredicate, ServiceDaemon, ServiceInfo};
@@ -73,11 +73,13 @@ pub struct RemoteBonjourReplies {
     denied: Mutex<bool>,
     /// Set with each registration; runs on a denial.
     on_denied: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// Also hears a recovery during a retry, even if no interface changed.
+    permission_changed: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl RemoteBonjourReplies {
     pub fn new(logger: Logger) -> Self {
-        Self { logger, denied: Mutex::new(false), on_denied: Mutex::new(None) }
+        Self { logger, denied: Mutex::new(false), on_denied: Mutex::new(None), permission_changed: OnceLock::new() }
     }
 
     pub fn denied(&self) -> bool {
@@ -90,22 +92,30 @@ impl RemoteBonjourReplies {
 
     pub fn reset(&self) {
         self.set_on_denied(None);
-        *self.denied.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        self.replace_denied(false);
+    }
+
+    fn replace_denied(&self, denied: bool) -> bool {
+        let previous = std::mem::replace(&mut *self.denied.lock().unwrap_or_else(PoisonError::into_inner), denied);
+        if previous != denied
+            && let Some(notify) = self.permission_changed.get()
+        {
+            notify();
+        }
+        previous
     }
 
     /// A success clears a denial; a denial is recorded and retried; any other failure is logged.
     pub fn received(&self, outcome: &RemoteBonjourRegistrationOutcome, name: &str) {
         match outcome {
             RemoteBonjourRegistrationOutcome::Registered => {
-                let was = std::mem::replace(&mut *self.denied.lock().unwrap_or_else(PoisonError::into_inner), false);
-                if was {
+                if self.replace_denied(false) {
                     self.logger
                         .notice("Remote listener announced on Bonjour again: Local Network permission is back", &[]);
                 }
             }
             RemoteBonjourRegistrationOutcome::LocalNetworkDenied => {
-                let was = std::mem::replace(&mut *self.denied.lock().unwrap_or_else(PoisonError::into_inner), true);
-                if !was {
+                if !self.replace_denied(true) {
                     self.logger.notice("macOS denied Local Network to the remote listener's Bonjour announcement", &[]);
                 }
                 if let Some(on_denied) = &*self.on_denied.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -162,6 +172,13 @@ impl RemoteBonjourAdvertiser {
     /// nothing is announced.
     pub fn local_network_denied(&self) -> bool {
         self.registrar.replies.denied()
+    }
+
+    /// The listener's change signal, installed once. Called with the registration locked.
+    pub fn on_permission_change(&self, notify: impl Fn() + Send + Sync + 'static) {
+        if self.registrar.replies.permission_changed.set(Box::new(notify)).is_err() {
+            self.registrar.logger.debug("The remote listener already observes Local Network permission", &[]);
+        }
     }
 
     /// Registers the service, replacing an earlier announcement.
@@ -364,8 +381,30 @@ fn local_network_refused() -> bool {
 #[cfg(test)]
 mod tests {
     use if_addrs::{IfAddr, IfOperStatus, Ifv4Addr, Interface};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use trail_logging::Area;
 
     use super::*;
+
+    #[test]
+    fn permission_changes_signal_denial_and_recovery_once_each() {
+        let advertiser = RemoteBonjourAdvertiser::new(Logger::new(Area::Daemon, "remote-access"));
+        let changes = Arc::new(AtomicUsize::new(0));
+        let count = changes.clone();
+        advertiser.on_permission_change(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        });
+        let replies = &advertiser.registrar.replies;
+        for outcome in
+            [RemoteBonjourRegistrationOutcome::LocalNetworkDenied, RemoteBonjourRegistrationOutcome::Registered]
+        {
+            replies.received(&outcome, "Example");
+            replies.received(&outcome, "Example");
+            let denied = outcome == RemoteBonjourRegistrationOutcome::LocalNetworkDenied;
+            assert_eq!(advertiser.local_network_denied(), denied);
+            assert_eq!(changes.load(Ordering::SeqCst), if denied { 1 } else { 2 });
+        }
+    }
 
     fn interface(name: &str, ip: Ipv4Addr) -> Interface {
         Interface {

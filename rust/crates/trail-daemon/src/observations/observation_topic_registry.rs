@@ -9,9 +9,10 @@ use std::sync::Arc;
 use trail_base::{Buffering, OwnedTask, ThrowingEventSender, ThrowingEventStream, throwing_event_stream};
 use trail_daemon_application::DaemonApplication;
 use trail_logging::{Area, LogValue, Logger};
+use trail_remote::RemoteAccessService;
 use trail_stream::ObservationTopicClass;
 
-use super::topics::topics;
+use super::topics::{remote_access, topics};
 use super::{ObservationFeed, ObservationHub, ObservationKey};
 use crate::wire::ObservationFailure;
 
@@ -101,6 +102,12 @@ impl ObservationTopicRegistry {
     /// The topics this daemon serves, each over a source of `application`.
     pub fn standard(application: &Arc<DaemonApplication>) -> Self {
         Self::new(topics(application))
+    }
+
+    /// Only a daemon with a remote access service offers its local status topic.
+    pub fn with_remote_access(mut self, service: &Arc<RemoteAccessService>) -> Self {
+        self.descriptors.push(remote_access(service));
+        Self::new(self.descriptors)
     }
 
     /// A stream fed by `produce`: it ends when `produce` returns or is cancelled, and fails with

@@ -388,6 +388,9 @@ impl DaemonComposition {
             remote_access: remote_access.as_ref().map(|remote| remote.service.clone()),
         }));
         let mut registry = ObservationTopicRegistry::standard(&application);
+        if let Some(remote) = &remote_access {
+            registry = registry.with_remote_access(&remote.service);
+        }
         if let Some(ios) = &ios {
             operations = ios.operations(operations, application.clone());
             registry = ios.topics(&registry);

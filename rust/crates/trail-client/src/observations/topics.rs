@@ -98,6 +98,20 @@ impl Topic<api::ObserveCommandLinkValue> {
     }
 }
 
+impl Topic<api::RemoteAccessStatus> {
+    /// Local remote access settings, pairing requests and clients, without codes or pairing URLs.
+    pub fn remote_access() -> Self {
+        Self::mapped("remoteAccess", None, none(), |status: api::RemoteAccessStatus| {
+            if status.pairing_session.is_some()
+                || status.pending_requests.iter().any(|request| !request.confirmation_code.is_empty())
+            {
+                return Err(decoding_error("remoteAccess"));
+            }
+            Ok(status)
+        })
+    }
+}
+
 impl Topic<api::PhysicalDevicePairingsResponse> {
     /// Every pairing attempt of a physical device that is running or ended in the last minute. The
     /// value carries no pairing code and no QR payload.

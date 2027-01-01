@@ -14,7 +14,7 @@ use serde_json::json;
 use time::OffsetDateTime;
 use trail_base::this_host;
 use trail_client::TrailRemoteAccessAction;
-use trail_client_models::TrailRemoteAccessStatus;
+use trail_client_models::{TrailRemoteAccessStatus, TrailRemotePairingSecretKind};
 
 pub(crate) fn get_remote_access() -> Tool {
     Tool {
@@ -249,14 +249,15 @@ async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
         Operation::Revoke => TrailRemoteAccessAction::Revoke { client_id: named(arguments.client_id, "clientId")? },
     };
     let mut status = context.client.perform_remote_access(action).await?;
-    // A waiting device shows its code only once the request was put in front of someone, which reading
-    // the status does, as `trail remote status` does.
+    // A link request can start comparison here. Nearby codes appear only in Trail Desktop.
     if matches!(operation, Operation::Status) {
         status = context.client.marking_pending_requests_shown(status).await;
     }
     let mut output = output(&status);
     // Only the call that opens the link answers its secret.
-    if let (Operation::OpenLink, Some(session)) = (operation, &status.pairing_session) {
+    if let (Operation::OpenLink, Some(session)) = (operation, &status.pairing_session)
+        && session.kind == TrailRemotePairingSecretKind::Link
+    {
         output["pairingSession"]["pairingUrl"] = json!(session.pairing_url);
     }
     answer(&summary(&status), &output)
@@ -370,7 +371,10 @@ fn summary(status: &TrailRemoteAccessStatus) -> String {
         let waiting: Vec<String> = status
             .pending_requests
             .iter()
-            .map(|request| format!("{} ({})", request.request_id, request.kind.as_str()))
+            .map(|request| match request.nearby_progress() {
+                Some(stage) => format!("{} (nearby, {stage})", request.request_id),
+                None => format!("{} ({})", request.request_id, request.kind.as_str()),
+            })
             .collect();
         parts.push(format!("{} device(s) waiting to pair: {}", waiting.len(), waiting.join(", ")));
     }

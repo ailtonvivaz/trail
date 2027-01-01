@@ -16,6 +16,7 @@ use trail_base::THIS_HOST;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use trail_client::{TrailClientError, TrailRemoteAccessAction};
+use trail_client_models::{TrailRemotePairingKind, TrailRemotePairingRequest};
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::client::TrailMcpClient;
@@ -347,12 +348,10 @@ pub struct TrailMcpHumanInput {
 }
 
 impl TrailMcpHumanInput {
-    /// What letting a waiting device in does, naming that device, for the person to know which one
-    /// they allow. The code is the one the call carries: the daemon's own never reaches the agent.
-    /// `None` for any other call and for a request that is not waiting.
-    async fn waiting_device_summary(&self, tool: &Tool, arguments: &Map<String, Value>) -> Option<String> {
+    /// A nearby request cannot be confirmed here, even if the caller supplies a code.
+    async fn waiting_device(&self, tool: &Tool, arguments: &Map<String, Value>) -> Option<TrailRemotePairingRequest> {
         let text = |key: &str| arguments.get(key).and_then(Value::as_str);
-        if tool.name != "pair_remote_client" || text("operation") != Some("allow") {
+        if tool.name != "pair_remote_client" || text("operation") != Some("allow") || text("code").is_none() {
             return None;
         }
         let request_id = text("requestId")?;
@@ -363,27 +362,22 @@ impl TrailMcpHumanInput {
                 return None;
             }
         };
-        let request = status.pending_requests.iter().find(|request| request.request_id == request_id)?;
+        status.pending_requests.into_iter().find(|request| request.request_id == request_id)
+    }
+
+    /// Only the link comparison code supplied by the caller belongs in this question.
+    fn link_summary(request: &TrailRemotePairingRequest, arguments: &Map<String, Value>) -> String {
         let origin =
             request.origin.as_deref().map_or_else(String::new, |origin| format!(", from {}", told_by_device(origin)));
-        let code = text("code").map_or_else(String::new, |code| format!(", code {}", told_by_device(code)));
-        Some(format!(
+        let code = arguments
+            .get("code")
+            .and_then(Value::as_str)
+            .map_or_else(String::new, |code| format!(", code {}", told_by_device(code)));
+        format!(
             "Let the device that calls itself \"{}\" ({}{origin}{code}) use the devices of {THIS_HOST}",
             told_by_device(&request.device_name),
             told_by_device(&request.device_model),
-        ))
-    }
-
-    /// The summary of a call that opens something its arguments do not name: the device that waits, the
-    /// domains that are shared. `None` for any other call, and when the daemon cannot say.
-    async fn current_summary(&self, tool: &Tool, arguments: &Map<String, Value>) -> Option<String> {
-        match tool.name.as_str() {
-            "pair_remote_client" => self.waiting_device_summary(tool, arguments).await,
-            "set_network_sharing" | "invite_network_sharing_device" => {
-                self.shared_domains_summary(tool, arguments).await
-            }
-            _ => None,
-        }
+        )
     }
 
     /// What turning network sharing on, or letting one more device in, opens: the domains saved now.
@@ -406,14 +400,25 @@ impl TrailMcpHumanInput {
         if !requires_confirmation(&tool.name, &arguments) {
             return Ok(Gate::Proceed { arguments, note: None });
         }
+        let waiting = self.waiting_device(tool, &arguments).await;
+        if waiting.as_ref().is_some_and(|request| request.kind != TrailRemotePairingKind::Link) {
+            return Ok(Gate::Answer(refusal(
+                "forbidden",
+                "Review the nearby pairing request in Trail Desktop on the Mac.".to_owned(),
+            )));
+        }
         if arguments.remove(CONFIRM_ARGUMENT) == Some(Value::Bool(true)) {
             return Ok(Gate::Proceed { arguments, note: None });
         }
 
-        let summary = match self.current_summary(tool, &arguments).await {
-            Some(summary) => summary,
-            None => summary(tool, &arguments, SHARED_DOMAINS),
-        };
+        let summary = match tool.name.as_str() {
+            "pair_remote_client" => waiting.as_ref().map(|request| Self::link_summary(request, &arguments)),
+            "set_network_sharing" | "invite_network_sharing_device" => {
+                self.shared_domains_summary(tool, &arguments).await
+            }
+            _ => None,
+        }
+        .unwrap_or_else(|| summary(tool, &arguments, SHARED_DOMAINS));
         if !self.support.supports_elicitation() {
             return Ok(Gate::Answer(refusal(
                 CONFIRMATION_REQUIRED_CODE,

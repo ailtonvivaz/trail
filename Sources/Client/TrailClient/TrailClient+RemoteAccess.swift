@@ -78,7 +78,7 @@ public enum TrailRemoteAccessAction: Hashable, Sendable {
     case pair
     /// Lifts the pause three refused or expired nearby requests started.
     case resumeNearby
-    /// `code`: the six digits the device shows (a link or nearby request); the CLI and the MCP
+    /// `code`: the six digits the device shows for a link; the CLI and the MCP
     /// send it, the Desktop's click does not need to.
     case allow(requestID: String, code: String? = nil)
     case refuse(requestID: String)
@@ -127,14 +127,13 @@ public extension TrailClient {
 extension TrailClient {
     private static let remoteAccessLogger = TrailLogger(.client, "remote-access")
 
-    /// For a surface that reports the pending requests as text (the CLI, the MCP server): marks each
-    /// request that is not shown yet as shown, so the device may reveal its code, and answers `status`
+    /// Reporting a link request can reveal the comparison code on the device. A nearby request
+    /// waits for the Mac's approval window. Returns `status`
     /// with those requests marked. Best effort: a request that ended meanwhile leaves the status as
     /// it was.
     public func markingPendingRequestsShown(_ status: TrailRemoteAccessStatus) async -> TrailRemoteAccessStatus {
-        guard status.pendingRequests.contains(where: { !$0.shown }) else { return status }
         var shownIDs: Set<String> = []
-        for request in status.pendingRequests where !request.shown {
+        for request in status.pendingRequests where request.kind == .link && !request.shown {
             do {
                 try await markRemotePairingShown(requestID: request.requestID)
                 shownIDs.insert(request.requestID)
@@ -165,7 +164,8 @@ extension TrailClient {
                     requestedAt: request.requestedAt,
                     kind: request.kind,
                     origin: request.origin,
-                    shown: true
+                    shown: true,
+                    codeVerified: request.codeVerified
                 )
             },
             clients: status.clients,

@@ -1,15 +1,17 @@
+import Accessibility
 import SwiftUI
+import TrailAppUI
 import TrailClient
-import UIKit
 import TrailMirror
+import UIKit
 
 /// Pairing with a Mac, always a sheet over the device list (one flow for the
 /// first Mac and any other); closed with no Mac paired, the empty list behind offers it again.
-/// The Macs announcing Trail nearby are listed live; the QR the Mac shows carries the one-time
-/// secret, and the Mac confirms every new device by its code.
+/// The nearby list, QR scanner and pairing links each lead into their own steps.
 struct PairingView: View {
     @Environment(MobileStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scanning = false
     /// The height what is shown needs (`PairingSheetHeight`): the Macs, or a step.
     @State private var sheetHeight: CGFloat = 0
@@ -40,15 +42,15 @@ struct PairingView: View {
             .onPreferenceChange(PairingSheetHeight.self) { measured in
                 // A step not measured yet says 0: the sheet keeps its height until it is.
                 guard measured > 0 else { return }
-                withAnimation(.smooth) { sheetHeight = measured }
+                withAnimation(reduceMotion ? nil : .smooth) { sheetHeight = measured }
             }
             .animatedPresentationDetent(showsStep && !isFormSheet ? stepDetent : .large)
             .background(FormSheetHeight(height: sheetHeight) { isFormSheet = $0 })
             .presentationSizing(.form)
             .presentationDragIndicator(showsStep ? .hidden : .automatic)
             .interactiveDismissDisabled(showsStep)
-            .animation(.smooth, value: store.pairing)
-            .animation(.smooth, value: store.nearbySearch)
+            .animation(reduceMotion ? nil : .smooth, value: store.pairing)
+            .animation(reduceMotion ? nil : .smooth, value: store.nearbySearch)
             // The end of the pairing, said once: paired, or it failed (a refusal, a mismatch, an
             // unreachable Mac). The QR read before has its own, lighter one (the scanner).
             .mobileHaptic(trigger: store.pairing) { _, new in
@@ -74,6 +76,8 @@ struct PairingView: View {
     }
 
     private var stepDetent: PresentationDetent {
+        if case .nearby(_, .entering) = store.pairing { return .large }
+        if case .nearby(_, .verifying) = store.pairing { return .large }
         // Until the step is measured the sheet stays whole, then goes to the step's height in one
         // move (never through a guessed height in between).
         if dynamicTypeSize.isAccessibilitySize || sheetHeight == 0 { return .large }
@@ -111,8 +115,7 @@ private struct PairingStepToolbar: ToolbarContent {
     }
 }
 
-/// The step a pairing in flight is at: the yes to a link from outside, the wait for the Mac, the
-/// codes to compare, the result.
+/// The step of the selected pairing method, in place of the list.
 private struct PairingStep: View {
     @Environment(MobileStore.self) private var store
 
@@ -121,6 +124,8 @@ private struct PairingStep: View {
         case .searching, .found:
             // The sheet is on its way out.
             Color.clear
+        case .nearby(let macName, let step):
+            NearbyPairingStage(macName: macName, step: step)
         case let .confirmLink(macName, fingerprint):
             PairingStage(link: .asking, title: "pairing.link.title \(macName)", message: "pairing.link.message") {
                 VStack(spacing: 4) {
@@ -190,15 +195,38 @@ private struct PairingStep: View {
                 EmptyView()
             }
         case let .failed(failure):
-            PairingStage(link: .failed, title: failure.title, message: failure.message) {
+            PairingStage(link: .failed, title: failure.title, message: failure.message, focusTitle: true) {
                 EmptyView()
             } actions: {
-                if store.canRetryPairing {
+                if store.isNearbyPairing {
+                    nearbyRecovery(failure)
+                } else if store.canRetryPairing {
                     Button { store.retryPairing() } label: { Text("action.retry").frame(maxWidth: .infinity) }
                         .buttonStyle(.glassProminent)
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func nearbyRecovery(_ failure: PairingFailure) -> some View {
+        Group {
+            switch failure {
+            case .nearbyUncertain:
+                Button { store.reconcileNearbyPairing() } label: {
+                    Text("pairing.nearby.checkRequest").frame(maxWidth: .infinity)
+                }
+            case .nearbyExpired where store.canRetryPairing:
+                Button { store.retryPairing() } label: {
+                    Text("pairing.nearby.newCode").frame(maxWidth: .infinity)
+                }
+            default:
+                Button { store.restartPairing() } label: {
+                    Text("pairing.nearby.startOver").frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .buttonStyle(.glassProminent)
     }
 
     /// Groups the complete fingerprint across two rows at the default text size.
@@ -210,6 +238,130 @@ private struct PairingStep: View {
                 String(characters[start ..< min(start + 4, end)])
             }.joined(separator: " ")
         }.joined(separator: "\n")
+    }
+}
+
+private struct NearbyPairingStage: View {
+    @Environment(MobileStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var suspended = false
+    let macName: String
+    let step: NearbyPairingStep
+
+    var body: some View {
+        content
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .background {
+                    suspended = true
+                    store.suspendNearbyPairing()
+                } else if phase == .active, suspended {
+                    store.resumeNearbyPairing()
+                    suspended = false
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch step {
+        case .contacting, .reconciling:
+            PairingStage(
+                link: .waiting, title: "pairing.nearby.connect.title \(macName)",
+                message: step == .contacting ? "pairing.confirm.sending" : "pairing.nearby.checking",
+                focusTitle: true
+            ) {
+                ProgressView().accessibilityHidden(true)
+            } actions: {
+                EmptyView()
+            }
+        case .entering, .verifying:
+            if !suspended && scenePhase != .background {
+                NearbyPairingEntry(macName: macName, step: step)
+                    .privacySensitive()
+                    .opacity(scenePhase == .active ? 1 : 0)
+                    .transition(.identity)
+            }
+        case .waiting:
+            PairingStage(
+                link: .waiting,
+                title: "pairing.confirm.title",
+                message: "pairing.confirm.description \(macName) \(ThisDevice.model)",
+                focusTitle: true
+            ) {
+                Text("pairing.confirm.waiting")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } actions: {
+                EmptyView()
+            }
+        }
+    }
+}
+
+/// The entry lives only for the visible editing step. The field and Verify share one submission.
+private struct NearbyPairingEntry: View {
+    @Environment(MobileStore.self) private var store
+    @State private var text = ""
+    @State private var feedback: LocalizedStringResource?
+    let macName: String
+    let step: NearbyPairingStep
+
+    private var canSubmit: Bool { step != .verifying && text.count == NearbyPairingCodeInput.length }
+
+    var body: some View {
+        PairingStage(
+            link: .entering,
+            title: "pairing.nearby.enter.title",
+            message: "pairing.nearby.enter.message \(macName)"
+        ) {
+            VStack(spacing: 8) {
+                NearbyPairingCodeField(
+                    text: Binding(get: { text }, set: {
+                        text = $0
+                        feedback = nil
+                    }),
+                    enabled: step != .verifying,
+                    onInvalid: { report("pairing.nearby.invalid") },
+                    onSubmit: submit
+                )
+                if let feedback {
+                    Text(feedback)
+                        .font(.subheadline)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                }
+            }
+        } actions: {
+            Button(action: submit) {
+                HStack {
+                    if step == .verifying { ProgressView().accessibilityHidden(true) }
+                    Text(step == .verifying ? LocalizedStringResource("pairing.nearby.verifying") : "pairing.nearby.verify")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .disabled(!canSubmit)
+        }
+        .onChange(of: step, initial: true) { _, new in
+            guard case .entering(let incorrect) = new else { return }
+            text = ""
+            if incorrect { report("pairing.nearby.incorrect") }
+        }
+        .onDisappear { text = "" }
+    }
+
+    private func submit() {
+        guard canSubmit, case .nearby(_, .entering) = store.pairing else { return }
+        feedback = nil
+        store.verifyNearbyCode(text)
+    }
+
+    private func report(_ message: LocalizedStringResource) {
+        feedback = message
+        // Finish speaking the error even when the text field takes focus again.
+        var announcement = AttributedString(String(localized: message))
+        announcement.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(announcement).post()
     }
 }
 
@@ -318,9 +470,7 @@ private struct PairingWelcome: View {
     }
 }
 
-/// The Macs announcing Trail on this network and not paired yet, live. Tapping one that takes
-/// nearby requests pairs with it (the code on both screens ties them); one that does not says what
-/// to do on it first. Under them, the one thing to check on the Mac.
+/// The Macs announcing Trail on this network. A tap requests a code on the chosen Mac.
 private struct NearbyMacs: View {
     @Environment(MobileStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -337,8 +487,9 @@ private struct NearbyMacs: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 16)
             VStack(spacing: 0) {
-                let macs = store.nearbyUnpairedMacs
-                let paired = store.nearbyPairedMacs
+                let nearby = store.nearbyMacs
+                let macs = nearby.unpaired
+                let paired = nearby.paired
                 if macs.isEmpty && paired.isEmpty {
                     HStack(spacing: 12) {
                         ProgressView()
@@ -398,7 +549,7 @@ private struct NearbyMacs: View {
                 }
             }
             .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-            .animation(.smooth, value: store.discoveredMacs)
+            .animation(reduceMotion ? nil : .smooth, value: store.discoveredMacs)
             Text("pairing.remote_access_hint")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -407,7 +558,7 @@ private struct NearbyMacs: View {
     }
 }
 
-/// What tapping a nearby Mac does: pair at once, or what to do on the Mac first.
+/// Whether this Mac accepts nearby pairing requests.
 private struct NearbyMacHint: View {
     let mac: RemoteMac
 
@@ -446,6 +597,7 @@ private struct AnimatedPresentationDetent: ViewModifier {
     /// there, and a second one turns the form into a sheet at the bottom of the screen until it
     /// leaves (seen on iPad: the sheet dropped and came back to the center).
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var detents: Set<PresentationDetent>
     @State private var selection: PresentationDetent
 
@@ -460,7 +612,7 @@ private struct AnimatedPresentationDetent: ViewModifier {
             .presentationDetents(detents, selection: $selection)
             .task(id: target) {
                 guard target != selection else { return }
-                guard sizeClass != .regular else {
+                guard sizeClass != .regular, !reduceMotion else {
                     selection = target
                     detents = [target]
                     return
@@ -520,7 +672,7 @@ private struct FormSheetHeight: UIViewRepresentable {
             let target = min(height, room)
             guard target != applied else { return }
             let size = CGSize(width: sheet.view.bounds.width, height: target)
-            if applied == nil {
+            if applied == nil || UIAccessibility.isReduceMotionEnabled {
                 sheet.preferredContentSize = size
             } else {
                 // The container lays the form out again inside the animation: the size change
@@ -565,6 +717,8 @@ private struct PairingStage<Details: View, Actions: View>: View {
     let link: PairingLinkHeader.LinkState
     let title: LocalizedStringResource
     let message: LocalizedStringResource
+    let focusTitle: Bool
+    @AccessibilityFocusState private var titleFocused: Bool
     @ViewBuilder let details: Details
     @ViewBuilder let actions: Actions
 
@@ -572,12 +726,14 @@ private struct PairingStage<Details: View, Actions: View>: View {
         link: PairingLinkHeader.LinkState,
         title: LocalizedStringResource,
         message: LocalizedStringResource,
+        focusTitle: Bool = false,
         @ViewBuilder details: () -> Details,
         @ViewBuilder actions: () -> Actions
     ) {
         self.link = link
         self.title = title
         self.message = message
+        self.focusTitle = focusTitle
         self.details = details()
         self.actions = actions()
     }
@@ -594,6 +750,9 @@ private struct PairingStage<Details: View, Actions: View>: View {
         ScrollView {
             contents.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
+        // With the keyboard up, keep the field and its feedback in view at large text sizes.
+        .defaultScrollAnchor(link == .entering ? .bottom : nil, for: .initialOffset)
+        .defaultScrollAnchor(link == .entering ? .bottom : nil, for: .sizeChanges)
         .scrollBounceBehavior(.basedOnSize)
         // iOS 27 defaults the edge under the toolbar to hard; soft reads better.
         .scrollEdgeEffectStyle(.soft, for: .vertical)
@@ -631,6 +790,9 @@ private struct PairingStage<Details: View, Actions: View>: View {
                 Text(title)
                     .font(.title.bold())
                     .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($titleFocused)
+                    .onAppear { if focusTitle { titleFocused = true } }
                 Text(message)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -651,7 +813,9 @@ struct PairingLinkHeader: View {
         case asking
         /// Talking to the Mac, or waiting for its owner.
         case waiting
-        /// Both screens show the code; the person compares them.
+        /// The person enters a code shown on the computer.
+        case entering
+        /// The person compares the link code on the two screens.
         case comparing
         case connected
         case failed
@@ -676,7 +840,7 @@ struct PairingLinkHeader: View {
         }
         .font(.system(size: 52))
         .symbolRenderingMode(.hierarchical)
-        .animation(.smooth, value: state)
+        .animation(reduceMotion ? nil : .smooth, value: state)
         .accessibilityHidden(true)
     }
 
@@ -690,7 +854,7 @@ struct PairingLinkHeader: View {
         switch state {
         case .asking: "trail.deep-links"
         case .waiting: "ellipsis"
-        case .comparing: "trail.permissions"
+        case .entering, .comparing: "trail.permissions"
         case .connected: "trail.success-fill"
         case .failed: "trail.warning-fill"
         }
@@ -698,7 +862,7 @@ struct PairingLinkHeader: View {
 
     private var tint: AnyShapeStyle {
         switch state {
-        case .asking, .comparing: AnyShapeStyle(.tint)
+        case .asking, .entering, .comparing: AnyShapeStyle(.tint)
         case .waiting: AnyShapeStyle(.secondary)
         case .connected: AnyShapeStyle(Color.green)
         case .failed: AnyShapeStyle(Color.orange)
@@ -738,32 +902,6 @@ private struct PairedDevicesSummary: View {
                 Text(title)
             }
             .padding(.vertical, 12)
-        }
-    }
-}
-
-/// The six digits both screens show, in two groups of three, large enough to compare from a
-/// distance.
-private struct PairingCode: View {
-    let code: String
-
-    var body: some View {
-        HStack(spacing: 16) {
-            group(code.prefix(3))
-            group(code.suffix(3))
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: code.map(String.init).joined(separator: " ")))
-    }
-
-    private func group(_ digits: Substring) -> some View {
-        HStack(spacing: 8) {
-            ForEach(Array(digits.enumerated()), id: \.offset) { _, digit in
-                Text(verbatim: String(digit))
-                    .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
-                    .frame(width: 44, height: 58)
-                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
-            }
         }
     }
 }

@@ -11,6 +11,23 @@ struct HostDirectoryTests {
         )
     }
 
+    @Test("A changed authority cannot replace a saved host or its certificate")
+    func pairingUnderAnotherAuthority() async throws {
+        let saved = record("a", name: "Studio")
+        let store = InMemoryHostStore()
+        let directory = HostDirectory(store: store)
+        try await directory.add(saved, certificate: Data([1]))
+        let other = PairedHostRecord(
+            daemonID: saved.id, name: saved.name, addresses: saved.addresses, port: saved.port,
+            fingerprint: "different", clientID: "client-b"
+        )
+        await #expect(throws: HostDirectoryError.authorityChanged(daemonID: saved.id)) {
+            try await directory.add(other, certificate: Data([2]))
+        }
+        #expect(try await directory.pairedRecords() == [saved])
+        #expect(store.certificate(daemonID: saved.id) == Data([1]))
+    }
+
     @Test("Two Macs coexist and forgetting one keeps the other and its certificate")
     func twoMacsThenForgetOne() async throws {
         let store = InMemoryHostStore()

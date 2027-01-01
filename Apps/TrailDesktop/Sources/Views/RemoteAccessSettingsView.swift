@@ -9,7 +9,7 @@ import TrailMirror
 struct RemoteAccessSettingsView: View {
     @Bindable var controller: RemoteAccessController
     /// Brings the approval window forward (it lives outside Settings, so a notice can open it too).
-    var reviewRequest: () -> Void = {}
+    var reviewRequest: (String) -> Void = { _ in }
 
     @State private var showPairingSheet = false
     @State private var showNetworkDetails = false
@@ -39,7 +39,7 @@ struct RemoteAccessSettingsView: View {
                     .controlSize(.small)
             }
         }
-        .task { await controller.watch() }
+        .task { if controller.status == nil { await controller.refresh() } }
         .task(id: copiedChangeCount) {
             guard let count = copiedChangeCount, let expiry = copiedLinkExpiry else { return }
             // The secret leaves the pasteboard when it stops working, unless something
@@ -210,10 +210,11 @@ struct RemoteAccessSettingsView: View {
                     Image(symbol: request.deviceModel.hasPrefix("iPad") ? "trail.tablet" : "trail.iphone")
                         .foregroundStyle(.tint)
                 } trailing: {
-                    Button("remote.review", action: reviewRequest)
+                    Button("remote.review") { reviewRequest(request.requestID) }
                 }
-                // The row is the Mac's prompt in Settings: the device may show its code now.
-                .task(id: request.requestID) { await controller.markShown(requestID: request.requestID) }
+                .task(id: request.requestID) {
+                    if request.kind == .link { await controller.markShown(requestID: request.requestID) }
+                }
             }
         }
     }
@@ -399,6 +400,17 @@ private struct RemotePairingModalSheet: View {
         .fixedSize(horizontal: false, vertical: true)
         // The QR is a credential: keep this sheet out of screen capture and sharing while it shows.
         .hiddenFromScreenSharing()
+        .task(id: controller.qrSession?.sessionID) {
+            guard let session = controller.qrSession else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, session.expiresAt.timeIntervalSinceNow)))
+            } catch {
+                DesktopLog.runtime.debug("Pairing QR expiry cancelled")
+                return
+            }
+            guard !Task.isCancelled, session.sessionID == controller.qrSession?.sessionID else { return }
+            controller.closeQRPairing()
+        }
         .task(id: copiedLink) {
             guard copiedLink else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -441,6 +453,11 @@ struct RemotePairingApprovalSheet: View {
     @State private var allowEnabled = false
     static let allowDelay: Duration = .seconds(1)
 
+    private var instructions: LocalizedStringResource {
+        if request.kind != .nearby { return "remote.approval_help" }
+        return request.isVerifiedNearby ? "remote.nearby_allow_help" : "remote.nearby_code_help"
+    }
+
     var body: some View {
         VStack(spacing: 14) {
             Image(symbol: request.deviceModel.hasPrefix("iPad") ? "trail.tablet" : "trail.iphone")
@@ -453,7 +470,7 @@ struct RemotePairingApprovalSheet: View {
                     .font(.headline)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("remote.approval_help")
+                Text(instructions)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -471,12 +488,25 @@ struct RemotePairingApprovalSheet: View {
                 .padding(.top, 2)
             }
 
-            Text(verbatim: Self.spaced(request.confirmationCode))
-                .font(.system(size: 32, weight: .semibold, design: .monospaced))
-                .accessibilityLabel(Text(verbatim: request.confirmationCode))
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+            if request.isVerifiedNearby {
+                HStack {
+                    Image(symbol: "trail.success-fill")
+                        .foregroundStyle(.green)
+                        .accessibilityHidden(true)
+                    Text("remote.nearby_verified")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.headline)
+            } else {
+                Text(verbatim: Self.spaced(request.confirmationCode))
+                    .font(.system(size: 32, weight: .semibold, design: .monospaced))
+                    .accessibilityLabel(Text("remote.pairing_code"))
+                    .accessibilityValue(Text(verbatim: Self.spoken(request.confirmationCode)))
+                    .privacySensitive()
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity)
+                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+            }
 
             HStack(spacing: 10) {
                 Button(role: .cancel) { decide(false) } label: {
@@ -490,22 +520,34 @@ struct RemotePairingApprovalSheet: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!allowEnabled)
+                .disabled(!Self.canAllow(request, delayElapsed: allowEnabled))
             }
             .controlSize(.large)
             .padding(.top, 4)
         }
         .task(id: request.requestID) {
             allowEnabled = false
-            try? await Task.sleep(for: Self.allowDelay)
-            allowEnabled = !Task.isCancelled
+            do {
+                try await Task.sleep(for: Self.allowDelay)
+                allowEnabled = !Task.isCancelled
+            } catch {
+                DesktopLog.runtime.debug("Pairing approval delay cancelled")
+            }
         }
         .padding(24)
         .frame(width: 316)
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// `123 456`, as the device shows it.
+    static func canAllow(_ request: TrailRemotePairingRequest, delayElapsed: Bool) -> Bool {
+        delayElapsed && (request.isVerifiedNearby || (request.kind == .link && request.hasDisplayCode))
+    }
+
+    static func spoken(_ code: String) -> String {
+        code.map(String.init).joined(separator: " ")
+    }
+
+    /// Two groups of three, including leading zeros.
     static func spaced(_ code: String) -> String {
         guard code.count == 6 else { return code }
         return "\(code.prefix(3)) \(code.suffix(3))"

@@ -90,6 +90,19 @@ extension TrailObserved {
 
 extension TrailObserved: Equatable where Value: Equatable {}
 
+extension TrailObservationTopic where Value == TrailRemoteAccessStatus {
+    /// Local access settings and pairing progress. Only the approver's dedicated read carries a nearby code.
+    public static var remoteAccess: Self {
+        Self(name: "remoteAccess", wire: Components.Schemas.RemoteAccessStatus.self) { status in
+            guard status.pairingSession == nil, status.pendingRequests.allSatisfy({ $0.confirmationCode.isEmpty })
+            else {
+                throw TrailObservationDecoding.error("remoteAccess")
+            }
+            return OpenAPIWireClient.mapRemoteAccessStatus(status)
+        }
+    }
+}
+
 // MARK: - Wave 0 topics
 
 extension TrailObservationTopic where Value == DeviceList {

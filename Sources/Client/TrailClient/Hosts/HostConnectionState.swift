@@ -23,6 +23,9 @@ public enum HostConnectionState: Sendable, Hashable {
         return false
     }
 
+    /// A protocol mismatch also stops automatic retries, but leaves the pairing intact.
+    public var requiresNewPairing: Bool { self == .revoked }
+
     /// No further automatic attempt will change this state.
     public var isTerminal: Bool {
         switch self {

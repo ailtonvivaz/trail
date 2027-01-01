@@ -57,9 +57,13 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                 decide: { [state] requestID, allow, code in
                     await state.remoteAccess?.decide(requestID: requestID, allow: allow, code: code)
                 },
-                openApproval: { [weak self] presentation in await self?.remoteApproval?.present(presentation) }
+                openApproval: { [weak self] requestID, presentation in
+                    await self?.remoteApproval?.present(requestID: requestID, presentation: presentation)
+                }
             )
-            state.showRemoteApproval = { [weak self] in self?.showRemoteApproval() }
+            state.showRemoteApproval = { [weak self] requestID in
+                Task { await self?.remoteApproval?.present(requestID: requestID) }
+            }
             menuBar = TrailMenuBar(
                 state: state,
                 presence: presence,
@@ -182,10 +186,6 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     /// Trail › Settings, on the Remote tab.
     private func showRemoteAccessSettings() {
         showSettings(tab: .remoteAccess)
-    }
-
-    private func showRemoteApproval() {
-        Task { await remoteApproval?.present() }
     }
 
     func showSettings(tab: DesktopSettingsTab? = nil) {

@@ -5,8 +5,8 @@ import TrailClient
 /// `trail remote …` and the MCP tool, so the three cannot drift.
 protocol DesktopRemoteAccessServicing: Sendable {
     func remoteAccess(_ action: TrailRemoteAccessAction) async throws -> TrailRemoteAccessStatus
-    /// The status read that counts the Desktop as the pairing approver for the next ten seconds
-    ///.
+    func observeRemoteAccess() async -> AsyncThrowingStream<DesktopObserved<TrailRemoteAccessStatus>, any Error>
+    /// Renews the Desktop's ten-second presence and supplies codes for local presentation.
     func remoteAccessAsApprover() async throws -> TrailRemoteAccessStatus
     /// Opens a pairing window for `kind`: `.link` is issued at "Copy Link" and never shows in the
     /// status.
@@ -21,6 +21,10 @@ protocol DesktopRemoteAccessServicing: Sendable {
 }
 
 extension TrailDesktopService: DesktopRemoteAccessServicing {
+    func observeRemoteAccess() async -> AsyncThrowingStream<DesktopObserved<TrailRemoteAccessStatus>, any Error> {
+        Self.desktopObservation(client.observe(.remoteAccess), topic: "remoteAccess") { $0 }
+    }
+
     func remoteAccess(_ action: TrailRemoteAccessAction) async throws -> TrailRemoteAccessStatus {
         try await client.performRemoteAccess(action)
     }

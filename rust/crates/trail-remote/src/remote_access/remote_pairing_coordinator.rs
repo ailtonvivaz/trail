@@ -7,14 +7,12 @@
 //! - **Link**: the same, with a secret of kind `link` (the person clicked "Copy Link"). The request
 //!   waits until the person at the Mac allows or refuses it; both screens show the same six-digit
 //!   code, so the person allows the device they hold.
-//! - **Nearby**: no secret. The device found the Mac on the local network and asks to pair; the Mac
-//!   commits to a nonce before it sees the device's, both derive a six-digit code from the two
-//!   nonces and the two keys (`TrailRemotePairingSAS`), and the person compares it. One request at
-//!   a time, only while an approver is present, limited per source address (an IPv6 /64 counts as
-//!   one address) and paused after three refusals, or requests the person saw and let expire, in a
-//!   row. A request nobody revealed (so the person never saw a prompt) expires without a strike:
-//!   otherwise one host on the LAN could keep nearby pairing paused for good. The daemon tells the
-//!   kinds apart by the secret that arrives, never by what the device says.
+//! - **Nearby**: the Mac commits to a nonce before it sees the device's, then shows the six digits
+//!   from both nonces and keys (`TrailRemotePairingSAS`). Once the person enters them on the device,
+//!   the device can check the Mac's nonce and the person at the Mac can allow the request.
+//!   Only one request at a time, only while an approver is present, limited per source address
+//!   (an IPv6 /64 counts as one address). Three consecutive refusals, exhausted codes or shown
+//!   requests left to expire pause nearby pairing. An unseen expiry never counts against the Mac.
 
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv6Addr;
@@ -23,9 +21,13 @@ use std::time::{Duration, SystemTime};
 
 use futures_util::future::BoxFuture;
 use sha2::{Digest, Sha256};
-use trail_base::{ContinuousRuntimeClock, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{
+    ChangeSignal, ContinuousRuntimeClock, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult,
+    monotonic_deadline,
+};
 use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
+use zeroize::Zeroize;
 
 use crate::random::{lowercase_hex, random_hex};
 use crate::remote_access::remote_client_store::RemoteClientStore;
@@ -123,7 +125,7 @@ impl RemotePairingState {
 }
 
 /// A device's request to pair.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct RemotePairingRequest {
     pub request_id: String,
     pub kind: RemotePairingKind,
@@ -133,26 +135,59 @@ pub struct RemotePairingRequest {
     pub device_model: String,
     pub signing_request_der: Vec<u8>,
     pub key_fingerprint: String,
-    /// Six digits; empty while a nearby request waits for the device's nonce.
+    /// For nearby pairing, only the Mac's approval window may display this value.
     pub confirmation_code: String,
+    pub code_verified: bool,
+    pub attempts_exhausted: bool,
+    failed_attempts: usize,
+    /// Independent of the wall clock so a clock adjustment cannot extend a nearby request.
+    nearby_deadline: Option<u64>,
     pub requested_at: SystemTime,
     pub state: RemotePairingState,
     /// When the request entered its current state.
     pub state_since: SystemTime,
     pub client_id: Option<String>,
     pub certificate_der: Option<Vec<u8>>,
-    /// When an approver put the request in front of the person at the Mac. The device keeps its
-    /// code hidden until then; `None` while nobody did.
+    /// When an approver put the request in front of the person at the Mac.
     pub shown_at: Option<SystemTime>,
     /// SHA-256 of the device key's SubjectPublicKeyInfo (nearby).
     pub key_hash: Vec<u8>,
-    /// The Mac's nonce and its commitment (nearby); the nonce stays secret until the reveal.
-    pub mac_nonce: Vec<u8>,
+    /// Secret until the code is verified. Only the requesting device needs the opening.
+    mac_nonce: Vec<u8>,
     pub commitment: Vec<u8>,
     pub device_nonce: Vec<u8>,
 }
 
+impl std::fmt::Debug for RemotePairingRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemotePairingRequest")
+            .field("kind", &self.kind)
+            .field("state", &self.state)
+            .field("code_verified", &self.code_verified)
+            .finish_non_exhaustive()
+    }
+}
+
 impl RemotePairingRequest {
+    pub fn verified_mac_nonce(&self) -> Option<&[u8]> {
+        (self.kind == RemotePairingKind::Nearby
+            && self.code_verified
+            && matches!(self.state, RemotePairingState::Pending | RemotePairingState::Allowed))
+        .then_some(self.mac_nonce.as_slice())
+    }
+
+    fn end(&mut self, state: RemotePairingState, now: SystemTime) {
+        self.state = state;
+        self.state_since = now;
+        if self.kind == RemotePairingKind::Nearby {
+            self.confirmation_code.zeroize();
+            if state != RemotePairingState::Allowed {
+                self.mac_nonce.zeroize();
+            }
+            self.device_nonce.zeroize();
+        }
+    }
+
     /// What the device reads: a QR request has no prompt to wait for.
     pub fn is_shown(&self) -> bool {
         self.kind == RemotePairingKind::Qr || self.shown_at.is_some()
@@ -182,7 +217,7 @@ struct CoordinatorState {
     nearby_paused_until: Option<SystemTime>,
     approver_seen_at: Option<SystemTime>,
     availability_observer: Option<RemotePairingAvailabilityObserver>,
-    last_announced_availability: Option<bool>,
+    last_announced_availability: Option<RemoteNearbyPairingState>,
     availability_timers: HashMap<Uuid, OwnedTask<()>>,
     /// Requests being allowed right now (certificate issued, client saved): no second decision
     /// may start on them until `decide` finishes or `abandon_decision` gives them back.
@@ -192,6 +227,7 @@ struct CoordinatorState {
 /// The pairing windows and requests of this daemon.
 pub struct RemotePairingCoordinator {
     state: Mutex<CoordinatorState>,
+    pub(super) signal: ChangeSignal<()>,
     clock: SharedClock,
     wall_clock: WallClock,
     this: Weak<RemotePairingCoordinator>,
@@ -203,6 +239,8 @@ impl RemotePairingCoordinator {
     pub const NEARBY_REVEAL_LIFETIME: f64 = 30.0;
     /// A revealed nearby request waits this long for the person at the Mac.
     pub const NEARBY_APPROVAL_LIFETIME: f64 = 120.0;
+    /// A third wrong entry ends this request and counts as a refusal.
+    pub const MAXIMUM_CODE_ATTEMPTS: usize = 3;
     /// Nearby requests accepted per source address in `NEARBY_ADDRESS_WINDOW`.
     pub const MAXIMUM_NEARBY_REQUESTS_PER_ADDRESS: usize = 3;
     pub const NEARBY_ADDRESS_WINDOW: f64 = 600.0;
@@ -232,6 +270,7 @@ impl RemotePairingCoordinator {
     pub fn with_clocks(clock: SharedClock, wall_clock: WallClock) -> Arc<Self> {
         Arc::new_cyclic(|this| Self {
             state: Mutex::new(CoordinatorState::default()),
+            signal: ChangeSignal::new(),
             clock,
             wall_clock,
             this: this.clone(),
@@ -320,8 +359,12 @@ impl RemotePairingCoordinator {
     pub fn nearby_state(&self, now: SystemTime) -> RemoteNearbyPairingState {
         let mut state = self.state();
         self.expire_stale(&mut state, now);
-        let paused = Self::active_pause(&state, now);
-        let present = Self::approver_present_in(&state, now);
+        Self::availability(&state, now)
+    }
+
+    fn availability(state: &CoordinatorState, now: SystemTime) -> RemoteNearbyPairingState {
+        let paused = Self::active_pause(state, now);
+        let present = Self::approver_present_in(state, now);
         RemoteNearbyPairingState {
             accepting: present && paused.is_none(),
             approver_present: present,
@@ -354,13 +397,19 @@ impl RemotePairingCoordinator {
     async fn refresh_availability(&self, now: SystemTime) {
         let observer = {
             let mut state = self.state();
-            let accepting = Self::approver_present_in(&state, now) && Self::active_pause(&state, now).is_none();
-            if state.last_announced_availability == Some(accepting) {
+            let current = Self::availability(&state, now);
+            let previous = state.last_announced_availability.replace(current);
+            if previous == Some(current) {
                 return;
             }
-            state.last_announced_availability = Some(accepting);
-            state.availability_observer.clone().map(|observer| (observer, accepting))
+            // The UI also tracks presence during a pause. Bonjour advertises only acceptance.
+            state
+                .availability_observer
+                .clone()
+                .filter(|_| previous.is_none_or(|old| old.accepting != current.accepting))
+                .map(|observer| (observer, current.accepting))
         };
+        self.signal.notify_all();
         if let Some((observer, accepting)) = observer {
             observer(accepting).await;
         }
@@ -368,20 +417,25 @@ impl RemotePairingCoordinator {
 
     /// Presence and pauses end without any request arriving: look again when they do.
     fn schedule_availability_check(&self, state: &mut CoordinatorState, delay: f64) {
-        if state.availability_observer.is_none() {
-            return;
-        }
+        self.schedule_check(state, delay + 0.1);
+    }
+
+    /// Deadlines wake the Desktop and the waiting device even if no further calls arrive.
+    fn schedule_check(&self, state: &mut CoordinatorState, delay: f64) -> u64 {
         let id = Uuid::new_v4();
         let this = self.this.clone();
         let clock = self.clock.clone();
+        let deadline = monotonic_deadline(Duration::from_secs_f64(delay), clock.now());
         let timer = OwnedTask::spawn(async move {
-            clock.sleep_for(Duration::from_secs_f64(delay + 0.1)).await;
+            clock.sleep_until(deadline).await;
             let Some(coordinator) = this.upgrade() else { return };
             let now = (coordinator.wall_clock)();
+            coordinator.expire_stale(&mut coordinator.state(), now);
             coordinator.refresh_availability(now).await;
             coordinator.timer_finished(id);
         });
         state.availability_timers.insert(id, timer);
+        deadline
     }
 
     /// A timer that ran leaves the table (a cancelled one is removed by `reset`).
@@ -460,6 +514,10 @@ impl RemotePairingCoordinator {
             signing_request_der: signing_request_der.to_vec(),
             key_fingerprint: RemoteClientStore::key_fingerprint(&key_info),
             confirmation_code: Self::confirmation_code(secret, &key_info),
+            code_verified: false,
+            attempts_exhausted: false,
+            failed_attempts: 0,
+            nearby_deadline: None,
             requested_at: now,
             state: RemotePairingState::Pending,
             state_since: now,
@@ -472,6 +530,10 @@ impl RemotePairingCoordinator {
             device_nonce: Vec::new(),
         };
         state.requests.insert(pending.request_id.clone(), pending.clone());
+        if pending.kind == RemotePairingKind::Link {
+            self.schedule_check(&mut state, Self::REQUEST_LIFETIME + 0.1);
+            self.signal.notify_all();
+        }
         Ok(pending)
     }
 
@@ -535,6 +597,10 @@ impl RemotePairingCoordinator {
             signing_request_der: signing_request_der.to_vec(),
             key_fingerprint: RemoteClientStore::key_fingerprint(&key_info),
             confirmation_code: String::new(),
+            code_verified: false,
+            attempts_exhausted: false,
+            failed_attempts: 0,
+            nearby_deadline: Some(self.schedule_check(&mut state, Self::NEARBY_REVEAL_LIFETIME)),
             requested_at: now,
             state: RemotePairingState::AwaitingReveal,
             state_since: now,
@@ -550,8 +616,8 @@ impl RemotePairingCoordinator {
         Ok(request)
     }
 
-    /// Step 2 of nearby pairing: the device's nonce arrives, the Mac's is opened and the code is
-    /// computed. One reveal per request: a second one, or one after the request expired, is
+    /// Step 2 of nearby pairing: the device's nonce arrives and the Mac computes the code.
+    /// One reveal per request: a second one, or one after the request expired, is
     /// refused. The request is then `Pending`, for the person at the Mac.
     pub fn reveal(
         &self,
@@ -575,6 +641,14 @@ impl RemotePairingCoordinator {
         if device_nonce.len() != TrailRemotePairingSAS::NONCE_LENGTH {
             return Err(TrailError::new(TrailErrorCode::InvalidArgument, "The device nonce must be 32 bytes."));
         }
+        if !TrailRemotePairingSAS::verify(
+            &request.commitment,
+            authority_fingerprint,
+            &request.key_hash,
+            &request.mac_nonce,
+        ) {
+            return Err(Self::refusal("pairing_code_not_ready"));
+        }
         let code =
             TrailRemotePairingSAS::code(authority_fingerprint, &request.key_hash, device_nonce, &request.mac_nonce)
                 .map_err(|_| TrailError::new(TrailErrorCode::Internal, "The pairing code could not be made."))?;
@@ -582,13 +656,15 @@ impl RemotePairingCoordinator {
         request.confirmation_code = code;
         request.state = RemotePairingState::Pending;
         request.state_since = now;
+        request.nearby_deadline = Some(self.schedule_check(&mut state, Self::NEARBY_APPROVAL_LIFETIME));
         state.requests.insert(request_id.to_owned(), request.clone());
+        self.signal.notify_all();
         Ok(request)
     }
 
-    /// An approver (the Desktop, or the CLI printing the request to a person) put a pending request
-    /// in front of the person at the Mac. Idempotent: the first time stays. A request that is not
-    /// waiting (unknown, expired, decided) is refused like a decision on it.
+    /// The Desktop displayed the request, or the CLI printed a link request for a person.
+    /// Idempotent: the first time stays. A request that is not waiting (unknown, expired,
+    /// decided) is refused like a decision on it.
     pub fn mark_shown(&self, request_id: &str, now: SystemTime) -> TrailResult<RemotePairingRequest> {
         let mut state = self.state();
         self.expire_stale(&mut state, now);
@@ -601,12 +677,71 @@ impl RemotePairingCoordinator {
         };
         if request.shown_at.is_none() {
             request.shown_at = Some(now);
+            self.signal.notify_all();
         }
         Ok(request.clone())
     }
 
-    /// Whether `code` is the one a `link` or `nearby` request's device shows; refuses when not. A
-    /// QR request has no code to compare.
+    /// The device transcribed the Mac's code. This spends it but does not issue a certificate or
+    /// restart the approval deadline. A lost response can be reconciled by reading the request.
+    pub fn verify_nearby(&self, request_id: &str, code: &str, now: SystemTime) -> TrailResult<RemotePairingRequest> {
+        let mut state = self.state();
+        self.expire_stale(&mut state, now);
+        let Some(request) =
+            state.requests.get_mut(request_id).filter(|request| request.kind == RemotePairingKind::Nearby)
+        else {
+            return Err(Self::no_pending_request(request_id));
+        };
+        if request.attempts_exhausted {
+            return Err(Self::refusal("pairing_rate_limited"));
+        }
+        if request.state != RemotePairingState::Pending || !request.is_shown() || request.code_verified {
+            return Err(Self::refusal("pairing_code_not_ready"));
+        }
+        if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Enter the six digits of the pairing code."));
+        }
+        if !trail_host::token::constant_time_equal(request.confirmation_code.as_bytes(), code.as_bytes()) {
+            request.failed_attempts += 1;
+            if request.failed_attempts < Self::MAXIMUM_CODE_ATTEMPTS {
+                return Err(Self::refusal("pairing_code_mismatch"));
+            }
+            request.attempts_exhausted = true;
+            request.end(RemotePairingState::Refused, now);
+            self.note_nearby_outcome(&mut state, false, now);
+            self.signal.notify_all();
+            return Err(Self::refusal("pairing_rate_limited"));
+        }
+        request.code_verified = true;
+        request.confirmation_code.zeroize();
+        self.signal.notify_all();
+        Ok(request.clone())
+    }
+
+    /// Cancel only this nearby request. If the Mac has already committed its decision, return it
+    /// unchanged so a device that lost that response learns the actual outcome.
+    pub fn cancel_nearby(&self, request_id: &str, now: SystemTime) -> TrailResult<RemotePairingRequest> {
+        let mut state = self.state();
+        self.expire_stale(&mut state, now);
+        let Some(request) =
+            state.requests.get_mut(request_id).filter(|request| request.kind == RemotePairingKind::Nearby)
+        else {
+            return Err(Self::no_pending_request(request_id));
+        };
+        if !request.state.is_waiting() {
+            return Ok(request.clone());
+        }
+        request.end(RemotePairingState::Refused, now);
+        let cancelled = request.clone();
+        state.deciding.remove(request_id);
+        if cancelled.shown_at.is_some() && cancelled.failed_attempts > 0 {
+            self.note_nearby_outcome(&mut state, false, now);
+        }
+        self.signal.notify_all();
+        Ok(cancelled)
+    }
+
+    /// Local comparison belongs to a link. It never authorizes a nearby request.
     pub fn verify_code(&self, code: &str, request_id: &str, now: SystemTime) -> TrailResult<()> {
         let mut state = self.state();
         self.expire_stale(&mut state, now);
@@ -615,6 +750,9 @@ impl RemotePairingCoordinator {
         else {
             return Err(Self::no_pending_request(request_id));
         };
+        if request.kind == RemotePairingKind::Nearby {
+            return Err(Self::refusal("pairing_code_not_ready"));
+        }
         if request.kind == RemotePairingKind::Qr
             || trail_host::token::constant_time_equal(request.confirmation_code.as_bytes(), code.as_bytes())
         {
@@ -665,6 +803,9 @@ impl RemotePairingCoordinator {
         else {
             return Err(Self::no_pending_request(request_id));
         };
+        if request.kind == RemotePairingKind::Nearby && !request.code_verified {
+            return Err(Self::refusal("pairing_code_not_ready"));
+        }
         state.deciding.insert(request_id.to_owned());
         Ok(request)
     }
@@ -682,15 +823,17 @@ impl RemotePairingCoordinator {
             for request in state.requests.values_mut() {
                 if request.state.is_waiting() {
                     // Expired by the Mac turning access off, not by the person ignoring it: no strike.
-                    request.state = RemotePairingState::Expired;
+                    request.end(RemotePairingState::Expired, (self.wall_clock)());
                 }
             }
             state.deciding.clear();
             state.recent_attempts.clear();
             state.recent_nearby_attempts.clear();
             state.approver_seen_at = None;
+            state.last_announced_availability = None;
             std::mem::take(&mut state.availability_timers)
         };
+        self.signal.notify_all();
         for timer in timers.values() {
             timer.cancel();
         }
@@ -706,27 +849,47 @@ impl RemotePairingCoordinator {
         certificate_der: Option<Vec<u8>>,
         now: SystemTime,
     ) -> TrailResult<RemotePairingRequest> {
+        self.decide_saving(request_id, allowed, client_id, certificate_der, now, || TrailResult::Ok(()))
+            .map(|(request, ())| request)
+    }
+
+    /// Recheck at the point of persistence. A cancellation, expiry or reset during issuance can
+    /// still win. Once saving starts under the same lock it and the final outcome are indivisible.
+    pub(super) fn decide_saving<T, E: From<TrailError>>(
+        &self,
+        request_id: &str,
+        allowed: bool,
+        client_id: Option<String>,
+        certificate_der: Option<Vec<u8>>,
+        now: SystemTime,
+        save: impl FnOnce() -> Result<T, E>,
+    ) -> Result<(RemotePairingRequest, T), E> {
         let mut state = self.state();
         self.expire_stale(&mut state, now);
         let claimed = state.deciding.contains(request_id);
-        let Some(mut request) = state
+        let Some(request) = state
             .requests
-            .get(request_id)
+            .get_mut(request_id)
             .filter(|request| request.state == RemotePairingState::Pending && allowed == claimed)
-            .cloned()
         else {
-            return Err(Self::no_pending_request(request_id));
+            return Err(Self::no_pending_request(request_id).into());
         };
-        state.deciding.remove(request_id);
-        request.state = if allowed { RemotePairingState::Allowed } else { RemotePairingState::Refused };
-        request.state_since = now;
+        if allowed && request.kind == RemotePairingKind::Nearby && !request.code_verified {
+            return Err(Self::refusal("pairing_code_not_ready").into());
+        }
+        let saved = save()?;
+        request.end(if allowed { RemotePairingState::Allowed } else { RemotePairingState::Refused }, now);
         request.client_id = client_id;
         request.certificate_der = certificate_der;
-        state.requests.insert(request_id.to_owned(), request.clone());
-        if request.kind == RemotePairingKind::Nearby {
+        let decided = request.clone();
+        state.deciding.remove(request_id);
+        if decided.kind == RemotePairingKind::Nearby {
             self.note_nearby_outcome(&mut state, allowed, now);
+        } else if decided.kind == RemotePairingKind::Qr && allowed {
+            self.schedule_check(&mut state, Self::RETENTION);
         }
-        Ok(request)
+        self.signal.notify_all();
+        Ok((decided, saved))
     }
 
     /// Six digits from the secret and the device's key: the device computes the same.
@@ -741,6 +904,8 @@ impl RemotePairingCoordinator {
 
     fn expire_stale(&self, state: &mut CoordinatorState, now: SystemTime) {
         let mut strikes = 0;
+        let mut expired = false;
+        let instant = self.clock.now();
         for request in state.requests.values_mut() {
             if !request.state.is_waiting() {
                 continue;
@@ -750,11 +915,18 @@ impl RemotePairingCoordinator {
                 (RemotePairingKind::Nearby, _) => Self::NEARBY_APPROVAL_LIFETIME,
                 _ => Self::REQUEST_LIFETIME,
             };
-            if dates::interval(now, request.state_since) <= lifetime {
+            let elapsed = dates::interval(now, request.state_since);
+            if let Some(deadline) = request.nearby_deadline {
+                if instant < deadline && elapsed < lifetime {
+                    continue;
+                }
+            } else if elapsed <= lifetime {
                 continue;
             }
             let was = request.state;
-            request.state = RemotePairingState::Expired;
+            request.end(RemotePairingState::Expired, now);
+            state.deciding.remove(&request.request_id);
+            expired = true;
             // Only a request the person saw (an approver showed its prompt) and ignored is a strike:
             // one revealed but never shown (no approver put it on screen) is not.
             if request.kind == RemotePairingKind::Nearby
@@ -768,7 +940,11 @@ impl RemotePairingCoordinator {
             self.note_nearby_outcome(state, false, now);
         }
         // Finished requests are read once by their device; keep them a while, then drop them.
+        let count = state.requests.len();
         state.requests.retain(|_, request| dates::interval(now, request.requested_at) < Self::RETENTION);
+        if expired || count != state.requests.len() {
+            self.signal.notify_all();
+        }
     }
 
     /// An allowed nearby request clears the strikes; a refused or expired one adds one, and the

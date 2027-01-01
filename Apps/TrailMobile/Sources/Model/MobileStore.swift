@@ -64,6 +64,11 @@ final class MobileStore {
     private var renewalTasks: [String: Task<Void, Never>] = [:]
     private var pairingTask: Task<Void, Never>?
     private var pairingConfirmation: TrailRemotePairingConfirmation?
+    private(set) var isNearbyPairing = false
+    @ObservationIgnored private var nearbyAttempt: NearbyAttempt?
+    @ObservationIgnored private var nearbyOpening = false
+    @ObservationIgnored private var nearbySuspended = false
+    @ObservationIgnored private var nearbyCloseFailure: PairingFailure?
     private var browser: MacBrowser?
     @ObservationIgnored private var networkMonitor: NWPathMonitor?
     @ObservationIgnored private var networkMonitorID: UUID?
@@ -136,7 +141,12 @@ final class MobileStore {
     /// a pairing link opened from outside; it closes like any sheet, and the empty list behind
     /// offers to connect a Mac.
     var showsPairingSheet: Bool {
-        get { hostsLoaded && (addingMac || pairing.isInFlight) }
+        get {
+            // An unreachable Mac can leave a cancellation unresolved. The sheet can close,
+            // but adding a Mac again must return to that request before starting another.
+            if case .failed(.nearbyUncertain) = pairing { return hostsLoaded && addingMac }
+            return hostsLoaded && (addingMac || pairing.isInFlight)
+        }
         set {
             guard !newValue else { return }
             dismissPairing()
@@ -150,16 +160,11 @@ final class MobileStore {
 
     // MARK: - Hosts
 
-    /// Macs announcing Trail nearby that this device is not paired with.
-    var nearbyUnpairedMacs: [RemoteMac] {
-        var seen = Set(hosts.map(\.id))
-        return discoveredMacs.filter { seen.insert($0.id).inserted }
-    }
-
-    /// Macs announcing Trail nearby that this device is paired with already: the end of the
-    /// nearby list, so adding another Mac does not leave the person looking for the one they have.
-    var nearbyPairedMacs: [RemoteMac] {
-        hosts.compactMap(nearbyMac(for:))
+    var nearbyMacs: NearbyPairingList<RemoteMac> {
+        NearbyPairingList(
+            discovered: discoveredMacs,
+            saved: hosts.map { ($0.id, $0.state, nearbyMac(for: $0)) }
+        )
     }
 
     /// The paired Mac announces Trail on this network now: it is awake and here, so a failing
@@ -307,8 +312,9 @@ final class MobileStore {
         workspace(for: device).showScreen()
     }
 
-    /// The Mac forgot this device: pairing again (its QR) brings it back with a new identity.
+    /// Open the chooser without forgetting the saved Mac or starting a request on its behalf.
     func pairAgain(_: RemoteHost) {
+        showsSettings = false
         addingMac = true
     }
 
@@ -636,6 +642,10 @@ final class MobileStore {
             Self.log.error("Not a Trail pairing link, or not on the local network")
             return
         }
+        guard nearbyAttempt == nil, !nearbyOpening else { return }
+        pairingTask?.cancel()
+        lastPairingAttempt = nil
+        isNearbyPairing = false
         pendingLink = link
         pairing = .confirmLink(macName: link.macName, fingerprint: link.fingerprint)
     }
@@ -670,6 +680,18 @@ final class MobileStore {
     }
 
     func dismissPairing() {
+        if let attempt = nearbyAttempt {
+            if attempt.cancelling, case .failed(.nearbyUncertain) = pairing {
+                addingMac = false
+                return
+            }
+            closeNearby(attempt)
+            return
+        }
+        nearbyOpening = false
+        nearbySuspended = false
+        nearbyCloseFailure = nil
+        isNearbyPairing = false
         pairingTask?.cancel()
         pairingTask = nil
         pairingConfirmation = nil
@@ -693,6 +715,8 @@ final class MobileStore {
     private typealias PairingResult = (record: PairedHostRecord, certificate: Data)
 
     private func pair(using link: PairingLink) {
+        guard nearbyAttempt == nil, !nearbyOpening else { return }
+        isNearbyPairing = false
         lastPairingAttempt = { [weak self] in self?.pair(using: link) }
         startPairing(macName: link.macName) { [directory] showCode, confirmation in
             // Before any request: a link claiming a paired Mac's ID under another authority
@@ -702,18 +726,362 @@ final class MobileStore {
         }
     }
 
-    /// Pairs with a Mac found on the network, with no QR: the code both screens show, compared by
-    /// the person at the Mac, is what ties this device to that Mac (`runNearbyPairing`).
+    /// One request and its pinned endpoint. Only the current attempt may publish a change.
+    @MainActor
+    private final class NearbyAttempt {
+        let mac: RemoteMac
+        let resolved: MacResolver.Resolved
+        let client: TrailClient
+        let ticket: TrailNearbyPairingTicket
+        let fingerprint: String
+        let spki: Data
+        var decision: TrailNearbyPairingDecision
+        var cancelling = false
+        var saving = false
+        var recoveredWait = false
+        // Keep the entry for a lost Verify reply at most as long as the Mac keeps
+        // results. Clearing it cannot decide the request or authorize a new attempt.
+        private var clearEntry: Task<Void, Never>?
+        var submitted: String? {
+            didSet {
+                clearEntry?.cancel()
+                clearEntry = nil
+                guard submitted != nil else { return }
+                clearEntry = Task { [weak self] in
+                    do {
+                        try await Task.sleep(for: .seconds(600))
+                    } catch {
+                        MobileStore.log.debug("Nearby pairing entry cleanup timer cancelled")
+                        return
+                    }
+                    guard !Task.isCancelled else { return }
+                    self?.submitted = nil
+                }
+            }
+        }
+
+        init(
+            mac: RemoteMac, resolved: MacResolver.Resolved, client: TrailClient,
+            ticket: TrailNearbyPairingTicket, fingerprint: String, spki: Data, decision: TrailNearbyPairingDecision
+        ) {
+            self.mac = mac
+            self.resolved = resolved
+            self.client = client
+            self.ticket = ticket
+            self.fingerprint = fingerprint
+            self.spki = spki
+            self.decision = decision
+        }
+
+        func update(_ operation: TrailNearbyPairingOperation) async throws -> TrailRemotePairingOutcome {
+            try await client.updateNearbyPairing(requestID: ticket.requestID, operation: operation)
+        }
+    }
+
     func pairNearby(_ mac: RemoteMac) {
-        guard let endpoint = mac.endpoint else {
-            pairing = .failed(.generic)
+        guard nearbyAttempt == nil, !nearbyOpening else { return }
+        if let saved = hosts.first(where: { $0.id == mac.id && !$0.state.requiresNewPairing }) {
+            dismissPairing()
+            if !saved.isUp { reconnect(saved) }
             return
         }
-        lastPairingAttempt = { [weak self] in self?.pairNearby(mac) }
-        startPairing(macName: mac.name) { [directory] showCode, confirmation in
-            try await Self.runNearbyPairing(
-                mac, endpoint: endpoint, directory: directory, showCode: showCode, confirmation: confirmation
+        pairingTask?.cancel()
+        pairingConfirmation = nil
+        isNearbyPairing = true
+        nearbySuspended = false
+        lastPairingAttempt = nil
+        guard let endpoint = mac.endpoint else {
+            pairing = .failed(.nearbyUnavailable)
+            return
+        }
+        #if DEBUG
+        if isSample { leaveSample() }
+        #endif
+        if nearbySearch == .notStarted { startNearbySearch() }
+        pairing = .nearby(macName: mac.name, step: .contacting)
+        nearbyOpening = true
+        pairingTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await openNearby(mac, endpoint: endpoint)
+            } catch {
+                guard !Task.isCancelled else { return }
+                nearbyOpening = false
+                let failure = Self.nearbyFailure(error, mac: mac)
+                if let attempt = nearbyAttempt {
+                    // A lost reveal may have opened the Mac window. Close that same request.
+                    closeNearby(attempt, failure: failure)
+                } else {
+                    finishNearby(mac, failure)
+                }
+            }
+        }
+    }
+
+    private func openNearby(_ mac: RemoteMac, endpoint: NWEndpoint) async throws {
+        let resolved = try await MacResolver.resolve(endpoint)
+        try Task.checkCancellation()
+        let observation = TrailRemoteAuthorityObservation()
+        let client = TrailClient(remote: .trustingAuthorityOnFirstUse(
+            host: resolved.host, port: resolved.port, observation: observation
+        ))
+        let request = try await Self.makeRequest()
+        try Task.checkCancellation()
+        let ticket = try await client.submitNearbyPairing(
+            deviceName: request.deviceName, deviceModel: Self.hardwareModel, signingRequestDER: request.csr
+        )
+        // An unrevealed ticket cannot show a prompt or grant access. Even on cancellation
+        // during submission, give the Mac its slot back as soon as the ticket arrives.
+        do {
+            try Task.checkCancellation()
+            guard let observed = observation.fingerprint,
+                  let fingerprint = TrailRemotePairingSAS.bytes(hex: observed),
+                  fingerprint.count == TrailRemotePairingSAS.fingerprintLength,
+                  let prefix = mac.fingerprintPrefix?.lowercased(), !prefix.isEmpty,
+                  observed.hasPrefix(prefix), ticket.daemonID == mac.id
+            else { throw PairingStop(failure: .identityChanged) }
+            try await directory.checkPairing(daemonID: ticket.daemonID, fingerprint: observed)
+            try Task.checkCancellation()
+            let nonce = TrailRemotePairingSAS.makeNonce()
+            let decision = TrailNearbyPairingDecision(
+                ticket: ticket, fingerprint: fingerprint,
+                keyHash: TrailRemotePairingSAS.keyHash(subjectPublicKeyInfoDER: request.spki), deviceNonce: nonce
             )
+            nearbyAttempt = NearbyAttempt(
+                mac: mac, resolved: resolved, client: client, ticket: ticket,
+                fingerprint: observed, spki: request.spki, decision: decision
+            )
+            nearbyOpening = false
+            try await client.revealNearbyPairing(requestID: ticket.requestID, deviceNonce: Data(nonce))
+        } catch {
+            if nearbyAttempt?.ticket.requestID != ticket.requestID {
+                Task {
+                    do {
+                        _ = try await client.updateNearbyPairing(requestID: ticket.requestID, operation: .cancel)
+                    } catch {
+                        Self.log.debug("Could not close an unrevealed nearby request")
+                    }
+                }
+            }
+            throw error
+        }
+        guard !Task.isCancelled, let attempt = nearbyAttempt else { return }
+        if nearbySuspended {
+            pairing = .nearby(macName: mac.name, step: .reconciling)
+        } else {
+            followNearby(attempt, operation: .wait(shown: false, verified: false))
+        }
+    }
+
+    func verifyNearbyCode(_ code: String) {
+        guard case .nearby(_, .entering) = pairing, let attempt = nearbyAttempt,
+              !nearbySuspended, attempt.submitted == nil,
+              code.utf8.count == NearbyPairingCodeInput.length, code.utf8.allSatisfy({ (48...57).contains($0) })
+        else { return }
+        pairing = .nearby(macName: attempt.mac.name, step: .verifying)
+        attempt.submitted = code
+        followNearby(attempt, operation: .verify(code))
+    }
+
+    func suspendNearbyPairing() {
+        guard case .nearby = pairing else { return }
+        nearbySuspended = true
+        guard let attempt = nearbyAttempt, !attempt.cancelling, !attempt.saving else { return }
+        switch pairing {
+        case .nearby(_, .entering), .nearby(_, .waiting):
+            pairingTask?.cancel()
+            pairing = .nearby(macName: attempt.mac.name, step: .reconciling)
+        default:
+            break
+        }
+    }
+
+    func resumeNearbyPairing() {
+        nearbySuspended = false
+        guard let attempt = nearbyAttempt, !attempt.saving, !attempt.cancelling,
+              attempt.submitted == nil, !nearbyOpening else { return }
+        if case .nearby(_, .reconciling) = pairing { reconcileNearbyPairing() }
+    }
+
+    func reconcileNearbyPairing() {
+        guard let attempt = nearbyAttempt, !attempt.saving else { return }
+        if case .failed(.nearbyUncertain) = pairing {
+            nearbySuspended = false
+            attempt.recoveredWait = false
+        }
+        pairing = .nearby(macName: attempt.mac.name, step: .reconciling)
+        followNearby(attempt, operation: attempt.cancelling ? .cancel : .status)
+    }
+
+    func restartPairing() {
+        guard nearbyAttempt == nil, !nearbyOpening else { return }
+        dismissPairing()
+        addingMac = true
+    }
+
+    /// Replace a suspended wait with a single directed request. A previous task may still
+    /// receive a reply, so check cancellation and the attempt again before consuming it.
+    private func followNearby(_ attempt: NearbyAttempt, operation: TrailNearbyPairingOperation) {
+        pairingTask?.cancel()
+        pairingTask = Task { [weak self] in
+            do {
+                try Task.checkCancellation()
+                let result = try await attempt.update(operation)
+                guard !Task.isCancelled, let self, nearbyAttempt === attempt else { return }
+                if case let .wait(shown, verified) = operation {
+                    guard result.state != .pending || result.shown != shown || result.codeVerified != verified else {
+                        throw TrailNearbyPairingDecision.Failure.unexpectedResponse
+                    }
+                    attempt.recoveredWait = false
+                }
+                try await receiveNearby(result, attempt: attempt)
+            } catch {
+                guard !Task.isCancelled, let self, nearbyAttempt === attempt else { return }
+                nearbyError(error, attempt: attempt, operation: operation)
+            }
+        }
+    }
+
+    private func receiveNearby(_ outcome: TrailRemotePairingOutcome, attempt: NearbyAttempt) async throws {
+        // A status read can overtake a Verify whose reply was lost. Do not offer another
+        // entry on that request until a late verification can no longer change its outcome.
+        if !attempt.cancelling, attempt.submitted != nil, outcome.state == .pending, outcome.codeVerified == false {
+            closeNearby(attempt, failure: .nearbyUnavailable)
+            return
+        }
+        let step = try attempt.decision.receive(outcome, entry: attempt.submitted)
+        attempt.submitted = nil
+        let mac = attempt.mac
+        switch step {
+        case .contacting, .entering, .waiting:
+            guard !attempt.cancelling else { throw TrailNearbyPairingDecision.Failure.unexpectedResponse }
+            if nearbySuspended {
+                pairing = .nearby(macName: mac.name, step: .reconciling)
+                return
+            }
+            let stage: NearbyPairingStep = switch step {
+            case .waiting: .waiting
+            case .entering: .entering(incorrect: false)
+            default: .contacting
+            }
+            pairing = .nearby(macName: mac.name, step: stage)
+            followNearby(attempt, operation: .wait(shown: outcome.shown, verified: step == .waiting))
+        case let .allowed(grant):
+            guard TrailRemotePairingRequestBuilder.certificate(grant.certificateDER, certifies: attempt.spki) else {
+                throw PairingStop(failure: .identityChanged)
+            }
+            attempt.saving = true
+            let record = PairedHostRecord(
+                daemonID: attempt.ticket.daemonID, name: attempt.ticket.macName,
+                addresses: [attempt.resolved.host], port: attempt.resolved.port,
+                fingerprint: attempt.fingerprint, clientID: grant.clientID, certificateRenewedAt: Date()
+            )
+            // The catalog can ask for this device's identity as soon as the host is published.
+            updateUSBIdentity(pairing: true)
+            try await directory.add(record, certificate: grant.certificateDER)
+            guard !Task.isCancelled, nearbyAttempt === attempt else { return }
+            nearbyAttempt = nil
+            pairing = .paired(macName: record.name, hostID: record.daemonID)
+        case .expired, .refused, .exhausted:
+            if attempt.cancelling {
+                nearbyAttempt = nil
+                if let failure = nearbyCloseFailure {
+                    finishNearby(mac, failure)
+                } else {
+                    dismissPairing()
+                }
+            } else if step == .expired {
+                finishNearby(mac, .nearbyExpired(macName: mac.name))
+            } else {
+                finishNearby(mac, step == .exhausted ? .rateLimited : .refused)
+            }
+        }
+    }
+
+    private func nearbyError(_ error: any Error, attempt: NearbyAttempt, operation: TrailNearbyPairingOperation) {
+        Self.log.debug("Nearby pairing did not complete")
+        let failure = Self.nearbyFailure(error, mac: attempt.mac)
+        if attempt.saving {
+            updateUSBIdentity()
+            finishNearby(attempt.mac, failure)
+            return
+        }
+        if let clientError = error as? TrailClientError {
+            if clientError.code == .targetNotFound {
+                if attempt.cancelling && nearbyCloseFailure == nil {
+                    nearbyAttempt = nil
+                    dismissPairing()
+                } else {
+                    finishNearby(attempt.mac, nearbyCloseFailure ?? .nearbyExpired(macName: attempt.mac.name))
+                }
+                return
+            }
+            if case .verify = operation {
+                if clientError.details.contains(where: { $0.key == "reason" && $0.value == "pairing_code_mismatch" }) {
+                    attempt.submitted = nil
+                    pairing = .nearby(
+                        macName: attempt.mac.name, step: nearbySuspended ? .reconciling : .entering(incorrect: true)
+                    )
+                    if !nearbySuspended { followNearby(attempt, operation: .wait(shown: true, verified: false)) }
+                    return
+                }
+                if failure == .rateLimited || failure == .paused {
+                    finishNearby(attempt.mac, failure)
+                    return
+                }
+            }
+        }
+        if failure == .identityChanged || failure == .nearbyUnsupported {
+            if attempt.cancelling {
+                finishNearby(attempt.mac, failure)
+            } else {
+                attempt.submitted = nil
+                closeNearby(attempt, failure: failure)
+            }
+            return
+        }
+        switch operation {
+        case .wait, .verify:
+            // One read of this exact request, never a replay of the submitted value.
+            if case .wait = operation {
+                guard !attempt.recoveredWait else {
+                    pairing = .failed(.nearbyUncertain)
+                    return
+                }
+                attempt.recoveredWait = true
+            }
+            reconcileNearbyPairing()
+        case .cancel, .status:
+            pairing = .failed(.nearbyUncertain)
+        }
+    }
+
+    private func closeNearby(_ attempt: NearbyAttempt, failure: PairingFailure? = nil) {
+        guard !attempt.saving else { return }
+        if attempt.cancelling, case .nearby(_, .reconciling) = pairing { return }
+        nearbyCloseFailure = failure
+        attempt.cancelling = true
+        reconcileNearbyPairing()
+    }
+
+    private func finishNearby(_ mac: RemoteMac, _ failure: PairingFailure) {
+        nearbyAttempt = nil
+        nearbyCloseFailure = nil
+        nearbyOpening = false
+        nearbySuspended = false
+        if case .nearbyExpired = failure {
+            lastPairingAttempt = { [weak self] in self?.pairNearby(mac) }
+        }
+        pairing = .failed(failure)
+    }
+
+    private static func nearbyFailure(_ error: any Error, mac: RemoteMac) -> PairingFailure {
+        if error is HostDirectoryError || error is TrailNearbyPairingDecision.Failure { return .identityChanged }
+        if let client = error as? TrailClientError, client.code == .protocolMismatch { return .nearbyUnsupported }
+        switch failure(of: error) {
+        case .expired: return .nearbyExpired(macName: mac.name)
+        case .generic: return .nearbyUnavailable
+        case let other: return other
         }
     }
 
@@ -749,10 +1117,11 @@ final class MobileStore {
         #if DEBUG
         if isSample { leaveSample() }
         #endif
-        pairingTask = Task { [weak self, keychain, directory] in
+        pairingTask = Task { [weak self, directory] in
             do {
                 let paired = try await work({ code in
                     await MainActor.run {
+                        guard !Task.isCancelled else { return }
                         self?.pairing = .awaitingConfirmation(macName: macName, code: code, codeConfirmed: false)
                     }
                 }, confirmation)
@@ -760,10 +1129,9 @@ final class MobileStore {
                 // The authority check first, so a Mac already paired under another authority keeps
                 // its certificate; then the certificate, since the Mac joins the list only once it
                 // can be connected.
-                try await directory.checkPairing(daemonID: paired.record.daemonID, fingerprint: paired.record.fingerprint)
-                try keychain.storeCertificate(paired.certificate, daemonID: paired.record.daemonID)
                 updateUSBIdentity(pairing: true)
-                try await directory.add(paired.record)
+                try await directory.add(paired.record, certificate: paired.certificate)
+                guard !Task.isCancelled else { return }
                 pairing = .paired(macName: paired.record.name, hostID: paired.record.daemonID)
             } catch is CancellationError {
                 return
@@ -860,77 +1228,6 @@ final class MobileStore {
             return (record, allowed.certificateDER)
         }
         throw lastError ?? TrailClientError(code: .daemonUnavailable, message: "No address of the computer answered.")
-    }
-
-    /// Nearby pairing: connects trusting the Mac's authority on first use, commits both sides'
-    /// nonces (the Mac's commitment arrives before this device's nonce leaves), and shows the code
-    /// derived from both. The person compares it at the Mac; only then is the authority this
-    /// device saw the one it pins. Any check that fails stops with no record saved.
-    private nonisolated static func runNearbyPairing(
-        _ mac: RemoteMac,
-        endpoint bonjour: NWEndpoint,
-        directory: HostDirectory,
-        showCode: @escaping ShowCode,
-        confirmation: Confirmation
-    ) async throws -> PairingResult {
-        let resolved = try await MacResolver.resolve(bonjour)
-        let observation = TrailRemoteAuthorityObservation()
-        let client = TrailClient(remote: .trustingAuthorityOnFirstUse(
-            host: resolved.host, port: resolved.port, observation: observation
-        ))
-        let request = try await makeRequest()
-        let ticket = try await client.submitNearbyPairing(
-            deviceName: request.deviceName,
-            deviceModel: Self.hardwareModel,
-            signingRequestDER: request.csr
-        )
-        // The handshake that carried the request recorded the authority the Mac presented.
-        guard let observed = observation.fingerprint,
-              let fingerprint = TrailRemotePairingSAS.bytes(hex: observed),
-              fingerprint.count == TrailRemotePairingSAS.fingerprintLength
-        else { throw PairingStop(failure: .identityChanged) }
-        // Bonjour is not trusted (anyone can announce); these only catch a Mac that changed.
-        // A Mac that announces no fingerprint is refused: every 1.104 announcer has one.
-        guard let announced = mac.fingerprintPrefix?.lowercased(), !announced.isEmpty, observed.hasPrefix(announced) else {
-            throw PairingStop(failure: .identityChanged)
-        }
-        guard ticket.daemonID == mac.id else { throw PairingStop(failure: .identityChanged) }
-        // A paired Mac under another authority is never replaced by this path.
-        try await directory.checkPairing(daemonID: ticket.daemonID, fingerprint: observed)
-
-        let keyHash = TrailRemotePairingSAS.keyHash(subjectPublicKeyInfoDER: request.spki)
-        let deviceNonce = TrailRemotePairingSAS.makeNonce()
-        let macNonce = Array(try await client.revealNearbyPairing(requestID: ticket.requestID, deviceNonce: Data(deviceNonce)))
-        guard TrailRemotePairingSAS.verify(
-            commitment: Array(ticket.commitment),
-            authorityFingerprint: fingerprint,
-            keyHash: keyHash,
-            macNonce: macNonce
-        ) else { throw PairingStop(failure: .identityChanged) }
-        let code = try TrailRemotePairingSAS.code(
-            authorityFingerprint: fingerprint, keyHash: keyHash, deviceNonce: deviceNonce, macNonce: macNonce
-        )
-
-        // Both halves: the Mac allowed AND the person confirmed the same code on this screen. The
-        // code appears here only once the Mac's approval is on its screen (the Mac shows first).
-        let allowed = try await TrailRemotePairingDecision.wait(
-            read: { try await client.readRemotePairing(requestID: ticket.requestID) },
-            confirmation: confirmation,
-            onShown: { await showCode(code) }
-        )
-        guard TrailRemotePairingRequestBuilder.certificate(allowed.certificateDER, certifies: request.spki) else {
-            throw PairingStop(failure: .identityChanged)
-        }
-        let record = PairedHostRecord(
-            daemonID: ticket.daemonID,
-            name: ticket.macName,
-            addresses: [resolved.host],
-            port: resolved.port,
-            fingerprint: observed,
-            clientID: allowed.clientID,
-            certificateRenewedAt: Date()
-        )
-        return (record, allowed.certificateDER)
     }
 
     /// `iPhone18,1`: what the Mac shows beside the device's name.
@@ -1496,6 +1793,20 @@ final class MobileStore {
         catalogTask = nil
         Task { [catalog] in await catalog.stop() }
         pairingTask?.cancel()
+        if let attempt = nearbyAttempt {
+            Task {
+                do {
+                    _ = try await attempt.update(.cancel)
+                } catch {
+                    Self.log.debug("Could not close nearby pairing before sample data")
+                }
+            }
+        }
+        nearbyAttempt = nil
+        nearbyOpening = false
+        nearbySuspended = false
+        nearbyCloseFailure = nil
+        isNearbyPairing = false
         // No real search runs beside sample data: it would overwrite the state shown.
         isSample = true
         browser?.stop()
