@@ -549,7 +549,7 @@ system only says so.
 * yazi 0.2.2 - MIT - Copyright (c) 2020 Chad Brokaw (Linux, Windows only)
 * yoke 0.8.4 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
 * yoke-derive 0.8.4 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
-* zeno 0.3.3 - MIT - Copyright (c) 2020 Chad Brokaw (Linux, Windows only)
+* zeno 0.3.3 - MIT - Copyright (c) 2020 Chad Brokaw
 * zerocopy 0.8.66 - MIT - Copyright 2023 The Fuchsia Authors
 * zerofrom 0.1.8 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
 * zerofrom-derive 0.1.8 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
