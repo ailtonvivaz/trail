@@ -799,7 +799,7 @@ async fn android_debug_traffic_detaches_and_can_start_again_without_touching_the
     assert_eq!(state.verified, Some(false));
     assert_eq!(state.requires_relaunch, Some(false));
     assert!(state.proxy.is_none() && state.ca_installed.is_none());
-    assert!(fixture.controller.condition_state("debug-first").is_err());
+    assert!(fixture.controller.condition_state("debug-first").await.is_err());
     let mut changes = fixture.controller.changes(&fixture.device_id);
     let request = trail_network::NetworkEvent::request(
         "example",
@@ -886,7 +886,7 @@ async fn ios_http_verifies_the_first_exchange_and_closes_on_failure() {
         (Some(NetworkTrafficSource::Debug), Some(false), None, None)
     );
     assert_eq!(lock(&fixture.proxy.0).starts, 0);
-    assert_eq!(fixture.controller.condition_state("archive").unwrap_err().detail_value("source"), Some("debug"));
+    assert_eq!(fixture.controller.condition_state("archive").await.unwrap_err().detail_value("source"), Some("debug"));
     let subscription = fixture.broker.subscribe(&fixture.device_id, "archive").unwrap();
     let reader = lock(&fixture.provider.inspections)[0].1.clone();
     reader.read.open();

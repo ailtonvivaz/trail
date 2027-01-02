@@ -138,6 +138,7 @@ struct PresentationError: Error, Identifiable, Hashable, Sendable {
         case "ios_instance_engine_unavailable", "control_handshake", "engine_protocol": "error.instance_engine_ios"
         case "android_instance_engine_unavailable", "android_engine_version", "android_engine_digest",
              "android_control_version", "android_auth_denied", "android_auth_required": "error.instance_engine_android"
+        case "instance_launch_timeout": "error.instance_launch_timeout"
         case "signing_timeout": "error.instance_signing_timeout"
         case "signing_failed": "error.instance_signing_failed"
         case "instance_build": "error.instance_build_ios"

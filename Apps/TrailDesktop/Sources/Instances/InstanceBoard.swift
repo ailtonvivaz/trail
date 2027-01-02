@@ -77,6 +77,8 @@ final class InstanceBoard {
     var pendingRelaunch: String?
     @ObservationIgnored private var ordinals: [String: Int] = [:]
     @ObservationIgnored private var anchor: UUID?
+    /// Apps that already came and went, whose opening response may still be on its way.
+    @ObservationIgnored private var ended: Set<String> = []
 
     var hasFilters: Bool { !applications.isEmpty || platform != .all }
     var shown: [InstanceCard] {
@@ -105,17 +107,28 @@ final class InstanceBoard {
     }
 
     /// Either the response or the push can arrive first. Only the latter authorizes a screen.
-    func received(_ instance: AppInstance, for id: UUID) {
-        guard let item = card(id) else { return }
+    /// False when the app ended before its response arrived: the card says so, or leaves if it was cancelled.
+    @discardableResult
+    func received(_ instance: AppInstance, for id: UUID) -> Bool {
+        guard let item = card(id) else { return false }
+        if ended.contains(instance.id) {
+            item.error = PresentationError.map(TrailClientError(
+                code: .deviceNotFound, message: "The app instance ended.",
+                details: [.init(key: "reason", value: "instance_ended")]
+            ))
+            if item.cancelling { dismiss(item) }
+            return false
+        }
         item.expect(instance.id)
         guard let published = card(deviceID: instance.id), published !== item,
-              let current = published.instance, let ordinal = published.ordinal else { return }
+              let current = published.instance, let ordinal = published.ordinal else { return true }
         item.attach(current, ordinal: ordinal)
         if selection.remove(published.id) != nil { selection.insert(id) }
         if focused == published.id { focused = id }
         if anchor == published.id { anchor = id }
         cards.removeAll { $0 === published }
         if let batch = item.batch { orderNumbers(in: [batch]) }
+        return true
     }
 
     /// Concurrent opens finish in any order. Assign only the numbers reserved for this
@@ -135,6 +148,7 @@ final class InstanceBoard {
 
     func reconcile(_ instances: [AppInstance]) {
         let current = Set(instances.map(\.id))
+        ended.formUnion(cards.compactMap(\.deviceID).filter { !current.contains($0) })
         cards.removeAll { item in item.deviceID.map { !current.contains($0) } ?? false }
         var byID: [String: InstanceCard] = [:]
         for item in cards {
@@ -168,6 +182,12 @@ final class InstanceBoard {
     func dismiss(_ item: InstanceCard) {
         guard item.instance == nil else { return }
         cards.removeAll { $0 === item }
+        constrainSelection()
+    }
+
+    /// The requests that fed these cards are gone. An app that still opens returns through the feed.
+    func dismissOpening() {
+        cards.removeAll(where: \.isOpening)
         constrainSelection()
     }
 

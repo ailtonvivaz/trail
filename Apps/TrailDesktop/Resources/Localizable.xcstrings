@@ -18602,6 +18602,29 @@
         }
       }
     },
+    "error.instance_launch_timeout" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app didn’t respond while it was opening. Try again when the Mac is less busy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O app não respondeu ao abrir. Tente novamente quando o Mac estiver menos ocupado."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 在打开时没有响应。请在 Mac 不太繁忙时重试。"
+          }
+        }
+      }
+    },
     "error.instance_no_focus" : {
       "extractionState" : "manual",
       "localizations" : {

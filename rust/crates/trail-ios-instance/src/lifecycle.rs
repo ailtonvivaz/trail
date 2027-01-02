@@ -313,9 +313,7 @@ impl Lease {
                 }
                 if status["stage"] == "exited" || status["cleanup"] == "blocked" {
                     let reason = status["reason"].as_str().unwrap_or_default();
-                    return Err(crate::channel::signing_error(reason).unwrap_or_else(|| {
-                        TrailError::new(TrailErrorCode::ApplicationNotRunning, "The app exited before it was ready.")
-                    }));
+                    return Err(crate::channel::launch_error(reason));
                 }
                 self.clock.sleep_for(PROBE).await;
             }

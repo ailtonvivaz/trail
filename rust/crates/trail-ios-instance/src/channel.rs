@@ -297,6 +297,22 @@ pub(super) fn signing_error(reason: &str) -> Option<TrailError> {
     Some(TrailError::new(code, message).detail("reason", reason))
 }
 
+/// Why an app ended before it was ready. The engine stops an app whose interface does not answer in
+/// time while it opens, which a busy Mac can cause: that is not the app exiting by itself.
+pub(super) fn launch_error(reason: &str) -> TrailError {
+    if let Some(error) = signing_error(reason) {
+        return error;
+    }
+    match reason {
+        "agent_timeout" | "launch_timeout" => TrailError::new(
+            TrailErrorCode::Timeout,
+            "The app didn't respond while it was opening. Try again when the Mac is less busy.",
+        )
+        .detail("reason", "instance_launch_timeout"),
+        _ => TrailError::new(TrailErrorCode::ApplicationNotRunning, "The app exited before it was ready."),
+    }
+}
+
 fn command_error(command: &str, code: &str) -> TrailError {
     if command == "shake" && code == "no_focus" {
         return TrailError::new(
@@ -378,6 +394,18 @@ mod instance_tests {
             assert_eq!(staged.detail_value("reason"), direct.detail_value("reason"));
         }
         assert!(signing_error("private app text").is_none());
+        assert_eq!(launch_error("signing_timeout"), signing_error("signing_timeout").unwrap());
+        for reason in ["agent_timeout", "launch_timeout"] {
+            let error = launch_error(reason);
+            assert_eq!(
+                (error.code, error.detail_value("reason")),
+                (TrailErrorCode::Timeout, Some("instance_launch_timeout"))
+            );
+        }
+        assert_eq!(
+            launch_error("private app text"),
+            TrailError::new(TrailErrorCode::ApplicationNotRunning, "The app exited before it was ready.")
+        );
     }
 
     fn reply(request: &Value) -> Value {

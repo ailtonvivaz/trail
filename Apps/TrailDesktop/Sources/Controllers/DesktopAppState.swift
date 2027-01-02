@@ -847,6 +847,7 @@ final class DesktopAppState {
         instanceObservationTask = nil
         instanceOpenTasks.values.forEach { $0.cancel() }
         instanceOpenTasks = [:]
+        instanceBoard.dismissOpening()
         builds.stop()
         selectionOnOpen = nil
         openingAppBuilds = []
@@ -1107,7 +1108,7 @@ final class DesktopAppState {
                     )
                     try Task.checkCancellation()
                     guard let self, let card = instanceBoard.card(request.id) else { return }
-                    instanceBoard.received(opened, for: request.id)
+                    guard instanceBoard.received(opened, for: request.id) else { return }
                     builds.remember(file: request.file, instance: opened)
                     if card.cancelling {
                         await discardCancelledLaunch(card, deviceID: opened.id, service: instances)

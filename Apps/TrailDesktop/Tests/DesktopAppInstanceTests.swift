@@ -193,6 +193,14 @@ struct DesktopAppInstanceTests {
         #expect(error.localizationKey.key == "error.instance_offline_only")
     }
 
+    @Test("An app that didn't respond while opening says to try again")
+    func launchTimeout() {
+        let error = PresentationError.map(TrailClientError(
+            code: .timeout, message: "Timed out.", details: [.init(key: "reason", value: "instance_launch_timeout")]
+        ))
+        #expect(error.localizationKey.key == "error.instance_launch_timeout")
+    }
+
     private func instance(_ platform: DevicePlatform, state: AppInstance.State = .ready) -> DesktopDevice {
         .temporary(AppInstance(
             deviceID: platform.rawValue + "-instance:" + String(repeating: "a", count: 32),
@@ -253,6 +261,25 @@ struct DesktopAppInstanceTests {
         #expect(board.cards.suffix(2).map(\.id) == builds.map(\.id))
         board.reconcile([running, second])
         #expect(board.cards.compactMap(\.ordinal) == [1, 3])
+    }
+
+    @Test("An app that ends before its opening response never leaves a card waiting")
+    func endedBeforeResponse() throws {
+        let board = InstanceBoard()
+        let builds = (0..<3).map { _ in DesktopAppState.OpeningAppBuild(file: URL(filePath: "/tmp/Example.app")) }
+        let gone = app("a", .ios)
+        board.begin(builds)
+        board.reconcile([gone])
+        board.reconcile([])
+        #expect(!board.received(gone, for: builds[0].id))
+        let failed = try #require(board.card(builds[0].id))
+        #expect(!failed.isOpening)
+        #expect(failed.error?.localizationKey.key == "error.instance_ended")
+        try #require(board.card(builds[1].id)).cancelling = true
+        #expect(!board.received(gone, for: builds[1].id))
+        #expect(board.card(builds[1].id) == nil)
+        board.dismissOpening()
+        #expect(board.cards.map(\.id) == [builds[0].id])
     }
 
     @Test("Selection consumes the first click and only one visible, ready card can receive input")
