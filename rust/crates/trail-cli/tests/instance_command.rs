@@ -1,7 +1,7 @@
 //! The temporary target must stay explicit even if the environment has a default device.
 use crate::support;
 use async_trait::async_trait;
-use support::{Harness, run};
+use support::{Harness, host_path, run};
 use trail_cli::environment::DaemonEnvironment;
 use trail_client::{TrailCallConfirmation, TrailClientResult};
 use trail_client_models::{ResponseMetadata, TrailInstanceList, TrailProtocolVersion};
@@ -49,7 +49,10 @@ async fn open_passes_only_an_explicit_loopback_port() {
             args.extend(["--loopback-port", "4001"]);
         }
         assert_ne!(run(&fake, &args).await, 0);
-        assert_eq!(fake.harness.calls(), [format!("open:/Example.app:{port:?}:None:false:false:None")]);
+        assert_eq!(
+            fake.harness.calls(),
+            [format!("open:{}:{port:?}:None:false:false:None", host_path("/Example.app"))]
+        );
     }
 }
 
@@ -62,7 +65,10 @@ async fn the_network_is_left_to_the_daemon_unless_asked() {
         let args: Vec<_> =
             ["instance", "open", "--build", "/Example.apk", "--json"].iter().chain(flag).copied().collect();
         assert_ne!(run(&fake, &args).await, 0);
-        assert_eq!(fake.harness.calls(), [format!("open:/Example.apk:None:None:false:false:{offline}")]);
+        assert_eq!(
+            fake.harness.calls(),
+            [format!("open:{}:None:None:false:false:{offline}", host_path("/Example.apk"))]
+        );
     }
 }
 
@@ -71,7 +77,7 @@ async fn foldable_applies_to_just_the_requested_build() {
     let fake = Fake { harness: Harness::new() };
     let args = ["instance", "open", "--build", "/Example.apk", "--foldable", "--json"];
     assert_ne!(run(&fake, &args).await, 0);
-    assert_eq!(fake.harness.calls(), ["open:/Example.apk:None:None:false:true:None"]);
+    assert_eq!(fake.harness.calls(), [format!("open:{}:None:None:false:true:None", host_path("/Example.apk"))]);
 }
 
 #[tokio::test]
@@ -79,7 +85,7 @@ async fn metro_requires_an_independent_opt_in_on_the_same_local_port() {
     let fake = Fake { harness: Harness::new() };
     let args = ["instance", "open", "--build", "/Example.app", "--loopback-port", "4001", "--metro", "--json"];
     assert_ne!(run(&fake, &args).await, 0);
-    assert_eq!(fake.harness.calls(), ["open:/Example.app:Some(4001):None:true:false:None"]);
+    assert_eq!(fake.harness.calls(), [format!("open:{}:Some(4001):None:true:false:None", host_path("/Example.app"))]);
 }
 
 #[tokio::test]
@@ -88,7 +94,10 @@ async fn app_sound_has_an_explicit_override_independent_of_the_network() {
         let fake = Fake { harness: Harness::new() };
         let args = ["instance", "open", "--build", "/Example.app", "--device-sound", flag, "--json"];
         assert_ne!(run(&fake, &args).await, 0);
-        assert_eq!(fake.harness.calls(), [format!("open:/Example.app:None:Some({expected}):false:false:None")]);
+        assert_eq!(
+            fake.harness.calls(),
+            [format!("open:{}:None:Some({expected}):false:false:None", host_path("/Example.app"))]
+        );
     }
 }
 
