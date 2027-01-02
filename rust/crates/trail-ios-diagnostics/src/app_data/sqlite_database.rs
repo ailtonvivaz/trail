@@ -37,9 +37,9 @@ impl SqliteReadOnlyDatabase {
                 .detail("cause", error.to_string())
         };
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let connection = Connection::open_with_flags(path, flags).map_err(open_error)?;
+        let mut connection = Connection::open_with_flags(path, flags).map_err(open_error)?;
         connection.busy_timeout(Duration::from_secs(2)).map_err(open_error)?;
-        connection.progress_handler(1_000, Some(move || cancelled.load(Ordering::Relaxed)));
+        connection.progress_handler(1_000, Some(move || cancelled.load(Ordering::Relaxed))).map_err(open_error)?;
         Ok(Self { connection })
     }
 

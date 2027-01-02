@@ -35,6 +35,8 @@
     sentences, domains and codes; the debug print put its encoded bytes in front of the person.
   - `lib.rs`: `IdeviceError::Socket` shows the `io::Error` (`device socket io failed: No route to host (os error
     65)`), so a denied Local Network permission can be told apart from a device that left the network.
+    `PairingDialogResponsePending`, `UserDeniedPairing` and `PasswordProtected` no longer need the `pair` feature: a
+    lockdown session is refused with them too, and Trail tells a locked device from an untrusted one by them.
   - `services/dvt/message.rs`: a payload that is not a binary plist stays in `raw_data` only. The activity trace tap
     pushes its blocks raw, and upstream ended the connection on the first one, reading it as a keyed archive. `Message::is_error` says whether a
     reply is an error.
@@ -51,6 +53,9 @@ HID and `remoteAXService` on an iPhone before landing.
 
 ## Features that stay off (security)
 
+- `pair` and `remote_pairing`: they make keys and certificates with `rsa` 0.9, whose private key operations leak
+  timing (RUSTSEC-2023-0071, fixed in 0.10). Trail only reads the pair record the Mac already has; before enabling
+  either, move `src/ca.rs` and `src/remote_pairing` to `rsa` 0.10.
 - `restore` / `preboard_service` / `restore_recovery`: `services/restore/data_request.rs` forwards a URL and headers
   that come from the device (`RequestURL`) to the network with no host allowlist (SSRF if enabled). Trail does not
   restore devices; do not enable these features in `trail-idevice` without first restricting to `https` on Apple

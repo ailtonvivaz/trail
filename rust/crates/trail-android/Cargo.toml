@@ -47,7 +47,7 @@ uuid.workspace = true
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 zeno = "0.3"
-quick-xml = "0.38"
+quick-xml = "0.41"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 

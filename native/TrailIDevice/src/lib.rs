@@ -447,11 +447,31 @@ mod tests {
     }
 
     use super::*;
+    use tokio::io::AsyncWriteExt as _;
 
     #[test]
     fn optional_string_field_renders_value_or_null() {
         assert_eq!(optional_string_field("BootSessionID", Some("AB-12")), r#""BootSessionID":"AB-12""#);
         assert_eq!(optional_string_field("Locale", None), r#""Locale":null"#);
         assert_eq!(optional_string_field("Language", Some("a\"b")), r#""Language":"a\"b""#);
+    }
+
+    /// What `classify` makes of a lockdown answer that carries `error`.
+    async fn refusal(error: &str) -> LockdownFailure {
+        let mut answer = Vec::new();
+        plist::Value::Dictionary(plist::Dictionary::from_iter([("Error", error)])).to_writer_xml(&mut answer).unwrap();
+        let (mut device, host) = tokio::io::duplex(64 * 1024);
+        device.write_all(&(answer.len() as u32).to_be_bytes()).await.unwrap();
+        device.write_all(&answer).await.unwrap();
+        let mut lockdown = LockdownClient::new(idevice::Idevice::new(Box::new(host), "test"));
+        classify(&lockdown.get_value(Some("DeviceName"), None).await.unwrap_err())
+    }
+
+    #[tokio::test]
+    async fn a_lockdown_refusal_keeps_its_kind_and_sentence() {
+        let refused = |kind, sentence: &str| (kind, sentence.to_string());
+        assert_eq!(refusal("PasswordProtected").await, refused("locked", "device is locked"));
+        assert_eq!(refusal("UserDeniedPairing").await, refused("untrusted", "user denied pairing trust"));
+        assert_eq!(refusal("PairingDialogResponsePending").await, refused("untrusted", "pairing trust dialog pending"));
     }
 }

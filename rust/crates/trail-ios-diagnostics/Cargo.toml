@@ -33,7 +33,7 @@ uuid.workspace = true
 libc = "0.2"
 plist = { version = "1", default-features = false }
 # SQLite itself is compiled in (public domain), so no host needs one.
-rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.41", features = ["bundled", "hooks"] }
 
 [dev-dependencies]
 trail-test-features.workspace = true

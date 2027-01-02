@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
@@ -269,7 +270,7 @@ impl Appcast {
         let mut attributes = Vec::new();
         for attribute in element.attributes() {
             let attribute = attribute.map_err(|error| error.to_string())?;
-            let value = attribute.unescape_value().map_err(|error| error.to_string())?;
+            let value = attribute.normalized_value(XmlVersion::Implicit1_0).map_err(|error| error.to_string())?;
             attributes.push((attribute.key.as_ref().to_vec(), value.into_owned()));
         }
         match element.name().as_ref() {

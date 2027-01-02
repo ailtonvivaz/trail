@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
+use quick_xml::{Reader, XmlVersion};
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_diagnostics::{AppDataEntry, AppDataLimits};
 
@@ -148,7 +148,7 @@ impl Preferences {
         let mut attributes: HashMap<Vec<u8>, String> = HashMap::new();
         for attribute in element.attributes() {
             let attribute = attribute.map_err(|_| MalformedSharedPreferences)?;
-            let value = attribute.unescape_value().map_err(|_| MalformedSharedPreferences)?;
+            let value = attribute.normalized_value(XmlVersion::Implicit1_0).map_err(|_| MalformedSharedPreferences)?;
             attributes.insert(attribute.key.as_ref().to_vec(), value.into_owned());
         }
         let Some(key) = attributes.get(b"name".as_slice()) else { return Ok(()) };

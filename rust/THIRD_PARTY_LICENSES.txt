@@ -7,7 +7,7 @@ shown. Copyright and license notices are reproduced as published by each package
 
 
 ====================================================================================================
-RUST CRATES (423)
+RUST CRATES (418)
 ====================================================================================================
 
 For crates offering a choice of licenses, the one shown is the one Trail uses. A crate linked on one
@@ -46,7 +46,7 @@ system only says so.
 * base64 0.22.1 - MIT - Copyright (c) 2015 Alice Maz
 * base64 0.23.1 - MIT - Copyright (c) 2025 Alice Maz, Marshall Pierce
 * base64ct 1.8.3 - MIT - Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com);
-  Copyright (c) 2021-2025 The RustCrypto Project Developers
+  Copyright (c) 2021-2025 The RustCrypto Project Developers (Linux, Windows only)
 * bitflags 1.3.2 - MIT - Copyright (c) 2014 The Rust Project Developers
 * bitflags 2.13.2 - MIT - Copyright (c) 2014 The Rust Project Developers
 * block-buffer 0.10.4 - MIT - Copyright (c) 2018-2019 The RustCrypto Project Developers
@@ -94,7 +94,8 @@ system only says so.
   Inc.
 * der 0.7.10 - MIT - Copyright (c) 2020-2023 The RustCrypto Project Developers
 * der-parser 10.0.0 - MIT - Copyright (c) 2017 Pierre Chifflier
-* der_derive 0.7.3 - MIT - Copyright (c) 2020-2022 The RustCrypto Project Developers
+* der_derive 0.7.3 - MIT - Copyright (c) 2020-2022 The RustCrypto Project Developers (Linux, Windows
+  only)
 * deranged 0.5.9 - MIT - Copyright (c) 2024 Jacob Pratt et al.
 * derive-where 1.7.0 - MIT - Copyright (c) 2021 Roland Fredenhagen
 * digest 0.10.7 - MIT - Copyright (c) 2017 Artyom Pavlov
@@ -118,11 +119,12 @@ system only says so.
 * file-id 0.2.3 - MIT - Copyright (c) 2023 Notify Contributors
 * filetime 0.2.30 - MIT - Copyright (c) 2014 Alex Crichton
 * flagset 0.4.7 - Apache-2.0 - Nathaniel McCallum (crate authors; no copyright line in the package)
+  (Linux, Windows only)
 * flate2 1.1.11 - MIT - Copyright (c) 2014-2026 Alex Crichton
 * flume 0.12.0 - MIT - Joshua Barretto (crate authors; no copyright line in the package)
 * fnv 1.0.7 - MIT - Copyright (c) 2017 Contributors
 * foldhash 0.1.5 - Zlib - Copyright (c) 2024 Orson Peters
-* foldhash 0.2.0 - Zlib - Copyright (c) 2024 Orson Peters (Linux, Windows only)
+* foldhash 0.2.0 - Zlib - Copyright (c) 2024 Orson Peters
 * font-types 0.12.7 - MIT - Copyright (c) 2019 Fontations Developers (Linux, Windows only)
 * fontconfig-parser 0.5.9 - MIT - Copyright (c) 2021 Riey (Linux only)
 * fontdb 0.16.2 - MIT - Copyright (c) 2020 Yevhenii Reizner (Linux, Windows only)
@@ -152,6 +154,8 @@ system only says so.
 * hashbrown 0.15.5 - MIT - Copyright (c) 2016 Amanieu d'Antras
 * hashbrown 0.17.2 - MIT - Copyright (c) 2016 Amanieu d'Antras
 * hashlink 0.10.0 - MIT - kyren (crate authors; no copyright line in the package)
+* hashlink 0.12.3 - MIT - the authors of https://github.com/djc/hashlink (crate authors; no
+  copyright line in the package)
 * hkdf 0.12.4 - MIT - Copyright (c) 2015-2018 Vlad Filippov; Copyright (c) 2018-2021 RustCrypto
   Developers
 * hmac 0.12.1 - MIT - Copyright (c) 2017 Artyom Pavlov
@@ -205,9 +209,9 @@ system only says so.
 * libm 0.2.16 - MIT - Copyright (c) 2018 Jorge Aparicio; Copyright © 2005-2020 Rich Felker, et al.;
   Copyright © 1993,2004 Sun Microsystems; Copyright © 2003-2011 David Schultz; Copyright © 2003-2009
   Steven G. Kargl; Copyright © 2003-2009 Bruce D. Evans; Copyright © 2008 Stephen L. Moshier;
-  Copyright © 2017-2018 Arm Limited
+  Copyright © 2017-2018 Arm Limited (Linux, Windows only)
 * libproc 0.10.0 - MIT - Copyright (c) 2010 3scale networks S.L. (macOS only)
-* libsqlite3-sys 0.35.0 - MIT - Copyright (c) 2014 The rusqlite developers
+* libsqlite3-sys 0.39.1 - MIT - Copyright (c) 2014 The rusqlite developers
 * linux-raw-sys 0.12.1 - MIT - Dan Gohman (crate authors; no copyright line in the package) (Linux
   only)
 * listeners 0.6.1 - MIT - Copyright (c) 2024 Giuliano Bellini
@@ -250,10 +254,8 @@ system only says so.
 * nskeyedarchiver_converter 0.1.3 - MIT - Copyright (c) 2024 Michael Wright
 * ntapi 0.4.3 - MIT - MSxDOS (crate authors; no copyright line in the package) (Windows only)
 * num-bigint 0.4.8 - MIT - Copyright (c) 2014 The Rust Project Developers
-* num-bigint-dig 0.8.6 - MIT - Copyright (c) 2014 The Rust Project Developers
 * num-conv 0.2.2 - MIT - Copyright (c) Jacob Pratt
 * num-integer 0.1.47 - MIT - Copyright (c) 2014 The Rust Project Developers
-* num-iter 0.1.46 - MIT - Copyright (c) 2014 The Rust Project Developers
 * num-traits 0.2.19 - MIT - Copyright (c) 2014 The Rust Project Developers
 * objc2 0.6.5 - MIT - Mads Marquart (crate authors; no copyright line in the package) (macOS only)
 * objc2-audio-toolbox 0.3.2 - MIT - the authors of https://github.com/madsmtm/objc2 (crate authors;
@@ -315,7 +317,8 @@ system only says so.
 * p256 0.13.2 - MIT - Copyright (c) 2020-2023 RustCrypto Developers
 * parking 2.2.1 - MIT - Copyright 2014-2020 The Rust Project Developers
 * paste 1.0.15 - MIT - David Tolnay (crate authors; no copyright line in the package) (Linux only)
-* pem-rfc7468 0.7.0 - MIT - Copyright (c) 2021 The RustCrypto Project Developers
+* pem-rfc7468 0.7.0 - MIT - Copyright (c) 2021 The RustCrypto Project Developers (Linux, Windows
+  only)
 * percent-encoding 2.3.2 - MIT - Copyright (c) 2013-2025 The rust-url developers
 * phf 0.12.1 - MIT - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 * phf_shared 0.12.1 - MIT - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
@@ -325,8 +328,6 @@ system only says so.
   authors; no copyright line in the package)
 * pin-project-lite 0.2.19 - MIT - the authors of https://github.com/taiki-e/pin-project-lite (crate
   authors; no copyright line in the package)
-* pkcs1 0.7.5 - MIT - Copyright (c) 2021-2023 The RustCrypto Project Developers
-* pkcs8 0.10.2 - MIT - Copyright (c) 2020-2023 The RustCrypto Project Developers
 * plist 1.11.0 - MIT - Copyright (c) 2015 Edward Barnard
 * plist-macro 0.1.6 - MIT - Jackson Coxson (crate authors; no copyright line in the package)
 * png 0.17.16 - MIT - Copyright (c) 2015 nwin
@@ -345,7 +346,7 @@ system only says so.
 * pxfm 0.2.2 - BSD-3-Clause - Copyright (c) Radzivon Bartoshyk. All rights reserved.
 * qrcode 0.15.0 - MIT - Copyright (c) 2016 kennytm
 * quick-error 2.0.1 - MIT - Copyright (c) 2015 The quick-error Developers (Linux, Windows only)
-* quick-xml 0.38.4 - MIT - Copyright (c) 2016 Johann Tuffe
+* quick-xml 0.41.0 - MIT - Copyright (c) 2016 Johann Tuffe
 * quick-xml 0.42.0 - MIT - Copyright (c) 2016 Johann Tuffe
 * quote 1.0.47 - MIT - David Tolnay (crate authors; no copyright line in the package)
 * rand 0.10.5 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust
@@ -354,8 +355,6 @@ system only says so.
   Project Developers
 * rand 0.9.5 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust
   Project Developers
-* rand_chacha 0.3.1 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The
-  Rust Project Developers
 * rand_chacha 0.9.0 - MIT - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The
   Rust Project Developers
 * rand_core 0.10.1 - MIT - Copyright (c) 2018-2026 The Rand Project Developers
@@ -376,12 +375,10 @@ system only says so.
   Copyright 2015-2020 the fiat-crypto authors (see the AUTHORS file)
 * roxmltree 0.21.3 - MIT - Copyright (c) 2018 Yevhenii Reizner (Linux only)
 * rpassword 7.5.5 - Apache-2.0 - Conrad Kleinespel (crate authors; no copyright line in the package)
-* rsa 0.9.10 - MIT - RustCrypto Developers, dignifiedquire (crate authors; no copyright line in the
-  package)
 * rtnetlink 0.20.0 - MIT - Corentin Henry (crate authors; no copyright line in the package) (Linux
   only)
 * rtoolbox 0.0.6 - Apache-2.0 - Conrad Kleinespel (crate authors; no copyright line in the package)
-* rusqlite 0.37.0 - MIT - Copyright (c) 2014 The rusqlite developers
+* rusqlite 0.41.1 - MIT - Copyright (c) 2014 The rusqlite developers
 * rustc-hash 1.1.0 - MIT - The Rust Project Developers (crate authors; no copyright line in the
   package) (Linux, Windows only)
 * rusticata-macros 4.1.0 - MIT - Copyright (c) 2017 Pierre Chifflier
@@ -543,7 +540,7 @@ system only says so.
 * windows-threading 0.2.1 - MIT - Copyright (c) Microsoft Corporation. (Windows only)
 * windows_x86_64_msvc 0.53.1 - MIT - Copyright (c) Microsoft Corporation. (Windows only)
 * writeable 0.6.4 - Unicode-3.0 - Copyright © 2020-2024 Unicode, Inc.
-* x509-cert 0.2.5 - MIT - Copyright (c) 2021 The RustCrypto Project Developers
+* x509-cert 0.2.5 - MIT - Copyright (c) 2021 The RustCrypto Project Developers (Linux, Windows only)
 * x509-parser 0.18.1 - MIT - Copyright (c) 2017 Pierre Chifflier
 * yaml-rust2 0.10.4 - MIT - Copyright (c) 2015 Chen Yuheng; Copyright (c) 2023 Ethiraric
 * yazi 0.2.2 - MIT - Copyright (c) 2020 Chad Brokaw (Linux, Windows only)
@@ -579,7 +576,7 @@ LICENSE TEXTS
 
 
 ----------------------------------------------------------------------------------------------------
-MIT (330 crates)
+MIT (324 crates)
 ----------------------------------------------------------------------------------------------------
 Applies, with the copyright lines listed above, to: adler2 2.0.1, aho-corasick 1.1.5, anyhow
 1.0.105, arraydeque 0.5.1, arrayvec 0.7.9, asn1-rs 0.7.2, asn1-rs-derive 0.6.0, async-compression
@@ -603,49 +600,48 @@ hyper-timeout 0.5.2, hyper-util 0.1.22, iana-time-zone 0.1.65, idna 1.1.0, idna_
 if-addrs 0.15.0, image 0.25.10, image-webp 0.2.5, indexmap 2.15.0, ipnet 2.12.3, itertools 0.15.0,
 itoa 1.0.19, jiff 0.2.46, jiff-core 0.1.8, jiff-tzdb 0.1.10, jiff-tzdb-platform 0.1.3, jktcp 0.1.8,
 kqueue 1.2.1, kqueue-sys 1.1.2, lazy_static 1.5.1, libc 0.2.192, libproc 0.10.0, libsqlite3-sys
-0.35.0, linux-raw-sys 0.12.1, listeners 0.6.1, lock_api 0.4.14, log 0.4.35, md-5 0.10.6, mdns-sd
+0.39.1, linux-raw-sys 0.12.1, listeners 0.6.1, lock_api 0.4.14, log 0.4.35, md-5 0.10.6, mdns-sd
 0.23.1, memchr 2.8.4, memmap2 0.9.12, memoffset 0.9.1, minimal-lexical 0.2.1, miniz_oxide 0.8.9,
 miniz_oxide 0.9.1, mio 1.2.6, nanomp3 0.2.0, nanomp3-core 0.2.0, nix 0.30.1, nix 0.32.0, nom 7.1.3,
-notify-types 2.2.0, nskeyedarchiver_converter 0.1.3, num-bigint 0.4.8, num-bigint-dig 0.8.6,
-num-conv 0.2.2, num-integer 0.1.47, num-iter 0.1.46, num-traits 0.2.19, oid-registry 0.8.1,
-once_cell 1.21.4, opaque-ke 4.0.1, openssl-probe 0.2.2, oslog 0.2.0, p256 0.13.2, parking 2.2.1,
-paste 1.0.15, pem-rfc7468 0.7.0, percent-encoding 2.3.2, phf 0.12.1, phf_shared 0.12.1, pin-project
-1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, pkcs1 0.7.5, pkcs8 0.10.2, plist 1.11.0,
-png 0.17.16, png 0.18.1, powerfmt 0.2.1, ppv-lite86 0.2.21, primeorder 0.13.6, proc-macro2 1.0.107,
-qrcode 0.15.0, quick-error 2.0.1, quick-xml 0.38.4, quick-xml 0.42.0, quote 1.0.47, rand 0.10.5,
-rand 0.8.8, rand 0.9.5, rand_chacha 0.3.1, rand_chacha 0.9.0, rand_core 0.10.1, rand_core 0.6.4,
-rand_core 0.9.5, rangemap 1.10.0, read-fonts 0.47.0, regex 1.13.2, regex-automata 0.4.19,
-regex-syntax 0.8.12, reqwest 0.12.28, rfc6979 0.4.0, roxmltree 0.21.3, rsa 0.9.10, rusqlite 0.37.0,
-rustc-hash 1.1.0, rusticata-macros 4.1.0, rustix 1.1.7, rustls 0.23.49, rustls-native-certs 0.8.5,
-rustls-pki-types 1.16.0, rustls-platform-verifier 0.7.1, rustybuzz 0.14.1, same-file 1.0.6, schannel
-0.1.31, scopeguard 1.2.0, sec1 0.7.3, security-framework 3.7.0, security-framework-sys 2.17.0, serde
-1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, serde_path_to_error 0.1.20,
-serde_urlencoded 0.7.1, sha1 0.10.7, sha2 0.10.9, signal-hook-registry 1.4.9, signature 2.2.0,
-simd-adler32 0.3.10, siphasher 1.0.5, skrifa 0.50.0, slab 0.4.12, smallvec 1.16.7, smol_str 0.2.2,
-socket-pktinfo 0.4.3, socket2 0.6.7, spin 0.9.9, spki 0.7.3, stable_deref_trait 1.2.1, strict-num
-0.1.1, swash 0.2.11, syn 2.0.119, syn 3.0.10, synstructure 0.13.2, synstructure 0.14.0, sys-locale
-0.3.2, sysinfo 0.38.4, system-configuration 0.7.0, system-configuration 0.8.0,
-system-configuration-sys 0.6.0, tar 0.4.47, tempfile 3.27.0, terminal_size 0.4.4, thiserror 1.0.69,
-thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, time 0.3.55, time-core 0.1.9,
-time-macros 0.2.32, tinyvec 1.13.3, tokio 1.55.0, tokio-macros 2.7.2, tokio-rustls 0.26.6,
-tokio-stream 0.1.19, tokio-tungstenite 0.26.2, tokio-tungstenite 0.29.0, tokio-util 0.7.20, tonic
-0.14.11, tower 0.5.3, tower-http 0.6.11, tower-layer 0.3.3, tower-service 0.3.3, tracing 0.1.45,
-tracing-attributes 0.1.32, tracing-core 0.1.37, try-lock 0.2.5, ttf-parser 0.20.0, ttf-parser
-0.21.1, tungstenite 0.26.2, tungstenite 0.29.0, typed-path 0.13.0, typenum 1.20.1, unicode-bidi
-0.3.18, unicode-bidi-mirroring 0.2.0, unicode-ccc 0.2.0, unicode-ident 1.0.27, unicode-normalization
-0.1.26, unicode-properties 0.1.5, unicode-script 0.5.9, unicode-segmentation 1.14.0, url 2.5.9,
-utf-8 0.7.6, utf8_iter 1.1.0, utf_types 1.0.0, uuid 1.29.3, voprf 0.5.0, walkdir 2.5.1, want 0.3.2,
-web-time 1.1.0, wide 1.8.0, winapi 0.3.9, winapi-util 0.1.11, x509-cert 0.2.5, x509-parser 0.18.1,
-yaml-rust2 0.10.4, yazi 0.2.2, zeno 0.3.3, zerocopy 0.8.66, zeroize 1.9.2, zeroize_derive 1.5.0, zip
-9.10.0, zmij 1.0.23, zune-core 0.5.5, zune-jpeg 0.5.17, asn1-rs-impl 0.2.0, block2 0.6.2,
-brotli-decompressor 5.0.3, cms 0.2.3, dispatch2 0.3.1, if-watch 3.2.2, ns-keyed-archive 0.1.5, objc2
-0.6.5, objc2-audio-toolbox 0.3.2, objc2-av-foundation 0.3.2, objc2-avf-audio 0.3.2, objc2-core-audio
-0.3.2, objc2-core-audio-types 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2,
-objc2-core-image 0.3.2, objc2-core-location 0.3.2, objc2-core-media 0.3.2, objc2-core-services
-0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.3.2, objc2-image-io 0.3.2,
-objc2-io-kit 0.3.2, objc2-io-surface 0.3.2, objc2-map-kit 0.3.2, objc2-media-toolbox 0.3.2,
-objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2-video-toolbox 0.3.2, plist-macro 0.1.6,
-tonic-prost 0.14.11
+notify-types 2.2.0, nskeyedarchiver_converter 0.1.3, num-bigint 0.4.8, num-conv 0.2.2, num-integer
+0.1.47, num-traits 0.2.19, oid-registry 0.8.1, once_cell 1.21.4, opaque-ke 4.0.1, openssl-probe
+0.2.2, oslog 0.2.0, p256 0.13.2, parking 2.2.1, paste 1.0.15, pem-rfc7468 0.7.0, percent-encoding
+2.3.2, phf 0.12.1, phf_shared 0.12.1, pin-project 1.2.0, pin-project-internal 1.2.0,
+pin-project-lite 0.2.19, plist 1.11.0, png 0.17.16, png 0.18.1, powerfmt 0.2.1, ppv-lite86 0.2.21,
+primeorder 0.13.6, proc-macro2 1.0.107, qrcode 0.15.0, quick-error 2.0.1, quick-xml 0.41.0,
+quick-xml 0.42.0, quote 1.0.47, rand 0.10.5, rand 0.8.8, rand 0.9.5, rand_chacha 0.9.0, rand_core
+0.10.1, rand_core 0.6.4, rand_core 0.9.5, rangemap 1.10.0, read-fonts 0.47.0, regex 1.13.2,
+regex-automata 0.4.19, regex-syntax 0.8.12, reqwest 0.12.28, rfc6979 0.4.0, roxmltree 0.21.3,
+rusqlite 0.41.1, rustc-hash 1.1.0, rusticata-macros 4.1.0, rustix 1.1.7, rustls 0.23.49,
+rustls-native-certs 0.8.5, rustls-pki-types 1.16.0, rustls-platform-verifier 0.7.1, rustybuzz
+0.14.1, same-file 1.0.6, schannel 0.1.31, scopeguard 1.2.0, sec1 0.7.3, security-framework 3.7.0,
+security-framework-sys 2.17.0, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json
+1.0.157, serde_path_to_error 0.1.20, serde_urlencoded 0.7.1, sha1 0.10.7, sha2 0.10.9,
+signal-hook-registry 1.4.9, signature 2.2.0, simd-adler32 0.3.10, siphasher 1.0.5, skrifa 0.50.0,
+slab 0.4.12, smallvec 1.16.7, smol_str 0.2.2, socket-pktinfo 0.4.3, socket2 0.6.7, spin 0.9.9, spki
+0.7.3, stable_deref_trait 1.2.1, strict-num 0.1.1, swash 0.2.11, syn 2.0.119, syn 3.0.10,
+synstructure 0.13.2, synstructure 0.14.0, sys-locale 0.3.2, sysinfo 0.38.4, system-configuration
+0.7.0, system-configuration 0.8.0, system-configuration-sys 0.6.0, tar 0.4.47, tempfile 3.27.0,
+terminal_size 0.4.4, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl
+2.0.21, time 0.3.55, time-core 0.1.9, time-macros 0.2.32, tinyvec 1.13.3, tokio 1.55.0, tokio-macros
+2.7.2, tokio-rustls 0.26.6, tokio-stream 0.1.19, tokio-tungstenite 0.26.2, tokio-tungstenite 0.29.0,
+tokio-util 0.7.20, tonic 0.14.11, tower 0.5.3, tower-http 0.6.11, tower-layer 0.3.3, tower-service
+0.3.3, tracing 0.1.45, tracing-attributes 0.1.32, tracing-core 0.1.37, try-lock 0.2.5, ttf-parser
+0.20.0, ttf-parser 0.21.1, tungstenite 0.26.2, tungstenite 0.29.0, typed-path 0.13.0, typenum
+1.20.1, unicode-bidi 0.3.18, unicode-bidi-mirroring 0.2.0, unicode-ccc 0.2.0, unicode-ident 1.0.27,
+unicode-normalization 0.1.26, unicode-properties 0.1.5, unicode-script 0.5.9, unicode-segmentation
+1.14.0, url 2.5.9, utf-8 0.7.6, utf8_iter 1.1.0, utf_types 1.0.0, uuid 1.29.3, voprf 0.5.0, walkdir
+2.5.1, want 0.3.2, web-time 1.1.0, wide 1.8.0, winapi 0.3.9, winapi-util 0.1.11, x509-cert 0.2.5,
+x509-parser 0.18.1, yaml-rust2 0.10.4, yazi 0.2.2, zeno 0.3.3, zerocopy 0.8.66, zeroize 1.9.2,
+zeroize_derive 1.5.0, zip 9.10.0, zmij 1.0.23, zune-core 0.5.5, zune-jpeg 0.5.17, asn1-rs-impl
+0.2.0, block2 0.6.2, brotli-decompressor 5.0.3, cms 0.2.3, dispatch2 0.3.1, if-watch 3.2.2,
+ns-keyed-archive 0.1.5, objc2 0.6.5, objc2-audio-toolbox 0.3.2, objc2-av-foundation 0.3.2,
+objc2-avf-audio 0.3.2, objc2-core-audio 0.3.2, objc2-core-audio-types 0.3.2, objc2-core-foundation
+0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-location 0.3.2,
+objc2-core-media 0.3.2, objc2-core-services 0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0,
+objc2-foundation 0.3.2, objc2-image-io 0.3.2, objc2-io-kit 0.3.2, objc2-io-surface 0.3.2,
+objc2-map-kit 0.3.2, objc2-media-toolbox 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2,
+objc2-video-toolbox 0.3.2, plist-macro 0.1.6, tonic-prost 0.14.11
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -990,7 +986,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 
 ----------------------------------------------------------------------------------------------------
-Notice (rand 0.8.8, rand 0.9.5, rand_chacha 0.3.1, rand_chacha 0.9.0, rand_core 0.6.4, rand_core 0.9.5)
+Notice (rand 0.8.8, rand 0.9.5, rand_chacha 0.9.0, rand_core 0.6.4, rand_core 0.9.5)
 ----------------------------------------------------------------------------------------------------
 Copyrights in the Rand project are retained by their contributors. No
 copyright assignment is required to contribute to the Rand project.
@@ -1233,6 +1229,37 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice (including the next paragraph) shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+----------------------------------------------------------------------------------------------------
+MIT (hashlink 0.10.0, hashlink 0.12.3)
+----------------------------------------------------------------------------------------------------
+This work is derived in part from the `linked-hash-map` crate, Copyright (c)
+2015 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 
 ----------------------------------------------------------------------------------------------------
@@ -2753,37 +2780,6 @@ conditions.
 
 
 ----------------------------------------------------------------------------------------------------
-MIT (hashlink 0.10.0)
-----------------------------------------------------------------------------------------------------
-This work is derived in part from the `linked-hash-map` crate, Copyright (c)
-2015 The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
-----------------------------------------------------------------------------------------------------
 MIT (idevice 0.1.68)
 ----------------------------------------------------------------------------------------------------
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -4252,4 +4248,4 @@ SOURCE
 ====================================================================================================
 
 Generated by scripts/generate-rust-licenses.py.
-Cargo.lock packages: sha256 9c110aa65bf5c58c271fd4bf5ed03117349be98055f4afb2070d86b3bc2cda89
+Cargo.lock packages: sha256 6b5c6c6f6a94ab5585cb6d04ab600aca05298b96700539bab326f4f478d2a0ef

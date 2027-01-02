@@ -830,13 +830,10 @@ pub enum IdeviceError {
     Restore(#[from] services::restore::RestoreError),
 
     // 6: Pairing errors (lockdown)
-    #[cfg(feature = "pair")]
     #[error("pairing trust dialog pending")]
     PairingDialogResponsePending,
-    #[cfg(feature = "pair")]
     #[error("user denied pairing trust")]
     UserDeniedPairing,
-    #[cfg(feature = "pair")]
     #[error("device is locked")]
     PasswordProtected,
 
@@ -936,11 +933,8 @@ impl IdeviceError {
             "InvalidHostID" => Some(Self::InvalidHostID),
             "SessionInactive" => Some(Self::SessionInactive),
             "DeviceLocked" => Some(Self::DeviceLocked),
-            #[cfg(feature = "pair")]
             "PairingDialogResponsePending" => Some(Self::PairingDialogResponsePending),
-            #[cfg(feature = "pair")]
             "UserDeniedPairing" => Some(Self::UserDeniedPairing),
-            #[cfg(feature = "pair")]
             "PasswordProtected" => Some(Self::PasswordProtected),
             "UnsupportedWatchKey" => Some(Self::UnsupportedWatchKey),
             "MalformedCommand" => Some(Self::MalformedCommand),
@@ -1019,11 +1013,8 @@ impl IdeviceError {
             IdeviceError::ImageNotMounted => 29,
 
             // 30: Pairing (lockdown)
-            #[cfg(feature = "pair")]
             IdeviceError::PairingDialogResponsePending => 30,
-            #[cfg(feature = "pair")]
             IdeviceError::UserDeniedPairing => 31,
-            #[cfg(feature = "pair")]
             IdeviceError::PasswordProtected => 32,
 
             // 33: FFI

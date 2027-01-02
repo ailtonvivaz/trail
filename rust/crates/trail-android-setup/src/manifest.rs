@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
@@ -270,7 +271,7 @@ fn attribute(start: &BytesStart<'_>, name: &str) -> Result<Option<String>, Strin
     for attribute in start.attributes() {
         let attribute = attribute.map_err(|error| error.to_string())?;
         if attribute.key.as_ref() == name.as_bytes() {
-            let value = attribute.unescape_value().map_err(|error| error.to_string())?;
+            let value = attribute.normalized_value(XmlVersion::Implicit1_0).map_err(|error| error.to_string())?;
             return Ok(Some(value.into_owned()));
         }
     }
