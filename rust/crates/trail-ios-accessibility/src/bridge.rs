@@ -1,9 +1,10 @@
 //! The host-side bridge to AccessibilityPlatformTranslation.
 //!
-//! The translator owns one synchronous token delegate for the whole process. Resolving, registering
-//! a token and walking the tree all happen under one process-wide lock, so two requests never
-//! replace or interleave that state.
+//! The process has one translator with one synchronous token delegate, so reads use it in turns: one
+//! gives its turn away only while its Simulator prepares an answer. Each read has a token and an
+//! element cache of its own, and a device is read by one at a time.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -29,6 +30,7 @@ use crate::native::{
 };
 use crate::traversal::Traversal;
 use crate::tree_view::IosAccessibilityTreeView;
+use crate::turn::{Line, Turn};
 
 /// How long a stale root is read again before the read gives up (launch settles within it).
 const STALE_ROOT_GRACE: Duration = Duration::from_secs(3);
@@ -63,14 +65,15 @@ static NAVIGATION_PROBE: LazyLock<bool> =
 
 /// What the process loaded from Apple, once.
 #[derive(Default)]
-pub(crate) struct Host {
+struct Host {
     frameworks: Option<IosSimulatorPrivateFrameworks>,
     translator: Option<Translator>,
 }
 
 static HOST: LazyLock<Mutex<Host>> = LazyLock::new(Mutex::default);
 
-pub(crate) fn lock_host() -> MutexGuard<'static, Host> {
+/// Locked only to load them or to take what is loaded, never through a read.
+fn lock_host() -> MutexGuard<'static, Host> {
     HOST.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -103,15 +106,6 @@ impl Host {
         })
     }
 
-    pub fn booted_device(
-        &mut self,
-        udid: &str,
-        resolver: &IosSimulatorToolchainResolver,
-    ) -> TrailResult<PlatformObject> {
-        let directory = self.frameworks(resolver)?.toolchain.developer_directory.clone();
-        resolve_booted_device(udid, &directory)
-    }
-
     fn translator(&mut self, resolver: &IosSimulatorToolchainResolver) -> TrailResult<Translator> {
         if let Some(translator) = &self.translator {
             return Ok(translator.clone());
@@ -121,6 +115,69 @@ impl Host {
         self.translator = Some(translator.clone());
         Ok(translator)
     }
+}
+
+/// The booted device with this UDID.
+pub(crate) fn booted_device(udid: &str, resolver: &IosSimulatorToolchainResolver) -> TrailResult<PlatformObject> {
+    let directory = lock_host().frameworks(resolver)?.toolchain.developer_directory.clone();
+    resolve_booted_device(udid, &directory)
+}
+
+/// The line of one device. Two reads of it at once would only make the first one slower: they ask
+/// the same application.
+pub(crate) fn device_line(udid: &str) -> Arc<Line> {
+    static LINES: LazyLock<Mutex<HashMap<String, Arc<Line>>>> = LazyLock::new(Mutex::default);
+    let mut lines = LINES.lock().unwrap_or_else(PoisonError::into_inner);
+    lines.entry(udid.to_ascii_uppercase()).or_default().clone()
+}
+
+/// The line of the process's one translator.
+static TRANSLATOR_LINE: LazyLock<Arc<Line>> = LazyLock::new(Arc::default);
+
+/// A device being read: nothing else reads it meanwhile, and the translator is this read's in its
+/// turns. Whoever has one drops the elements it read first, while the turn is still taken.
+struct Reading {
+    device: PlatformObject,
+    translator: Translator,
+    line: Arc<Line>,
+    /// The translator's, given back first, and the device's.
+    turns: Option<(Turn, Turn)>,
+}
+
+impl Reading {
+    fn start(resolver: &IosSimulatorToolchainResolver, udid: &str, cancelled: &AtomicBool) -> TrailResult<Self> {
+        let line = device_line(udid);
+        let device_turn = line.take_unless(cancelled).ok_or_else(read_cancelled)?;
+        // Before the translator's turn: CoreSimulator may take long to answer.
+        let device = booted_device(udid, resolver)?;
+        let translator = lock_host().translator(resolver)?;
+        let turn = TRANSLATOR_LINE.take_unless(cancelled).ok_or_else(read_cancelled)?;
+        let turns = Some((with_an_empty_cache(turn, &translator), device_turn));
+        Ok(Self { device, translator, line, turns })
+    }
+
+    /// Lets every other read go on for `interval`, this device's too, and goes on with an empty
+    /// element cache. The turns are taken back even when the caller gave up meanwhile: the elements
+    /// this read already has are let go in its turn.
+    fn pause(&mut self, interval: Duration) {
+        drop(self.turns.take());
+        std::thread::sleep(interval);
+        let device_turn = self.line.take();
+        self.turns = Some((with_an_empty_cache(TRANSLATOR_LINE.take(), &self.translator), device_turn));
+    }
+}
+
+/// The turn of a read that has no elements yet, lent from now on while its Simulator prepares an
+/// answer. A translator with one element cache for every read stays with this one to the end.
+fn with_an_empty_cache(mut turn: Turn, translator: &Translator) -> Turn {
+    match translator.start_own_cache() {
+        Some(cache) => turn.lend_while_waiting(move || cache.put_back()),
+        None => {
+            TREE_LOG.debug("AXPTranslator takes no element cache; devices are read one after the other.", &[]);
+            clear_translator_cache(translator);
+        }
+    }
+    turn
 }
 
 /// Set when the future that waits for blocking work is dropped, so the work stops between two
@@ -165,8 +222,7 @@ struct Root {
 }
 
 fn resolve_root(
-    translator: &Translator,
-    device: &PlatformObject,
+    Reading { device, translator, .. }: &Reading,
     view: IosAccessibilityTreeView,
     cancelled: &Arc<AtomicBool>,
 ) -> TrailResult<Option<Root>> {
@@ -245,26 +301,24 @@ impl IosSimulatorAccessibilityBridge {
         let (resolver, udid, points) = (self.resolver.clone(), device_udid.to_owned(), points.to_vec());
         blocking(move |cancelled| {
             let display_id = hit_test_display_id(&geometry);
-            // Declared first so the elements are released while the lock is still held.
-            let mut host = lock_host();
+            // Declared first so the elements are released in this read's turn.
+            let mut reading = None;
             let mut captures = Captures::new(IosAccessibilityTreeView::Assistive, geometry, app_own_role_description);
             captures.navigation_probe = *NAVIGATION_PROBE;
             hit_test_batch::perform(
                 &points,
                 || check_cancelled(&cancelled),
                 || {
-                    let device = host.booted_device(&udid, &resolver)?;
-                    let translator = host.translator(&resolver)?;
-                    clear_translator_cache(&translator);
+                    let reading: &Reading = reading.insert(Reading::start(&resolver, &udid, &cancelled)?);
                     let token = new_token();
                     let registration = TranslationDelegate::register(
-                        &translator.delegate,
+                        &reading.translator.delegate,
                         &token,
-                        &device,
+                        &reading.device,
                         view.client_type(),
                         &cancelled,
                     );
-                    Ok((translator, token, registration))
+                    Ok((&reading.translator, token, registration))
                 },
                 |_| {},
                 |(translator, token, _), point| {
@@ -295,11 +349,12 @@ impl IosSimulatorAccessibilityBridge {
     }
 }
 
+fn read_cancelled() -> TrailError {
+    TrailError::new(TrailErrorCode::Internal, "The accessibility read was cancelled.")
+}
+
 fn check_cancelled(cancelled: &AtomicBool) -> TrailResult<()> {
-    if cancelled.load(Ordering::Relaxed) {
-        return Err(TrailError::new(TrailErrorCode::Internal, "The accessibility read was cancelled."));
-    }
-    Ok(())
+    if cancelled.load(Ordering::Relaxed) { Err(read_cancelled()) } else { Ok(()) }
 }
 
 fn read_tree<R>(
@@ -311,15 +366,13 @@ fn read_tree<R>(
     use_tree: impl FnOnce(IosSimulatorAccessibilityTreeReport, &Captures<Element>) -> TrailResult<R>,
 ) -> TrailResult<R> {
     check_cancelled(cancelled)?;
-    let mut host = lock_host();
-    let device = host.booted_device(udid, resolver)?;
-    let translator = host.translator(resolver)?;
-    clear_translator_cache(&translator);
+    // Declared first so the elements are released in this read's turn.
+    let mut reading = Reading::start(resolver, udid, cancelled)?;
     // The view decides the attributes read, the walk and the filtering.
     let mut captures = Captures::new(view, geometry, app_own_role_description);
     captures.navigation_probe = *NAVIGATION_PROBE;
 
-    let mut root = resolve_root(&translator, &device, view, cancelled)?.ok_or_else(|| {
+    let mut root = resolve_root(&reading, view, cancelled)?.ok_or_else(|| {
         unavailable(
             "The iOS Simulator has no frontmost accessibility application.",
             "ios_accessibility_app_unavailable",
@@ -334,20 +387,17 @@ fn read_tree<R>(
     let stale_deadline = Instant::now() + STALE_ROOT_GRACE;
     let is_stale = |state: RootState| state != RootState::Ready;
     let mut attempt = 0;
-    while is_stale(root_state(&root, &translator, &mut captures, cancelled)?) {
+    while is_stale(root_state(&root, &reading.translator, &mut captures, cancelled)?) {
         if Instant::now() >= stale_deadline {
             break;
         }
         if attempt > 0 {
-            // Another device's read may use the translator while this one waits.
-            drop(host);
-            std::thread::sleep(STALE_ROOT_RETRY_INTERVAL);
-            host = lock_host();
+            reading.pause(STALE_ROOT_RETRY_INTERVAL);
         }
         attempt += 1;
         check_cancelled(cancelled)?;
-        clear_translator_cache(&translator);
-        if let Some(retry) = resolve_root(&translator, &device, view, cancelled)? {
+        clear_translator_cache(&reading.translator);
+        if let Some(retry) = resolve_root(&reading, view, cancelled)? {
             root = retry;
             captures.elements.clear();
         }
@@ -356,9 +406,10 @@ fn read_tree<R>(
         TREE_LOG.debug("Accessibility root was stale and was read again", &[("times", LogValue::public(attempt))]);
     }
 
+    let translator = &reading.translator;
     // A splash, a loading screen and a remote sheet can all leave a childless root with a
     // frame. The automation traversal checks for a foreign control before reporting it as blank.
-    match root_state(&root, &translator, &mut captures, cancelled)? {
+    match root_state(&root, translator, &mut captures, cancelled)? {
         RootState::Empty => {
             TREE_LOG.debug("Accessibility root has a frame and no children.", &[]);
         }
@@ -378,9 +429,9 @@ fn read_tree<R>(
 
     // Before the validation below: its hit-tests and its frame comparison are this read's cost.
     let traversal_started = Instant::now();
-    let requests_before = translator.delegate.statistics();
+    let requests_before = translator.delegate.statistics(&root.token);
     captures.requests = Default::default();
-    let mut source = BridgedElements { translator: &translator, token: &root.token, cancelled };
+    let mut source = BridgedElements { translator, token: &root.token, cancelled };
     let mut traversal = Traversal::new(&mut source, &mut captures, geometry, *PROBE_BUDGET);
     pooled(|| traversal.read(&root.element))?;
     if traversal.nodes.is_empty() {
@@ -391,8 +442,9 @@ fn read_tree<R>(
         ));
     }
     // What a read cost and where: the recovery probes are the expensive part. Every request is one
-    // round trip to the guest's accessibility server; the traversal's time is those round trips.
-    let requests = translator.delegate.statistics().since(requests_before);
+    // round trip to the guest's accessibility server; the traversal's time is those round trips and,
+    // with other devices being read, the waits for the translator after them.
+    let requests = translator.delegate.statistics(&root.token).since(requests_before);
     let steps = traversal.captures.requests;
     TREE_LOG.debug(
         "AX tree read",
@@ -402,6 +454,7 @@ fn read_tree<R>(
             ("ms", LogValue::public(traversal_started.elapsed().as_millis() as u64)),
             ("requests", LogValue::public(requests.count)),
             ("requestMs", LogValue::public(requests.waited.as_millis() as u64)),
+            ("turnMs", LogValue::public(requests.in_line.as_millis() as u64)),
             ("truncation", LogValue::private(traversal.truncation.unwrap_or("none"))),
             ("recovered", LogValue::public(traversal.recovery.recovered)),
             ("captures", LogValue::public(steps.captures)),
@@ -446,7 +499,7 @@ impl IosSimulatorAccessibilityInspecting for IosSimulatorAccessibilityBridge {
         points_in_screen_points: &[ScreenPoint],
         geometry: ScreenGeometry,
     ) -> TrailResult<Vec<Option<AccessibilityNode>>> {
-        // Resolve each guest process once, after releasing the host translation lock.
+        // Resolve each guest process once, after the read gave its turn back.
         // Misses occupy a slot just like hits, so each result still matches its scan point.
         let hits = self
             .hit_test_view(

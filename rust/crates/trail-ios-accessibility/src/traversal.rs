@@ -16,7 +16,7 @@ use crate::tree_view::{IosAccessibilitySliderPlace, IosAccessibilityTreeView, Io
 
 const PROBE_STEP: f64 = 44.0;
 
-/// One allowance for the whole optional check while the translator is locked.
+/// One allowance for the whole optional check, without the waits for the translator's turn.
 const EMPTY_APP_PROBE_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// Where one read spent its recovery probes and what they found, per container role. Debug
