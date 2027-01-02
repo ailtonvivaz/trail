@@ -3,7 +3,7 @@
 //! The objects a simulator's display and audio ports answer with are proxies of another process:
 //! a call with a block whose signature is not declared raises an exception that ends this process.
 
-use std::ffi::CStr;
+use std::ffi::{CStr, c_int};
 use std::marker::PhantomData;
 
 use block2::ManualBlockEncoding;
@@ -14,6 +14,9 @@ pub struct EmptyBlock;
 
 /// One object in, nothing out.
 pub struct ObjectBlock<T>(PhantomData<T>);
+
+/// A C `int` in, nothing out.
+pub struct IntBlock;
 
 /// Two objects in, nothing out.
 pub struct TwoObjectsBlock<T, U>(PhantomData<(T, U)>);
@@ -36,6 +39,13 @@ unsafe impl<T: RefEncode + 'static> ManualBlockEncoding for ObjectBlock<T> {
     type Arguments = (*mut T,);
     type Return = ();
     const ENCODING_CSTR: &'static CStr = c"v16@?0@8";
+}
+
+// SAFETY: as above.
+unsafe impl ManualBlockEncoding for IntBlock {
+    type Arguments = (c_int,);
+    type Return = ();
+    const ENCODING_CSTR: &'static CStr = c"v12@?0i8";
 }
 
 // SAFETY: as above.
@@ -72,6 +82,7 @@ mod tests {
         type Object = *mut AnyObject;
         let _: RcBlock<dyn Fn()> = RcBlock::with_encoding::<_, _, _, EmptyBlock>(|| {});
         let _: RcBlock<dyn Fn(Object)> = RcBlock::with_encoding::<_, _, _, ObjectBlock<AnyObject>>(|_: Object| {});
+        let _: RcBlock<dyn Fn(c_int)> = RcBlock::with_encoding::<_, _, _, IntBlock>(|_: c_int| {});
         let _: RcBlock<dyn Fn(Object, Object)> =
             RcBlock::with_encoding::<_, _, _, TwoObjectsBlock<AnyObject, AnyObject>>(|_: Object, _: Object| {});
         let _: RcBlock<dyn Fn(usize, Object)> =

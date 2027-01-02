@@ -16,6 +16,8 @@ mod device_set_watcher;
 #[cfg(target_os = "macos")]
 mod discovery;
 #[cfg(target_os = "macos")]
+mod guest_program_executor;
+#[cfg(target_os = "macos")]
 mod guest_services;
 #[cfg(target_os = "macos")]
 mod host_screen_geometry;
@@ -47,6 +49,8 @@ pub use deadline::*;
 pub use device_set_watcher::*;
 #[cfg(target_os = "macos")]
 pub use discovery::*;
+#[cfg(target_os = "macos")]
+pub use guest_program_executor::*;
 #[cfg(target_os = "macos")]
 pub use guest_services::*;
 #[cfg(target_os = "macos")]

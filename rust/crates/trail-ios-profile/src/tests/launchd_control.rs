@@ -1,5 +1,12 @@
 use std::sync::Arc;
 
+use async_trait::async_trait;
+use trail_base::{TrailError, TrailErrorCode};
+use trail_ios_toolchain::{
+    SimulatorCommandResult, SimulatorGuestProgram, SimulatorGuestProgramExecutor, SimulatorGuestProgramFailure,
+    SimulatorGuestProgramRunning,
+};
+
 use super::support::*;
 use crate::{RuntimeLaunchdJob, SimulatorLaunchdControl};
 
@@ -102,6 +109,37 @@ async fn enabling_spends_one_call_per_label() {
     let calls = executor.arguments();
     assert!(calls.iter().all(|call| call.contains(&"enable".to_owned())));
     assert!(calls.contains(&strings(&["simctl", "spawn", "SIM-A", "launchctl", "enable", "system/com.apple.apsd"])));
+}
+
+/// CoreSimulator, when it starts every program but those about one label.
+struct GuestWithout(&'static str);
+
+#[async_trait]
+impl SimulatorGuestProgramRunning for GuestWithout {
+    async fn run(
+        &self,
+        program: &SimulatorGuestProgram,
+        _: usize,
+    ) -> Result<SimulatorCommandResult, SimulatorGuestProgramFailure> {
+        if program.arguments.iter().any(|argument| argument.contains(self.0)) {
+            let error = TrailError::new(TrailErrorCode::DeviceNotReady, "The program did not start.");
+            return Err(SimulatorGuestProgramFailure::NotStarted(error));
+        }
+        Ok(succeeded(""))
+    }
+}
+
+#[tokio::test]
+async fn a_label_core_simulator_could_not_start_is_enabled_through_simctl() {
+    let simctl = executor(&[]);
+    let both = SimulatorGuestProgramExecutor::new(Arc::new(GuestWithout("com.apple.triald")), simctl.clone());
+
+    let outcome = SimulatorLaunchdControl::new("SIM-A", Arc::new(both)).enable(&two_labels()).await;
+
+    assert_eq!(outcome.succeeded, two_labels());
+    assert!(outcome.is_complete());
+    let call = strings(&["simctl", "spawn", "SIM-A", "launchctl", "enable", "system/com.apple.triald"]);
+    assert_eq!(simctl.arguments(), vec![call]);
 }
 
 #[tokio::test]
