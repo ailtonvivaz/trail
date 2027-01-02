@@ -7,7 +7,7 @@ use trail_runtime::{DevicePhysicalOrientation, ScreenStreamEpoch};
 use crate::stream::*;
 use crate::test_support::{frame_of, geometry, pixel_size, surface};
 
-fn frame(identifier: &str, width: usize, height: usize, seed: u32) -> IosSimulatorFramebuffer {
+pub(super) fn frame(identifier: &str, width: usize, height: usize, seed: u32) -> IosSimulatorFramebuffer {
     frame_of(identifier, surface(width, height, [0, 0, 0, 255]), seed, u64::from(seed))
 }
 
@@ -30,12 +30,12 @@ struct State {
 }
 
 #[derive(Default)]
-struct FakeConnection {
+pub(super) struct FakeConnection {
     state: Mutex<State>,
 }
 
 impl FakeConnection {
-    fn new(frames: &[IosSimulatorFramebuffer]) -> Arc<Self> {
+    pub(super) fn new(frames: &[IosSimulatorFramebuffer]) -> Arc<Self> {
         let connection = Arc::new(Self::default());
         {
             let mut state = connection.state.lock().unwrap();
@@ -49,15 +49,15 @@ impl FakeConnection {
         self.state.lock().unwrap().callbacks.len()
     }
 
-    fn close_count(&self) -> usize {
+    pub(super) fn close_count(&self) -> usize {
         self.state.lock().unwrap().close_count
     }
 
-    fn read_count(&self) -> usize {
+    pub(super) fn read_count(&self) -> usize {
         self.state.lock().unwrap().descriptor_read_count
     }
 
-    fn register_count(&self) -> usize {
+    pub(super) fn register_count(&self) -> usize {
         self.state.lock().unwrap().register_count
     }
 
@@ -82,7 +82,7 @@ impl FakeConnection {
         callbacks.iter().for_each(|callback| callback());
     }
 
-    fn emit(&self, frame: IosSimulatorFramebuffer) {
+    pub(super) fn emit(&self, frame: IosSimulatorFramebuffer) {
         let callbacks = {
             let mut state = self.state.lock().unwrap();
             let identifier = frame.descriptor.identifier.clone();
@@ -96,7 +96,12 @@ impl FakeConnection {
         state.callbacks.values().next().map(|callback| callback.topology.clone())
     }
 
-    fn replace_topology(&self, frames: &[IosSimulatorFramebuffer]) {
+    /// The displays stay described and stop answering.
+    pub(super) fn lose_frames(&self) {
+        self.state.lock().unwrap().frames.clear();
+    }
+
+    pub(super) fn replace_topology(&self, frames: &[IosSimulatorFramebuffer]) {
         let callback = {
             let mut state = self.state.lock().unwrap();
             state.descriptors = frames.iter().map(|frame| frame.descriptor.identifier.clone()).collect();
@@ -139,6 +144,9 @@ impl IosSimulatorFramebufferBackendConnection for FakeConnection {
     fn current_frame(&self, descriptor: &IosSimulatorFramebufferDescriptor) -> Option<IosSimulatorFramebuffer> {
         self.state.lock().unwrap().frames.get(&descriptor.identifier).cloned()
     }
+
+    /// It remembers nothing.
+    fn refresh(&self) {}
 
     fn register(
         &self,

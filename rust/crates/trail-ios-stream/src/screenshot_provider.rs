@@ -1,27 +1,28 @@
 //! Session-scoped screenshots from the same SimulatorKit display surface the live mirror uses.
-//! The source owns its own callback registrations and stays warm until the Session's teardown, so
-//! repeated screenshots pay only the surface copy and the lossless PNG encode.
+//! The connection stays open until the Session's teardown, so repeated screenshots pay only the
+//! surface copy and the lossless PNG encode. Between screenshots it costs nothing: no frame is
+//! delivered to it.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
-use trail_ios_toolchain::LOG;
-use trail_logging::LogValue;
 use trail_runtime::{LiveScreenFrame, PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect};
 
 use crate::native::BGRA;
 use crate::stream::{
-    CallbackQueue, IosSimulatorFramebuffer, IosSimulatorFramebufferSource, IosSimulatorFramebufferSourcing, media_queue,
+    CallbackQueue, IosSimulatorFramebuffer, IosSimulatorFramebufferReader, IosSimulatorFramebufferReading,
+    IosSimulatorFramebufferSource, media_queue,
 };
 
 const MAXIMUM_RAW_BYTES: usize = 128 * 1_024 * 1_024;
 
 #[async_trait]
 pub trait IosSimulatorScreenshotCapturing: Send + Sync {
-    /// Establishes and retains the framebuffer connection for this Session generation.
+    /// Opens and keeps the framebuffer connection for this Session generation.
     async fn prepare(&self) -> TrailResult<()>;
     async fn capture(&self, geometry_seed: ScreenGeometry) -> TrailResult<PlatformScreenshot>;
     async fn live_frame(&self, geometry: ScreenGeometry) -> TrailResult<LiveScreenFrame> {
@@ -31,16 +32,10 @@ pub trait IosSimulatorScreenshotCapturing: Send + Sync {
     async fn shutdown(&self);
 }
 
-#[derive(Default)]
-struct State {
-    started: bool,
-    closed: bool,
-    latest_frame: Option<IosSimulatorFramebuffer>,
-}
-
 struct Inner {
-    source: Arc<dyn IosSimulatorFramebufferSourcing>,
-    state: Mutex<State>,
+    reader: Arc<dyn IosSimulatorFramebufferReading>,
+    /// Changes only on the work queue.
+    closed: AtomicBool,
 }
 
 pub struct IosSimulatorScreenshotProvider {
@@ -55,18 +50,16 @@ fn closed_error() -> TrailError {
 impl IosSimulatorScreenshotProvider {
     pub fn new(device_udid: &str) -> Self {
         let queue = media_queue(&format!("dev.trail.ios-simulator.screenshot.{device_udid}"));
-        let source = Arc::new(IosSimulatorFramebufferSource::new(device_udid, queue.clone()));
-        Self::with_source(queue, source)
+        let reader = Arc::new(IosSimulatorFramebufferReader::new(device_udid, queue.clone()));
+        Self::with_reader(queue, reader)
     }
 
-    /// `source` calls back on `work_queue`.
-    pub fn with_source(work_queue: CallbackQueue, source: Arc<dyn IosSimulatorFramebufferSourcing>) -> Self {
-        Self { work_queue, inner: Arc::new(Inner { source, state: Mutex::default() }) }
+    pub fn with_reader(work_queue: CallbackQueue, reader: Arc<dyn IosSimulatorFramebufferReading>) -> Self {
+        Self { work_queue, inner: Arc::new(Inner { reader, closed: AtomicBool::new(false) }) }
     }
 
-    /// A multi-panel seed names the lit panel by its native shape: the source binds to that panel
-    /// first, in its own step, so the panel's current frame is delivered (on the same serial
-    /// queue) before the capture reads it.
+    /// A multi-panel seed names the lit panel by its native shape; any other reads the largest
+    /// display.
     async fn with_frame<T: Send + 'static>(
         &self,
         geometry_seed: ScreenGeometry,
@@ -74,55 +67,22 @@ impl IosSimulatorScreenshotProvider {
     ) -> TrailResult<T> {
         let panel =
             geometry_seed.display.filter(|display| display.is_foldable()).map(|display| display.native_pixel_size);
-        if let Some(panel) = panel {
-            self.perform(move |inner| {
-                Inner::start_if_needed(inner)?;
-                inner.source.select(Some(panel), None);
-                Ok(())
-            })
-            .await?;
-        }
-        self.perform(move |inner| {
-            Inner::start_if_needed(inner)?;
-            let frame = {
-                let state = inner.lock();
-                if state.closed {
-                    return Err(closed_error());
-                }
-                state.latest_frame.clone().ok_or_else(|| {
-                    TrailError::new(
-                        TrailErrorCode::DeviceChanged,
-                        "The iOS Simulator framebuffer is temporarily unavailable.",
-                    )
-                    .retryable(true)
-                })?
-            };
-            if let Some(panel) = panel
-                && !IosSimulatorFramebufferSource::matches(&frame, panel)
-            {
-                return Err(TrailError::new(
-                    TrailErrorCode::DeviceChanged,
-                    "The iOS Simulator lit panel changed during the screenshot.",
-                )
-                .retryable(true));
-            }
-            read(&frame, &geometry_seed)
-        })
-        .await
+        self.perform(move |inner| read(&inner.reader.read(panel)?, &geometry_seed)).await
     }
 
     /// Runs `operation` on the work queue. A caller that stops waiting leaves at once, even while
     /// the queue is blocked.
     async fn perform<T: Send + 'static>(
         &self,
-        operation: impl FnOnce(&Arc<Inner>) -> TrailResult<T> + Send + 'static,
+        operation: impl FnOnce(&Inner) -> TrailResult<T> + Send + 'static,
     ) -> TrailResult<T> {
         let (sender, receiver) = oneshot::channel();
         let inner = self.inner.clone();
         self.work_queue.exec_async(move || {
             if !sender.is_closed() {
+                let result = if inner.closed.load(Ordering::Acquire) { Err(closed_error()) } else { operation(&inner) };
                 // A caller that stopped waiting dropped the other end.
-                let _ = sender.send(operation(&inner));
+                let _ = sender.send(result);
             }
         });
         receiver.await.unwrap_or_else(|_| {
@@ -134,7 +94,7 @@ impl IosSimulatorScreenshotProvider {
 #[async_trait]
 impl IosSimulatorScreenshotCapturing for IosSimulatorScreenshotProvider {
     async fn prepare(&self) -> TrailResult<()> {
-        self.perform(Inner::start_if_needed).await
+        self.perform(|inner| inner.reader.read(None).map(drop)).await
     }
 
     async fn capture(&self, geometry_seed: ScreenGeometry) -> TrailResult<PlatformScreenshot> {
@@ -155,93 +115,13 @@ impl IosSimulatorScreenshotCapturing for IosSimulatorScreenshotProvider {
         let (sender, receiver) = oneshot::channel();
         let inner = self.inner.clone();
         self.work_queue.exec_async(move || {
-            let should_stop = {
-                let mut state = inner.lock();
-                if state.closed {
-                    false
-                } else {
-                    state.closed = true;
-                    state.latest_frame = None;
-                    std::mem::take(&mut state.started)
-                }
-            };
-            if should_stop {
-                inner.source.stop();
-            }
+            inner.closed.store(true, Ordering::Release);
+            inner.reader.close();
             // Nobody waiting means nobody to tell.
             let _ = sender.send(());
         });
         // The queue runs every block it was given, so the sender is never dropped unused.
         let _ = receiver.await;
-    }
-}
-
-impl Drop for IosSimulatorScreenshotProvider {
-    fn drop(&mut self) {
-        // Stopping is synchronized and idempotent. This is the last-resort ownership fence when
-        // setup fails before the Session can call `shutdown`.
-        self.inner.source.stop();
-    }
-}
-
-impl Inner {
-    fn lock(&self) -> MutexGuard<'_, State> {
-        // Every update replaces whole fields.
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Runs on the work queue.
-    fn start_if_needed(self: &Arc<Self>) -> TrailResult<()> {
-        {
-            let mut state = self.lock();
-            if state.closed {
-                return Err(closed_error());
-            }
-            if std::mem::replace(&mut state.started, true) {
-                return Ok(());
-            }
-        }
-        let frames: Weak<Self> = Arc::downgrade(self);
-        let terminal: Weak<Self> = Arc::downgrade(self);
-        let started = self.source.start(
-            Arc::new(move |frame| {
-                if let Some(inner) = frames.upgrade() {
-                    let mut state = inner.lock();
-                    if state.started && !state.closed {
-                        state.latest_frame = Some(frame);
-                    }
-                }
-            }),
-            Arc::new(move |error| {
-                let Some(inner) = terminal.upgrade() else { return };
-                {
-                    let mut state = inner.lock();
-                    state.started = false;
-                    state.latest_frame = None;
-                }
-                LOG.debug(
-                    "iOS Simulator screenshot framebuffer ended",
-                    &[("code", LogValue::public(error.code.as_str()))],
-                );
-            }),
-        );
-        let result = started.and_then(|()| {
-            if self.lock().latest_frame.is_some() {
-                return Ok(());
-            }
-            self.source.stop();
-            Err(TrailError::new(
-                TrailErrorCode::DeviceChanged,
-                "The iOS Simulator screenshot source produced no current frame.",
-            )
-            .retryable(true))
-        });
-        if result.is_err() {
-            let mut state = self.lock();
-            state.started = false;
-            state.latest_frame = None;
-        }
-        result
     }
 }
 

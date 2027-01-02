@@ -6,6 +6,17 @@ use trail_runtime::ScreenPixelSize;
 use super::framebuffer::*;
 use super::simulator_kit_backend::SimulatorKitFramebufferBackend;
 
+/// A booted Simulator always has a display port; none means the guest booted without its display
+/// (see `IosSimulatorFramebufferDisplayProbe`).
+pub(super) fn display_unavailable() -> TrailError {
+    TrailError::new(
+        TrailErrorCode::DeviceNotReady,
+        "The iOS Simulator has no framebuffer display; it must be restarted.",
+    )
+    .retryable(true)
+    .detail("cause", "display_unavailable")
+}
+
 #[derive(Default)]
 struct State {
     connection: Option<Arc<dyn IosSimulatorFramebufferBackendConnection>>,
@@ -128,6 +139,7 @@ impl IosSimulatorFramebufferSourcing for IosSimulatorFramebufferSource {
         let weak = Arc::downgrade(&self.inner);
         self.inner.callback_queue.exec_async(move || {
             if let Some(inner) = weak.upgrade() {
+                inner.refresh();
                 inner.emit_current();
             }
         });
@@ -180,14 +192,7 @@ impl Inner {
 
         let descriptors = connection.descriptors()?;
         if descriptors.is_empty() {
-            // A booted Simulator always has a display port; none means the guest booted without
-            // its display (see `IosSimulatorFramebufferDisplayProbe`).
-            return Err(TrailError::new(
-                TrailErrorCode::DeviceNotReady,
-                "The iOS Simulator has no framebuffer display; it must be restarted.",
-            )
-            .retryable(true)
-            .detail("cause", "display_unavailable"));
+            return Err(display_unavailable());
         }
         let mut registrations = Vec::with_capacity(descriptors.len());
         for descriptor in &descriptors {
@@ -287,6 +292,15 @@ impl Inner {
             }
         }
         self.emit_current();
+    }
+
+    /// Callbacks keep what is known about the displays up to date. Whoever asks for the screen may
+    /// be asking because they stopped.
+    fn refresh(&self) {
+        let connection = self.lock().connection.clone();
+        if let Some(connection) = connection {
+            connection.refresh();
+        }
     }
 
     fn emit_current(&self) -> bool {

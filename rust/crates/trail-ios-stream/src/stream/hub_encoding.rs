@@ -23,6 +23,10 @@ use crate::video::IosSimulatorVideoRecorder;
 const STATISTICS_MINIMUM_FRAMES: u64 = 30;
 const STATISTICS_MINIMUM_NANOSECONDS: u64 = 500_000_000;
 
+fn milliseconds_between(start: u64, end: u64) -> u64 {
+    end.saturating_sub(start) / 1_000_000
+}
+
 struct FrameContext {
     pending: PendingFrame,
     needs_visual_sample: bool,
@@ -195,6 +199,7 @@ impl HubCore {
         let encoder = match existing {
             Some(encoder) => encoder,
             None => {
+                let asked_at = this.clock.now();
                 let created = this.encoder_factory.make_encoder(
                     &this.media_queue,
                     frame.frame.width,
@@ -205,6 +210,11 @@ impl HubCore {
                 );
                 match created {
                     Ok(created) => {
+                        // The Mac can take most of a second to start its video encoder when nothing used it lately.
+                        LOG.debug(
+                            "Video encoder created",
+                            &[("milliseconds", LogValue::public(milliseconds_between(asked_at, this.clock.now())))],
+                        );
                         {
                             let mut state = this.lock();
                             state.encoder_generation = state.encoder_generation.wrapping_add(1);
@@ -364,7 +374,7 @@ impl HubCore {
         self.metrics.record_encoded_frame(frame.epoch, frame.payload.len(), frame.is_keyframe);
 
         let sampled_at = self.clock.now();
-        let publish_statistics = {
+        let (publish_statistics, is_first_picture) = {
             let mut state = self.lock();
             state.encoded_frame_count = ScreenStreamSaturating::increment(state.encoded_frame_count);
             let due = if state.emitted_initial_statistics {
@@ -375,13 +385,23 @@ impl HubCore {
             } else {
                 frame.is_keyframe
             };
+            let is_first_picture = due && !state.emitted_initial_statistics;
             if due {
                 state.emitted_initial_statistics = true;
                 state.last_statistics_encoded_frame_count = state.encoded_frame_count;
                 state.last_statistics_at = Some(sampled_at);
             }
-            due
+            (due, is_first_picture)
         };
+        if is_first_picture {
+            LOG.debug(
+                "Stream sent its first picture",
+                &[(
+                    "millisecondsSinceFrame",
+                    LogValue::public(milliseconds_between(frame.captured_at_monotonic_nanoseconds, sampled_at)),
+                )],
+            );
+        }
         if publish_statistics {
             let producer = self.metrics.snapshot(frame.epoch);
             for mailbox in &mailboxes {

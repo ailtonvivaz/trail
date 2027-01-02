@@ -1,5 +1,6 @@
 mod companion_track;
 mod framebuffer;
+mod framebuffer_reader;
 mod framebuffer_source;
 mod h264_encoder;
 mod hub_encoding;
@@ -13,6 +14,7 @@ mod visual_sampler;
 
 pub use companion_track::*;
 pub use framebuffer::*;
+pub use framebuffer_reader::*;
 pub use framebuffer_source::*;
 pub use h264_encoder::*;
 pub use mailbox::*;

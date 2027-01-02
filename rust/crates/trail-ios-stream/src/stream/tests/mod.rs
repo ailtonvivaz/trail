@@ -1,3 +1,4 @@
+mod framebuffer_reader;
 mod framebuffer_source;
 mod h264_encoder;
 mod mailbox;
