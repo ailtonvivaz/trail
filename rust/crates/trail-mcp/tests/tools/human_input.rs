@@ -611,3 +611,30 @@ async fn declining_a_scenario_leaves_the_plan_unconfirmed() {
     assert!(result.is_error());
     assert_eq!(recorder.read(|state| state.writes.clone()), [false]);
 }
+
+#[tokio::test]
+async fn incompatible_instance_targets_never_reach_the_confirmation_question() {
+    let recorder = Recorder::default();
+    let mut server = unattended(&recorder, false).await;
+    let id = "ios-instance:0123456789abcdef0123456789abcdef";
+    for (tool, target, code) in [
+        ("take_over_device", id, "capability_unavailable"),
+        ("forget_device", id, "capability_unavailable"),
+        ("delete_device", id, "capability_unavailable"),
+        ("release_device", id, "capability_unavailable"),
+        ("discard_instance", "ios-simulator:SIM-1", "invalid_argument"),
+    ] {
+        for confirmed in [false, true] {
+            let result = server.call(tool, json!({"deviceId": target, "confirm": confirmed})).await;
+            assert!(result.is_error(), "{tool}");
+            assert!(result.text().contains(code), "{tool}: {}", result.text());
+            assert!(!result.text().contains("confirmation_required"));
+        }
+    }
+    let valid = server.call("discard_instance", json!({"deviceId": id})).await;
+    assert!(valid.text().contains("confirmation_required"), "{}", valid.text());
+    recorder.read(|state| {
+        assert!(state.devices_deleted.is_empty());
+        assert!(state.forgotten.is_empty());
+    });
+}

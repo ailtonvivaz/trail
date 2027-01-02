@@ -15,11 +15,12 @@ use trail_client::{
     TrailClientError, TrailClientErrorCode, TrailClientResult, TrailObserved, TrailProgress, TrailProgressReporter,
 };
 use trail_client_models::{
-    DevicePlatform, Timestamp, TrailPlatformComponent, TrailPlatformSetupBlock, TrailPlatformSetupDevice,
-    TrailPlatformSetupDisk, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass, TrailPlatformSetupJob,
-    TrailPlatformSetupLicense, TrailPlatformSetupLicenseText, TrailPlatformSetupOutcome, TrailPlatformSetupPhase,
-    TrailPlatformSetupReason, TrailPlatformSetupSnapshot, TrailPlatformSetupStatus, TrailPlatformSetupStep,
-    TrailPlatformSetupStepKind, TrailPlatformSystem, TrailPlatformToolchain, TrailProtocolVersion,
+    DevicePlatform, Timestamp, TrailComponentDistribution, TrailPlatformComponent, TrailPlatformSetupBlock,
+    TrailPlatformSetupDevice, TrailPlatformSetupDisk, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass,
+    TrailPlatformSetupJob, TrailPlatformSetupLicense, TrailPlatformSetupLicenseText, TrailPlatformSetupOutcome,
+    TrailPlatformSetupPhase, TrailPlatformSetupReason, TrailPlatformSetupSnapshot, TrailPlatformSetupStatus,
+    TrailPlatformSetupStep, TrailPlatformSetupStepKind, TrailPlatformSystem, TrailPlatformToolchain,
+    TrailProtocolVersion,
 };
 
 const FREE_DISK: &str = "Free disk space: 120 GB on Macintosh HD";
@@ -52,6 +53,7 @@ fn entry(status: TrailPlatformSetupStatus, reason: Option<TrailPlatformSetupReas
         device: Some(device(false)),
         plan: Vec::new(),
         job: None,
+        component_jobs: Vec::new(),
         licenses: Vec::new(),
         catalog: None,
         components: Vec::new(),
@@ -103,6 +105,7 @@ fn job(phase: TrailPlatformSetupPhase) -> TrailPlatformSetupJob {
         step_index: None,
         resumable: false,
         bytes_resumed_from: None,
+        component: None,
     }
 }
 
@@ -129,7 +132,8 @@ struct SetupBackend {
     harness: Harness,
     snapshot: TrailPlatformSetupSnapshot,
     starts: Mutex<Vec<String>>,
-    cancels: Mutex<Vec<api::DevicePlatform>>,
+    removals: Mutex<Vec<(DevicePlatform, String, bool)>>,
+    cancels: Mutex<Vec<(api::DevicePlatform, Option<String>)>>,
     /// What the `platformSetup` topic yields.
     observed: Vec<api::PlatformSetupResponse>,
     /// Whether the topic stays open after its values, as a running job keeps it.
@@ -142,6 +146,7 @@ impl SetupBackend {
             harness: Harness::new(),
             snapshot,
             starts: Mutex::default(),
+            removals: Mutex::default(),
             cancels: Mutex::default(),
             observed: Vec::new(),
             open: false,
@@ -214,6 +219,23 @@ impl DaemonEnvironment for SetupBackend {
         Ok(job(TrailPlatformSetupPhase::Downloading))
     }
 
+    async fn remove_platform_component(
+        &self,
+        platform: DevicePlatform,
+        component: String,
+        confirm: bool,
+    ) -> TrailClientResult<TrailPlatformSetupJob> {
+        locked(&self.removals).push((platform, component, confirm));
+        if !confirm {
+            return Err(TrailClientError::new(TrailClientErrorCode::ConfirmationRequired, "Confirmation is required."));
+        }
+        Ok(TrailPlatformSetupJob {
+            platform,
+            steps: vec![TrailPlatformSetupStepKind::Remove],
+            ..job(TrailPlatformSetupPhase::Preparing)
+        })
+    }
+
     async fn platform_setup_license(
         &self,
         _platform: api::DevicePlatform,
@@ -225,8 +247,9 @@ impl DaemonEnvironment for SetupBackend {
     async fn cancel_platform_setup(
         &self,
         platform: api::DevicePlatform,
+        component: Option<String>,
     ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
-        locked(&self.cancels).push(platform);
+        locked(&self.cancels).push((platform, component));
         Ok(Some(job(TrailPlatformSetupPhase::Cancelling)))
     }
 }
@@ -366,6 +389,7 @@ async fn the_snapshot_lists_each_component_with_its_version_and_path_from_the_sa
         installed,
         version: version.map(str::to_owned),
         path: path.map(str::to_owned),
+        distribution: None,
     };
     let mut android = bare_entry(
         DevicePlatform::Android,
@@ -388,6 +412,92 @@ async fn the_snapshot_lists_each_component_with_its_version_and_path_from_the_sa
     assert_eq!(status_lines(snapshot(vec![bare])).await, ["iOS     Ready.", "iOS runtime  installed", FREE_DISK]);
 }
 
+#[tokio::test]
+async fn an_optional_download_names_its_source_and_license_without_changing_readiness() {
+    let mut android = bare_entry(DevicePlatform::Android, TrailPlatformSetupStatus::Ready, None);
+    android.components.push(TrailPlatformComponent {
+        id: "app-instance".to_owned(),
+        installed: false,
+        version: None,
+        path: None,
+        distribution: Some(TrailComponentDistribution {
+            version: "1.2".to_owned(),
+            download_bytes: 320_000_000,
+            source: "https://example.com/package".to_owned(),
+            license_id: "terms".to_owned(),
+            managed: false,
+        }),
+    });
+    assert_eq!(
+        status_lines(snapshot(vec![android])).await,
+        [
+            "Android Ready.",
+            "Android app-instance  not installed · 1.2 (320 MB download) from https://example.com/package · read with `trail setup license android terms`",
+            FREE_DISK,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_unusable_copy_of_an_engine_says_whether_it_is_old_or_damaged() {
+    for (version, expected) in
+        [("1.1", "1.1 is out of date, install the new version"), ("1.2", "1.2 is damaged, install it again")]
+    {
+        let mut ios = bare_entry(DevicePlatform::Ios, TrailPlatformSetupStatus::Ready, None);
+        ios.components.push(TrailPlatformComponent {
+            id: "app-instance".to_owned(),
+            installed: false,
+            version: Some(version.to_owned()),
+            path: None,
+            distribution: Some(TrailComponentDistribution {
+                version: "1.2".to_owned(),
+                download_bytes: 10_000_000,
+                source: "https://example.com/package".to_owned(),
+                license_id: "terms".to_owned(),
+                managed: true,
+            }),
+        });
+        let lines = status_lines(snapshot(vec![ios])).await;
+        assert!(lines[1].starts_with(&format!("iOS app-instance  {expected} · managed by Trail · 1.2 (")), "{lines:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_engine_job_shows_on_its_own_line_and_leaves_the_platform_alone() {
+    for (phase, outcome, expected) in [
+        (TrailPlatformSetupPhase::Preparing, None, "Preparing…"),
+        (
+            TrailPlatformSetupPhase::Downloading,
+            Some(TrailPlatformSetupOutcome::Failed { class: TrailPlatformSetupFailureClass::Server }),
+            "The download server returned an error.",
+        ),
+    ] {
+        let mut ios = bare_entry(DevicePlatform::Ios, TrailPlatformSetupStatus::Ready, None);
+        ios.components.push(TrailPlatformComponent {
+            id: "app-instance".to_owned(),
+            installed: false,
+            version: None,
+            path: None,
+            distribution: None,
+        });
+        ios.component_jobs.push(TrailPlatformSetupJob {
+            steps: vec![TrailPlatformSetupStepKind::Download],
+            outcome,
+            consecutive_failures: 2,
+            component: Some("app-instance".to_owned()),
+            ..job(phase)
+        });
+        assert_eq!(
+            status_lines(snapshot(vec![ios])).await,
+            [
+                "iOS     Ready.".to_owned(),
+                format!("iOS app-instance  not installed · {expected}"),
+                FREE_DISK.to_owned()
+            ]
+        );
+    }
+}
+
 /// iOS on Windows: an iPhone on a cable, whose pieces are Apple's service and driver.
 fn real_iphone(
     service: bool,
@@ -395,8 +505,13 @@ fn real_iphone(
     reason: Option<TrailPlatformSetupReason>,
 ) -> TrailPlatformSetupEntry {
     let status = if reason.is_none() { TrailPlatformSetupStatus::Ready } else { TrailPlatformSetupStatus::NeedsAction };
-    let component =
-        |id: &str, installed| TrailPlatformComponent { id: id.to_owned(), installed, version: None, path: None };
+    let component = |id: &str, installed| TrailPlatformComponent {
+        id: id.to_owned(),
+        installed,
+        version: None,
+        path: None,
+        distribution: None,
+    };
     let mut entry = bare_entry(DevicePlatform::Ios, status, reason);
     entry.components.push(component("apple-usb-service", service));
     entry.components.extend(driver.map(|installed| component("apple-usb-driver", installed)));
@@ -502,12 +617,85 @@ async fn start_component_passes_the_repeatable_option_as_the_component_list() {
 }
 
 #[tokio::test]
+async fn app_instance_install_passes_only_the_named_component_and_its_license() {
+    let backend = SetupBackend::new(missing());
+    let arguments = [
+        "setup",
+        "start",
+        "android",
+        "--confirm",
+        "--detach",
+        "--component",
+        "app-instance",
+        "--accept-license",
+        "terms",
+    ];
+    assert_eq!(run(&backend, &arguments).await, 0);
+    assert_eq!(backend.starts(), ["android - - terms - app-instance"]);
+}
+
+fn removal_events(job: Value) -> SetupBackend {
+    let response = serde_json::from_value(json!({
+        "platforms": [{"platform":"android", "status":"needs_action", "plan":[], "componentJobs":[job]}],
+        "disk": {"freeBytes": 120_000_000_000_i64, "volume":"Macintosh HD"},
+        "metadata": {"protocolVersion": TrailProtocolVersion::CURRENT, "correlationId":"component-removal"}
+    }))
+    .unwrap();
+    SetupBackend::observing(vec![response])
+}
+
+#[tokio::test]
+async fn removing_a_component_follows_its_own_job_and_preserves_confirmation() {
+    let mut finished = wire_job("installing");
+    finished["platform"] = json!("android");
+    finished["steps"] = json!(["remove"]);
+    finished["outcome"] = json!("succeeded");
+    let backend = removal_events(finished);
+    let args = ["setup", "remove", "android", "--component", "app-instance", "--confirm"];
+    assert_eq!(run(&backend, &args).await, 0, "{}", backend.harness.errors());
+    assert_eq!(*locked(&backend.removals), [(DevicePlatform::Android, "app-instance".to_owned(), true)]);
+    assert_eq!(backend.harness.output().trim(), "Removed Android app-instance.");
+    assert!(backend.starts().is_empty());
+}
+
+#[tokio::test]
+async fn removing_a_component_in_use_says_to_discard_the_open_app_instances() {
+    let mut refused = wire_job("installing");
+    refused["platform"] = json!("android");
+    refused["steps"] = json!(["remove"]);
+    refused["component"] = json!("app-instance");
+    refused["outcome"] = json!("failed");
+    refused["failureClass"] = json!("in_use");
+    let backend = removal_events(refused);
+    let args = ["setup", "remove", "android", "--component", "app-instance", "--confirm"];
+    assert_eq!(run(&backend, &args).await, 1);
+    let errors = backend.harness.errors();
+    assert!(
+        errors.contains(
+            "[claim_conflict]: App instances are open. Discard them with `trail instance discard`, then try again."
+        ),
+        "{errors}"
+    );
+}
+
+#[tokio::test]
+async fn setup_remove_forwards_no_confirmation_by_default() {
+    let backend = SetupBackend::new(missing());
+    assert_ne!(run(&backend, &["setup", "remove", "android", "--component", "app-instance"]).await, 0);
+    assert_eq!(*locked(&backend.removals), [(DevicePlatform::Android, "app-instance".to_owned(), false)]);
+}
+
+#[tokio::test]
 async fn cancel_asks_the_daemon_to_cancel_the_platform() {
     let backend = SetupBackend::new(missing());
     assert_eq!(run(&backend, &["setup", "cancel", "ios"]).await, 0);
 
-    assert_eq!(*locked(&backend.cancels), [api::DevicePlatform::Ios]);
-    assert!(backend.harness.output().contains("Cancelling"));
+    assert!(backend.harness.output().contains("Cancelling the iOS setup."));
+    assert_eq!(run(&backend, &["setup", "cancel", "ios", "--component", "app-instance"]).await, 0);
+    assert!(backend.harness.output().contains("Cancelling the iOS app-instance setup."));
+
+    let ios = api::DevicePlatform::Ios;
+    assert_eq!(*locked(&backend.cancels), [(ios, None), (ios, Some("app-instance".to_owned()))]);
 }
 
 #[tokio::test]
@@ -649,10 +837,28 @@ async fn ctrl_c_detaches_while_the_job_goes_on() {
 
 #[tokio::test]
 async fn a_snapshot_without_the_job_and_a_ready_platform_ends_the_follow_as_success() {
-    let backend = SetupBackend::observing(vec![wire("ready", None, None)]);
+    let mut backend = SetupBackend::observing(vec![wire("ready", None, None)]);
+    backend.snapshot = wire("ready", None, None).try_into().unwrap();
 
     assert_eq!(run(&backend, &["setup", "start", "ios", "--confirm"]).await, 0);
     assert_eq!(backend.harness.output(), "iOS is ready.\n");
+}
+
+#[tokio::test]
+async fn a_first_snapshot_from_before_the_job_does_not_end_the_follow() {
+    let mut before = wire_job("installing");
+    before["id"] = json!("an-earlier-job");
+    before["outcome"] = json!("succeeded");
+    let mut failed = wire_job("installing");
+    failed["outcome"] = json!("failed");
+    failed["failureClass"] = json!("network");
+    let mut backend = SetupBackend::observing(vec![running(Some(before)), running(Some(failed))]);
+    backend.snapshot = running(Some(wire_job("preparing"))).try_into().unwrap();
+
+    let (code, stages) = follow(&backend).await;
+
+    assert_eq!((code, stages.as_slice()), (1, ["Contacting Apple…".to_owned()].as_slice()));
+    assert_eq!(backend.harness.json()["error"]["message"], "The download stopped: the connection dropped.");
 }
 
 #[tokio::test]
@@ -668,14 +874,15 @@ async fn a_snapshot_without_the_job_ends_the_follow_as_lost() {
 }
 
 #[tokio::test]
-async fn android_setup_contacts_google_and_keeps_repeated_failures_on_android() {
+async fn android_setup_does_not_assume_a_specific_download_server() {
     use TrailPlatformSetupFailureClass as Failure;
     let mut preparing = job(TrailPlatformSetupPhase::Preparing);
     preparing.platform = DevicePlatform::Android;
-    assert_eq!(job_line(preparing).await, "Contacting Google…");
-    for (class, message) in
-        [(Failure::Server, "Google's server returned an error."), (Failure::Timeout, "Google's server didn't respond.")]
-    {
+    assert_eq!(job_line(preparing).await, "Preparing…");
+    for (class, message) in [
+        (Failure::Server, "The download server returned an error."),
+        (Failure::Timeout, "The download server didn't respond."),
+    ] {
         let mut job = failed(class, 2);
         job.platform = DevicePlatform::Android;
         assert_eq!(job_line(job).await, message);

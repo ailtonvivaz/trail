@@ -11,6 +11,7 @@ use trail_runtime::SessionOwnerRequest;
 
 use super::DaemonApplication;
 use crate::DaemonNetworkTrafficController;
+use crate::features::network_traffic::ConditionAction;
 
 impl DaemonApplication {
     pub fn network_traffic_controller(&self) -> &Arc<DaemonNetworkTrafficController> {
@@ -57,35 +58,28 @@ impl DaemonApplication {
         self.network_traffic.controller.backfill(traffic_id, limit).await
     }
 
-    pub fn apply_network_condition(
+    pub async fn apply_network_condition(
         &self,
         traffic_id: &str,
         condition: NetworkCondition,
     ) -> TrailResult<NetworkConditionState> {
         self.require_admission()?;
-        let result = self.network_traffic.controller.apply_condition(traffic_id, condition);
-        // A refused change may still have reached the proxy: tell the observers.
-        self.network_traffic.condition_signal.notify(&traffic_id.to_owned());
-        result
+        self.network_traffic.change_condition(traffic_id, ConditionAction::Apply(condition)).await
     }
 
-    pub fn clear_network_condition(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
+    pub async fn clear_network_condition(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
         self.require_admission()?;
-        let result = self.network_traffic.controller.clear_condition(traffic_id);
-        self.network_traffic.condition_signal.notify(&traffic_id.to_owned());
-        result
+        self.network_traffic.change_condition(traffic_id, ConditionAction::Clear).await
     }
 
-    pub fn network_condition_state(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
+    pub async fn network_condition_state(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
         self.require_admission()?;
-        self.network_traffic.controller.condition_state(traffic_id)
+        self.network_traffic.controller.condition_state(traffic_id).await
     }
 
-    pub fn reconcile_network_condition(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
+    pub async fn reconcile_network_condition(&self, traffic_id: &str) -> TrailResult<NetworkConditionState> {
         self.require_admission()?;
-        let result = self.network_traffic.controller.reconcile_condition(traffic_id);
-        self.network_traffic.condition_signal.notify(&traffic_id.to_owned());
-        result
+        self.network_traffic.change_condition(traffic_id, ConditionAction::Reconcile).await
     }
 
     /// Signals each change of any traffic's network condition.

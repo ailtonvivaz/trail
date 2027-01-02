@@ -135,6 +135,13 @@ public struct ScreenCoordinateTransform: Hashable, Sendable {
 }
 
 public enum ScreenOrientationReconciler {
+    /// The turn of an upright picture inside a device that turns whole between upright and one
+    /// quarter clockwise: a wide picture belongs to the device on its side, so it is turned back
+    /// by that quarter and stands upright once the device's own turn is added.
+    public static func bareScreenRotation(stream: MirrorStreamGeometry) -> ScreenContentRotation {
+        stream.width > stream.height ? .counterClockwise90 : .none
+    }
+
     /// How the mirror turns the streamed picture onto the view. The interface's turn comes from
     /// the stream when it declares one: it belongs to the frames on screen, while
     /// the screen geometry is a separate read that lands before or after the frames of a turn.

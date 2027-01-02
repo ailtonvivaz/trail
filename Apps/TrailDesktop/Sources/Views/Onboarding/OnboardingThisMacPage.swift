@@ -44,6 +44,7 @@ struct OnboardingThisMacList: View {
                 }
             }
             GroupBox { OnboardingPhoneCardView(pairing: state.pairing, card: phone, setup: setup).padding(4) }
+            OnboardingInstancesCard(setup: setup)
             if !skipped.contains(.ios), setup.entry(for: .ios) != nil {
                 GroupBox { OnboardingSoundCard(setup: setup, driver: state.microphoneDriver).padding(4) }
             }
@@ -96,7 +97,9 @@ struct OnboardingThisMacList: View {
     private var phone: OnboardingPhoneCard { state.onboardingPhone }
 
     private var hasStarted: Bool {
-        OnboardingPresentation.hasStarted(snapshot: setup.snapshot, skipped: skipped, physicalReady: phone.isReady)
+        OnboardingPresentation.hasStarted(
+            snapshot: setup.snapshot, skipped: skipped, physicalReady: phone.isReady, engineStarted: setup.hasStartedEngine
+        )
     }
 
     private var diskText: Text {
@@ -116,6 +119,10 @@ struct OnboardingThisMacList: View {
         }
         parts.append("\(phone.identity)-\(phone.facts.count)")
         parts.append("\(hasStarted)")
+        parts += DevicePlatform.allCases.map { platform in
+            let engine = setup.engine(for: platform).map { InstanceEngineContent($0).identity } ?? "none"
+            return "\(engine)-\(setup.engineNotices[platform] != nil)"
+        }
         parts.append("\(String(describing: state.microphoneDriver.state?.status))-\(state.microphoneDriver.isWorking)")
         return parts.joined(separator: "|")
     }

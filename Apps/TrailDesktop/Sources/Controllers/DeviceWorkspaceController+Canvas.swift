@@ -30,6 +30,7 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
     var controls: DeviceControlsState {
         DeviceControlsState(
             acceptsInput: acceptsInput,
+            systemButtons: device.systemButtons,
             canRotate: canRotate,
             foldability: foldability,
             supportedPoses: supportedPoses,

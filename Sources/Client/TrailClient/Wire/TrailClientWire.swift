@@ -16,6 +16,9 @@ protocol TrailClientWire: TrailClientCoreWire {
     func endNetworkSharingInvitations() async throws
     func hostReadiness() async throws -> HostReadinessReport
     func devices() async throws -> DeviceList
+    func appInstances() async throws -> AppInstanceList
+    func openAppInstance(build: String, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool, foldable: Bool, offline: Bool?) async throws -> AppInstanceReceipt
+    func discardAppInstance(deviceID: String) async throws -> AppInstanceList
     func simulatorProfileCatalog() async throws -> TrailSimulatorProfileCatalog
     func simulatorProfile(
         deviceID: String?,
@@ -299,8 +302,13 @@ protocol TrailClientWire: TrailClientCoreWire {
         deviceName: String?,
         components: [String]
     ) async throws -> TrailPlatformSetupJob
+    func removePlatformComponent(
+        platform: DevicePlatform,
+        component: String,
+        confirm: Bool
+    ) async throws -> TrailPlatformSetupJob
     func platformSetupLicense(platform: DevicePlatform, id: String) async throws -> TrailPlatformSetupLicenseText
-    func cancelPlatformSetup(platform: DevicePlatform) async throws -> TrailPlatformSetupJob?
+    func cancelPlatformSetup(platform: DevicePlatform, component: String?) async throws -> TrailPlatformSetupJob?
     func detectPlatformSetup() async throws -> TrailPlatformSetupSnapshot
 
     func toolsets() async throws -> TrailToolsetSettings

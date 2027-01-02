@@ -32,6 +32,7 @@ public enum TrailPlatformSetupStepKind: String, Codable, Hashable, Sendable, Cas
     case download
     case install
     case createDevice = "create_device"
+    case remove
 }
 
 public enum TrailPlatformSetupPhase: String, Codable, Hashable, Sendable, CaseIterable {
@@ -51,6 +52,8 @@ public enum TrailPlatformSetupFailureClass: String, Codable, Hashable, Sendable,
     case disk
     case tool
     case integrity
+    /// Open app instances use the component.
+    case inUse = "in_use"
     case unknown
 }
 
@@ -173,6 +176,8 @@ public struct TrailPlatformSetupJob: Codable, Hashable, Sendable {
     public var resumable: Bool
     /// Bytes already on disk when the running download resumed; nil when it started from zero.
     public var bytesResumedFrom: Int64?
+    /// The optional component this job installs or removes; nil for the platform's own setup.
+    public var component: String?
 
     public init(
         id: String,
@@ -188,8 +193,10 @@ public struct TrailPlatformSetupJob: Codable, Hashable, Sendable {
         updatedAt: Date,
         stepIndex: Int? = nil,
         resumable: Bool = false,
-        bytesResumedFrom: Int64? = nil
+        bytesResumedFrom: Int64? = nil,
+        component: String? = nil
     ) {
+        self.component = component
         self.stepIndex = stepIndex
         self.resumable = resumable
         self.bytesResumedFrom = bytesResumedFrom
@@ -265,6 +272,23 @@ public struct TrailPlatformSetupCatalog: Codable, Hashable, Sendable {
     }
 }
 
+/// A specific package the host can install separately from the platform's default plan.
+public struct TrailComponentDistribution: Codable, Hashable, Sendable {
+    public var version: String
+    public var source: String
+    public var licenseID: String
+    public var downloadBytes: Int64
+    public var managed: Bool
+
+    public init(version: String, source: String, licenseID: String, downloadBytes: Int64, managed: Bool) {
+        self.version = version
+        self.source = source
+        self.licenseID = licenseID
+        self.downloadBytes = downloadBytes
+        self.managed = managed
+    }
+}
+
 /// One piece of the platform and where it is on this Mac (`xcode`, `runtime`, `platform-tools`,
 /// `emulator`); the `platform-tools` path is the adb in use.
 public struct TrailPlatformComponent: Codable, Hashable, Sendable {
@@ -272,8 +296,16 @@ public struct TrailPlatformComponent: Codable, Hashable, Sendable {
     public var installed: Bool
     public var version: String?
     public var path: String?
+    public var distribution: TrailComponentDistribution?
 
-    public init(id: String, installed: Bool, version: String? = nil, path: String? = nil) {
+    public init(
+        id: String,
+        installed: Bool,
+        version: String? = nil,
+        path: String? = nil,
+        distribution: TrailComponentDistribution? = nil
+    ) {
+        self.distribution = distribution
         self.id = id
         self.installed = installed
         self.version = version
@@ -291,11 +323,13 @@ public struct TrailPlatformSetupEntry: Codable, Hashable, Sendable {
     /// What a start would do now, in order; empty when ready.
     public var plan: [TrailPlatformSetupStep]
     public var job: TrailPlatformSetupJob?
+    /// The last job of each optional component, which runs beside the platform's own.
+    public var componentJobs: [TrailPlatformSetupJob]
     /// Licenses the plan needs accepted; empty when none.
     public var licenses: [TrailPlatformSetupLicense]
     /// The models and systems a new device can be made from; nil while the toolchain is missing.
     public var catalog: TrailPlatformSetupCatalog?
-    /// The pieces of the platform and where each one is; empty while the toolchain is unknown.
+    /// Optional components may be available even when the platform toolchain is missing.
     public var components: [TrailPlatformComponent]
 
     public init(
@@ -309,9 +343,11 @@ public struct TrailPlatformSetupEntry: Codable, Hashable, Sendable {
         job: TrailPlatformSetupJob? = nil,
         licenses: [TrailPlatformSetupLicense] = [],
         catalog: TrailPlatformSetupCatalog? = nil,
-        components: [TrailPlatformComponent] = []
+        components: [TrailPlatformComponent] = [],
+        componentJobs: [TrailPlatformSetupJob] = []
     ) {
         self.components = components
+        self.componentJobs = componentJobs
         self.catalog = catalog
         self.licenses = licenses
         self.platform = platform
@@ -376,7 +412,7 @@ extension TrailClient {
 
     /// Starts the platform's plan as a daemon-owned job, or answers the one already running.
     /// Without `confirm` the daemon refuses with `confirmation_required` and the plan in the details.
-    /// `components` (`platform-tools`) sets up only those pieces: Android's adb without the emulator.
+    /// Use `components` to install just `platform-tools` or `app-instance`.
     @discardableResult
     public func startPlatformSetup(
         platform: DevicePlatform,
@@ -402,6 +438,18 @@ extension TrailClient {
         }
     }
 
+    /// Removes an optional component managed by this host.
+    @discardableResult
+    public func removePlatformComponent(
+        platform: DevicePlatform,
+        component: String,
+        confirm: Bool
+    ) async throws -> TrailPlatformSetupJob {
+        try await withEnsuredHostWire {
+            try await $0.removePlatformComponent(platform: platform, component: component, confirm: confirm)
+        }
+    }
+
     /// The text of a license the platform's entry lists. An unknown id fails `target_not_found`.
     public func platformSetupLicense(
         platform: DevicePlatform,
@@ -412,11 +460,13 @@ extension TrailClient {
         }
     }
 
-    /// Cancels the platform's running job; nil when none ran.
+    /// Cancels the running job of the platform, or of one of its optional components; nil when none ran.
     @discardableResult
-    public func cancelPlatformSetup(platform: DevicePlatform) async throws -> TrailPlatformSetupJob? {
+    public func cancelPlatformSetup(
+        platform: DevicePlatform, component: String? = nil
+    ) async throws -> TrailPlatformSetupJob? {
         try await withEnsuredHostWire {
-            try await $0.cancelPlatformSetup(platform: platform)
+            try await $0.cancelPlatformSetup(platform: platform, component: component)
         }
     }
 
@@ -481,8 +531,17 @@ enum PlatformSetupWireMapper {
             },
             catalog: source.catalog.map(catalog),
             components: (source.components ?? []).map {
-                TrailPlatformComponent(id: $0.id, installed: $0.installed, version: $0.version, path: $0.path)
-            }
+                TrailPlatformComponent(
+                    id: $0.id, installed: $0.installed, version: $0.version, path: $0.path,
+                    distribution: $0.distribution.map {
+                        TrailComponentDistribution(
+                            version: $0.version, source: $0.source, licenseID: $0.licenseId,
+                            downloadBytes: $0.downloadBytes, managed: $0.managed
+                        )
+                    }
+                )
+            },
+            componentJobs: (source.componentJobs ?? []).map(job)
         )
     }
 
@@ -570,7 +629,8 @@ enum PlatformSetupWireMapper {
             updatedAt: Date(timeIntervalSince1970: Double(source.updatedAtMilliseconds) / 1000),
             stepIndex: source.stepIndex,
             resumable: source.resumable ?? false,
-            bytesResumedFrom: source.bytesResumedFrom
+            bytesResumedFrom: source.bytesResumedFrom,
+            component: source.component
         )
     }
 

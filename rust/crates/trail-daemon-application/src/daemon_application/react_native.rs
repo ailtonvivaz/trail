@@ -15,7 +15,8 @@ static LOG: Logger = Logger::new(Area::Daemon, "react-native");
 
 /// Exit of the development server's processes behind the Metro the last status read of each
 /// (device, application) found: one watcher per key, so a read for another app does not drop this
-/// one's processes. Bounded by the pairs ever read; an absent Metro leaves an empty watcher.
+/// one's processes. Only stable devices use this table. A disposable instance
+/// owns its watcher and drops it on discard.
 pub(super) struct MetroProcessExits {
     clock: SharedClock,
     ports: HostMetroPorts,
@@ -40,15 +41,23 @@ impl MetroProcessExits {
     }
 
     /// The watched processes follow the last read: Metro found is watched, Metro absent drops.
-    fn follow(&self, status: &ReactNativeStatus, device_id: &DeviceId, application_id: &str) {
+    fn follow(&self, status: &ReactNativeStatus, watcher: &ProcessExitWatcher) {
         let listening = status.metro.as_ref().map(|metro| self.ports.listening_process_ids(metro.port));
         let processes: HashSet<i32> =
             listening.into_iter().flatten().filter_map(|process| i32::try_from(process).ok()).collect();
-        self.watcher(device_id, application_id).watch(&processes);
+        watcher.watch(&processes);
     }
 }
 
 impl DaemonApplication {
+    fn metro_watcher(&self, device_id: &DeviceId, application_id: &str) -> TrailResult<Arc<ProcessExitWatcher>> {
+        if device_id.is_instance() {
+            self.runtime.instances().metro_exits(device_id, application_id)
+        } else {
+            Ok(self.metro_exits.watcher(device_id, application_id))
+        }
+    }
+
     /// React Native inspection state for the app; detection itself never attaches a debugger.
     pub async fn react_native_status(
         &self,
@@ -58,7 +67,8 @@ impl DaemonApplication {
     ) -> TrailResult<ReactNativeStatus> {
         self.require_admission()?;
         let mut status = self.runtime.react_native_status(device_id, application_id, owner).await?;
-        self.metro_exits.follow(&status, device_id, application_id);
+        let exits = self.metro_watcher(device_id, application_id)?;
+        self.metro_exits.follow(&status, &exits);
         if let Some(target) = &mut status.target {
             // The version is a nicety; the status stands without it.
             match self.network_traffic_controller().state(device_id).await {
@@ -92,11 +102,16 @@ impl DaemonApplication {
     /// attaching or losing its socket, or an app displaced by another debugger or reconnected. Metro stopping is an event: the process that answered the last read
     /// is watched and its exit signals. Metro starting, or listing another target, has no signal
     /// (safety interval).
-    pub fn react_native_changes(&self, device_id: &DeviceId, application_id: &str) -> EventStream<()> {
-        merged_signals(vec![
+    pub fn react_native_changes(&self, device_id: &DeviceId, application_id: &str) -> TrailResult<EventStream<()>> {
+        let watcher = self.metro_watcher(device_id, application_id)?;
+        let mut changes = vec![
             self.network_traffic_changes(device_id),
             self.runtime.react_native_displacement_changes(),
-            self.metro_exits.watcher(device_id, application_id).changes(),
-        ])
+            watcher.changes(),
+        ];
+        if device_id.is_instance() {
+            changes.push(self.runtime.instances().app_relaunches(device_id)?);
+        }
+        Ok(merged_signals(changes))
     }
 }

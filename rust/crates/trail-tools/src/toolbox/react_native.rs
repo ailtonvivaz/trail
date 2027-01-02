@@ -1,16 +1,47 @@
-use super::{ToolSessionContext, TrailToolbox};
+use super::{ToolProvider, ToolSessionContext, TrailToolbox};
 use async_trait::async_trait;
 use std::sync::Arc;
 use trail_base::TrailResult;
 use trail_device::DeviceDescriptor;
 use trail_diagnostics::{LogBackfillScope, LogFollowProviderSubscription, LogFollowRequest, LogSource};
+pub use trail_react_native::AppMetro;
 use trail_react_native::{
     ReactNativeInspectorLocator, ReactNativeLocated, ReactNativeOwnershipLogs, ReactNativeSessionAccess,
     ReactNativeToolProvider, locate_react_native, react_native_provider_missing,
 };
 use trail_session::DeviceSessionAccess;
 
+/// Only an instance whose engine confirms the selected build, generation,
+/// local port and development load can supply a debugger identity.
+#[async_trait]
+pub trait AppMetroProvider: ToolProvider {
+    async fn app_metro(&self, application_id: &str, context: &ToolSessionContext) -> TrailResult<AppMetro>;
+}
+
 impl TrailToolbox {
+    pub async fn locate_app_metro(
+        &self,
+        application_id: &str,
+        access: &DeviceSessionAccess,
+        locator: &ReactNativeInspectorLocator,
+    ) -> TrailResult<ReactNativeLocated> {
+        let context = ToolSessionContext::new(access);
+        let (_, provider) =
+            self.tool::<dyn AppMetroProvider>(&context, |base| react_native_provider_missing(base.provider_id()))?;
+        let app = provider.app_metro(application_id, &context).await?;
+        let located = locator.locate_app(&app).await;
+        // A full reload or relaunch can replace the app while Metro is answering.
+        if located.target.is_some() && provider.app_metro(application_id, &context).await? != app {
+            return Err(trail_base::TrailError::new(
+                trail_base::TrailErrorCode::CapabilityUnavailable,
+                "The app reloaded while locating its inspector.",
+            )
+            .detail("reason", "instance_metro_changed")
+            .retryable(true));
+        }
+        Ok(located)
+    }
+
     /// Finds the selected app's React Native inspector on this device over HTTP. A physical device's
     /// candidates prove which one runs here through a short debugger session each (only on targets
     /// that allow several debuggers) and this device's log, once per app instance.

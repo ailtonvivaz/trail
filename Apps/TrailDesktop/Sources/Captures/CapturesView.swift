@@ -5,6 +5,18 @@ import TrailClient
 import TrailMirror
 import UniformTypeIdentifiers
 
+private extension DesktopCapture {
+    var appFilterID: String {
+        if let application = capture.applicationID { return FilterChoice.appKey(application, on: platform) }
+        return applicationName.map { "name/" + $0 } ?? ""
+    }
+    var platform: DeviceFilter.Platform? {
+        if deviceID.hasPrefix("android-") { return .android }
+        return deviceID.hasPrefix("ios-") ? .iOS : nil
+    }
+    var deviceFilterID: String { deviceID.isEmpty ? "name/" + deviceName : deviceID }
+}
+
 /// What the gallery's grid and its inspector share: the kind on screen (images or videos), the
 /// app and device filters, the selection and the frame choice. The host owns it (the Captures window and the
 /// main window each create their own) and hands it to `GalleryContent` and `GalleryInspector`.
@@ -21,8 +33,8 @@ final class GalleryModel {
     var withFrame = true
     /// Bumped to ask the video detail to Quick Look its video (it holds the export look).
     var videoQuickLook = 0
-    var application: String?
-    var device: String?
+    var applications: Set<String> = []
+    var devices: Set<String> = []
     /// Images or videos.
     var showsVideos = false
 
@@ -33,13 +45,61 @@ final class GalleryModel {
 
     /// The kind on screen: images or videos, in one grid with the same rules.
     var items: [DesktopCapture] { showsVideos ? library.videos : library.images }
-    var applications: [String] { Array(Set(items.map(\.title))).sorted() }
-    var devices: [String] { Array(Set(items.map(\.deviceName))).sorted() }
+    var hasFilters: Bool { !applications.isEmpty || !devices.isEmpty }
 
-    var filtered: [DesktopCapture] {
-        items.filter {
-            (application == nil || $0.title == application) && (device == nil || $0.deviceName == device)
+    private func includesApp(_ item: DesktopCapture) -> Bool {
+        applications.isEmpty || applications.contains(item.appFilterID)
+    }
+
+    private func includesDevice(_ item: DesktopCapture) -> Bool {
+        devices.isEmpty || devices.contains(item.deviceFilterID)
+    }
+
+    var filtered: [DesktopCapture] { filtered(items) }
+
+    func filtered(_ entries: [DesktopCapture]) -> [DesktopCapture] {
+        entries.filter { includesApp($0) && includesDevice($0) }
+    }
+
+    var options: (apps: [FilterChoice], devices: [FilterChoice]) { options(for: items) }
+
+    /// The counts beside each facet include the other filter, so an empty combination
+    /// can always be widened without closing the popover.
+    func options(for entries: [DesktopCapture]) -> (apps: [FilterChoice], devices: [FilterChoice]) {
+        var apps: [String: FilterChoice] = [:]
+        var devices: [String: FilterChoice] = [:]
+        for item in entries {
+            let device = item.deviceFilterID
+            if devices[device] == nil {
+                devices[device] = FilterChoice(id: device, title: item.deviceName)
+            }
+            if includesApp(item) { devices[device]?.count += 1 }
+            let app = item.appFilterID
+            guard !app.isEmpty else { continue }
+            if apps[app] == nil {
+                if let application = item.capture.applicationID {
+                    apps[app] = .app(
+                        application, name: item.applicationName ?? application, on: item.platform,
+                        icon: library.icon(for: application)
+                    )
+                } else {
+                    apps[app] = FilterChoice(id: app, title: item.applicationName ?? app)
+                }
+            }
+            if includesDevice(item) { apps[app]?.count += 1 }
         }
+        return (FilterChoice.sorted(apps), FilterChoice.sorted(devices))
+    }
+
+    func clearFilters() {
+        applications.removeAll()
+        devices.removeAll()
+    }
+
+    func fitFilters() {
+        applications.formIntersection(items.map(\.appFilterID))
+        devices.formIntersection(items.map(\.deviceFilterID))
+        fitSelection()
     }
 
     /// Today, Yesterday, then the date.
@@ -72,8 +132,8 @@ final class GalleryModel {
             showsVideos = false
         }
         guard let capture = items.first(where: { $0.id == id }) else { return }
-        if application != nil, application != capture.title { application = nil }
-        if device != nil, device != capture.deviceName { device = nil }
+        if !includesApp(capture) { applications.removeAll() }
+        if !includesDevice(capture) { devices.removeAll() }
         selection = [id]
         library.focusedID = nil
     }
@@ -144,6 +204,7 @@ struct GalleryContent: View {
     private var library: CaptureLibrary { model.library }
 
     @FocusState private var gridFocused: Bool
+    @State private var showingFilter = false
     /// Each day title's top in the scroll view, to know which day is under the top edge.
     @State private var dayTops: [String: CGFloat] = [:]
 
@@ -176,7 +237,7 @@ struct GalleryContent: View {
                 ContentUnavailableView {
                     Label("captures.filter_empty", systemImage: "line.3.horizontal.decrease")
                 } actions: {
-                    Button("captures.clear_filters") { model.application = nil; model.device = nil }
+                    Button("captures.clear_filters") { model.clearFilters() }
                 }
             } else {
                 grid
@@ -211,43 +272,34 @@ struct GalleryContent: View {
         .onDeleteCommand { model.deleteSelected() }
         // Opens on the newest capture, so the inspector is never empty on arrival.
         .task { library.startFollowing(); library.startFollowingDeviceArt() }
-        .onAppear { model.focus(); model.fitSelection(); gridFocused = true }
+        .onAppear { model.focus(); model.fitFilters(); gridFocused = true }
         .onChange(of: library.focusedID) { model.focus() }
-        .onChange(of: model.items) { model.fitSelection() }
-        .onChange(of: model.showsVideos) { model.fitSelection() }
-        .onChange(of: model.application) { model.fitSelection() }
-        .onChange(of: model.device) { model.fitSelection() }
+        .onChange(of: model.items) { model.fitFilters() }
+        .onChange(of: model.showsVideos) { model.fitFilters() }
+        .onChange(of: model.applications) { model.fitSelection() }
+        .onChange(of: model.devices) { model.fitSelection() }
         .onChange(of: model.selection) { model.quickLookUpdate() }
         .onChange(of: model.withFrame) { model.quickLookUpdate() }
     }
 
-    /// Both filters in one menu, as the sidebar's: in the accent color while one narrows.
     private var filterMenu: some View {
-        Menu {
-            // Each inline picker is its own section, titled as the mock's NSMenu section headers:
-            // no Section around it (that drew a second separator under the title).
-            Picker("captures.filter.app", selection: $model.application) {
-                Text("captures.filter.all_apps").tag(String?.none)
-                ForEach(model.applications, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
-            }
-            .pickerStyle(.inline)
-            Picker("captures.filter.device", selection: $model.device) {
-                Text("captures.filter.all_devices").tag(String?.none)
-                ForEach(model.devices, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            Label(
-                "captures.filter",
-                systemImage: "line.3.horizontal.decrease"
-            )
-            // Filtering shows in the accent color: the symbol has no filled variant.
-            .foregroundStyle(model.application != nil || model.device != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        Button { showingFilter.toggle() } label: {
+            Label("captures.filter", systemImage: "line.3.horizontal.decrease")
+                .foregroundStyle(model.hasFilters ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
         }
-        .menuIndicator(.hidden)
         .help(Text("captures.filter"))
+        .popover(isPresented: $showingFilter, arrowEdge: .top) {
+            let options = model.options
+            ApplicationFilterPanel(
+                apps: options.apps, selected: $model.applications, visible: model.filtered.count,
+                total: model.items.count, hasFilters: model.hasFilters, clear: model.clearFilters
+            ) {
+                if !options.devices.isEmpty {
+                    DeviceFilterChoices(devices: options.devices, selected: $model.devices)
+                }
+            }
+        }
     }
-
 
     private var grid: some View {
         ScrollView {

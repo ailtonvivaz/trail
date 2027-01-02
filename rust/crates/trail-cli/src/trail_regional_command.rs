@@ -16,7 +16,7 @@ impl RegionalCommand {
     pub fn command() -> Command {
         Command::new("regional")
             .about("Read or change the device's language, region, time zone and time.")
-            .discussion("iOS restarts the home screen for a language, region or time zone change and reopens the app under test when it was open; its clock is the Mac's, so a custom time goes on the status bar only. Android applies everything live. A physical iPhone takes one language (restarts the home screen ~5 s later), the region at once; its time zone is read only (iOS ignores a write of it: change it on the device, in Settings > General > Date & Time). --dry-run says what would happen.")
+            .discussion("Use --dry-run to preview the effect. An app instance takes one language and reopens only its own app. The iOS Simulator can restart the home screen and reopen the selected app. A physical iPhone takes one language and a separate region. Change its time zone in Settings > General > Date & Time. Android devices apply changes live. Use regional get to check supported time modes.")
             .subcommand(RegionalCommandGet::command())
             .subcommand(RegionalCommandChange::command())
             .subcommand(RegionalCommandAuto::command())

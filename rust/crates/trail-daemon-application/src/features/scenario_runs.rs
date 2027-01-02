@@ -331,6 +331,21 @@ impl ScenarioRuns {
         self.state.lock().running_by_device.get(device_id).cloned()
     }
 
+    pub(crate) async fn discard_instance(&self, id: DeviceId, caller: Option<&SessionOwnerRequest>) -> TrailResult<()> {
+        let disposal = {
+            let state = self.state.lock();
+            if let Some(run_id) = state.running_by_device.get(&id) {
+                return Err(TrailError::new(
+                    TrailErrorCode::ClaimConflict,
+                    "Cancel the active Scenario Run before discarding this instance.",
+                )
+                .detail("runId", run_id.clone()));
+            }
+            self.runtime.begin_instance_discard(id, caller)?
+        };
+        disposal.await
+    }
+
     async fn cancel_run(&self, run_id: &str) -> TrailResult<ScenarioRun> {
         let running = self.state.lock().active.get(run_id).map(|run| (run.cancelled.clone(), run.finished.clone()));
         let Some((cancelled, finished)) = running else { return self.read_run(run_id) };

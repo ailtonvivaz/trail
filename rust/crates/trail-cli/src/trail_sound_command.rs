@@ -11,8 +11,8 @@ pub struct SoundCommand;
 impl SoundCommand {
     pub fn command() -> Command {
         Command::new("sound")
-            .about(concat!("Choose where a device plays its sound on ", the_host!(), "."))
-            .discussion(concat!("A device plays on ", the_host!(), "'s current output, or on the one you choose, and is silent while an agent uses it ('trail sound agents' changes that); its sound comes back two minutes after the agent's last command, or at once when you take the device over. Videos keep the sound in every case. Silencing an iOS Simulator needs Trail's audio driver ('trail microphone driver install'). An emulator started outside Trail always plays its own sound."))
+            .about(concat!("Choose where a device or app instance plays sound on ", the_host!(), "."))
+            .discussion(concat!("A device plays on ", the_host!(), "'s current output or the one you choose. App instances start muted and keep their choice until discarded. On iOS, open with '--device-sound on' to enable playback. Muting doesn't change video recordings. Devices stay silent during agent use by default ('trail sound agents'). Sound returns two minutes after the last agent command or when you take over. Silencing an iOS Simulator needs Trail's audio driver ('trail microphone driver install'). An emulator started outside Trail always plays its own sound."))
             .subcommand(SoundStatusCommand::command())
             .subcommand(SoundMuteCommand::command())
             .subcommand(SoundUnmuteCommand::command())

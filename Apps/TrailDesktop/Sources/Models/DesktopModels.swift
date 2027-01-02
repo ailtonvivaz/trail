@@ -1,4 +1,5 @@
 import Foundation
+import TrailAppUI
 import TrailClient
 import TrailMedia
 import TrailMirror
@@ -264,6 +265,54 @@ struct DesktopDevice: Identifiable, Hashable, Sendable {
     /// version, or the Android SDK level. nil for any other diagnostic.
     var diagnosticMinimumVersion: Int? = nil
     var isPhysical: Bool = false
+    var appInstance: AppInstance? = nil
+    var isInstance: Bool { appInstance != nil }
+    var enrollmentDrivesDeviceUI: Bool { platform == .android && !isInstance }
+    var instanceButtons: [MirrorHardwareButton] {
+        guard let appInstance, appInstance.state == .ready else { return [] }
+        return MirrorHardwareButton.allCases.filter { appInstance.operations.contains("press_button.\($0.rawValue)") }
+    }
+
+    var supportsSoundOutput: Bool {
+        guard let appInstance else { return allowsWorkspaceSession }
+        return appInstance.state == .ready && appInstance.operations.contains("get_sound_output")
+            && appInstance.operations.contains("set_sound_output")
+    }
+    /// Whether the device offers an operation. A target that lists its operations offers only those; a whole
+    /// device offers what its platform has. Views ask this, never which kind of device it is.
+    func supports(_ operation: String) -> Bool { appInstance?.operations.contains(operation) ?? true }
+
+    /// The device runs its whole system: a home screen behind the app, protected screens, several fingers.
+    var runsSystem: Bool { appInstance == nil }
+    /// Behind the app there is a home screen to touch.
+    var showsHomeScreen: Bool { supports("go_home.screen") }
+    /// The device only stands upright or on its side, with no upside down and no left or right.
+    var turnsBetweenTwoPositions: Bool { !runsSystem }
+    var supportsVideoCapture: Bool { supports("start_video") }
+    var supportsScreenshot: Bool { supports("take_screenshot") }
+    var installsApplications: Bool { supports("install_app") }
+    var hasSimulatorServices: Bool { platform == .iOS && supports("set_simulator_services") }
+
+    var systemButtons: Set<DeviceSystemButton> {
+        DeviceSystemButton.all(isAndroid: platform == .android).filter {
+            switch $0 {
+            case .home: supports("go_home")
+            case .back: supports("go_back")
+            case .appSwitcher: supports("open_app_switcher")
+            }
+        }
+    }
+
+    /// What the app pill's menu can do on this device.
+    var applicationActions: [ApplicationPillAction] {
+        ApplicationPillAction.allCases.filter {
+            switch $0 {
+            case .relaunch: supports("launch_app.relaunch")
+            case .terminate: supports("terminate_app")
+            case .reset, .uninstall: supports("erase_app")
+            }
+        }
+    }
     var transports: [DesktopDeviceTransport] = []
     var activeTransport: DesktopDeviceTransport? = nil
     /// The daemon's word on whether the Wi-Fi connection is set up for this Mac: an
@@ -349,6 +398,11 @@ struct DesktopApplication: Identifiable, Hashable, Sendable {
     /// The version people see and the build, when the platform says them.
     var version: String? = nil
     var build: String? = nil
+
+    var versionAndBuild: String? {
+        let values = [version, build.map { "(\($0))" }].compactMap { $0 }
+        return values.isEmpty ? nil : values.joined(separator: " ")
+    }
 }
 
 enum DesktopApplicationBuildType: Hashable, Sendable {
@@ -459,7 +513,8 @@ extension DesktopDevice: DeviceListEntry {
 
 extension DesktopDevice {
     var runtimeDisplayName: String? {
-        DeviceRuntimeName.display(runtime)
+        if let appInstance { return "\(appInstance.engine) \(appInstance.version) · \(appInstance.deviceID.suffix(6))" }
+        return DeviceRuntimeName.display(runtime)
     }
 }
 
@@ -478,6 +533,6 @@ enum DeviceSelectionIntentPolicy {
         if let preferredID {
             return devices.contains(where: { $0.id == preferredID }) ? preferredID : nil
         }
-        return DeviceSelectionPolicy.reconcile(currentID: currentID, devices: devices)
+        return DeviceSelectionPolicy.reconcile(currentID: currentID, devices: devices.filter { !$0.isInstance })
     }
 }

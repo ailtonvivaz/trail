@@ -97,7 +97,7 @@ private actor FakeConnector {
 private func welcome(_ version: TrailProtocolVersion) -> String {
     """
     {"type":"observe.welcome","version":{"major":\(version.major),"minor":\(version.minor)},"daemonBootId":"boot","topics":[],\
-    "limits":{"maximumSubscriptions":64,"maximumMessageBytes":1048576,"maximumServerMessageBytes":16777216}}
+    "limits":{"maximumSubscriptions":1024,"maximumMessageBytes":1048576,"maximumServerMessageBytes":16777216}}
     """
 }
 

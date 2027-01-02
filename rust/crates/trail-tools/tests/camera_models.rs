@@ -28,6 +28,28 @@ fn a_selection_round_trips_with_its_canonical_keys() {
 }
 
 #[test]
+fn generated_sources_constrain_the_picture_and_keep_qr_text_on_the_selection() {
+    let select = |kind| CameraSourceSelection::new(source(kind, None, None).unwrap(), "com.example.app").unwrap();
+    let qr = "é".repeat(128);
+    let selection = select(Kind::Blue).with_qr(Some(qr.clone())).unwrap();
+    let object = serde_json::to_value(&selection).unwrap();
+    assert_eq!(object["qr"], qr);
+    assert!(object["source"].get("qr").is_none());
+    assert_eq!(serde_json::from_value::<CameraSourceSelection>(object).unwrap(), selection);
+    for invalid in ["", "a\0b", &"é".repeat(129)] {
+        let error = select(Kind::Red).with_qr(Some(invalid.into())).unwrap_err();
+        assert_eq!(error.detail_value("field"), Some("qr"));
+    }
+    assert!(select(Kind::Pattern).with_qr(Some(qr)).is_err());
+    for kind in [Kind::Pattern, Kind::Blue, Kind::Red] {
+        assert!(source(kind, Some("/tmp/test.png"), None).is_err());
+        assert!(source(kind, None, Some("camera-1")).is_err());
+        assert!(CameraSource::new(kind, None, None, CameraSourceFit::Cover, None).is_err());
+        assert!(CameraSource::new(kind, None, None, CameraSourceFit::Contain, Some(true)).is_err());
+    }
+}
+
+#[test]
 fn invalid_sources_and_applications_are_rejected() {
     let long = "p".repeat(camera_tool_limits::MAXIMUM_PATH_BYTES + 1);
     let cases: [(TrailResult<()>, &str); 7] = [

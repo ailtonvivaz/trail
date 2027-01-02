@@ -77,10 +77,11 @@ impl CameraDescribeCommand {
 arguments! {
     pub struct CameraSetCommand {
         device: Option<String> = Arg::option().help(help::DEVICE),
-        kind: String = Arg::option().help("Source kind: image, video or webcam."),
+        kind: String = Arg::option().help("Source kind from camera describe (image, video, webcam, pattern, blue or red)."),
+        qr: Option<String> = Arg::option().help("Test QR text for blue or red. Use 1 to 256 UTF-8 bytes. Omit to clear the code."),
         path: Option<String> = Arg::option().help("Absolute image or video path."),
         webcam: Option<String> = Arg::option().help("Stable host webcam identifier."),
-        app: String = Arg::option().help("Application bundle identifier allowed to load Camera hooks."),
+        app: String = Arg::option().help("Application identifier to receive the camera source."),
         fit: String = Arg::option().help("Composition mode: contain or cover.").default_value("contain"),
         mirror: Option<bool> = Arg::flag().inversion().help("Flip the picture horizontally, like a selfie camera. Default: on for a webcam, off for an image or video."),
         json: bool = Arg::flag().help(help::JSON),
@@ -89,7 +90,7 @@ arguments! {
 
 impl CameraSetCommand {
     pub fn command() -> Command {
-        Command::new("set").about("Set an image, video or host webcam as the Camera source.").parses::<Self>()
+        Command::new("set").about("Choose a supported camera source for one app.").parses::<Self>()
     }
 }
 
@@ -379,7 +380,7 @@ impl TrailRun for CameraSetCommand {
                 CameraSourceKind::from_raw(&self.kind).ok_or_else(|| camera_argument_error("kind", &self.kind))?;
             let fit = CameraSourceFit::from_raw(&self.fit).ok_or_else(|| camera_argument_error("fit", &self.fit))?;
             let source = CameraSource::new(kind, self.path.clone(), self.webcam.clone(), fit, self.mirror)?;
-            let selection = CameraSourceSelection::new(source, self.app.clone())?;
+            let selection = CameraSourceSelection::new(source, self.app.clone())?.with_qr(self.qr.clone())?;
             let result = environment.set_camera_source(&selected, selection).await?;
             let human = camera_mutation_description("Camera source set", &result);
             output.success(COMMAND, &result, self.json, &human)

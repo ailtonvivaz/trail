@@ -16,22 +16,9 @@ struct NetworkFlowDetailView: View {
                 Button("network.requests", systemImage: "chevron.backward", action: close)
                     .buttonStyle(.borderless)
                     .keyboardShortcut(.escape, modifiers: [])
-                Menu("network.copy", systemImage: "doc.on.doc") {
-                    if let url = flow.url {
-                        Button("network.copy.url") { NetworkPasteboard.copy(url) }
-                    }
-                    if let headers = flow.requestHeadersText {
-                        Button("network.copy.request_headers") { NetworkPasteboard.copy(headers) }
-                    }
-                    if let headers = flow.responseHeadersText {
-                        Button("network.copy.response_headers") { NetworkPasteboard.copy(headers) }
-                    }
-                    if let command = flow.cURLCommandWithoutBody {
-                        Divider()
-                        Button("network.copy.curl_without_body") { NetworkPasteboard.copy(command) }
-                    }
+                if flow.url != nil || flow.requestHeadersText != nil || flow.responseHeadersText != nil {
+                    copyMenu
                 }
-                .menuStyle(.borderlessButton)
             }
 
             if let failure = flow.failure {
@@ -76,6 +63,25 @@ struct NetworkFlowDetailView: View {
         .navigationBarBackButtonHidden()
     }
 
+    private var copyMenu: some View {
+        Menu("network.copy", systemImage: "doc.on.doc") {
+            if let url = flow.url {
+                Button("network.copy.url") { NetworkPasteboard.copy(url) }
+            }
+            if let headers = flow.requestHeadersText {
+                Button("network.copy.request_headers") { NetworkPasteboard.copy(headers) }
+            }
+            if let headers = flow.responseHeadersText {
+                Button("network.copy.response_headers") { NetworkPasteboard.copy(headers) }
+            }
+            if let command = flow.cURLCommandWithoutBody {
+                Divider()
+                Button("network.copy.curl_without_body") { NetworkPasteboard.copy(command) }
+            }
+        }
+        .menuStyle(.borderlessButton)
+    }
+
     private var summary: some View {
         Section("network.detail.summary") {
             if let url = flow.url {
@@ -84,6 +90,10 @@ struct NetworkFlowDetailView: View {
                         .font(.caption.monospaced())
                         .multilineTextAlignment(.trailing)
                         .textSelection(.enabled)
+                }
+            } else if flow.addressWithheld {
+                LabeledContent("network.detail.url") {
+                    Text("instance.network.hidden").foregroundStyle(.secondary)
                 }
             }
             if let method = flow.method {

@@ -39,6 +39,7 @@ crate::wire_enum! {
         Download => "download",
         Install => "install",
         CreateDevice => "create_device",
+        Remove => "remove",
     }
 }
 
@@ -62,6 +63,8 @@ crate::wire_enum! {
         Disk => "disk",
         Tool => "tool",
         Integrity => "integrity",
+        // Open app instances use the component.
+        InUse => "in_use",
         Unknown => "unknown",
     }
 }
@@ -186,6 +189,9 @@ pub struct TrailPlatformSetupJob {
     /// Bytes already on disk when the running download resumed; `None` when it started from zero.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes_resumed_from: Option<i64>,
+    /// The optional component this job installs or removes; `None` for the platform's own setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
 }
 
 /// A device model a new device can be made from.
@@ -223,6 +229,18 @@ pub struct TrailPlatformSetupCatalog {
     pub systems: Vec<TrailPlatformSetupSystem>,
 }
 
+/// An optional package that Trail can install on this host.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrailComponentDistribution {
+    pub version: String,
+    pub source: String,
+    #[serde(rename = "licenseID")]
+    pub license_id: String,
+    pub download_bytes: i64,
+    pub managed: bool,
+}
+
 /// One piece of the platform and where it is on this Mac (`xcode`, `runtime`, `platform-tools`,
 /// `emulator`); the `platform-tools` path is the adb in use.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -233,6 +251,8 @@ pub struct TrailPlatformComponent {
     pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distribution: Option<TrailComponentDistribution>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -251,13 +271,16 @@ pub struct TrailPlatformSetupEntry {
     pub plan: Vec<TrailPlatformSetupStep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<TrailPlatformSetupJob>,
+    /// The last job of each optional component, which runs beside the platform's own.
+    #[serde(rename = "componentJobs", default, skip_serializing_if = "Vec::is_empty")]
+    pub component_jobs: Vec<TrailPlatformSetupJob>,
     /// Licenses the plan needs accepted; empty when none.
     pub licenses: Vec<TrailPlatformSetupLicense>,
     /// The models and systems a new device can be made from; `None` while the toolchain is
     /// missing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog: Option<TrailPlatformSetupCatalog>,
-    /// The pieces of the platform and where each one is; empty while the toolchain is unknown.
+    /// Optional components may be available even when the platform toolchain is missing.
     pub components: Vec<TrailPlatformComponent>,
 }
 
@@ -374,6 +397,12 @@ impl TryFrom<api::PlatformSetupEntry> for TrailPlatformSetupEntry {
             }),
             plan: source.plan.into_iter().map(TryInto::try_into).collect::<Result<_, _>>()?,
             job: source.job.map(TryInto::try_into).transpose()?,
+            component_jobs: source
+                .component_jobs
+                .unwrap_or_default()
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
             licenses: source
                 .licenses
                 .unwrap_or_default()
@@ -390,6 +419,13 @@ impl TryFrom<api::PlatformSetupEntry> for TrailPlatformSetupEntry {
                     installed: component.installed,
                     version: component.version,
                     path: component.path,
+                    distribution: component.distribution.map(|package| TrailComponentDistribution {
+                        version: package.version,
+                        source: package.source,
+                        license_id: package.license_id,
+                        download_bytes: package.download_bytes,
+                        managed: package.managed,
+                    }),
                 })
                 .collect(),
         })
@@ -502,6 +538,7 @@ impl TryFrom<api::PlatformSetupJob> for TrailPlatformSetupJob {
             step_index: source.step_index,
             resumable: source.resumable.unwrap_or(false),
             bytes_resumed_from: source.bytes_resumed_from,
+            component: source.component,
         })
     }
 }
@@ -545,7 +582,7 @@ pub struct TrailPlatformSetupStart {
     pub accepted_licenses: Vec<String>,
     pub system_version: Option<String>,
     pub device_name: Option<String>,
-    /// Sets up only these pieces (`platform-tools`: Android's adb without the emulator).
+    /// Sets up only the requested pieces, such as `platform-tools` or `app-instance`.
     pub components: Vec<String>,
 }
 
@@ -581,9 +618,21 @@ impl From<TrailPlatformSetupStart> for api::PlatformSetupStartRequest {
     }
 }
 
-/// The request that cancels the platform's running job.
-pub fn platform_setup_cancel_request(platform: DevicePlatform) -> api::PlatformSetupCancelRequest {
-    api::PlatformSetupCancelRequest { platform: wire_platform(platform) }
+/// Only managed components have a removal request.
+pub fn platform_component_removal_request(
+    platform: DevicePlatform,
+    component: String,
+    confirm: bool,
+) -> api::PlatformComponentRemovalRequest {
+    api::PlatformComponentRemovalRequest { platform: wire_platform(platform), component, confirm }
+}
+
+/// The request that cancels the running job of the platform, or of one of its optional components.
+pub fn platform_setup_cancel_request(
+    platform: DevicePlatform,
+    component: Option<String>,
+) -> api::PlatformSetupCancelRequest {
+    api::PlatformSetupCancelRequest { platform: wire_platform(platform), component }
 }
 
 #[cfg(test)]
@@ -731,8 +780,15 @@ mod tests {
                     installed: true,
                     version: Some("37.0.1".to_owned()),
                     path: Some("/opt/homebrew/bin/adb".to_owned()),
+                    distribution: None,
                 },
-                TrailPlatformComponent { id: "emulator".to_owned(), installed: false, version: None, path: None },
+                TrailPlatformComponent {
+                    id: "emulator".to_owned(),
+                    installed: false,
+                    version: None,
+                    path: None,
+                    distribution: None
+                },
             ]
         );
         let job = entry.job.unwrap();
@@ -774,6 +830,33 @@ mod tests {
         let unavailable = TrailPlatformSetupUnavailable::from(&error);
         assert_eq!(unavailable.code, "timeout");
         assert_eq!(unavailable.message, "a".repeat(200));
+    }
+
+    #[test]
+    fn removal_request_preserves_an_unconfirmed_choice() {
+        let request = platform_component_removal_request(DevicePlatform::Android, "app-instance".into(), false);
+        assert_eq!(
+            serde_json::to_value(request).unwrap(),
+            serde_json::json!({"platform":"android", "component":"app-instance", "confirm":false})
+        );
+    }
+
+    #[test]
+    fn optional_package_is_independent_of_the_installed_version() {
+        let wire: api::PlatformSetupEntry = serde_json::from_value(serde_json::json!({
+            "platform":"android", "status":"ready", "plan":[],
+            "components":[{"id":"app-instance", "installed":true, "version":"1.0",
+                "distribution":{"version":"1.1", "source":"https://example.com/package", "licenseId":"terms",
+                    "downloadBytes":5_000_000_000_i64, "managed":true}}]
+        }))
+        .unwrap();
+        let entry = TrailPlatformSetupEntry::try_from(wire).unwrap();
+        assert_eq!(
+            serde_json::to_value(entry.components).unwrap(),
+            serde_json::json!([{"id":"app-instance", "installed":true, "version":"1.0",
+                "distribution":{"version":"1.1", "source":"https://example.com/package", "licenseID":"terms",
+                    "downloadBytes":5_000_000_000_i64, "managed":true}}])
+        );
     }
 
     #[test]

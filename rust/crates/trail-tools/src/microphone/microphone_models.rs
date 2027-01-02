@@ -64,8 +64,7 @@ impl MicrophoneSelection {
     pub fn validated(self, device_id: &DeviceId, previous_application_id: Option<&str>) -> TrailResult<Self> {
         self.validate_fields()?;
         // A simulated input names the app under test: its recordings are the ones Trail reports.
-        let simulated =
-            matches!(device_id.namespace(), DeviceNamespace::IosSimulator | DeviceNamespace::AndroidEmulator);
+        let simulated = !matches!(device_id.namespace(), DeviceNamespace::IosDevice | DeviceNamespace::AndroidDevice);
         if simulated && self.application_id.is_none() && self.source != "off" {
             return match previous_application_id {
                 Some(previous) if self.source == "silence" => Ok(Self::of(&self.source, Some(previous))),
@@ -149,6 +148,8 @@ pub struct MicrophoneState {
     pub source: String,
     pub application_id: Option<String>,
     pub injecting: bool,
+    /// Successfully finished recordings in the current app process, when observed.
+    pub completed_recordings: Option<i64>,
     pub pending: bool,
     pub permission: String,
     pub history: Vec<MicrophoneEvent>,

@@ -5,11 +5,15 @@ import TrailMirror
 /// Mounted on the device canvas, common to the 2D and 3D mirrors and detached windows.
 struct MirrorWindowVisibility: NSViewRepresentable {
     let stream: MirrorStreamSession
+    /// Why the mirror is out of view inside its window, which the window itself cannot tell.
+    var hidden: MirrorHiddenReason?
+    /// What this view needs at most, in pictures per second; nil is every picture.
+    var maximumFramesPerSecond: Int?
 
     func makeNSView(context: Context) -> Probe { Probe() }
 
     func updateNSView(_ view: Probe, context: Context) {
-        view.observe(stream)
+        view.observe(stream, hidden: hidden, maximumFramesPerSecond: maximumFramesPerSecond)
     }
 
     static func dismantleNSView(_ view: Probe, coordinator: Void) {
@@ -19,6 +23,8 @@ struct MirrorWindowVisibility: NSViewRepresentable {
     final class Probe: NSView {
         private let surface = UUID()
         private weak var stream: MirrorStreamSession?
+        private var hiddenInWindow: MirrorHiddenReason?
+        private var maximumFramesPerSecond: Int?
         private weak var closingWindow: NSWindow?
         private var refreshTask: Task<Void, Never>?
         private var settleTask: Task<Void, Never>?
@@ -30,13 +36,21 @@ struct MirrorWindowVisibility: NSViewRepresentable {
         /// and the shrink that follows posts nothing.
         private static let minSettleAttempts = 6
 
-        func observe(_ stream: MirrorStreamSession?) {
+        func observe(
+            _ stream: MirrorStreamSession?, hidden: MirrorHiddenReason? = nil, maximumFramesPerSecond: Int? = nil
+        ) {
+            let demandChanged = hiddenInWindow != hidden || self.maximumFramesPerSecond != maximumFramesPerSecond
+            hiddenInWindow = hidden
+            self.maximumFramesPerSecond = maximumFramesPerSecond
             if stream == nil || self.stream !== stream {
                 self.stream?.updateVisibility(of: surface, hidden: .surfaceRemoved)
                 self.stream = stream
                 observeWindow()
+                scheduleRefresh()
+            } else if demandChanged {
+                // The window did not change, so there is no animation of it to wait for.
+                scheduleRefresh(fromEvent: false)
             }
-            scheduleRefresh()
         }
 
         override func viewDidMoveToWindow() {
@@ -98,7 +112,9 @@ struct MirrorWindowVisibility: NSViewRepresentable {
             refreshTask = Task { [weak self] in
                 guard let self else { return }
                 refreshTask = nil
-                stream?.updateVisibility(of: surface, hidden: hiddenReason)
+                stream?.updateVisibility(
+                    of: surface, hidden: hiddenReason, maximumFramesPerSecond: maximumFramesPerSecond
+                )
                 settleIfCompositedSizeChanged()
             }
         }
@@ -130,6 +146,7 @@ struct MirrorWindowVisibility: NSViewRepresentable {
 
         private var hiddenReason: MirrorHiddenReason? {
             guard let window, !isHiddenOrHasHiddenAncestor else { return .surfaceRemoved }
+            if let hiddenInWindow { return hiddenInWindow }
             if NSApp.isHidden { return .appHidden }
             if window.isMiniaturized { return .windowMinimized }
             if closingWindow === window || !window.isVisible { return .windowHidden }

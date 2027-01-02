@@ -11,6 +11,7 @@ crate::wire_enum! {
         Proxy => "proxy",
         Javascript => "javascript",
         Debug => "debug",
+        Instance => "instance",
     }
 }
 
@@ -83,6 +84,7 @@ impl From<trail_api::NetworkTrafficSource> for NetworkTrafficSource {
             trail_api::NetworkTrafficSource::Proxy => Self::Proxy,
             trail_api::NetworkTrafficSource::Javascript => Self::Javascript,
             trail_api::NetworkTrafficSource::Debug => Self::Debug,
+            trail_api::NetworkTrafficSource::Instance => Self::Instance,
         }
     }
 }

@@ -2,6 +2,10 @@
 
 pub const CLI_COMMANDS: &[(&str, &str)] = &[
     ("list_devices", "trail devices list"),
+    ("open_instance", "trail instance open --build <path>"),
+    ("list_instances", "trail instance list"),
+    ("get_instance", "trail instance show --device <id>"),
+    ("discard_instance", "trail instance discard --device <id> --confirm"),
     ("start_device", "trail devices start"),
     ("stop_device", "trail devices stop|restart"),
     ("get_device_model", "trail devices model"),
@@ -93,9 +97,10 @@ pub const CLI_COMMANDS: &[(&str, &str)] = &[
     ("get_platform_setup", "trail setup status|catalog|license <platform> <id>|detect"),
     (
         "start_platform_setup",
-        "trail setup start <platform> --confirm [--accept-license <id>…] [--component platform-tools]",
+        "trail setup start <platform> --confirm [--accept-license <id>…] [--component platform-tools|app-instance]",
     ),
-    ("cancel_platform_setup", "trail setup cancel <platform>"),
+    ("cancel_platform_setup", "trail setup cancel <platform> [--component <id>]"),
+    ("remove_platform_component", "trail setup remove <platform> --component app-instance --confirm"),
     ("export_diagnostics", "trail diagnostics export"),
     ("get_quit_settings", "trail quit-settings"),
     ("set_quit_settings", "trail quit-settings"),

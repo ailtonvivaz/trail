@@ -88,6 +88,7 @@ impl IosSimulatorSqliteReader {
                         IosSimulatorSqliteKind::CoreData => Self::prettify_core_data_table(name),
                         _ => name.clone(),
                     },
+                    row_count_is_lower_bound: false,
                     row_count: database.scalar_int64(&format!("SELECT COUNT(*) FROM {}", quote(name)))?,
                     is_internal: INTERNAL_TABLES.contains(&name.as_str()),
                 })
@@ -158,7 +159,15 @@ impl IosSimulatorSqliteReader {
         if is_payload {
             columns = columns.iter().map(|column| Self::prettify_core_data_column(column)).collect();
         }
-        Ok(AppDataTablePage { columns, rows, total_rows, offset, truncated, note: None })
+        Ok(AppDataTablePage {
+            columns,
+            rows,
+            total_rows,
+            total_rows_is_lower_bound: false,
+            offset,
+            truncated,
+            note: None,
+        })
     }
 
     /// `ZUSERPROFILE` as `Userprofile`; other names unchanged.

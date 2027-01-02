@@ -1062,6 +1062,34 @@ extension OpenAPIWireClient {
         }
     }
 
+    func removePlatformComponent(
+        platform: DevicePlatform,
+        component: String,
+        confirm: Bool
+    ) async throws -> TrailPlatformSetupJob {
+        do {
+            switch try await api.removePlatformComponent(
+                headers: .init(xTrailProtocolVersion: requestedProtocol.description),
+                body: .json(.init(
+                    platform: PlatformSetupWireMapper.wirePlatform(platform),
+                    component: component,
+                    confirm: confirm
+                ))
+            ) {
+            case let .ok(value):
+                _ = try validateProtocolHeader(value.headers.xTrailProtocolVersion)
+                let body = try value.body.json
+                try validateMetadata(GeneratedModelMapper.metadata(body.metadata))
+                return try PlatformSetupWireMapper.job(body.job)
+            case let .default(_, value):
+                _ = try validateProtocolHeader(value.headers.xTrailProtocolVersion)
+                throw GeneratedModelMapper.clientError(try value.body.json.error)
+            }
+        } catch {
+            throw normalize(error)
+        }
+    }
+
     func platformSetupLicense(platform: DevicePlatform, id: String) async throws -> TrailPlatformSetupLicenseText {
         do {
             switch try await api.getPlatformSetupLicense(
@@ -1083,11 +1111,11 @@ extension OpenAPIWireClient {
         }
     }
 
-    func cancelPlatformSetup(platform: DevicePlatform) async throws -> TrailPlatformSetupJob? {
+    func cancelPlatformSetup(platform: DevicePlatform, component: String?) async throws -> TrailPlatformSetupJob? {
         do {
             switch try await api.cancelPlatformSetup(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
-                body: .json(.init(platform: PlatformSetupWireMapper.wirePlatform(platform)))
+                body: .json(.init(platform: PlatformSetupWireMapper.wirePlatform(platform), component: component))
             ) {
             case let .ok(value):
                 _ = try validateProtocolHeader(value.headers.xTrailProtocolVersion)

@@ -2,7 +2,8 @@
 
 use trail_api as api;
 use trail_client_models::{
-    TrailPlatformSetupJob, TrailPlatformSetupLicenseText, TrailPlatformSetupSnapshot, TrailPlatformSetupStart,
+    DevicePlatform, TrailPlatformSetupJob, TrailPlatformSetupLicenseText, TrailPlatformSetupSnapshot,
+    TrailPlatformSetupStart,
 };
 
 use super::{Refusal, mapped, send};
@@ -21,6 +22,16 @@ impl TrailClient {
         mapped(send!(self, start_platform_setup, request).job)
     }
 
+    pub async fn remove_platform_component(
+        &self,
+        platform: DevicePlatform,
+        component: String,
+        confirm: bool,
+    ) -> TrailClientResult<TrailPlatformSetupJob> {
+        let request = trail_client_models::platform_component_removal_request(platform, component, confirm);
+        mapped(send!(self, remove_platform_component, request).job)
+    }
+
     pub async fn platform_setup_license(
         &self,
         platform: api::DevicePlatform,
@@ -34,8 +45,9 @@ impl TrailClient {
     pub async fn cancel_platform_setup(
         &self,
         platform: api::DevicePlatform,
+        component: Option<String>,
     ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
-        let answer = send!(self, cancel_platform_setup, api::PlatformSetupCancelRequest { platform });
+        let answer = send!(self, cancel_platform_setup, api::PlatformSetupCancelRequest { platform, component });
         answer.job.map(TrailPlatformSetupJob::try_from).transpose().map_err(Refusal::into_client)
     }
 

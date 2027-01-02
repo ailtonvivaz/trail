@@ -134,6 +134,7 @@ image-0-25 = { package = "image", version = "0.25", default-features = false, fe
 indexmap-2 = { package = "indexmap", version = "2", default-features = false, features = ["default", "serde", "std"] }
 lazy_static-1 = { package = "lazy_static", version = "1", default-features = false, features = ["spin", "spin_no_std"] }
 libc-0-2 = { package = "libc", version = "0.2", default-features = false, features = ["default", "extra_traits", "std"] }
+linux-raw-sys-0-12 = { package = "linux-raw-sys", version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }
 log-0-4 = { package = "log", version = "0.4", default-features = false, features = ["alloc", "std"] }
 mdns-sd-0-23 = { package = "mdns-sd", version = "0.23", default-features = false, features = ["async"] }
 memchr-2 = { package = "memchr", version = "2", default-features = false, features = ["alloc", "default", "std"] }
@@ -176,6 +177,7 @@ uuid-1 = { package = "uuid", version = "1", default-features = false, features =
 wide-1 = { package = "wide", version = "1", default-features = false, features = ["default", "std"] }
 x509-cert-0-2 = { package = "x509-cert", version = "0.2", default-features = false, features = ["builder", "pem", "sha1", "signature", "std"] }
 yoke-0-8 = { package = "yoke", version = "0.8", default-features = false, features = ["alloc", "default", "derive", "zerofrom"] }
+zeno-0-3 = { package = "zeno", version = "0.3", default-features = false, features = ["default", "eval", "std"] }
 zerofrom-0-1 = { package = "zerofrom", version = "0.1", default-features = false, features = ["alloc", "derive"] }
 zeroize-1 = { package = "zeroize", version = "1", default-features = false, features = ["alloc", "default", "derive", "zeroize_derive"] }
 
@@ -253,6 +255,7 @@ windows-core-0-62 = { package = "windows-core", version = "0.62", default-featur
 windows-sys-0-61 = { package = "windows-sys", version = "0.61", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Wdk_System_SystemServices", "Win32", "Win32_Devices", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Devices_Usb", "Win32_Foundation", "Win32_NetworkManagement", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Services", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "default"] }
 x509-cert-0-2 = { package = "x509-cert", version = "0.2", default-features = false, features = ["builder", "pem", "sha1", "signature", "std"] }
 yoke-0-8 = { package = "yoke", version = "0.8", default-features = false, features = ["alloc", "default", "derive", "zerofrom"] }
+zeno-0-3 = { package = "zeno", version = "0.3", default-features = false, features = ["default", "eval", "std"] }
 zerofrom-0-1 = { package = "zerofrom", version = "0.1", default-features = false, features = ["alloc", "derive"] }
 zeroize-1 = { package = "zeroize", version = "1", default-features = false, features = ["alloc", "default", "derive", "zeroize_derive"] }
 
@@ -288,6 +291,7 @@ getrandom-0-4 = { package = "getrandom", version = "0.4", default-features = fal
 indexmap-2 = { package = "indexmap", version = "2", default-features = false, features = ["default", "serde", "std"] }
 lazy_static-1 = { package = "lazy_static", version = "1", default-features = false, features = ["spin", "spin_no_std"] }
 libc-0-2 = { package = "libc", version = "0.2", default-features = false, features = ["default", "extra_traits", "std"] }
+linux-raw-sys-0-12 = { package = "linux-raw-sys", version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }
 log-0-4 = { package = "log", version = "0.4", default-features = false, features = ["alloc", "std"] }
 memchr-2 = { package = "memchr", version = "2", default-features = false, features = ["alloc", "default", "std"] }
 num-traits-0-2 = { package = "num-traits", version = "0.2", default-features = false, features = ["default", "i128", "libm", "std"] }

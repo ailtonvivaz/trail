@@ -204,7 +204,7 @@ const DEFAULT_ASSERTION_TIMEOUT_MILLISECONDS: u64 = 5_000;
 async fn assert(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
     let arguments = text_queries(arguments);
     if let Some(query @ Value::Object(_)) = arguments.get("query") {
-        arguments::object(Some(query), "query", super::synchronization_tool::QUERY_KEYS)?;
+        arguments::object(Some(query), "query", support::QUERY_KEYS)?;
     }
     let arguments: AssertArguments = decode(
         arguments,

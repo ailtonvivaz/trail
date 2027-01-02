@@ -7,6 +7,7 @@ mod devices;
 mod errors;
 mod input;
 mod inputs;
+mod instances;
 mod mapping;
 mod metadata;
 mod pairing;
@@ -30,6 +31,7 @@ pub use input::{
     hardware_button, hardware_button_wire, input_action_request, input_action_response, typed_field_reading,
 };
 pub use inputs::*;
+pub use instances::*;
 pub use mapping::{device_platform, device_platform_wire, diagnostic, exact_int, exact_int64, wire_date};
 pub use metadata::*;
 pub use pairing::*;

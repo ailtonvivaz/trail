@@ -19,7 +19,6 @@ lewton = "0.10.2"
 nanomp3 = "0.2.0"
 syom = "0.10.3"
 tokio.workspace = true
-trail-android-tools.workspace = true
 trail-base.workspace = true
 trail-logging.workspace = true
 trail-tools.workspace = true

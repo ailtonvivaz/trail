@@ -96,16 +96,19 @@ pub enum NetworkTrafficSource {
     Javascript,
     #[serde(rename = "debug")]
     Debug,
+    #[serde(rename = "instance")]
+    Instance,
 }
 
 impl NetworkTrafficSource {
-    pub const ALL: [Self; 3] = [Self::Proxy, Self::Javascript, Self::Debug];
+    pub const ALL: [Self; 4] = [Self::Proxy, Self::Javascript, Self::Debug, Self::Instance];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Proxy => "proxy",
             Self::Javascript => "javascript",
             Self::Debug => "debug",
+            Self::Instance => "instance",
         }
     }
 

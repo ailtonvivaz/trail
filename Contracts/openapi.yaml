@@ -3799,6 +3799,72 @@ paths:
                 $ref: "#/components/schemas/ElementAssertionResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/instances:
+    get:
+      operationId: listInstances
+      description: Lists temporary app instances on this host. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      responses:
+        "200":
+          description: The current local instances.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppInstancesResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+    post:
+      operationId: openInstance
+      description: Runs a trusted local app build in a temporary instance. Local clients only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenInstanceRequest"
+      responses:
+        "200":
+          description: The app is ready for interaction.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppInstanceResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/instance-discards:
+    post:
+      operationId: discardInstance
+      description: Stops the named local instance and discards its temporary data. Requires confirmation.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+        - $ref: "#/components/parameters/TrailConfirm"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscardInstanceRequest"
+      responses:
+        "200":
+          description: The current local instances.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppInstancesResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/scenario-validations:
     post:
       operationId: validateScenario
@@ -4099,6 +4165,7 @@ paths:
       description: >-
         Starts the platform's setup plan as a job the daemon owns (it survives this request, closing
         the Desktop and ⌘Q) and answers the job; a second start while a job runs answers that same job.
+        An optional component (`app-instance`) has a job of its own, beside the platform's.
         Without `confirm: true` nothing runs and it fails `confirmation_required` with the plan in the
         details (`steps`, `downloadBytes`, `peakDiskBytes`). A plan the Mac cannot run fails
         `capability_unavailable` with `reason` (`insufficient_disk_space` carries `needBytes` and
@@ -4126,12 +4193,38 @@ paths:
                 $ref: "#/components/schemas/PlatformSetupJobResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/platform-setup-components/remove:
+    post:
+      operationId: removePlatformComponent
+      description: >-
+        Removes one optional component managed by Trail on this host. Requires explicit
+        confirmation. The job is reported on the platformSetup observation topic.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformComponentRemovalRequest"
+      responses:
+        "200":
+          description: The removal job.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformSetupJobResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/platform-setup-cancellations:
     post:
       operationId: cancelPlatformSetup
       description: >-
-        Cancels the platform's running setup job and answers once it ended (`cancelled`, unless it
-        failed first). `job` is absent when no job was running.
+        Cancels the platform's running setup job, or the one of the optional `component`, and answers
+        once it ended (`cancelled`, unless it failed first). `job` is absent when no job was running.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -4176,7 +4269,8 @@ paths:
     get:
       operationId: getPlatformSetupLicense
       description: >-
-        The text of a license a platform's setup entry lists (`licenses`), for the person to read
+        The text of a license a platform's setup entry lists (`licenses` or a component's
+        `distribution.licenseId`), for the person to read
         before accepting. An id the platform does not list fails `target_not_found`.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
@@ -4991,13 +5085,16 @@ components:
         - administrator_unreachable
     PlatformSetupStepKind:
       type: string
-      enum: [download, install, create_device]
+      enum: [download, install, create_device, remove]
     PlatformSetupPhase:
       type: string
       enum: [preparing, downloading, waiting_network, stalled, installing, creating, cancelling]
     PlatformSetupFailureClass:
+      description: >-
+        Why a job failed. `in_use`: open app instances use the component. Discard them before removing
+        or replacing it.
       type: string
-      enum: [network, server, timeout, disk, tool, integrity, unknown]
+      enum: [network, server, timeout, disk, tool, integrity, in_use, unknown]
     PlatformSetupOutcome:
       description: How a job ended; `failed` comes with `failureClass`.
       type: string
@@ -5013,22 +5110,46 @@ components:
         minimumVersion:
           description: "The oldest version of this toolchain Trail supports (iOS, Xcode 26.2); absent when the platform has no minimum."
           type: string
+    PlatformComponentDistribution:
+      type: object
+      additionalProperties: false
+      required: [version, source, licenseId, downloadBytes, managed]
+      properties:
+        version:
+          description: Version this host can install.
+          type: string
+        source:
+          description: Official package URL.
+          type: string
+        licenseId:
+          description: Use getPlatformSetupLicense to read the terms before accepting.
+          type: string
+        downloadBytes: { type: integer, format: int64, minimum: 0 }
+        managed:
+          description: True when Trail owns the installed copy and can remove it.
+          type: boolean
     PlatformSetupComponent:
       type: object
       additionalProperties: false
       required: [id, installed]
       properties:
         id:
-          description: A stable code (`xcode`, `runtime`, `platform-tools`, `emulator`, `apple-usb-service`, `apple-usb-driver`), never text.
+          description: A stable code (`xcode`, `runtime`, `platform-tools`, `emulator`, `apple-usb-service`, `apple-usb-driver`, `app-instance`), never text.
           type: string
           minLength: 1
         installed: { type: boolean }
         version:
-          description: The version or revision found; absent when not installed or not readable.
+          description: >-
+            The version or revision found; absent when there is none or it is not readable. With `installed`
+            false it is a copy Trail cannot use: older than `distribution.version`, or that version damaged.
+            Setting up the component replaces it.
           type: string
         path:
           description: The executable or folder in use; absent when not installed.
           type: string
+        distribution:
+          description: Present when Trail can manage this optional component.
+          $ref: "#/components/schemas/PlatformComponentDistribution"
     PlatformSetupSystem:
       type: object
       additionalProperties: false
@@ -5141,6 +5262,12 @@ components:
           type: integer
           format: int64
           minimum: 0
+        component:
+          description: >-
+            The optional component (`app-instance`) this job installs or removes; absent for the platform's own
+            setup, whose status it does not change.
+          type: string
+          minLength: 1
     PlatformSetupEntry:
       type: object
       additionalProperties: false
@@ -5167,6 +5294,13 @@ components:
         job:
           description: The running job, or the last finished one until the next start or until detection says ready.
           $ref: "#/components/schemas/PlatformSetupJob"
+        componentJobs:
+          description: >-
+            The running or last finished job of each optional component (`app-instance`), which names it in
+            `component`. It runs beside the platform's `job` and stays until the next start. Absent when none.
+          type: array
+          items:
+            $ref: "#/components/schemas/PlatformSetupJob"
         licenses:
           description: Licenses the plan needs accepted; absent or empty when none.
           type: array
@@ -5179,7 +5313,8 @@ components:
           description: >-
             The pieces of the platform and where each one is on this Mac: iOS `xcode` and
             `runtime`; Android `platform-tools` (its path is the adb in use: the SDK's, Homebrew's or a
-            loose one) and `emulator`. Absent or empty while the toolchain is unknown.
+            loose one) and `emulator`. An optional `app-instance` engine is independent of
+            the default plan and may be reported even when the toolchain is missing.
           type: array
           items:
             $ref: "#/components/schemas/PlatformSetupComponent"
@@ -5256,6 +5391,20 @@ components:
           $ref: "#/components/schemas/PlatformSetupDisk"
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
+    PlatformComponentRemovalRequest:
+      type: object
+      additionalProperties: false
+      required: [platform, component, confirm]
+      properties:
+        platform:
+          $ref: "#/components/schemas/DevicePlatform"
+        component:
+          description: Optional component id (`app-instance`).
+          type: string
+          minLength: 1
+        confirm:
+          description: True when the person agreed to remove this component.
+          type: boolean
     PlatformSetupStartRequest:
       type: object
       additionalProperties: false
@@ -5293,8 +5442,9 @@ components:
           minLength: 1
         components:
           description: >-
-            Component ids (`platform-tools`) to set up alone, instead of the platform's whole plan:
-            only the Android SDK's adb, without emulator, system image or device. Absent for the
+            Component ids to set up alone, instead of the platform's whole plan.
+            Use `platform-tools` for Android's adb or `app-instance` for the optional app
+            engine without an emulator, system image or device. Absent for the
             default plan; not combinable with `build`, `model`, `systemVersion` or `deviceName`.
           type: array
           items:
@@ -5316,6 +5466,10 @@ components:
       properties:
         platform:
           $ref: "#/components/schemas/DevicePlatform"
+        component:
+          description: The optional component whose job to cancel (`app-instance`); absent for the platform's own job.
+          type: string
+          minLength: 1
     PlatformSetupCancelResponse:
       type: object
       additionalProperties: false
@@ -5602,7 +5756,7 @@ components:
       enum: [ios, android]
     DeviceEnvironment:
       type: string
-      enum: [simulator, emulator, physical]
+      enum: [simulator, emulator, physical, instance]
     DeviceTransport:
       type: string
       enum: [usb, network]
@@ -5695,7 +5849,7 @@ components:
       properties:
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
         reference:
           type: string
           pattern: "^[a-f0-9]{8,64}$"
@@ -6779,6 +6933,7 @@ components:
         - camera
         - screenReader
         - regional
+        - microphone
     ToolCapabilityStatus:
       type: string
       enum: [ready, degraded, unavailable]
@@ -7726,7 +7881,8 @@ components:
         network time).
         iOSDevice is a physical iPhone: one language, the region, and the
         time zone only while the device does not set it by itself; network time only.
-      enum: [iOSSimulator, androidEmulator, androidDevice, iOSDevice]
+        An iOSInstance or androidInstance changes only the time and settings surfaced to its own app.
+      enum: [iOSSimulator, androidEmulator, androidDevice, iOSDevice, iOSInstance, androidInstance]
     RegionalTimeMode:
       type: string
       description: >-
@@ -8349,7 +8505,7 @@ components:
           $ref: "#/components/schemas/ResponseMetadata"
     AppDataSourceKind:
       type: string
-      enum: [userDefaults, asyncStorage, sqlite, room, coreData, mmkv]
+      enum: [userDefaults, asyncStorage, sqlite, room, coreData, mmkv, file]
     AppDataSource:
       type: object
       additionalProperties: false
@@ -8410,6 +8566,9 @@ components:
           type: integer
           format: int64
           minimum: 0
+        rowCountIsLowerBound:
+          type: boolean
+          description: True when only a minimum count is known. Zero then means the table has not been counted.
         internal:
           type: boolean
     AppDataContentKind:
@@ -8641,6 +8800,9 @@ components:
           type: integer
           format: int64
           minimum: 0
+        totalRowsIsLowerBound:
+          type: boolean
+          description: True when totalRows is a minimum. Use offset plus the number of returned rows for the next page.
         offset:
           type: integer
           minimum: 0
@@ -11933,7 +12095,7 @@ components:
         touchReachesReader:
           description: >-
             Present and false only where the reader is on but the host's touches reach the app,
-            not the reader (a physical iPhone on iOS 26): input acts on the app directly, and
+            not the reader (an app instance or a physical iPhone on iOS 26). Input acts on the app directly and
             the reader is driven with its own commands. Absent everywhere else.
           type: boolean
     ScrollOutcome:
@@ -12019,7 +12181,7 @@ components:
           $ref: "#/components/schemas/PerceptionProjection"
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
         applicationId:
           type: string
           minLength: 1
@@ -12609,7 +12771,7 @@ components:
         snapshotId: { type: string, minLength: 1 }
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
         applicationId: { type: string, minLength: 1, maxLength: 255 }
         sessionId: { type: string, minLength: 1 }
         generation: { type: integer, minimum: 1 }
@@ -12629,7 +12791,7 @@ components:
       properties:
         deviceId:
           type: string
-          pattern: "^(ios-simulator|android-emulator|ios-device|android-device):.+$"
+          pattern: "^(ios-simulator|android-emulator|ios-device|android-device|ios-instance|android-instance):.+$"
         sessionId: { type: string, minLength: 1 }
         generation: { type: integer, minimum: 1 }
         mutationSequence: { type: integer, minimum: 0 }
@@ -13035,6 +13197,25 @@ components:
           const: stream.requestKeyframe
         requestId:
           $ref: "#/components/schemas/ScreenStreamRequestId"
+    ScreenStreamSetRate:
+      type: object
+      additionalProperties: false
+      required: [type, requestId]
+      properties:
+        type:
+          type: string
+          const: stream.setRate
+        requestId:
+          $ref: "#/components/schemas/ScreenStreamRequestId"
+        maximumFramesPerSecond:
+          type: integer
+          minimum: 1
+          maximum: 60
+          description: >-
+            The most pictures per second this viewer needs. Absent: every picture. The producer
+            serves the most demanding viewer, and a recording always needs every picture, so a
+            viewer can still receive more than it asked for. No answer is sent. A device whose
+            video has one fixed rate ignores it.
     ScreenStreamPing:
       type: object
       additionalProperties: false
@@ -14021,10 +14202,11 @@ components:
         reason: { type: string, minLength: 1, maxLength: 512 }
         source:
           description: >-
-            Where the traffic's requests come from, chosen automatically when it starts:
-            `javascript` for a React Native app in Debug with a reachable Metro (read over its
-            inspector, no proxy), `debug` for read-only app diagnostics (the Android debugger, or the HTTP requests iOS records
-            for an app signed for development), or `proxy` for intercepted traffic.
+            The daemon selects one source when traffic starts: `instance` for an app instance, whose runtime
+            reports its own requests; `javascript` for a React Native app in Debug with a reachable
+            Metro (read over its inspector, no proxy); `debug` for read-only app diagnostics (the Android
+            debugger, or the HTTP requests iOS records for an app signed for development); or `proxy` for
+            intercepted traffic.
           $ref: "#/components/schemas/NetworkTrafficSource"
         inspector:
           $ref: "#/components/schemas/NetworkTrafficInspector"
@@ -14032,7 +14214,7 @@ components:
           $ref: "#/components/schemas/ResponseMetadata"
     NetworkTrafficSource:
       type: string
-      enum: [proxy, javascript, debug]
+      enum: [proxy, javascript, debug, instance]
     NetworkTrafficInspector:
       description: The React Native inspector a `javascript` traffic reads from.
       type: object
@@ -14240,6 +14422,9 @@ components:
       required: [trafficId, condition, generation, metadata]
       properties:
         trafficId: { type: string, minLength: 1, maxLength: 255 }
+        appConnectivityOnly:
+          type: boolean
+          description: When true, offline and unlimited simulate the app's connectivity state only. The allowed loopback port is unaffected.
         condition:
           $ref: "#/components/schemas/NetworkCondition"
         generation: { type: integer, format: int64, minimum: 0 }
@@ -14531,7 +14716,7 @@ components:
       properties:
         deviceId: { type: string }
         supportedSources:
-          description: Available inputs among silence, host, file and speech. Empty on unsupported devices.
+          description: Selectable inputs among silence, host, file and speech. Empty when unavailable or when the app receives a fixed test signal.
           type: array
           items: { type: string }
         unsupportedReason:
@@ -14539,11 +14724,16 @@ components:
           description: Why no source is offered. physicalDevice, androidCaptureUnavailable, driverRequired (install Trail Microphone on the Mac), restartRequired (the simulator started before Core Audio last restarted and has no sound until it restarts), or unavailable.
         source:
           type: string
-          description: Active input, off when released, releasing when restoration needs a retry, or unsupported.
+          description: Active input (testSignal for a fixed simulated input), off when released, releasing when restoration needs a retry, or unsupported.
         applicationId: { type: string }
         injecting:
           type: boolean
-          description: For native host input, the selected app has an active input stream. This does not confirm permission or an audible signal.
+          description: An active input stream for host input or an active recorder for testSignal. This does not confirm permission or an audible signal.
+        completedRecordings:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Recordings completed by the app since launch with a fixed test signal. No file or audio data is returned.
         pending: { type: boolean, description: A source choice or release is pending. Retry off if the source is releasing. }
         permission:
           type: string
@@ -14671,6 +14861,13 @@ components:
         applicationId: { type: string, minLength: 1, maxLength: 255 }
         source:
           $ref: "#/components/schemas/CameraSource"
+        qr:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: >-
+            Optional test data for blue or red, up to 256 UTF-8 bytes without NUL.
+            Omit it to remove the code. Responses never echo the content.
     CameraPreviewFormat:
       type: string
       enum: [png, jpeg]
@@ -14717,7 +14914,10 @@ components:
           $ref: "#/components/schemas/ResponseMetadata"
     CameraSourceKind:
       type: string
-      enum: [image, video, webcam]
+      description: >-
+        Supported sources are listed by the selected target. Pattern is a moving test
+        chart. Blue and red are test images with an optional QR code.
+      enum: [image, video, webcam, pattern, blue, red]
     CameraSourceFit:
       type: string
       enum: [contain, cover]
@@ -14760,6 +14960,9 @@ components:
       properties:
         state:
           $ref: "#/components/schemas/CameraRuntimeState"
+        hasQrCode:
+          type: boolean
+          description: Present only on sources supporting a QR code overlay.
         captureState:
           $ref: "#/components/schemas/CameraAppCaptureState"
         activeSource:
@@ -14935,6 +15138,121 @@ components:
         healthy: { type: boolean }
         runtime:
           $ref: "#/components/schemas/CameraRuntimeSnapshot"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    OpenInstanceRequest:
+      type: object
+      additionalProperties: false
+      required: [build]
+      properties:
+        build:
+          description: Absolute path to a trusted simulator app bundle or Android package on this host.
+          type: string
+          minLength: 1
+        deviceSound:
+          description: Override the video sound setting for this instance only. On iOS, enable at launch to buffer supported app audio in memory. No host sound or microphone is captured.
+          type: boolean
+        foldable:
+          type: boolean
+          description: Run this Android app with a simulated hinge and a separate cover display.
+        metro:
+          type: boolean
+          description: Allow the iOS app to load development JavaScript from the trusted Metro server on loopbackPort. Enables inspection of this app's verified Metro target.
+        loopbackPort:
+          description: Allow this localhost TCP port. Every other port of this host stays blocked, online or offline.
+          type: integer
+          minimum: 1
+          maximum: 65535
+        offline:
+          type: boolean
+          description: >-
+            Open the app without internet or local network access. When omitted, the app is online
+            where the platform supports it; the returned instance reports the result. `false` is refused with
+            `capability_unavailable` where apps always run offline, as iOS apps do.
+    DiscardInstanceRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId]
+      properties:
+        clientKind:
+          $ref: "#/components/schemas/ClientKind"
+        clientInstanceId:
+          description: The calling agent's existing session identity, paired with clientKind. Omitting both never overrides a reservation.
+          type: string
+          minLength: 1
+        deviceId:
+          type: string
+          pattern: "^(ios-instance|android-instance):[0-9a-f]{32}$"
+    AppInstance:
+      description: >-
+        A temporary target, reachable only by its explicit local ID. It has no system device
+        lifecycle. Operations are the supported subset of the regular Session capabilities.
+      type: object
+      additionalProperties: false
+      required: [deviceId, applicationId, platform, engine, version, state, offline, operations]
+      properties:
+        deviceId:
+          type: string
+          pattern: "^(ios-instance|android-instance):[0-9a-f]{32}$"
+        applicationId: { type: string, minLength: 1 }
+        platform:
+          $ref: "#/components/schemas/DevicePlatform"
+        engine: { type: string, minLength: 1 }
+        version: { type: string, minLength: 1 }
+        state:
+          $ref: "#/components/schemas/AppInstanceState"
+        deviceSound:
+          description: Explicit video sound preference for the instance, if set. The start_video.deviceSound operation indicates whether the app can supply audio.
+          type: boolean
+        loopbackPort:
+          description: The single localhost port allowed at launch, when explicitly requested.
+          type: integer
+          minimum: 1
+          maximum: 65535
+        offline:
+          description: Whether the app was opened without internet or local network access.
+          type: boolean
+        operations:
+          type: array
+          items: { type: string }
+        statusBar:
+          $ref: "#/components/schemas/AppInstanceStatusBar"
+    AppInstanceStatusBar:
+      type: object
+      description: >-
+        Optional app clock for a visible, unoccupied status area. Clients compare the
+        screen dimensions in logical points with the displayed frame before drawing.
+        The raw video and screenshots contain only the app.
+      additionalProperties: false
+      required: [time, style, tablet, height, screenWidth, screenHeight]
+      properties:
+        time: { type: string, pattern: '^([01]?[0-9]|2[0-3]):[0-5][0-9]$' }
+        style: { type: string, description: "Preferred text color (automatic, light or dark)." }
+        tablet: { type: boolean }
+        height: { type: integer, minimum: 18, maximum: 96 }
+        screenWidth: { type: integer, minimum: 200, maximum: 8192 }
+        screenHeight: { type: integer, minimum: 200, maximum: 8192 }
+    AppInstanceState:
+      type: string
+      enum: [ready, discarding, cleanupRequired]
+    AppInstanceResponse:
+      type: object
+      additionalProperties: false
+      required: [instance, metadata]
+      properties:
+        instance:
+          $ref: "#/components/schemas/AppInstance"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    AppInstancesResponse:
+      type: object
+      additionalProperties: false
+      required: [instances, metadata]
+      properties:
+        instances:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppInstance"
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     ScenarioValidationRequest:

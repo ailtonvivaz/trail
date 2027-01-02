@@ -24,8 +24,8 @@ pub use features::network_traffic::{
 };
 pub use features::platform_setup::{
     PlatformSetupClock, PlatformSetupDiskSpace, PlatformSetupJobStore, PlatformSetupNetworkMonitoring,
-    PlatformSetupService, PlatformSetupServiceConfiguration, PlatformSetupStart, PlatformSetupTimings,
-    SystemPlatformSetupClock,
+    PlatformSetupService, PlatformSetupServiceConfiguration, PlatformSetupStart, PlatformSetupTarget,
+    PlatformSetupTimings, SystemPlatformSetupClock,
 };
 pub use features::scenario_runs::{ScenarioRunSelector, ScenarioRunStart};
 pub use features::simulator_profile::DaemonSimulatorProfileController;

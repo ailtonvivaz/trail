@@ -205,6 +205,7 @@ struct Attached {
 }
 
 struct Server {
+    _own: trail_host::OwnPort,
     stop: watch::Sender<bool>,
     accepting: OwnedTask<()>,
     connections_closed: mpsc::Receiver<()>,
@@ -259,7 +260,9 @@ impl WebMirrorListening for WebMirrorHostTransport {
         let Some((application, operations, observation_channel)) = served else {
             return Err(TrailError::new(TrailErrorCode::Internal, "The web mirror has nothing to serve."));
         };
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.map_err(|error| {
+        let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await;
+        let held = bound.and_then(|listener| Ok((listener, trail_host::OwnPort::hold(port)?)));
+        let (listener, own) = held.map_err(|error| {
             let failure = TrailError::new(
                 TrailErrorCode::HostTransportUnavailable,
                 format!("The web mirror could not start on port {port}."),
@@ -305,7 +308,7 @@ impl WebMirrorListening for WebMirrorHostTransport {
         // The receiver is moved into the server below.
         let _ = announced.send(());
         let accepting = OwnedTask::spawn(serve(listener, shared, accepting));
-        *self.server() = Some(Server { stop, accepting, connections_closed });
+        *self.server() = Some(Server { _own: own, stop, accepting, connections_closed });
         LOG.info("The web mirror started", &[("port", LogValue::public(port))]);
         Ok(())
     }

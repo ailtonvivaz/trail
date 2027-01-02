@@ -79,6 +79,7 @@ async fn start_with(
     };
     let task = tokio::spawn(DaemonHostTransport::run(options));
     let port = tokio::time::timeout(Duration::from_secs(10), port).await.unwrap().unwrap();
+    assert!(trail_host::OwnPort::contains(port));
     RunningDaemon { port, token: token.raw_value().to_owned(), composition, task, stopped, _home: home }
 }
 
@@ -349,7 +350,7 @@ async fn the_observation_channel_welcomes_answers_and_ends_on_a_protocol_error()
             "version": {"major": 0, "minor": 12},
             "daemonBootId": BOOT_ID,
             "topics": topics,
-            "limits": {"maximumSubscriptions": 64, "maximumMessageBytes": 1_048_576, "maximumServerMessageBytes": 16_777_216},
+            "limits": {"maximumSubscriptions": 1024, "maximumMessageBytes": 1_048_576, "maximumServerMessageBytes": 16_777_216},
         })
     );
 

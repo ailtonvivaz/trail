@@ -202,6 +202,19 @@ async fn each_camera_operation_dispatches_once_and_matches_the_output_schema() {
             }),
             Invocation::SetSource(device(), selection),
         ),
+        (
+            json!({"operation":"set_source","selection":{"source":{"kind":"blue"},"applicationId":APPLICATION,"qr":"sample"}}),
+            Invocation::SetSource(
+                device(),
+                CameraSourceSelection::new(
+                    CameraSource::new(CameraSourceKind::Blue, None, None, CameraSourceFit::Contain, None).unwrap(),
+                    APPLICATION,
+                )
+                .unwrap()
+                .with_qr(Some("sample".into()))
+                .unwrap(),
+            ),
+        ),
         (json!({ "operation": "clear" }), Invocation::Clear(device())),
         (json!({ "operation": "runtime_health" }), Invocation::RuntimeHealth(device())),
         (json!({ "operation": "restart_runtime" }), Invocation::Restart(device())),
@@ -284,7 +297,20 @@ fn the_camera_tools_publish_closed_discriminated_schemas() {
     let selection = &setting["properties"]["selection"];
     let sources = selection["properties"]["source"]["oneOf"].as_array().unwrap();
     assert_eq!(selection["additionalProperties"], false);
-    assert_eq!(sources.len(), CameraSourceKind::ALL.len());
+    assert!(selection["properties"].get("qr").is_some());
+    for kind in CameraSourceKind::ALL {
+        let variant_count = sources
+            .iter()
+            .filter(|source| {
+                let discriminator = &source["properties"]["kind"];
+                discriminator["const"] == kind.as_str()
+                    || discriminator["enum"]
+                        .as_array()
+                        .is_some_and(|values| values.iter().any(|item| item == kind.as_str()))
+            })
+            .count();
+        assert_eq!(variant_count, 1, "one closed schema for {kind:?}");
+    }
     assert!(sources.iter().all(only_closed_objects));
     assert!(sources.iter().any(|source| source["properties"].get("path").is_some()));
 

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use trail_api as api;
-use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_services::{DaemonCaptureKind, DaemonCaptureReference, DaemonCaptureView, DaemonTimedCaptureView};
 
 use super::operations;
@@ -114,7 +114,14 @@ async fn delete(call: Call) -> OperationResult {
 async fn list(call: Call) -> OperationResult {
     let request: api::CaptureListRequest = call.body()?;
     let device_id = match &request.device_id {
-        Some(selector) => Some(call.device(selector).await?),
+        Some(selector) => Some(match DeviceId::parse(selector) {
+            // An app instance ends before its Captures do.
+            Ok(id) if id.is_instance() => {
+                id.check_access(call.through_remote())?;
+                id
+            }
+            _ => call.device(selector).await?,
+        }),
         None => None,
     };
     let kind = request.kind.map(|kind| match kind {

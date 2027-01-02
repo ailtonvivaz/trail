@@ -40,6 +40,7 @@ extension MobileDeviceWorkspace: DeviceCanvasModel {
         if link != .live { blockers.append("link") }
         return DeviceControlsState(
             acceptsInput: blockers.isEmpty,
+            systemButtons: DeviceSystemButton.all(isAndroid: device.platform == .android),
             canRotate: canRotate,
             foldability: foldability,
             supportedPoses: offeredPoses,

@@ -9,6 +9,10 @@ struct InfoInspectorView: View {
     /// Only orders the system services by what the selected app most likely uses.
     let selectedApplicationID: String?
     let selectedApplicationName: String?
+    var instanceName: String?
+    var instanceVersion: String?
+    var instanceIcon: DesktopApplicationIcon?
+    var instanceInspector: ReactNativeController?
     let services: SimulatorServicesController
     let regional: RegionalSettingsController
     /// Hides what the device reports it has no channel for.
@@ -49,13 +53,13 @@ struct InfoInspectorView: View {
             applicationID: selectedApplicationID,
             showsVolatile: showsVolatile
         )) {
-            guard showsVolatile, device.platform == .iOS else { return }
+            guard showsVolatile, device.platform == .iOS, !device.isInstance else { return }
             // The CLI, an agent or another window may change them: the inspector follows while open,
             // and the first reading is what opens it.
             await services.follow(applicationID: selectedApplicationID)
         }
-        .task(id: VolatileTarget(deviceID: device.id, showsVolatile: showsVolatile)) {
-            guard showsVolatile else { return }
+        .task(id: VolatileTarget(deviceID: device.id, showsVolatile: showsRegional)) {
+            guard showsRegional else { return }
             // The topic's first reading is the device's state: no read before it.
             await keepRegionalCurrent()
         }
@@ -73,9 +77,21 @@ struct InfoInspectorView: View {
         let showsVolatile: Bool
     }
 
+    private var showsRegional: Bool { showsVolatile && !toolAvailability.isUnsupported("regional") }
+
     private var form: some View {
         Form {
-            Section("info.device") {
+            Section(device.isInstance ? LocalizedStringResource("instance.inspector.title") : "info.device") {
+                if let instanceName {
+                    HStack(spacing: 9) {
+                        if let instanceIcon { ApplicationIcon(icon: instanceIcon, size: 30) }
+                        VStack(alignment: .leading) {
+                            Text(verbatim: instanceName).font(.headline).lineLimit(1).truncationMode(.middle)
+                            Text(device.platform == .android ? LocalizedStringResource("device.filter.android") : "device.filter.ios")
+                                .foregroundStyle(.secondary).font(.callout)
+                        }
+                    }
+                }
                 identifierRow
                 LabeledContent("info.state") {
                     // The whole state reads, right-aligned; Stop is an icon beside it
@@ -107,9 +123,23 @@ struct InfoInspectorView: View {
                 if let model = device.model {
                     LabeledContent("info.model", value: model)
                 }
-                if let version = device.runtimeVersion {
+                if let instance = device.appInstance {
+                    if let instanceVersion {
+                        LabeledContent("apps.version", value: instanceVersion)
+                    }
+                    LabeledContent("instance.engine", value: "\(instance.engine) \(instance.version)")
+                    if let port = instance.loopbackPort {
+                        LabeledContent("instance.port") {
+                            Text(verbatim: String(port)).monospacedDigit().textSelection(.enabled)
+                        }
+                    }
+                } else if let version = device.runtimeVersion {
                     LabeledContent("info.system", value: "\(device.platform == .iOS ? "iOS" : "Android") \(version)")
                 }
+            }
+
+            if showsVolatile, let inspector = instanceInspector, inspector.isReactNativeApp, let status = inspector.status {
+                ApplicationReactNativeSection(status: status) { await inspector.reconnect() }
             }
 
             if showsVolatile, let sound {
@@ -129,7 +159,7 @@ struct InfoInspectorView: View {
                 }
             }
 
-            if showsVolatile, !toolAvailability.isUnsupported("regional") {
+            if showsRegional {
                 RegionalSections(
                     controller: regional,
                     applicationName: selectedApplicationName,
@@ -137,7 +167,7 @@ struct InfoInspectorView: View {
                 )
             }
 
-            if showsVolatile, device.platform == .iOS, !device.isPhysical, services.catalog != nil {
+            if showsVolatile, device.platform == .iOS, !device.isPhysical, !device.isInstance, services.catalog != nil {
                 SystemServicesSection(controller: services)
             }
 
@@ -161,12 +191,16 @@ struct InfoInspectorView: View {
     /// (what `--device` takes), secondary; each copies in one click.
     private var identifierRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            copyableRow(
-                label: device.platform == .android ? LocalizedStringResource("info.serial") : LocalizedStringResource("info.udid"),
-                value: device.nativeIdentifier,
-                copyHelp: device.platform == .android ? LocalizedStringResource("device.copy_serial") : LocalizedStringResource("device.copy_udid"),
-                prominent: true
-            )
+            if let instance = device.appInstance {
+                copyableRow(label: "instance.app", value: instance.applicationID, copyHelp: "instance.copy_app_id", prominent: true)
+            } else {
+                copyableRow(
+                    label: device.platform == .android ? LocalizedStringResource("info.serial") : LocalizedStringResource("info.udid"),
+                    value: device.nativeIdentifier,
+                    copyHelp: device.platform == .android ? LocalizedStringResource("device.copy_serial") : LocalizedStringResource("device.copy_udid"),
+                    prominent: true
+                )
+            }
             copyableRow(
                 label: "info.trail_reference",
                 value: device.reference,

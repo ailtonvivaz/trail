@@ -4,6 +4,8 @@ import TrailLogging
 /// The reasons a platform can supply when one of a mirror's surfaces leaves the screen.
 public enum MirrorHiddenReason: String, Sendable {
     case surfaceRemoved = "surface removed"
+    case scrolledAway = "scrolled out of view"
+    case covered = "covered in its window"
     case windowMinimized = "window minimized"
     case windowHidden = "window hidden"
     case windowOccluded = "window occluded"
@@ -21,11 +23,18 @@ extension MirrorHiddenReason: TrailLogSafe {
 /// Any visible surface wants video. Only the transition to no visible surfaces is delayed.
 @MainActor
 final class MirrorVisibility {
-    private var visibleSurfaces: Set<UUID> = []
+    /// What each visible surface needs at most, in pictures per second; nil is every picture.
+    private var visibleSurfaces: [UUID: Int?] = [:]
     private var pendingPause: Task<Void, Never>?
     private let grace: Duration
     private let onChange: @MainActor (MirrorHiddenReason?) -> Void
     private(set) var wantsVideo = false
+
+    /// What serves the most demanding visible surface; nil is every picture.
+    var maximumFramesPerSecond: Int? {
+        let limits = visibleSurfaces.values.compactMap(\.self)
+        return limits.count == visibleSurfaces.count ? limits.max() : nil
+    }
 
     init(
         grace: Duration = .milliseconds(1500),
@@ -35,9 +44,9 @@ final class MirrorVisibility {
         self.onChange = onChange
     }
 
-    func update(_ surface: UUID, hidden: MirrorHiddenReason?) {
+    func update(_ surface: UUID, hidden: MirrorHiddenReason?, maximumFramesPerSecond: Int? = nil) {
         if let hidden {
-            guard visibleSurfaces.remove(surface) != nil, visibleSurfaces.isEmpty else { return }
+            guard visibleSurfaces.removeValue(forKey: surface) != nil, visibleSurfaces.isEmpty else { return }
             pendingPause = Task { [weak self, grace] in
                 do {
                     try await Task.sleep(for: grace)
@@ -51,7 +60,7 @@ final class MirrorVisibility {
                 onChange(hidden)
             }
         } else {
-            visibleSurfaces.insert(surface)
+            visibleSurfaces.updateValue(maximumFramesPerSecond, forKey: surface)
             pendingPause?.cancel()
             pendingPause = nil
             guard !wantsVideo else { return }
@@ -59,6 +68,8 @@ final class MirrorVisibility {
             onChange(nil)
         }
     }
+
+    var hasVisibleSurface: Bool { !visibleSurfaces.isEmpty }
 
     func waitForPause() async {
         await pendingPause?.value

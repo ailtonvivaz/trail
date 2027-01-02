@@ -3851,3 +3851,234 @@ extension CoreRuntimeControllerTests {
         await workspace.stop()
     }
 }
+
+@Suite("App instance updates alongside the device catalog")
+@MainActor
+struct DesktopAppInstanceFeedTests {
+    private actor Feed: DesktopAppInstanceServicing {
+        let target = AppInstance(
+            deviceID: "android-instance:0123456789abcdef0123456789abcdef",
+            applicationID: "com.example.app", platform: .android, engine: "apksim",
+            version: "1", state: .ready, operations: ["snapshot", "tap", "take_screenshot", "start_video", "stop_video"]
+        )
+        private var pending: [(URL, CheckedContinuation<AppInstance, Never>)] = []
+        private var published: [AppInstance] = []
+        var opening: [URL] { pending.map { $0.0 } }
+        private(set) var confirmed: [String] = []
+        private(set) var observing = false
+        private let updates = AsyncThrowingStream.makeStream(
+            of: DesktopObserved<[AppInstance]>.self, throwing: (any Error).self
+        )
+
+        func observeAppInstances() async -> AsyncThrowingStream<DesktopObserved<[AppInstance]>, any Error> {
+            observing = true
+            updates.continuation.yield(.value([]))
+            return updates.stream
+        }
+
+        private(set) var launchPorts: [UInt16?] = []
+        private(set) var launchSounds: [Bool?] = []
+        private(set) var metroRequests: [Bool] = []
+        private(set) var foldableRequests: [Bool] = []
+        private(set) var offlineRequests: [Bool?] = []
+
+        func openAppInstance(build: URL, loopbackPort: UInt16?, deviceSound: Bool?, metro: Bool, foldable: Bool, offline: Bool?) async throws -> AppInstance {
+            launchPorts.append(loopbackPort)
+            launchSounds.append(deviceSound)
+            metroRequests.append(metro)
+            foldableRequests.append(foldable)
+            offlineRequests.append(offline)
+            if build.lastPathComponent == "Invalid.apk" {
+                throw TrailClientError(
+                    code: .invalidArgument,
+                    message: "Invalid Android build.",
+                    details: [.init(key: "reason", value: "invalid_android_build")]
+                )
+            }
+            return await withCheckedContinuation { pending.append((build, $0)) }
+        }
+
+        func publish(_ entries: [AppInstance]? = nil) {
+            published = entries ?? [target]
+            updates.continuation.yield(.value(published))
+        }
+
+        func respond(_ entry: AppInstance? = nil, at index: Int = 0) {
+            pending.remove(at: index).1.resume(returning: entry ?? target)
+        }
+
+        func discardAppInstance(deviceID: String) async throws {
+            guard TrailCallConfirmation.isConfirmed else { throw CoreRuntimeTestError.unavailable }
+            confirmed.append(deviceID)
+            publish(published.filter { $0.id != deviceID })
+        }
+    }
+
+    @Test("A drop selects the instance regardless of which reply arrives first", arguments: [true, false])
+    func openAndDiscard(pushFirst: Bool) async throws {
+        let service = CoreRuntimeServiceSpy()
+        let feed = Feed()
+        let id = feed.target.deviceID
+        let state = DesktopAppState(service: service, instanceService: feed)
+        await service.setDevices([])
+        state.start()
+        defer { state.stop() }
+        try #require(await eventually { await feed.observing })
+        try #require(await eventually { await service.deviceCatalogObservationCount() == 1 })
+        let build = URL(fileURLWithPath: "/tmp/Example.apk")
+        #expect(!state.openAppBuild([]))
+        #expect(!state.openAppBuild([build.deletingPathExtension().appendingPathExtension("zip")]))
+        try #require(state.openAppBuild([build]))
+        try #require(await eventually { await feed.opening == [build] })
+        #expect(state.openingAppBuilds.map(\.file) == [build])
+        let card = try #require(state.instanceBoard.cards.first)
+        #expect(state.destination == .instances)
+        #expect(card.isOpening)
+        #expect(!state.instanceBoard.acceptsInput(on: card))
+        if pushFirst {
+            await feed.publish()
+            try #require(await eventually { state.devices.map(\.id) == [id] })
+            #expect(state.selectedDeviceID == nil)
+            await feed.respond()
+        } else {
+            await feed.respond()
+            try #require(await eventually { state.preferredDeviceID == id })
+            #expect(state.devices.isEmpty)
+            await feed.publish()
+        }
+        try #require(await eventually { state.workspace?.device.id == id })
+        let workspace = try #require(state.workspace)
+        #expect(state.instanceBoard.cards.count == 1)
+        #expect(state.instanceBoard.single === card)
+        #expect(state.catalogDevices.isEmpty)
+        #expect(state.inspectorWorkspace === workspace)
+        #expect(state.showInstance(id) === workspace)
+        #expect(workspace.controls.systemButtons.isEmpty)
+        #expect(!workspace.controls.canRotate)
+        #expect(workspace.device.supportsVideoCapture)
+        #expect(workspace.device.supportsScreenshot)
+        #expect(state.openingAppBuilds.isEmpty)
+        try #require(state.openAppBuild([URL(fileURLWithPath: "/tmp/Invalid.apk")]))
+        try #require(await eventually { state.instanceOpenError != nil })
+        #expect(state.instanceOpenError?.localizationKey.key == "error.instance_build_android")
+        #expect(state.openingAppBuilds.isEmpty)
+        #expect(state.selectedDeviceID == id)
+        #expect(await feed.confirmed.isEmpty)
+        state.instanceOpenError = nil
+        await service.pushDevices([CoreRuntimeServiceSpy.device(id: "ios:first", state: .started)])
+        try #require(await eventually { state.devices.map(\.id) == ["ios:first", id] })
+        #expect(state.selectedDeviceID == id)
+
+        state.requestDeleteDevice(id)
+        let request = try #require(state.deleteRequest)
+        #expect(request.isInstance)
+        #expect(await feed.confirmed.isEmpty)
+        state.confirmDeleteDevice(request)
+        try #require(await eventually { state.devices.map(\.id) == ["ios:first"] })
+        #expect(state.preferredDeviceID == nil)
+        #expect(state.selectedDeviceID == nil)
+        #expect(await feed.confirmed == [id])
+        #expect(await service.deletedDeviceIDs.isEmpty)
+        await service.pushDevices([CoreRuntimeServiceSpy.device(id: "ios:second", state: .started)])
+        try #require(await eventually { state.devices.map(\.id) == ["ios:second"] })
+        #expect(state.selectedDeviceID == nil)
+        #expect(state.workspace == nil)
+        state.selectDevice("ios:second")
+        #expect(state.selectedDeviceID == "ios:second")
+    }
+
+    @Test("Cancelling an opening waits for its receipt and never discards an identical sibling", arguments: [true, false])
+    func cancelOpening(pushFirst: Bool) async throws {
+        let feed = Feed()
+        let state = DesktopAppState(service: CoreRuntimeServiceSpy(), instanceService: feed)
+        state.startObservingAppInstances()
+        defer { state.stop() }
+        try #require(await eventually { state.catalogState == .loaded })
+        let first = feed.target
+        let second = AppInstance(
+            deviceID: "android-instance:" + String(repeating: "b", count: 32),
+            applicationID: first.applicationID, platform: first.platform, engine: first.engine,
+            version: first.version, state: .ready, operations: first.operations
+        )
+        let apk = URL(fileURLWithPath: "/tmp/Example.apk")
+        try #require(state.openAppBuild([apk]))
+        try #require(await eventually { await feed.opening.count == 1 })
+        let pending = try #require(state.instanceBoard.cards.first)
+        await feed.publish(pushFirst ? [second, first] : [second])
+        try #require(await eventually { state.devices.contains { $0.id == second.id } })
+        state.cancelOpening(pending)
+        state.cancelOpening(pending)
+        #expect(pending.cancelling)
+        #expect(await feed.confirmed.isEmpty)
+        await feed.respond(first)
+        try #require(await eventually { state.openingAppBuilds.isEmpty && state.instanceBoard.cards.count == 1 })
+        #expect(await feed.confirmed == [first.id])
+        #expect(state.instanceBoard.cards.first?.deviceID == second.id)
+        #expect(state.selectedDeviceID == nil)
+        #expect(state.inspectorWorkspace == nil)
+    }
+
+    @Test("Duplicate builds can open together and a slower response cannot take the selection")
+    func concurrentDrops() async throws {
+        let service = CoreRuntimeServiceSpy()
+        let feed = Feed()
+        let first = feed.target
+        let second = AppInstance(
+            deviceID: "android-instance:" + String(repeating: "b", count: 32),
+            applicationID: first.applicationID, platform: first.platform, engine: first.engine,
+            version: first.version, state: .ready, operations: first.operations
+        )
+        let third = AppInstance(
+            deviceID: "ios-instance:" + String(repeating: "c", count: 32),
+            applicationID: first.applicationID, platform: .ios, engine: "appsim",
+            version: first.version, state: .ready, operations: first.operations
+        )
+        let state = DesktopAppState(service: service, instanceService: feed)
+        state.startObservingAppInstances()
+        defer { state.stop() }
+        try #require(await eventually { state.catalogState == .loaded })
+        let apk = URL(fileURLWithPath: "/tmp/Example.apk")
+        let ios = URL(fileURLWithPath: "/tmp/Example.app")
+        #expect(!state.openAppBuild([apk], loopbackPort: 0))
+        #expect(!state.openAppBuild([ios], metro: true))
+        #expect(!state.openAppBuild([ios, apk], foldable: true))
+        #expect(!state.openAppBuild([ios, apk], loopbackPort: 4001, metro: true))
+        try #require(state.openAppBuild([apk, apk], loopbackPort: 4001, deviceSound: true, foldable: true, offline: true))
+        try #require(await eventually { await feed.opening.count == 2 })
+        try #require(state.openAppBuild([ios], loopbackPort: 4002, metro: true))
+        try #require(await eventually { await feed.opening.count == 3 })
+        #expect(state.openingAppBuilds.map(\.file) == [apk, apk, ios])
+        #expect(await feed.launchPorts == [4001, 4001, 4002])
+        #expect(await feed.metroRequests == [false, false, true])
+        #expect(await feed.foldableRequests == [true, true, false])
+        #expect(await feed.offlineRequests == [true, true, nil])
+        #expect(await feed.launchSounds == [true, true, nil])
+        await feed.publish([third])
+        await feed.respond(third, at: 2)
+        try #require(await eventually { state.selectedDeviceID == third.id })
+        await feed.respond(second, at: 1)
+        await feed.respond(first)
+        await feed.publish([first, second, third])
+        try #require(await eventually { state.openingAppBuilds.isEmpty && state.devices.count == 3 })
+        #expect(state.devices[0].runtimeDisplayName != state.devices[1].runtimeDisplayName)
+        #expect(state.instanceOpenError == nil)
+        #expect(state.selectedDeviceID == third.id)
+        #expect(state.instanceBoard.cards.count == 3)
+        #expect(state.catalogDevices.isEmpty)
+        let selected = try #require(state.instanceBoard.single)
+        let firstCard = try #require(state.instanceBoard.card(deviceID: first.id))
+        state.selectInstance(firstCard, flags: .command)
+        #expect(state.inspectorWorkspace == nil)
+        #expect(!state.instanceBoard.acceptsInput(on: selected))
+        state.selectDestination(.gallery)
+        state.openDeviceLink(try DesktopDeviceLink(deviceID: first.id).url)
+        #expect(state.destination == .instances)
+        #expect(state.instanceBoard.single === firstCard)
+        state.requestDeleteDevice(second.id)
+        state.confirmDeleteDevice(try #require(state.deleteRequest))
+        try #require(await eventually { state.devices.map(\.id) == [first.id, third.id] })
+        #expect(state.selectedDeviceID == first.id)
+        #expect(await feed.confirmed == [second.id])
+        #expect(await service.deletedDeviceIDs.isEmpty)
+    }
+}

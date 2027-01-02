@@ -148,7 +148,9 @@ async fn get_and_set_select_the_device_and_share_one_result_schema() {
 
     // The session holds each answer to its tool's output schema.
     assert_eq!(read.output(), change.output());
-    assert_eq!(tool("get_microphone").output_schema, tool("set_microphone").output_schema);
+    let schema = tool("get_microphone").output_schema.unwrap();
+    assert_eq!(schema["properties"]["completedRecordings"]["minimum"], 0);
+    assert_eq!(Some(schema), tool("set_microphone").output_schema);
     assert_eq!(change.output()["supportedSources"], json!(["host", "speech"]));
     assert_eq!(change.output()["inputs"], json!([{ "id": "built-in", "name": "Built-in Microphone" }]));
     assert_eq!(

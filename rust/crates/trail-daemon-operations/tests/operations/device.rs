@@ -430,3 +430,77 @@ async fn prepare_device_releases_the_claim_and_updates_readiness_even_on_failure
     assert_eq!(daemon.count(FakeSessionStage::Create), 1);
     daemon.application.begin_shutdown().await;
 }
+
+#[tokio::test]
+async fn a_phone_preparation_keeps_the_daemon_after_its_request_is_gone() {
+    let phone = "ios-device:00008150-001A2B3C4D5E6F70";
+    let daemon = std::sync::Arc::new(Daemon::with_iphone(phone));
+    let preparing = daemon.adapter.barrier(FakeSessionStage::PrepareDevice);
+    preparing.close();
+    let asking = daemon.clone();
+    let request = tokio::spawn(async move {
+        asking.json("prepareDevice", &json!({"deviceId": phone, "confirm": true})).await;
+    });
+    preparing.wait_for_arrivals(1).await;
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    let error = daemon.application.retire_if_idle().map(|_| ()).unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+
+    preparing.open();
+    let retired = async {
+        while daemon.application.retire_if_idle().is_err() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(2), retired).await.unwrap();
+    daemon.application.begin_shutdown().await;
+    assert_eq!(daemon.count(FakeSessionStage::Create), 1);
+}
+
+#[tokio::test]
+async fn instance_discard_rejects_an_incomplete_reservation_or_a_remote_caller_before_lookup() {
+    let daemon = Daemon::new();
+    let id = format!("ios-instance:{}", "a".repeat(32));
+    for body in [json!({"deviceId": id, "clientKind": "mcp"}), json!({"deviceId": id, "clientInstanceId": "agent"})] {
+        let error = daemon.refusal("discardInstance", &body).await;
+        assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+        assert!(error.message.contains("together"));
+    }
+    let request = json!({"deviceId": id, "clientKind": "mcp", "clientInstanceId": "agent"});
+    match daemon.serve_remote("discardInstance", &request).await {
+        Err(OperationFailure::Trail(error)) => assert_eq!(error.code, TrailErrorCode::Forbidden),
+        other => panic!("a remote reservation must never authorize a discard: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_remote_caller_cannot_address_an_instance_even_for_cached_assets_or_a_run() {
+    let daemon = Daemon::new();
+    for namespace in ["ios-instance", "android-instance"] {
+        let id = format!("{namespace}:{}", "a".repeat(32));
+        let screen = client(json!({"deviceId": id, "clientKind": "remote"}));
+        let mut frame = screen.clone();
+        frame["revision"] = json!("a".repeat(64));
+        frame["sha256"] = json!("b".repeat(64));
+        let mut model = screen.clone();
+        model["sha256"] = json!("c".repeat(64));
+        model["offset"] = json!(0);
+        model["length"] = json!(16);
+        for (operation, body) in [
+            ("getScreenInfo", screen.clone()),
+            ("resolveDeviceFrame", screen),
+            ("readDeviceFrameAsset", frame),
+            ("readDeviceModelAsset", model),
+            ("cancelScenarioRun", json!({"deviceId": id})),
+        ] {
+            match daemon.serve_remote(operation, &body).await {
+                Err(OperationFailure::Trail(error)) => {
+                    assert_eq!(error.code, TrailErrorCode::Forbidden, "{operation}");
+                    assert_eq!(error.message, "App instances are local to this host.", "{operation}");
+                }
+                other => panic!("{operation} should refuse the instance before lookup: {other:?}"),
+            }
+        }
+    }
+}

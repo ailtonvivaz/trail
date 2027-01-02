@@ -43,6 +43,7 @@ fn jobs() -> Vec<PlatformSetupJobState> {
         running.step_index = Some(1);
         running.resumable = true;
         running.bytes_resumed_from = Some(4_000);
+        running.component = Some("app-instance".to_owned());
         jobs.push(running);
     }
     let mut outcomes = vec![
@@ -99,6 +100,9 @@ fn entry(index: usize, reason: PlatformSetupReason, job: PlatformSetupJobState) 
         step(PlatformSetupStepKind::CreateDevice, None),
         in_use,
     ];
+    let mut of_component = job.clone();
+    of_component.component = Some("app-instance".to_owned());
+    entry.component_jobs = vec![of_component];
     entry.job = Some(job);
     entry.licenses =
         vec![PlatformSetupLicense { id: "android-sdk-license".to_owned(), accepted: index.is_multiple_of(2) }];
@@ -108,8 +112,28 @@ fn entry(index: usize, reason: PlatformSetupReason, job: PlatformSetupJobState) 
             installed: true,
             version: Some("37.0.1".to_owned()),
             path: Some("/opt/homebrew/bin/adb".to_owned()),
+            distribution: None,
         },
-        PlatformComponentFact { id: "emulator".to_owned(), installed: false, version: None, path: None },
+        PlatformComponentFact {
+            id: "emulator".to_owned(),
+            installed: false,
+            version: None,
+            path: None,
+            distribution: None,
+        },
+        PlatformComponentFact {
+            id: "app-instance".to_owned(),
+            installed: false,
+            version: None,
+            path: None,
+            distribution: Some(trail_device::PlatformComponentDistribution {
+                version: "1.0".into(),
+                source: "https://example.com/package".into(),
+                license_id: "terms".into(),
+                download_bytes: 5_000_000_000,
+                managed: false,
+            }),
+        },
     ];
     entry
 }
@@ -146,13 +170,19 @@ fn every_reason_step_phase_outcome_and_block_reaches_the_wire_and_survives_json(
     assert_eq!(first["plan"][3]["blockedBy"]["deviceId"], "emulator-5554");
     assert_eq!(first["plan"][3]["component"], "platform-tools");
     assert!(first["plan"][0].get("component").is_none_or(Value::is_null));
+    assert_eq!(first["componentJobs"][0]["component"], "app-instance");
+    assert_eq!(first["componentJobs"][0]["id"], first["job"]["id"]);
     assert_eq!(first["licenses"], json!([{ "id": "android-sdk-license", "accepted": true }]));
-    // Components travel as {id, installed, version?, path?}; an entry without any sends an empty list.
+    // Only the optional package advertises a distribution.
     assert_eq!(
         first["components"],
         json!([
             { "id": "platform-tools", "installed": true, "version": "37.0.1", "path": "/opt/homebrew/bin/adb" },
             { "id": "emulator", "installed": false },
+            { "id": "app-instance", "installed": false, "distribution": {
+                "version": "1.0", "source": "https://example.com/package", "licenseId": "terms",
+                "downloadBytes": 5_000_000_000_i64, "managed": false
+            }},
         ])
     );
     let last = &platforms[count - 1];
@@ -174,6 +204,7 @@ fn every_reason_step_phase_outcome_and_block_reaches_the_wire_and_survives_json(
         assert_eq!(mapped["resumable"], job.resumable);
         assert_eq!(mapped.get("stepIndex").and_then(Value::as_i64), job.step_index);
         assert_eq!(mapped.get("bytesResumedFrom").and_then(Value::as_i64), job.bytes_resumed_from);
+        assert_eq!(mapped.get("component").and_then(Value::as_str), job.component.as_deref());
         let (outcome, class) = match job.outcome {
             None => (None, None),
             Some(PlatformSetupOutcome::Succeeded {}) => (Some("succeeded"), None),

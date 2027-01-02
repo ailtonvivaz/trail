@@ -107,6 +107,7 @@ struct Blueprint {
 /// The server of one address.
 struct AddressServer {
     bound_ip: IpAddr,
+    _own: trail_host::OwnPort,
     stop: watch::Sender<bool>,
     accepting: OwnedTask<()>,
     connections_closed: mpsc::Receiver<()>,
@@ -342,7 +343,8 @@ impl RemoteHostTransport {
         let port = u16::try_from(blueprint.port)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
         let listener = TcpListener::bind((address.address.as_str(), port)).await?;
-        let bound_ip = listener.local_addr()?.ip();
+        let bound = listener.local_addr()?;
+        let (bound_ip, own) = (bound.ip(), trail_host::OwnPort::hold(bound.port())?);
         let (stop, stopping) = watch::channel(false);
         let (connections, connections_closed) = mpsc::channel::<()>(1);
         let shared = Arc::new(ServerShared {
@@ -364,7 +366,7 @@ impl RemoteHostTransport {
             web_mirror: None,
         });
         let accepting = accept(listener, shared, blueprint.tls.clone(), self.limiter.clone(), address.allowed_sources);
-        Ok(AddressServer { bound_ip, stop, accepting: OwnedTask::spawn(accepting), connections_closed })
+        Ok(AddressServer { bound_ip, _own: own, stop, accepting: OwnedTask::spawn(accepting), connections_closed })
     }
 
     fn advertise(&self, state: &mut ListenerState, blueprint: &Blueprint) {

@@ -79,12 +79,14 @@ fn device(name: &str, model: &str, exists: bool) -> PlatformDeviceFact {
 fn components(runtime_version: &str) -> Vec<PlatformComponentFact> {
     vec![
         PlatformComponentFact {
+            distribution: None,
             id: "xcode".to_owned(),
             installed: true,
             version: Some("27.2".to_owned()),
             path: Some(DEVELOPER_DIRECTORY.to_owned()),
         },
         PlatformComponentFact {
+            distribution: None,
             id: "runtime".to_owned(),
             installed: true,
             version: Some(runtime_version.to_owned()),
@@ -209,7 +211,13 @@ async fn no_xcode_is_xcode_not_installed_without_running_any_tool() {
     assert!(entry.plan.is_empty());
     assert_eq!(
         entry.components,
-        [PlatformComponentFact { id: "xcode".to_owned(), installed: false, version: None, path: None }]
+        [PlatformComponentFact {
+            distribution: None,
+            id: "xcode".to_owned(),
+            installed: false,
+            version: None,
+            path: None
+        }]
     );
 }
 

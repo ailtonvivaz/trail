@@ -11,6 +11,8 @@ public enum RegionalPlatform: String, Codable, Hashable, Sendable, CaseIterable 
     case androidEmulator
     case androidDevice
     case iOSDevice
+    case iOSInstance
+    case androidInstance
 }
 
 /// automatic: the Mac's clock (iOS) or network time (Android). statusBar (iOS): only the status

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use trail_android_tools::{AndroidEmulatorSoundOutputProvider, MicrophoneRenderer};
+use trail_android_tools::emulator_sound_output;
 use trail_base::{DeviceNamespace, EventStream, SharedClock, TrailResult};
 use trail_daemon_application::{
     DaemonApplicationConfiguration, DaemonMicrophoneDriverControlling, DaemonSoundOutputs, HostCameraDeviceChanges,
@@ -33,7 +33,8 @@ use trail_ios_toolchain::{
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_tools::{
-    HostCameraInventory, HostMicrophone, MicrophoneProvider, MicrophoneSelection, SoundOutputProvider, SoundPlaying,
+    HostCameraInventory, HostMicrophone, MicrophoneProvider, MicrophoneRenderer, MicrophoneSelection,
+    SoundOutputProvider, SoundPlaying,
 };
 
 use super::TrailDaemonConfiguration;
@@ -191,14 +192,17 @@ pub(super) fn mac_sound_player(output: Option<&str>) -> Arc<dyn SoundPlaying> {
     Arc::new(MacSoundPlayer(HostSoundPlayer::new(output.map(str::to_owned))))
 }
 
-/// Where devices play on the Mac.
+/// Where devices and app instances play on the Mac.
 pub(super) fn sound_outputs(
     owner: &str,
     has_simulators: bool,
     physical: Option<&super::ios_device_platform::IosDevicePlatform>,
     clock: SharedClock,
+    instances: Arc<trail_instance::Instances>,
 ) -> DaemonSoundOutputs {
-    let emulators: Arc<dyn SoundOutputProvider> = Arc::new(AndroidEmulatorSoundOutputProvider::new(
+    let apps: Arc<dyn SoundOutputProvider> =
+        Arc::new(trail_tools::PcmSoundOutputProvider::new(instances, Box::new(mac_sound_player), clock.clone()));
+    let emulators: Arc<dyn SoundOutputProvider> = Arc::new(emulator_sound_output(
         owner,
         Box::new(|process_id, entry| {
             i32::try_from(process_id)
@@ -217,9 +221,11 @@ pub(super) fn sound_outputs(
     let excluded =
         [TrailMicrophoneDriver::DEVICE_UID, TrailMicrophoneDriver::FEED_UID, TrailMicrophoneDriver::SILENT_UID];
     DaemonSoundOutputs {
-        provider: Arc::new(SoundOutputProviders::new(
-            simulators.into_iter().chain(phones).chain([(DeviceNamespace::AndroidEmulator, emulators)]),
-        )),
+        provider: Arc::new(SoundOutputProviders::new(simulators.into_iter().chain(phones).chain([
+            (DeviceNamespace::AndroidEmulator, emulators),
+            (DeviceNamespace::IosInstance, apps.clone()),
+            (DeviceNamespace::AndroidInstance, apps),
+        ]))),
         routes_physical: trail_ios_device::IosDeviceAdapter::routes_sound_to_host,
         host: Arc::new(MacHostSoundOutputs::excluding(excluded.map(str::to_owned))),
     }

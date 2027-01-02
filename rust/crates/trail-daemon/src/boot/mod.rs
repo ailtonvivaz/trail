@@ -7,6 +7,8 @@ mod daemon_composition;
 mod devicectl;
 #[cfg(any(target_os = "linux", windows))]
 mod emulator_sound;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod instance_setup;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod ios_device_network;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

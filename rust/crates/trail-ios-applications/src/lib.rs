@@ -15,6 +15,7 @@ mod native;
 mod property_list;
 mod regional_watcher;
 
+pub use application_icon::bundle_presentation;
 pub use application_inventory_watcher::IosSimulatorApplicationInventoryWatcher;
 pub use application_provider::IosSimulatorApplicationProvider;
 pub use folder_watch::ios_simulator_folder_changes;

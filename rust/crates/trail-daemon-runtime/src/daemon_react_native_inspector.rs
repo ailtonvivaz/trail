@@ -101,6 +101,11 @@ impl DaemonReactNativeInspector {
         application_id: &str,
         access: &DeviceSessionAccess,
     ) -> TrailResult<ReactNativeLocated> {
+        // An app instance has no system device in the catalog. Never probe
+        // other local ports or match its debugger by device name.
+        if access.device_id().is_instance() {
+            return self.toolbox.locate_app_metro(application_id, access, &self.locator).await;
+        }
         let (device, others) = self.device(access.device_id()).await?;
         self.toolbox.locate_react_native(application_id, &device, &others, access, &self.locator).await
     }

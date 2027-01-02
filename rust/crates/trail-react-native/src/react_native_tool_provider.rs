@@ -80,11 +80,11 @@ pub struct ReactNativeLocated {
 }
 
 impl ReactNativeLocated {
-    fn without_target(state: ReactNativeInspectionState, metro: Option<MetroEndpoint>) -> Self {
+    pub(crate) fn without_target(state: ReactNativeInspectionState, metro: Option<MetroEndpoint>) -> Self {
         Self { status: ReactNativeStatus { state, metro, target: None }, target: None }
     }
 
-    fn connected(target: &MetroTarget, endpoint: &MetroEndpoint) -> Self {
+    pub(crate) fn connected(target: &MetroTarget, endpoint: &MetroEndpoint) -> Self {
         let summary = ReactNativeStatusTarget {
             id: target.id.clone(),
             device_name: target.device_name.clone(),
@@ -109,7 +109,7 @@ impl ReactNativeLocated {
 /// One locator per daemon keeps what it proved about which device runs each app instance.
 #[derive(Clone)]
 pub struct ReactNativeInspectorLocator {
-    client: MetroInspectorClient,
+    pub(crate) client: MetroInspectorClient,
     ownership: Arc<ReactNativeTargetOwnership>,
 }
 

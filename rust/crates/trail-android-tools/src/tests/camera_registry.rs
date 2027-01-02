@@ -59,7 +59,10 @@ async fn a_staged_target_describes_the_cold_boot_every_source_needs() {
 
     let description = fixture.registry.describe(&fixture.context()).await.unwrap();
 
-    assert_eq!(description.requires_cold_boot, CameraSourceKind::ALL);
+    assert_eq!(
+        description.requires_cold_boot,
+        [CameraSourceKind::Image, CameraSourceKind::Video, CameraSourceKind::Webcam]
+    );
     assert_eq!(description.cold_boot_hint.as_deref(), Some("-camera-back virtualscene"));
     assert_eq!(description.cold_boot_policy, CameraColdBootPolicy::UserApprovalRequired);
     assert_eq!(description.applies_on, CameraApplyTiming::NextCameraOpen);

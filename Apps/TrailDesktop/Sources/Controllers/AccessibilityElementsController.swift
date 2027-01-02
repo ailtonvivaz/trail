@@ -53,6 +53,8 @@ final class AccessibilityElementsController {
     /// How long an unavailable tree may last before automatic refresh pauses.
     @ObservationIgnored private var failureTolerance = ObservedFailureTolerance()
     private var lifecycleRevision: UInt64 = 0
+    /// The latest `follow()`, the only one whose end stops the tree.
+    @ObservationIgnored private var visit: UInt64 = 0
     /// What showed before the connection dropped, put back when it reconnects unchanged.
     @ObservationIgnored private var beforeStale: (state: AccessibilityElementsPresentationState, error: PresentationError?)?
     private var selectedPoint: CGPoint?
@@ -89,6 +91,19 @@ final class AccessibilityElementsController {
     var hoveredNode: DesktopAccessibilityNode? {
         guard let hoveredNodeIndex else { return nil }
         return observation?.nodes.first { $0.index == hoveredNodeIndex }
+    }
+
+    /// Keeps the tree while the caller's task runs, and stops when it ends. A visit that began before this
+    /// one ended keeps the tree: the older one leaves without stopping it.
+    func follow() async {
+        visit &+= 1
+        let current = visit
+        start()
+        let (untilCancelled, continuation) = AsyncStream<Never>.makeStream()
+        for await _ in untilCancelled {}
+        continuation.finish()
+        guard current == visit else { return }
+        await stop()
     }
 
     func start() {
@@ -163,7 +178,7 @@ final class AccessibilityElementsController {
         let task = schedulerTask
         schedulerTask = nil
         task?.cancel()
-        await task?.value
+        // Cleared before waiting: a visit that starts during the wait owns the state from then on.
         capability = nil
         observation = nil
         selectedNodeIndex = nil
@@ -174,6 +189,7 @@ final class AccessibilityElementsController {
         lastError = nil
         refreshTier = .responsive
         presentationState = .idle
+        await task?.value
     }
 
     /// Live follows the screen; frozen closes the subscription (the daemon stops reading for this tab) and
@@ -338,7 +354,10 @@ final class AccessibilityElementsController {
     private func loadCapabilityIfNeeded() async {
         guard capability == nil else { return }
         do {
-            capability = try await service.accessibilityCapability(deviceID: deviceID)
+            let loaded = try await service.accessibilityCapability(deviceID: deviceID)
+            // A stopped subscription leaves nothing behind.
+            guard !Task.isCancelled else { return }
+            capability = loaded
         } catch {
             DesktopLog.tools.debug(
                 "Accessibility capability read failed; retried with the next reading code=\(error: error)"
@@ -362,7 +381,10 @@ final class AccessibilityElementsController {
                 guard revision == lifecycleRevision else { return }
                 if case .value = observed {
                     failureTolerance.recordReading()
-                    if capability == nil { await loadCapabilityIfNeeded() }
+                    if capability == nil {
+                        await loadCapabilityIfNeeded()
+                        guard revision == lifecycleRevision else { return }
+                    }
                 }
                 switch observed {
                 case let .value(.available(next)):

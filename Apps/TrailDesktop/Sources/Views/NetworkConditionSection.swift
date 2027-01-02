@@ -2,10 +2,7 @@ import SwiftUI
 import TrailClient
 import TrailMirror
 
-/// Degrades the current capture's network: the presets and the custom shaping of
-/// `trail network condition apply`, applied by the daemon's proxy. Without a proxy capture
-/// (interception off, or the app read from its JavaScript, which only observes) the picker stays
-/// disabled and the footer says why.
+/// Presents just the conditions the selected traffic can apply.
 struct NetworkConditionSection: View {
     let availability: NetworkConditionAvailability
     @Bindable var controller: NetworkConditionController
@@ -17,11 +14,16 @@ struct NetworkConditionSection: View {
     var body: some View {
         Section {
             Picker(selection: selection) {
-                ForEach(Self.presets, id: \.self) { profile in
-                    Text(profile.title).tag(profile)
+                if availability.isAppConnectivity {
+                    Text("network.condition.app.default").tag(NetworkConditionProfile.unlimited)
+                    Text(NetworkConditionProfile.offline.title).tag(NetworkConditionProfile.offline)
+                } else {
+                    ForEach(Self.presets, id: \.self) { profile in
+                        Text(profile.title).tag(profile)
+                    }
+                    Divider()
+                    Text("network.condition.profile.custom").tag(NetworkConditionProfile.custom)
                 }
-                Divider()
-                Text("network.condition.profile.custom").tag(NetworkConditionProfile.custom)
             } label: {
                 HStack(spacing: 6) {
                     Text("network.condition")
@@ -34,7 +36,8 @@ struct NetworkConditionSection: View {
             .disabled(!isAvailable || controller.isPending || controller.condition == nil)
             .accessibilityIdentifier("network.condition.profile")
 
-            if isAvailable, let condition = controller.condition, condition.profile != .unlimited {
+            if isAvailable, !availability.isAppConnectivity,
+               let condition = controller.condition, condition.profile != .unlimited {
                 details(condition)
             }
 
@@ -102,6 +105,7 @@ struct NetworkConditionSection: View {
     private var footer: LocalizedStringResource {
         switch availability {
         case .available: "network.condition.footer"
+        case .appConnectivity: "network.condition.app.footer"
         case .requiresProxyCapture: "network.condition.requires_proxy"
         case .javascriptSource: "network.condition.javascript_source"
         }

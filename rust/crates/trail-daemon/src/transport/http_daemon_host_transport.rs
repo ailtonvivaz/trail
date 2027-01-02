@@ -347,6 +347,10 @@ pub(crate) async fn run_available_host_transport(options: DaemonHostTransportOpt
             web_mirror: None,
         });
         let listening_port = listener.local_addr().ok().map(|address| address.port());
+        let _own = listening_port
+            .map(trail_host::OwnPort::hold)
+            .transpose()
+            .map_err(|error| DaemonTransportFailure::other("IOError", &error))?;
         let (announced, accepting) = oneshot::channel();
         let mut server = OwnedTask::spawn(serve(listener, shared.clone(), accepting));
         let running = announce_listening(shared, listening_port, on_listening, control.clone(), logger);
@@ -1344,6 +1348,7 @@ async fn run_observation_connection<S>(
     let limit = shared.maximum_web_socket_message_bytes;
     let mut socket = DaemonWebSocket::new(stream, limit);
     let resolver_application = shared.application.clone();
+    let through_remote = caller.is_some();
     let mut options = DaemonObservationChannelWireSessionOptions::new(
         shared.observation_channel.clone(),
         selected,
@@ -1353,6 +1358,7 @@ async fn run_observation_connection<S>(
             let application = resolver_application.clone();
             Box::pin(async move {
                 if let Ok(canonical) = DeviceId::parse(&selector) {
+                    canonical.check_access(through_remote)?;
                     return Ok(canonical);
                 }
                 application.resolve_device_selector(&selector, DeviceSelectionScope::Started).await

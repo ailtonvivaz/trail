@@ -18,6 +18,7 @@ crate::wire_enum! {
         Camera => "camera",
         ScreenReader => "screenReader",
         Regional => "regional",
+        Microphone => "microphone",
     }
 }
 

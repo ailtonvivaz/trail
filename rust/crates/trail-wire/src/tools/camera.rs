@@ -232,6 +232,7 @@ fn capability_description(source: &CameraCapabilityDescription) -> TrailResult<a
 
 fn runtime_snapshot(source: &CameraRuntimeSnapshot) -> TrailResult<api::CameraRuntimeSnapshot> {
     Ok(api::CameraRuntimeSnapshot {
+        has_qr_code: source.has_qr_code,
         state: by_text(source.state.as_str())?,
         capture_state: source.capture_state.map(|state| by_text(state.as_str())).transpose()?,
         active_source: source.active_source.as_ref().map(camera_source).transpose()?,

@@ -14,7 +14,7 @@ pub(crate) fn get_sound_output() -> Tool {
     Tool {
         name: "get_sound_output".into(),
         title: "Read sound output".into(),
-        description: "Reads whether this device is heard on the Mac, where it plays (output) and the Mac's outputs. A device you use is silent there by default (muteForAgents); videos still record its sound. played says it made a sound since you started using it.".into(),
+        description: "Reads the device's output, the Mac's outputs and whether the device is heard. App instances start muted. On iOS, open with deviceSound true for live playback. played reports sound during your use.".into(),
         input_schema: schema::root_object(&[("deviceId", support::device_id_schema())], &[]),
         annotations: support::read_only_annotations("Read sound output"),
         output_schema: Some(output_schema()),
@@ -26,7 +26,7 @@ pub(crate) fn set_sound_output() -> Tool {
     Tool {
         name: "set_sound_output".into(),
         title: "Set sound output".into(),
-        description: "Changes one thing. muted false makes this device heard on the Mac and true silences it. Act on the device first: then it ends when you finish. Before your first action it stays with the device, and a device that agents mute goes silent again as you start. output stays with the device: system (the Mac's current output), none (no sound) or an id from get_sound_output. muteForAgents false lets it be heard whenever an agent uses it.".into(),
+        description: "Changes one setting. muted false plays on the Mac, true silences. During agent use, unmuting lasts for that agent. output chooses system, none or an id from get_sound_output. muteForAgents defaults to true. App choices end with the instance. Playback does not change recordings.".into(),
         input_schema: schema::root_object(
             &[
                 ("deviceId", support::device_id_schema()),

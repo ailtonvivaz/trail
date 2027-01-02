@@ -78,7 +78,15 @@ fn content_description(result: &AppDataContentResult) -> String {
         AppDataContentKind::Tables => result
             .tables
             .iter()
-            .map(|table| format!("{}\trows={}\tinternal={}", table.name, table.row_count, table.is_internal))
+            .map(|table| {
+                format!(
+                    "{}\trows{}{}\tinternal={}",
+                    table.name,
+                    if table.row_count_is_lower_bound == Some(true) { ">=" } else { "=" },
+                    table.row_count,
+                    table.is_internal
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n"),
     }

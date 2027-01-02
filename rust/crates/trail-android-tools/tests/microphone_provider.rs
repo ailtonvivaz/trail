@@ -10,12 +10,13 @@ use trail_android::{
     AndroidMicrophoneChannel, AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState, AndroidRunnerSpeechRequest,
     MAXIMUM_MICROPHONE_CHUNK_BYTES,
 };
-use trail_android_tools::{AndroidEmulatorMicrophoneProvider, LiveMicrophone, MicrophoneRenderer};
+use trail_android_tools::{AndroidEmulatorMicrophoneProvider, LiveMicrophone};
 use trail_base::testing::FakeRuntimeClock;
 use trail_base::{
     Buffering, DeviceId, DeviceNamespace, EventSender, EventStream, TrailError, TrailErrorCode, TrailResult,
     event_stream,
 };
+use trail_tools::MicrophoneRenderer;
 use trail_tools::{
     HostMicrophone, HostMicrophoneRecording, MicrophoneProvider, MicrophoneProviderEvent as Event, MicrophoneSelection,
     PcmSink,

@@ -29,7 +29,15 @@ impl DaemonApplication {
     ) -> TrailResult<DaemonCaptureStatus> {
         let _work = self.admit_work()?;
         // One rule for every surface: the per-recording override, else the setting.
-        let sound = self.capture_settings.effective_sound(device_sound);
+        let sound = if device_id.is_instance() && kind == DaemonCaptureKind::Video {
+            self.runtime.instances().recording_sound(
+                device_id,
+                device_sound,
+                self.capture_settings.effective_sound(None),
+            )?
+        } else {
+            self.capture_settings.effective_sound(device_sound)
+        };
         self.captures.start(self, device_id, kind, application_id, sound, owner).await
     }
 

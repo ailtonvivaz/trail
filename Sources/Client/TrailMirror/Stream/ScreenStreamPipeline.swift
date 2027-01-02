@@ -47,6 +47,7 @@ public actor ScreenStreamPipeline {
     private var reportedDecodeFailure = false
     private var gate = H264DecodeGate()
     private var activeStream: ScreenStream?
+    private var maximumFramesPerSecond: Int?
     private var keyframeRequestOutstanding = false
     /// When the outstanding request went out. An IDR can be lost (answered before a restarted
     /// device's new configuration, or while the target changed), and every delta is dropped
@@ -93,6 +94,8 @@ public actor ScreenStreamPipeline {
                     resetCompanion()
                     keyframeRequestOutstanding = false
                     cancelSynchronizationRetry()
+                    // A new connection starts at every picture.
+                    if maximumFramesPerSecond != nil { await sendRate(to: stream) }
                     _ = await onEvent(.opened(MirrorStreamOpened(
                         streamID: opened.streamID,
                         sessionID: opened.sessionID,
@@ -144,6 +147,21 @@ public actor ScreenStreamPipeline {
         cancelSynchronizationRetry()
         await close(stream, context: "stream consumer terminal")
         activeStream = nil
+    }
+
+    /// The most pictures per second worth receiving; nil is every picture. Kept across reconnects.
+    public func setMaximumFramesPerSecond(_ maximum: Int?) async {
+        guard maximumFramesPerSecond != maximum else { return }
+        maximumFramesPerSecond = maximum
+        if let activeStream { await sendRate(to: activeStream) }
+    }
+
+    private func sendRate(to stream: ScreenStream) async {
+        do {
+            try await stream.setRate(maximumFramesPerSecond: maximumFramesPerSecond)
+        } catch {
+            MirrorLog.stream.debug("Stream rate not sent \(error: error)")
+        }
     }
 
     public func stop() async {

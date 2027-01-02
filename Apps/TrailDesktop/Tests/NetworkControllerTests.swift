@@ -596,6 +596,22 @@ struct NetworkControllerTests {
     @MainActor
     @Test("Only an intercepting proxy traffic can be degraded")
     func conditionAvailability() {
+        var instance = interceptingState()
+        instance.source = .instance
+        #expect(NetworkConditionAvailability(
+            trafficState: instance, usesJavaScriptSource: false
+        ).trafficID == nil)
+        let app = NetworkConditionAvailability(
+            trafficState: instance, usesJavaScriptSource: false, supportsAppConnectivity: true
+        )
+        #expect(app.isAppConnectivity)
+        #expect(app.trafficID == "traffic-1")
+        #expect(!NetworkConditionAvailability(
+            trafficState: interceptingState(), usesJavaScriptSource: false, supportsAppConnectivity: true
+        ).isAppConnectivity)
+        #expect(!NetworkConditionAvailability(
+            trafficState: offState(), usesJavaScriptSource: false, supportsAppConnectivity: true
+        ).isAppConnectivity)
         var javascript = interceptingState()
         javascript.source = .javascript
         var starting = interceptingState()

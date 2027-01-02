@@ -74,7 +74,7 @@ fn setup_reason(source: PlatformSetupReason) -> api::PlatformSetupReason {
 }
 
 same_variants!(fn step_kind(PlatformSetupStepKind) -> api::PlatformSetupStepKind {
-    Download, Install, CreateDevice,
+    Download, Install, CreateDevice, Remove,
 });
 
 same_variants!(fn setup_phase(PlatformSetupPhase) -> api::PlatformSetupPhase {
@@ -82,7 +82,7 @@ same_variants!(fn setup_phase(PlatformSetupPhase) -> api::PlatformSetupPhase {
 });
 
 same_variants!(fn failure_class(PlatformSetupFailureClass) -> api::PlatformSetupFailureClass {
-    Network, Server, Timeout, Disk, Tool, Integrity, Unknown,
+    Network, Server, Timeout, Disk, Tool, Integrity, InUse, Unknown,
 });
 
 pub fn platform_setup_entry(source: &PlatformSetupEntry) -> api::PlatformSetupEntry {
@@ -109,6 +109,8 @@ pub fn platform_setup_entry(source: &PlatformSetupEntry) -> api::PlatformSetupEn
         }),
         plan: source.plan.iter().map(platform_setup_step).collect(),
         job: source.job.as_ref().map(platform_setup_job),
+        component_jobs: (!source.component_jobs.is_empty())
+            .then(|| source.component_jobs.iter().map(platform_setup_job).collect()),
         licenses: Some(
             source
                 .licenses
@@ -126,6 +128,13 @@ pub fn platform_setup_entry(source: &PlatformSetupEntry) -> api::PlatformSetupEn
                     installed: component.installed,
                     version: component.version.clone(),
                     path: component.path.clone(),
+                    distribution: component.distribution.as_ref().map(|package| api::PlatformComponentDistribution {
+                        version: package.version.clone(),
+                        source: package.source.clone(),
+                        license_id: package.license_id.clone(),
+                        download_bytes: package.download_bytes,
+                        managed: package.managed,
+                    }),
                 })
                 .collect(),
         ),
@@ -211,5 +220,6 @@ pub fn platform_setup_job(source: &PlatformSetupJobState) -> api::PlatformSetupJ
         step_index: source.step_index,
         resumable: Some(source.resumable),
         bytes_resumed_from: source.bytes_resumed_from,
+        component: source.component.clone(),
     }
 }

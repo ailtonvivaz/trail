@@ -24,6 +24,7 @@ trail-daemon-services.workspace = true
 trail-device.workspace = true
 trail-diagnostics.workspace = true
 trail-host.workspace = true
+trail-instance.workspace = true
 trail-location.workspace = true
 trail-logging.workspace = true
 trail-network.workspace = true

@@ -27,6 +27,7 @@ mod fold_command;
 mod guide_command;
 mod help;
 mod input_command;
+mod instance_command;
 mod integrations_executable;
 mod location_command;
 mod logs_command;

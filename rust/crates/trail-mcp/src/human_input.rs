@@ -174,6 +174,14 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>, shared_domains: &str
             "Forget {}: Trail stops listing it until it is connected again",
             text("deviceId").unwrap_or("the device")
         ),
+        "remove_platform_component" => format!(
+            "Remove the {} component installed by Trail for {} on {THIS_HOST}",
+            text("component").unwrap_or("selected"),
+            text("platform").unwrap_or("the selected platform"),
+        ),
+        "discard_instance" => {
+            format!("Stop {} and delete its temporary app data", text("deviceId").unwrap_or("the instance"))
+        }
         "delete_device" => format!(
             "Delete {}: it is turned off if it is on and removed with its apps and data",
             text("deviceId").unwrap_or("the device")
@@ -406,6 +414,20 @@ impl TrailMcpHumanInput {
                 "forbidden",
                 "Review the nearby pairing request in Trail Desktop on the Mac.".to_owned(),
             )));
+        }
+        // Never ask a person to approve an effect the selected target cannot perform.
+        if let Some(id) = arguments.get("deviceId").and_then(Value::as_str) {
+            match tool.name.as_str() {
+                "delete_device" | "forget_device" | "take_over_device" | "release_device" => {
+                    trail_base::DeviceId::check_system_selector(id).map_err(TrailClientError::from)?;
+                }
+                "discard_instance" => {
+                    trail_base::DeviceId::parse(id)
+                        .and_then(|id| id.require_instance())
+                        .map_err(TrailClientError::from)?;
+                }
+                _ => {}
+            }
         }
         if arguments.remove(CONFIRM_ARGUMENT) == Some(Value::Bool(true)) {
             return Ok(Gate::Proceed { arguments, note: None });

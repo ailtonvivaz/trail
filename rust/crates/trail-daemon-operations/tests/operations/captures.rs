@@ -59,6 +59,13 @@ async fn an_image_is_saved_listed_read_imported_and_deleted() {
 }
 
 #[tokio::test]
+async fn captures_of_an_app_instance_that_ended_are_still_listed_by_its_id() {
+    let daemon = Daemon::new();
+    let id = format!("ios-instance:{}", "a".repeat(32));
+    assert_eq!(daemon.json("listCaptures", &json!({ "deviceId": id })).await["captures"], json!([]));
+}
+
+#[tokio::test]
 async fn image_metadata_is_protected_after_the_request_and_session_finish() {
     let daemon = Daemon::new();
     let taken = image(&daemon).await;

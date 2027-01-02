@@ -176,6 +176,7 @@ typeOverrides:
     ScreenStreamUnsignedInteger64: Swift.UInt64
     ScreenStreamOpen: TrailCoreAPI.Components.Schemas.ScreenStreamOpen
     ScreenStreamRequestKeyframe: TrailCoreAPI.Components.Schemas.ScreenStreamRequestKeyframe
+    ScreenStreamSetRate: TrailCoreAPI.Components.Schemas.ScreenStreamSetRate
     ScreenStreamPing: TrailCoreAPI.Components.Schemas.ScreenStreamPing
     ScreenStreamPointerPhase: TrailCoreAPI.Components.Schemas.ScreenStreamPointerPhase
     ScreenStreamPointerContact: TrailCoreAPI.Components.Schemas.ScreenStreamPointerContact

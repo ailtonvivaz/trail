@@ -6,7 +6,7 @@ use trail_base::this_host;
 use trail_client_models::{
     DevicePlatform, TrailPlatformSetupBlock, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass,
     TrailPlatformSetupJob, TrailPlatformSetupOutcome, TrailPlatformSetupPhase, TrailPlatformSetupReason,
-    TrailPlatformSetupSnapshot, TrailPlatformSetupStatus, TrailPlatformSetupStep,
+    TrailPlatformSetupSnapshot, TrailPlatformSetupStatus, TrailPlatformSetupStep, TrailPlatformSetupStepKind,
 };
 
 pub(crate) const XCODE_FALLBACK: &str = "You can also get it in Xcode › Settings › Components.";
@@ -61,10 +61,10 @@ pub(crate) fn platform_name(platform: DevicePlatform) -> &'static str {
 pub(crate) fn failure_phrase(platform: DevicePlatform, failure: TrailPlatformSetupFailureClass) -> &'static str {
     match failure {
         TrailPlatformSetupFailureClass::Server if platform == DevicePlatform::Android => {
-            "Google's server returned an error."
+            "The download server returned an error."
         }
         TrailPlatformSetupFailureClass::Timeout if platform == DevicePlatform::Android => {
-            "Google's server didn't respond."
+            "The download server didn't respond."
         }
         TrailPlatformSetupFailureClass::Network => "The download stopped: the connection dropped.",
         TrailPlatformSetupFailureClass::Server => "Apple's server returned an error.",
@@ -72,15 +72,21 @@ pub(crate) fn failure_phrase(platform: DevicePlatform, failure: TrailPlatformSet
         TrailPlatformSetupFailureClass::Disk => "Not enough space to install.",
         TrailPlatformSetupFailureClass::Tool => "The installer reported an error.",
         TrailPlatformSetupFailureClass::Integrity => "The download didn't match its checksum or signature.",
+        TrailPlatformSetupFailureClass::InUse => {
+            "App instances are open. Discard them with `trail instance discard`, then try again."
+        }
         TrailPlatformSetupFailureClass::Unknown => "Something went wrong.",
     }
 }
 
 /// The progress text of a running job: the `downloading` line is `3.2 of 8.3 GB · 6 min`.
 pub(crate) fn progress(job: &TrailPlatformSetupJob, entry: Option<&TrailPlatformSetupEntry>) -> String {
+    if job.steps == [TrailPlatformSetupStepKind::Remove] && job.phase != TrailPlatformSetupPhase::Cancelling {
+        return "Removing component…".to_owned();
+    }
     match job.phase {
-        TrailPlatformSetupPhase::Preparing if job.platform == DevicePlatform::Android => {
-            "Contacting Google…".to_owned()
+        TrailPlatformSetupPhase::Preparing if job.platform == DevicePlatform::Android || job.component.is_some() => {
+            "Preparing…".to_owned()
         }
         TrailPlatformSetupPhase::Preparing => "Contacting Apple…".to_owned(),
         TrailPlatformSetupPhase::Downloading => {
@@ -140,12 +146,26 @@ fn failure_text(
     job: &TrailPlatformSetupJob,
     entry: Option<&TrailPlatformSetupEntry>,
 ) -> String {
+    if job.component.is_some() {
+        // Not a download of Apple's, and nothing Xcode can replace.
+        return failure_phrase(DevicePlatform::Android, failure).to_owned();
+    }
     let phrase = failure_phrase(job.platform, failure);
     if job.platform == DevicePlatform::Ios && job.consecutive_failures >= 2 && !entry.is_some_and(sets_up_a_real_iphone)
     {
         return format!("{phrase} {XCODE_FALLBACK}");
     }
     phrase.to_owned()
+}
+
+/// What the component's job says: its progress, or why it did not end well. `None` leaves the facts to speak.
+fn component_job_text(entry: &TrailPlatformSetupEntry, component: &str) -> Option<String> {
+    let job = entry.component_jobs.iter().find(|job| job.component.as_deref() == Some(component))?;
+    match job.outcome {
+        None => Some(progress(job, Some(entry))),
+        Some(TrailPlatformSetupOutcome::Failed { class }) => Some(failure_text(class, job, Some(entry))),
+        Some(_) => None,
+    }
 }
 
 /// The state of one platform as a single sentence (no platform name).
@@ -299,12 +319,40 @@ pub(crate) fn component_lines(entry: &TrailPlatformSetupEntry) -> Vec<String> {
         .iter()
         .map(|component| {
             let label = format!("{name} {}", component.id);
-            if !component.installed {
-                return format!("{label}  not installed");
+            let installed = if component.installed {
+                let facts: Vec<&str> =
+                    [&component.version, &component.path].into_iter().filter_map(|fact| fact.as_deref()).collect();
+                if facts.is_empty() { "installed".to_owned() } else { facts.join(" · ") }
+            } else {
+                // A copy Trail cannot use: an older version, or this one with something missing.
+                match (&component.version, &component.distribution) {
+                    (Some(version), Some(package)) if *version == package.version => {
+                        format!("{version} is damaged, install it again")
+                    }
+                    (Some(version), Some(_)) => format!("{version} is out of date, install the new version"),
+                    _ => "not installed".to_owned(),
+                }
+            };
+            let mut line = format!("{label}  {installed}");
+            if let Some(job) = component_job_text(entry, &component.id) {
+                line.push_str(&format!(" · {job}"));
             }
-            let facts: Vec<&str> =
-                [&component.version, &component.path].into_iter().filter_map(|fact| fact.as_deref()).collect();
-            if facts.is_empty() { format!("{label}  installed") } else { format!("{label}  {}", facts.join(" · ")) }
+            if let Some(package) = &component.distribution {
+                if package.managed {
+                    line.push_str(" · managed by Trail");
+                }
+                if !component.installed || component.version.as_ref() != Some(&package.version) {
+                    line.push_str(&format!(
+                        " · {} ({} download) from {} · read with `trail setup license {} {}`",
+                        package.version,
+                        bytes(package.download_bytes),
+                        package.source,
+                        entry.platform.as_str(),
+                        package.license_id,
+                    ));
+                }
+            }
+            line
         })
         .collect()
 }
@@ -393,7 +441,16 @@ pub(crate) fn finished_ready(platform: DevicePlatform, entry: &TrailPlatformSetu
 
 /// The `trail observe platformSetup` / `trail setup watch` line.
 pub(crate) fn observe_line(snapshot: &TrailPlatformSetupSnapshot, prefix: &str) -> String {
-    let platforms: Vec<String> =
-        snapshot.platforms.iter().map(|entry| format!("{}={}", entry.platform.as_str(), state(entry))).collect();
+    let platforms: Vec<String> = snapshot
+        .platforms
+        .iter()
+        .flat_map(|entry| {
+            let platform = entry.platform.as_str();
+            let ids = entry.component_jobs.iter().filter_map(|job| job.component.as_deref());
+            let running =
+                ids.filter_map(move |id| component_job_text(entry, id).map(|text| format!("{platform} {id}={text}")));
+            std::iter::once(format!("{platform}={}", state(entry))).chain(running)
+        })
+        .collect();
     format!("{prefix} {}; free={}", platforms.join("; "), bytes(snapshot.disk.free_bytes))
 }

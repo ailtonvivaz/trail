@@ -45,6 +45,11 @@ impl<V: Clone + PartialEq + Send + 'static> DaemonDeviceStateBoard<V> {
         locked(&self.state).latest.get(device_id).cloned()
     }
 
+    /// Retire the replay value once the owner has disposed of this identity.
+    pub fn forget(&self, device_id: &DeviceId) {
+        locked(&self.state).latest.remove(device_id);
+    }
+
     /// Records `value` as the device's state and tells its subscribers, unless it did not change.
     /// Delivered under the lock, so two publishes of one device reach every subscriber in order.
     pub fn publish(&self, value: V, device_id: &DeviceId) {
@@ -94,6 +99,17 @@ mod tests {
 
     fn device(name: &str) -> DeviceId {
         DeviceId::new(DeviceNamespace::AndroidEmulator, name).unwrap()
+    }
+
+    #[test]
+    fn retiring_an_identity_drops_only_its_replay() {
+        let board = DaemonDeviceStateBoard::new();
+        board.publish(1, &device("A"));
+        board.publish(2, &device("B"));
+        board.forget(&device("A"));
+        assert_eq!(board.latest(&device("A")), None);
+        assert_eq!(board.changes(&device("A")).try_next(), None);
+        assert_eq!(board.latest(&device("B")), Some(2));
     }
 
     #[tokio::test]

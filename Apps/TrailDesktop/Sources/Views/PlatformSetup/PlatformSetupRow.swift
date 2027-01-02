@@ -34,7 +34,11 @@ struct PlatformSetupRow: View {
     /// Says something else than the daemon's entry does (a skipped platform); its `.custom` button
     /// runs `customAction`.
     var override: PlatformSetupRowContent?
+    /// The notice of a row with an `override`: the platform's own belongs to the platform's row.
+    var overrideNotice: LocalizedStringResource?
     var customAction: (@MainActor () -> Void)?
+    /// Cancels what the `override` describes; nil cancels the platform's job.
+    var customCancel: (@MainActor () -> Void)?
 
     @State private var showsLicense = false
     // The trailing slot: a lone button (Get, Try Again) is narrow so the caption keeps the room; a
@@ -229,7 +233,7 @@ struct PlatformSetupRow: View {
 
     @ViewBuilder
     private var notice: some View {
-        if let notice = controller.notices[platform] {
+        if let notice = override == nil ? controller.notices[platform] : overrideNotice {
             Text(notice)
                 .font(.caption)
                 .foregroundStyle(.red)
@@ -281,7 +285,10 @@ struct PlatformSetupRow: View {
     @ViewBuilder
     private func cancel(_ content: PlatformSetupRowContent) -> some View {
         if content.cancellable {
-            Button("action.cancel") { controller.cancel(platform) }.controlSize(.small)
+            Button("action.cancel") {
+                if let customCancel { customCancel() } else { controller.cancel(platform) }
+            }
+            .controlSize(.small)
         }
     }
 }

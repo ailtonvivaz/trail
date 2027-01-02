@@ -191,6 +191,7 @@ pub(crate) fn network_traffic_source_description(state: &NetworkTrafficState) ->
             };
             format!("Android debugger (platform HttpURLConnection only, up to 128 KiB per body).{status}")
         }
+        Some(NetworkTrafficSource::Instance) => "app instance (partial HTTP traffic).".into(),
         Some(NetworkTrafficSource::Proxy) | None => {
             let proxy = state.proxy.as_ref().map(|proxy| format!(" ({proxy})")).unwrap_or_default();
             format!("proxy{proxy}.")

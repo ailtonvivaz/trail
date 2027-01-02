@@ -193,6 +193,11 @@ impl DaemonSessionHoldWireSession {
         request: &api::SessionHoldAcquire,
         opened: &mut Option<Arc<SessionHoldController>>,
     ) -> TrailResult<Option<DaemonSessionHoldWireResponse>> {
+        if self.through_remote
+            && let Ok(id) = trail_base::DeviceId::parse(&request.device_id)
+        {
+            id.check_access(true)?;
+        }
         let device_id =
             self.application.resolve_device_selector(&request.device_id, DeviceSelectionScope::Started).await?;
         let owner = SessionOwnerRequest::new(

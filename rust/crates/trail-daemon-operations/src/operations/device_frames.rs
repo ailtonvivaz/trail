@@ -50,6 +50,7 @@ async fn asset(call: Call) -> OperationResult {
     // revive a stopped device or invoke a platform provider.
     call.owner(request.client_kind, &request.client_instance_id, "device-frame.asset")?;
     let device_id = DeviceId::parse(&request.device_id)?;
+    device_id.check_access(call.through_remote())?;
     let asset = call.application().read_device_frame_asset(&device_id, &request.revision, &request.sha256)?;
     if !["image/png", "image/jpeg", "image/webp", "image/svg+xml", "image/avif"].contains(&asset.content_type.as_str())
     {
@@ -99,6 +100,7 @@ async fn model_asset(call: Call) -> OperationResult {
     // store resolved and never revives a device or calls a provider.
     call.owner(request.client_kind, &request.client_instance_id, "device-model.asset")?;
     let device_id = DeviceId::parse(&request.device_id)?;
+    device_id.check_access(call.through_remote())?;
     let chunk =
         call.application().read_device_model_chunk(&device_id, &request.sha256, request.offset, request.length)?;
     let headers = trail_wire::device_model_chunk_headers(&chunk, call.version());

@@ -1399,7 +1399,9 @@ fn requires_retained_lease(
     runtime: &CameraRuntimeSnapshot,
     requested: Option<CameraSourceKind>,
 ) -> bool {
-    if runtime.state == CameraRuntimeState::Off {
+    // App instances own their synthetic camera for the life of the app. A selection
+    // leaves no host capture or media producer for a Session to retain.
+    if device_id.is_instance() || runtime.state == CameraRuntimeState::Off {
         return false;
     }
     if runtime.state == CameraRuntimeState::Pending || runtime.pending_source.is_some() {
@@ -1529,7 +1531,12 @@ impl DaemonFeature for Camera {
     }
 
     async fn settle_device(&self, transition: &DeviceTransition) -> TrailResult<()> {
-        self.0.prepare_for_device_transition(&transition.device_id).await
+        self.0.prepare_for_device_transition(&transition.device_id).await?;
+        if transition.device_id.is_instance() {
+            self.0.lock().live.remove(&transition.device_id);
+            self.0.states.forget(&transition.device_id);
+        }
+        Ok(())
     }
 
     async fn devices_observed(&self, snapshot: &DeviceDiscoverySnapshot) {

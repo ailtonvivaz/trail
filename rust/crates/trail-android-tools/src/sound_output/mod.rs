@@ -3,3 +3,4 @@
 mod android_emulator_sound_output_provider;
 
 pub use android_emulator_sound_output_provider::*;
+pub use trail_tools::SoundPlaying;

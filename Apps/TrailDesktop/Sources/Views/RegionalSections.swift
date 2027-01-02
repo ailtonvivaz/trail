@@ -116,6 +116,7 @@ private struct RegionalLanguageRows: View {
         } label: {
             PendingChangeRowLabel(title: "info.regional.language", pending: controller.languageChanged(\.language))
         }
+        .disabled(capabilities.readOnlyFields.contains(.languages))
         // Android takes the region from the language ("English (United States)").
         if capabilities.regionIsIndependent {
             Picker(selection: binding(\.region)) {
@@ -125,6 +126,7 @@ private struct RegionalLanguageRows: View {
             } label: {
                 PendingChangeRowLabel(title: "info.regional.region", pending: controller.regionChanged)
             }
+            .disabled(capabilities.readOnlyFields.contains(.region))
         }
     }
 
@@ -212,7 +214,7 @@ private struct RegionalTimeRows: View {
         case .iOSDevice:
             // The device's zone is read only: it is shown as it is, with no "automatic" choice.
             nil
-        case .androidEmulator, .androidDevice:
+        case .androidEmulator, .androidDevice, .iOSInstance, .androidInstance:
             controller.applied.flatMap { $0.timeZone == .automatic ? $0.effectiveTimeZone : nil }
         }
     }

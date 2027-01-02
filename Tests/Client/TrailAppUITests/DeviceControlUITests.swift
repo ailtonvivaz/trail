@@ -57,6 +57,26 @@ struct RotateIconTests {
 
 @Suite("Responsive bottom bar layout fit")
 struct DeviceControlLayoutFitTests {
+    @Test("A target without system navigation reserves only the width of its capture buttons")
+    func captureOnlyBar() {
+        let width = DeviceControlsFit.iconPillWidth(slots: 2)
+        for android in [true, false] {
+            func fit(system: Bool, recording: Bool = false) -> DeviceControlsFit {
+                DeviceControlsFit.resolve(
+                    inputs: .init(
+                        agentWidths: nil, allowsCapture: true, recording: recording,
+                        systemSlots: system ? (android ? 3 : 2) : 0, canRotate: false,
+                        hasRotationLock: false, foldable: false, foldSlots: 0
+                    ),
+                    availableWidth: width
+                )
+            }
+            #expect(fit(system: false).showsNormalCapture)
+            #expect(!fit(system: true).showsNormalCapture)
+            #expect(fit(system: false, recording: true).showsNormalCapture)
+        }
+    }
+
     @Test("AgentBarFit prioritizes Capture, degrades full -> compact -> truncated -> icon, and never drops Capture while recording")
     func agentBarFitTiers() {
         // Wide enough for full sentence + Capture.
@@ -135,7 +155,7 @@ struct DeviceControlLayoutFitTests {
                     agentWidths: nil,
                     allowsCapture: true,
                     recording: recording,
-                    isAndroid: false,
+                    systemSlots: 2,
                     canRotate: true,
                     hasRotationLock: false,
                     foldable: true,
@@ -176,7 +196,7 @@ struct DeviceControlLayoutFitTests {
                     agentWidths: nil,
                     allowsCapture: true,
                     recording: false,
-                    isAndroid: false,
+                    systemSlots: 2,
                     canRotate: true,
                     hasRotationLock: false,
                     foldable: true,

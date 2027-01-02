@@ -46,7 +46,7 @@ struct OnboardingDoneCardsTests {
         TrailPlatformSetupSnapshot(platforms: entries, disk: TrailPlatformSetupDisk(freeBytes: 1, volume: "/"))
     }
 
-    private static let noPhone = OnboardingPhoneCard(
+    static let noPhone = OnboardingPhoneCard(
         identity: "none", title: .generic, symbol: "trail.usb", tone: .secondary, detail: "onboarding.phone.detail_none"
     )
 

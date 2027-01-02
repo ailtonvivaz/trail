@@ -500,19 +500,19 @@ async fn a_condition_is_applied_read_back_reconciled_and_cleared_on_the_active_t
     fixture.start("traffic-conditioner").await.unwrap();
     let edge = NetworkCondition::preset(NetworkConditionProfile::Edge).unwrap();
 
-    let applied = fixture.controller.apply_condition("traffic-conditioner", edge).unwrap();
+    let applied = fixture.controller.apply_condition("traffic-conditioner", edge).await.unwrap();
     assert_eq!(applied.traffic_id, "traffic-conditioner");
     assert_eq!(applied.condition, edge);
     assert_eq!(applied.generation, 1);
-    assert_eq!(fixture.controller.condition_state("traffic-conditioner").unwrap(), applied);
-    assert_eq!(fixture.controller.reconcile_condition("traffic-conditioner").unwrap(), applied);
+    assert_eq!(fixture.controller.condition_state("traffic-conditioner").await.unwrap(), applied);
+    assert_eq!(fixture.controller.reconcile_condition("traffic-conditioner").await.unwrap(), applied);
 
-    let cleared = fixture.controller.clear_condition("traffic-conditioner").unwrap();
+    let cleared = fixture.controller.clear_condition("traffic-conditioner").await.unwrap();
     assert_eq!(cleared.condition, NetworkCondition::UNLIMITED);
     assert_eq!(cleared.generation, 2);
 
     fixture.stop().await;
-    assert!(fixture.controller.condition_state("traffic-conditioner").is_err());
+    assert!(fixture.controller.condition_state("traffic-conditioner").await.is_err());
 }
 
 #[tokio::test]
@@ -708,7 +708,7 @@ async fn a_react_native_app_with_metro_is_read_from_its_javascript_with_no_proxy
     assert_eq!(refreshed.source, Some(NetworkTrafficSource::Javascript));
     assert_eq!(refreshed.inspector.and_then(|inspector| inspector.react_native_version).as_deref(), Some("0.86.0"));
 
-    assert!(fixture.controller.apply_condition("traffic-rn", NetworkCondition::UNLIMITED).is_err());
+    assert!(fixture.controller.apply_condition("traffic-rn", NetworkCondition::UNLIMITED).await.is_err());
 
     let stopped = fixture.stop().await;
     assert_eq!(stopped.lifecycle, NetworkTrafficLifecycle::Off);
@@ -799,7 +799,7 @@ async fn android_debug_traffic_detaches_and_can_start_again_without_touching_the
     assert_eq!(state.verified, Some(false));
     assert_eq!(state.requires_relaunch, Some(false));
     assert!(state.proxy.is_none() && state.ca_installed.is_none());
-    assert!(fixture.controller.condition_state("debug-first").is_err());
+    assert!(fixture.controller.condition_state("debug-first").await.is_err());
     let mut changes = fixture.controller.changes(&fixture.device_id);
     let request = trail_network::NetworkEvent::request(
         "example",
@@ -886,7 +886,7 @@ async fn ios_http_verifies_the_first_exchange_and_closes_on_failure() {
         (Some(NetworkTrafficSource::Debug), Some(false), None, None)
     );
     assert_eq!(lock(&fixture.proxy.0).starts, 0);
-    assert_eq!(fixture.controller.condition_state("archive").unwrap_err().detail_value("source"), Some("debug"));
+    assert_eq!(fixture.controller.condition_state("archive").await.unwrap_err().detail_value("source"), Some("debug"));
     let subscription = fixture.broker.subscribe(&fixture.device_id, "archive").unwrap();
     let reader = lock(&fixture.provider.inspections)[0].1.clone();
     reader.read.open();

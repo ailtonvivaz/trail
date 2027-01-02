@@ -143,6 +143,13 @@ impl PlatformSetupProvider for IosPlatformSetupProvider {
             PlatformSetupStepKind::Install => {
                 LOG.debug("Install step skipped: the download run installs the runtime.", &[]);
             }
+            PlatformSetupStepKind::Remove => {
+                return Err(trail_device::PlatformSetupRunError::failed(
+                    trail_device::PlatformSetupFailureClass::Tool,
+                    "This platform does not support removal.",
+                )
+                .into());
+            }
             PlatformSetupStepKind::CreateDevice => {
                 progress(PlatformSetupProgress::new(PlatformSetupPhase::Creating));
                 self.create_device(&input).await?;

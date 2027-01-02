@@ -705,6 +705,20 @@ impl DaemonScreenStreamWireSession {
                 controller.request_keyframe();
                 Ok(Admitted::Done(Some(self.keyframe_requested_event(state, &request.request_id, &controller)?)))
             }
+            "stream.setRate" => {
+                let request: api::ScreenStreamSetRate = decode(text)?;
+                require_bounded_nonempty(&request.request_id, "requestId", 256)?;
+                let rate = match request.maximum_frames_per_second {
+                    None => None,
+                    Some(rate) => match u8::try_from(rate) {
+                        Ok(rate) if (1..=60).contains(&rate) => Some(rate),
+                        _ => return Err(invalid_message("maximumFramesPerSecond").into()),
+                    },
+                };
+                state.last_correlation_id.clone_from(&request.request_id);
+                controller.set_rate(rate);
+                Ok(Admitted::Done(None))
+            }
             "ping" => {
                 let request: api::ScreenStreamPing = decode(text)?;
                 require_bounded_nonempty(&request.request_id, "requestId", 256)?;
@@ -808,6 +822,11 @@ impl DaemonScreenStreamWireSession {
         &self,
         request: &api::ScreenStreamOpen,
     ) -> Result<Option<DaemonScreenStreamOutbound>, StreamError> {
+        if self.through_remote
+            && let Ok(id) = trail_base::DeviceId::parse(&request.device_id)
+        {
+            id.check_access(true)?;
+        }
         let device_id =
             self.application.resolve_device_selector(&request.device_id, DeviceSelectionScope::Started).await?;
         let watch = request.watch == Some(true);

@@ -26,6 +26,7 @@ percent-encoding.workspace = true
 trail-api.workspace = true
 uuid.workspace = true
 trail-application.workspace = true
+trail-instance.workspace = true
 trail-base.workspace = true
 trail-workspace.workspace = true
 trail-tools.workspace = true

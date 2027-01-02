@@ -16,6 +16,13 @@ fn read(source: &str) -> Scenario {
 }
 
 #[test]
+fn the_instance_example_runs_the_same_two_steps_on_either_platform() {
+    let scenario = read(include_str!("fixtures/valid/example-instance.trail"));
+    assert_eq!(scenario.steps.len(), 2);
+    assert_eq!(read(&ScenarioWriter::yaml(&scenario)), scenario);
+}
+
+#[test]
 fn model_to_yaml_to_model_is_stable_for_every_valid_file() {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/valid");
     let mut tools = BTreeSet::new();

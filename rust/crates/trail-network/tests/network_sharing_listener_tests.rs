@@ -68,6 +68,7 @@ impl LoopbackSharing {
         NetworkSharingStore::new(directory.clone()).save(&settings).unwrap();
         let service = service(&directory, listener);
         let port = service.set_enabled(true).await.unwrap().port;
+        assert!(trail_host::OwnPort::contains(port));
         Self { _folder: folder, service, port }
     }
 

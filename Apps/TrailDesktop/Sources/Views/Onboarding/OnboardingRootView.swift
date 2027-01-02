@@ -169,7 +169,8 @@ struct OnboardingFooter: View {
     private var canContinue: Bool {
         guard controller.current == .mac, !controller.isLast else { return true }
         return OnboardingPresentation.hasStarted(
-            snapshot: state.platformSetup.snapshot, skipped: controller.skipped, physicalReady: state.onboardingPhone.isReady
+            snapshot: state.platformSetup.snapshot, skipped: controller.skipped,
+            physicalReady: state.onboardingPhone.isReady, engineStarted: state.platformSetup.hasStartedEngine
         )
     }
 

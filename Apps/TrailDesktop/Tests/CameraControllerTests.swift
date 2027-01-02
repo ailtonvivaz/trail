@@ -1,10 +1,25 @@
 import Foundation
 import Testing
+import TrailClient
 @testable import TrailDesktop
 
 @Suite("Camera controller", .serialized)
 @MainActor
 struct CameraControllerTests {
+    @Test("A picture an instance generates reads as a camera nobody replaced")
+    func generatedPictureIsNotASource() throws {
+        for kind in [CameraSourceKind.pattern, .blue, .red] {
+            let source = try CameraSource(kind: kind)
+            let runtime = TrailDesktopService.cameraRuntime(CameraRuntimeSnapshot(state: .active, activeSource: source))
+            #expect(runtime.state == .off)
+            #expect(runtime.activeSource == nil)
+        }
+        let image = try CameraSource(kind: .image, path: "/tmp/image.png")
+        let runtime = TrailDesktopService.cameraRuntime(CameraRuntimeSnapshot(state: .active, activeSource: image))
+        #expect(runtime.state == .active)
+        #expect(runtime.activeSource?.path == "/tmp/image.png")
+    }
+
     @Test("Leaving the Tool cancels presentation work without clearing or releasing the source")
     func deactivatePreservesRuntimeOwnership() async throws {
         let service = CameraServiceStub()
@@ -1296,13 +1311,14 @@ private func cameraDescription(
     requiresColdBoot: Set<DesktopCameraSourceKind> = [.webcam],
     coldBootPolicy: DesktopCameraColdBootPolicy = .userApprovalRequired,
     fitSources: Set<DesktopCameraSourceKind> = [.image, .video, .webcam],
-    mirrorSources: Set<DesktopCameraSourceKind> = [.image, .video, .webcam]
+    mirrorSources: Set<DesktopCameraSourceKind> = [.image, .video, .webcam],
+    sources: [DesktopCameraSourceKind] = [.image, .video, .webcam]
 ) -> DesktopCameraDescription {
     DesktopCameraDescription(
         deviceID: "device",
         sessionID: "session",
         generation: generation,
-        supportedSources: [.image, .video, .webcam],
+        supportedSources: sources,
         requiresColdBoot: requiresColdBoot,
         fitSources: fitSources,
         mirrorSources: mirrorSources,

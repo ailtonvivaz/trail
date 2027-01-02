@@ -33,7 +33,7 @@ impl FollowingWatchStream {
             state: Arc::new(Mutex::new(State { current: Some(Arc::new(first)), ..State::default() })),
             open_next,
         });
-        let (next, keyframe, close) = (follower.clone(), follower.clone(), follower);
+        let (next, keyframe, rate, close) = (follower.clone(), follower.clone(), follower.clone(), follower);
         ScreenStream::new(
             stream_id,
             device_id,
@@ -50,6 +50,7 @@ impl FollowingWatchStream {
             },
         )
         .with_codec(codec)
+        .with_rate(move |maximum| rate.set_rate(maximum))
     }
 }
 
@@ -61,6 +62,8 @@ struct State {
     /// The next stretch being opened, kept until a reader has seen how it went.
     opening: Option<(Opening, AbortHandle)>,
     closed: bool,
+    /// What the viewer asked for, for the stretches still to come.
+    rate: Option<u8>,
 }
 
 fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -119,6 +122,17 @@ impl WatchStretchFollower {
         }
     }
 
+    fn set_rate(&self, maximum: Option<u8>) {
+        let current = {
+            let mut state = lock(&self.state);
+            state.rate = maximum;
+            state.current.clone()
+        };
+        if let Some(current) = current {
+            current.set_rate(maximum);
+        }
+    }
+
     async fn close(&self) {
         let current = {
             let mut state = lock(&self.state);
@@ -149,16 +163,19 @@ impl WatchStretchFollower {
             match open_next().await {
                 Ok(stretch) => {
                     let stretch = Arc::new(stretch);
-                    let late = {
+                    let (late, rate) = {
                         let mut state = lock(&shared);
                         if !state.closed {
                             state.current = Some(stretch.clone());
                         }
-                        state.closed
+                        (state.closed, state.rate)
                     };
                     if late {
                         stretch.close().await;
                     } else {
+                        if rate.is_some() {
+                            stretch.set_rate(rate);
+                        }
                         stretch.request_keyframe();
                     }
                     Ok(())

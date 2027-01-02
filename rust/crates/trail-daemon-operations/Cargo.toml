@@ -21,6 +21,7 @@ trail-daemon-runtime.workspace = true
 trail-daemon-services.workspace = true
 trail-device.workspace = true
 trail-diagnostics.workspace = true
+trail-instance.workspace = true
 trail-logging.workspace = true
 trail-network.workspace = true
 trail-pairing-proof.workspace = true

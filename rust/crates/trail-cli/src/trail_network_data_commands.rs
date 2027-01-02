@@ -376,6 +376,9 @@ pub(crate) fn network_condition_state_text(state: &NetworkConditionState) -> Str
             swift_double(condition.loss)
         ),
     };
+    if state.app_connectivity_only == Some(true) {
+        return format!("App connectivity of {}: {shaping}. The allowed local port is unaffected.", state.traffic_id);
+    }
     format!("Network condition of {}: {shaping}.", state.traffic_id)
 }
 

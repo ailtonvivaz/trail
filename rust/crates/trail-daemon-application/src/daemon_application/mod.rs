@@ -424,7 +424,7 @@ impl DaemonApplication {
         let platform_setup = PlatformSetupService::new(setup);
         features.push(Arc::new(PlatformSetup(platform_setup.clone())));
         readiness_changes.push(platform_setup.structural_signal());
-        Arc::new_cyclic(|me| Self {
+        let application = Arc::new_cyclic(|me| Self {
             me: me.clone(),
             device_drivers: DeviceDriverDirectory::new(stream_clock.clone(), runtime.clone()),
             runtime,
@@ -467,7 +467,10 @@ impl DaemonApplication {
             frame_repairs: Mutex::default(),
             device_follow: Mutex::default(),
             shutdown: Shutdown::new(shutdown_stage_timeout),
-        })
+        });
+        let host: Arc<dyn trail_instance::InstanceLifecycle> = application.clone();
+        application.runtime.instances().bind_host(Arc::downgrade(&host));
+        application
     }
 
     /// The application a background source works for, while the daemon has it.

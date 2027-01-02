@@ -112,7 +112,7 @@ fn raw_values_are_stable_snake_case_codes() {
     );
     assert_eq!(PlatformSetupFailureClass::Integrity.as_str(), "integrity");
     let kinds: Vec<_> = PlatformSetupStepKind::ALL.iter().map(|kind| kind.as_str()).collect();
-    assert_eq!(kinds, ["download", "install", "create_device"]);
+    assert_eq!(kinds, ["download", "install", "create_device", "remove"]);
     assert_eq!(PlatformSetupPhase::WaitingNetwork.as_str(), "waiting_network");
     assert_eq!(PlatformSetupStatus::NeedsAction.as_str(), "needs_action");
 }

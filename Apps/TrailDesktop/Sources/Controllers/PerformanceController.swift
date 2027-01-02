@@ -207,7 +207,7 @@ private extension PerformanceController {
     typealias UpdateHandler = @MainActor @Sendable (PipelineUpdate) -> Void
 
     static func sampledState(_ sample: DesktopPerformanceSample) -> PerformancePresentationState {
-        sample.selectedProcessID == nil || !sample.hasObservation ? .noData : .live
+        sample.hasTarget && sample.hasObservation ? .live : .noData
     }
 
     /// Reads the capability once, then follows the daemon's `performance` observation until the

@@ -14,6 +14,8 @@ final class DesktopAppState {
     private(set) var devices: [DesktopDevice] = []
     private(set) var workspace: DeviceWorkspaceController?
     private(set) var preferredDeviceID: String?
+    /// Losing a temporary target must not attach the window to an unrelated running device.
+    private var waitingForSelection = false
     /// The app is quitting. Nothing reconnects or applies a new catalog while clients detach.
     private(set) var isQuittingTrail = false
     /// While Quit Trail runs: the started devices are shutting down (the menu bar says so).
@@ -46,6 +48,10 @@ final class DesktopAppState {
     /// captures. The selected device and its workspace stay as they are (the mirror pauses by
     /// itself when its view leaves); picking a device again, from anywhere, ends it.
     private(set) var showsGallery = false
+    private(set) var showsInstances = false
+    let instanceBoard = InstanceBoard()
+    let builds = InstanceBuildLibrary()
+    private var instanceWorkspaces: [String: DeviceWorkspaceController] = [:]
     /// Whether the main window's inspector column is open. Persisted across launches, as the
     /// split's autosave was; ⌥⌘I and the toolbar button toggle it.
     var isInspectorShown: Bool = UserDefaults.standard.object(forKey: DesktopAppState.inspectorShownKey) as? Bool ?? true {
@@ -81,7 +87,10 @@ final class DesktopAppState {
     /// else the main window's selected one — none while the main window shows the Gallery (the
     /// device kept selected underneath is not on screen, so nothing acts on it unseen).
     var commandWorkspace: DeviceWorkspaceController? {
-        focusedDetachedDeviceID.flatMap { detachedWorkspaces[$0] } ?? (showsGallery ? nil : workspace)
+        if let id = focusedDetachedDeviceID, let detached = detachedWorkspaces[id] { return detached }
+        if showsGallery { return nil }
+        if showsInstances, workspace?.device.id != instanceBoard.single?.deviceID { return nil }
+        return workspace
     }
     /// Set by the app delegate: opens or brings forward a device's window, and closes it.
     @ObservationIgnored var showDetachedWindow: (String) -> Void = { _ in }
@@ -109,6 +118,26 @@ final class DesktopAppState {
     /// Follows the daemon's device catalog, so a device started or stopped by the CLI, the MCP,
     /// `simctl` or Xcode shows its real state here without a refresh.
     private var catalogObservationTask: Task<Void, Never>?
+    private let instanceService: (any DesktopAppInstanceServicing)?
+    private var instanceObservationTask: Task<Void, Never>?
+    private var instanceObservationGeneration: UInt64 = 0
+    struct OpeningAppBuild: Identifiable {
+        let id = UUID()
+        let file: URL
+        var loopbackPort: UInt16?
+        var deviceSound: Bool?
+        var metro = false
+        var foldable = false
+        /// `nil` leaves the choice to the daemon.
+        var offline: Bool?
+    }
+
+    private var instanceOpenTasks: [UUID: Task<Void, Never>] = [:]
+    private var selectionOnOpen: UUID?
+    private(set) var openingAppBuilds: [OpeningAppBuild] = []
+    var instanceOpenError: PresentationError?
+    private var appInstances: [AppInstance] = []
+    private var deviceCatalog = DesktopDeviceCatalog.empty
     /// Follows every crash of a watched device, delivered to the workspace showing it.
     private var crashObservationTask: Task<Void, Never>?
     /// While a newer Trail owns the daemon: waits for its registry to change (it quit or was
@@ -140,11 +169,13 @@ final class DesktopAppState {
 
     init(
         service: any DesktopServicing = TrailDesktopService(),
+        instanceService: (any DesktopAppInstanceServicing)? = nil,
         bootstrapRetryPolicy: DesktopBootstrapRetryPolicy = .standard,
         frameLibrary: DeviceFrameLibrary = DeviceFrameLibrary(),
         remoteNotifier: (any RemotePairingNotifying)? = nil
     ) {
         self.service = service
+        self.instanceService = instanceService ?? (service as? any DesktopAppInstanceServicing)
         self.bootstrapRetryPolicy = bootstrapRetryPolicy
         self.frameLibrary = frameLibrary
         captures = CaptureLibrary(service: service as? any DesktopCaptureServicing)
@@ -179,10 +210,13 @@ final class DesktopAppState {
             self?.liveWorkspace(for: deviceID)?.foldMirror.drawnPose
         }
         captures.confirmSound = { [weak self] deviceID in
-            await self?.confirmRecordingSound(deviceID: deviceID) ?? true
+            if AppInstance.platform(forDeviceID: deviceID) != nil { return true }
+            return await self?.confirmRecordingSound(deviceID: deviceID) ?? true
         }
         captures.deviceName = { [weak self] deviceID in
-            self?.devices.first { $0.id == deviceID }?.name
+            guard let self else { return nil }
+            if let card = instanceBoard.card(deviceID: deviceID) { return builds.title(for: card) }
+            return devices.first { $0.id == deviceID }?.name
         }
         pairing.deviceName = { [weak self] deviceID in
             self?.devices.first { $0.id == deviceID }?.name
@@ -193,7 +227,12 @@ final class DesktopAppState {
         }
         captures.selectedApplication = { [weak self] deviceID in
             guard let workspace = self?.liveWorkspace(for: deviceID) else { return nil }
+            if let instance = workspace.device.appInstance { return instance.applicationID }
             workspace.applications.inventory.map { self?.captures.rememberApplications($0.applications) }
+            if let id = workspace.applications.selectedApplicationID,
+               let icon = workspace.applications.selectedApplicationIcon {
+                self?.captures.rememberIcon(icon, for: id)
+            }
             return workspace.applications.selectedApplicationID
         }
     }
@@ -262,7 +301,7 @@ final class DesktopAppState {
 
     func reprobeRuntime() {
         if case .running = daemonState {
-            operability.reprobe(selectedDeviceID: selectedDeviceID)
+            operability.reprobe(selectedDeviceID: selectedCatalogDeviceID)
         } else {
             retryBootstrap()
         }
@@ -285,7 +324,7 @@ final class DesktopAppState {
     /// The running workspace of a device, selected or in its own window.
     func liveWorkspace(for deviceID: String) -> DeviceWorkspaceController? {
         if let workspace, workspace.device.id == deviceID { return workspace }
-        return detachedWorkspaces[deviceID]
+        return instanceWorkspaces[deviceID] ?? detachedWorkspaces[deviceID]
     }
 
     func isDetached(_ deviceID: String) -> Bool {
@@ -299,7 +338,7 @@ final class DesktopAppState {
             showDetachedWindow(id)
             return
         }
-        guard let device = devices.first(where: { $0.id == id }) else { return }
+        guard let device = devices.first(where: { $0.id == id }), !device.isInstance else { return }
         let detached: DeviceWorkspaceController
         if let workspace, workspace.device.id == id {
             detached = workspace
@@ -349,29 +388,91 @@ final class DesktopAppState {
         }
     }
 
-    /// What the sidebar selects: the Gallery, or a device.
+    /// App instances share a destination. Individual copies are selected inside the grid.
     var destination: SidebarDestination? {
-        showsGallery ? .gallery : selectedDeviceID.map(SidebarDestination.device)
+        if showsGallery { return .gallery }
+        if showsInstances { return .instances }
+        return selectedDeviceID.map(SidebarDestination.device)
     }
+
+    var inspectorWorkspace: DeviceWorkspaceController? {
+        if showsInstances { return instanceBoard.single?.deviceID.flatMap { instanceWorkspaces[$0] } }
+        return workspace
+    }
+
+    var supportsInstances: Bool { instanceService != nil }
+    var catalogDevices: [DesktopDevice] { devices.filter { !$0.isInstance } }
 
     func selectDestination(_ destination: SidebarDestination?) {
         switch destination {
         case .gallery:
+            selectionOnOpen = nil
             showsGallery = true
+            showsInstances = false
+        case .instances:
+            guard supportsInstances, !showsInstances else { return }
+            showsGallery = false
+            showsInstances = true
+            syncInstanceSelection()
         case let .device(id):
             selectDevice(id)
         case nil:
-            // A list that loses its selected row (the Gallery hidden by a search) reports nil; that
-            // is not the person leaving the Gallery.
-            guard !showsGallery else { return }
+            // A search or collapse can hide the selected sidebar row.
+            guard !showsGallery, !showsInstances else { return }
             selectDevice(nil)
         }
     }
 
     func selectDevice(_ id: String?) {
-        if id != nil { showsGallery = false }
+        selectionOnOpen = nil
+        if let id {
+            showsGallery = false
+            showsInstances = AppInstance.platform(forDeviceID: id) != nil
+            if showsInstances {
+                instanceBoard.reveal(id)
+            } else {
+                instanceBoard.showGrid()
+            }
+        }
         preferredDeviceID = id
         applyPreferredSelection()
+    }
+
+    /// The inspector and keyboard commands target a single visible selection only.
+    func syncInstanceSelection() {
+        guard showsInstances else { return }
+        selectionOnOpen = nil
+        preferredDeviceID = instanceBoard.single?.deviceID
+        waitingForSelection = preferredDeviceID == nil
+        applyPreferredSelection()
+    }
+
+    /// Create one session per visible copy. The selected workspace borrows this session,
+    /// including its display bridge, input owner and presence subscription.
+    @discardableResult
+    func showInstance(_ id: String) -> DeviceWorkspaceController? {
+        guard !isQuittingTrail, let device = devices.first(where: { $0.id == id && $0.isInstance })
+        else { return nil }
+        if let current = instanceWorkspaces[id] { return current }
+        let next = makeWorkspace(for: device, revision: nil)
+        instanceWorkspaces[id] = next
+        next.presence.setFollowing(true)
+        next.start()
+        return next
+    }
+
+    private func reconcileInstanceWorkspaces() {
+        let refreshed = Dictionary(uniqueKeysWithValues: appInstances.map { ($0.id, DesktopDevice.temporary($0)) })
+        for (id, owner) in instanceWorkspaces {
+            if let device = refreshed[id] {
+                if owner !== workspace { owner.updateDevice(device) }
+            } else {
+                instanceWorkspaces.removeValue(forKey: id)
+                owner.presence.setFollowing(false)
+                // A selected owner is stopped as part of the selection change.
+                if owner !== workspace { Task { await owner.stop() } }
+            }
+        }
     }
 
     /// The device the launch arguments name: an intent that waits for discovery to confirm the
@@ -382,8 +483,7 @@ final class DesktopAppState {
             DesktopLog.runtime.debug("Ignoring invalid launch device selection id=\(id, privacy: .id)")
             return
         }
-        preferredDeviceID = id
-        applyPreferredSelection()
+        selectDevice(id)
     }
 
     func openDeviceLink(_ url: URL) {
@@ -395,8 +495,7 @@ final class DesktopAppState {
         do {
             switch try DesktopLink(url: url) {
             case .device(let link):
-                preferredDeviceID = link.deviceID
-                applyPreferredSelection()
+                selectDevice(link.deviceID)
             case .pairing(let id):
                 // Wi-Fi pairing without a cable is a future front (TrailClientFeatures); the link is ignored.
                 guard TrailClientFeatures.androidWirelessPairing else {
@@ -576,31 +675,42 @@ final class DesktopAppState {
         }
     }
 
-    /// Asks to delete a virtual device; nothing is removed before the person confirms.
+    /// Asks to delete a virtual device or discard an app instance. Both require confirmation.
     func requestDeleteDevice(_ id: String) {
         guard let device = devices.first(where: { $0.id == id }), device.canDelete,
-              !deletingDeviceIDs.contains(id) else {
+              !deletingDeviceIDs.contains(id), !device.isInstance || canDiscardInstance(id) else {
             DesktopLog.runtime.debug("Ignoring a delete request for a device that cannot be deleted id=\(id, privacy: .id)")
             return
         }
-        deleteRequest = DeviceDeleteRequest(deviceID: id, isOn: device.displayState != .off)
+        deleteRequest = DeviceDeleteRequest(
+            deviceID: id, isOn: device.displayState != .off, isInstance: device.isInstance
+        )
     }
 
     func cancelDeleteDevice() {
         deleteRequest = nil
     }
 
-    /// Deletes the requested device (the daemon shuts it down first when it is on); the catalog push
-    /// takes it off the list.
+    /// Each target stays in the list until its own feed reports the removal.
     func confirmDeleteDevice(_ request: DeviceDeleteRequest) {
         deleteRequest = nil
+        guard !request.isInstance || canDiscardInstance(request.deviceID) else { return }
         deletingDeviceIDs.insert(request.deviceID)
-        Task { [weak self, service] in
+        Task { [weak self, service, instanceService] in
             // The window that shows the device lets go of it first, as Shut Down does.
             let workspace = self?.liveWorkspace(for: request.deviceID)
             await workspace?.prepareForDelete()
             do {
-                try await service.deleteDevice(deviceID: request.deviceID)
+                if request.isInstance {
+                    guard let instances = instanceService else {
+                        throw TrailClientError(code: .capabilityUnavailable, message: "App instances are unavailable.")
+                    }
+                    try await TrailCallConfirmation.$isConfirmed.withValue(true) {
+                        try await instances.discardAppInstance(deviceID: request.deviceID)
+                    }
+                } else {
+                    try await service.deleteDevice(deviceID: request.deviceID)
+                }
                 DesktopLog.runtime.info("Deleted device id=\(request.deviceID, privacy: .id)")
             } catch {
                 DesktopLog.runtime.error("Delete device failed code=\(error: error)")
@@ -717,7 +827,8 @@ final class DesktopAppState {
             pending = [
                 pairing.detachForExit(), bootstrapTask, refreshTask, selectionTask, catalogObservationTask,
                 crashObservationTask, approverTask, remoteAccessObservationTask, newerTrailWatchTask,
-            ].compactMap { $0 } + pairingObservationTasks
+                instanceObservationTask,
+            ].compactMap { $0 } + pairingObservationTasks + Array(instanceOpenTasks.values)
         }
         bootstrapTask?.cancel()
         approverTask?.cancel()
@@ -731,6 +842,15 @@ final class DesktopAppState {
         refreshTask?.cancel()
         selectionTask?.cancel()
         catalogObservationTask?.cancel()
+        instanceObservationGeneration &+= 1
+        instanceObservationTask?.cancel()
+        instanceObservationTask = nil
+        instanceOpenTasks.values.forEach { $0.cancel() }
+        instanceOpenTasks = [:]
+        instanceBoard.dismissOpening()
+        builds.stop()
+        selectionOnOpen = nil
+        openingAppBuilds = []
         crashObservationTask?.cancel()
         stopWatchingForNewerTrail()
         bootstrapTask = nil
@@ -745,7 +865,9 @@ final class DesktopAppState {
         workspaceRevision &+= 1
         let oldWorkspace = workspace
         workspace = nil
-        let detached = detachedWorkspaces.values.filter { $0 !== oldWorkspace }
+        let remaining = (Array(detachedWorkspaces.values) + Array(instanceWorkspaces.values)).filter { $0 !== oldWorkspace }
+        for owner in instanceWorkspaces.values { owner.presence.setFollowing(false) }
+        instanceWorkspaces.removeAll()
         return Task { [pending] in
             if finishingObservations {
                 // The gallery and settings follow for the life of the app. A reconnect after
@@ -755,7 +877,7 @@ final class DesktopAppState {
                 await pairing.cancel()
             }
             await oldWorkspace?.stop()
-            for workspace in detached { await workspace.stop() }
+            for workspace in remaining { await workspace.stop() }
             for task in pending { await task.value }
         }
     }
@@ -804,7 +926,7 @@ final class DesktopAppState {
             recoveringDaemonBootID = nil
             daemonState = .running(daemon)
             DesktopLog.runtime.info("Connected to daemon boot=\(daemon.bootID, privacy: .id) pid=\(daemon.processID, privacy: .id)")
-            operability.reprobe(selectedDeviceID: selectedDeviceID)
+            operability.reprobe(selectedDeviceID: selectedCatalogDeviceID)
             // The gallery follows the daemon: a video the CLI or MCP left recording shows as
             // recording here, and every later change from any client too.
             captures.startFollowing()
@@ -938,39 +1060,202 @@ final class DesktopAppState {
         }
     }
 
+    /// A drop on a device still belongs to its installer. A drop on the grid or sidebar
+    /// launches one independent copy of each file, including repeated paths.
+    @discardableResult
+    func openAppBuild(
+        _ files: [URL], loopbackPort: UInt16? = nil, deviceSound: Bool? = nil,
+        metro: Bool = false, foldable: Bool = false, offline: Bool? = nil
+    ) -> Bool {
+        startAppBuilds(files.map { file in
+            OpeningAppBuild(file: file, loopbackPort: loopbackPort, deviceSound: deviceSound, metro: metro, foldable: foldable, offline: offline)
+        })
+    }
+
+    /// A copy keeps the display profile and the offline mode. A local port needs a separate grant for each launch.
+    @discardableResult
+    func openAppCopies(_ cards: [InstanceCard]) -> Bool {
+        let requests = cards.compactMap { card in
+            builds.file(for: card).map { OpeningAppBuild(file: $0, foldable: card.usesFoldable, offline: card.isOffline) }
+        }
+        return requests.count == cards.count && startAppBuilds(requests)
+    }
+
+    private func startAppBuilds(_ requests: [OpeningAppBuild]) -> Bool {
+        guard let instances = instanceService, !isQuittingTrail, !requests.isEmpty,
+              requests.allSatisfy({ request in
+                  request.loopbackPort != 0 && InstanceBuild.accepts(request.file)
+                      && (!request.metro || (request.loopbackPort != nil && request.file.pathExtension == "app"))
+                      && (!request.foldable || request.file.pathExtension == "apk")
+              }) else { return false }
+        selectDestination(.instances)
+        instanceBoard.begin(requests)
+        openingAppBuilds.append(contentsOf: requests)
+        selectionOnOpen = requests.last?.id
+        instanceOpenError = nil
+        for request in requests {
+            instanceOpenTasks[request.id] = Task { [weak self] in
+                defer {
+                    self?.instanceOpenTasks[request.id] = nil
+                    self?.openingAppBuilds.removeAll { $0.id == request.id }
+                    if self?.selectionOnOpen == request.id { self?.selectionOnOpen = nil }
+                }
+                do {
+                    try Task.checkCancellation()
+                    let opened = try await instances.openAppInstance(
+                        build: request.file, loopbackPort: request.loopbackPort, deviceSound: request.deviceSound,
+                        metro: request.metro, foldable: request.foldable, offline: request.offline
+                    )
+                    try Task.checkCancellation()
+                    guard let self, let card = instanceBoard.card(request.id) else { return }
+                    guard instanceBoard.received(opened, for: request.id) else { return }
+                    builds.remember(file: request.file, instance: opened)
+                    if card.cancelling {
+                        await discardCancelledLaunch(card, deviceID: opened.id, service: instances)
+                    } else if selectionOnOpen == request.id {
+                        selectDevice(opened.id)
+                    }
+                } catch is CancellationError {
+                    DesktopLog.runtime.debug("Opening an app instance was cancelled")
+                } catch {
+                    DesktopLog.runtime.error("Opening an app instance failed code=\(error: error)")
+                    guard !Task.isCancelled, let self, let card = instanceBoard.card(request.id) else { return }
+                    if card.cancelling {
+                        instanceBoard.dismiss(card)
+                    } else {
+                        let failure = PresentationError.map(error)
+                        card.error = failure
+                        instanceOpenError = failure
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    /// Keep the request alive until its receipt identifies exactly which target to discard.
+    /// Closing the HTTP request after admission could strand a running copy.
+    func cancelOpening(_ card: InstanceCard) {
+        guard card.isOpening, !card.cancelling else { return }
+        if selectionOnOpen == card.id { selectionOnOpen = nil }
+        card.cancelling = true
+        if let id = card.expectedID, let instances = instanceService {
+            Task { await discardCancelledLaunch(card, deviceID: id, service: instances) }
+        }
+    }
+
+    private func discardCancelledLaunch(
+        _ card: InstanceCard, deviceID: String, service: any DesktopAppInstanceServicing
+    ) async {
+        do {
+            try await TrailCallConfirmation.$isConfirmed.withValue(true) {
+                try await service.discardAppInstance(deviceID: deviceID)
+            }
+            instanceBoard.dismiss(card)
+        } catch {
+            DesktopLog.runtime.error("Cancelling an app launch failed code=\(error: error)")
+            card.cancelling = false
+            presentedError = PresentationError.map(error)
+        }
+    }
+
+    func canDiscardInstance(_ id: String) -> Bool {
+        guard let item = instanceBoard.card(deviceID: id), !item.isDiscarding,
+              !deletingDeviceIDs.contains(id) else { return false }
+        return liveWorkspace(for: id)?.presence.isLocked != true
+    }
+
+    func confirmInstanceDiscards(_ ids: [String]) {
+        instanceBoard.pendingDiscard.removeAll()
+        for id in Set(ids) where canDiscardInstance(id) {
+            confirmDeleteDevice(DeviceDeleteRequest(deviceID: id, isOn: true, isInstance: true))
+        }
+    }
+
+    /// The local build feed is independent of discovery and does not enumerate or wake devices.
+    func startObservingAppInstances() {
+        guard instanceObservationTask == nil, let instances = instanceService else { return }
+        instanceObservationGeneration &+= 1
+        let generation = instanceObservationGeneration
+        instanceObservationTask = Task { [weak self] in
+            do {
+                for try await update in await instances.observeAppInstances() {
+                    guard let self, !Task.isCancelled, !isQuittingTrail else { break }
+                    switch update {
+                    case let .value(next):
+                        let removed = Set(appInstances.map(\.id)).subtracting(next.map(\.id))
+                        if let preferredDeviceID, removed.contains(preferredDeviceID) {
+                            self.preferredDeviceID = nil
+                            waitingForSelection = true
+                        }
+                        deletingDeviceIDs.subtract(removed)
+                        if let deleteRequest, removed.contains(deleteRequest.deviceID) { self.deleteRequest = nil }
+                        appInstances = next
+                        instanceBoard.reconcile(next)
+                        if let preferredDeviceID, showsInstances,
+                           instanceBoard.single?.deviceID != preferredDeviceID,
+                           next.contains(where: { $0.id == preferredDeviceID }) {
+                            instanceBoard.reveal(preferredDeviceID)
+                        }
+                        builds.follow(next, service: service, captures: captures)
+                        reconcileInstanceWorkspaces()
+                        if case .idle = catalogState { catalogState = .loaded }
+                        reconcileDeviceRows()
+                    case let .stale(error):
+                        DesktopLog.runtime.debug("App instance observation stale code=\(error: error)")
+                    case .current, .gap:
+                        DesktopLog.runtime.debug("App instance observation resumed")
+                    }
+                }
+            } catch {
+                DesktopLog.runtime.debug("App instance observation ended code=\(error: error)")
+            }
+            guard let self, self.instanceObservationGeneration == generation else { return }
+            self.instanceObservationTask = nil
+        }
+    }
+
     private func applyCatalog(_ catalog: DesktopDeviceCatalog) {
         guard !isQuittingTrail else {
             DesktopLog.runtime.debug("Ignoring a device catalog while Trail quits")
             return
         }
-        devices = catalog.devices
-        soundOutputs.update(devices)
+        deviceCatalog = catalog
         catalogDiagnostics = catalog.diagnostics
         operability.updateDeviceCatalog(catalog)
         catalogState = .loaded
+        reconcileDeviceRows()
+        reprobeIfCatalogChanged(catalog)
+    }
+
+    private var reconciledDeviceID: String? {
+        guard !waitingForSelection else { return nil }
+        return DeviceSelectionIntentPolicy.reconcile(
+            preferredID: preferredDeviceID, currentID: selectedDeviceID, devices: devices
+        )
+    }
+
+    private func reconcileDeviceRows() {
+        devices = deviceCatalog.devices + appInstances.map(DesktopDevice.temporary)
+        soundOutputs.update(devices)
         // A detached device that left the catalog goes back with its window; the others follow it.
         for id in detachedDeviceIDs {
-            if let refreshed = catalog.devices.first(where: { $0.id == id }) {
+            if let refreshed = devices.first(where: { $0.id == id }) {
                 if detachedWorkspaces[id] !== workspace { detachedWorkspaces[id]?.updateDevice(refreshed) }
             } else {
                 attachDevice(id)
             }
         }
         if workspaceNeedsRebuild { rebuildDetachedWorkspaces() }
-        let reconciled = DeviceSelectionIntentPolicy.reconcile(
-            preferredID: preferredDeviceID,
-            currentID: selectedDeviceID,
-            devices: catalog.devices
-        )
+        let reconciled = reconciledDeviceID
         if workspaceNeedsRebuild || reconciled != selectedDeviceID || workspace?.device.id != reconciled {
             workspaceNeedsRebuild = false
             selectedDeviceID = reconciled
             scheduleWorkspaceReplacement(with: reconciled)
         } else if let selectedDeviceID,
-                  let refreshed = catalog.devices.first(where: { $0.id == selectedDeviceID }) {
+                  let refreshed = devices.first(where: { $0.id == selectedDeviceID }) {
             workspace?.updateDevice(refreshed)
         }
-        reprobeIfCatalogChanged(catalog)
     }
 
     /// The catalog and crash observations, one each for as long as the Desktop runs: the client
@@ -978,6 +1263,7 @@ final class DesktopAppState {
     /// that follows a lost connection never reopens them. Only one that ended for good (or
     /// `stop()`) leaves room for the next bootstrap to open another.
     private func observeCatalog() {
+        startObservingAppInstances()
         if catalogObservationTask == nil {
             catalogObservationGeneration &+= 1
             let generation = catalogObservationGeneration
@@ -1071,7 +1357,15 @@ final class DesktopAppState {
         }
     }
 
+    /// Host readiness probes belong to the device catalog. A build reports its operations
+    /// on the instances topic and never participates in device setup.
+    private var selectedCatalogDeviceID: String? {
+        guard let id = selectedDeviceID, AppInstance.platform(forDeviceID: id) == nil else { return nil }
+        return id
+    }
+
     private func applyPreferredSelection() {
+        if preferredDeviceID != nil { waitingForSelection = false }
         let resolved = preferredDeviceID.flatMap { preferredID in
             devices.contains(where: { $0.id == preferredID }) ? preferredID : nil
         }
@@ -1079,7 +1373,7 @@ final class DesktopAppState {
         selectedDeviceID = resolved
         scheduleWorkspaceReplacement(with: resolved)
         if case .running = daemonState {
-            operability.reprobe(selectedDeviceID: resolved)
+            operability.reprobe(selectedDeviceID: selectedCatalogDeviceID)
         }
     }
 
@@ -1087,7 +1381,7 @@ final class DesktopAppState {
         guard let id = sidebarFilter.filter.adjacentDeviceID(
             to: selectedDeviceID,
             offset: offset,
-            in: devices
+            in: catalogDevices
         ) else { return }
         selectDevice(id)
     }
@@ -1099,22 +1393,24 @@ final class DesktopAppState {
         guard revision == workspaceRevision, selectedDeviceID == id else { return }
         let previous = workspace
         // A detached device's workspace keeps running in its window when the selection moves on.
-        let previousStays = previous.map { detachedWorkspaces[$0.device.id] === $0 } ?? false
+        let previousStays = previous.map {
+            detachedWorkspaces[$0.device.id] === $0 || instanceWorkspaces[$0.device.id] === $0
+        } ?? false
         guard let id, let device = devices.first(where: { $0.id == id }) else {
             workspace = nil
             if !previousStays { await previous?.stop() }
             return
         }
-        if let existing = detachedWorkspaces[id] {
-            // Selecting a detached device: the inspector takes its running workspace.
+        if let existing = device.isInstance ? showInstance(id) : detachedWorkspaces[id] {
+            // The inspector borrows the running workspace of a card or a detached device.
             guard existing !== previous else { return }
-            if let previous, !previousStays { presentations[previous.device.id] = previous.presentation }
+            if let previous, !previousStays, !previous.device.isInstance { presentations[previous.device.id] = previous.presentation }
             workspace = existing
             if !previousStays { await previous?.stop() }
             return
         }
         let next = makeWorkspace(for: device, revision: revision)
-        if let previous, !previousStays { presentations[previous.device.id] = previous.presentation }
+        if let previous, !previousStays, !previous.device.isInstance { presentations[previous.device.id] = previous.presentation }
         next.restore(presentations[id])
         workspace = next
         if !previousStays { await previous?.stop(switchingTo: id) }
@@ -1171,6 +1467,8 @@ final class DesktopAppState {
                 self?.applyWorkspaceCatalogReconciliation(catalog, revision: revision)
             },
             onDaemonIdentityObserved: { [weak self] daemon in
+                // A build belongs to one daemon boot. Its feed removes it on restart.
+                guard !device.isInstance else { return }
                 self?.recoverRuntimeIfNeeded(
                     for: daemon,
                     deviceID: id,
@@ -1241,25 +1539,23 @@ final class DesktopAppState {
 
     private func applyWorkspaceDeviceUpdate(_ updated: DesktopDevice, revision: UInt64?) {
         let current = revision.map { $0 == workspaceRevision && selectedDeviceID == updated.id }
-            ?? isDetached(updated.id)
+            ?? (isDetached(updated.id) || instanceWorkspaces[updated.id] != nil)
         guard current,
               let index = devices.firstIndex(where: { $0.id == updated.id })
         else { return }
         devices[index] = updated
-        operability.updateDeviceCatalog(DesktopDeviceCatalog(
-            devices: devices,
-            diagnostics: catalogDiagnostics
-        ))
+        deviceCatalog = DesktopDeviceCatalog(devices: devices.filter { !$0.isInstance }, diagnostics: catalogDiagnostics)
+        operability.updateDeviceCatalog(deviceCatalog)
     }
 
     /// Probes the host again only when the pushed catalog changed in something the probe reads
     /// (`DesktopDeviceCatalog.probeRelevant`) or the selection did: a push that only moved a
     /// device's count of running operations is the probe's own echo.
     private func reprobeIfCatalogChanged(_ catalog: DesktopDeviceCatalog) {
-        let probed = ProbedCatalog(catalog: catalog.probeRelevant, selectedDeviceID: selectedDeviceID)
+        let probed = ProbedCatalog(catalog: catalog.probeRelevant, selectedDeviceID: selectedCatalogDeviceID)
         guard probed != lastProbedCatalog else { return }
         lastProbedCatalog = probed
-        operability.reprobe(selectedDeviceID: selectedDeviceID)
+        operability.reprobe(selectedDeviceID: selectedCatalogDeviceID)
     }
 
     private struct ProbedCatalog: Hashable {
@@ -1272,16 +1568,13 @@ final class DesktopAppState {
         revision: UInt64?
     ) {
         if let revision, revision != workspaceRevision { return }
-        devices = catalog.devices
+        deviceCatalog = catalog
+        devices = catalog.devices + appInstances.map(DesktopDevice.temporary)
         soundOutputs.update(devices)
         catalogDiagnostics = catalog.diagnostics
         catalogState = .loaded
         operability.updateDeviceCatalog(catalog)
-        let reconciled = DeviceSelectionIntentPolicy.reconcile(
-            preferredID: preferredDeviceID,
-            currentID: selectedDeviceID,
-            devices: devices
-        )
+        let reconciled = reconciledDeviceID
         if reconciled != selectedDeviceID || workspace?.device.id != reconciled {
             selectedDeviceID = reconciled
             scheduleWorkspaceReplacement(with: reconciled)
@@ -1289,12 +1582,13 @@ final class DesktopAppState {
                   let refreshed = devices.first(where: { $0.id == reconciled }) {
             workspace?.updateDevice(refreshed)
         }
-        operability.reprobe(selectedDeviceID: selectedDeviceID)
+        operability.reprobe(selectedDeviceID: selectedCatalogDeviceID)
     }
 }
 
 /// A row of the main window's sidebar.
 enum SidebarDestination: Hashable {
     case gallery
+    case instances
     case device(String)
 }

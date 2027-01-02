@@ -33,6 +33,11 @@ impl AndroidRuntimePermission {
 pub struct AndroidRuntimePermissionParser;
 
 impl AndroidRuntimePermissionParser {
+    /// The same permission groups apply to a manifest and a live package inventory.
+    pub fn kind(name: &str) -> Option<PermissionKind> {
+        native_permission_kind(name)
+    }
+
     pub fn parse(&self, output: &str) -> Vec<AndroidRuntimePermission> {
         let mut permissions = Vec::new();
         let mut seen = HashSet::new();

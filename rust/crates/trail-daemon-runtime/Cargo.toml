@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 trail-application.workspace = true
+trail-instance.workspace = true
 trail-base.workspace = true
 trail-daemon-services.workspace = true
 trail-device.workspace = true

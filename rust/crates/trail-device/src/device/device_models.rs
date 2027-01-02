@@ -21,6 +21,7 @@ pub(crate) fn environment_order(environment: DeviceEnvironment) -> u8 {
         DeviceEnvironment::Simulator => 0,
         DeviceEnvironment::Emulator => 1,
         DeviceEnvironment::Physical => 2,
+        DeviceEnvironment::Instance => 3,
     }
 }
 
@@ -433,7 +434,7 @@ impl DeviceDescriptor {
             diagnostic: init.diagnostic,
             physical_connection: init.physical_connection,
             presence,
-            is_known: if physical { init.is_known } else { true },
+            is_known: if physical { init.is_known } else { init.environment != DeviceEnvironment::Instance },
             last_seen_milliseconds: init.last_seen_milliseconds.filter(|_| physical),
             last_transport: init.last_transport.filter(|_| physical),
             last_had_wireless_route: physical

@@ -1,6 +1,23 @@
 import SwiftUI
 import TrailMirror
 
+/// A live screen without a shell. A device that turns whole (`bareScreenTurns`) turns as soon as
+/// the turn is asked or reported; the picture inside turns with it until the turned one arrives.
+struct BareScreen<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: View {
+    let model: Model
+    let slots: Slots
+
+    var body: some View {
+        if let turns = model.bareScreenTurns {
+            HeldDeviceView(shellTurns: 0, heldTurns: turns) {
+                CanvasScreen(model: model, slots: slots, turnsWithDevice: true)
+            }
+        } else {
+            CanvasScreen(model: model, slots: slots)
+        }
+    }
+}
+
 /// The device in 2D: its shell around the screen, held at its turn. A foldable with a 3D model
 /// shows in `FoldMirrorCanvas` instead, and this view fades out under it.
 struct DeviceMirrorFrame<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: View {
@@ -92,6 +109,8 @@ struct DeviceMirrorFrame<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vi
                     HeldDeviceView(shellTurns: 0, heldTurns: model.physicalAndroidHeldTurns) {
                         CanvasScreen(model: model, slots: slots, turnsWithDevice: true)
                     }
+                } else if isLive {
+                    BareScreen(model: model, slots: slots)
                 } else {
                     screenContent(shellTurns: nil)
                 }
