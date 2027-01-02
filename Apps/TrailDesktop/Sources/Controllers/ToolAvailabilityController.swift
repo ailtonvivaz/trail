@@ -114,10 +114,10 @@ final class ToolAvailabilityController {
     /// Whether a tool is hidden: it needs capabilities and every one of them is unsupported.
     func hides(_ tool: InspectorTool) -> Bool {
         if isInstance {
-            // The app itself is the target. System-wide app management and crash
+            // The app itself is the target. Notifications, system-wide app management and crash
             // reports need separate channels. All toolbox tabs use the normal report.
             switch tool {
-            case .applications: return true
+            case .applications, .push: return true
             case .crashes: return !instanceOperations.contains("list_crashes")
             case .deepLinks: return !instanceOperations.contains("open_url")
             case .info: return false
