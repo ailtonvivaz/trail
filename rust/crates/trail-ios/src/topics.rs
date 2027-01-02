@@ -73,6 +73,7 @@ pub const TOPICS: &[ContractTopic] = &[
     global("deviceArt"),
     global("quitSettings"),
     global("captureSettings"),
+    global("instances"),
     global("platformSetup"),
     global("hostReadiness"),
     global("toolsets"),

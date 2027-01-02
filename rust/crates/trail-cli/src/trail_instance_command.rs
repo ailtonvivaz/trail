@@ -2,6 +2,7 @@ use crate::environment::CommandEnvironment;
 use crate::*;
 use async_trait::async_trait;
 use trail_args::{Arg, arguments};
+use trail_base::this_host;
 use trail_client::TrailCallConfirmation;
 
 pub struct InstanceCommand;
@@ -33,7 +34,7 @@ arguments! {
     pub struct InstanceOpen {
         build: String = Arg::option().help("Path to an iOS Simulator .app or Android .apk."),
         device_sound: Option<CaptureSwitch> = Arg::option().help("Override video sound (on or off). On iOS, turn on at launch to buffer supported audio in memory for videos and live playback."),
-        loopback_port: Option<i64> = Arg::option().help("Allow this local TCP port (1–65535). Every other port of this computer stays blocked."),
+        loopback_port: Option<i64> = Arg::option().help(concat!("Allow this local TCP port (1–65535). Every other port of ", this_host!(), " stays blocked.")),
         offline: Option<CaptureSwitch> = Arg::option().help("on|off: open the app without internet or local network access. Android apps are online by default. iOS apps are always offline and refuse off."),
         foldable: bool = Arg::flag().help("Use a foldable phone with an Android build."),
         metro: bool = Arg::flag().help("Load and inspect iOS development JavaScript from a trusted Metro server on --loopback-port."),
