@@ -13,7 +13,10 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use trail_base::{ChangeSignal, ContinuousRuntimeClock};
 use trail_daemon::boot::DaemonComposition;
 use trail_daemon::infrastructure::WebMirrorRequestSecurityPolicy;
-use trail_daemon_services::{DaemonCaptureExport, DaemonCaptureExports, DaemonCaptureStore};
+use trail_daemon::transport::WebMirrorHostTransport;
+use trail_daemon_services::{
+    DaemonCaptureExport, DaemonCaptureExports, DaemonCaptureStore, WEB_MIRROR_PORT_IN_USE_REASON, WebMirrorListening,
+};
 
 use crate::support;
 
@@ -272,4 +275,22 @@ async fn the_page_follows_only_the_mirrors_topics_and_turning_it_off_closes_it()
         tokio::time::timeout(Duration::from_secs(10), async { while let Some(Ok(_)) = socket.next().await {} });
     closed.await.expect("the open page is closed");
     assert!(TcpStream::connect(("127.0.0.1", page.port)).await.is_err());
+}
+
+#[tokio::test]
+async fn the_page_never_opens_on_a_port_an_open_app_instance_may_connect_to() {
+    let home = tempfile::tempdir().unwrap();
+    let clock = ContinuousRuntimeClock::shared();
+    let daemon = support::bare_composition("web-mirror-granted", home.path(), clock.clone()).await;
+    let mirror = WebMirrorHostTransport::new(clock);
+    mirror.attach(&daemon.application, &daemon.operations, daemon.observation_channel.clone());
+
+    let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = free.local_addr().unwrap().port();
+    let _granted = trail_host::GrantedPort::grant(port).unwrap();
+    drop(free);
+    // The reason that makes the service try the next port.
+    let refused = mirror.start(port).await.unwrap_err();
+    assert_eq!(refused.detail_value("reason"), Some(WEB_MIRROR_PORT_IN_USE_REASON));
+    assert!(!mirror.is_listening());
 }

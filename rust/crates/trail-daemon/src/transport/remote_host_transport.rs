@@ -344,7 +344,7 @@ impl RemoteHostTransport {
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
         let listener = TcpListener::bind((address.address.as_str(), port)).await?;
         let bound = listener.local_addr()?;
-        let (bound_ip, own) = (bound.ip(), trail_host::OwnPort::hold(bound.port()));
+        let (bound_ip, own) = (bound.ip(), trail_host::OwnPort::hold(bound.port())?);
         let (stop, stopping) = watch::channel(false);
         let (connections, connections_closed) = mpsc::channel::<()>(1);
         let shared = Arc::new(ServerShared {

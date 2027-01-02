@@ -159,9 +159,9 @@ impl NetworkSharingListener {
             let Some(running) = &state.running else { return failures };
             let port = running.port;
             let fields = [("address", LogValue::private(&address.address)), ("port", LogValue::public(port))];
-            match bind(&address.address, port) {
-                Ok(listener) => {
-                    let own = trail_host::OwnPort::hold(port);
+            let bound = bind(&address.address, port);
+            match bound.and_then(|listener| Ok((listener, trail_host::OwnPort::hold(port)?))) {
+                Ok((listener, own)) => {
                     let accepting = self.accept(listener, address.clone(), running.service.clone());
                     let server = tokio::spawn(async move {
                         let _own = own;

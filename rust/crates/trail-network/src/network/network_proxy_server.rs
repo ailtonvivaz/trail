@@ -185,6 +185,7 @@ impl NetworkProxyServer {
         let listener =
             TcpListener::bind((LOOPBACK, self.configuration.port)).await.map_err(NetworkProxyServerError::Listen)?;
         let port = listener.local_addr().map_err(|_| NetworkProxyServerError::MissingBoundPort)?.port();
+        let own = trail_host::OwnPort::hold(port).map_err(NetworkProxyServerError::Listen)?;
         let endpoint = NetworkProxyServerEndpoint {
             host: LOOPBACK.to_owned(),
             port,
@@ -209,13 +210,7 @@ impl NetworkProxyServer {
         });
         let (stop, stopped) = oneshot::channel();
         let listener = tokio::spawn(accept(listener, context, self.open_connections.clone(), stopped));
-        *lock(&self.running) = Some(Running {
-            endpoint: endpoint.clone(),
-            _own: trail_host::OwnPort::hold(port),
-            stop,
-            listener,
-            event_pump,
-        });
+        *lock(&self.running) = Some(Running { endpoint: endpoint.clone(), _own: own, stop, listener, event_pump });
         Ok(endpoint)
     }
 

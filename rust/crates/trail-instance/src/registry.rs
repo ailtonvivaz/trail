@@ -30,6 +30,8 @@ struct Entry {
     disposal: Arc<AsyncMutex<()>>,
     events: Arc<super::SimulationEvents>,
     metro_exits: Option<Arc<trail_diagnostics::ProcessExitWatcher>>,
+    /// Trail never listens on the port this app may connect to.
+    _port: Option<Arc<trail_host::GrantedPort>>,
 }
 
 /// The host also retains observers, streams and Session holds above the coordinator.
@@ -82,11 +84,12 @@ impl trail_tools::PcmSource for Instances {
     }
 }
 
-/// A local port that would let the app drive this computer's devices: every one Trail listens on, adb's
-/// server and the consoles, adb and gRPC ports of Android emulators.
+/// A local port that would let the app drive this computer's devices: adb's server and the consoles,
+/// adb and gRPC ports an Android emulator takes by itself. On any other gRPC port, the emulators
+/// Trail starts ask for a token. Trail's own ports are refused by `GrantedPort`.
 fn reserved(port: u16) -> bool {
     let adb = std::env::var("ANDROID_ADB_SERVER_PORT").ok().and_then(|raw| raw.trim().parse().ok());
-    trail_host::OwnPort::contains(port) || adb == Some(port) || matches!(port, 5037 | 5554..=5683 | 8554)
+    adb == Some(port) || matches!(port, 5037 | 5554..=5683 | 8554..=8682)
 }
 
 impl Instances {
@@ -264,18 +267,21 @@ impl Instances {
                 })
             })
             .transpose()?;
-        if let Some(port) = loopback_port
-            && reserved(port.get())
-        {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                format!(
-                    "Port {port} controls Trail, adb or an Android emulator on this computer. Use the port of your development server."
-                ),
-            )
-            .detail("reason", "instance_reserved_port")
-            .detail("port", port.to_string()));
-        }
+        let granted = loopback_port
+            .map(|port| {
+                let free = (!reserved(port.get())).then(|| trail_host::GrantedPort::grant(port.get())).flatten();
+                free.ok_or_else(|| {
+                    TrailError::new(
+                        TrailErrorCode::InvalidArgument,
+                        format!(
+                            "Port {port} controls Trail, adb or an Android emulator on this computer. Use the port of your development server."
+                        ),
+                    )
+                    .detail("reason", "instance_reserved_port")
+                    .detail("port", port.to_string())
+                })
+            })
+            .transpose()?;
         if metro && loopback_port.is_none() {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
@@ -297,7 +303,7 @@ impl Instances {
         let (accepted, acknowledgment) = tokio::sync::oneshot::channel();
         let (reply, result) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
-            let outcome = this.clone().admit(build, options, cancel).await;
+            let outcome = this.clone().admit(build, options, granted, cancel).await;
             let id = outcome.as_ref().ok().map(|instance| instance.device_id.clone());
             // The returned value can be dropped in the queue before the caller polls again.
             let delivered = reply.send(outcome).is_ok();
@@ -320,6 +326,7 @@ impl Instances {
         self: Arc<Self>,
         build: PathBuf,
         options: super::LaunchOptions,
+        granted: Option<trail_host::GrantedPort>,
         cancel: CancellationToken,
     ) -> TrailResult<Instance> {
         let namespace = match build.extension().and_then(|s| s.to_str()) {
@@ -412,6 +419,7 @@ impl Instances {
                 control: opened.control,
                 disposal: disposal.clone(),
                 events: Arc::default(),
+                _port: granted.map(Arc::new),
                 metro_exits: options.metro.then(|| {
                     let label = format!("metro.{}", id.native_identifier());
                     Arc::new(trail_diagnostics::ProcessExitWatcher::new(label, self.clock.clone()))
