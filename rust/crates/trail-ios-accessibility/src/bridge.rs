@@ -23,9 +23,9 @@ use crate::elements::{AccessibilityElements as _, CapturedElement, Captures, TRE
 use crate::errors::unavailable;
 use crate::hit_geometry::{hit_test_display_id, hit_test_point};
 use crate::hit_test_batch;
-use crate::inspecting::{IosSimulatorAccessibilityInspecting, IosSimulatorAccessibilityTreeReport};
+use crate::inspecting::{IosSimulatorAccessibilityInspecting, IosSimulatorAccessibilityTreeReport, PerceptionHit};
 use crate::native::{
-    BridgedElements, TokenRegistration, TranslationDelegate, Translator, app_own_role_description,
+    BridgedElements, ClientTypes, TokenRegistration, TranslationDelegate, Translator, app_own_role_description,
     resolve_booted_device,
 };
 use crate::traversal::Traversal;
@@ -228,8 +228,8 @@ fn resolve_root(
 ) -> TrailResult<Option<Root>> {
     pooled(|| {
         let token = new_token();
-        let registration =
-            TranslationDelegate::register(&translator.delegate, &token, device, view.client_type(), cancelled);
+        let client_types = ClientTypes { requests: view.client_type(), hit_tests: None };
+        let registration = TranslationDelegate::register(&translator.delegate, &token, device, client_types, cancelled);
         let Some(translation) = translator.frontmost_translation(&token)? else { return Ok(None) };
         let element = translator.element(&translation, &token)?;
         Ok(element.map(|element| Root { element, token, _registration: registration }))
@@ -265,6 +265,18 @@ fn root_state(
     })
 }
 
+/// How long the guest has to say who takes a touch at a point. It usually takes 2 to 3 ms.
+const TOUCH_RECIPIENT_LIMIT: Duration = Duration::from_millis(250);
+
+/// What a hit-test asks the guest for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HitTestQuestion {
+    /// The accessibility element at the point.
+    Element,
+    /// What UIKit gives a touch at the point to.
+    TouchRecipient,
+}
+
 /// The bridge. Every value of it shares the process's one translator.
 #[derive(Clone, Default)]
 pub struct IosSimulatorAccessibilityBridge {
@@ -296,9 +308,21 @@ impl IosSimulatorAccessibilityBridge {
         points: &[ScreenPoint],
         geometry: ScreenGeometry,
         view: IosAccessibilityTreeView,
+        inspect: impl FnMut(&CapturedElement<Element>) -> TrailResult<T> + Send + 'static,
+    ) -> TrailResult<Vec<Option<(AccessibilityNode, T)>>> {
+        let questions = points.iter().map(|&point| (point, HitTestQuestion::Element)).collect();
+        self.hit_test_questions(device_udid, questions, geometry, view, inspect).await
+    }
+
+    async fn hit_test_questions<T: Send + 'static>(
+        &self,
+        device_udid: &str,
+        questions: Vec<(ScreenPoint, HitTestQuestion)>,
+        geometry: ScreenGeometry,
+        view: IosAccessibilityTreeView,
         mut inspect: impl FnMut(&CapturedElement<Element>) -> TrailResult<T> + Send + 'static,
     ) -> TrailResult<Vec<Option<(AccessibilityNode, T)>>> {
-        let (resolver, udid, points) = (self.resolver.clone(), device_udid.to_owned(), points.to_vec());
+        let (resolver, udid) = (self.resolver.clone(), device_udid.to_owned());
         blocking(move |cancelled| {
             let display_id = hit_test_display_id(&geometry);
             // Declared first so the elements are released in this read's turn.
@@ -306,46 +330,61 @@ impl IosSimulatorAccessibilityBridge {
             let mut captures = Captures::new(IosAccessibilityTreeView::Assistive, geometry, app_own_role_description);
             captures.navigation_probe = *NAVIGATION_PROBE;
             hit_test_batch::perform(
-                &points,
+                &questions,
                 || check_cancelled(&cancelled),
                 || {
                     let reading: &Reading = reading.insert(Reading::start(&resolver, &udid, &cancelled)?);
-                    let token = new_token();
-                    let registration = TranslationDelegate::register(
-                        &reading.translator.delegate,
-                        &token,
-                        &reading.device,
-                        view.client_type(),
-                        &cancelled,
-                    );
-                    Ok((&reading.translator, token, registration))
+                    let register = |hit_tests| {
+                        let token = new_token();
+                        let client_types = ClientTypes { requests: view.client_type(), hit_tests };
+                        let registration = TranslationDelegate::register(
+                            &reading.translator.delegate,
+                            &token,
+                            &reading.device,
+                            client_types,
+                            &cancelled,
+                        );
+                        (token, registration)
+                    };
+                    let (element, touch) =
+                        (register(None), register(IosAccessibilityTreeView::Automation.client_type()));
+                    Ok((&reading.translator, element, touch))
                 },
                 |_| {},
-                |(translator, token, _), point| {
-                    pooled(|| {
-                        let mut source = BridgedElements { translator, token, cancelled: &cancelled };
-                        let Some(element) = source.element_at(hit_test_point(point, &geometry), display_id)? else {
-                            return Ok(None);
-                        };
-                        let captured = captures.captured(&mut source, &element)?;
-                        let kept = inspect(captured)?;
-                        Ok(Some((captured.node(0, None, 0)?, kept)))
-                    })
+                |(translator, element, touch), (point, question)| {
+                    let token = match question {
+                        HitTestQuestion::Element => &element.0,
+                        HitTestQuestion::TouchRecipient => &touch.0,
+                    };
+                    let mut ask = || {
+                        pooled(|| {
+                            let mut source = BridgedElements { translator, token, cancelled: &cancelled };
+                            let Some(element) = source.element_at(hit_test_point(point, &geometry), display_id)? else {
+                                return Ok(None);
+                            };
+                            let captured = captures.captured(&mut source, &element)?;
+                            let kept = inspect(captured)?;
+                            Ok(Some((captured.node(0, None, 0)?, kept)))
+                        })
+                    };
+                    if question == HitTestQuestion::Element {
+                        return ask();
+                    }
+                    // Extra evidence, never a reason to fail or to hold the read: an app too busy to
+                    // say who takes the touch is judged by its accessibility element alone.
+                    let budget = translator.delegate.request_budget(token);
+                    let _limit = budget.as_ref().map(|budget| budget.limit(TOUCH_RECIPIENT_LIMIT));
+                    Ok(ask().unwrap_or_else(|error| {
+                        TREE_LOG.debug(
+                            "The touch recipient at a point was not read",
+                            &[("error", LogValue::error(&error))],
+                        );
+                        None
+                    }))
                 },
             )
         })
         .await
-    }
-
-    async fn hit_test_nodes(
-        &self,
-        device_udid: &str,
-        points: &[ScreenPoint],
-        geometry: ScreenGeometry,
-        view: IosAccessibilityTreeView,
-    ) -> TrailResult<Vec<Option<AccessibilityNode>>> {
-        let results = self.hit_test_view(device_udid, points, geometry, view, |_| Ok(())).await?;
-        Ok(results.into_iter().map(|result| result.map(|(node, ())| node)).collect())
     }
 }
 
@@ -530,8 +569,12 @@ impl IosSimulatorAccessibilityInspecting for IosSimulatorAccessibilityBridge {
         device_udid: &str,
         point_in_screen_points: ScreenPoint,
         geometry: ScreenGeometry,
-    ) -> TrailResult<Option<AccessibilityNode>> {
-        let results = self.hit_test_nodes(device_udid, &[point_in_screen_points], geometry, *PERCEPTION_VIEW).await?;
-        Ok(results.into_iter().next().flatten())
+    ) -> TrailResult<PerceptionHit> {
+        let questions = [HitTestQuestion::Element, HitTestQuestion::TouchRecipient]
+            .map(|question| (point_in_screen_points, question))
+            .to_vec();
+        let results = self.hit_test_questions(device_udid, questions, geometry, *PERCEPTION_VIEW, |_| Ok(())).await?;
+        let mut nodes = results.into_iter().map(|result| result.map(|(node, ())| node));
+        Ok(PerceptionHit { element: nodes.next().flatten(), touch_recipient: nodes.next().flatten() })
     }
 }

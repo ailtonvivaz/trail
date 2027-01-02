@@ -1,17 +1,17 @@
 //! Several hit-tests over one prepared reader.
 
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
-use trail_runtime::ScreenPoint;
 
 pub(crate) const MAXIMUM_POINT_COUNT: usize = 64;
 
-/// Prepares once, hit-tests every point in order and cleans up however it ends.
-pub(crate) fn perform<Context, Output>(
-    points: &[ScreenPoint],
+/// Prepares once, makes every hit-test in order and cleans up however it ends. A `Point` is a
+/// screen point, or one with how to ask for it.
+pub(crate) fn perform<Point: Copy, Context, Output>(
+    points: &[Point],
     check_cancelled: impl Fn() -> TrailResult<()>,
     prepare: impl FnOnce() -> TrailResult<Context>,
     cleanup: impl FnOnce(&Context),
-    mut hit_test: impl FnMut(&Context, ScreenPoint) -> TrailResult<Option<Output>>,
+    mut hit_test: impl FnMut(&Context, Point) -> TrailResult<Option<Output>>,
 ) -> TrailResult<Vec<Option<Output>>> {
     if points.is_empty() {
         return Ok(Vec::new());
@@ -42,6 +42,8 @@ pub(crate) fn perform<Context, Output>(
 mod tests {
     use std::cell::Cell;
 
+    use trail_runtime::ScreenPoint;
+
     use super::*;
 
     fn point(x: f64, y: f64) -> ScreenPoint {
@@ -59,7 +61,7 @@ mod tests {
                 Ok(1)
             },
             |_| cleaned.set(cleaned.get() + 1),
-            |_, _| Ok(Some(1)),
+            |_, _: ScreenPoint| Ok(Some(1)),
         )
         .expect("an empty batch");
         assert!(results.is_empty());

@@ -384,7 +384,12 @@ async fn actionable_needs_two_steady_reads_and_a_clear_hit_test() {
     let next = condition(by_value("Next", None), ElementWaitUntil::Actionable);
     let sliding = snapshot(&[labelled("Next").at(60.0, 20.0)]);
     let settled = snapshot(&[labelled("Next")]);
-    for initial in [ElementCoverage::Covered { cause: "Toast".to_owned() }, ElementCoverage::Unconfirmed] {
+    let covers = [
+        ElementCoverage::Covered { cause: "Toast".to_owned() },
+        ElementCoverage::Unconfirmed,
+        ElementCoverage::UnderScreen,
+    ];
+    for initial in covers {
         let script = Script::new([sliding.clone(), settled.clone()]);
         let probes = AtomicUsize::new(0);
         let run = SynchronizationEngine::observe_element(
@@ -411,6 +416,28 @@ async fn actionable_needs_two_steady_reads_and_a_clear_hit_test() {
         assert_eq!(run.observation_count, 4);
         assert_eq!(probes.load(Ordering::SeqCst), 2);
     }
+}
+
+#[tokio::test]
+async fn an_element_under_a_screen_that_never_leaves_times_out_saying_so() {
+    let next = condition(by_value("Next", None), ElementWaitUntil::Actionable);
+    let settled = snapshot(&[labelled("Next")]);
+    let run = SynchronizationEngine::observe_element(
+        &next,
+        &policy(1_000),
+        SECOND,
+        &AdvancingClock::default(),
+        || {
+            let read = read_of(&next, &settled);
+            async move { Ok(read) }
+        },
+        |_| async { Ok(Some(ElementCoverage::UnderScreen)) },
+    )
+    .await;
+    assert_eq!(run.terminal, SynchronizationTerminal::TimedOut);
+    assert_eq!(run.total_nanoseconds, SECOND);
+    let outcome = run.outcome.unwrap();
+    assert_eq!((outcome.state, outcome.covered_by.as_deref()), (ElementWaitState::Covered, Some("another screen")));
 }
 
 #[tokio::test]

@@ -13,7 +13,7 @@ use trail_runtime::{
     ApplicationTarget, ElementInputAction, ElementWaitCondition, ElementWaitOutcome, ElementWaitState,
     ElementWaitUntil, InputAction, InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields,
     PerceptionSnapshot, SynchronizationMode, SynchronizationResult, SynchronizationSignal, SynchronizationTerminal,
-    SynchronizationWaitRequest, UndispatchedInput,
+    SynchronizationWaitRequest, TapHitTest, UndispatchedInput,
 };
 
 use super::action_plan::{
@@ -300,10 +300,13 @@ impl ActionPlanExecutor {
                         // screen that changed since (a list closing, the next field mounting) can
                         // ground now.
                         if let Some((error, failed_on)) = undispatched.take() {
-                            let unchanged = match (&failed_on, &actionable.screen) {
-                                (Some(failed), Some(now)) => failed.elements == now.elements,
-                                _ => true,
-                            };
+                            // A screen over the app does not show in the reading: the wait that just
+                            // ended saw it leave.
+                            let unchanged = !TapHitTest::stopped_under_screen(&error)
+                                && match (&failed_on, &actionable.screen) {
+                                    (Some(failed), Some(now)) => failed.elements == now.elements,
+                                    _ => true,
+                                };
                             if unchanged {
                                 return Err(error);
                             }

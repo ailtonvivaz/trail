@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use trail_base::{ContinuousRuntimeClock, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
 use trail_ios_input::{
     IosAccessibilityFieldWriting, IosAccessibilitySurfaceReading, IosDirectedTyping, IosDirectedTypingDevice,
-    IosDirectedTypingTiming, IosSimulatorFieldIdentity, IosSimulatorInputPlan,
+    IosDirectedTypingTiming, IosPointOccupants, IosSimulatorFieldIdentity, IosSimulatorInputPlan,
 };
 use trail_ios_shared::{IosAccessibilityCandidate, IosAccessibilityElementTargeting, IosFieldEditor, IosFocusMiss};
 use trail_ios_toolchain::LOG;
@@ -28,6 +28,14 @@ pub(super) fn missing_hit_coverage(grounding: &GroundedElement) -> ElementCovera
     } else {
         ElementCoverage::Clear
     }
+}
+
+/// Whether a touch on the element would land on a screen drawn over the app. Accessibility does not
+/// see such a screen and answers the element under it, or nothing.
+fn is_under_screen(grounding: &GroundedElement, occupants: &IosPointOccupants, geometry: &ScreenGeometry) -> bool {
+    let recipient = occupants.touch_recipient.as_ref().and_then(IosAccessibilityElementTargeting::signature);
+    let (Some(recipient), Some(touch)) = (recipient, TapHitTest::touch_point(grounding)) else { return false };
+    TapHitTest::is_under_screen(grounding, &recipient, touch, &geometry.viewport_in_screen_points)
 }
 
 fn name_of(occupant: &IosAccessibilityCandidate) -> &str {
@@ -184,7 +192,7 @@ impl IosSimulatorSessionConnection {
         action_id: &str,
     ) -> TrailResult<()> {
         let element_id = &grounding.element_id;
-        let occupant = reader.element_at_point(self.udid(), point, geometry).await.map_err(|error| {
+        let occupants = reader.occupants_at_point(self.udid(), point, geometry).await.map_err(|error| {
             TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "The element's activation point could not be hit-tested, so nothing was tapped. Ask again.",
@@ -194,7 +202,10 @@ impl IosSimulatorSessionConnection {
             .detail("reason", "hit_test_failed")
             .detail("cause", error.code.as_str())
         })?;
-        let Some(occupant) = occupant else {
+        if is_under_screen(grounding, &occupants, &geometry) {
+            return Err(TapHitTest::under_screen_error(element_id, Some(action_id)));
+        }
+        let Some(occupant) = occupants.element else {
             if missing_hit_coverage(grounding) == ElementCoverage::Unconfirmed {
                 return Err(TapHitTest::not_hittable_error(
                     "hit_test_empty",
@@ -251,7 +262,11 @@ impl IosSimulatorSessionConnection {
         let Some(point) = IosAccessibilityElementTargeting::normalized_activation_point(grounding, &geometry) else {
             return Ok(None);
         };
-        let Some(occupant) = reader.element_at_point(self.udid(), point, geometry).await? else {
+        let occupants = reader.occupants_at_point(self.udid(), point, geometry).await?;
+        if is_under_screen(grounding, &occupants, &geometry) {
+            return Ok(Some(ElementCoverage::UnderScreen));
+        }
+        let Some(occupant) = occupants.element else {
             return Ok(Some(missing_hit_coverage(grounding)));
         };
         let signature = IosAccessibilityElementTargeting::signature(&occupant);

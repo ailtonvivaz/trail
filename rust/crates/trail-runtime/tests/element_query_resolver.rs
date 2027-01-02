@@ -304,6 +304,41 @@ fn a_later_element_that_acts_and_holds_the_activation_point_covers_the_target() 
 }
 
 #[test]
+fn a_screen_drawn_over_the_app_is_told_by_its_size_from_what_lets_the_touch_through() {
+    let s = snapshot(&[
+        n(Other, (0.0, 0.0, 400.0, 800.0)).id("home.screen"),
+        n(Tab, (193.0, 740.0, 100.0, 54.0)).parent(1).id("tab.fixtures").label("Fixtures"),
+        n(Other, (0.0, 0.0, 400.0, 800.0)).id("canvas"),
+    ]);
+    let viewport = rect(0.0, 0.0, 400.0, 800.0);
+    let tab = resolved(&by_id("tab.fixtures"), &s).grounding;
+    let under = |target: &GroundedElement, recipient: &ElementSignature| {
+        TapHitTest::is_under_screen(target, recipient, TapHitTest::touch_point(target).unwrap(), &viewport)
+    };
+    let unnamed = |frame| signature(Other, "AXGroup", None, None, frame);
+
+    // A launch screen, and a panel of the size of the screen on its way out.
+    assert!(under(&tab, &unnamed(viewport)));
+    assert!(under(&tab, &unnamed(rect(0.0, 300.0, 400.0, 800.0))));
+    // The panel once it passed the element; a sheet; the content of a long list, at its top and scrolled.
+    assert!(!under(&tab, &unnamed(rect(0.0, -300.0, 400.0, 800.0))));
+    assert!(!under(&tab, &unnamed(rect(8.0, 415.0, 384.0, 385.0))));
+    assert!(!under(&tab, &unnamed(rect(0.0, 116.0, 400.0, 2_583.0))));
+    assert!(!under(&tab, &unnamed(rect(0.0, -500.0, 400.0, 2_583.0))));
+    // What holds every element of the app.
+    for role in [PerceptionRole::Application, PerceptionRole::Window] {
+        assert!(!under(&tab, &signature(role, "AXApplication", None, None, viewport)));
+    }
+    // The element itself, the text it draws, and the screen it is in, known by its name.
+    assert!(!under(&tab, &ElementSignature::from(&s.elements[2])));
+    assert!(!under(&tab, &signature(Text, "AXStaticText", None, Some("Fixtures"), rect(210.0, 760.0, 60.0, 16.0))));
+    assert!(!under(&tab, &ElementSignature::from(&s.elements[1])));
+    // A target as large as the screen cannot be told from a cover.
+    let canvas = resolved(&by_id("canvas"), &s).grounding;
+    assert!(!under(&canvas, &unnamed(viewport)));
+}
+
+#[test]
 fn ancestors_and_descendants_never_cover_the_seat() {
     // A large grid: the row is a slider, the cell a child group, its drawing a subtree laid over
     // the seat. Siblings share the slider.

@@ -30,9 +30,25 @@ const CANCEL_CHECK_INTERVAL: Duration = Duration::from_millis(20);
 /// a few milliseconds and stalls instead shows which request the guest held.
 const SLOW_REQUEST: Duration = Duration::from_millis(500);
 
-/// A hit-test request (`requestType` 6) keeps the translator's client type: another one changes
-/// how the guest answers a point.
+/// The request type of a hit-test: the client it is sent as changes how the guest answers a point
+/// ([`ClientTypes::hit_tests`]).
 const HIT_TEST_REQUEST_TYPE: i64 = 6;
+
+/// Which client the requests of a token say they come from; `None` is the translator's own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ClientTypes {
+    /// Every request but a hit-test. See [`crate::IosAccessibilityTreeView`].
+    pub requests: Option<i64>,
+    /// As the translator's own, the guest looks for an accessibility element and goes through what
+    /// is not one. As the automation client, it also asks UIKit who takes a touch at the point.
+    pub hit_tests: Option<i64>,
+}
+
+impl ClientTypes {
+    fn of(self, request_type: Option<i64>) -> Option<i64> {
+        if request_type == Some(HIT_TEST_REQUEST_TYPE) { self.hit_tests } else { self.requests }
+    }
+}
 
 unsafe extern "C" {
     fn dispatch_queue_create(label: *const c_char, attributes: *const c_void) -> *mut c_void;
@@ -76,7 +92,7 @@ impl RequestStatistics {
 #[derive(Clone)]
 struct Registration {
     device: PlatformObject,
-    client_type: Option<i64>,
+    client_types: ClientTypes,
     budget: RequestBudget,
     statistics: Arc<Mutex<RequestStatistics>>,
     /// Set when the caller of the work this token serves gave up: a request waiting for the guest
@@ -146,19 +162,17 @@ impl TranslationDelegate {
         self.ivars().registrations.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `client_type`: what every request of this token but a hit-test is sent as (`None`: the
-    /// translator's own). See [`crate::IosAccessibilityTreeView`]. `cancelled`: the caller's flag,
-    /// set when it gives up.
+    /// `cancelled`: the caller's flag, set when it gives up.
     pub fn register(
         this: &Retained<Self>,
         token: &str,
         device: &PlatformObject,
-        client_type: Option<i64>,
+        client_types: ClientTypes,
         cancelled: &Arc<AtomicBool>,
     ) -> TokenRegistration {
         let registration = Registration {
             device: device.clone(),
-            client_type,
+            client_types,
             cancelled: cancelled.clone(),
             budget: RequestBudget::new(trail_base::ContinuousRuntimeClock::shared()),
             statistics: Arc::default(),
@@ -217,7 +231,7 @@ fn send(registration: &Registration, request: &NSObject) -> Option<Retained<AnyO
             let _ = sender.try_send(answer);
         });
     let request_type = request_type(request);
-    if let Some(client_type) = registration.client_type {
+    if let Some(client_type) = registration.client_types.of(request_type) {
         apply_client_type(client_type, request_type, request);
     }
     let started = Instant::now();
@@ -298,14 +312,12 @@ fn apply_client_type(client_type: i64, request_type: Option<i64>, request: &NSOb
         && SEEN_REQUEST_TYPES.lock().unwrap_or_else(PoisonError::into_inner).insert(request_type)
     {
         // The hit-test rule rests on its request type being 6 (AXe v2.0.4 found it so); a runtime
-        // that numbers it otherwise shows here first.
+        // that numbers it otherwise shows here first. Assistive reads set no client type, so they
+        // do not show here.
         TREE_LOG.debug(
             "AX request type seen",
             &[("requestType", LogValue::public(request_type)), ("hitTest", LogValue::public(HIT_TEST_REQUEST_TYPE))],
         );
-    }
-    if request_type == Some(HIT_TEST_REQUEST_TYPE) {
-        return;
     }
     let value = NSNumber::new_i64(client_type);
     let key = NSString::from_str("clientType");
@@ -331,6 +343,17 @@ fn empty_response() -> Retained<AnyObject> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hit_test_is_sent_as_its_own_client() {
+        let types = ClientTypes { requests: Some(2), hit_tests: None };
+        assert_eq!(
+            [types.of(Some(HIT_TEST_REQUEST_TYPE)), types.of(Some(1)), types.of(None)],
+            [None, Some(2), Some(2)]
+        );
+        let touch = ClientTypes { requests: Some(2), hit_tests: Some(2) };
+        assert_eq!(touch.of(Some(HIT_TEST_REQUEST_TYPE)), Some(2));
+    }
 
     #[test]
     fn system_sheet_requests_use_the_time_left_on_the_token() {

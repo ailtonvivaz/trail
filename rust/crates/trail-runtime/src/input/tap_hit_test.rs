@@ -7,7 +7,8 @@
 
 use trail_base::{TrailError, TrailErrorCode, TrailErrorDetail};
 
-use super::{ElementSignature, GroundedElement};
+use super::{ElementSignature, GroundedElement, UndispatchedInput};
+use crate::perception::PerceptionRole;
 use crate::screen::{ScreenPoint, ScreenRect};
 use crate::synchronization::ElementCoverage;
 
@@ -39,6 +40,41 @@ pub enum TapHitVerdict {
 pub struct TapHitTest;
 
 impl TapHitTest {
+    /// How a screen over the element is named to the caller: it has no label of its own.
+    pub const SCREEN_COVER: &str = "another screen";
+
+    /// Whether `recipient`, what the app's own touch routing finds at `point`, is a screen drawn
+    /// over the target: it holds the point and has the size of the viewport, and the target does not.
+    /// The size is what tells it from everything that takes a touch for the target or lets it
+    /// through: those answer the target, its content or a box of their own. A panel still sliding
+    /// keeps the size of the screen, wherever it is; the content of a list is longer than the screen.
+    /// The application and its window hold every element, so they say nothing about one.
+    pub fn is_under_screen(
+        grounding: &GroundedElement,
+        recipient: &ElementSignature,
+        point: ScreenPoint,
+        viewport: &ScreenRect,
+    ) -> bool {
+        let frame = &recipient.frame_in_screen_points;
+        !matches!(recipient.role, PerceptionRole::Application | PerceptionRole::Window)
+            && Self::holds(frame, point)
+            && Self::is_screen_sized(frame, viewport)
+            && !Self::is_screen_sized(&grounding.signature.frame_in_screen_points, viewport)
+            && !grounding.has_named_ancestor(recipient)
+    }
+
+    fn is_screen_sized(frame: &ScreenRect, viewport: &ScreenRect) -> bool {
+        (frame.width - viewport.width).abs() <= FRAME_TOLERANCE
+            && (frame.height - viewport.height).abs() <= FRAME_TOLERANCE
+    }
+
+    fn holds(frame: &ScreenRect, point: ScreenPoint) -> bool {
+        point.x >= frame.x - 1.0
+            && point.x <= frame.x + frame.width + 1.0
+            && point.y >= frame.y - 1.0
+            && point.y <= frame.y + frame.height + 1.0
+    }
+
     /// Where the platform would touch the element: its activation point, else the centre of its
     /// frame.
     pub fn touch_point(grounding: &GroundedElement) -> Option<ScreenPoint> {
@@ -58,11 +94,7 @@ impl TapHitTest {
         accessibility_process_id: Option<i64>,
     ) -> TapHitVerdict {
         let frame = occupant.frame_in_screen_points;
-        let holds_point = point.x >= frame.x - 1.0
-            && point.x <= frame.x + frame.width + 1.0
-            && point.y >= frame.y - 1.0
-            && point.y <= frame.y + frame.height + 1.0;
-        if !frame.is_empty() && !holds_point {
+        if !frame.is_empty() && !Self::holds(&frame, point) {
             return TapHitVerdict::UnrelatedOccupant { frame };
         }
         if !grounding.is_hit(occupant, accessibility_process_id) {
@@ -119,6 +151,27 @@ impl TapHitTest {
         .detail("reason", tap_refusal_reason::COVERED)
         .detail("cause", cause);
         with_details(error, extra)
+    }
+
+    /// Another screen is over the whole app ([`Self::is_under_screen`]). Nothing was tapped and it
+    /// leaves by itself, so the same request can be made again.
+    pub fn under_screen_error(element_id: &str, action_id: Option<&str>) -> TrailError {
+        let error = refusal(
+            "Another screen covers the element, so the tap would land on that screen and nothing was tapped. \
+             Wait for the element to be actionable and ask again.",
+            action_id,
+            element_id,
+        )
+        .retryable(true)
+        .detail("reason", tap_refusal_reason::COVERED)
+        .detail("cause", Self::SCREEN_COVER);
+        UndispatchedInput::mark(error)
+    }
+
+    /// Whether [`Self::under_screen_error`] is what stopped the action. The screen over the app is
+    /// not in the accessibility tree: once it left, the element reads the same as before.
+    pub fn stopped_under_screen(error: &TrailError) -> bool {
+        error.detail_value("cause") == Some(Self::SCREEN_COVER) && UndispatchedInput::marks(error)
     }
 
     /// `cause` is why the tree says no touch can land: `disabled`, `offscreen`,
